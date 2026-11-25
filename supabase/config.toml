@@ -1,0 +1,10 @@
+# Written by hand because the Supabase CLI is unavailable; regenerate with `supabase init` in Task 1b.
+project_id = "mizan-erp"
+
+[db]
+major_version = 17
+
+[api]
+max_rows = 1000
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
