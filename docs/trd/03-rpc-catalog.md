@@ -62,7 +62,7 @@
 | `fiscal_period_close`, `fiscal_period_reopen` | `accounting.period.close` / owner |
 | `fiscal_year_close` | `accounting.period.close` |
 | `opening_balances_apply(p_rows)` | `accounting.opening` |
-| `tax_upsert` | `settings.manage` |
+| `tax_upsert` | `accounting.settings.manage` (المالك والمحاسب والمحاسب الخارجي) |
 
 ## 5. الأصناف والمخازن
 
