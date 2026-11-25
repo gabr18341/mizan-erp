@@ -1,2 +1,3 @@
 20261125110913_platform_extensions_schemas.sql
 20261125110915_platform_core_tables.sql
+20261125112522_platform_authz.sql
