@@ -3,6 +3,12 @@
 -- private.approval_tokens is not exposed (no grants, not in public); no policy needed.
 
 -- Policies run as the querying role, so authenticated must be able to call exactly these helpers.
+-- Notes:
+--  * The helpers read company_members/branches under FORCE RLS only because their owner (postgres)
+--    has BYPASSRLS. Keep them owned by postgres.
+--  * Granting USAGE on private means any future private function that forgets the trailing
+--    `revoke execute ... from public, anon, authenticated` would be callable by API roles.
+--    Invariant 08 (000_invariants) is the guard.
 grant usage on schema private to authenticated;
 grant execute on function
   private.is_member(uuid),
@@ -43,6 +49,8 @@ alter table public.subscription_events    force row level security;
 -- Table privileges gate first, RLS second: authenticated needs SELECT for policies to apply.
 -- platform_admins gets no grant at all (and no policy): invisible to API roles.
 -- company_members is granted per column below.
+-- NEVER `grant select on all tables in schema public to authenticated`: a table-level grant
+-- overrides company_members' column-level exclusion of the PIN columns.
 grant select on public.plans, public.companies, public.branches, public.warehouses,
   public.roles, public.role_permissions, public.member_branches,
   public.company_role_overrides, public.pos_terminals, public.profiles,

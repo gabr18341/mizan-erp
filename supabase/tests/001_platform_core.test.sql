@@ -168,19 +168,15 @@ end $$;
 create or replace function tests.test_platform_core_05_grants()
 returns setof text language plpgsql as $$
 begin
-  return next is(
-    (select count(*) from information_schema.role_table_grants
-      where table_schema = 'public' and grantee in ('anon', 'authenticated')
-        and privilege_type in ('INSERT', 'UPDATE', 'DELETE')),
-    0::bigint, 'no direct write grants on public tables for anon/authenticated');
+  -- (write grants are covered by invariant 11)
   return next is(
     (select count(*) from information_schema.role_table_grants
       where table_schema = 'public' and grantee = 'anon'),
     0::bigint, 'anon has no table privileges in public');
+  -- Task 6: grants USAGE on private to anon too (for private.check_request), so anon's USAGE is not asserted.
   return next ok(
     has_schema_privilege('authenticated', 'private', 'usage')   -- RLS helpers (Task 4)
-    and not has_schema_privilege('anon', 'private', 'usage')
     and not has_schema_privilege('anon', 'audit', 'usage')
     and not has_schema_privilege('authenticated', 'audit', 'usage'),
-    'private open to authenticated only (RLS helpers); audit closed; anon has neither');
+    'private open to authenticated (RLS helpers); audit closed to API roles');
 end $$;

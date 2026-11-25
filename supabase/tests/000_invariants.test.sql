@@ -126,3 +126,50 @@ begin
                           and p.proname in ('is_member', 'can_access_branch', 'has_permission'))))),
     '', 'private/audit functions are not executable by anon/authenticated');
 end $$;
+
+-- 9: every policy on a public table is select-only and to authenticated
+create or replace function tests.test_invariants_09_policies_select_authenticated_only()
+returns setof text language plpgsql as $$
+begin
+  return next is(
+    (select coalesce(string_agg(tablename || '.' || policyname, ', ' order by tablename, policyname), '')
+       from pg_policies
+      where schemaname = 'public' and (cmd <> 'SELECT' or roles <> array['authenticated']::name[])),
+    '', 'every public policy is select-only and to authenticated');
+end $$;
+
+-- 10: every public table (except the allowlist) has a select policy and a select grant for authenticated
+create or replace function tests.test_invariants_10_tables_have_select_policy_and_grant()
+returns setof text language plpgsql as $$
+begin
+  return next is(
+    (select coalesce(string_agg(c.relname, ', ' order by c.relname), '')
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind in ('r', 'p')
+        and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
+        and c.relname <> all (array['platform_admins']::name[])  -- deliberately invisible to API roles
+        and (not exists (select 1 from pg_policies p
+                          where p.schemaname = 'public' and p.tablename = c.relname and p.cmd = 'SELECT')
+             or not has_any_column_privilege('authenticated', c.oid, 'select'))),
+    '', 'every public table (except platform_admins) has a select policy and a select grant for authenticated');
+end $$;
+
+-- 11: no direct write grants on public tables for anon/authenticated
+create or replace function tests.test_invariants_11_no_write_grants()
+returns setof text language plpgsql as $$
+begin
+  return next is(
+    (select coalesce(string_agg(r.rolname || ':' || c.relname, ', ' order by c.relname, r.rolname), '')
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       cross join (values ('anon'), ('authenticated')) r(rolname)
+      where n.nspname = 'public' and c.relkind in ('r', 'p')
+        and (has_table_privilege(r.rolname, c.oid, 'INSERT')
+             or has_table_privilege(r.rolname, c.oid, 'UPDATE')
+             or has_table_privilege(r.rolname, c.oid, 'DELETE')
+             or has_table_privilege(r.rolname, c.oid, 'TRUNCATE')
+             or has_any_column_privilege(r.rolname, c.oid, 'INSERT')
+             or has_any_column_privilege(r.rolname, c.oid, 'UPDATE'))),
+    '', 'no write grants on public tables for anon/authenticated');
+end $$;
+
+-- Numbering: Task 5's audit-trigger invariant is 12.

@@ -137,21 +137,26 @@ create or replace function tests.test_isolation_05_suspended_member_sees_nothing
 returns setof text language plpgsql as $$
 declare
   v_o uuid := tests.create_user('iso5o@x.test'); v_u uuid := tests.create_user('iso5u@x.test');
-  v_c uuid; v_t text; v_n bigint; v_bad text := '';
+  v_i uuid := tests.create_user('iso5i@x.test');
+  v_c uuid; v_t text; v_n bigint; v_bad text := ''; v_who uuid; v_label text;
 begin
   v_c := tests.create_company_fixture(v_o);
   perform tests.iso_seed(v_c, v_o);
   perform tests.add_member(v_c, v_u, 'cashier', array['B1'], 'suspended');
-  perform tests.as_user(v_u);
-  foreach v_t in array array['branches', 'warehouses', 'pos_terminals', 'company_members',
-      'member_branches', 'company_role_overrides', 'subscription_events'] loop
-    execute format('select count(*) from public.%I where company_id = %L', v_t, v_c) into v_n;
-    if v_n <> 0 then v_bad := v_bad || v_t || '=' || v_n || ' '; end if;
+  perform tests.add_member(v_c, v_i, 'cashier', array['B1'], 'invited');  -- invited, user_id already set
+  foreach v_who in array array[v_u, v_i] loop
+    v_label := case when v_who = v_u then 'suspended' else 'invited' end;
+    perform tests.as_user(v_who);
+    foreach v_t in array array['branches', 'warehouses', 'pos_terminals', 'company_members',
+        'member_branches', 'company_role_overrides', 'subscription_events'] loop
+      execute format('select count(*) from public.%I where company_id = %L', v_t, v_c) into v_n;
+      if v_n <> 0 then v_bad := v_bad || v_label || ':' || v_t || '=' || v_n || ' '; end if;
+    end loop;
+    select count(*) into v_n from public.companies where id = v_c;
+    if v_n <> 0 then v_bad := v_bad || v_label || ':companies=' || v_n || ' '; end if;
+    perform tests.as_postgres();
   end loop;
-  select count(*) into v_n from public.companies where id = v_c;
-  if v_n <> 0 then v_bad := v_bad || 'companies=' || v_n; end if;
-  perform tests.as_postgres();
-  return next is(v_bad, '', 'suspended member sees nothing of the company');
+  return next is(v_bad, '', 'suspended and invited members see nothing of the company');
 end $$;
 
 create or replace function tests.test_isolation_06_pin_columns_hidden()
@@ -203,8 +208,7 @@ begin
   exception when others then v_state := sqlstate;
   end;
   perform tests.as_postgres();
-  return next ok(v_state = '42501' or v_admins = 0,
-    'platform_admins is invisible even to a platform admin (no grant, no policy)');
+  return next is(v_state, '42501', 'platform_admins: select denied (42501) even for a platform admin');
 
   perform tests.as_user(v_u);  -- cashier
   select count(*) into v_plans from public.plans where code = 'iso_plan';
@@ -229,10 +233,8 @@ end $$;
 create or replace function tests.test_isolation_08_policy_and_grant_shape()
 returns setof text language plpgsql as $$
 begin
-  return next is(
-    (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = 'public' and c.relkind in ('r', 'p')),
-    13::bigint, 'public has exactly the 13 platform tables (update this test when tables are added)');
+  -- generic shape checks (select-only policies, select policy + grant per table, no write grants)
+  -- live in 000_invariants 09-11.
   return next is(
     (select coalesce(string_agg(c.relname, ', ' order by c.relname), '')
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -243,21 +245,19 @@ begin
   return next is(
     (select count(*) from pg_policies where schemaname = 'public' and tablename = 'platform_admins'),
     0::bigint, 'platform_admins has no policy');
-  return next is(
-    (select coalesce(string_agg(tablename || '.' || policyname, ', '), '')
-       from pg_policies
-      where schemaname = 'public' and (cmd <> 'SELECT' or roles <> array['authenticated']::name[])),
-    '', 'every policy is select-only and to authenticated');
+  -- Task 6: private.check_request is deliberately executable by API roles; everything else is not.
   return next is(
     (select coalesce(string_agg(p.proname, ', ' order by p.proname), '')
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'private' and has_function_privilege('authenticated', p.oid, 'execute')),
-    'can_access_branch, has_permission, is_member', 'authenticated may execute exactly the three RLS helpers in private');
+      where n.nspname = 'private' and p.proname <> 'check_request'
+        and has_function_privilege('authenticated', p.oid, 'execute')),
+    'can_access_branch, has_permission, is_member',
+    'authenticated may execute exactly the three RLS helpers in private (besides check_request)');
   return next is(
     (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'private' and has_function_privilege('anon', p.oid, 'execute')),
-    0::bigint, 'anon may execute nothing in private');
-  return next ok(not has_schema_privilege('anon', 'private', 'usage'), 'anon has no usage on private');
+      where n.nspname = 'private' and p.proname <> 'check_request'
+        and has_function_privilege('anon', p.oid, 'execute')),
+    0::bigint, 'anon may execute nothing in private except check_request');
   return next is(
     (select count(*) from information_schema.role_table_grants
       where table_schema = 'private' and grantee in ('anon', 'authenticated', 'public')),
