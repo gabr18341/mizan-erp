@@ -178,8 +178,9 @@ begin
       where table_schema = 'public' and grantee = 'anon'),
     0::bigint, 'anon has no table privileges in public');
   return next ok(
-    not has_schema_privilege('authenticated', 'private', 'usage')
+    has_schema_privilege('authenticated', 'private', 'usage')   -- RLS helpers (Task 4)
+    and not has_schema_privilege('anon', 'private', 'usage')
     and not has_schema_privilege('anon', 'audit', 'usage')
     and not has_schema_privilege('authenticated', 'audit', 'usage'),
-    'private and audit are closed to API roles');
+    'private open to authenticated only (RLS helpers); audit closed; anon has neither');
 end $$;

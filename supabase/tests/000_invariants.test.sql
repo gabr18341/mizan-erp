@@ -1,7 +1,6 @@
 -- Database invariants (TRD 06 §2 / TRD 07). Definitions only; runtests() executes them.
 -- Each check reports offending object names (empty string = pass).
 -- 3-7 inspect only schemas public and private and pass vacuously when nothing exists.
--- Invariant 1 is EXPECTED to fail until Task 4 enables RLS.
 
 -- 1: RLS enabled and forced on every public table
 create or replace function tests.test_invariants_01_rls_forced()
@@ -110,7 +109,8 @@ begin
 end $$;
 
 -- 8: functions in private/audit are not executable by anon/authenticated (TRD 01 §2).
--- Exemption: private.check_request (Task 6 grants it deliberately).
+-- Exemptions: private.check_request (Task 6 grants it deliberately) and, for authenticated only,
+-- the three RLS helpers the policies call (Task 4). anon must have no execute on anything.
 create or replace function tests.test_invariants_08_private_no_execute()
 returns setof text language plpgsql as $$
 begin
@@ -121,6 +121,8 @@ begin
         and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
         and not (n.nspname = 'private' and p.proname = 'check_request')
         and (has_function_privilege('anon', p.oid, 'execute')
-             or has_function_privilege('authenticated', p.oid, 'execute'))),
+             or (has_function_privilege('authenticated', p.oid, 'execute')
+                 and not (n.nspname = 'private'
+                          and p.proname in ('is_member', 'can_access_branch', 'has_permission'))))),
     '', 'private/audit functions are not executable by anon/authenticated');
 end $$;
