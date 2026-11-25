@@ -30,7 +30,9 @@
 التحذيرات غير المانعة تُعاد في `warnings: [{code, detail}]` (مثل `NEGATIVE_STOCK`, `RATE_STALE`, `EXPIRED_BATCH`).
 
 ## 2. الموافقات
-الدوال التي قد تحتاج موافقة تقبل `p_approval jsonb default null` = `{approver_member_id, pin}`؛ تتحقق عبر `private.verify_approval(company, approver, pin, permission)` وتسجّل `approved_by` في التدقيق.
+موافقة المدير تتم على خطوتين (قرار 2026-11-25، لأن رفض الطلب يلغي عدّاد محاولات PIN معه):
+1. `approval_request(p_company_id, p_approver_member_id, p_pin, p_permission) returns jsonb` — لأي عضو نشط؛ لا ترفض أبداً عند PIN خاطئ أو مقفل بل تعيد `{ok:false, code:'INVALID_APPROVER', locked_until?}` فيُحفظ العدّاد (5 أخطاء ⇒ قفل 5 دقائق). عند النجاح تعيد `{ok:true, approval_token, expires_at}`: رمز لمرة واحدة صالح 120 ثانية، مربوط بالشركة والمعتمِد والإذن والمستخدم الطالب.
+2. الدوال التي قد تحتاج موافقة تقبل `p_approval jsonb default null` = `{token}`؛ تتحقق عبر `private.verify_approval(p_company, p_approval, p_perm)` التي تستهلك الرمز وتسجّل المعتمِد (`mizan.approver_id`) في التدقيق، أو ترمي `INVALID_APPROVER`. لا يُفحص PIN في أي مسار يرمي خطأ.
 
 ## 3. المنصة والإعداد
 
@@ -137,7 +139,7 @@
 
 | الدالة | الغرض |
 |---|---|
-| `authorize`, `is_member`, `can_access_branch`, `has_permission`, `verify_approval` | التفويض |
+| `authorize` (`p_perm = null` ⇒ عضوية ونطاق واشتراك فقط), `is_member`, `can_access_branch`, `has_permission`, `role_grants`, `company_write_allowed`, `check_approval` (فحص PIN بلا رمي، يستخدمه `approval_request` فقط), `verify_approval` (يستهلك رمز الموافقة) | التفويض |
 | `next_number` | الترقيم |
 | `assert_period_open`, `first_open_date` | الفترات |
 | `current_rate(company, currency, at)` | سعر الصرف الساري |
