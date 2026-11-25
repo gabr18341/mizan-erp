@@ -99,7 +99,8 @@ begin
     raise exception using errcode = 'P0001', message = 'NOT_A_MEMBER';
   end if;
 
-  if not private.role_grants(p_company, v_role, p_perm) then
+  -- p_perm null = membership-only check (used by approval_request)
+  if p_perm is not null and not private.role_grants(p_company, v_role, p_perm) then
     raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
       detail = jsonb_build_object('permission', p_perm)::text;
   end if;
@@ -122,10 +123,29 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ approvals
+-- Why tokens: every action RPC raises on failure, which rolls back any PIN-failure counter written
+-- in the same transaction. So the PIN is checked ONLY in public.approval_request, which never
+-- raises on a bad PIN (the counter commits), and returns a short-lived single-use token. Action
+-- RPCs then call private.verify_approval({"token": ...}), which never looks at a PIN.
 
--- Non-raising core. Returns the approver member id, or null on any failure. Failed PIN attempts
--- are counted (5 => locked 5 minutes) and PERSIST with the caller's transaction, because this
--- function does not raise. private.verify_approval is the raising wrapper (see its comment).
+create table private.approval_tokens (
+  id                 uuid primary key default gen_random_uuid(),
+  token_hash         text not null unique,
+  company_id         uuid not null references public.companies (id) on delete restrict,
+  approver_member_id uuid not null,
+  permission         text not null,
+  requested_by       uuid not null,
+  expires_at         timestamptz not null,
+  used_at            timestamptz,
+  created_at         timestamptz not null default now(),
+  foreign key (company_id, approver_member_id)
+    references public.company_members (company_id, id) on delete restrict
+);
+create index approval_tokens_company_approver_idx on private.approval_tokens (company_id, approver_member_id);
+revoke all on private.approval_tokens from public, anon, authenticated;
+
+-- Non-raising PIN checker (used only by approval_request). Returns the approver member id or null.
+-- Counting/locking persists with the caller's transaction because nothing here raises.
 create or replace function private.check_approval(p_company uuid, p_approval jsonb, p_perm text)
 returns uuid
 language plpgsql security definer set search_path = ''
@@ -135,6 +155,7 @@ declare
   v_pin text;
   v_m public.company_members%rowtype;
 begin
+  perform set_config('mizan.approver_id', '', true);
   if p_approval is null or jsonb_typeof(p_approval) <> 'object' then
     return null;
   end if;
@@ -178,21 +199,72 @@ begin
   return null;
 end $$;
 
--- Raising wrapper required by the RPC contract. NOTE: raising aborts the statement/transaction,
--- so a failed attempt's counter increment made inside this call is rolled back with it. Callers
--- that need the counter to persist must call check_approval and decide how to report failure.
+-- Consumes a token issued by approval_request. Raises INVALID_APPROVER on any problem.
 create or replace function private.verify_approval(p_company uuid, p_approval jsonb, p_perm text)
 returns uuid
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  v_approver uuid;
+  v_tok text;
+  v_t private.approval_tokens%rowtype;
 begin
-  v_approver := private.check_approval(p_company, p_approval, p_perm);
-  if v_approver is null then
-    raise exception using errcode = 'P0001', message = 'INVALID_APPROVER';
+  perform set_config('mizan.approver_id', '', true);
+  if p_approval is not null and jsonb_typeof(p_approval) = 'object' then
+    v_tok := p_approval ->> 'token';
   end if;
-  return v_approver;
+  if v_tok is not null and p_perm is not null and auth.uid() is not null then
+    select * into v_t from private.approval_tokens
+     where token_hash = encode(extensions.digest(v_tok, 'sha256'), 'hex')
+     for update;
+    if found
+       and v_t.company_id = p_company
+       and v_t.permission = p_perm
+       and v_t.requested_by = auth.uid()
+       and v_t.used_at is null
+       and v_t.expires_at > now()
+       and exists (select 1 from public.company_members m
+                    where m.id = v_t.approver_member_id and m.company_id = p_company
+                      and m.status = 'active' and private.role_grants(p_company, m.role, p_perm)) then
+      update private.approval_tokens set used_at = now() where id = v_t.id;
+      perform set_config('mizan.approver_id', v_t.approver_member_id::text, true);
+      return v_t.approver_member_id;
+    end if;
+  end if;
+  raise exception using errcode = 'P0001', message = 'INVALID_APPROVER';
 end $$;
+
+-- Public RPC: checks the PIN (never raises on a bad PIN so the failure counter commits) and issues
+-- a 120-second single-use token bound to company, permission and the requesting user.
+create or replace function public.approval_request(
+  p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_approver uuid;
+  v_token text;
+  v_exp timestamptz := now() + interval '120 seconds';
+  v_locked timestamptz;
+begin
+  perform private.authorize(p_company_id, null, null, false);
+
+  v_approver := private.check_approval(p_company_id,
+    jsonb_build_object('approver_member_id', p_approver_member_id, 'pin', p_pin), p_permission);
+  if v_approver is null then
+    select m.pin_locked_until into v_locked from public.company_members m
+     where m.id = p_approver_member_id and m.company_id = p_company_id and m.pin_locked_until > now();
+    return jsonb_build_object('ok', false, 'code', 'INVALID_APPROVER')
+        || case when v_locked is not null then jsonb_build_object('locked_until', v_locked) else '{}'::jsonb end;
+  end if;
+
+  v_token := rtrim(translate(encode(extensions.gen_random_bytes(32), 'base64'), '+/', '-_'), '=');
+  insert into private.approval_tokens (token_hash, company_id, approver_member_id, permission, requested_by, expires_at)
+  values (encode(extensions.digest(v_token, 'sha256'), 'hex'), p_company_id, v_approver, p_permission, auth.uid(), v_exp);
+  perform set_config('mizan.approver_id', '', true);
+  return jsonb_build_object('ok', true, 'approval_token', v_token, 'expires_at', v_exp);
+end $$;
+
+revoke execute on function public.approval_request(uuid, uuid, text, text) from public, anon;
+grant execute on function public.approval_request(uuid, uuid, text, text) to authenticated;
 
 revoke execute on all functions in schema private, audit from public, anon, authenticated;

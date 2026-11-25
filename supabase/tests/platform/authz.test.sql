@@ -197,93 +197,158 @@ end $$;
 create or replace function tests.test_authz_10_approval_lockout()
 returns setof text language plpgsql as $$
 declare
-  v_o uuid := tests.create_user('az10o@x.test'); v_c uuid; v_ap uuid; i int;
-  v_bad jsonb;
+  v_o uuid := tests.create_user('az10o@x.test'); v_c uuid; v_ap uuid; i int; r jsonb;
 begin
   v_c := tests.create_company_fixture(v_o);
   v_ap := tests.make_approver(v_c, 'az10a@x.test', 'branch_manager', '4321');
-  perform tests.set_claims(v_o);
-  v_bad := jsonb_build_object('approver_member_id', v_ap, 'pin', '0000');
-
-  return next is(private.check_approval(v_c, jsonb_build_object('approver_member_id', v_ap, 'pin', '4321'), 'pos.price.override'),
-    v_ap, 'right PIN accepted');
-  return next is(current_setting('mizan.approver_id', true), v_ap::text, 'mizan.approver_id set');
-
+  perform tests.as_user(v_o);   -- real API role: approval_request must be executable by authenticated
   for i in 1..4 loop
-    return next is(private.check_approval(v_c, v_bad, 'pos.price.override'), null::uuid, 'wrong PIN #' || i || ' rejected');
+    r := public.approval_request(v_c, v_ap, '0000', 'pos.price.override');
+    return next is(r, '{"ok": false, "code": "INVALID_APPROVER"}'::jsonb, 'wrong PIN #' || i || ' returns ok:false');
   end loop;
+  perform tests.as_postgres();
   return next is((select pin_failed_count from public.company_members where id = v_ap), 4, '4 failures counted');
-  return next is((select pin_locked_until from public.company_members where id = v_ap), null::timestamptz, 'not locked yet');
-  -- a success resets the counter
-  perform private.check_approval(v_c, jsonb_build_object('approver_member_id', v_ap, 'pin', '4321'), 'pos.price.override');
-  return next is((select pin_failed_count from public.company_members where id = v_ap), 0, 'success resets the counter');
-
-  for i in 1..5 loop
-    perform private.check_approval(v_c, v_bad, 'pos.price.override');
-  end loop;
+  perform tests.as_user(v_o);
+  r := public.approval_request(v_c, v_ap, '0000', 'pos.price.override');
+  return next is(r ->> 'ok', 'false', '5th wrong PIN returns ok:false');
+  perform tests.as_postgres();
   return next ok((select pin_locked_until > now() + interval '4 minutes 50 seconds'
                     and pin_locked_until <= now() + interval '5 minutes'
                     from public.company_members where id = v_ap), '5th failure locks for 5 minutes');
   return next is((select pin_failed_count from public.company_members where id = v_ap), 0, 'count reset when lock starts');
 
-  return next is(private.check_approval(v_c, jsonb_build_object('approver_member_id', v_ap, 'pin', '4321'), 'pos.price.override'),
-    null::uuid, 'right PIN refused while locked');
-  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$,
-      v_c, jsonb_build_object('approver_member_id', v_ap, 'pin', '4321')::text),
-    'P0001', 'INVALID_APPROVER', '6th attempt (right PIN) while locked => INVALID_APPROVER');
+  perform tests.as_user(v_o);
+  r := public.approval_request(v_c, v_ap, '4321', 'pos.price.override');
+  return next ok((r ->> 'ok') = 'false' and r ->> 'code' = 'INVALID_APPROVER' and (r ->> 'locked_until') is not null,
+    'right PIN while locked => ok:false with locked_until');
+  return next ok(not (r ? 'approval_token'), 'no token while locked');
 
+  perform tests.as_postgres();
   update public.company_members set pin_locked_until = now() - interval '1 second' where id = v_ap;
-  return next is(private.verify_approval(v_c, jsonb_build_object('approver_member_id', v_ap, 'pin', '4321'), 'pos.price.override'),
-    v_ap, 'after the lock expires the right PIN works again');
+  perform tests.as_user(v_o);
+  r := public.approval_request(v_c, v_ap, '4321', 'pos.price.override');
+  return next ok((r ->> 'ok') = 'true' and (r ->> 'approval_token') is not null and (r ->> 'expires_at') is not null,
+    'after the lock the right PIN returns a token');
+  perform tests.as_postgres();
   return next is((select pin_locked_until from public.company_members where id = v_ap), null::timestamptz, 'lock cleared on success');
+  return next is((select count(*) from private.approval_tokens where token_hash = r ->> 'approval_token'), 0::bigint,
+    'only the hash is stored, never the token');
 end $$;
 
-create or replace function tests.test_authz_11_approval_eligibility_and_rollback()
+create or replace function tests.test_authz_11_approval_token_lifecycle()
 returns setof text language plpgsql as $$
 declare
-  v_o uuid := tests.create_user('az11o@x.test'); v_c uuid; v_other uuid;
-  v_mgr uuid; v_cash uuid; v_nopin uuid; v_susp uuid; v_foreign uuid;
+  v_o uuid := tests.create_user('az11o@x.test'); v_u2 uuid := tests.create_user('az11u@x.test');
+  v_c uuid; v_other uuid; v_ap uuid; r jsonb; tok text; v_ap_id uuid;
 begin
   v_c := tests.create_company_fixture(v_o);
   v_other := tests.create_company_fixture(tests.create_user('az11x@x.test'));
-  v_mgr := tests.make_approver(v_c, 'az11m@x.test', 'branch_manager', '1111');
-  v_cash := tests.make_approver(v_c, 'az11c@x.test', 'cashier', '2222');
-  v_nopin := tests.add_member(v_c, tests.create_user('az11n@x.test'), 'owner');
-  v_susp := tests.make_approver(v_c, 'az11s@x.test', 'owner', '3333');
-  update public.company_members set status = 'suspended' where id = v_susp;
-  v_foreign := tests.make_approver(v_other, 'az11f@x.test', 'owner', '4444');
+  v_ap := tests.make_approver(v_c, 'az11m@x.test', 'owner', '1111');
+  perform tests.add_member(v_c, v_u2, 'owner');
   perform tests.set_claims(v_o);
 
-  return next is(private.verify_approval(v_c, jsonb_build_object('approver_member_id', v_mgr, 'pin', '1111'), 'pos.price.override'),
-    v_mgr, 'branch_manager with pin approves');
+  r := public.approval_request(v_c, v_ap, '1111', 'pos.price.override');
+  tok := r ->> 'approval_token';
+  return next ok(tok is not null and tok ~ '^[A-Za-z0-9_-]{43}$', 'token is 32 bytes base64url');
+  return next is((select expires_at - created_at from private.approval_tokens limit 1), interval '120 seconds', 'expires in 120 s');
+  return next is(private.verify_approval(v_c, jsonb_build_object('token', tok), 'pos.price.override'), v_ap,
+    'verify_approval returns the approver member id');
+  return next is(current_setting('mizan.approver_id', true), v_ap::text, 'mizan.approver_id set');
   return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_c,
-      jsonb_build_object('approver_member_id', v_cash, 'pin', '2222')::text),
-    'P0001', 'INVALID_APPROVER', 'approver lacking the permission');
-  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_c,
-      jsonb_build_object('approver_member_id', v_nopin, 'pin', '1')::text),
-    'P0001', 'INVALID_APPROVER', 'approver without pin_hash');
-  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_c,
-      jsonb_build_object('approver_member_id', v_susp, 'pin', '3333')::text),
-    'P0001', 'INVALID_APPROVER', 'suspended approver');
-  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_c,
-      jsonb_build_object('approver_member_id', v_foreign, 'pin', '4444')::text),
-    'P0001', 'INVALID_APPROVER', 'approver of another company');
-  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_c,
-      '{"approver_member_id":"not-a-uuid","pin":"1"}'),
-    'P0001', 'INVALID_APPROVER', 'malformed approver id');
-  return next throws_ok(format($q$select private.verify_approval(%L, null, 'pos.price.override')$q$, v_c),
-    'P0001', 'INVALID_APPROVER', 'null approval payload');
-  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_c,
-      jsonb_build_object('approver_member_id', v_mgr)::text),
-    'P0001', 'INVALID_APPROVER', 'missing pin');
+      jsonb_build_object('token', tok)::text), 'P0001', 'INVALID_APPROVER', 'token reuse refused');
+  -- (a raise rolls back set_config together with the failing statement, so "cleared on failure"
+  -- is asserted on the non-raising checker; after a raise the request is aborted anyway)
+  perform set_config('mizan.approver_id', v_ap::text, true);
+  return next is(private.check_approval(v_c, jsonb_build_object('approver_member_id', v_ap, 'pin', 'bad'), 'pos.price.override'),
+    null::uuid, 'check_approval returns null on a wrong PIN');
+  return next is(nullif(current_setting('mizan.approver_id', true), ''), null, 'mizan.approver_id cleared on a failed check');
 
-  -- Real Postgres behavior: verify_approval raises, so the failure counter it incremented is
-  -- rolled back with the failing statement (throws_ok runs it in a subtransaction).
-  perform private.verify_approval(v_c, jsonb_build_object('approver_member_id', v_mgr, 'pin', '1111'), 'pos.price.override');
-  begin
-    perform private.verify_approval(v_c, jsonb_build_object('approver_member_id', v_mgr, 'pin', '9999'), 'pos.price.override');
-  exception when others then null;
-  end;
-  return next is((select pin_failed_count from public.company_members where id = v_mgr), 0,
-    'verify_approval raising rolls back its own counter increment (use check_approval to persist)');
+  r := public.approval_request(v_c, v_ap, '1111', 'pos.price.override'); tok := r ->> 'approval_token';
+  update private.approval_tokens set expires_at = now() - interval '1 second' where token_hash = encode(extensions.digest(tok, 'sha256'), 'hex');
+  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_c,
+      jsonb_build_object('token', tok)::text), 'P0001', 'INVALID_APPROVER', 'expired token refused');
+
+  r := public.approval_request(v_c, v_ap, '1111', 'pos.price.override'); tok := r ->> 'approval_token';
+  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'sales.discount.approve')$q$, v_c,
+      jsonb_build_object('token', tok)::text), 'P0001', 'INVALID_APPROVER', 'token for another permission refused');
+  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_other,
+      jsonb_build_object('token', tok)::text), 'P0001', 'INVALID_APPROVER', 'token from another company refused');
+  perform tests.set_claims(v_u2);
+  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_c,
+      jsonb_build_object('token', tok)::text), 'P0001', 'INVALID_APPROVER', 'token used by a different user refused');
+  perform tests.set_claims(v_o);
+  update public.company_members set status = 'suspended' where id = v_ap;
+  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_c,
+      jsonb_build_object('token', tok)::text), 'P0001', 'INVALID_APPROVER', 'approver suspended after issuing => refused');
+  update public.company_members set status = 'active' where id = v_ap;
+  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_c, '{"token":"nope"}'),
+    'P0001', 'INVALID_APPROVER', 'unknown token refused');
+  return next throws_ok(format($q$select private.verify_approval(%L, null, 'pos.price.override')$q$, v_c),
+    'P0001', 'INVALID_APPROVER', 'null payload refused');
+  return next throws_ok(format($q$select private.verify_approval(%L, %L::jsonb, 'pos.price.override')$q$, v_c,
+      jsonb_build_object('approver_member_id', v_ap, 'pin', '1111')::text),
+    'P0001', 'INVALID_APPROVER', 'a raw PIN payload is no longer accepted');
+  return next is(private.verify_approval(v_c, jsonb_build_object('token', tok), 'pos.price.override'), v_ap,
+    'the still-unused token works once the approver is active again');
+end $$;
+
+create or replace function tests.test_authz_12_approval_request_eligibility()
+returns setof text language plpgsql as $$
+declare
+  v_o uuid := tests.create_user('az12o@x.test'); v_c uuid; v_other uuid;
+  v_cash uuid; v_nopin uuid; v_susp uuid; v_foreign uuid; v_out uuid;
+begin
+  v_c := tests.create_company_fixture(v_o);
+  v_other := tests.create_company_fixture(tests.create_user('az12x@x.test'));
+  v_cash := tests.make_approver(v_c, 'az12c@x.test', 'cashier', '2222');
+  v_nopin := tests.add_member(v_c, tests.create_user('az12n@x.test'), 'owner');
+  v_susp := tests.make_approver(v_c, 'az12s@x.test', 'owner', '3333');
+  update public.company_members set status = 'suspended' where id = v_susp;
+  v_foreign := tests.make_approver(v_other, 'az12f@x.test', 'owner', '4444');
+  v_out := tests.create_user('az12out@x.test');
+  perform tests.set_claims(v_o);
+  return next is((public.approval_request(v_c, v_cash, '2222', 'pos.price.override')) ->> 'ok', 'false', 'approver lacking the permission => ok:false');
+  return next is((public.approval_request(v_c, v_nopin, '1', 'pos.price.override')) ->> 'ok', 'false', 'member without pin_hash => ok:false');
+  return next is((public.approval_request(v_c, v_susp, '3333', 'pos.price.override')) ->> 'ok', 'false', 'suspended approver => ok:false');
+  return next is((public.approval_request(v_c, v_foreign, '4444', 'pos.price.override')) ->> 'ok', 'false', 'approver of another company => ok:false');
+  return next is((public.approval_request(v_c, gen_random_uuid(), '1', 'pos.price.override')) ->> 'ok', 'false', 'unknown approver => ok:false');
+  return next is((public.approval_request(v_c, v_cash, null, 'pos.price.override')) ->> 'ok', 'false', 'null pin => ok:false');
+  perform tests.set_claims(v_out);
+  return next throws_ok(format($q$select public.approval_request(%L, %L, '2222', 'pos.use')$q$, v_c, v_cash),
+    'P0001', 'NOT_A_MEMBER', 'approval_request from a non-member => NOT_A_MEMBER');
+  perform tests.set_claims(null);
+  return next throws_ok(format($q$select public.approval_request(%L, %L, '2222', 'pos.use')$q$, v_c, v_cash),
+    'P0001', 'NOT_AUTHENTICATED', 'approval_request without session => NOT_AUTHENTICATED');
+  perform tests.as_anon();
+  return next throws_ok(format($q$select public.approval_request(%L, %L, '2222', 'pos.use')$q$, v_c, v_cash),
+    '42501', null, 'anon cannot execute approval_request');
+  perform tests.as_postgres();
+end $$;
+
+create or replace function tests.test_authz_13_check_order_and_null_perm()
+returns setof text language plpgsql as $$
+declare
+  v_o uuid := tests.create_user('az13o@x.test'); v_u uuid := tests.create_user('az13u@x.test');
+  v_inv uuid := tests.create_user('az13i@x.test');
+  v_c uuid; v_m uuid; v_b2 uuid;
+begin
+  v_c := tests.create_company_fixture(v_o, 2);
+  v_b2 := tests.branch_id(v_c, 'B2');
+  v_m := tests.add_member(v_c, v_u, 'cashier', array['B1']);
+  perform tests.set_claims(v_u);
+  return next throws_ok(format($q$select private.authorize(%L, 'settings.manage', %L)$q$, v_c, v_b2),
+    'P0001', 'INSUFFICIENT_PERMISSION', 'permission is checked before branch scope');
+  update public.companies set status = 'read_only' where id = v_c;
+  return next throws_ok(format($q$select private.authorize(%L, 'pos.use', %L)$q$, v_c, v_b2),
+    'P0001', 'BRANCH_OUT_OF_SCOPE', 'branch scope is checked before subscription state');
+  return next is(private.authorize(v_c, null, null, false), v_m, 'null permission skips the permission check');
+  return next throws_ok(format($q$select private.authorize(%L, null, %L, false)$q$, v_c, v_b2),
+    'P0001', 'BRANCH_OUT_OF_SCOPE', 'null permission still enforces branch scope');
+  return next throws_ok(format($q$select private.authorize(%L, null)$q$, v_c),
+    'P0001', 'SUBSCRIPTION_READ_ONLY', 'null permission still enforces subscription on writes');
+  -- invited member (no user yet) can never be a member
+  insert into public.company_members (company_id, role, status, invited_email) values (v_c, 'cashier', 'invited', 'az13i@x.test');
+  perform tests.set_claims(v_inv);
+  return next throws_ok(format($q$select private.authorize(%L, 'pos.use')$q$, v_c),
+    'P0001', 'NOT_A_MEMBER', 'invited member => NOT_A_MEMBER');
 end $$;
