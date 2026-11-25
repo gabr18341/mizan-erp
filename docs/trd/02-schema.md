@@ -1,0 +1,197 @@
+# TRD 02 — مخطط الجداول
+
+> كل جدول يتضمن الأعمدة المشتركة (TRD 01 §1) ما لم يُذكر غير ذلك. المفتاح `id uuid`. RLS حسب TRD 01 §5. الحقل `→` يعني مفتاحاً أجنبياً.
+> **[قرار تقني]** = للمراجعة.
+
+## 1. الحسابات (PRD 02)
+
+```text
+accounts            company_id, parent_id→accounts, code, name_ar, name_en,
+                    type ('asset','liability','equity','revenue','expense'),
+                    is_group bool, currency ('SDG','USD'), system_key text null  -- مفتاح نظامي مثل 'cash','ar','inventory'
+                    is_active · unique(company_id, code) · unique(company_id, system_key) where system_key not null
+
+account_mappings    company_id, branch_id null, key text, account_id→accounts
+                    -- key: cash, bank_default, ar, ap, inventory, cogs, sales, sales_returns,
+                    --      sales_discount, tax_output, tax_input, fx_diff, rounding, cash_over_short,
+                    --      inventory_loss, inventory_adjust, goods_in_transit, salaries_expense,
+                    --      salaries_payable, employee_advances, opening_balance, retained_earnings
+                    unique(company_id, branch_id, key)  -- الفرع يتقدّم على الشركة
+
+exchange_rates      company_id, currency, rate numeric(20,8), effective_at timestamptz, entered_by
+                    index(company_id, currency, effective_at desc)
+
+journal_entries     company_id, branch_id, entry_date date, number, status ('draft','posted','reversed'),
+                    source_type text, source_id uuid, description, reversal_of→journal_entries,
+                    posted_at, posted_by
+                    unique(company_id, source_type, source_id) where status='posted'  -- قيد واحد لكل مستند
+
+journal_lines       company_id, entry_id→journal_entries, line_no, account_id, branch_id,
+                    debit numeric(20,4), credit numeric(20,4),          -- بالجنيه
+                    currency, amount_currency numeric(20,4), exchange_rate,
+                    party_type ('customer','supplier','employee') null, party_id uuid null, memo
+                    check (debit >= 0 and credit >= 0 and (debit = 0) <> (credit = 0))
+                    index(company_id, account_id, entry_date*) · index(party_type, party_id)
+                    -- *entry_date منسوخ في السطر للأداء [قرار تقني]
+```
+- trigger مؤجل (`deferrable initially deferred`) على `journal_lines` يتحقق من توازن كل قيد عند نهاية المعاملة.
+
+```text
+cash_accounts       company_id, branch_id, account_id→accounts, kind ('cash','bank'), name, currency
+vouchers            company_id, branch_id, type ('receipt','payment','transfer','expense'),
+                    number, voucher_date, status, cash_account_id, counter_account_id null,
+                    party_type, party_id, currency, exchange_rate, amount, amount_base,
+                    reference (رقم عملية بنكك), notes, attachment_path
+voucher_allocations voucher_id, document_type, document_id, amount, amount_base, fx_diff_base
+taxes               company_id, name_ar, rate numeric(7,4), is_inclusive, account_out, account_in, is_active
+```
+
+## 2. الأصناف والمخازن (PRD 03)
+
+```text
+item_categories     company_id, parent_id, name_ar, name_en
+units               company_id, name_ar, name_en                         -- حبة، كرتونة، كيلو...
+items               company_id, code, name_ar, name_en, category_id, kind ('stock','service'),
+                    base_unit_id→units, price_currency ('SDG','USD'), tax_id null,
+                    track_batches bool, is_weighed bool, scale_code text null,
+                    expiry_alert_days int default 30, min_stock numeric null, image_path, is_active
+                    unique(company_id, code) · unique(company_id, scale_code) where scale_code not null
+item_units          company_id, item_id, unit_id, factor numeric(20,6)   -- عدد الوحدات الأساسية
+                    unique(item_id, unit_id) · check(factor > 0)
+item_barcodes       company_id, item_id, item_unit_id, barcode text
+                    unique(company_id, barcode)
+price_lists         company_id, name_ar, is_default bool
+item_prices         company_id, price_list_id, item_id, item_unit_id, price numeric(20,4)
+                    -- price بعملة الصنف (items.price_currency)
+                    unique(price_list_id, item_unit_id)
+branch_item_prices  company_id, branch_id, price_list_id, item_unit_id, price     -- سعر خاص للفرع
+item_costs          company_id, item_id primary, avg_cost_base numeric(20,6), last_cost_base,
+                    updated_at          -- محمي بإذن inventory.cost.view
+item_warehouse_settings  company_id, item_id, warehouse_id, min_stock
+batches             company_id, item_id, batch_no, expiry_date date null, production_date null
+                    unique(company_id, item_id, batch_no)
+stock_balances      company_id, warehouse_id, item_id, batch_id null, qty numeric(20,6)
+                    unique nulls not distinct (warehouse_id, item_id, batch_id)
+stock_moves         company_id, branch_id, warehouse_id, item_id, batch_id null,
+                    move_date timestamptz, qty numeric(20,6),   -- + وارد، − صادر، بالوحدة الأساسية
+                    unit_cost_base numeric(20,6), move_type text, source_type, source_id, source_line_id
+                    index(company_id, item_id, move_date) · index(source_type, source_id)
+stock_transfers     company_id, number, from_warehouse_id, to_warehouse_id, status
+                    ('draft','sent','received','cancelled'), sent_at, received_at, notes
+stock_transfer_lines transfer_id, item_id, item_unit_id, batch_id, qty_sent, qty_received, notes
+stock_counts        company_id, warehouse_id, number, scope jsonb, status
+                    ('in_progress','review','posted','cancelled'), started_at
+stock_count_lines   count_id, item_id, batch_id, book_qty_at_start, counted_qty, counted_by, counted_at
+stock_adjustments   company_id, warehouse_id, number, reason ('expired','damaged','lost','other'),
+                    status, notes                      -- الإتلاف/الهالك
+stock_adjustment_lines adjustment_id, item_id, batch_id, qty, notes
+```
+- «بضاعة في الطريق»: مخزن افتراضي نظامي واحد لكل شركة (`warehouses.kind = 'transit'`) **[قرار تقني]**؛ الإرسال يحوّل إليه والاستلام يحوّل منه، فيبقى منطق الحركات موحداً.
+- `stock_balances` يُحدّث فقط من `private.apply_stock_move()` داخل معاملة الترحيل.
+
+## 3. المبيعات ونقطة البيع (PRD 04)
+
+```text
+customers           company_id, code, name, phone, address, price_list_id, currency,
+                    credit_limit numeric null, payment_terms_days int null,
+                    all_branches bool default true, is_cash_customer bool, is_active, notes
+customer_branches   customer_id, branch_id
+sales_quotes        company_id, branch_id, number, customer_id, quote_date, valid_until, currency,
+                    exchange_rate, status, totals...
+sales_quote_lines   ...
+sales_invoices      company_id, branch_id, warehouse_id, number, invoice_date, customer_id,
+                    price_list_id, currency, exchange_rate,
+                    subtotal, discount_total, tax_total, total, total_base, paid_amount, balance_due,
+                    status ('draft','posted','cancelled'), origin ('backoffice','pos'),
+                    terminal_id null, shift_id null, client_uuid uuid null,   -- معرّف الجهاز
+                    client_created_at timestamptz null, sold_at_rate_age_minutes int null,
+                    share_token text null, notes, posted_at, posted_by
+                    unique(company_id, client_uuid) where client_uuid not null    -- منع التكرار
+sales_invoice_lines invoice_id, line_no, item_id, item_unit_id, qty, unit_price, discount,
+                    tax_id, tax_amount, line_total, base_qty, weight_from_barcode bool
+sales_invoice_line_batches line_id, batch_id, base_qty      -- توزيع FEFO
+sales_returns       نفس بنية الفاتورة + original_invoice_id null
+sales_return_lines  ... + original_line_id null
+document_payments   company_id, document_type ('sales_invoice','sales_return','purchase_invoice',...),
+                    document_id, method ('cash','bank','credit'), cash_account_id null,
+                    currency, amount, amount_base, reference, attachment_path
+```
+
+نقطة البيع:
+```text
+pos_shifts          company_id, branch_id, terminal_id, cashier_member_id, opened_at, closed_at,
+                    opening_cash, expected_cash, counted_cash, difference, status, client_uuid,
+                    denominations jsonb null
+pos_cash_movements  shift_id, type ('in','out'), amount, reason, client_uuid
+pos_quick_buttons   company_id, branch_id, item_unit_id, position, label
+sync_batches        company_id, terminal_id, received_at, invoice_count, result jsonb
+sync_issues         company_id, terminal_id, client_uuid, payload jsonb, error_code, error_detail,
+                    status ('open','resolved','discarded'), resolved_by, resolved_at
+share_links         company_id, token text unique, document_type, document_id, created_by,
+                    revoked_at, expires_at null       -- token = 32 بايت عشوائية base64url
+```
+
+## 4. المشتريات (PRD 05)
+
+```text
+suppliers           company_id, code, name, phone, address, currency, payment_terms_days, is_active
+purchase_orders     company_id, branch_id, number, supplier_id, order_date, currency, exchange_rate, status, totals
+purchase_order_lines ...
+purchase_invoices   company_id, branch_id, warehouse_id, number, supplier_invoice_no, invoice_date,
+                    supplier_id, currency, exchange_rate, subtotal, discount_total, tax_total,
+                    extra_costs_total, total, total_base, paid_amount, balance_due, status, notes
+purchase_invoice_lines invoice_id, item_id, item_unit_id, qty, unit_cost, discount, tax_id,
+                    batch_no, expiry_date, production_date, allocated_extra_cost_base, line_total
+purchase_invoice_extra_costs invoice_id, description, amount, account_id
+purchase_returns / purchase_return_lines   (+ batch_id إلزامي للمتتبعة)
+```
+
+## 5. الموارد البشرية (PRD 06)
+
+```text
+departments         company_id, name_ar
+employees           company_id, branch_id, department_id, code, full_name, phone, job_title,
+                    hire_date, end_date, status, pay_method, bank_ref, member_id null, notes
+employee_salary     company_id, employee_id, effective_from, basic numeric, currency   -- محمي hr.payroll.view
+pay_components      company_id, code, name_ar, kind ('allowance','deduction','employer_contribution'),
+                    calc ('fixed','percent_of_basic'), default_value, account_id, liability_account_id
+employee_components company_id, employee_id, component_id, value, effective_from, effective_to
+attendance_days     company_id, employee_id, day date, status ('present','absent','leave','late','off'),
+                    late_minutes, overtime_hours, leave_type_id, source ('manual','import'), recorded_by
+                    unique(employee_id, day)
+leave_types         company_id, name_ar, is_paid, annual_days
+leave_balances      company_id, employee_id, leave_type_id, year, entitled, used
+employee_advances   company_id, employee_id, number, amount, installment_amount, start_month date,
+                    status, voucher_id
+advance_installments advance_id, month date, amount, status ('scheduled','deducted','postponed'), payroll_line_id
+payroll_runs        company_id, branch_id null, month date, number, status ('draft','approved','paid','cancelled'),
+                    exchange_rate, totals jsonb, approved_by, approved_at
+payroll_lines       run_id, employee_id, branch_id, basic, allowances, deductions, absence_deduction,
+                    advance_deduction, overtime, adjustments, net, details jsonb
+payroll_adjustments line_id, amount, reason
+hr_settings         company_id, absence_divisor int default 30, late_rule jsonb, overtime_rate numeric
+```
+- كل جداول الرواتب: سياسة `select` بشرط `has_permission('hr.payroll.view')`. `attendance_days` تُقرأ بإذن `hr.attendance.manage` أو `hr.payroll.view`.
+
+## 6. الاشتراكات والمنصة
+
+```text
+plans               code, name, max_branches, price_monthly, currency, is_active    -- بلا company_id
+subscription_events company_id, event ('activated','extended','suspended','note'), plan_code,
+                    period_start, period_end, amount, payment_note, created_by (platform admin)
+```
+- `companies.status` يُحدّث فقط عبر RPCs المنصة. الدالة `private.company_write_allowed(company)` تحسب الحالة الفعلية من التواريخ (بلا `pg_cron`).
+
+## 7. الاستيراد
+
+```text
+import_jobs         company_id, kind, file_name, row_count, status ('validated','applied','failed'),
+                    errors jsonb, created_by
+```
+- الواجهة تقرأ الملف وترسل صفوفاً JSON إلى `import_<kind>_validate` ثم `import_<kind>_apply` (حتى 5,000 صف لكل استدعاء **[قرار تقني]**).
+
+## 8. الفهارس الإلزامية (فحص في CI)
+- كل `company_id` (غالباً كأول عمود في فهرس مركّب).
+- كل مفتاح أجنبي.
+- `(company_id, status, <date>)` لكل جدول مستندات.
+- اختبار pgTAP يفشل إذا وُجد مفتاح أجنبي بلا فهرس (استعلام الكشف المرجعي من إرشادات Supabase).

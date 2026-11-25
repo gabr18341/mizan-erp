@@ -1,0 +1,962 @@
+# ميزان — مخطط قاعدة البيانات (ERD)
+
+> المرجع: TRD 01 (الأساس) وTRD 02 (الجداول) وTRD 07 (الالتزامات). التاريخ: 2026-11-25 · الحالة: مسودة للمراجعة.
+> المخططات بصيغة Mermaid، وتظهر رسوماً في GitHub وفي أغلب محررات Markdown.
+
+## اصطلاحات تنطبق على كل الجداول (غير مرسومة لتبقى المخططات مقروءة)
+
+- **`company_id uuid not null → companies.id`** في كل جدول أعمال: هو مفتاح العزل في RLS، وأول عمود في الفهارس المركّبة. لا يُرسم سهمه في المخططات 2 إلى 6.
+- **المفتاح الأساسي** `id uuid` في كل جدول. فواتير نقطة البيع: `id = client_uuid` الذي أنشأه الجهاز.
+- **أعمدة مشتركة**: `created_at`, `created_by`, `updated_at`, `updated_by`.
+- **المال** `numeric(20,4)` · **أسعار الصرف** `numeric(20,8)` · **الكميات** `numeric(20,6)` (تظهر في المخططات كـ `numeric`).
+- **المراجع متعددة الأشكال** (polymorphic): `journal_entries.source_type/source_id` و`stock_moves.source_type/source_id` و`document_payments.document_type/document_id` تشير إلى المستند المصدر في أي وحدة؛ تُرسم كخط منقط في المخطط 7 فقط.
+- **المخططات**: `public` (الجداول + RPC)، `private` (دوال داخلية وعدّادات حد الطلبات)، `audit` (سجل التدقيق).
+
+---
+
+## 1. المنصة والعزل والصلاحيات
+
+```mermaid
+erDiagram
+    auth_users ||--o| profiles : "ملف المستخدم"
+    auth_users ||--o{ company_members : "عضو في"
+    auth_users ||--o| platform_admins : "مدير منصة"
+
+    companies ||--o{ branches : "تملك"
+    companies ||--o{ company_members : "أعضاء"
+    companies ||--o{ company_role_overrides : "تعديل أذونات"
+    companies ||--o{ subscription_events : "أحداث الاشتراك"
+    companies ||--o{ fiscal_years : "سنوات مالية"
+    companies ||--o{ document_sequences : "سلاسل الترقيم"
+    companies ||--o{ share_links : "روابط عامة"
+    companies ||--o{ import_jobs : "عمليات استيراد"
+    companies ||--o{ audit_log : "سجل التدقيق"
+    plans ||--o{ subscription_events : "الباقة"
+
+    branches ||--o{ warehouses : "مخازن"
+    branches ||--o{ pos_terminals : "أجهزة بيع"
+    branches ||--o{ document_sequences : "ترقيم الفرع"
+    company_members ||--o{ member_branches : "نطاق الفروع"
+    branches ||--o{ member_branches : ""
+    roles ||--o{ company_members : "دور"
+    roles ||--o{ role_permissions : "أذونات ثابتة"
+    roles ||--o{ company_role_overrides : ""
+    fiscal_years ||--o{ fiscal_periods : "فترات شهرية"
+
+    companies {
+        uuid id PK
+        text name
+        text activity_type "supermarket / wholesale / other"
+        text base_currency "SDG ثابتة"
+        text status "trial / active / past_due / read_only / suspended"
+        timestamptz trial_ends_at
+        timestamptz subscription_ends_at
+        int max_branches
+        jsonb settings "الوحدات المخفية، التقريب، الطباعة"
+    }
+    branches {
+        uuid id PK
+        uuid company_id FK
+        text code UK "فريد داخل الشركة"
+        text name_ar
+        text name_en
+        text phone
+        boolean is_active
+        jsonb settings
+    }
+    warehouses {
+        uuid id PK
+        uuid company_id FK
+        uuid branch_id FK
+        text code
+        text name_ar
+        text kind "normal / transit"
+        boolean is_default_sales
+        boolean is_active
+    }
+    pos_terminals {
+        uuid id PK
+        uuid company_id FK
+        uuid branch_id FK
+        text code UK "مثل KH1"
+        text status "pending / active / revoked"
+        text device_fingerprint
+        uuid approved_by FK
+        timestamptz last_sync_at
+    }
+    company_members {
+        uuid id PK
+        uuid company_id FK
+        uuid user_id FK "auth.users"
+        text role FK
+        boolean all_branches
+        text status "invited / active / suspended"
+        text pin_hash "bcrypt"
+    }
+    member_branches {
+        uuid member_id PK,FK
+        uuid branch_id PK,FK
+    }
+    roles {
+        text code PK "owner, branch_manager, cashier, ..."
+        text name_ar
+    }
+    role_permissions {
+        text role_code PK,FK
+        text permission PK "sales.invoice.post ..."
+    }
+    company_role_overrides {
+        uuid company_id PK,FK
+        text role_code PK,FK
+        text permission PK
+        boolean granted
+    }
+    platform_admins {
+        uuid user_id PK,FK
+    }
+    profiles {
+        uuid user_id PK,FK
+        text full_name
+        text phone
+        text locale
+        uuid last_company_id
+    }
+    plans {
+        text code PK
+        int max_branches
+        numeric price_monthly
+    }
+    subscription_events {
+        uuid id PK
+        uuid company_id FK
+        text event "activated / extended / suspended / note"
+        text plan_code FK
+        date period_start
+        date period_end
+        text payment_note
+    }
+    fiscal_years {
+        uuid id PK
+        uuid company_id FK
+        date start_date
+        date end_date
+        text status
+    }
+    fiscal_periods {
+        uuid id PK
+        uuid fiscal_year_id FK
+        date start_date
+        date end_date
+        text status "open / closed"
+    }
+    document_sequences {
+        uuid company_id PK,FK
+        uuid branch_id PK,FK
+        text doc_type PK
+        text prefix
+        bigint next_value
+    }
+    share_links {
+        uuid id PK
+        uuid company_id FK
+        text token UK "32 بايت عشوائية"
+        text document_type
+        uuid document_id
+        timestamptz revoked_at
+    }
+    import_jobs {
+        uuid id PK
+        uuid company_id FK
+        text kind
+        text status "validated / applied / failed"
+        jsonb errors
+    }
+    audit_log {
+        bigint id PK "audit.log"
+        uuid company_id FK
+        timestamptz occurred_at
+        uuid user_id
+        uuid member_id
+        uuid branch_id
+        uuid terminal_id
+        text action
+        text table_name
+        uuid record_id
+        jsonb old_data
+        jsonb new_data
+        uuid approved_by
+    }
+```
+
+---
+
+## 2. الحسابات والعملات
+
+```mermaid
+erDiagram
+    accounts ||--o{ accounts : "حساب أب"
+    accounts ||--o{ account_mappings : "مربوط بعملية"
+    branches ||--o{ account_mappings : "تخصيص للفرع"
+    accounts ||--o{ journal_lines : "حركات"
+    journal_entries ||--|{ journal_lines : "سطور (متوازنة)"
+    journal_entries ||--o| journal_entries : "قيد عكسي لـ"
+    branches ||--o{ journal_entries : ""
+    accounts ||--o{ cash_accounts : "صندوق / بنك"
+    branches ||--o{ cash_accounts : ""
+    cash_accounts ||--o{ vouchers : "سندات"
+    vouchers ||--o{ voucher_allocations : "تخصيص لمستندات"
+    accounts ||--o{ taxes : "حسابا الضريبة"
+
+    accounts {
+        uuid id PK
+        uuid company_id FK
+        uuid parent_id FK
+        text code UK
+        text name_ar
+        text type "asset / liability / equity / revenue / expense"
+        boolean is_group
+        text currency "SDG / USD"
+        text system_key UK "cash, ar, ap, inventory ..."
+        boolean is_active
+    }
+    account_mappings {
+        uuid id PK
+        uuid company_id FK
+        uuid branch_id FK "null = الشركة"
+        text key "sales, cogs, fx_diff ..."
+        uuid account_id FK
+    }
+    exchange_rates {
+        uuid id PK
+        uuid company_id FK
+        text currency "USD"
+        numeric rate "مقابل الجنيه"
+        timestamptz effective_at
+        uuid entered_by
+    }
+    journal_entries {
+        uuid id PK
+        uuid company_id FK
+        uuid branch_id FK
+        date entry_date
+        text number
+        text status "draft / posted / reversed"
+        text source_type "المستند المصدر"
+        uuid source_id
+        uuid reversal_of FK
+        timestamptz posted_at
+    }
+    journal_lines {
+        uuid id PK
+        uuid entry_id FK
+        int line_no
+        uuid account_id FK
+        uuid branch_id FK
+        date entry_date "منسوخ للأداء"
+        numeric debit "بالجنيه"
+        numeric credit "بالجنيه"
+        text currency
+        numeric amount_currency
+        numeric exchange_rate
+        text party_type "customer / supplier / employee"
+        uuid party_id
+    }
+    cash_accounts {
+        uuid id PK
+        uuid company_id FK
+        uuid branch_id FK
+        uuid account_id FK
+        text kind "cash / bank"
+        text currency
+    }
+    vouchers {
+        uuid id PK
+        uuid company_id FK
+        uuid branch_id FK
+        text type "receipt / payment / transfer / expense"
+        text number
+        date voucher_date
+        text status
+        uuid cash_account_id FK
+        text party_type
+        uuid party_id
+        text currency
+        numeric exchange_rate
+        numeric amount
+        numeric amount_base
+        text reference "رقم عملية بنكك"
+        text attachment_path
+    }
+    voucher_allocations {
+        uuid id PK
+        uuid voucher_id FK
+        text document_type
+        uuid document_id
+        numeric amount
+        numeric fx_diff_base "فرق العملة المحقق"
+    }
+    taxes {
+        uuid id PK
+        uuid company_id FK
+        text name_ar
+        numeric rate
+        boolean is_inclusive
+        uuid account_out FK
+        uuid account_in FK
+    }
+```
+
+---
+
+## 3. الأصناف والمخازن
+
+```mermaid
+erDiagram
+    item_categories ||--o{ item_categories : "تصنيف أب"
+    item_categories ||--o{ items : ""
+    units ||--o{ items : "الوحدة الأساسية"
+    items ||--|{ item_units : "وحدات"
+    units ||--o{ item_units : ""
+    item_units ||--o{ item_barcodes : "باركودات"
+    price_lists ||--o{ item_prices : ""
+    item_units ||--o{ item_prices : "سعر لكل وحدة"
+    item_units ||--o{ branch_item_prices : "سعر خاص للفرع"
+    items ||--o| item_costs : "التكلفة (محمية)"
+    items ||--o{ batches : "تشغيلات"
+    items ||--o{ item_warehouse_settings : "حد أدنى لكل مخزن"
+    warehouses ||--o{ stock_balances : "أرصدة"
+    items ||--o{ stock_balances : ""
+    batches ||--o{ stock_balances : ""
+    warehouses ||--o{ stock_moves : "حركات"
+    items ||--o{ stock_moves : ""
+    batches ||--o{ stock_moves : ""
+    stock_transfers ||--|{ stock_transfer_lines : ""
+    warehouses ||--o{ stock_transfers : "من / إلى"
+    stock_counts ||--|{ stock_count_lines : ""
+    warehouses ||--o{ stock_counts : ""
+    stock_adjustments ||--|{ stock_adjustment_lines : ""
+    warehouses ||--o{ stock_adjustments : ""
+
+    items {
+        uuid id PK
+        uuid company_id FK
+        text code UK
+        text name_ar "فهرس pg_trgm"
+        text name_en
+        uuid category_id FK
+        text kind "stock / service"
+        uuid base_unit_id FK
+        text price_currency "SDG ثابت / USD مربوط"
+        uuid tax_id FK
+        boolean track_batches
+        boolean is_weighed
+        text scale_code UK "رمز الميزان"
+        int expiry_alert_days
+        numeric min_stock
+        boolean is_active
+    }
+    item_categories {
+        uuid id PK
+        uuid company_id FK
+        uuid parent_id FK
+        text name_ar
+    }
+    units {
+        uuid id PK
+        uuid company_id FK
+        text name_ar "حبة، كرتونة، كيلو"
+    }
+    item_units {
+        uuid id PK
+        uuid item_id FK
+        uuid unit_id FK
+        numeric factor "عدد الوحدات الأساسية"
+    }
+    item_barcodes {
+        uuid id PK
+        uuid item_id FK
+        uuid item_unit_id FK
+        text barcode UK "فريد داخل الشركة"
+    }
+    price_lists {
+        uuid id PK
+        uuid company_id FK
+        text name_ar "قطاعي، جملة، نصف جملة"
+        boolean is_default
+    }
+    item_prices {
+        uuid id PK
+        uuid price_list_id FK
+        uuid item_id FK
+        uuid item_unit_id FK
+        numeric price "بعملة الصنف"
+    }
+    branch_item_prices {
+        uuid id PK
+        uuid branch_id FK
+        uuid price_list_id FK
+        uuid item_unit_id FK
+        numeric price
+    }
+    item_costs {
+        uuid item_id PK,FK
+        numeric avg_cost_base "المتوسط المرجّح بالجنيه"
+        numeric last_cost_base
+    }
+    item_warehouse_settings {
+        uuid item_id PK,FK
+        uuid warehouse_id PK,FK
+        numeric min_stock
+    }
+    batches {
+        uuid id PK
+        uuid item_id FK
+        text batch_no UK
+        date expiry_date
+        date production_date
+    }
+    stock_balances {
+        uuid id PK
+        uuid warehouse_id FK
+        uuid item_id FK
+        uuid batch_id FK "null للأصناف غير المتتبعة"
+        numeric qty "بالوحدة الأساسية، قد تكون سالبة"
+    }
+    stock_moves {
+        uuid id PK
+        uuid branch_id FK
+        uuid warehouse_id FK
+        uuid item_id FK
+        uuid batch_id FK
+        timestamptz move_date
+        numeric qty "+ وارد / - صادر"
+        numeric unit_cost_base
+        text move_type
+        text source_type
+        uuid source_id
+        uuid source_line_id
+    }
+    stock_transfers {
+        uuid id PK
+        text number
+        uuid from_warehouse_id FK
+        uuid to_warehouse_id FK
+        text status "draft / sent / received / cancelled"
+    }
+    stock_transfer_lines {
+        uuid id PK
+        uuid transfer_id FK
+        uuid item_id FK
+        uuid item_unit_id FK
+        uuid batch_id FK
+        numeric qty_sent
+        numeric qty_received
+    }
+    stock_counts {
+        uuid id PK
+        uuid warehouse_id FK
+        text number
+        jsonb scope
+        text status "in_progress / review / posted / cancelled"
+        timestamptz started_at
+    }
+    stock_count_lines {
+        uuid id PK
+        uuid count_id FK
+        uuid item_id FK
+        uuid batch_id FK
+        numeric book_qty_at_start
+        numeric counted_qty
+    }
+    stock_adjustments {
+        uuid id PK
+        uuid warehouse_id FK
+        text number
+        text reason "expired / damaged / lost / other"
+        text status
+    }
+    stock_adjustment_lines {
+        uuid id PK
+        uuid adjustment_id FK
+        uuid item_id FK
+        uuid batch_id FK
+        numeric qty
+    }
+```
+
+---
+
+## 4. المبيعات ونقطة البيع
+
+```mermaid
+erDiagram
+    price_lists ||--o{ customers : "قائمة افتراضية"
+    customers ||--o{ customer_branches : "فروع مسموحة"
+    branches ||--o{ customer_branches : ""
+    customers ||--o{ sales_quotes : ""
+    sales_quotes ||--|{ sales_quote_lines : ""
+    customers ||--o{ sales_invoices : ""
+    branches ||--o{ sales_invoices : ""
+    warehouses ||--o{ sales_invoices : ""
+    sales_invoices ||--|{ sales_invoice_lines : ""
+    sales_invoice_lines ||--o{ sales_invoice_line_batches : "توزيع FEFO"
+    batches ||--o{ sales_invoice_line_batches : ""
+    sales_invoices ||--o{ sales_returns : "مرتجع من"
+    sales_returns ||--|{ sales_return_lines : ""
+    sales_invoice_lines ||--o{ sales_return_lines : "السطر الأصلي"
+    pos_terminals ||--o{ pos_shifts : "ورديات"
+    company_members ||--o{ pos_shifts : "الكاشير"
+    pos_shifts ||--o{ sales_invoices : "فواتير الوردية"
+    pos_shifts ||--o{ pos_cash_movements : "حركات الدرج"
+    pos_terminals ||--o{ sync_batches : "دفعات مزامنة"
+    pos_terminals ||--o{ sync_issues : "مشاكل مزامنة"
+    branches ||--o{ pos_quick_buttons : ""
+    item_units ||--o{ pos_quick_buttons : ""
+
+    customers {
+        uuid id PK
+        uuid company_id FK
+        text code UK
+        text name "فهرس pg_trgm"
+        text phone "واتساب"
+        uuid price_list_id FK
+        text currency "SDG / USD"
+        numeric credit_limit
+        int payment_terms_days
+        boolean all_branches
+        boolean is_cash_customer
+        boolean is_active
+    }
+    customer_branches {
+        uuid customer_id PK,FK
+        uuid branch_id PK,FK
+    }
+    sales_quotes {
+        uuid id PK
+        uuid branch_id FK
+        uuid customer_id FK
+        text number
+        date quote_date
+        date valid_until
+        text status
+    }
+    sales_quote_lines {
+        uuid id PK
+        uuid quote_id FK
+        uuid item_unit_id FK
+        numeric qty
+        numeric unit_price
+    }
+    sales_invoices {
+        uuid id PK "= client_uuid لفواتير الجهاز"
+        uuid company_id FK
+        uuid branch_id FK
+        uuid warehouse_id FK
+        text number
+        date invoice_date
+        uuid customer_id FK
+        uuid price_list_id FK
+        text currency
+        numeric exchange_rate
+        numeric total
+        numeric total_base
+        numeric balance_due
+        text status "draft / posted / cancelled"
+        text origin "backoffice / pos"
+        uuid terminal_id FK
+        uuid shift_id FK
+        uuid client_uuid UK "منع التكرار"
+        timestamptz client_created_at
+        text share_token
+    }
+    sales_invoice_lines {
+        uuid id PK
+        uuid invoice_id FK
+        int line_no
+        uuid item_id FK
+        uuid item_unit_id FK
+        numeric qty
+        numeric unit_price
+        numeric discount
+        uuid tax_id FK
+        numeric tax_amount
+        numeric line_total
+        numeric base_qty
+        boolean weight_from_barcode
+    }
+    sales_invoice_line_batches {
+        uuid line_id PK,FK
+        uuid batch_id PK,FK
+        numeric base_qty
+    }
+    sales_returns {
+        uuid id PK
+        uuid branch_id FK
+        uuid original_invoice_id FK
+        text number
+        text status
+        numeric total
+    }
+    sales_return_lines {
+        uuid id PK
+        uuid return_id FK
+        uuid original_line_id FK
+        uuid batch_id FK
+        numeric qty
+    }
+    pos_shifts {
+        uuid id PK
+        uuid branch_id FK
+        uuid terminal_id FK
+        uuid cashier_member_id FK
+        timestamptz opened_at
+        timestamptz closed_at
+        numeric opening_cash
+        numeric expected_cash
+        numeric counted_cash
+        numeric difference
+        uuid client_uuid UK
+    }
+    pos_cash_movements {
+        uuid id PK
+        uuid shift_id FK
+        text type "in / out"
+        numeric amount
+        text reason
+        uuid client_uuid UK
+    }
+    pos_quick_buttons {
+        uuid id PK
+        uuid branch_id FK
+        uuid item_unit_id FK
+        int position
+    }
+    sync_batches {
+        uuid id PK
+        uuid terminal_id FK
+        timestamptz received_at
+        int invoice_count
+        jsonb result
+    }
+    sync_issues {
+        uuid id PK
+        uuid terminal_id FK
+        uuid client_uuid
+        jsonb payload
+        text error_code
+        text status "open / resolved / discarded"
+        uuid resolved_by
+    }
+```
+
+---
+
+## 5. المشتريات
+
+```mermaid
+erDiagram
+    suppliers ||--o{ purchase_orders : ""
+    purchase_orders ||--|{ purchase_order_lines : ""
+    suppliers ||--o{ purchase_invoices : ""
+    branches ||--o{ purchase_invoices : ""
+    warehouses ||--o{ purchase_invoices : "المخزن المستلم"
+    purchase_invoices ||--|{ purchase_invoice_lines : ""
+    purchase_invoices ||--o{ purchase_invoice_extra_costs : "نقل، تخليص"
+    accounts ||--o{ purchase_invoice_extra_costs : ""
+    purchase_invoices ||--o{ purchase_returns : "مرتجع من"
+    purchase_returns ||--|{ purchase_return_lines : ""
+    batches ||--o{ purchase_return_lines : "التشغيلة المرتجعة"
+
+    suppliers {
+        uuid id PK
+        uuid company_id FK
+        text code UK
+        text name
+        text phone "واتساب"
+        text currency "SDG / USD"
+        int payment_terms_days
+        boolean is_active
+    }
+    purchase_orders {
+        uuid id PK
+        uuid branch_id FK
+        uuid supplier_id FK
+        text number
+        date order_date
+        text currency
+        text status
+    }
+    purchase_order_lines {
+        uuid id PK
+        uuid order_id FK
+        uuid item_unit_id FK
+        numeric qty
+        numeric unit_cost
+    }
+    purchase_invoices {
+        uuid id PK
+        uuid company_id FK
+        uuid branch_id FK
+        uuid warehouse_id FK
+        text number
+        text supplier_invoice_no
+        date invoice_date
+        uuid supplier_id FK
+        text currency
+        numeric exchange_rate "سعر الصفقة"
+        numeric extra_costs_total
+        numeric total
+        numeric total_base
+        numeric balance_due
+        text status
+    }
+    purchase_invoice_lines {
+        uuid id PK
+        uuid invoice_id FK
+        uuid item_id FK
+        uuid item_unit_id FK
+        numeric qty
+        numeric unit_cost
+        numeric discount
+        uuid tax_id FK
+        text batch_no "إلزامي للمتتبعة"
+        date expiry_date
+        numeric allocated_extra_cost_base
+        numeric line_total
+    }
+    purchase_invoice_extra_costs {
+        uuid id PK
+        uuid invoice_id FK
+        text description
+        numeric amount
+        uuid account_id FK
+    }
+    purchase_returns {
+        uuid id PK
+        uuid branch_id FK
+        uuid original_invoice_id FK
+        text number
+        text status
+    }
+    purchase_return_lines {
+        uuid id PK
+        uuid return_id FK
+        uuid item_id FK
+        uuid batch_id FK
+        numeric qty
+    }
+```
+
+---
+
+## 6. الموارد البشرية والرواتب
+
+```mermaid
+erDiagram
+    branches ||--o{ employees : ""
+    departments ||--o{ employees : ""
+    company_members |o--o| employees : "الكاشير موظف أيضاً"
+    employees ||--o{ employee_salary : "تاريخ الراتب"
+    employees ||--o{ employee_components : "بدلات وخصومات"
+    pay_components ||--o{ employee_components : ""
+    accounts ||--o{ pay_components : "الحساب المرتبط"
+    employees ||--o{ attendance_days : "حضور"
+    leave_types ||--o{ attendance_days : ""
+    employees ||--o{ leave_balances : ""
+    leave_types ||--o{ leave_balances : ""
+    employees ||--o{ employee_advances : "سلف"
+    employee_advances ||--|{ advance_installments : "أقساط"
+    vouchers ||--o| employee_advances : "سند الصرف"
+    payroll_runs ||--|{ payroll_lines : ""
+    employees ||--o{ payroll_lines : ""
+    payroll_lines ||--o{ payroll_adjustments : "مكافأة، جزاء"
+    payroll_lines ||--o{ advance_installments : "قسط مخصوم"
+
+    employees {
+        uuid id PK
+        uuid company_id FK
+        uuid branch_id FK
+        uuid department_id FK
+        text code UK
+        text full_name
+        text phone
+        text job_title
+        date hire_date
+        date end_date
+        text status
+        text pay_method "cash / bank"
+        uuid member_id FK
+    }
+    departments {
+        uuid id PK
+        uuid company_id FK
+        text name_ar
+    }
+    employee_salary {
+        uuid id PK "محمي: hr.payroll.view"
+        uuid employee_id FK
+        date effective_from
+        numeric basic
+        text currency
+    }
+    pay_components {
+        uuid id PK
+        uuid company_id FK
+        text code
+        text kind "allowance / deduction / employer_contribution"
+        text calc "fixed / percent_of_basic"
+        numeric default_value
+        uuid account_id FK
+        uuid liability_account_id FK
+    }
+    employee_components {
+        uuid id PK
+        uuid employee_id FK
+        uuid component_id FK
+        numeric value
+        date effective_from
+        date effective_to
+    }
+    attendance_days {
+        uuid id PK
+        uuid employee_id FK
+        date day UK "مع employee_id"
+        text status "present / absent / leave / late / off"
+        int late_minutes
+        numeric overtime_hours
+        uuid leave_type_id FK
+        text source "manual / import"
+    }
+    leave_types {
+        uuid id PK
+        uuid company_id FK
+        text name_ar
+        boolean is_paid
+        int annual_days
+    }
+    leave_balances {
+        uuid id PK
+        uuid employee_id FK
+        uuid leave_type_id FK
+        int year
+        numeric entitled
+        numeric used
+    }
+    employee_advances {
+        uuid id PK
+        uuid employee_id FK
+        text number
+        numeric amount
+        numeric installment_amount
+        date start_month
+        text status
+        uuid voucher_id FK
+    }
+    advance_installments {
+        uuid id PK
+        uuid advance_id FK
+        date month
+        numeric amount
+        text status "scheduled / deducted / postponed"
+        uuid payroll_line_id FK
+    }
+    payroll_runs {
+        uuid id PK
+        uuid company_id FK
+        uuid branch_id FK "null = كل الفروع"
+        date month
+        text number
+        text status "draft / approved / paid / cancelled"
+        numeric exchange_rate
+        uuid approved_by
+    }
+    payroll_lines {
+        uuid id PK
+        uuid run_id FK
+        uuid employee_id FK
+        uuid branch_id FK
+        numeric basic
+        numeric allowances
+        numeric deductions
+        numeric absence_deduction
+        numeric advance_deduction
+        numeric overtime
+        numeric net
+    }
+    payroll_adjustments {
+        uuid id PK
+        uuid line_id FK
+        numeric amount
+        text reason
+    }
+```
+
+`hr_settings` (سطر واحد لكل شركة: `absence_divisor`, `late_rule`, `overtime_rate`) غير مرسوم.
+
+---
+
+## 7. الصورة الكاملة: كيف تترابط الوحدات
+
+كل مستند مرحّل في أي وحدة يُنتج **قيداً** في الحسابات، والمستندات التي تحرّك البضاعة تُنتج **حركات مخزون**. الخطوط المنقطة مراجع متعددة الأشكال (`source_type` + `source_id`).
+
+```mermaid
+erDiagram
+    companies ||--o{ branches : ""
+    companies ||--o{ company_members : ""
+    branches ||--o{ warehouses : ""
+    branches ||--o{ pos_terminals : ""
+
+    sales_invoices }o..|| journal_entries : "قيد البيع"
+    sales_returns }o..|| journal_entries : "قيد المرتجع"
+    purchase_invoices }o..|| journal_entries : "قيد الشراء"
+    vouchers }o..|| journal_entries : "قيد السند"
+    payroll_runs }o..|| journal_entries : "قيد الرواتب"
+    stock_adjustments }o..|| journal_entries : "قيد الإتلاف والجرد"
+
+    sales_invoices ||..o{ stock_moves : "صادر"
+    sales_returns ||..o{ stock_moves : "وارد"
+    purchase_invoices ||..o{ stock_moves : "وارد"
+    purchase_returns ||..o{ stock_moves : "صادر"
+    stock_transfers ||..o{ stock_moves : "صادر ثم وارد"
+    stock_counts ||..o{ stock_moves : "تسوية"
+    stock_adjustments ||..o{ stock_moves : "إتلاف"
+
+    sales_invoices ||..o{ document_payments : "طرق الدفع"
+    purchase_invoices ||..o{ document_payments : "طرق الدفع"
+    cash_accounts ||--o{ document_payments : "الصندوق / البنك"
+
+    journal_entries ||--|{ journal_lines : ""
+    stock_moves }o--|| stock_balances : "تحدّث الرصيد"
+
+    document_payments {
+        uuid id PK
+        uuid company_id FK
+        text document_type
+        uuid document_id
+        text method "cash / bank / credit"
+        uuid cash_account_id FK
+        text currency
+        numeric amount
+        numeric amount_base
+        text reference
+        text attachment_path
+    }
+```
+
+---
+
+## 8. خارج المخطط العام: مخطط `private`
+
+| الجدول | الغرض | المرجع |
+|---|---|---|
+| `private.rate_counters` (unlogged) | عدّادات حد الطلبات بنافذة دقيقة | TRD 07 §1.2 |
+| `private.rate_limit_rules` | الحدود القابلة للضبط | TRD 07 §1.3 |
+
+## 9. ثوابت تتحقق منها الاختبارات (TRD 06 §2)
+
+1. لكل `journal_entries`: مجموع `debit` = مجموع `credit` في سطورها.
+2. لكل (مخزن، صنف، تشغيلة): `stock_balances.qty` = مجموع `stock_moves.qty`.
+3. رصيد حساب المخزون = مجموع `stock_balances.qty × item_costs.avg_cost_base`.
+4. رصيد كل عميل/مورد في `journal_lines` (حسب `party_id`) = كشف حسابه.
+5. لكل مستند مرحّل: قيد واحد فقط (`unique(company_id, source_type, source_id)` على القيود المرحّلة).
+6. لكل فاتورة جهاز: `client_uuid` لا يتكرر (`unique(company_id, client_uuid)`).

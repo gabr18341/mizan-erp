@@ -1,0 +1,150 @@
+# TRD 03 — فهرس دوال RPC
+
+> كل الدوال في `public`، `security definer`، `search_path = ''`، تعيد `jsonb`، وأول معامل `p_company_id uuid`. النمط في TRD 01 §6.
+> الأسماء: `<module>_<entity>_<action>`. التوقيع لا يتغير بعد النشر.
+
+## 1. أخطاء موحدة
+
+| الرمز | المعنى |
+|---|---|
+| `NOT_AUTHENTICATED` | لا جلسة |
+| `NOT_A_MEMBER` | المستخدم ليس عضواً نشطاً |
+| `INSUFFICIENT_PERMISSION` | الإذن غير متوفر (`detail.permission`) |
+| `BRANCH_OUT_OF_SCOPE` | الفرع خارج نطاق المستخدم |
+| `SUBSCRIPTION_READ_ONLY` | الشركة في وضع القراءة فقط |
+| `VALIDATION_FAILED` | `detail.errors: [{field, code}]` |
+| `NOT_FOUND` | — |
+| `DOCUMENT_NOT_DRAFT` | محاولة تعديل/ترحيل مستند غير مسودة |
+| `PERIOD_CLOSED` | التاريخ في فترة مقفلة |
+| `UNBALANCED_ENTRY` | قيد غير متوازن |
+| `CREDIT_LIMIT_EXCEEDED` | تجاوز حد الائتمان (`detail.limit, detail.balance`) |
+| `BATCH_REQUIRED` | صنف متتبع بلا تشغيلة |
+| `INSUFFICIENT_BATCH_QTY` | مرتجع شراء/تحويل يتجاوز كمية التشغيلة |
+| `APPROVAL_REQUIRED` | يحتاج موافقة مشرف (`detail.reason`) |
+| `INVALID_APPROVER` | PIN المشرف خاطئ أو لا يملك الإذن |
+| `TERMINAL_NOT_ACTIVE` | جهاز POS غير معتمد |
+| `DUPLICATE` | قيمة فريدة مكررة (`detail.field`) |
+| `IN_USE` | لا يمكن الحذف/الإيقاف لوجود حركات |
+| `RATE_LIMITED` | تجاوز حد الطلبات؛ HTTP 429 (`detail.retry_after` بالثواني) — TRD 07 §1 |
+
+التحذيرات غير المانعة تُعاد في `warnings: [{code, detail}]` (مثل `NEGATIVE_STOCK`, `RATE_STALE`, `EXPIRED_BATCH`).
+
+## 2. الموافقات
+الدوال التي قد تحتاج موافقة تقبل `p_approval jsonb default null` = `{approver_member_id, pin}`؛ تتحقق عبر `private.verify_approval(company, approver, pin, permission)` وتسجّل `approved_by` في التدقيق.
+
+## 3. المنصة والإعداد
+
+| الدالة | الإذن | الوصف |
+|---|---|---|
+| `onboarding_create_company(p_payload)` | مستخدم مسجّل | ينشئ الشركة، الفرع والمخزن الرئيسيين، دليل الحسابات من القالب، الربط، السلاسل، العضوية (owner)، السنة والفترات، قائمة الأسعار الافتراضية، العميل النقدي، المخزن الانتقالي. (بلا `p_company_id`) |
+| `company_update_settings` | `settings.manage` | |
+| `branch_upsert` / `warehouse_upsert` | `settings.manage` | يتحقق من حد الفروع في الباقة |
+| `member_invite` / `member_update` / `member_suspend` | `members.manage` | |
+| `member_accept_invite(p_token)` | مستخدم مسجّل | |
+| `member_set_pin(p_pin)` | العضو نفسه | يخزّن `crypt(pin, gen_salt('bf'))` |
+| `terminal_register(p_branch_id, p_fingerprint, p_name)` | `pos.use` | يُنشئ جهازاً `pending` |
+| `terminal_approve` / `terminal_revoke` | `settings.manage` أو مدير الفرع | |
+| `role_override_set` | owner | تشغيل/إيقاف الأذونات الحساسة |
+| `exchange_rate_set(p_currency, p_rate)` | `rates.manage` | |
+| `audit_log_list(p_filters)` | `audit.view` | |
+| `share_link_create(p_doc_type, p_doc_id)` / `share_link_revoke` | إذن قراءة المستند | |
+| `public_document_view(p_token)` | **anon** | المستند المرتبط بالرمز فقط؛ لا يقبل `company_id` |
+| `admin_company_list`, `admin_subscription_activate`, `admin_subscription_extend`, `admin_company_suspend` | `platform_admins` | بيانات الاشتراك فقط |
+
+## 4. الحسابات
+
+| الدالة | الإذن |
+|---|---|
+| `account_upsert`, `account_deactivate` | `accounting.accounts.manage` |
+| `account_mapping_set` | `accounting.accounts.manage` |
+| `journal_save_draft`, `journal_post`, `journal_reverse` | `accounting.journal.post` |
+| `voucher_save_draft`, `voucher_post`, `voucher_cancel` | `cash.vouchers.post` (نوع expense ⇒ `cash.expense.post` متاح للمالك ومدير الفرع) |
+| `fiscal_period_close`, `fiscal_period_reopen` | `accounting.period.close` / owner |
+| `fiscal_year_close` | `accounting.period.close` |
+| `opening_balances_apply(p_rows)` | `accounting.opening` |
+| `tax_upsert` | `settings.manage` |
+
+## 5. الأصناف والمخازن
+
+| الدالة | الإذن |
+|---|---|
+| `item_upsert(p_payload)` — الصنف + الوحدات + الباركودات + الأسعار | `inventory.items.manage` |
+| `item_prices_bulk_update(p_scope, p_percent)` | `inventory.prices.manage` |
+| `price_list_upsert`, `branch_price_set` | `inventory.prices.manage` |
+| `barcode_generate(p_item_unit_id)` | `inventory.items.manage` |
+| `stock_transfer_save_draft`, `stock_transfer_send`, `stock_transfer_receive(p_lines)`, `stock_transfer_cancel` | `inventory.transfer` (+ نطاق الفرع لكل طرف) |
+| `stock_count_start`, `stock_count_record(p_lines)`, `stock_count_submit`, `stock_count_post` | `inventory.count` / `inventory.count.post` |
+| `stock_adjustment_post` | `inventory.adjust` |
+| `opening_stock_apply(p_rows)` | `inventory.opening` |
+
+القراءة المركّبة (بدل الاستعلامات المتعددة):
+- `item_lookup(p_query, p_branch_id)` — بحث بالاسم/الرمز/الباركود مع السعر المحسوب بالجنيه للفرع.
+- `scale_barcode_parse(p_barcode)` — نفس منطق الواجهة؛ للاختبار والتحقق الخادمي.
+
+## 6. المبيعات
+
+| الدالة | الإذن |
+|---|---|
+| `customer_upsert`, `customer_deactivate` | `sales.customers.manage` |
+| `sales_quote_save`, `sales_quote_to_invoice` | `sales.invoice.create` |
+| `sales_invoice_save_draft(p_payload)` | `sales.invoice.create` |
+| `sales_invoice_post(p_invoice_id, p_approval)` | `sales.invoice.post` (+ `sales.credit.override` / `sales.discount.approve` عند الحاجة) |
+| `sales_invoice_cancel(p_invoice_id, p_reason)` | `sales.invoice.cancel` |
+| `sales_return_post(p_payload, p_approval)` | `sales.return.post` |
+| `customer_receipt_post(p_payload)` — تحصيل + تخصيص + فرق عملة | `sales.receipt.post` |
+| `customer_statement(p_customer_id, p_from, p_to)` | `sales.customers.view` |
+
+## 7. نقطة البيع (TRD 04)
+
+| الدالة | الإذن |
+|---|---|
+| `pos_bootstrap(p_terminal_id)` — حزمة البيانات الكاملة للجهاز | `pos.use` + جهاز نشط |
+| `pos_delta(p_terminal_id, p_since)` — التغييرات منذ آخر تحديث + سعر الصرف الحالي؛ تُستدعى عند الأحداث فقط (TRD 04 §3) | `pos.use` |
+| `pos_sync(p_terminal_id, p_batch jsonb)` — ورديات، حركات درج، فواتير، مرتجعات، إقفالات | `pos.use` (التفويض بالعضو المسجّل في كل مستند) |
+| `pos_shift_open`, `pos_shift_close` (مسار متصل؛ بدون اتصال تمر عبر `pos_sync`) | `pos.use` |
+| `sync_issue_resolve(p_issue_id, p_action, p_payload)` | `pos.sync.resolve` (مدير فرع/محاسب) |
+
+## 8. المشتريات
+
+| الدالة | الإذن |
+|---|---|
+| `supplier_upsert` | `purchases.suppliers.manage` |
+| `purchase_order_save`, `purchase_order_from_shortages(p_warehouse_id)` | `purchases.order.create` |
+| `purchase_invoice_save_draft`, `purchase_invoice_post`, `purchase_invoice_cancel` | `purchases.invoice.post` |
+| `purchase_return_post` | `purchases.return.post` |
+| `supplier_payment_post` | `purchases.payment.post` |
+
+## 9. الموارد البشرية
+
+| الدالة | الإذن |
+|---|---|
+| `employee_upsert`, `employee_salary_set`, `employee_component_set` | `hr.employees.manage` |
+| `attendance_record(p_rows)`, `attendance_import(p_rows)` | `hr.attendance.manage` |
+| `advance_create`, `advance_installment_postpone` | `hr.advances.manage` |
+| `payroll_run_create(p_month, p_branch_id)` — يحسب السطور | `hr.payroll.prepare` |
+| `payroll_line_adjust` | `hr.payroll.prepare` |
+| `payroll_run_approve` — قيد الاستحقاق | `hr.payroll.post` |
+| `payroll_run_pay(p_cash_account_id, p_employee_ids)` | `hr.payroll.post` |
+
+## 10. التقارير (قراءة فقط، `p_write = false`)
+
+`report_owner_dashboard`, `report_sales_summary`, `report_item_profitability`, `report_shift_z`, `report_ar_aging`, `report_ap_aging`, `report_stock_balances`, `report_stock_valuation`, `report_item_card`, `report_low_stock`, `report_expiry`, `report_slow_moving`, `report_trial_balance`, `report_income_statement`, `report_balance_sheet`, `report_general_ledger`, `report_cash_movement`, `report_tax`, `report_fx_differences`, `report_payroll_summary`.
+
+- كل دالة تقرير تقبل `p_filters jsonb` (الفترة، الفروع، …) وتُرشّح الفروع بتقاطع المطلوب مع نطاق المستخدم.
+- التقارير المالية/التكلفة تتحقق من `reports.profit.view` أو `inventory.cost.view`.
+
+## 11. الدوال الداخلية المشتركة (`private`)
+
+| الدالة | الغرض |
+|---|---|
+| `authorize`, `is_member`, `can_access_branch`, `has_permission`, `verify_approval` | التفويض |
+| `next_number` | الترقيم |
+| `assert_period_open`, `first_open_date` | الفترات |
+| `current_rate(company, currency, at)` | سعر الصرف الساري |
+| `post_journal(company, branch, date, source_type, source_id, lines jsonb)` | إنشاء قيد متوازن من أي وحدة |
+| `apply_stock_move(...)` | حركة + رصيد + تكلفة متوسطة |
+| `allocate_fefo(company, warehouse, item, base_qty)` | توزيع التشغيلات |
+| `round_money`, `round_to_step` | التقريب |
+| `audit_trigger`, `audit_event` | التدقيق |
+
+هذه هي المساعدات المبررة لأنها تُستدعى من أكثر من RPC أو من سياسات RLS؛ لا تُضاف دوال مساعدة أخرى إلا بمبرر مماثل.

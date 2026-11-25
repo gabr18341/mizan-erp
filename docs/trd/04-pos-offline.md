@@ -1,0 +1,129 @@
+# TRD 04 — نقطة البيع بدون اتصال وبروتوكول المزامنة
+
+> المرجع: PRD 04 §5. **[قرار تقني]** = للمراجعة.
+
+## 1. المكونات
+
+```
+/pos/[terminalId]  (صفحة عميل بالكامل، 'use client')
+  ├─ Service Worker (Serwist): يخزّن هيكل التطبيق والخطوط والأيقونات (precache)
+  ├─ Dexie (IndexedDB): قاعدة "mizan-pos-<companyId>"
+  ├─ catalog-sync: يحدّث البيانات المرجعية (bootstrap / delta)
+  ├─ outbox: طابور المستندات غير المرفوعة
+  └─ sync-worker: يرفع الطابور ويعالج النتائج
+```
+
+- مسار `/pos` يجب أن يعمل بعد إعادة تحميل الصفحة بدون شبكة ⇒ الصفحة ومكوناتها في precache، وكل بياناتها من IndexedDB (لا Server Components في مسار POS).
+- الجلسة: رمز Supabase المحفوظ يُجدّد عند الاتصال. بدون اتصال تُعتمد هوية الكاشير على **PIN محلي** فقط.
+
+## 2. مخطط IndexedDB [قرار تقني]
+
+| المخزن | المفتاح | المحتوى |
+|---|---|---|
+| `meta` | key | `terminal`, `company`, `branch`, `lastBootstrapAt`, `lastDeltaAt`, `numberCounter`, `subscriptionEndsAt`, `schemaVersion` |
+| `items` | id | الصنف + وحداته + ضريبته |
+| `barcodes` | barcode | `{item_id, item_unit_id}` |
+| `prices` | item_unit_id | السعر بعملة الصنف (بعد تطبيق سعر الفرع) |
+| `rates` | currency | `{rate, effective_at}` |
+| `stock` | `[item_id+batch_id]` | الكمية التقريبية + `expiry_date` (للتنبيه وFEFO) |
+| `customers` | id | العملاء المسموح لهم بالفرع + `balance`, `credit_limit`, `snapshot_at` |
+| `users` | member_id | الاسم، الدور، الأذونات، `pin_hash` (bcrypt)، حد الخصم |
+| `quickButtons` | position | |
+| `settings` | key | الضريبة، التقريب، صيغة باركود الميزان، الطباعة، قوالب واتساب |
+| `outbox` | client_uuid | المستند كاملاً + `status` (`pending`,`sending`,`synced`,`rejected`) + `attempts` + `lastError` |
+| `shifts` | client_uuid | الوردية الحالية والسابقة غير المرفوعة |
+| `held` | id | الفواتير المعلّقة (محلية فقط، لا تُرفع) |
+
+- كل المبالغ تُخزّن كنصوص عشرية وتُحسب بمكتبة عشرية (`decimal.js`) لا بـ `number` **[قرار تقني]**.
+
+## 3. التهيئة والتحديث
+
+1. **تسجيل الجهاز** (متصل، أول مرة): `terminal_register` ⇒ حالة `pending` ⇒ المالك/مدير الفرع يعتمد ⇒ الجهاز يستلم `terminal_id` و`code`.
+2. **Bootstrap**: `pos_bootstrap(terminal_id)` يعيد كل البيانات المرجعية للفرع (مضغوطة gzip عبر HTTP). الحجم المتوقع لـ 10,000 صنف: أقل من 3MB **[تقدير]**.
+3. **Delta وسعر الصرف** (قرار المالك — بلا أي استطلاع دوري): طلب واحد `pos_delta(terminal_id, since)` عبر Route Handler (`GET /api/pos/delta`) يعيد الصفوف المتغيرة منذ `since` (بالاعتماد على `updated_at` + جداول الحذف المنطقي) **ومعها سعر الصرف الحالي**، فلا يوجد طلب منفصل للسعر. يُستدعى عند أحداث محددة فقط:
+   - عند فتح الوردية؛
+   - عند عودة الشبكة بعد انقطاع (حدث `online`)؛
+   - عند عودة الكاشير إلى الشاشة بعد ابتعاده عنها (حدث `visibilitychange` إلى `visible`).
+   مع حد أدنى 60 ثانية بين طلبين متتاليين حتى لا تتكرر الطلبات عند تبديل الشاشة بسرعة **[قرار تقني]**. لا يُستخدم Realtime ولا اتصال مباشر من المتصفح بـ Supabase (TRD 08). كل طلبات الجهاز (bootstrap، delta، المزامنة) تمر بطبقة Actions.
+   **الأثر المقبول**: إذا غيّر المالك السعر أو صنفاً والكاشير يعمل دون انقطاع، يصل التغيير عند أول حدث من الثلاثة؛ وكل فاتورة تحفظ السعر الذي صدرت به، والخادم يقبل سعر الفاتورة كما هو (§4)، فلا أثر محاسبي. تنبيه «السعر أقدم من 24 ساعة» يبقى كما هو.
+4. إذا مرّ أكثر من 7 أيام على آخر bootstrap يُعاد كاملاً.
+
+## 4. إنشاء فاتورة على الجهاز
+
+```ts
+type PosInvoice = {
+  client_uuid: string;          // UUIDv7
+  number: string;               // `${terminal.code}-${String(counter).padStart(6,'0')}`
+  shift_client_uuid: string;
+  cashier_member_id: string;
+  approver_member_id?: string;  // إن احتاجت موافقة PIN
+  client_created_at: string;    // ISO مع المنطقة
+  customer_id: string | null;   // null = العميل النقدي
+  customer_snapshot?: { name: string; phone: string };  // عميل نقدي باسم وهاتف
+  currency: 'SDG';
+  rate_used: { USD: string; effective_at: string };
+  lines: Array<{ item_id; item_unit_id; qty; unit_price; discount; tax_id; tax_amount;
+                 line_total; weight_from_barcode: boolean; suggested_batches?: [...] }>;
+  totals: { subtotal; discount_total; tax_total; total };
+  payments: Array<{ method: 'cash'|'bank'|'credit'|'cash_usd'; amount; currency; reference?; }>;
+  change_due: string;
+  type: 'invoice' | 'return';
+  original_client_uuid?: string; original_invoice_id?: string;
+};
+```
+
+- العدّاد يزداد ويُحفظ **في نفس معاملة IndexedDB** التي تحفظ الفاتورة في `outbox`.
+- الطباعة تحدث بعد نجاح الحفظ المحلي فقط.
+- **سياسة الأسعار**: الخادم يقبل `unit_price` و`line_total` كما هي (ما دفعه الزبون) ولا يعيد حسابها؛ يسجّل فرق السعر عن السعر الحالي في `warnings` فقط. خصم يتجاوز حد الكاشير دون `approver_member_id` صالح ⇒ تُقبل الفاتورة لكن تُفتح `sync_issue` للمراجعة **[قرار تقني]** — لأن البيع حدث فعلاً والنقود استُلمت.
+
+## 5. بروتوكول المزامنة
+
+**الطلب**: `pos_sync(terminal_id, batch)` حيث `batch = { shifts: [...], cash_movements: [...], invoices: [...], shift_closes: [...] }`، بحد أقصى 50 مستنداً لكل طلب، مرتبة زمنياً **[قرار تقني]**.
+
+**المعالجة على الخادم** (لكل مستند في معاملة فرعية — `begin ... exception ... end` في plpgsql):
+1. `client_uuid` موجود مسبقاً ⇒ أعد `{status:'duplicate', id, number}` (idempotent).
+2. تحقق: الجهاز نشط وتابع للشركة والفرع، العضو (`cashier_member_id`) عضو نشط بإذن `pos.use` في هذا الفرع وقت إنشاء المستند.
+3. حدّد تاريخ الترحيل: `client_created_at::date` إن كانت الفترة مفتوحة، وإلا `first_open_date` مع تحذير `POSTED_IN_LATER_PERIOD`.
+4. أنشئ الفاتورة (`origin='pos'`) ⇒ `allocate_fefo` من الأرصدة الفعلية (يتجاهل `suggested_batches` عند الاختلاف) ⇒ `apply_stock_move` (يسمح بالسالب ⇒ `NEGATIVE_STOCK`) ⇒ القيد ⇒ التدقيق.
+5. نجاح ⇒ `{status:'posted', id, number}`. فشل ⇒ أدخل في `sync_issues` وأعد `{status:'rejected', issue_id, error_code}`.
+
+**الرد**: `{ results: [{client_uuid, status, id?, issue_id?, warnings?}], server_time }`.
+
+**الجهاز**:
+- `posted`/`duplicate` ⇒ `outbox.status='synced'`؛ تُحذف المستندات المتزامنة بعد 30 يوماً **[قرار تقني]**.
+- `rejected` ⇒ `status='rejected'` وتبقى ظاهرة في الجهاز؛ تُحل من لوحة `sync_issues` على الخادم (تصحيح الصنف/العميل ثم إعادة الترحيل من الحمولة المحفوظة في الخادم)، ثم تحدّث `pos_delta` حالتها على الجهاز.
+- خطأ شبكة/مهلة ⇒ إعادة محاولة بتأخير أسي (2، 4، 8 … حتى 5 دقائق) مع jitter؛ الطلب نفسه يعاد كما هو (الأمان من idempotency).
+- الطابور يُرفع بالترتيب؛ الورديات قبل فواتيرها.
+
+**المعرّفات على الخادم**: `sales_invoices.id = client_uuid` نفسه **[قرار تقني]** ⇒ الروابط والمراجع ثابتة بين الجهاز والخادم.
+
+## 6. الوردية بدون اتصال
+- فتح/حركات درج/إقفال تُنشأ محلياً بـ `client_uuid` وتُرفع ضمن الدفعات.
+- الإقفال المحلي يحسب `expected_cash` من فواتير الوردية المحلية؛ الخادم يعيد الحساب ويسجّل أي اختلاف كتحذير.
+- تقرير Z يُطبع محلياً من بيانات الجهاز.
+
+## 7. الأمان على الجهاز
+- PIN: `pin_hash` bcrypt بكلفة 10؛ قفل بعد 5 محاولات خاطئة لمدة 5 دقائق **[قرار تقني]**. (ملاحظة: PIN من 4–6 أرقام قابل للتخمين لمن يملك الجهاز وأدوات المطور؛ الخطر مقبول لأن PIN يتحكم في الموافقات المحلية فقط، وكل موافقة تُراجع في التدقيق، والخادم يتحقق من صلاحية العضو.)
+- تسجيل الخروج من Supabase أو إلغاء اعتماد الجهاز ⇒ مسح قاعدة IndexedDB **بعد** رفع الطابور (مع تحذير إن بقيت مستندات غير مرفوعة).
+- انتهاء الاشتراك: إنشاء الفواتير يتوقف عندما `now > subscriptionEndsAt + 3 أيام` (PRD 01 §6).
+- لا تُخزّن التكلفة أو بيانات الأرباح على الجهاز.
+
+## 8. باركود الميزان (منطق مشترك)
+```
+input: 13 رقماً، يبدأ بأحد البادئات المهيأة
+prefix(2) | scale_code(N=5) | value(5) | check(1)
+value: weight_grams ⇒ qty = value / 1000 (كغ)  |  price ⇒ amount = value / 10^decimals
+```
+- يُنفّذ في `src/lib/pos/scale-barcode.ts` وفي `public.scale_barcode_parse` مع **نفس جدول حالات الاختبار** للطرفين.
+
+## 9. الطباعة
+- قالب HTML/CSS لكل مقاس (`@page { size: 80mm auto; margin: 0 }`) داخل `iframe` مخفي ثم `print()`.
+- QR في الإيصال: رابط `share/<token>`؛ بدون اتصال يُنشئ الجهاز الرمز محلياً (32 بايت عشوائية) ويرسله مع الفاتورة فيُسجّل في `share_links` عند المزامنة ⇒ الرابط يعمل بعد الرفع **[قرار تقني]**. (يُعدّل PRD 04 §6: بدون اتصال يمكن إرسال الرابط أيضاً، ويعمل بعد المزامنة.)
+
+## 10. حالات الاختبار الإلزامية (Playwright + pgTAP)
+1. بيع 500 فاتورة بدون اتصال ثم الاتصال ⇒ 500 فاتورة مرحّلة، صفر تكرار.
+2. قطع الشبكة بعد إرسال الطلب وقبل استلام الرد ⇒ إعادة الإرسال ⇒ `duplicate` ولا تكرار.
+3. جهازان بدون اتصال يبيعان آخر قطعة ⇒ الاثنتان تُرحّلان، الرصيد −1، تحذير `NEGATIVE_STOCK`.
+4. صنف أُوقف بعد إنشاء الفاتورة على الجهاز ⇒ `rejected` + `sync_issue`، باقي الدفعة تُرحّل.
+5. إعادة تحميل الصفحة بدون شبكة ⇒ شاشة البيع تعمل والطابور محفوظ.
+6. فاتورة بتاريخ فترة أُقفلت ⇒ تُرحّل في أول يوم مفتوح مع تحذير.
