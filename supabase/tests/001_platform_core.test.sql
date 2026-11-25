@@ -47,11 +47,31 @@ begin
        ('settings.manage', 'members.manage')),
     0::bigint, 'settings.manage and members.manage are owner-only');
   return next is(
-    (select count(distinct permission) from public.role_permissions where permission in
-      ('settings.manage','members.manage','pos.use','rates.manage','audit.view','sales.invoice.post',
-       'inventory.cost.view','reports.profit.view','hr.payroll.view','pos.price.override',
-       'sales.discount.approve','accounting.period.close')),
-    12::bigint, 'permission catalogue contains the sampled TRD 03 keys');
+    (select array_agg(distinct permission order by permission) from public.role_permissions),
+    array[
+      'accounting.accounts.manage', 'accounting.journal.post', 'accounting.opening',
+      'accounting.period.close', 'accounting.settings.manage', 'audit.view',
+      'cash.expense.post', 'cash.vouchers.post', 'hr.advances.manage',
+      'hr.attendance.manage', 'hr.employees.manage', 'hr.payroll.post',
+      'hr.payroll.prepare', 'hr.payroll.view', 'hr.view',
+      'inventory.adjust', 'inventory.cost.view', 'inventory.count',
+      'inventory.count.post', 'inventory.items.manage', 'inventory.opening',
+      'inventory.prices.manage', 'inventory.transfer', 'members.manage',
+      'pos.price.override', 'pos.sync.resolve', 'pos.use',
+      'purchases.invoice.post', 'purchases.order.create', 'purchases.payment.post',
+      'purchases.return.post', 'purchases.suppliers.manage', 'rates.manage',
+      'reports.profit.view', 'sales.credit.override', 'sales.customers.manage',
+      'sales.customers.view', 'sales.discount.approve', 'sales.invoice.cancel',
+      'sales.invoice.create', 'sales.invoice.post', 'sales.receipt.post',
+      'sales.return.post', 'settings.manage', 'terminals.manage']::text[],
+    'exact permission catalogue (45 keys)');
+  return next is(
+    (select string_agg(role_code, ',' order by role_code) from public.role_permissions
+      where permission = 'accounting.settings.manage'),
+    'accountant,external_accountant,owner', 'accounting.settings.manage: owner and accountants');
+  return next is(
+    (select count(*) from public.role_permissions where permission = 'settings.manage' and role_code <> 'owner'),
+    0::bigint, 'accountants do not get settings.manage');
 end $$;
 
 create or replace function tests.test_platform_core_03_constraints()
@@ -59,6 +79,7 @@ returns setof text language plpgsql as $$
 declare
   v_user uuid := tests.create_user('c@example.com');
   v_company uuid := tests.create_company_fixture(v_user, 2);
+  v_other uuid := tests.create_company_fixture(tests.create_user('o@example.com'), 1);
 begin
   return next throws_ok(
     $q$insert into public.companies (name, status) values ('x', 'bogus')$q$,
@@ -88,6 +109,24 @@ begin
     format($q$insert into public.company_members (company_id, role, status, invited_email)
               values (%L, 'cashier', 'invited', 'new@example.com')$q$, v_company),
     'invited member may have no user yet');
+  return next throws_ok(
+    format($q$insert into public.warehouses (company_id, branch_id, code, name_ar)
+              values (%L, (select id from public.branches where company_id = %L), 'X1', 'x')$q$,
+           v_company, v_other),
+    '23503', null, 'warehouse cannot reference another company''s branch');
+  return next throws_ok(
+    format($q$insert into public.warehouses (company_id, code, name_ar, kind, is_default_sales)
+              values (%L, 'T3', 'x', 'transit', true)$q$, v_company),
+    '23514', null, 'transit warehouse cannot be default sales');
+  return next throws_ok(
+    format($q$insert into public.member_branches (company_id, member_id, branch_id)
+              values (%L, (select id from public.company_members where company_id = %L limit 1),
+                      (select id from public.branches where company_id = %L))$q$,
+           v_company, v_company, v_other),
+    '23503', null, 'member_branches cannot reference another company''s branch');
+  return next throws_ok(
+    format($q$delete from public.companies where id = %L$q$, v_company),
+    '23503', null, 'deleting a company with children is restricted');
   return next throws_ok(
     format($q$insert into public.pos_terminals (company_id, branch_id, code, name, status)
               values (%L, (select id from public.branches where company_id = %L and code = 'B1'),
@@ -123,7 +162,7 @@ begin
   perform tests.as_anon();
   return next is(current_user::text, 'anon', 'as_anon switches role');
   perform tests.as_postgres();
-  return next isnt(current_user::text, 'authenticated', 'as_postgres resets role');
+  return next is(current_user::text, session_user::text, 'as_postgres resets role to the session user');
 end $$;
 
 create or replace function tests.test_platform_core_05_grants()

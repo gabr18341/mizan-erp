@@ -11,6 +11,7 @@ create schema if not exists audit;
 
 revoke all on schema private, audit from public, anon, authenticated;
 
--- Functions created later in these schemas by the migration role are closed by default.
-alter default privileges in schema private revoke execute on functions from public, anon, authenticated;
-alter default privileges in schema audit revoke execute on functions from public, anon, authenticated;
+-- NOTE: per-schema default privileges cannot remove the global default EXECUTE-to-PUBLIC on functions,
+-- so nothing is set here. Every migration that creates functions in private/audit MUST end with
+--   revoke execute on all functions in schema private, audit from public, anon, authenticated;
+-- (TRD 01 §2). Invariant tests.test_invariants_08_private_no_execute enforces it.

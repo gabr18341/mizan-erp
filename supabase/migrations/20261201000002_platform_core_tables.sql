@@ -22,7 +22,7 @@ create table public.companies (
   timezone             text not null default 'Africa/Khartoum',
   status               text not null default 'trial'
                          check (status in ('trial', 'active', 'past_due', 'read_only', 'suspended')),
-  plan_code            text references public.plans (code),
+  plan_code            text references public.plans (code) on delete restrict,
   trial_ends_at        timestamptz not null default (now() + interval '14 days'),
   subscription_ends_at timestamptz,
   max_branches         int not null default 1 check (max_branches > 0),
@@ -39,7 +39,7 @@ create index companies_status_idx on public.companies (status);
 -- ---------------------------------------------------------------- branches
 create table public.branches (
   id         uuid primary key default gen_random_uuid(),
-  company_id uuid not null references public.companies (id),
+  company_id uuid not null references public.companies (id) on delete restrict,
   code       text not null,
   name_ar    text not null,
   name_en    text,
@@ -59,7 +59,7 @@ create table public.branches (
 -- kind 'transit' = one company-level in-transit warehouse (no branch); 'normal' belongs to a branch.
 create table public.warehouses (
   id               uuid primary key default gen_random_uuid(),
-  company_id       uuid not null references public.companies (id),
+  company_id       uuid not null references public.companies (id) on delete restrict,
   branch_id        uuid,
   code             text not null,
   name_ar          text not null,
@@ -73,8 +73,9 @@ create table public.warehouses (
   updated_by       uuid,
   unique (company_id, code),
   unique (company_id, id),
-  foreign key (company_id, branch_id) references public.branches (company_id, id),
-  check ((kind = 'normal' and branch_id is not null) or (kind = 'transit' and branch_id is null))
+  foreign key (company_id, branch_id) references public.branches (company_id, id) on delete restrict,
+  check ((kind = 'normal' and branch_id is not null) or (kind = 'transit' and branch_id is null)),
+  check (kind = 'normal' or not is_default_sales)
 );
 create index warehouses_company_branch_idx on public.warehouses (company_id, branch_id);
 create unique index warehouses_one_transit_per_company on public.warehouses (company_id) where kind = 'transit';
@@ -88,7 +89,7 @@ create table public.roles (
 );
 
 create table public.role_permissions (
-  role_code  text not null references public.roles (code),
+  role_code  text not null references public.roles (code) on delete restrict,
   permission text not null,
   primary key (role_code, permission)
 );
@@ -98,10 +99,10 @@ create index role_permissions_permission_idx on public.role_permissions (permiss
 -- user_id is null while the member is only invited (set on acceptance, Task 8).
 create table public.company_members (
   id            uuid primary key default gen_random_uuid(),
-  company_id    uuid not null references public.companies (id),
-  user_id       uuid references auth.users (id),
+  company_id    uuid not null references public.companies (id) on delete restrict,
+  user_id       uuid references auth.users (id) on delete restrict,
   invited_email text,
-  role          text not null references public.roles (code),
+  role          text not null references public.roles (code) on delete restrict,
   all_branches  boolean not null default false,
   status        text not null default 'invited' check (status in ('invited', 'active', 'suspended')),
   pin_hash      text,
@@ -116,7 +117,7 @@ create table public.company_members (
 );
 create unique index company_members_invited_email_uq
   on public.company_members (company_id, lower(invited_email)) where user_id is null;
-create index company_members_user_idx on public.company_members (user_id, company_id);
+create index company_members_user_idx on public.company_members (user_id, company_id, status);
 create index company_members_role_idx on public.company_members (role);
 
 -- company_id is repeated here (not in the ERD) so RLS stays a plain company_id check
@@ -127,14 +128,15 @@ create table public.member_branches (
   branch_id  uuid not null,
   created_at timestamptz not null default now(),
   primary key (company_id, member_id, branch_id),
-  foreign key (company_id, member_id) references public.company_members (company_id, id),
-  foreign key (company_id, branch_id) references public.branches (company_id, id)
+  foreign key (company_id, member_id) references public.company_members (company_id, id) on delete restrict,
+  foreign key (company_id, branch_id) references public.branches (company_id, id) on delete restrict
 );
 create index member_branches_company_branch_idx on public.member_branches (company_id, branch_id);
+create index member_branches_member_branch_idx on public.member_branches (member_id, branch_id);
 
 create table public.company_role_overrides (
-  company_id uuid not null references public.companies (id),
-  role_code  text not null references public.roles (code),
+  company_id uuid not null references public.companies (id) on delete restrict,
+  role_code  text not null references public.roles (code) on delete restrict,
   permission text not null,
   granted    boolean not null,
   updated_at timestamptz not null default now(),
@@ -146,13 +148,13 @@ create index company_role_overrides_role_idx on public.company_role_overrides (r
 -- ---------------------------------------------------------------- terminals
 create table public.pos_terminals (
   id                 uuid primary key default gen_random_uuid(),
-  company_id         uuid not null references public.companies (id),
+  company_id         uuid not null references public.companies (id) on delete restrict,
   branch_id          uuid not null,
   code               text not null,
   name               text not null,
   status             text not null default 'pending' check (status in ('pending', 'active', 'revoked')),
   device_fingerprint text,
-  approved_by        uuid references auth.users (id),
+  approved_by        uuid references auth.users (id) on delete restrict,
   approved_at        timestamptz,
   last_seen_at       timestamptz,
   last_sync_at       timestamptz,
@@ -162,14 +164,14 @@ create table public.pos_terminals (
   updated_by         uuid,
   unique (company_id, code),
   unique (company_id, id),
-  foreign key (company_id, branch_id) references public.branches (company_id, id)
+  foreign key (company_id, branch_id) references public.branches (company_id, id) on delete restrict
 );
 create index pos_terminals_company_branch_idx on public.pos_terminals (company_id, branch_id);
 create index pos_terminals_approved_by_idx on public.pos_terminals (approved_by);
 
 -- ---------------------------------------------------------------- platform side
 create table public.platform_admins (
-  user_id    uuid primary key references auth.users (id),
+  user_id    uuid primary key references auth.users (id) on delete restrict,
   created_at timestamptz not null default now(),
   created_by uuid
 );
@@ -179,7 +181,7 @@ create table public.profiles (
   full_name       text,
   phone           text,
   locale          text not null default 'ar' check (locale in ('ar', 'en')),
-  last_company_id uuid references public.companies (id) on delete set null,
+  last_company_id uuid references public.companies (id) on delete restrict,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now()
 );
@@ -187,9 +189,9 @@ create index profiles_last_company_idx on public.profiles (last_company_id);
 
 create table public.subscription_events (
   id           uuid primary key default gen_random_uuid(),
-  company_id   uuid not null references public.companies (id),
+  company_id   uuid not null references public.companies (id) on delete restrict,
   event        text not null check (event in ('activated', 'extended', 'suspended', 'note')),
-  plan_code    text references public.plans (code),
+  plan_code    text references public.plans (code) on delete restrict,
   period_start date,
   period_end   date,
   amount       numeric(20,4),
@@ -225,6 +227,7 @@ insert into public.role_permissions (role_code, permission) values
   ('owner', 'accounting.journal.post'),
   ('owner', 'accounting.opening'),
   ('owner', 'accounting.period.close'),
+  ('owner', 'accounting.settings.manage'),
   ('owner', 'audit.view'),
   ('owner', 'cash.expense.post'),
   ('owner', 'cash.vouchers.post'),
@@ -306,6 +309,7 @@ insert into public.role_permissions (role_code, permission) values
   ('accountant', 'accounting.journal.post'),
   ('accountant', 'accounting.opening'),
   ('accountant', 'accounting.period.close'),
+  ('accountant', 'accounting.settings.manage'),
   ('accountant', 'audit.view'),
   ('accountant', 'cash.expense.post'),
   ('accountant', 'cash.vouchers.post'),
@@ -331,6 +335,7 @@ insert into public.role_permissions (role_code, permission) values
   ('external_accountant', 'accounting.journal.post'),
   ('external_accountant', 'accounting.opening'),
   ('external_accountant', 'accounting.period.close'),
+  ('external_accountant', 'accounting.settings.manage'),
   ('external_accountant', 'audit.view'),
   ('external_accountant', 'cash.expense.post'),
   ('external_accountant', 'cash.vouchers.post'),

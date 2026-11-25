@@ -67,23 +67,29 @@ begin
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname in ('public', 'private') and p.prosecdef
         and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
-        and not exists (select 1 from unnest(coalesce(p.proconfig, '{}'::text[])) cfg
-                         where cfg like 'search_path=%')),
-    '', 'every security definer function sets search_path');
+        and p.prorettype <> 'pg_catalog.event_trigger'::regtype  -- e.g. Supabase's rls_auto_enable
+        and not ('search_path=""' = any (coalesce(p.proconfig, '{}'::text[])))),
+    '', 'every security definer function has search_path = empty string');
 end $$;
 
--- 6: every view is security_invoker
+-- 6: every view is security_invoker (any boolean spelling); materialized views are not allowed at all
 create or replace function tests.test_invariants_06_views_security_invoker()
 returns setof text language plpgsql as $$
 begin
   return next is(
     (select coalesce(string_agg(n.nspname || '.' || c.relname, ', ' order by c.relname), '')
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname in ('public', 'private') and c.relkind in ('v', 'm')
+      where n.nspname in ('public', 'private') and c.relkind = 'v'
         and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
-        and not exists (select 1 from unnest(coalesce(c.reloptions, '{}'::text[])) o
-                         where o in ('security_invoker=true', 'security_invoker=on', 'security_invoker=1'))),
+        and not exists (select 1 from pg_options_to_table(c.reloptions) o
+                         where o.option_name = 'security_invoker' and o.option_value::boolean)),
     '', 'every view has security_invoker');
+  return next is(
+    (select coalesce(string_agg(n.nspname || '.' || c.relname, ', ' order by c.relname), '')
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname in ('public', 'private') and c.relkind = 'm'
+        and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')),
+    '', 'no materialized views in public/private');
 end $$;
 
 -- 7: every public security definer function calls private.authorize(, except the exemptions
@@ -101,4 +107,20 @@ begin
         and p.prorettype <> 'pg_catalog.event_trigger'::regtype  -- e.g. Supabase's rls_auto_enable
         and position('private.authorize(' in p.prosrc) = 0),
     '', 'public security definer functions call private.authorize(');
+end $$;
+
+-- 8: functions in private/audit are not executable by anon/authenticated (TRD 01 §2).
+-- Exemption: private.check_request (Task 6 grants it deliberately).
+create or replace function tests.test_invariants_08_private_no_execute()
+returns setof text language plpgsql as $$
+begin
+  return next is(
+    (select coalesce(string_agg(n.nspname || '.' || p.proname, ', ' order by p.proname), '')
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('private', 'audit')
+        and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+        and not (n.nspname = 'private' and p.proname = 'check_request')
+        and (has_function_privilege('anon', p.oid, 'execute')
+             or has_function_privilege('authenticated', p.oid, 'execute'))),
+    '', 'private/audit functions are not executable by anon/authenticated');
 end $$;
