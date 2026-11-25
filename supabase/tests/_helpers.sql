@@ -79,3 +79,43 @@ begin
 
   return v_company;
 end $$;
+
+-- Sets only the JWT claims (identity for auth.uid()) and stays the current role (postgres).
+-- Needed because private.* has no USAGE for `authenticated`; the functions under test are
+-- security definer and read the identity from auth.uid(), not from current_user.
+create or replace function tests.set_claims(p_user uuid)
+returns void
+language plpgsql
+as $$
+begin
+  reset role;
+  perform set_config('request.jwt.claims',
+    case when p_user is null then jsonb_build_object('role', 'anon')::text
+         else jsonb_build_object('sub', p_user::text, 'role', 'authenticated')::text end, true);
+end $$;
+
+-- Adds an active member (as postgres). p_branch_codes: null = all branches, else the listed codes.
+create or replace function tests.add_member(p_company uuid, p_user uuid, p_role text,
+                                            p_branch_codes text[] default null,
+                                            p_status text default 'active')
+returns uuid
+language plpgsql
+as $$
+declare
+  v_member uuid;
+begin
+  insert into public.company_members (company_id, user_id, role, all_branches, status)
+  values (p_company, p_user, p_role, p_branch_codes is null, p_status)
+  returning id into v_member;
+  if p_branch_codes is not null then
+    insert into public.member_branches (company_id, member_id, branch_id)
+    select p_company, v_member, b.id from public.branches b
+     where b.company_id = p_company and b.code = any (p_branch_codes);
+  end if;
+  return v_member;
+end $$;
+
+create or replace function tests.branch_id(p_company uuid, p_code text)
+returns uuid
+language sql stable
+as $$ select id from public.branches where company_id = p_company and code = p_code $$;
