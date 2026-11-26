@@ -198,3 +198,21 @@ begin
                            and t.tgfoid = 'private.audit_trigger'::regproc)),
     '', 'every public table (except static reference tables) has the audit trigger');
 end $$;
+
+-- 13: RPCs that have a user-keyed rate-limit rule must be VOLATILE. PostgREST runs POST /rpc to
+-- STABLE/IMMUTABLE functions in a READ ONLY transaction, where the rate limit hook cannot write
+-- (it skips counting), so such an RPC would silently escape its limit. Scope 'rpc:<pattern>', * = wildcard.
+create or replace function tests.test_invariants_13_rate_limited_rpcs_volatile()
+returns setof text language plpgsql as $$
+begin
+  return next is(
+    (select coalesce(string_agg(distinct p.proname || ' (' || r.scope || ')', ', '), '')
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       join private.rate_limit_rules r
+         on r.key_type = 'user' and r.scope <> 'rpc:*'
+        and ('rpc:' || p.proname) like replace(replace(replace(r.scope, '\', '\\'), '_', '\_'), '*', '%')
+      where n.nspname = 'public'
+        and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+        and p.provolatile <> 'v'),
+    '', 'rate-limited public RPCs are volatile');
+end $$;
