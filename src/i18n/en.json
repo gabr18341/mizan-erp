@@ -1,5 +1,8 @@
 {
-  "brand": { "name": "Mizan", "tagline": "Your accounts, in balance" },
+  "brand": {
+    "name": "Mizan",
+    "tagline": "Your accounts, in balance"
+  },
   "common": {
     "save": "Save",
     "cancel": "Cancel",
@@ -12,7 +15,10 @@
     "no": "No",
     "skipToContent": "Skip to content"
   },
-  "locale": { "switchTo": "العربية", "label": "Language" },
+  "locale": {
+    "switchTo": "العربية",
+    "label": "Language"
+  },
   "errors": {
     "NOT_AUTHENTICATED": "Sign in, then try again",
     "NOT_A_MEMBER": "You are not a member of this company — ask the owner for an invite",
@@ -71,7 +77,8 @@
       "submit": "Sign in",
       "noAccount": "No account yet?",
       "toSignup": "Create one",
-      "invalid": "Email or password is wrong — check them and try again"
+      "invalid": "Email or password is wrong — check them and try again",
+      "confirmEmail": "Open the confirmation link in your email, then sign in"
     },
     "signup": {
       "title": "Create your account",
@@ -107,7 +114,9 @@
     "intro": "Sign in with the email the invitation was sent to, then accept it.",
     "needLogin": "Sign in or create an account with the invited email to accept.",
     "accept": "Accept invitation",
-    "invalid": "The invitation is invalid or expired — ask the owner for a new one"
+    "invalid": "The invitation is invalid or expired — ask the owner for a new one",
+    "login": "Sign in",
+    "signup": "Create one"
   },
   "shell": {
     "company": "Company",
@@ -115,11 +124,16 @@
     "allBranches": "All branches",
     "nav": "Main navigation",
     "mobileNav": "Bottom navigation",
-    "main": "Content"
+    "main": "Content",
+    "logoutFailed": "Could not sign out — try again"
   },
-  "nav": { "home": "Home", "settings": "Settings", "admin": "Platform admin" },
+  "nav": {
+    "home": "Home",
+    "settings": "Settings",
+    "admin": "Platform admin"
+  },
   "banner": {
-    "trial": "Free trial — ends in {days} days",
+    "trial": "Free trial — {days, plural, =0 {ends today} one {ends in # day} other {ends in # days}}",
     "trialEnded": "The free trial has ended — contact Mizan to activate your subscription",
     "past_due": "Your subscription is overdue — renew before the company goes read-only",
     "read_only": "The company is read-only — renew to create documents",
@@ -154,9 +168,20 @@
       "read_only": "Read-only",
       "suspended": "Suspended"
     },
-    "member": { "invited": "Invite pending", "active": "Active", "suspended": "Suspended" },
-    "terminal": { "pending": "Awaiting approval", "active": "Approved", "revoked": "Revoked" },
-    "branch": { "active": "Active", "inactive": "Inactive" }
+    "member": {
+      "invited": "Invite pending",
+      "active": "Active",
+      "suspended": "Suspended"
+    },
+    "terminal": {
+      "pending": "Awaiting approval",
+      "active": "Approved",
+      "revoked": "Revoked"
+    },
+    "branch": {
+      "active": "Active",
+      "inactive": "Inactive"
+    }
   },
   "settings": {
     "eyebrow": "Settings",
@@ -173,7 +198,12 @@
       "isActive": "Branch is active",
       "codeHint": "A short code shown in invoice numbers, such as KH",
       "saved": "Branch saved",
-      "columns": { "code": "Code", "name": "Name", "phone": "Phone", "status": "Status" }
+      "columns": {
+        "code": "Code",
+        "name": "Name",
+        "phone": "Phone",
+        "status": "Status"
+      }
     },
     "members": {
       "title": "Users",
@@ -193,14 +223,27 @@
       "unknownUser": "User",
       "allBranches": "All branches",
       "empty": "No users yet",
-      "columns": { "user": "User", "role": "Role", "branches": "Branches", "status": "Status" }
+      "columns": {
+        "user": "User",
+        "role": "Role",
+        "branches": "Branches",
+        "status": "Status"
+      }
     },
     "terminals": {
       "title": "POS devices",
       "empty": "No devices registered — they appear here when a cashier first signs in on a device",
       "approve": "Approve",
       "approved": "Device approved",
-      "columns": { "code": "Code", "name": "Name", "branch": "Branch", "status": "Status" }
+      "columns": {
+        "code": "Code",
+        "name": "Name",
+        "branch": "Branch",
+        "status": "Status"
+      },
+      "revoke": "Revoke",
+      "revokeConfirm": "Revoke this device? It cannot sell until it is registered again.",
+      "revoked": "Device revoked"
     }
   },
   "admin": {
@@ -209,7 +252,13 @@
     "filterStatus": "Status",
     "all": "All statuses",
     "empty": "No companies",
-    "columns": { "name": "Company", "status": "Status", "plan": "Plan", "ends": "Ends", "branches": "Branches" },
+    "columns": {
+      "name": "Company",
+      "status": "Status",
+      "plan": "Plan",
+      "ends": "Ends",
+      "branches": "Branches"
+    },
     "activate": "Activate subscription",
     "extend": "Extend",
     "suspend": "Suspend company",
@@ -229,5 +278,12 @@
     "draft": "Save as draft",
     "sold": "Sold"
   },
-  "error": { "title": "This page could not be shown", "retry": "Try again" }
+  "error": {
+    "title": "This page could not be shown",
+    "retry": "Try again"
+  },
+  "meta": {
+    "title": "Mizan",
+    "description": "Cloud business management and accounting"
+  }
 }

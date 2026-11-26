@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import type { CookieOptions } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { safeNext } from "@/lib/actions/safe-next";
 import type { Database } from "@/types/database";
 
 // Next 16 "proxy" (formerly middleware): refreshes the Supabase session cookies and redirects
@@ -51,7 +52,9 @@ export async function proxy(request: NextRequest) {
     }
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    url.search = "";
+    // Keep where the visitor was going; safeNext allows same-origin relative paths only (no open redirect).
+    const next = safeNext(pathname + request.nextUrl.search, "");
+    url.search = next && next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
     return applySession(NextResponse.redirect(url));
   }
   return response;

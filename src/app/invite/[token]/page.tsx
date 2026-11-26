@@ -34,10 +34,10 @@ async function Invite({ params }: { params: Promise<{ token: string }> }) {
           <>
             <p className="mz-body">{t("needLogin")}</p>
             <Button variant="primary" block href={`/login?next=${next}`}>
-              {(await getTranslations("auth.login"))("submit")}
+              {t("login")}
             </Button>
             <Button block href={`/signup?next=${next}`}>
-              {(await getTranslations("auth.login"))("toSignup")}
+              {t("signup")}
             </Button>
           </>
         )}

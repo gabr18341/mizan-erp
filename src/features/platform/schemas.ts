@@ -97,3 +97,6 @@ export type AdminExtendInput = z.infer<typeof adminExtendSchema>;
 
 export const adminSuspendSchema = z.object({ companyId: z.uuid(), reason: text(500) });
 export type AdminSuspendInput = z.infer<typeof adminSuspendSchema>;
+
+export const revokeTerminalSchema = approveTerminalSchema;
+export type RevokeTerminalInput = ApproveTerminalInput;

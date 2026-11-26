@@ -29,7 +29,13 @@ export function LoginForm({ next }: { next: string }) {
   }
 
   // Wrong credentials are one answer, in the voice of the design system: what to do next.
-  const error = form.result && !form.result.ok && form.result.code === "NOT_AUTHENTICATED" ? t("invalid") : form.error;
+  const failed = form.result && !form.result.ok ? form.result : null;
+  const error =
+    failed?.code === "NOT_AUTHENTICATED"
+      ? (failed.detail as { reason?: string } | undefined)?.reason === "email_not_confirmed"
+        ? t("confirmEmail")
+        : t("invalid")
+      : form.error;
 
   return (
     <form onSubmit={onSubmit} className="mz-stack">

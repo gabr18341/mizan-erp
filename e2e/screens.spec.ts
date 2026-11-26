@@ -1,9 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { test } from "@playwright/test";
 
-// Screenshots for review (not committed): .superpowers/ is local. Pages that need a session are captured
+// Screenshots for review, written to Playwright's output dir (never committed, never under .superpowers). Pages that need a session are captured
 // from the /design previews, which render the real components with fabricated sample data.
-const DIR = ".superpowers/sdd/T001-foundation-platform/screens";
+const DIR = "test-results/screens";
 const SIZES = { mobile: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } } as const;
 const PAGES = [
   ["login", "/login"],

@@ -97,6 +97,15 @@ test.describe("direction, language and guards (no database needed)", () => {
     expect(shadow).not.toBe("none");
   });
 
+  test("mobile (390px): tables scroll inside their wrapper, the page itself does not overflow", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const path of ["/design/members", "/design/dashboard"]) {
+      await page.goto(path);
+      const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+      expect(widths.scroll).toBeLessThanOrEqual(widths.inner);
+    }
+  });
+
   test("jsx-a11y reports nothing on the app sources", async () => {
     const eslint = new ESLint({ cwd: process.cwd() });
     const results = await eslint.lintFiles(["src/**/*.tsx"]);
@@ -107,7 +116,8 @@ test.describe("direction, language and guards (no database needed)", () => {
   test("signed-out visitors are sent to /login, whatever company id they try", async ({ page }) => {
     for (const path of ["/", "/onboarding", "/admin", "/00000000-0000-4000-8000-000000000000/settings/members"]) {
       await page.goto(path);
-      await expect(page).toHaveURL(/\/login$/);
+      await expect(page).toHaveURL(/\/login(\?next=.*)?$/);
+      expect(new URL(page.url()).searchParams.get("next") ?? "/").toBe(path);
     }
   });
 });

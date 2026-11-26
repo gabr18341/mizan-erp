@@ -84,9 +84,12 @@ export function AppShell({
             type="button"
             className="mz-btn"
             onClick={async () => {
-              await logout.mutateAsync(undefined);
-              router.replace("/login");
-              router.refresh();
+              // Leave only once signOut succeeded; otherwise stay and say so.
+              const res = await logout.mutateAsync(undefined).catch(() => null);
+              if (res?.ok) {
+                router.replace("/login");
+                router.refresh();
+              }
             }}
           >
             <Icon name="logout" />
@@ -96,8 +99,9 @@ export function AppShell({
         <SideNav items={items} label={t("shell.nav")} />
         <main id="main" className="mz-main">
           <div className="mz-stack mz-stack--lg">
+            {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
             {banner ? (
-              <Banner tone={banner.tone}>{t(banner.key, { days: data.trialDaysLeft ?? 0 })}</Banner>
+              <Banner tone={banner.tone}>{t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}</Banner>
             ) : null}
             {children}
           </div>

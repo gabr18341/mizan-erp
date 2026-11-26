@@ -101,7 +101,7 @@ export function MembersManager({
                       )}
                     </td>
                     <td>{r.has(m.role) ? r(m.role) : m.role}</td>
-                    <td>{m.allBranches ? t("allBranches") : m.branchIds.map(branchName).join("، ")}</td>
+                    <td>{m.allBranches ? t("allBranches") : new Intl.ListFormat(locale, { style: "narrow", type: "unit" }).format(m.branchIds.map(branchName))}</td>
                     <td>
                       <StatusBadge tone={tone(m.status)}>{s(m.status)}</StatusBadge>
                     </td>

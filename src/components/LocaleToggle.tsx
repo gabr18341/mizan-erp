@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { setLocaleAction } from "@/lib/actions/locale";
+import { setLocaleAction } from "@/features/locale/actions";
 
 /** Arabic is the default; this flips to English and back. The label is written in the target language. */
 export function LocaleToggle() {

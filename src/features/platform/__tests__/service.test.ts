@@ -51,4 +51,48 @@ describe("platformService", () => {
     const res = await makePlatformService(fakeRepo()).suspendMember({ companyId: C, memberId: B });
     expect(res).toEqual({ ok: false, code: "INSUFFICIENT_PERMISSION" });
   });
+
+  describe("shellData trialDaysLeft", () => {
+    const shell = (status: string, trialEndsAt: string) => ({
+      userId: "u",
+      company: { id: C, name: "x", status, trialEndsAt },
+      companies: [],
+      role: "owner",
+      allBranches: true,
+      branches: [],
+      can: { settings: true, members: true, terminals: true },
+    });
+    const run = async (status: string, ends: string, now: string) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(now));
+      try {
+        const repo = { shellData: vi.fn(async () => shell(status, ends)) } as unknown as PlatformRepo;
+        return (await makePlatformService(repo).shellData(C))?.trialDaysLeft;
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+
+    it("rounds partial days up and reaches 0 at the end", async () => {
+      expect(await run("trial", "2026-12-10T00:00:00Z", "2026-12-09T12:00:00Z")).toBe(1);
+      expect(await run("trial", "2026-12-10T00:00:00Z", "2026-12-10T00:00:00Z")).toBe(0);
+      expect(await run("trial", "2026-12-10T00:00:00Z", "2026-11-26T00:00:00Z")).toBe(14);
+    });
+
+    it("goes negative after the end and is null when not on trial", async () => {
+      expect(await run("trial", "2026-12-10T00:00:00Z", "2026-12-12T00:00:00Z")).toBe(-2);
+      expect(await run("active", "2026-12-10T00:00:00Z", "2026-12-01T00:00:00Z")).toBeNull();
+    });
+
+    it("passes null through for a non-member", async () => {
+      const repo = { shellData: vi.fn(async () => null) } as unknown as PlatformRepo;
+      expect(await makePlatformService(repo).shellData(C)).toBeNull();
+    });
+  });
+
+  it("revokeTerminal passes company and terminal ids to the RPC wrapper", async () => {
+    const repo = { terminalRevoke: vi.fn(async () => ok({ id: B })) } as unknown as PlatformRepo;
+    await makePlatformService(repo).revokeTerminal({ companyId: C, terminalId: B });
+    expect(repo.terminalRevoke).toHaveBeenCalledWith(C, B);
+  });
 });

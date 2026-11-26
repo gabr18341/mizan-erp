@@ -64,4 +64,16 @@ describe("proxy", () => {
     const res = await proxy(req("/login"));
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });
+
+  it("keeps the original path as ?next= on the login redirect", async () => {
+    const res = await proxy(req("/co-1/settings/members?x=1"));
+    const loc = new URL(res.headers.get("location")!);
+    expect(loc.pathname).toBe("/login");
+    expect(loc.searchParams.get("next")).toBe("/co-1/settings/members?x=1");
+  });
+
+  it("sends the bare root to /login without a next param", async () => {
+    const loc = new URL((await proxy(req("/"))).headers.get("location")!);
+    expect(loc.search).toBe("");
+  });
 });

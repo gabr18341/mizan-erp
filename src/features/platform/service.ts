@@ -13,6 +13,7 @@ import type {
   CreateCompanyInput,
   InviteMemberInput,
   LoginInput,
+  RevokeTerminalInput,
   SetPinInput,
   SignupInput,
   SuspendMemberInput,
@@ -94,6 +95,8 @@ export function makePlatformService(repo: PlatformRepo) {
     suspendMember: (i: SuspendMemberInput): Res => repo.memberSuspend(i.companyId, i.memberId),
 
     setPin: (i: SetPinInput): Res => repo.memberSetPin(i.companyId, i.pin),
+
+    revokeTerminal: (i: RevokeTerminalInput): Res => repo.terminalRevoke(i.companyId, i.terminalId),
 
     approveTerminal: (i: ApproveTerminalInput): Res =>
       repo.terminalApprove(i.companyId, i.terminalId),
