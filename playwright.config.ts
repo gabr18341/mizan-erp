@@ -1,4 +1,9 @@
+import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
+
+// Next loads .env.local for the app server; the test runner needs the same public vars (Supabase URL/key)
+// for its reachability check. Values already in the environment (CI) win.
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 const PORT = 3100;
 

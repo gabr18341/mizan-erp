@@ -10,7 +10,14 @@ const REQUIRE_SUPABASE = process.env.E2E_REQUIRE_SUPABASE === "1";
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://uejknzetftaujpseeqew.supabase.co";
 const PASSWORD = "E2e-pass-" + Date.now();
 const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-const testEmail = (tag: string) => `e2e+${tag}${stamp()}@mizan.test`;
+// Hosted Supabase rejects reserved domains such as .test, so against a hosted project set E2E_EMAIL to a
+// mailbox you own (plus-addressing is used: you@example.org → you+e2e-<tag><stamp>@example.org).
+// The local CI stack accepts the default.
+const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
+const testEmail = (tag: string) => {
+  const [local, domain] = E2E_EMAIL.split("@");
+  return `${local}+e2e-${tag}${stamp()}@${domain}`;
+};
 
 let supabaseReachable = false;
 test.beforeAll(async () => {
