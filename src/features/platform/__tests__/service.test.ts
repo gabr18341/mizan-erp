@@ -95,4 +95,15 @@ describe("platformService", () => {
     await makePlatformService(repo).revokeTerminal({ companyId: C, terminalId: B });
     expect(repo.terminalRevoke).toHaveBeenCalledWith(C, B);
   });
+
+  it("branchUpsert JSON payload has no id key when creating, and null clears on edit", async () => {
+    const repo = { branchUpsert: vi.fn(async () => ok({ id: B })) } as unknown as PlatformRepo;
+    const svc = makePlatformService(repo);
+    await svc.upsertBranch({ companyId: C, code: "KH", nameAr: "فرع" });
+    const created = JSON.parse(JSON.stringify((repo.branchUpsert as ReturnType<typeof vi.fn>).mock.calls[0][1]));
+    expect(created).toEqual({ code: "KH", name_ar: "فرع" }); // no id:null, no empty optionals
+    await svc.upsertBranch({ companyId: C, id: B, nameAr: "فرع", phone: null });
+    const edited = JSON.parse(JSON.stringify((repo.branchUpsert as ReturnType<typeof vi.fn>).mock.calls[1][1]));
+    expect(edited).toEqual({ id: B, name_ar: "فرع", phone: null });
+  });
 });

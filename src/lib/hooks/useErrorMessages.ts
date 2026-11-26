@@ -10,8 +10,13 @@ export function useErrorMessages() {
   const t = useTranslations("errors");
 
   /** Banner text for a failed result; null when the result is ok. */
-  const message = (result: ActionResult<unknown> | undefined): string | null =>
-    result && !result.ok ? t(result.code) : null;
+  const message = (result: ActionResult<unknown> | undefined): string | null => {
+    if (!result || result.ok) return null;
+    // A plan limit is not a bad field: say what to do (e.g. max_branches reached).
+    const detail = result.detail as { errors?: { field: string; code: string }[] } | undefined;
+    const limit = detail?.errors?.find((e) => e.code === "limit" && t.has(`limit.${e.field}`));
+    return limit ? t(`limit.${limit.field}`) : t(result.code);
+  };
 
   /** Per-field messages from VALIDATION_FAILED / DUPLICATE details, keyed by the camelCase form field. */
   const fieldErrors = (result: ActionResult<unknown> | undefined): Record<string, string> => {

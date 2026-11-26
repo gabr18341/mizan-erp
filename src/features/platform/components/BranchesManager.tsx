@@ -13,9 +13,10 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { BranchRow } from "@/types/platform";
 import { upsertBranchAction } from "../actions";
 
-const blank = (v: FormDataEntryValue | null) => {
+// Blank optional field: clear it when editing (null), leave the key out when creating (undefined).
+const optional = (v: FormDataEntryValue | null, editing: boolean) => {
   const s = String(v ?? "").trim();
-  return s === "" ? undefined : s;
+  return s === "" ? (editing ? null : undefined) : s;
 };
 
 export function BranchesManager({ companyId, branches }: { companyId: string; branches: BranchRow[] }) {
@@ -36,11 +37,11 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
     const res = await form.submit({
       companyId,
       id: editing?.id,
-      code: blank(data.get("code")),
+      code: String(data.get("code") ?? "").trim() || undefined,
       nameAr: String(data.get("nameAr")),
-      nameEn: blank(data.get("nameEn")),
-      address: blank(data.get("address")),
-      phone: blank(data.get("phone")),
+      nameEn: optional(data.get("nameEn"), !!editing),
+      address: optional(data.get("address"), !!editing),
+      phone: optional(data.get("phone"), !!editing),
       isActive: editing ? data.get("isActive") === "on" : undefined,
     });
     if (res?.ok) {
@@ -102,7 +103,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
           <div className="mz-grid-2">
             <Field label={f("nameAr")} name="nameAr" required maxLength={120} defaultValue={editing?.nameAr} error={form.fields.nameAr} />
             <Field label={f("nameEn")} name="nameEn" maxLength={120} dir="ltr" defaultValue={editing?.nameEn ?? ""} error={form.fields.nameEn} />
-            <Field label={f("code")} name="code" maxLength={40} dir="ltr" hint={t("codeHint")} defaultValue={editing?.code} error={form.fields.code} />
+            <Field label={f("code")} name="code" required={!editing} maxLength={20} pattern="[A-Za-z0-9_\-]+" dir="ltr" hint={t("codeHint")} defaultValue={editing?.code} error={form.fields.code} />
             <Field label={f("phone")} name="phone" type="tel" maxLength={40} dir="ltr" defaultValue={editing?.phone ?? ""} error={form.fields.phone} />
           </div>
           <Field label={f("address")} name="address" maxLength={300} defaultValue={editing?.address ?? ""} error={form.fields.address} />

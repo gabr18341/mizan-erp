@@ -30,9 +30,10 @@ export const upsertBranchSchema = z.object({
   id: z.uuid().optional(),
   code: optionalText(40),
   nameAr: text(120),
-  nameEn: optionalText(120),
-  address: optionalText(300),
-  phone: optionalText(40),
+  // null clears the value on edit (the RPC accepts JSON null); an absent key leaves it unchanged.
+  nameEn: optionalText(120).nullable(),
+  address: optionalText(300).nullable(),
+  phone: optionalText(40).nullable(),
   isActive: z.boolean().optional(),
 });
 export type UpsertBranchInput = z.infer<typeof upsertBranchSchema>;

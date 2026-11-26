@@ -47,6 +47,9 @@
       "too_small": "This value is too short",
       "too_big": "This value is too long",
       "revoked": "This device is revoked"
+    },
+    "limit": {
+      "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade"
     }
   },
   "fields": {

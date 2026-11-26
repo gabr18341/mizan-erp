@@ -152,8 +152,8 @@ test.describe("platform flows (need the database)", () => {
     await page.getByLabel("اسم الفرع").fill("الفرع الرئيسي");
     await page.getByRole("button", { name: "التالي" }).click();
     // Two submissions before React can disable the button: the shared request id makes the RPC idempotent.
-    await page.locator("form").evaluate((form: HTMLFormElement) => { form.requestSubmit(); form.requestSubmit(); });
-    await page.getByRole("button", { name: "أنشئ الشركة" }).dblclick({ trial: false }).catch(() => undefined);
+    const wizard = page.locator("form", { has: page.getByRole("button", { name: "أنشئ الشركة" }) });
+    await wizard.evaluate((form: HTMLFormElement) => { form.requestSubmit(); form.requestSubmit(); });
     await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/);
     await expect(page.locator("#company-switcher option")).toHaveCount(1);
   });
@@ -166,12 +166,13 @@ test.describe("platform flows (need the database)", () => {
     await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/);
     const companyUrl = page.url();
 
-    // second branch, so the cashier's scope is observable
+    // A trial company allows one branch (max_branches = 1): a second one is refused with a clear message,
+    // so the cashier's switcher is checked against the single main branch.
     await page.goto(`${companyUrl}/settings/branches`);
     await page.getByLabel("الاسم بالعربية").fill("فرع الخرطوم");
     await page.getByLabel("الرمز").fill("KH");
     await page.getByRole("button", { name: "احفظ" }).click();
-    await expect(page.getByText("حُفظ الفرع")).toBeVisible();
+    await expect(page.getByText("وصلت إلى الحد الأقصى للفروع")).toBeVisible();
 
     await page.goto(`${companyUrl}/settings/members`);
     await page.getByLabel("البريد الإلكتروني").fill(cashierEmail);
