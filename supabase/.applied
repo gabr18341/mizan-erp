@@ -6,3 +6,5 @@
 20261126051042_platform_rate_limit.sql
 20261126052314_platform_sequences.sql
 20261126052332_platform_rpc_onboarding.sql
+20261126100921_platform_rpc_members_branches.sql
+20261126101011_platform_rpc_terminals_admin.sql
