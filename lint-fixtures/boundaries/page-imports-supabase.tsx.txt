@@ -1,0 +1,6 @@
+import { createClient } from "@supabase/supabase-js";
+
+export default function Page() {
+  void createClient;
+  return null;
+}

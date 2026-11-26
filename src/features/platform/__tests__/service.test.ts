@@ -1,0 +1,54 @@
+import { describe, expect, it, vi } from "vitest";
+import { ok, fail } from "@/lib/actions/result";
+import { makePlatformService } from "../service";
+import type { PlatformRepo } from "../repository";
+
+const B = "11111111-1111-4111-8111-111111111111";
+const C = "22222222-2222-4222-8222-222222222222";
+
+function fakeRepo() {
+  return {
+    onboardingCreateCompany: vi.fn(async () => ok({ company_id: C, branch_id: B })),
+    memberInvite: vi.fn(async () => ok({ member_id: B })),
+    memberSuspend: vi.fn(async () => fail("INSUFFICIENT_PERMISSION")),
+    branchUpsert: vi.fn(async () => ok({ id: B })),
+    memberUpdate: vi.fn(async () => ok({ id: B })),
+  } as unknown as PlatformRepo & Record<string, ReturnType<typeof vi.fn>>;
+}
+
+describe("platformService", () => {
+  it("createCompany maps form fields to the RPC payload", async () => {
+    const repo = fakeRepo();
+    const res = await makePlatformService(repo).createCompany({
+      requestId: B,
+      name: "Acme",
+      branchName: "Main",
+      usdRate: 2500,
+    });
+    expect(repo.onboardingCreateCompany).toHaveBeenCalledWith({
+      request_id: B,
+      name: "Acme",
+      branch_name: "Main",
+      activity_type: undefined,
+      usd_rate: 2500,
+      tax_enabled: undefined,
+    });
+    expect(res).toEqual({ ok: true, data: { company_id: C, branch_id: B }, warnings: [] });
+  });
+
+  it("passes the company id through to the RPC without deciding on it", async () => {
+    const repo = fakeRepo();
+    await makePlatformService(repo).inviteMember({
+      companyId: C,
+      email: "a@b.co",
+      role: "cashier",
+      branchIds: [B],
+    });
+    expect(repo.memberInvite).toHaveBeenCalledWith(C, "a@b.co", "cashier", [B]);
+  });
+
+  it("returns repository errors unchanged", async () => {
+    const res = await makePlatformService(fakeRepo()).suspendMember({ companyId: C, memberId: B });
+    expect(res).toEqual({ ok: false, code: "INSUFFICIENT_PERMISSION" });
+  });
+});

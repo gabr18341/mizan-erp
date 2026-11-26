@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run && node --test scripts/__tests__/*.test.mjs",
     "test:db": "node scripts/db-test-bundle.mjs",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "gen:types": "supabase gen types typescript --project-id uejknzetftaujpseeqew > src/types/database.ts.tmp && mv src/types/database.ts.tmp src/types/database.ts"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
@@ -40,6 +41,7 @@
   },
   "packageManager": "pnpm@10.28.0",
   "//": {
-    "test:db": "Builds supabase/.test-build/bundle.sql (pgTAP bundle); run it on the dev Supabase project, inside a transaction that rolls back."
+    "test:db": "Builds supabase/.test-build/bundle.sql (pgTAP bundle); run it on the dev Supabase project, inside a transaction that rolls back.",
+    "gen:types": "Needs SUPABASE_ACCESS_TOKEN. The committed file was generated with the Supabase MCP tool generate_typescript_types on the same project (read-only)."
   }
 }
