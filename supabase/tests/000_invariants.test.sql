@@ -221,3 +221,51 @@ begin
         and p.provolatile <> 'v'),
     '', 'rate-limited public RPCs are volatile');
 end $$;
+
+-- 14: API-role table privileges are exactly what the RLS migration intends, regardless of the
+-- environment's default privileges. authenticated: table-level SELECT on the intended list only
+-- (company_members is column-level, platform_admins none); anon: nothing. Checked both through
+-- has_table_privilege (includes role membership and PUBLIC) and the direct ACL entries.
+create or replace function tests.test_invariants_14_api_table_privileges()
+returns setof text language plpgsql as $$
+declare
+  v_intended constant text[] := array[
+    'plans', 'companies', 'branches', 'warehouses', 'roles', 'role_permissions',
+    'member_branches', 'company_role_overrides', 'pos_terminals', 'profiles',
+    'subscription_events', 'document_sequences'];
+  v_privs text[] := array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
+begin
+  if current_setting('server_version_num')::int >= 170000 then
+    v_privs := v_privs || array['MAINTAIN'];
+  end if;
+
+  -- effective table-level privileges (has_table_privilege), as role:table:priv offenders
+  return next is(
+    (select coalesce(string_agg(r.rolname || ':' || c.relname || ':' || p, ', ' order by r.rolname, c.relname, p), '')
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       cross join (values ('anon'), ('authenticated')) r(rolname)
+       cross join unnest(v_privs) p
+      where n.nspname = 'public' and c.relkind in ('r', 'p')
+        and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
+        and has_table_privilege(r.rolname, c.oid, p)
+            is distinct from (r.rolname = 'authenticated' and p = 'SELECT' and c.relname = any (v_intended))),
+    '', 'authenticated has table-level SELECT on exactly the intended tables and nothing else; anon has none');
+
+  -- direct ACL entries for anon, authenticated and PUBLIC (grantee 0) on public tables
+  return next is(
+    (select coalesce(string_agg(coalesce(g.rolname, 'PUBLIC') || ':' || c.relname || ':' || a.privilege_type,
+                                ', ' order by c.relname, g.rolname, a.privilege_type), '')
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       cross join lateral aclexplode(c.relacl) a
+       left join pg_roles g on g.oid = a.grantee
+      where n.nspname = 'public' and c.relkind in ('r', 'p')
+        and (a.grantee = 0 or g.rolname in ('anon', 'authenticated'))
+        and not (g.rolname = 'authenticated' and a.privilege_type = 'SELECT' and c.relname = any (v_intended))),
+    '', 'no direct table-level grants to anon, authenticated or PUBLIC beyond the intended SELECT list');
+
+  return next ok(not has_table_privilege('authenticated', 'public.company_members', 'SELECT'),
+    'authenticated has no table-level SELECT on company_members');
+  return next ok(not has_table_privilege('authenticated', 'public.platform_admins', 'SELECT')
+                 and not has_any_column_privilege('authenticated', 'public.platform_admins', 'SELECT'),
+    'authenticated has no SELECT (table or column level) on platform_admins');
+end $$;

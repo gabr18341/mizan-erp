@@ -106,6 +106,13 @@ jobs:
             exit 1
           fi
           echo "types: no drift"
+      - name: Print the generated file on failure
+        # The artifact may be unreachable for some consumers; the raw file (unnormalised) goes to the log too.
+        if: failure()
+        run: |
+          echo "===BEGIN database.generated.ts==="
+          cat "$RUNNER_TEMP/database.generated.ts"
+          echo "===END database.generated.ts==="
       - name: Upload the generated file on drift
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
