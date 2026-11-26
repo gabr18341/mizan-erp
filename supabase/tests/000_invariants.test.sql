@@ -182,8 +182,10 @@ begin
 end $$;
 
 
--- 12: every public table (except the static reference tables) has an audit trigger (Task 5).
--- Allowlist: roles, role_permissions, plans (Task 7 adds document_sequences).
+-- 12: every public table (except the exempt ones) has the audit trigger, and the trigger has the right
+-- SHAPE: row-level, AFTER, on INSERT+UPDATE+DELETE (tgtype bits: ROW=1 BEFORE=2 INSERT=4 DELETE=8
+-- UPDATE=16 INSTEAD=64). Exempt: static reference tables roles, role_permissions, plans, and the
+-- document_sequences counter (changes on every document).
 create or replace function tests.test_invariants_12_audit_triggers()
 returns setof text language plpgsql as $$
 begin
@@ -192,11 +194,13 @@ begin
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind in ('r', 'p')
         and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
-        and c.relname <> all (array['roles', 'role_permissions', 'plans']::name[])
+        and c.relname <> all (array['roles', 'role_permissions', 'plans', 'document_sequences']::name[])
         and not exists (select 1 from pg_trigger t
                          where t.tgrelid = c.oid and not t.tgisinternal
-                           and t.tgfoid = 'private.audit_trigger'::regproc)),
-    '', 'every public table (except static reference tables) has the audit trigger');
+                           and t.tgfoid = 'private.audit_trigger'::regproc
+                           and (t.tgtype & 1) = 1 and (t.tgtype & 2) = 0 and (t.tgtype & 64) = 0
+                           and (t.tgtype & 4) = 4 and (t.tgtype & 8) = 8 and (t.tgtype & 16) = 16)),
+    '', 'every public table (except exempt ones) has a row-level AFTER insert/update/delete audit trigger');
 end $$;
 
 -- 13: RPCs that have a user-keyed rate-limit rule must be VOLATILE. PostgREST runs POST /rpc to
