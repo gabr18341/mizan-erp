@@ -46,13 +46,15 @@ function part(root, abs) {
   return `-- ==== ${rel} ====\n${text}`;
 }
 
-export function buildBundle({ root, pattern = '^test_', exclude = [] }) {
-  return buildWithStats({ root, pattern, exclude }).sql;
+export function buildBundle({ root, pattern = '^test_', exclude = [], assumeApplied = false }) {
+  return buildWithStats({ root, pattern, exclude, assumeApplied }).sql;
 }
 
-function buildWithStats({ root, pattern = '^test_', exclude = [] }) {
+// assumeApplied (CI): `supabase db reset` already applied every migration to the local database, so none is pending
+// and supabase/.applied (the dev project's ledger) is ignored. Applying them again inside the bundle would fail.
+function buildWithStats({ root, pattern = '^test_', exclude = [], assumeApplied = false }) {
   const all = listMigrations(root);
-  const applied = readApplied(root);
+  const applied = assumeApplied ? all : readApplied(root);
   for (const name of applied) {
     if (!all.includes(name)) throw new Error(`applied migration not found in supabase/migrations/: ${name}`);
   }
@@ -86,17 +88,19 @@ function buildWithStats({ root, pattern = '^test_', exclude = [] }) {
 function main(argv) {
   const opts = {};
   const exclude = [];
+  let assumeApplied = false;
   for (let i = 0; i < argv.length; i += 2) {
     const k = argv[i];
+    if (k === '--assume-applied') { assumeApplied = true; i -= 1; continue; }
     if (!['--pattern', '--out', '--root', '--exclude'].includes(k) || argv[i + 1] === undefined) {
-      throw new Error(`usage: db-test-bundle.mjs [--pattern <regex>] [--out <path>] [--root <dir>] [--exclude <substring>]...`);
+      throw new Error(`usage: db-test-bundle.mjs [--pattern <regex>] [--out <path>] [--root <dir>] [--exclude <substring>]... [--assume-applied]`);
     }
     if (k === '--exclude') exclude.push(argv[i + 1]);
     else opts[k.slice(2)] = argv[i + 1];
   }
   const root = path.resolve(opts.root ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
   const out = path.resolve(opts.out ?? path.join(root, 'supabase', '.test-build', 'bundle.sql'));
-  const r = buildWithStats({ root, pattern: opts.pattern ?? '^test_', exclude });
+  const r = buildWithStats({ root, pattern: opts.pattern ?? '^test_', exclude, assumeApplied });
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, r.sql);
   console.log(`${out} (${r.pending} pending migrations, ${r.tests} test files, ${r.bytes} bytes)`

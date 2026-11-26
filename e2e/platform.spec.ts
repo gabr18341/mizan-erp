@@ -2,8 +2,11 @@ import { ESLint } from "eslint";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-// Flows that need the Supabase project (signup, onboarding, invites, RLS) skip themselves with a named
-// blocker when the app server cannot reach it, or when the project requires email confirmation.
+// Flows that need Supabase (signup, onboarding, invites, RLS) skip themselves with a named blocker when the
+// instance behind NEXT_PUBLIC_SUPABASE_URL is unreachable, or when it requires email confirmation.
+// In CI (E2E_REQUIRE_SUPABASE=1, against the local stack, where confirmation is off) neither is allowed to skip:
+// an unreachable stack or a confirmation requirement fails the run instead of silently dropping 4 specs.
+const REQUIRE_SUPABASE = process.env.E2E_REQUIRE_SUPABASE === "1";
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://uejknzetftaujpseeqew.supabase.co";
 const PASSWORD = "E2e-pass-" + Date.now();
 const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
@@ -20,9 +23,12 @@ test.beforeAll(async () => {
   } catch {
     supabaseReachable = false;
   }
+  if (!supabaseReachable && REQUIRE_SUPABASE) {
+    throw new Error(`E2E_REQUIRE_SUPABASE=1 but ${SUPABASE_URL} is not reachable (is \`supabase start\` running?)`);
+  }
 });
 
-const NEEDS_SUPABASE = "BLOCKER: the dev Supabase project is not reachable from this environment (egress proxy returns 403 for *.supabase.co), so real auth cannot run";
+const NEEDS_SUPABASE = `BLOCKER: Supabase at ${SUPABASE_URL} is not reachable from this environment, so real auth cannot run`;
 
 /** Signs up through the UI. Skips the test when the project demands email confirmation first. */
 async function signUp(page: Page, email: string) {
@@ -34,7 +40,8 @@ async function signUp(page: Page, email: string) {
     page.waitForURL("**/onboarding", { timeout: 20_000 }).then(() => "ok" as const),
     page.getByText("افتح الرابط فيها").waitFor({ timeout: 20_000 }).then(() => "confirm" as const),
   ]);
-  test.skip(outcome === "confirm", "BLOCKER: the dev project requires email confirmation on signup, and we may not change Supabase auth settings");
+  if (outcome === "confirm" && REQUIRE_SUPABASE) throw new Error("Supabase requires email confirmation, but CI expects the local stack with confirmations off (supabase/config.toml)");
+  test.skip(outcome === "confirm", "BLOCKER: this Supabase instance requires email confirmation on signup, and we may not change its auth settings");
 }
 
 async function createCompany(page: Page, name = "بقالة الأمل", branch = "الفرع الرئيسي") {
@@ -174,7 +181,9 @@ test.describe("platform flows (need the database)", () => {
     await cashier.getByLabel("كلمة المرور").fill(PASSWORD);
     await cashier.getByRole("button", { name: "أنشئ الحساب" }).click();
     const confirm = cashier.getByText("افتح الرابط فيها");
-    test.skip(await confirm.isVisible({ timeout: 15_000 }).catch(() => false), "BLOCKER: member_accept_invite requires a confirmed email and the dev project requires email confirmation on signup; we may not change Supabase auth settings");
+    const needsConfirm = await confirm.isVisible({ timeout: 15_000 }).catch(() => false);
+    if (needsConfirm && REQUIRE_SUPABASE) throw new Error("Supabase requires email confirmation, but CI expects the local stack with confirmations off (supabase/config.toml)");
+    test.skip(needsConfirm, "BLOCKER: member_accept_invite requires a confirmed email and this Supabase instance requires email confirmation on signup; we may not change its auth settings");
     await cashier.getByRole("button", { name: "اقبل الدعوة" }).click();
     await expect(cashier.getByRole("heading", { name: "صباح الخير" })).toBeVisible();
     await expect(cashier.getByRole("link", { name: "الإعدادات" })).toHaveCount(0);

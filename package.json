@@ -11,7 +11,9 @@
     "test": "vitest run && node --test scripts/__tests__/*.test.mjs",
     "test:db": "node scripts/db-test-bundle.mjs",
     "e2e": "playwright test",
-    "gen:types": "supabase gen types typescript --project-id uejknzetftaujpseeqew > src/types/database.ts.tmp && mv src/types/database.ts.tmp src/types/database.ts"
+    "gen:types": "supabase gen types typescript --project-id uejknzetftaujpseeqew > src/types/database.ts.tmp && mv src/types/database.ts.tmp src/types/database.ts",
+    "check:rpc-signatures": "tsx scripts/check-rpc-signatures.ts",
+    "check:bundle-size": "node scripts/check-bundle-size.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
@@ -28,16 +30,20 @@
     "@playwright/test": "1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
     "eslint-plugin-boundaries": "7.4.5",
     "eslint-plugin-jsx-a11y": "6.10.2",
+    "pg": "8.23.1",
     "supabase": "3.4.0",
     "tailwindcss": "4.3.3",
+    "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
   },
   "packageManager": "pnpm@10.28.0",
   "//": {

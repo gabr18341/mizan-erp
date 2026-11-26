@@ -94,3 +94,25 @@ test('exclude skips matching test files only (never migrations or helpers)', () 
   assert.ok(b.includes('20261201000001_audit.test.sql.sql'));
   assert.ok(b.includes('_helpers.sql'));
 });
+
+test('assumeApplied: no migration is pending, even one missing from .applied; .applied is ignored', () => {
+  const root = fixture({
+    'supabase/migrations/20261201000001_a.sql': 'select 1;\n',
+    'supabase/migrations/20261201000002_b.sql': 'select 2;\n',
+    'supabase/.applied': 'renamed-or-unknown.sql\n',
+  });
+  const b = buildBundle({ root, pattern: '^test_', assumeApplied: true });
+  assert.ok(!b.includes('-- ==== supabase/migrations/'));
+  assert.ok(b.includes('create extension if not exists pgtap'));
+  assert.ok(b.endsWith('rollback;\n'));
+});
+
+test('--assume-applied flag on the CLI (no value) leaves other options working', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const root = fixture({ 'supabase/migrations/20261201000001_a.sql': 'select 1;\n' });
+  const out = path.join(root, 'out.sql');
+  const script = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'db-test-bundle.mjs');
+  const msg = execFileSync('node', [script, '--root', root, '--assume-applied', '--out', out, '--pattern', '^test_x'], { encoding: 'utf8' });
+  assert.match(msg, /0 pending migrations/);
+  assert.ok(fs.readFileSync(out, 'utf8').includes("'^test_x'"));
+});
