@@ -28,8 +28,8 @@ export async function proxy(request: NextRequest) {
       cookies: {
         getAll: () => request.cookies.getAll(),
         setAll: (toSet, headers) => {
-          rotated = toSet;
-          noCache = headers;
+          rotated = [...rotated, ...toSet];
+          noCache = { ...noCache, ...headers };
           toSet.forEach(({ name, value }) => request.cookies.set(name, value));
           response = NextResponse.next({ request });
           applySession(response);
