@@ -99,6 +99,7 @@ test.describe("direction, language and guards (no database needed)", () => {
 
   test("login page: labelled fields, 44px touch targets, visible focus", async ({ page }) => {
     await page.goto("/login");
+    await expect(page.getByRole("button", { name: "ادخل" })).toBeVisible(); // the form streams in behind Suspense
     for (const label of ["البريد الإلكتروني", "كلمة المرور"]) {
       const box = await page.getByLabel(label).boundingBox();
       expect(box!.height).toBeGreaterThanOrEqual(44);
