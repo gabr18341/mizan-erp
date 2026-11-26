@@ -1,3 +1,5 @@
+-- Convention: trailing revokes target only this migration's functions; never blanket-revoke private
+-- (it would remove the RLS helper grants from Task 4).
 -- Task 5: audit log (TRD 01 §7, PRD 01 §9). Append-only: audit.log has no grants for any API role
 -- and schema audit has no USAGE for them; rows are written by security definer functions only and
 -- read through public.audit_log_list (permission audit.view).
@@ -176,6 +178,7 @@ begin
   return jsonb_build_object('items', v_rows, 'next_cursor', v_next);
 end $$;
 
-revoke execute on all functions in schema private, audit from public, anon, authenticated;
+revoke execute on function private.audit_strip(jsonb), private.audit_ctx(text), private.audit_trigger(),
+  private.audit_event(uuid, text, text, uuid, text, jsonb) from public, anon, authenticated;
 revoke execute on function public.audit_log_list(uuid, jsonb) from public, anon;
 grant execute on function public.audit_log_list(uuid, jsonb) to authenticated;

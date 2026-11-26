@@ -46,11 +46,11 @@ function part(root, abs) {
   return `-- ==== ${rel} ====\n${text}`;
 }
 
-export function buildBundle({ root, pattern = '^test_' }) {
-  return buildWithStats({ root, pattern }).sql;
+export function buildBundle({ root, pattern = '^test_', exclude = [] }) {
+  return buildWithStats({ root, pattern, exclude }).sql;
 }
 
-function buildWithStats({ root, pattern = '^test_' }) {
+function buildWithStats({ root, pattern = '^test_', exclude = [] }) {
   const all = listMigrations(root);
   const applied = readApplied(root);
   for (const name of applied) {
@@ -59,8 +59,11 @@ function buildWithStats({ root, pattern = '^test_' }) {
   const pending = all.filter((n) => !applied.includes(n));
   const testsDir = path.join(root, 'supabase', 'tests');
   const helpers = path.join(testsDir, '_helpers.sql');
-  const testFiles = walk(testsDir)
-    .filter((p) => p.endsWith('.test.sql'))
+  const relOf = (p) => path.relative(root, p).split(path.sep).join('/');
+  const allTests = walk(testsDir).filter((p) => p.endsWith('.test.sql'));
+  const excluded = allTests.filter((p) => exclude.some((x) => relOf(p).includes(x))).map(relOf);
+  const testFiles = allTests
+    .filter((p) => !exclude.some((x) => relOf(p).includes(x)))
     .sort((a, b) => cmp(path.relative(testsDir, a).split(path.sep).join('/'), path.relative(testsDir, b).split(path.sep).join('/')));
 
   const parts = [
@@ -77,24 +80,27 @@ function buildWithStats({ root, pattern = '^test_' }) {
   const sql = parts.join('');
   const bytes = Buffer.byteLength(sql);
   if (bytes > MAX_BYTES) throw new Error(`bundle is ${bytes} bytes, over the ${MAX_BYTES} byte limit`);
-  return { sql, bytes, pending: pending.length, tests: testFiles.length };
+  return { sql, bytes, pending: pending.length, tests: testFiles.length, excluded };
 }
 
 function main(argv) {
   const opts = {};
+  const exclude = [];
   for (let i = 0; i < argv.length; i += 2) {
     const k = argv[i];
-    if (!['--pattern', '--out', '--root'].includes(k) || argv[i + 1] === undefined) {
-      throw new Error(`usage: db-test-bundle.mjs [--pattern <regex>] [--out <path>] [--root <dir>]`);
+    if (!['--pattern', '--out', '--root', '--exclude'].includes(k) || argv[i + 1] === undefined) {
+      throw new Error(`usage: db-test-bundle.mjs [--pattern <regex>] [--out <path>] [--root <dir>] [--exclude <substring>]...`);
     }
-    opts[k.slice(2)] = argv[i + 1];
+    if (k === '--exclude') exclude.push(argv[i + 1]);
+    else opts[k.slice(2)] = argv[i + 1];
   }
   const root = path.resolve(opts.root ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
   const out = path.resolve(opts.out ?? path.join(root, 'supabase', '.test-build', 'bundle.sql'));
-  const r = buildWithStats({ root, pattern: opts.pattern ?? '^test_' });
+  const r = buildWithStats({ root, pattern: opts.pattern ?? '^test_', exclude });
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, r.sql);
-  console.log(`${out} (${r.pending} pending migrations, ${r.tests} test files, ${r.bytes} bytes)`);
+  console.log(`${out} (${r.pending} pending migrations, ${r.tests} test files, ${r.bytes} bytes)`
+    + (r.excluded.length ? ` excluded: ${r.excluded.join(', ')}` : ''));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -80,3 +80,17 @@ test('appends missing trailing newline', () => {
   const b = buildBundle({ root, pattern: '^test_' });
   assert.ok(b.includes('select 1;\n-- ==== supabase/migrations/20261201000002_b.sql'));
 });
+
+test('exclude skips matching test files only (never migrations or helpers)', () => {
+  const root = fixture({
+    'supabase/migrations/20261201000001_audit.test.sql.sql': 'select 1;\n',
+    'supabase/tests/_helpers.sql': 'select 3;\n',
+    'supabase/tests/platform/audit.test.sql': 'select 4;\n',
+    'supabase/tests/platform/other.test.sql': 'select 5;\n',
+  });
+  const b = buildBundle({ root, pattern: '^test_', exclude: ['audit.test.sql', '_helpers'] });
+  assert.ok(!b.includes('platform/audit.test.sql'));
+  assert.ok(b.includes('platform/other.test.sql'));
+  assert.ok(b.includes('20261201000001_audit.test.sql.sql'));
+  assert.ok(b.includes('_helpers.sql'));
+});

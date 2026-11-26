@@ -125,6 +125,15 @@ begin
                  and not (n.nspname = 'private'
                           and p.proname in ('is_member', 'can_access_branch', 'has_permission'))))),
     '', 'private/audit functions are not executable by anon/authenticated');
+  -- the RLS helpers must stay executable by authenticated (a blanket revoke would break every policy)
+  return next is(
+    (select coalesce(string_agg(p.proname, ',' order by p.proname), '')
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'private' and p.proname <> 'check_request'
+        and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+        and has_function_privilege('authenticated', p.oid, 'execute')),
+    'can_access_branch,has_permission,is_member',
+    'authenticated can execute exactly the three RLS helpers in private');
 end $$;
 
 -- 9: every policy on a public table is select-only and to authenticated

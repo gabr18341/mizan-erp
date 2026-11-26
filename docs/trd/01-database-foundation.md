@@ -26,6 +26,7 @@
 
 - كل دالة في `private` بـ `security definer` و`set search_path = ''` وأسماء مؤهلة كاملة (`public.items`).
 - `revoke execute on all functions in schema private from public, anon, authenticated`.
+- Convention for migrations after the first: revoke explicitly only the functions the migration creates; never blanket-revoke `private` again (it removes the RLS helper grants `is_member`, `can_access_branch`, `has_permission`).
 
 ## 3. المنصة والعزل
 
