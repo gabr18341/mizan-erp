@@ -159,7 +159,7 @@ test.describe("platform flows (need the database)", () => {
     await expect(page.locator("#company-switcher option")).toHaveCount(1);
   });
 
-  test("owner invites a one-branch cashier who accepts, sees no Settings link and only their branch", async ({ page, browser }) => {
+  test("owner invites a main-branch-only cashier who accepts, sees no Settings link and only their branch", async ({ page, browser }) => {
     const ownerEmail = testEmail("own");
     const cashierEmail = testEmail("cash");
     await signUp(page, ownerEmail);
@@ -167,13 +167,12 @@ test.describe("platform flows (need the database)", () => {
     await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/);
     const companyUrl = page.url();
 
-    // A trial company allows one branch (max_branches = 1): a second one is refused with a clear message,
-    // so the cashier's switcher is checked against the single main branch.
+    // A trial company allows three branches: create a second one, then invite the cashier to the main branch only.
     await page.goto(`${companyUrl}/settings/branches`);
     await page.getByLabel("الاسم بالعربية").fill("فرع الخرطوم");
     await page.getByLabel("الرمز").fill("KH");
     await page.getByRole("button", { name: "احفظ" }).click();
-    await expect(page.getByText("وصلت إلى الحد الأقصى للفروع")).toBeVisible();
+    await expect(page.getByText("حُفظ الفرع")).toBeVisible();
 
     await page.goto(`${companyUrl}/settings/members`);
     await page.getByLabel("البريد الإلكتروني").fill(cashierEmail);
@@ -197,7 +196,26 @@ test.describe("platform flows (need the database)", () => {
     await expect(cashier.getByRole("heading", { name: "صباح الخير" })).toBeVisible();
     await expect(cashier.getByRole("link", { name: "الإعدادات" })).toHaveCount(0);
     await expect(cashier.locator("#branch-switcher option")).toHaveText(["الفرع الرئيسي"]);
+    await expect(cashier.locator("#branch-switcher option", { hasText: "فرع الخرطوم" })).toHaveCount(0);
     await cashierCtx.close();
+  });
+
+  test("a trial company is limited to three branches: the 4th is refused with a clear message", async ({ page }) => {
+    await signUp(page, testEmail("lim"));
+    await createCompany(page);
+    await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/);
+    const companyUrl = page.url();
+    await page.goto(`${companyUrl}/settings/branches`);
+    for (const [name, code] of [["فرع الخرطوم", "KH"], ["فرع أم درمان", "OM"]]) {
+      await page.getByLabel("الاسم بالعربية").fill(name);
+      await page.getByLabel("الرمز").fill(code);
+      await page.getByRole("button", { name: "احفظ" }).click();
+      await expect(page.getByText("حُفظ الفرع")).toBeVisible();
+    }
+    await page.getByLabel("الاسم بالعربية").fill("فرع بحري");
+    await page.getByLabel("الرمز").fill("BH");
+    await page.getByRole("button", { name: "احفظ" }).click();
+    await expect(page.getByText("وصلت إلى الحد الأقصى للفروع")).toBeVisible();
   });
 
   test("user A opening company B's id sees 'لا تملك صلاحية' and no data", async ({ page, browser }) => {

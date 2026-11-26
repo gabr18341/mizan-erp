@@ -62,7 +62,7 @@ begin
   return next is((select count(*)::int from public.companies where created_by = v_u), 1, '1 company');
   return next is(co.name, 'شركة النيل', 'name trimmed');
   return next is(co.status, 'trial', 'trial');
-  return next is(co.max_branches, 1, 'max_branches 1');
+  return next is(co.max_branches, 3, 'max_branches 3');
   return next is(co.activity_type, 'supermarket', 'activity_type');
   return next ok(co.trial_ends_at between now() + interval '13 days 23 hours' and now() + interval '14 days 1 hour', 'trial 14 days');
   return next is(co.settings, jsonb_build_object('tax_enabled', true, 'onboarding_usd_rate', 2500.5), 'settings');
