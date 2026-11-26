@@ -1,0 +1,45 @@
+/* Mizan design tokens. Source: design system tokens.json (Mizan-Brand-Identity + Modern Treasury structure).
+   Named by role so a dark theme can add values later. */
+:root {
+  --paper: #ffffff;
+  --ground: #f5f7f6;
+  --ink: #14201f;
+  --graphite: #3a4644;
+  --muted: #5b6b69;
+  --rule: #dfe6e4;
+  --edge: #7d8b89;
+  --nile: #0b3b3a;
+  --nile-link: #136b66;
+  --tint: #dcedea;
+  --ice: #eef6f4;
+  --gold: #c8913a;
+  --gold-ink: #8f6420;
+  --sand: #f7efe2;
+  --danger: #a33a2b;
+  --danger-tint: #f9e9e5;
+  --on-nile: #ffffff;
+
+  /* next/font/local sets --f-* (see app/layout.tsx); the stacks below are tokens.json "families". */
+  --font-display: var(--f-alexandria-latin), var(--f-alexandria-arabic), var(--f-plex-latin), var(--f-plex-arabic), system-ui, sans-serif;
+  --font-sans: var(--f-plex-latin), var(--f-plex-arabic), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--f-plex-mono), var(--f-plex-latin), var(--f-plex-arabic), ui-monospace, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --radius-none: 0px;
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 8px;
+  --radius-pill: 9999px;
+
+  --shadow-ring: 0 0 0 1px #14201f inset;
+  --shadow-nav: 0 20px 25px -5px rgba(20, 32, 31, 0.04), 0 8px 10px -6px rgba(20, 32, 31, 0.04);
+  --shadow-focus: 0 0 0 2px #ffffff, 0 0 0 4px #136b66;
+}

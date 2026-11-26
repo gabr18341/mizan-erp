@@ -6,7 +6,7 @@ import type { Database } from "@/types/database";
 
 // Next 16 "proxy" (formerly middleware): refreshes the Supabase session cookies and redirects
 // signed-out visitors to /login. Optimistic only: authorization lives in the database (RPCs + RLS).
-const PUBLIC = [/^\/login(\/|$)/, /^\/signup(\/|$)/, /^\/invite\//, /^\/share\//];
+const PUBLIC = [/^\/login(\/|$)/, /^\/signup(\/|$)/, /^\/invite\//, /^\/share\//, /^\/design(\/|$)/];
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });

@@ -1,0 +1,74 @@
+/* App-level layout on top of the design-system components (logical properties only). */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+h1, h2, h3, p { margin: 0; }
+a { color: var(--nile-link); }
+:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+a:focus-visible { border-radius: var(--radius-sm); }
+select.mz-field__input { appearance: auto; }
+textarea.mz-field__input { min-height: 88px; }
+.mz-btn { text-decoration: none; justify-content: center; }
+.mz-btn--block { width: 100%; }
+.mz-btn--primary:focus-visible, .mz-btn:focus-visible { box-shadow: var(--shadow-focus); }
+.mz-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mz-skip { position: absolute; inset-inline-start: var(--space-2); inset-block-start: -64px; background: var(--paper); padding: var(--space-3) var(--space-4); z-index: 50; }
+.mz-skip:focus { inset-block-start: var(--space-2); }
+.mz-h-page { font-family: var(--font-display); font-weight: 450; font-size: 28px; line-height: 1.35; }
+.mz-stack { display: flex; flex-direction: column; gap: var(--space-4); }
+.mz-stack--lg { gap: var(--space-8); }
+.mz-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.mz-grid-2 { display: grid; gap: var(--space-4); grid-template-columns: 1fr; }
+.mz-check { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; }
+.mz-check input { width: 20px; height: 20px; accent-color: var(--nile-link); }
+
+/* Auth pages */
+.mz-auth { min-height: 100dvh; display: grid; place-items: center; padding: var(--space-6) var(--space-4); }
+.mz-auth__box { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: var(--space-6); }
+.mz-brand { font-family: var(--font-display); font-weight: 450; font-size: 32px; line-height: 1.2; color: var(--ink); text-decoration: none; }
+
+/* App shell */
+.mz-shell { min-height: 100dvh; display: grid; grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+.mz-top {
+  display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+  background: var(--paper); border-block-end: 1px solid var(--rule); box-shadow: var(--shadow-nav);
+  padding: var(--space-2) var(--space-4); grid-column: 1 / -1;
+}
+.mz-top__spacer { flex: 1; }
+.mz-top .mz-field__input { min-height: 44px; padding-block: 8px; max-width: 200px; }
+.mz-side { display: none; }
+.mz-main { padding: var(--space-6) var(--space-4) 96px; max-width: 1200px; width: 100%; }
+.mz-bottom { position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 20; }
+.mz-bottom__item:focus-visible { border-radius: var(--radius-md); }
+@media (min-width: 1024px) {
+  .mz-shell { grid-template-columns: 240px 1fr; }
+  .mz-side { display: flex; align-self: stretch; }
+  .mz-bottom { display: none; }
+  .mz-main { padding: var(--space-8) var(--space-8) var(--space-12); }
+  .mz-grid-2 { grid-template-columns: 1fr 1fr; }
+}
+.mz-table-wrap { overflow-x: auto; }
+.mz-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.mz-list > li { padding: var(--space-3) 0; border-block-end: 1px solid var(--rule); display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.mz-list > li:last-child { border-block-end: 0; }
+.mz-doc { display: flex; gap: var(--space-3); align-items: baseline; flex-wrap: wrap; }
+.mz-link { color: var(--nile-link); text-decoration: underline; text-underline-offset: 3px; }
+.mz-steps { display: flex; gap: var(--space-2); }
+.mz-steps__dot { flex: 1; height: 4px; background: var(--rule); }
+.mz-steps__dot.is-done { background: var(--nile-link); }
+.mz-readonly { word-break: break-all; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+.mz-brand--sm { font-size: 22px; }
+[hidden] { display: none !important; }

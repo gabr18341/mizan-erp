@@ -1,0 +1,37 @@
+import { getTranslations } from "next-intl/server";
+import { Suspense } from "react";
+import { NoPermission } from "@/components/NoPermission";
+import { Eyebrow } from "@/components/ui/Eyebrow";
+import { MembersManager } from "@/features/platform/components/MembersManager";
+import { platformService } from "@/features/platform/service";
+import { getShell } from "../../shell-data";
+
+export default function MembersPage({ params }: PageProps<"/[companyId]/settings/members">) {
+  return (
+    <Suspense fallback={null}>
+      <Members params={params} />
+    </Suspense>
+  );
+}
+
+async function Members({ params }: { params: Promise<{ companyId: string }> }) {
+  const { companyId } = await params;
+  const shell = await getShell(companyId);
+  if (!shell?.can.members) return <NoPermission />;
+  const [t, members] = await Promise.all([getTranslations("settings"), platformService.listMembers(companyId)]);
+  return (
+    <div className="mz-stack mz-stack--lg">
+      <div>
+        <Eyebrow>{t("eyebrow")}</Eyebrow>
+        <h1 className="mz-h-page">{t("members.title")}</h1>
+      </div>
+      <MembersManager
+        companyId={companyId}
+        companyName={shell.company.name}
+        currentUserId={shell.userId}
+        members={members}
+        branches={shell.branches}
+      />
+    </div>
+  );
+}

@@ -7,10 +7,15 @@ import type { Json } from "@/types/database";
 import { platformService } from "./service";
 import {
   acceptInviteSchema,
+  adminActivateSchema,
+  adminExtendSchema,
+  adminSuspendSchema,
   approveTerminalSchema,
   createCompanySchema,
   inviteMemberSchema,
+  loginSchema,
   setPinSchema,
+  signupSchema,
   suspendMemberSchema,
   updateMemberSchema,
   upsertBranchSchema,
@@ -60,4 +65,31 @@ export async function setPinAction(input: z.input<typeof setPinSchema>) {
 
 export async function approveTerminalAction(input: z.input<typeof approveTerminalSchema>) {
   return run(approveTerminalSchema, input, platformService.approveTerminal);
+}
+
+// Auth actions run before a session exists, so they skip the session check of `run`.
+export async function loginAction(input: z.input<typeof loginSchema>) {
+  const parsed = loginSchema.safeParse(input);
+  return parsed.success ? platformService.signIn(parsed.data) : validationFailed(parsed.error);
+}
+
+export async function signupAction(input: z.input<typeof signupSchema>) {
+  const parsed = signupSchema.safeParse(input);
+  return parsed.success ? platformService.signUp(parsed.data) : validationFailed(parsed.error);
+}
+
+export async function logoutAction() {
+  return platformService.signOut();
+}
+
+export async function adminActivateAction(input: z.input<typeof adminActivateSchema>) {
+  return run(adminActivateSchema, input, platformService.adminActivate);
+}
+
+export async function adminExtendAction(input: z.input<typeof adminExtendSchema>) {
+  return run(adminExtendSchema, input, platformService.adminExtend);
+}
+
+export async function adminSuspendAction(input: z.input<typeof adminSuspendSchema>) {
+  return run(adminSuspendSchema, input, platformService.adminSuspend);
 }

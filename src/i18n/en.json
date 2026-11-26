@@ -1,0 +1,233 @@
+{
+  "brand": { "name": "Mizan", "tagline": "Your accounts, in balance" },
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "edit": "Edit",
+    "loading": "Loading",
+    "back": "Back",
+    "optional": "Optional",
+    "yes": "Yes",
+    "no": "No",
+    "skipToContent": "Skip to content"
+  },
+  "locale": { "switchTo": "العربية", "label": "Language" },
+  "errors": {
+    "NOT_AUTHENTICATED": "Sign in, then try again",
+    "NOT_A_MEMBER": "You are not a member of this company — ask the owner for an invite",
+    "INSUFFICIENT_PERMISSION": "You do not have permission for this — ask the owner",
+    "BRANCH_OUT_OF_SCOPE": "This branch is outside your account — pick another branch",
+    "SUBSCRIPTION_READ_ONLY": "The subscription has ended, so you can only view — renew to continue",
+    "VALIDATION_FAILED": "Check the marked fields and fix them",
+    "NOT_FOUND": "We could not find it — refresh the page and try again",
+    "DOCUMENT_NOT_DRAFT": "This document is no longer a draft — refresh the page",
+    "PERIOD_CLOSED": "The period is closed — pick a date in an open period",
+    "UNBALANCED_ENTRY": "The entry does not balance — check the amounts",
+    "CREDIT_LIMIT_EXCEEDED": "The customer is over the credit limit — collect first or ask for approval",
+    "BATCH_REQUIRED": "Choose the batch before continuing",
+    "INSUFFICIENT_BATCH_QTY": "The quantity is more than the batch holds — lower it",
+    "APPROVAL_REQUIRED": "This needs the supervisor's approval — ask them to enter their PIN",
+    "INVALID_APPROVER": "The approval PIN is wrong — check it and try again",
+    "TERMINAL_NOT_ACTIVE": "This POS device is not active — ask the owner to approve it",
+    "DUPLICATE": "This already exists — change the value or open the existing one",
+    "IN_USE": "It cannot be deleted because it is in use — deactivate it instead",
+    "RATE_LIMITED": "Too many attempts — wait a minute and try again",
+    "UNKNOWN": "Something unexpected happened — try again shortly",
+    "network": "Could not connect — check your internet and try again",
+    "field": {
+      "invalid": "This value is not valid — fix it",
+      "required": "This field is required",
+      "too_small": "This value is too short",
+      "too_big": "This value is too long",
+      "revoked": "This device is revoked"
+    }
+  },
+  "fields": {
+    "email": "Email",
+    "password": "Password",
+    "name": "Company name",
+    "branchName": "Branch name",
+    "branch_name": "Branch name",
+    "activityType": "Business type",
+    "usdRate": "Today's USD rate",
+    "usd_rate": "Today's USD rate",
+    "role": "Role",
+    "branchIds": "Branches",
+    "branch_ids": "Branches",
+    "nameAr": "Name in Arabic",
+    "nameEn": "Name in English",
+    "code": "Code",
+    "address": "Address",
+    "phone": "Phone",
+    "months": "Months",
+    "planCode": "Plan",
+    "paymentNote": "Payment note",
+    "reason": "Reason"
+  },
+  "auth": {
+    "login": {
+      "title": "Sign in",
+      "submit": "Sign in",
+      "noAccount": "No account yet?",
+      "toSignup": "Create one",
+      "invalid": "Email or password is wrong — check them and try again"
+    },
+    "signup": {
+      "title": "Create your account",
+      "submit": "Create account",
+      "hasAccount": "Already have an account?",
+      "toLogin": "Sign in",
+      "passwordHint": "At least 8 characters",
+      "confirmEmail": "We sent a message to your email — open the link in it, then sign in"
+    },
+    "logout": "Sign out"
+  },
+  "onboarding": {
+    "eyebrow": "Setup · 2 minutes",
+    "title": "Create your company",
+    "intro": "Enter your company and first branch. Your 14-day free trial starts now.",
+    "step": "Step {current} of {total}",
+    "next": "Next",
+    "stepCompany": "Back to company",
+    "stepMoney": "Dollar and tax",
+    "activity": {
+      "supermarket": "Supermarket",
+      "wholesale": "Wholesale",
+      "other": "Other"
+    },
+    "branchHint": "A main warehouse is created with it automatically",
+    "usdRateHint": "Leave empty if you do not deal in dollars",
+    "taxEnabled": "Add tax to invoices",
+    "currencyNote": "Base currency: Sudanese pound (SDG)",
+    "submit": "Create company"
+  },
+  "invite": {
+    "title": "Invitation to join a company",
+    "intro": "Sign in with the email the invitation was sent to, then accept it.",
+    "needLogin": "Sign in or create an account with the invited email to accept.",
+    "accept": "Accept invitation",
+    "invalid": "The invitation is invalid or expired — ask the owner for a new one"
+  },
+  "shell": {
+    "company": "Company",
+    "branch": "Branch",
+    "allBranches": "All branches",
+    "nav": "Main navigation",
+    "mobileNav": "Bottom navigation",
+    "main": "Content"
+  },
+  "nav": { "home": "Home", "settings": "Settings", "admin": "Platform admin" },
+  "banner": {
+    "trial": "Free trial — ends in {days} days",
+    "trialEnded": "The free trial has ended — contact Mizan to activate your subscription",
+    "past_due": "Your subscription is overdue — renew before the company goes read-only",
+    "read_only": "The company is read-only — renew to create documents",
+    "suspended": "The company is suspended — contact Mizan"
+  },
+  "dashboard": {
+    "greeting": "Good morning",
+    "intro": "This is your company “{company}”. Your daily numbers will appear here after the first sale.",
+    "eyebrow": "Home · Today",
+    "emptyTitle": "Start here",
+    "emptyBody": "Add a branch or invite your team from Settings."
+  },
+  "noPermission": {
+    "title": "No permission",
+    "body": "Your account is not a member of this company, or lacks permission for this page. Ask the owner to invite you, or go back to your companies.",
+    "home": "Back to home"
+  },
+  "roles": {
+    "owner": "Owner",
+    "branch_manager": "Branch manager",
+    "cashier": "Cashier",
+    "storekeeper": "Storekeeper",
+    "accountant": "Accountant",
+    "external_accountant": "External accountant",
+    "hr": "HR"
+  },
+  "status": {
+    "company": {
+      "trial": "Trial",
+      "active": "Active",
+      "past_due": "Past due",
+      "read_only": "Read-only",
+      "suspended": "Suspended"
+    },
+    "member": { "invited": "Invite pending", "active": "Active", "suspended": "Suspended" },
+    "terminal": { "pending": "Awaiting approval", "active": "Approved", "revoked": "Revoked" },
+    "branch": { "active": "Active", "inactive": "Inactive" }
+  },
+  "settings": {
+    "eyebrow": "Settings",
+    "title": "Settings",
+    "branchesDesc": "Your company's branches and their details",
+    "membersDesc": "Who works with you and what they can do",
+    "terminalsDesc": "Registered POS devices",
+    "branches": {
+      "title": "Branches",
+      "add": "Add a branch",
+      "editTitle": "Edit branch",
+      "newTitle": "New branch",
+      "empty": "No branches yet",
+      "isActive": "Branch is active",
+      "codeHint": "A short code shown in invoice numbers, such as KH",
+      "saved": "Branch saved",
+      "columns": { "code": "Code", "name": "Name", "phone": "Phone", "status": "Status" }
+    },
+    "members": {
+      "title": "Users",
+      "invite": "Invite a user",
+      "inviteTitle": "New invitation",
+      "send": "Create invite link",
+      "branchesLabel": "Allowed branches",
+      "branchesHint": "Pick at least one branch. Accountants see all branches.",
+      "inviteReady": "Invitation ready — send the link to {email}",
+      "linkLabel": "Invite link (expires in 7 days)",
+      "whatsapp": "Send on WhatsApp",
+      "whatsappText": "Invitation to join {company} on Mizan: {link}",
+      "suspend": "Suspend",
+      "suspendConfirm": "Suspend this user? They will not be able to enter the company.",
+      "suspended": "User suspended",
+      "you": "You",
+      "unknownUser": "User",
+      "allBranches": "All branches",
+      "empty": "No users yet",
+      "columns": { "user": "User", "role": "Role", "branches": "Branches", "status": "Status" }
+    },
+    "terminals": {
+      "title": "POS devices",
+      "empty": "No devices registered — they appear here when a cashier first signs in on a device",
+      "approve": "Approve",
+      "approved": "Device approved",
+      "columns": { "code": "Code", "name": "Name", "branch": "Branch", "status": "Status" }
+    }
+  },
+  "admin": {
+    "eyebrow": "Platform admin",
+    "title": "Companies and subscriptions",
+    "filterStatus": "Status",
+    "all": "All statuses",
+    "empty": "No companies",
+    "columns": { "name": "Company", "status": "Status", "plan": "Plan", "ends": "Ends", "branches": "Branches" },
+    "activate": "Activate subscription",
+    "extend": "Extend",
+    "suspend": "Suspend company",
+    "months": "Months",
+    "plan": "Plan",
+    "paymentNote": "Payment note",
+    "reason": "Reason for suspension",
+    "apply": "Apply",
+    "done": "Done",
+    "noPlan": "—"
+  },
+  "design": {
+    "title": "Design system",
+    "docLine": "Latest invoice",
+    "warn": "The dollar rate has not been updated since yesterday — update it now",
+    "post": "Confirm sale",
+    "draft": "Save as draft",
+    "sold": "Sold"
+  },
+  "error": { "title": "This page could not be shown", "retry": "Try again" }
+}

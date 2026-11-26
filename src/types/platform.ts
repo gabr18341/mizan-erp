@@ -1,0 +1,63 @@
+// View models returned by platformService reads and consumed by pages and components.
+export type CompanyStatus = "trial" | "active" | "past_due" | "read_only" | "suspended";
+export type MemberStatus = "invited" | "active" | "suspended";
+export type TerminalStatus = "pending" | "active" | "revoked";
+
+export type CompanySummary = { id: string; name: string; status: CompanyStatus };
+
+export type BranchRow = {
+  id: string;
+  code: string;
+  nameAr: string;
+  nameEn: string | null;
+  address: string | null;
+  phone: string | null;
+  isActive: boolean;
+};
+
+export type MemberRow = {
+  id: string;
+  userId: string | null;
+  email: string | null;
+  role: string;
+  status: MemberStatus;
+  allBranches: boolean;
+  branchIds: string[];
+};
+
+export type TerminalRow = {
+  id: string;
+  code: string;
+  name: string;
+  status: TerminalStatus;
+  branchId: string;
+  lastSeenAt: string | null;
+};
+
+export type PlanRow = { code: string; name: string; maxBranches: number };
+
+export type AdminCompanyRow = {
+  id: string;
+  name: string;
+  status: CompanyStatus;
+  planCode: string | null;
+  trialEndsAt: string | null;
+  subscriptionEndsAt: string | null;
+  maxBranches: number;
+};
+
+/**
+ * What the app shell needs for one company. UX hints only: `can*` flags decide which links to show;
+ * the RPCs and RLS remain the authority.
+ */
+export type ShellData = {
+  /** Whole days left of the trial (negative once ended); null when the company is not on trial. */
+  trialDaysLeft: number | null;
+  userId: string;
+  company: CompanySummary & { trialEndsAt: string };
+  companies: CompanySummary[];
+  role: string;
+  allBranches: boolean;
+  branches: Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive">[];
+  can: { settings: boolean; members: boolean; terminals: boolean };
+};

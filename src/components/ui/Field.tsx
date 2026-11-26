@@ -1,0 +1,40 @@
+import { useId } from "react";
+import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+
+type Base = { label: string; hint?: string; error?: string };
+type InputProps = Base & { as?: "input" } & Omit<InputHTMLAttributes<HTMLInputElement>, "id">;
+type SelectProps = Base & { as: "select"; children: ReactNode } & Omit<SelectHTMLAttributes<HTMLSelectElement>, "id">;
+type TextareaProps = Base & { as: "textarea" } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id">;
+
+/** Label above the control, hint or error below. Numeric fields pass inputMode="decimal" dir="ltr". */
+export function Field(props: InputProps | SelectProps | TextareaProps) {
+  const id = useId();
+  const noteId = `${id}-note`;
+  const { label, hint, error, as: kind = "input", ...rest } = props;
+  const note = error ?? hint;
+  const common = {
+    id,
+    className: "mz-field__input",
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": note ? noteId : undefined,
+  };
+  return (
+    <div className={`mz-field${error ? " mz-field--error" : ""}`}>
+      <label htmlFor={id} className="mz-field__label">
+        {label}
+      </label>
+      {kind === "select" ? (
+        <select {...common} {...(rest as SelectHTMLAttributes<HTMLSelectElement>)} />
+      ) : kind === "textarea" ? (
+        <textarea {...common} {...(rest as TextareaHTMLAttributes<HTMLTextAreaElement>)} />
+      ) : (
+        <input {...common} {...(rest as InputHTMLAttributes<HTMLInputElement>)} />
+      )}
+      {note ? (
+        <span id={noteId} className="mz-field__hint" role={error ? "alert" : undefined}>
+          {note}
+        </span>
+      ) : null}
+    </div>
+  );
+}

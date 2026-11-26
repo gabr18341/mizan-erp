@@ -1,6 +1,27 @@
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 
+const PORT = 3100;
+
+// The Playwright browser CDN is not reachable here; the installed Google Chrome is used (channel "chrome").
+// Never run `playwright install`.
 export default defineConfig({
   testDir: "e2e",
-  use: { baseURL: "http://localhost:3000" },
+  fullyParallel: false,
+  workers: 1,
+  timeout: 60_000,
+  reporter: [["list"]],
+  use: {
+    baseURL: `http://localhost:${PORT}`,
+    trace: "retain-on-failure",
+  },
+  projects: [{ name: "chrome", use: { ...devices["Desktop Chrome"], channel: "chrome" } }],
+  webServer: {
+    // Production build, against the dev Supabase project through the two public env vars (.env.local).
+    command: `pnpm build && pnpm start --port ${PORT}`,
+    url: `http://localhost:${PORT}/login`,
+    timeout: 240_000,
+    reuseExistingServer: !process.env.CI,
+    // Enables the sample-data /design previews used by the RTL and screenshot specs.
+    env: { MIZAN_DESIGN_PREVIEW: "1" },
+  },
 });

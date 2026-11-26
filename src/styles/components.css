@@ -1,0 +1,125 @@
+/* Mizan component styles (mz-*), from the design system bundle.css. Built on tokens.css.
+   Fonts are self-hosted via next/font/local (TRD 05 §4); no Google Fonts import. */
+
+.mz-num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+
+/* Graph paper ground for showcase surfaces */
+.mz-graph {
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: var(--space-6) var(--space-6);
+}
+
+/* ---------- Eyebrow ---------- */
+.mz-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 13px; line-height: 1.3; font-weight: 500;
+  color: var(--gold-ink);
+  display: block; margin-block-end: var(--space-3);
+}
+.mz-h-section { font-family: var(--font-display); font-weight: 450; font-size: 28px; line-height: 1.35; margin: 0; }
+.mz-h-feature { font-family: var(--font-display); font-weight: 500; font-size: 20px; line-height: 1.45; margin: 0; }
+.mz-body { color: var(--graphite); margin: 0; }
+.mz-meta { font-size: 13px; line-height: 1.5; color: var(--muted); }
+
+/* ---------- Button ---------- */
+.mz-btn {
+  font-family: var(--font-sans); font-size: 14px; font-weight: 600; line-height: 1.5;
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  padding: 8px 16px; border-radius: var(--radius-sm);
+  border: 1px solid var(--ink); background: var(--paper); color: var(--ink);
+  min-height: 44px; cursor: pointer;
+}
+.mz-btn:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-btn--primary { background: var(--nile); border-color: var(--nile); color: var(--on-nile); }
+.mz-btn--danger { background: var(--paper); border-color: var(--danger); color: var(--danger); }
+.mz-btn--ghost { border-color: transparent; background: transparent; color: var(--nile-link); }
+.mz-btn--sm { min-height: 32px; padding: 4px 12px; }
+.mz-btn[disabled] { border-color: var(--rule); color: var(--muted); background: var(--ground); cursor: not-allowed; }
+
+/* ---------- Field ---------- */
+.mz-field { display: flex; flex-direction: column; gap: var(--space-1); }
+.mz-field__label { font-size: 14px; font-weight: 500; line-height: 1.5; color: var(--ink); }
+.mz-field__input {
+  font-family: var(--font-sans); font-size: 16px; line-height: 1.5; color: var(--ink);
+  background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-none);
+  padding: 10px 12px; min-height: 44px; width: 100%;
+}
+.mz-field__input:focus-visible { outline: none; border-color: var(--nile-link); box-shadow: var(--shadow-focus); }
+.mz-field__hint { font-size: 13px; color: var(--muted); }
+.mz-field--error .mz-field__input { border-color: var(--danger); }
+.mz-field--error .mz-field__hint { color: var(--danger); }
+
+/* ---------- Card ---------- */
+.mz-card { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius-lg); padding: var(--space-6); }
+.mz-card--ice { background: var(--ice); border-color: transparent; }
+.mz-card--nile { background: var(--nile); border-color: transparent; color: var(--on-nile); }
+.mz-card--nile .mz-body, .mz-card--nile .mz-meta { color: var(--tint); }
+.mz-card--nile .mz-eyebrow { color: var(--tint); }
+
+/* ---------- Amount ---------- */
+.mz-amount { font-weight: 600; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
+.mz-amount__cur { font-weight: 500; color: var(--muted); margin-inline-end: 4px; }
+.mz-amount--in { color: var(--nile-link); }
+.mz-amount--out { color: var(--gold-ink); }
+.mz-amount--lg { font-family: var(--font-display); font-size: 32px; line-height: 1.2; }
+
+/* ---------- KPI ---------- */
+.mz-kpi { display: flex; flex-direction: column; gap: var(--space-1); }
+.mz-kpi__label { font-size: 14px; font-weight: 500; color: var(--muted); }
+.mz-kpi__note { font-size: 13px; color: var(--muted); }
+
+/* ---------- Ledger table ---------- */
+.mz-table { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--paper); }
+.mz-table th {
+  text-align: start; font-weight: 500; color: var(--muted);
+  padding: 10px var(--space-4); border-block-end: 1px solid var(--ink);
+}
+.mz-table td { padding: 12px var(--space-4); border-block-end: 1px solid var(--rule); }
+.mz-table td.mz-num, .mz-table th.mz-num { text-align: left; }
+.mz-table tr.is-selected td { background: var(--tint); }
+.mz-table tfoot td { border-block-start: 1px solid var(--ink); border-block-end: 0; font-weight: 600; }
+
+/* ---------- Status badge ---------- */
+.mz-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 13px; font-weight: 500; line-height: 1.4;
+  padding: 2px 8px; border-radius: var(--radius-md); border: 1px solid transparent;
+}
+.mz-badge::before { content: ""; width: 6px; height: 6px; border-radius: var(--radius-pill); background: currentColor; }
+.mz-badge--posted { background: var(--tint); color: var(--nile); }
+.mz-badge--draft { background: var(--sand); color: var(--gold-ink); }
+.mz-badge--cancelled { background: var(--danger-tint); color: var(--danger); }
+.mz-badge--neutral { background: var(--paper); color: var(--graphite); border-color: var(--edge); }
+
+/* ---------- Banner ---------- */
+.mz-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
+  padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); font-size: 14px;
+  border: 1px solid transparent;
+}
+.mz-banner--warn { background: var(--sand); color: var(--ink); border-color: var(--gold); }
+.mz-banner--error { background: var(--danger-tint); color: var(--danger); border-color: var(--danger); }
+.mz-banner--info { background: var(--ice); color: var(--ink); border-color: var(--rule); }
+
+/* ---------- Connection bar (POS) ---------- */
+.mz-conn {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: 6px var(--space-4); font-size: 13px; font-weight: 500; border-block-end: 1px solid var(--rule);
+}
+.mz-conn__dot { width: 8px; height: 8px; border-radius: var(--radius-pill); background: var(--nile-link); }
+.mz-conn--online { background: var(--paper); color: var(--nile); }
+.mz-conn--offline { background: var(--sand); color: var(--ink); }
+.mz-conn--offline .mz-conn__dot { background: var(--gold); box-shadow: 0 0 0 1px var(--gold-ink); }
+
+/* ---------- Navigation ---------- */
+.mz-side { width: 240px; background: var(--paper); border-inline-start: 1px solid var(--rule); padding: var(--space-4) var(--space-3); display: flex; flex-direction: column; gap: 2px; }
+.mz-side__item { display: flex; align-items: center; gap: var(--space-3); padding: 8px var(--space-3); border-radius: var(--radius-md); font-size: 14px; font-weight: 500; color: var(--graphite); text-decoration: none; min-height: 40px; }
+.mz-side__item.is-active { background: var(--tint); color: var(--nile); }
+.mz-side__group { font-family: var(--font-mono); font-size: 12px; color: var(--muted); padding: var(--space-4) var(--space-3) var(--space-1); }
+.mz-bottom { display: flex; justify-content: space-around; background: var(--paper); border-block-start: 1px solid var(--rule); padding: 6px 0 8px; }
+.mz-bottom__item { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; font-weight: 500; color: var(--muted); min-width: 56px; min-height: 44px; text-decoration: none; }
+.mz-bottom__item.is-active { color: var(--nile); }
+.mz-icon { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }

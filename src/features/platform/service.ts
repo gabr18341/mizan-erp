@@ -1,14 +1,20 @@
 import "server-only";
 import type { Json } from "@/types/database";
 import type { ActionResult } from "@/lib/actions/result";
+import type { ShellData } from "@/types/platform";
 import { platformRepo } from "./repository";
 import type { PlatformRepo } from "./repository";
 import type {
   AcceptInviteInput,
+  AdminActivateInput,
+  AdminExtendInput,
+  AdminSuspendInput,
   ApproveTerminalInput,
   CreateCompanyInput,
   InviteMemberInput,
+  LoginInput,
   SetPinInput,
+  SignupInput,
   SuspendMemberInput,
   UpdateMemberInput,
   UpsertBranchInput,
@@ -24,6 +30,33 @@ type Res = Promise<ActionResult<Json>>;
 export function makePlatformService(repo: PlatformRepo) {
   return {
     currentUserId: () => repo.currentUserId(),
+
+    signIn: (i: LoginInput): Res => repo.signIn(i.email, i.password),
+    signUp: (i: SignupInput): Res => repo.signUp(i.email, i.password),
+    signOut: (): Res => repo.signOut(),
+
+    // Reads for Server Components (TRD 08 section 1). Plain pass-through: the database decides what is visible.
+    myCompanies: () => repo.myCompanies(),
+    shellData: async (companyId: string): Promise<ShellData | null> => {
+      const data = await repo.shellData(companyId);
+      if (!data) return null;
+      const trialDaysLeft =
+        data.company.status === "trial"
+          ? Math.ceil((Date.parse(data.company.trialEndsAt) - Date.now()) / 86_400_000)
+          : null;
+      return { ...data, trialDaysLeft };
+    },
+    listBranches: (companyId: string) => repo.listBranches(companyId),
+    listMembers: (companyId: string) => repo.listMembers(companyId),
+    listTerminals: (companyId: string) => repo.listTerminals(companyId),
+    listPlans: () => repo.listPlans(),
+    adminCompanies: (status?: string) => repo.adminCompanies(status ? { status } : {}),
+
+    adminActivate: (i: AdminActivateInput): Res =>
+      repo.adminSubscriptionActivate(i.companyId, i.planCode, i.months, i.paymentNote ?? ""),
+    adminExtend: (i: AdminExtendInput): Res =>
+      repo.adminSubscriptionExtend(i.companyId, i.months, i.paymentNote ?? ""),
+    adminSuspend: (i: AdminSuspendInput): Res => repo.adminCompanySuspend(i.companyId, i.reason),
 
     createCompany: (i: CreateCompanyInput): Res =>
       repo.onboardingCreateCompany({

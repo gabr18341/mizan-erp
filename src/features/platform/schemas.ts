@@ -68,3 +68,32 @@ export const approveTerminalSchema = z.object({
   terminalId: z.uuid(),
 });
 export type ApproveTerminalInput = z.infer<typeof approveTerminalSchema>;
+
+export const loginSchema = z.object({
+  email: z.email().max(254),
+  password: z.string().min(1).max(200),
+});
+export type LoginInput = z.infer<typeof loginSchema>;
+
+export const signupSchema = z.object({
+  email: z.email().max(254),
+  password: z.string().min(8).max(72),
+});
+export type SignupInput = z.infer<typeof signupSchema>;
+
+const months = z.number().int().min(1).max(36);
+const paymentNote = z.string().trim().max(500).optional();
+
+export const adminActivateSchema = z.object({
+  companyId: z.uuid(),
+  planCode: text(40),
+  months,
+  paymentNote,
+});
+export type AdminActivateInput = z.infer<typeof adminActivateSchema>;
+
+export const adminExtendSchema = z.object({ companyId: z.uuid(), months, paymentNote });
+export type AdminExtendInput = z.infer<typeof adminExtendSchema>;
+
+export const adminSuspendSchema = z.object({ companyId: z.uuid(), reason: text(500) });
+export type AdminSuspendInput = z.infer<typeof adminSuspendSchema>;
