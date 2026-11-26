@@ -42,7 +42,7 @@ describe(".github/workflows/ci.yml", () => {
     expect(runs.indexOf("supabase db reset")).toBeGreaterThan(runs.indexOf("supabase start"));
     expect(runs).toMatch(/db-test-bundle\.mjs --assume-applied/);
     expect(runs).toMatch(/ON_ERROR_STOP=1/);
-    expect(runs).toMatch(/not ok/);
+    expect(runs).toMatch(/check-pgtap-output\.mjs/);
   });
 
   it("e2e job feeds the app only the URL and publishable key and requires Supabase", () => {
@@ -52,6 +52,15 @@ describe(".github/workflows/ci.yml", () => {
     expect(status).toMatch(/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY/);
     expect(status).not.toMatch(/SERVICE|SECRET/i);
     expect(e2e.find((s) => s.run === "pnpm e2e")?.env?.E2E_REQUIRE_SUPABASE).toBe("1");
+  });
+
+  it("types-drift uploads the generated file on failure; rpc base guard fails closed", () => {
+    const steps = wf.jobs["types-drift"].steps as { uses?: string; if?: string }[];
+    expect(steps.some((s) => s.uses?.startsWith("actions/upload-artifact@") && s.if === "failure()")).toBe(true);
+    const base = wf.jobs["rpc-signatures"].steps.find((s) => s.run?.includes("BASE_REF"))?.run ?? "";
+    expect(base).toMatch(/set -euo pipefail/);
+    expect(base).toMatch(/git rev-parse --verify/);
+    expect(base).not.toMatch(/\|\| true/);
   });
 
   it("bundle-size job enforces the 200 KB merchant budget", () => {

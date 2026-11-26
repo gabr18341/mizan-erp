@@ -75,16 +75,8 @@ jobs:
           set -o pipefail
           # ON_ERROR_STOP: any SQL error (including a failing migration/helper) fails the job.
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/bundle.sql" | tee "$RUNNER_TEMP/pgtap.out"
-          if grep -Eq '^[[:space:]]*not ok' "$RUNNER_TEMP/pgtap.out"; then
-            echo "::error::pgTAP reported failing tests"
-            grep -E '^[[:space:]]*not ok' "$RUNNER_TEMP/pgtap.out"
-            exit 1
-          fi
-          if ! grep -Eq '^[[:space:]]*ok ' "$RUNNER_TEMP/pgtap.out"; then
-            echo "::error::pgTAP produced no 'ok' lines: the tests did not run"
-            exit 1
-          fi
-          echo "pgTAP: $(grep -Ec '^[[:space:]]*ok ' "$RUNNER_TEMP/pgtap.out") ok lines, 0 not ok"
+          # Any `not ok`, and the final plan `1..N` must equal the number of ok + not ok result lines.
+          node scripts/check-pgtap-output.mjs "$RUNNER_TEMP/pgtap.out"
 
   types-drift:
     name: types-drift
@@ -103,17 +95,25 @@ jobs:
       - name: Generate types from the local database
         run: supabase gen types typescript --local --schema public > "$RUNNER_TEMP/database.generated.ts"
       - name: Compare with src/types/database.ts
-        # The committed file came from the dev project via the Supabase MCP generator, the generated one from the
-        # CLI on the local stack. Only the PostgREST-version header and whitespace may differ (scripts/normalize-db-types.mjs);
+        # Single source: `pnpm gen:types` (= this same CLI generator, --local --schema public) produces the committed
+        # file. Only the PostgREST-version header and whitespace are normalised away (scripts/normalize-db-types.mjs);
         # any table, column, function or enum difference fails the job.
         run: |
           node scripts/normalize-db-types.mjs "$RUNNER_TEMP/database.generated.ts" > "$RUNNER_TEMP/generated.norm.ts"
           node scripts/normalize-db-types.mjs src/types/database.ts > "$RUNNER_TEMP/committed.norm.ts"
           if ! diff -u "$RUNNER_TEMP/committed.norm.ts" "$RUNNER_TEMP/generated.norm.ts"; then
-            echo "::error::src/types/database.ts is out of date with supabase/migrations. Regenerate it (pnpm gen:types, or the MCP generate_typescript_types tool) and commit."
+            echo "::error::src/types/database.ts differs from what the CLI generates from supabase/migrations. Download the 'database.generated.ts' artifact of this run and commit it as src/types/database.ts, or run 'supabase start && supabase db reset && pnpm gen:types' locally and commit."
             exit 1
           fi
           echo "types: no drift"
+      - name: Upload the generated file on drift
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: database.generated.ts
+          path: ${{ runner.temp }}/database.generated.ts
+          if-no-files-found: ignore
+          retention-days: 7
 
   rpc-signatures:
     name: rpc-signatures
@@ -136,14 +136,28 @@ jobs:
       - run: supabase db reset
       - name: Snapshot of the base branch
         # The snapshot may only grow: a PR that edits an existing entry to make the check pass is rejected too.
+        # Fails closed: a base ref that cannot be fetched or read is an error. The only legitimate skips are
+        # (a) not a pull_request (push to main has no base to compare with; the live check still runs) and
+        # (b) the base branch exists but has no snapshot file yet (the PR that introduces it).
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if git show "origin/${BASE_REF}:scripts/rpc-signatures.json" > "$RUNNER_TEMP/base-rpc-signatures.json" 2>/dev/null; then
+          set -euo pipefail
+          if [ -z "$BASE_REF" ]; then
+            echo "::error::github.base_ref is empty on a pull_request event"
+            exit 1
+          fi
+          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          git rev-parse --verify --quiet "origin/${BASE_REF}^{commit}" > /dev/null || {
+            echo "::error::base ref origin/${BASE_REF} is not available; cannot run the base comparison"
+            exit 1
+          }
+          if git cat-file -e "origin/${BASE_REF}:scripts/rpc-signatures.json" 2>/dev/null; then
+            git show "origin/${BASE_REF}:scripts/rpc-signatures.json" > "$RUNNER_TEMP/base-rpc-signatures.json"
             echo "BASE_SNAPSHOT_ARGS=--base $RUNNER_TEMP/base-rpc-signatures.json" >> "$GITHUB_ENV"
           else
-            echo "No snapshot on ${BASE_REF} yet; skipping the base comparison."
+            echo "origin/${BASE_REF} has no scripts/rpc-signatures.json yet (this PR introduces it); skipping the base comparison."
           fi
       - name: Compare public functions with scripts/rpc-signatures.json
         env:
