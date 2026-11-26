@@ -124,6 +124,7 @@ declare
   v_c uuid; r jsonb; v_tok text; v_mid uuid; v_b1 uuid; r2 jsonb;
 begin
   v_c := tests.create_company_fixture(v_o); v_b1 := tests.branch_id(v_c, 'B1');
+  update auth.users set email_confirmed_at = now() where id = v_u;
   perform tests.set_claims(v_o);
   r := public.member_invite(v_c, '  INVITEE@x.test ', 'cashier', array[v_b1]);
   v_tok := r ->> 'invite_token'; v_mid := (r ->> 'member_id')::uuid;
@@ -158,12 +159,24 @@ returns setof text language plpgsql as $$
 declare
   v_o uuid := tests.create_user('m04@x.test'); v_u uuid := tests.create_user('m04u@x.test');
   v_w uuid := tests.create_user('m04w@x.test'); v_a uuid := tests.create_user('m04a@x.test');
+  v_un uuid := tests.create_user('m04un@x.test'); r3 jsonb;
   v_c uuid; v_b1 uuid; r jsonb; v_tok text; v_mid uuid;
 begin
   v_c := tests.create_company_fixture(v_o); v_b1 := tests.branch_id(v_c, 'B1');
   perform tests.set_claims(v_o);
   r := public.member_invite(v_c, 'm04u@x.test', 'cashier', array[v_b1]);
   v_tok := r ->> 'invite_token'; v_mid := (r ->> 'member_id')::uuid;
+  update auth.users set email_confirmed_at = now() where id in (v_u, v_w);
+
+  -- right email but not confirmed => NOT_FOUND (no oracle)
+  r3 := public.member_invite(v_c, 'm04un@x.test', 'cashier', array[v_b1]);
+  perform tests.set_claims(v_un);
+  return next throws_ok(format($q$select public.member_accept_invite(%L)$q$, r3 ->> 'invite_token'),
+    'P0001', 'NOT_FOUND', 'unconfirmed email => NOT_FOUND');
+  perform tests.set_claims(v_o);
+  update auth.users set email_confirmed_at = now() where id = v_un;
+  perform tests.set_claims(v_un);
+  return next lives_ok(format($q$select public.member_accept_invite(%L)$q$, r3 ->> 'invite_token'), 'same token works once confirmed');
 
   perform tests.set_claims(v_w);
   return next throws_ok(format($q$select public.member_accept_invite(%L)$q$, v_tok), 'P0001', 'NOT_FOUND', 'different email => NOT_FOUND');
@@ -262,15 +275,17 @@ begin
   return next is((select string_agg(branch_id::text, ',') from public.member_branches where member_id = v_mcs), v_b2::text, 'member_branches replaced');
   return next is((select count(*)::int from audit.log where company_id = v_c and table_name = 'company_members'
                     and record_id = v_mcs and action = 'update' and new_data ->> 'role' = 'storekeeper'), 1, 'member_update audited');
-  perform public.member_update(v_c, v_mcs, jsonb_build_object('all_branches', true));
+  return next throws_ok(format($q$select public.member_update(%L, %L, '{"all_branches":true}'::jsonb)$q$, v_c, v_mcs),
+    'P0001', 'VALIDATION_FAILED', 'scoped role (storekeeper) cannot take all_branches');
+  perform public.member_update(v_c, v_mcs, jsonb_build_object('role', 'accountant', 'all_branches', true));
+  return next throws_ok(format($q$select public.member_update(%L, %L, '{"role":"cashier"}'::jsonb)$q$, v_c, v_mcs),
+    'P0001', 'VALIDATION_FAILED', 'switching to a scoped role without branches => VALIDATION_FAILED');
   return next is((select all_branches::text || (select count(*)::text from public.member_branches where member_id = v_mcs)
                     from public.company_members where id = v_mcs), 'true0', 'all_branches true clears member_branches');
   return next throws_ok(format($q$select public.member_update(%L, %L, '{"all_branches":false}'::jsonb)$q$, v_c, v_mcs),
     'P0001', 'VALIDATION_FAILED', 'no branches and not all_branches => VALIDATION_FAILED');
   return next throws_ok(format($q$select public.member_update(%L, %L, '{"status":"active"}'::jsonb)$q$, v_c, v_mcs),
     'P0001', 'VALIDATION_FAILED', 'unknown key => VALIDATION_FAILED');
-  return next throws_ok(format($q$select public.member_update(%L, %L, '{"role":"owner"}'::jsonb)$q$, v_c, v_mcs),
-    'P0001', 'VALIDATION_FAILED', 'cannot set role owner');
   return next throws_ok(format($q$select public.member_update(%L, %L, '{"role":"ghost"}'::jsonb)$q$, v_c, v_mcs),
     'P0001', 'VALIDATION_FAILED', 'unknown role');
   return next throws_ok(format($q$select public.member_update(%L, %L, jsonb_build_object('branch_ids', jsonb_build_array(%L)))$q$, v_c, v_mcs, tests.branch_id(v_c2, 'B1')),
@@ -375,7 +390,9 @@ begin
   perform public.member_set_pin(v_c, '654321');
   return next ok(extensions.crypt('654321', (select pin_hash from public.company_members where company_id = v_c and user_id = v_o))
                  = (select pin_hash from public.company_members where company_id = v_c and user_id = v_o), '6 digits ok and replaces the pin');
-  return next is((select count(*)::int from private.rate_limit_rules where scope = 'rpc:member_set_pin' and key_type = 'user'), 1, 'user-keyed rule exists (volatile function)');
+  return next is((select string_agg(p.proname || ':' || p.provolatile::text, ',' order by p.proname) from pg_proc p
+                   where p.pronamespace = 'public'::regnamespace and p.proname in ('member_set_pin', 'member_invite')),
+                 'member_invite:v,member_set_pin:v', 'rate-limited RPCs are volatile');
 end $$;
 
 -- ------------------------------------------------------------------ role overrides
@@ -582,4 +599,81 @@ begin
     return next ok(has_function_privilege('authenticated', ('public.' || s)::regprocedure, 'execute'), s || ': authenticated can execute');
     return next ok(not has_function_privilege('anon', ('public.' || s)::regprocedure, 'execute'), s || ': anon cannot execute');
   end loop;
+end $$;
+
+create or replace function tests.test_members_17_owner_promotion()
+returns setof text language plpgsql as $$
+declare
+  v_a uuid := tests.create_user('m17a@x.test'); v_b uuid := tests.create_user('m17b@x.test');
+  v_adm uuid := tests.create_user('m17adm@x.test'); v_t uuid := tests.create_user('m17t@x.test');
+  v_c uuid; v_ma uuid; v_mb uuid; v_mt uuid;
+begin
+  v_c := tests.create_company_fixture(v_a);
+  v_ma := (select id from public.company_members where company_id = v_c and user_id = v_a);
+  v_mb := tests.add_member(v_c, v_b, 'accountant');
+  v_mt := tests.add_member(v_c, v_t, 'accountant');
+  perform tests.add_member(v_c, v_adm, 'branch_manager', array['B1']);
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (v_c, 'branch_manager', 'members.manage', true);
+
+  perform tests.set_claims(v_a);
+  perform public.member_update(v_c, v_mb, '{"role":"owner"}'::jsonb);
+  return next is((select role from public.company_members where id = v_mb), 'owner', 'owner promotes another member to owner');
+  perform tests.set_claims(v_b);
+  perform public.member_update(v_c, v_ma, '{"role":"accountant"}'::jsonb);
+  return next is((select role from public.company_members where id = v_ma), 'accountant', 'new owner demotes the original while one owner remains');
+  return next throws_ok(format($q$select public.member_update(%L, %L, '{"role":"cashier"}'::jsonb)$q$, v_c, v_mb),
+    'P0001', 'VALIDATION_FAILED', 'demoting the last owner still fails');
+  perform tests.set_claims(v_adm);
+  return next throws_ok(format($q$select public.member_update(%L, %L, '{"role":"owner"}'::jsonb)$q$, v_c, v_mt),
+    'P0001', 'INSUFFICIENT_PERMISSION', 'non-owner with members.manage cannot promote to owner');
+  return next is((select role from public.company_members where id = v_mt), 'accountant', 'target unchanged');
+  return next throws_ok(format($q$select public.member_invite(%L, 'x17@x.test', 'owner', null)$q$, v_c),
+    'P0001', 'VALIDATION_FAILED', 'invite with role owner is still rejected');
+end $$;
+
+create or replace function tests.test_members_18_audit_warehouse_accept_pin()
+returns setof text language plpgsql as $$
+declare
+  v_o uuid := tests.create_user('m18@x.test'); v_u uuid := tests.create_user('m18u@x.test');
+  v_c uuid; v_b1 uuid; r jsonb; v_tok text; v_mid uuid; v_w uuid; v_hash text; v_log audit.log%rowtype; v_all text;
+begin
+  v_c := tests.create_company_fixture(v_o); v_b1 := tests.branch_id(v_c, 'B1');
+  update auth.users set email_confirmed_at = now() where id = v_u;
+  perform tests.set_claims(v_o);
+  v_w := (public.warehouse_upsert(v_c, jsonb_build_object('branch_id', v_b1, 'code', 'WAUD', 'name_ar', 'تدقيق')) ->> 'id')::uuid;
+  return next is((select count(*)::int from audit.log where company_id = v_c and table_name = 'warehouses' and record_id = v_w and action = 'insert'), 1, 'warehouse_upsert insert audited');
+  perform public.warehouse_upsert(v_c, jsonb_build_object('id', v_w, 'name_ar', 'تدقيق 2'));
+  return next is((select count(*)::int from audit.log where company_id = v_c and table_name = 'warehouses' and record_id = v_w and action = 'update'), 1, 'warehouse_upsert update audited (branch_id optional on update)');
+
+  r := public.member_invite(v_c, 'm18u@x.test', 'accountant', null);
+  v_tok := r ->> 'invite_token'; v_mid := (r ->> 'member_id')::uuid;
+  v_hash := encode(extensions.digest(v_tok, 'sha256'), 'hex');
+  perform tests.set_claims(v_u);
+  perform public.member_accept_invite(v_tok);
+  select * into v_log from audit.log where company_id = v_c and table_name = 'company_members' and record_id = v_mid and action = 'update'
+   order by id desc limit 1;
+  return next ok(v_log.id is not null, 'member_accept_invite audited');
+  return next ok(not (coalesce(v_log.old_data, '{}') ? 'invite_token_hash') and not (coalesce(v_log.new_data, '{}') ? 'invite_token_hash'), 'accept row has no invite_token_hash key');
+  v_all := coalesce(v_log.old_data::text, '') || coalesce(v_log.new_data::text, '');
+  return next ok(position(v_hash in v_all) = 0 and position(v_tok in v_all) = 0, 'accept row contains neither token nor hash');
+
+  perform public.member_set_pin(v_c, '2468');
+  select * into v_log from audit.log where company_id = v_c and table_name = 'company_members' and record_id = v_mid
+   order by id desc limit 1;
+  return next ok(not exists (select 1 from audit.log l where l.company_id = v_c and l.table_name = 'company_members'
+                  and (coalesce(l.old_data::text, '') || coalesce(l.new_data::text, '')) ~ '(pin_hash|\$2[abxy]?\$)'), 'no audit row of the company contains pin_hash or a bcrypt string');
+end $$;
+
+create or replace function tests.test_members_19_read_only_subscription()
+returns setof text language plpgsql as $$
+declare
+  v_o uuid := tests.create_user('m19@x.test'); v_c uuid;
+begin
+  v_c := tests.create_company_fixture(v_o);
+  update public.companies set trial_ends_at = now() - interval '4 days' where id = v_c;
+  perform tests.set_claims(v_o);
+  return next throws_ok(format($q$select public.branch_upsert(%L, '{"code":"RO","name_ar":"x"}'::jsonb)$q$, v_c),
+    'P0001', 'SUBSCRIPTION_READ_ONLY', 'branch_upsert on a read-only company => SUBSCRIPTION_READ_ONLY');
+  return next throws_ok(format($q$select public.company_update_settings(%L, '{"print_lang":"en"}'::jsonb)$q$, v_c),
+    'P0001', 'SUBSCRIPTION_READ_ONLY', 'settings write blocked too');
 end $$;

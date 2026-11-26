@@ -266,12 +266,14 @@ begin
       v_errors := v_errors || jsonb_build_object('field', 'id', 'code', 'invalid');
     end;
   end if;
-  begin
-    if jsonb_typeof(p_warehouse -> 'branch_id') <> 'string' then raise exception 'x'; end if;
-    v_branch := (p_warehouse ->> 'branch_id')::uuid;
-  exception when others then
-    v_errors := v_errors || jsonb_build_object('field', 'branch_id', 'code', 'invalid');
-  end;
+  if p_warehouse ? 'branch_id' or v_id is null then
+    begin
+      if jsonb_typeof(p_warehouse -> 'branch_id') <> 'string' then raise exception 'x'; end if;
+      v_branch := (p_warehouse ->> 'branch_id')::uuid;
+    exception when others then
+      v_errors := v_errors || jsonb_build_object('field', 'branch_id', 'code', 'invalid');
+    end;
+  end if;
 
   if p_warehouse ? 'code' or v_id is null then
     if jsonb_typeof(p_warehouse -> 'code') = 'string'
@@ -325,6 +327,9 @@ begin
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
         detail = jsonb_build_object('errors', jsonb_build_array(
           jsonb_build_object('field', 'kind', 'code', 'transit')))::text;
+    end if;
+    if v_branch is null and not (p_warehouse ? 'branch_id') then
+      v_branch := v_cur.branch_id;
     end if;
     if v_branch is distinct from v_cur.branch_id then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
@@ -444,6 +449,7 @@ begin
 
   v_token := rtrim(translate(encode(extensions.gen_random_bytes(32), 'base64'), '+/', '-_'), '=');
 
+  begin
   if v_has_open then
     -- an expired invite is re-issued in place (the unique index allows one open row per email)
     v_member := v_open.id;
@@ -460,6 +466,10 @@ begin
     values (v_member, p_company_id, null, v_email, p_role, v_all, 'invited',
             encode(extensions.digest(v_token, 'sha256'), 'hex'), v_exp, auth.uid());
   end if;
+  exception when unique_violation then
+    raise exception using errcode = 'P0001', message = 'DUPLICATE',
+      detail = jsonb_build_object('field', 'email')::text;
+  end;
 
   insert into public.member_branches (company_id, member_id, branch_id)
   select p_company_id, v_member, x from unnest(v_branches) x;
@@ -487,7 +497,7 @@ begin
      and m.invite_token_hash = encode(extensions.digest(p_token, 'sha256'), 'hex')
      and m.status = 'invited' and m.user_id is null
      and m.invite_expires_at > now()
-     and lower(m.invited_email) = lower((select u.email from auth.users u where u.id = v_uid))
+     and lower(m.invited_email) = lower((select u.email from auth.users u where u.id = v_uid and u.email_confirmed_at is not null))
    for update;
   if not found then
     raise exception using errcode = 'P0001', message = 'NOT_FOUND';
@@ -568,7 +578,7 @@ begin
   end loop;
 
   if p_patch ? 'role' then
-    if jsonb_typeof(p_patch -> 'role') = 'string' and (p_patch ->> 'role') <> 'owner'
+    if jsonb_typeof(p_patch -> 'role') = 'string'
        and exists (select 1 from public.roles r where r.code = p_patch ->> 'role') then
       v_role := p_patch ->> 'role';
     else
@@ -602,13 +612,15 @@ begin
       detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
+  -- serialise owner changes per company (last-owner rule)
+  perform 1 from public.companies c where c.id = p_company_id for update;
   select * into v_cur from public.company_members m
    where m.id = p_member_id and m.company_id = p_company_id for update;
   if not found then
     raise exception using errcode = 'P0001', message = 'NOT_FOUND';
   end if;
 
-  if v_role is not null and v_cur.role = 'owner' then
+  if v_role is not null and v_cur.role = 'owner' and v_role <> 'owner' then
     -- demoting an owner: never the last active owner, and only an owner may do it
     if v_cur.status = 'active' and not exists (
          select 1 from public.company_members o
@@ -621,6 +633,12 @@ begin
       raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
         detail = jsonb_build_object('permission', 'owner')::text;
     end if;
+  end if;
+
+  -- only an owner may grant (or keep granting) the owner role
+  if v_role = 'owner' and v_cur.role <> 'owner' and v_caller_role <> 'owner' then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
+      detail = jsonb_build_object('permission', 'owner')::text;
   end if;
 
   if v_has_ids and cardinality(v_ids) > 0
@@ -639,6 +657,11 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(
         jsonb_build_object('field', 'branch_ids', 'code', 'conflict')))::text;
+  end if;
+  if v_all and coalesce(v_role, v_cur.role) not in ('owner', 'accountant', 'external_accountant', 'hr') then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'branch_ids', 'code', 'required')))::text;
   end if;
   if not v_all then
     v_final_count := case when v_has_ids then cardinality(v_ids)
@@ -680,6 +703,7 @@ begin
   select m.role into v_caller_role from public.company_members m
    where m.id = v_caller and m.company_id = p_company_id;
 
+  perform 1 from public.companies c where c.id = p_company_id for update;
   select * into v_cur from public.company_members m
    where m.id = p_member_id and m.company_id = p_company_id for update;
   if not found then
