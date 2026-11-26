@@ -25,8 +25,7 @@
 | `audit` | `audit.log` | لا (القراءة عبر RPC) |
 
 - كل دالة في `private` بـ `security definer` و`set search_path = ''` وأسماء مؤهلة كاملة (`public.items`).
-- `revoke execute on all functions in schema private from public, anon, authenticated`.
-- Convention for migrations after the first: revoke explicitly only the functions the migration creates; never blanket-revoke `private` again (it removes the RLS helper grants `is_member`, `can_access_branch`, `has_permission`).
+- كل migration تُنشئ دوال في `private` أو `audit` تنتهي بسحب `execute` من `public, anon, authenticated` **على هذه الدوال بأسمائها فقط**. لا يُستخدم `revoke ... on all functions in schema private` لأنه يسحب صلاحية دوال RLS الثلاث (`is_member`، `can_access_branch`، `has_permission`) الممنوحة لـ `authenticated` فتتعطل كل قراءة (قرار 2026-11-26). فحص الثوابت 08 يتحقق من الحالتين.
 
 ## 3. المنصة والعزل
 
