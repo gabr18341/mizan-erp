@@ -1,4 +1,4 @@
-# Written by hand because the Supabase CLI is unavailable; regenerate with `supabase init` in Task 1b.
+# Local Supabase CLI config (hand-written; Docker-based `supabase start` is not used here).
 project_id = "mizan-erp"
 
 [db]
