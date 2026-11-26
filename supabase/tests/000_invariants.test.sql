@@ -172,4 +172,20 @@ begin
     '', 'no write grants on public tables for anon/authenticated');
 end $$;
 
--- Numbering: Task 5's audit-trigger invariant is 12.
+
+-- 12: every public table (except the static reference tables) has an audit trigger (Task 5).
+-- Allowlist: roles, role_permissions, plans (Task 7 adds document_sequences).
+create or replace function tests.test_invariants_12_audit_triggers()
+returns setof text language plpgsql as $$
+begin
+  return next is(
+    (select coalesce(string_agg(c.relname, ', ' order by c.relname), '')
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind in ('r', 'p')
+        and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
+        and c.relname <> all (array['roles', 'role_permissions', 'plans']::name[])
+        and not exists (select 1 from pg_trigger t
+                         where t.tgrelid = c.oid and not t.tgisinternal
+                           and t.tgfoid = 'private.audit_trigger'::regproc)),
+    '', 'every public table (except static reference tables) has the audit trigger');
+end $$;
