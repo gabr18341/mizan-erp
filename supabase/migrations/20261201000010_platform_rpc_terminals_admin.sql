@@ -20,6 +20,9 @@ declare
   v_seq int;
   v_code text;
   v_id uuid;
+  v_constraint text;
+  v_tries int := 0;
+  v_active boolean;
 begin
   perform private.authorize(p_company_id, 'pos.use', p_branch_id);
   perform private.hit('c:' || p_company_id::text || ':terminal_register', 30, 3600);
@@ -36,12 +39,18 @@ begin
   end if;
 
   -- Lock the branch row: serialises code allocation per branch.
-  select b.code into v_branch_code
+  select b.code, b.is_active into v_branch_code, v_active
     from public.branches b
    where b.company_id = p_company_id and b.id = p_branch_id
      for update;
   if v_branch_code is null then
     raise exception using errcode = 'P0001', message = 'BRANCH_OUT_OF_SCOPE';
+  end if;
+
+  if not v_active then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'branch_id', 'code', 'inactive')))::text;
   end if;
 
   if exists (select 1 from public.pos_terminals t
@@ -54,17 +63,32 @@ begin
     from public.pos_terminals t
    where t.company_id = p_company_id and t.branch_id = p_branch_id
      and t.code ~ ('^' || regexp_replace(v_branch_code, '([^A-Za-z0-9])', '\\\1', 'g') || '[0-9]{1,9}$');
-  -- codes of terminals in other branches (e.g. B1+11 vs B11+1) may collide: skip used codes
+  -- codes of terminals in other branches (e.g. B1+11 vs B11+1) may collide: skip used codes;
+  -- a concurrent insert that still collides is retried (the branch lock makes this rare)
+  v_id := gen_random_uuid();
   loop
     v_code := v_branch_code || v_seq;
-    exit when not exists (select 1 from public.pos_terminals t
-                           where t.company_id = p_company_id and t.code = v_code);
+    if not exists (select 1 from public.pos_terminals t
+                    where t.company_id = p_company_id and t.code = v_code) then
+      begin
+        insert into public.pos_terminals (id, company_id, branch_id, code, name, status, device_fingerprint, created_by)
+        values (v_id, p_company_id, p_branch_id, v_code, coalesce(v_name, v_code), 'pending', v_fp, auth.uid());
+        exit;
+      exception when unique_violation then
+        get stacked diagnostics v_constraint = constraint_name;
+        if v_constraint = 'pos_terminals_company_fingerprint_uq' then
+          raise exception using errcode = 'P0001', message = 'DUPLICATE',
+            detail = jsonb_build_object('field', 'fingerprint')::text;
+        end if;
+        v_tries := v_tries + 1;
+        if v_tries > 20 then
+          raise exception using errcode = 'P0001', message = 'DUPLICATE',
+            detail = jsonb_build_object('field', 'code')::text;
+        end if;
+      end;
+    end if;
     v_seq := v_seq + 1;
   end loop;
-
-  v_id := gen_random_uuid();
-  insert into public.pos_terminals (id, company_id, branch_id, code, name, status, device_fingerprint, created_by)
-  values (v_id, p_company_id, p_branch_id, v_code, coalesce(v_name, v_code), 'pending', v_fp, auth.uid());
 
   return jsonb_build_object('id', v_id, 'code', v_code, 'status', 'pending');
 end $$;
@@ -107,14 +131,15 @@ as $$
 declare
   v_t public.pos_terminals%rowtype;
 begin
-  perform private.authorize(p_company_id, 'terminals.manage');
+  -- p_write false: a lost or stolen device can be revoked even on a read-only/suspended company
+  perform private.authorize(p_company_id, 'terminals.manage', null, false);
   select t.* into v_t from public.pos_terminals t
    where t.id = p_terminal_id and t.company_id = p_company_id
      for update;
   if not found then
     raise exception using errcode = 'P0001', message = 'NOT_FOUND';
   end if;
-  perform private.authorize(p_company_id, 'terminals.manage', v_t.branch_id);
+  perform private.authorize(p_company_id, 'terminals.manage', v_t.branch_id, false);
 
   if v_t.status <> 'revoked' then
     update public.pos_terminals t
@@ -134,7 +159,7 @@ declare
   v_f jsonb := coalesce(p_filters, '{}'::jsonb);
   v_status text;
   v_q text;
-  v_limit int := 50;
+  v_limit int;
   v_after_name text;
   v_after_id uuid;
   v_rows jsonb;
@@ -156,7 +181,7 @@ begin
   begin
     v_status := nullif(v_f ->> 'status', '');
     v_q := nullif(btrim(coalesce(v_f ->> 'q', '')), '');
-    if v_f ? 'limit' then v_limit := (v_f ->> 'limit')::int; end if;
+    v_limit := coalesce((v_f ->> 'limit')::int, 50);
     v_after_name := v_f ->> 'after_name';
     v_after_id := nullif(v_f ->> 'after_id', '')::uuid;
     if v_limit < 1 or v_limit > 100
@@ -235,7 +260,7 @@ begin
   v_ends := now() + make_interval(months => p_months);
   update public.companies c
      set status = 'active', plan_code = v_plan.code, subscription_ends_at = v_ends,
-         max_branches = v_plan.max_branches, updated_at = now()
+         max_branches = v_plan.max_branches, updated_at = now(), updated_by = auth.uid()
    where c.id = p_company_id;
 
   insert into public.subscription_events (company_id, event, plan_code, period_start, period_end, payment_note, created_by)
@@ -295,7 +320,7 @@ begin
   v_status := case when v_c.status = 'suspended' then 'suspended' else 'active' end;
 
   update public.companies c
-     set subscription_ends_at = v_ends, status = v_status, updated_at = now()
+     set subscription_ends_at = v_ends, status = v_status, updated_at = now(), updated_by = auth.uid()
    where c.id = p_company_id;
 
   insert into public.subscription_events (company_id, event, plan_code, period_start, period_end, payment_note, created_by)
@@ -333,7 +358,7 @@ begin
       detail = jsonb_build_object('field', 'company_id')::text;
   end if;
 
-  update public.companies c set status = 'suspended', updated_at = now() where c.id = p_company_id;
+  update public.companies c set status = 'suspended', updated_at = now(), updated_by = auth.uid() where c.id = p_company_id;
   insert into public.subscription_events (company_id, event, plan_code, payment_note, created_by)
   values (p_company_id, 'suspended', v_plan, v_reason, auth.uid());
 

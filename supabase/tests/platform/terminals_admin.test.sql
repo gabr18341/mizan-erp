@@ -52,8 +52,8 @@ begin
   return next is(v_state, 'DUPLICATE|{"field": "fingerprint"}', 'same fingerprint in the company => DUPLICATE fingerprint');
   -- same fingerprint is fine in another company
   perform tests.set_claims(v_o2);
-  perform public.terminal_register(v_c2, tests.branch_id(v_c2, 'B1'), 'dup-fp', 'a');
-  return next ok(true, 'same fingerprint allowed in another company');
+  return next lives_ok(format($q$select public.terminal_register(%L, %L, 'dup-fp', 'a')$q$, v_c2, tests.branch_id(v_c2, 'B1')),
+    'same fingerprint allowed in another company');
 
   perform tests.set_claims(v_o);
   return next throws_ok(format($q$select public.terminal_register(%L, %L, '   ', 'n')$q$, v_c, v_b1),
@@ -63,6 +63,20 @@ begin
   return next throws_ok(format($q$select public.terminal_register(%L, %L, 'fp-long', %L)$q$, v_c, v_b1, repeat('n', 81)),
     'P0001', 'VALIDATION_FAILED', 'name over 80 chars');
   return next is((select count(*)::int from public.pos_terminals where company_id = v_c), 1, 'rejected registrations create nothing');
+
+  return next lives_ok(format($q$select public.terminal_register(%L, %L, %L, 'n')$q$, v_c, v_b1, repeat('x', 200)),
+    '200-char fingerprint accepted');
+  perform tests.as_postgres();
+  update public.branches set is_active = false where id = tests.branch_id(v_c, 'B2');
+  perform tests.set_claims(v_o);
+  v_state := 'none';
+  begin
+    perform public.terminal_register(v_c, tests.branch_id(v_c, 'B2'), 'fp-inact', 'n');
+  exception when others then
+    get stacked diagnostics v_detail = pg_exception_detail;
+    v_state := sqlerrm || '|' || v_detail;
+  end;
+  return next is(v_state, 'VALIDATION_FAILED|{"errors": [{"code": "inactive", "field": "branch_id"}]}', 'inactive branch rejected');
 
   -- another company's id => NOT_A_MEMBER (all three RPCs)
   return next throws_ok(format($q$select public.terminal_register(%L, %L, 'zz', 'n')$q$, v_c2, v_b1),
@@ -167,6 +181,16 @@ begin
   perform tests.set_claims(v_o);
   return next throws_ok(format($q$select public.terminal_register(%L, %L, 'fp-ro', 'x')$q$, v_c, tests.branch_id(v_c, 'B1')),
     'P0001', 'SUBSCRIPTION_READ_ONLY', 'read-only company cannot register terminals');
+  -- revoke still works on a read-only company; approve does not
+  return next throws_ok(format($q$select public.terminal_approve(%L, %L)$q$, v_c, v_t),
+    'P0001', 'SUBSCRIPTION_READ_ONLY', 'approve blocked on a read-only company');
+  r := public.terminal_revoke(v_c, v_t);
+  return next is(r ->> 'status', 'revoked', 'revoke allowed on a read-only company');
+  perform tests.as_postgres();
+  update public.companies set status = 'suspended' where id = v_c;
+  update public.pos_terminals set status = 'active' where id = v_t;
+  perform tests.set_claims(v_o);
+  return next is(public.terminal_revoke(v_c, v_t) ->> 'status', 'revoked', 'revoke allowed on a suspended company');
   return next is((select count(*)::int from pg_proc p where p.proname in ('terminal_register', 'terminal_approve', 'terminal_revoke',
     'admin_company_list', 'admin_subscription_activate', 'admin_subscription_extend', 'admin_company_suspend')
     and p.pronamespace = 'public'::regnamespace and p.provolatile = 'v' and p.prosecdef), 7, 'all seven RPCs are volatile security definer');
@@ -183,6 +207,9 @@ begin
 
   perform tests.set_claims(null);
   return next throws_ok($q$select public.admin_company_list('{}'::jsonb)$q$, 'P0001', 'NOT_AUTHENTICATED', 'list: no session');
+  return next throws_ok(format($q$select public.admin_subscription_activate(%L, 'p', 1, 'n')$q$, v_c), 'P0001', 'NOT_AUTHENTICATED', 'activate: no session');
+  return next throws_ok(format($q$select public.admin_subscription_extend(%L, 1, 'n')$q$, v_c), 'P0001', 'NOT_AUTHENTICATED', 'extend: no session');
+  return next throws_ok(format($q$select public.admin_company_suspend(%L, 'r')$q$, v_c), 'P0001', 'NOT_AUTHENTICATED', 'suspend: no session');
   perform tests.set_claims(v_o);   -- company owner, not a platform admin
   return next throws_ok($q$select public.admin_company_list('{}'::jsonb)$q$, 'P0001', 'INSUFFICIENT_PERMISSION', 'list: ordinary user');
   return next throws_ok(format($q$select public.admin_subscription_activate(%L, 'p', 1, 'n')$q$, v_c),
@@ -229,6 +256,7 @@ begin
   return next is(jsonb_array_length(r2 -> 'items') || (r2 -> 'items' -> 0 ->> 'name'), '1Zq-Gamma3', 'second page continues');
   return next is(r2 -> 'next', 'null'::jsonb, 'no cursor on the last page');
 
+  return next is(jsonb_array_length(public.admin_company_list('{"limit":null,"q":"zq-"}'::jsonb) -> 'items'), 3, 'null limit => default');
   return next throws_ok($q$select public.admin_company_list('{"limit":101}'::jsonb)$q$, 'P0001', 'VALIDATION_FAILED', 'limit > 100');
   return next throws_ok($q$select public.admin_company_list('{"limit":0}'::jsonb)$q$, 'P0001', 'VALIDATION_FAILED', 'limit 0');
   return next throws_ok($q$select public.admin_company_list('{"status":"bogus"}'::jsonb)$q$, 'P0001', 'VALIDATION_FAILED', 'bad status');
@@ -261,7 +289,10 @@ begin
     'P0001', 'NOT_FOUND', 'unknown company => NOT_FOUND');
   return next is((select count(*)::int from public.subscription_events where company_id = v_c), 0, 'failures wrote no events');
 
+  return next lives_ok(format($q$select public.admin_subscription_activate(%L, 't9-pro', 36, 'edge')$q$, v_c), 'months 36 accepted');
+  return next lives_ok(format($q$select public.admin_subscription_activate(%L, 't9-pro', 1, 'edge')$q$, v_c), 'months 1 accepted');
   r := public.admin_subscription_activate(v_c, 't9-pro', 3, 'تحويل بنكي 85,000');
+  return next is((select updated_by from public.companies where id = v_c), v_adm, 'companies.updated_by = admin');
   return next is((r ->> 'status') || (r ->> 'plan_code'), 'activet9-pro', 'activated');
   select subscription_ends_at into v_end from public.companies where id = v_c;
   return next ok(v_end between now() + interval '3 months' - interval '1 minute' and now() + interval '3 months' + interval '1 minute',
@@ -271,7 +302,7 @@ begin
      and plan_code = 't9-pro' and payment_note = 'تحويل بنكي 85,000' and created_by = v_adm;
   return next ok(v_ev is not null, 'subscription_events row with note, plan and admin id');
   return next is((select count(*)::int from audit.log where company_id = v_c and table_name = 'companies'
-                    and record_id = v_c and action = 'update' and new_data ->> 'status' = 'active'), 1, 'activation audited (companies)');
+                    and record_id = v_c and action = 'update' and new_data ->> 'status' = 'active'), 3, 'activations audited (companies, 3 calls)');
   return next is((select count(*)::int from audit.log where company_id = v_c and table_name = 'subscription_events'
                     and record_id = v_ev and action = 'insert'), 1, 'activation audited (subscription_events)');
 
