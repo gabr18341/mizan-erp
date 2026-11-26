@@ -207,7 +207,7 @@ select is((select count(*) from pg_policies where schemaname='public' and roles 
 - Create: `supabase/migrations/…000006_platform_rate_limit.sql`, `supabase/tests/platform/rate_limit.test.sql`
 
 **Interfaces:**
-- Produces (TRD 07 §1.2–1.3): `private.rate_counters` (unlogged)، `private.rate_limit_rules(scope text, key_type text, max_hits int, window_seconds int)` بالقيم: `rpc:*` 120/60s لكل user؛ `rpc:pos_sync` 30/60s لكل terminal؛ `rpc:pos_bootstrap` 6/3600s؛ `rpc:report_*` 30/60s؛ `rpc:import_*_apply` 10/3600s لكل company؛ `rpc:member_invite` 30/3600s لكل company؛ `rpc:public_document_view` 120/60s لكل token؛ `rpc:member_set_pin` 5/3600s؛ `rpc:exchange_rate_set` 60/3600s لكل company.
+- Produces (TRD 07 §1.2–1.3): `private.rate_hits` (unlogged، نافذة منزلقة، قرار 2026-11-26)، `private.rate_limit_rules(scope text, key_type text, max_hits int, window_seconds int)` بالقيم: `rpc:*` 120/60s لكل user؛ `rpc:pos_sync` 30/60s لكل terminal؛ `rpc:pos_bootstrap` 6/3600s؛ `rpc:report_*` 30/60s؛ `rpc:import_*_apply` 10/3600s لكل company؛ `rpc:member_invite` 30/3600s لكل company؛ `rpc:public_document_view` 120/60s لكل token؛ `rpc:member_set_pin` 5/3600s؛ `rpc:exchange_rate_set` 60/3600s لكل company.
 - Produces: `private.check_request() returns void` — POST فقط؛ يرفض `content-length > 2097152`؛ عند التجاوز `raise sqlstate 'PT429' using message='RATE_LIMITED', detail=json_build_object('retry_after', n)::text`؛ `grant execute ... to anon, authenticated`؛ `alter role authenticator set pgrst.db_pre_request = 'private.check_request'`.
 - Produces: `private.hit(p_key text, p_max int, p_window int)` — تُستدعى داخل RPCs ذات الحد الخاص (الشركة/الجهاز/الرمز).
 - يضاف لـ `000_invariants`: استثناء `check_request` من فحص `execute` على private.

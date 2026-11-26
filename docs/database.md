@@ -949,7 +949,7 @@ erDiagram
 
 | الجدول | الغرض | المرجع |
 |---|---|---|
-| `private.rate_counters` (unlogged) | عدّادات حد الطلبات بنافذة دقيقة | TRD 07 §1.2 |
+| `private.rate_hits` (unlogged) | سجل طلبات بنافذة منزلقة لحد الطلبات | TRD 07 §1.2 |
 | `private.rate_limit_rules` | الحدود القابلة للضبط | TRD 07 §1.3 |
 
 ## 9. ثوابت تتحقق منها الاختبارات (TRD 06 §2)
