@@ -23,6 +23,9 @@ grant select on public.document_sequences to authenticated;
 
 -- Returns '<prefix>-<branch code>-<n padded to 6>'. The UPDATE takes the row lock, so numbers are
 -- gapless within the calling transaction and concurrent callers are serialized until it ends.
+-- The row lock on (company, branch, doc_type) is held until commit: posting RPCs should call this
+-- LAST (after item locks, taken in item_id order) to keep the hold short and avoid lock-order deadlocks.
+-- Past 999,999 the number simply gets longer (no truncation).
 create or replace function private.next_number(p_company uuid, p_branch uuid, p_doc_type text)
 returns text
 language plpgsql security definer set search_path = ''
@@ -56,7 +59,7 @@ begin
    where s.company_id = p_company and s.branch_id = p_branch and s.doc_type = p_doc_type
   returning s.prefix, s.next_value - 1 into v_prefix, v_n;
 
-  return v_prefix || '-' || v_code || '-' || lpad(v_n::text, 6, '0');
+  return v_prefix || '-' || v_code || '-' || lpad(v_n::text, greatest(6, length(v_n::text)), '0');
 end $$;
 
 revoke execute on function private.next_number(uuid, uuid, text) from public, anon, authenticated;

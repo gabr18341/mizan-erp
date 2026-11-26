@@ -59,7 +59,7 @@ begin
          'activity_type', 'supermarket', 'branch_name', 'الفرع الرئيسي', 'usd_rate', 2500.5, 'tax_enabled', true));
   v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
   select * into co from public.companies where id = v_c;
-  return next is((select count(*)::int from public.companies where id = v_c), 1, '1 company');
+  return next is((select count(*)::int from public.companies where created_by = v_u), 1, '1 company');
   return next is(co.name, 'شركة النيل', 'name trimmed');
   return next is(co.status, 'trial', 'trial');
   return next is(co.max_branches, 1, 'max_branches 1');
@@ -117,7 +117,8 @@ begin
   perform tests.set_claims(v_u);
   begin
     perform public.onboarding_create_company(v_ok || '{"name":"   "}');
-    v_detail := 'no error';
+    return next fail('expected VALIDATION_FAILED');
+    v_detail := '{}';
   exception when others then
     get stacked diagnostics v_detail = pg_exception_detail;
     return next is(sqlerrm, 'VALIDATION_FAILED', 'blank name => VALIDATION_FAILED');
@@ -144,6 +145,18 @@ begin
     'P0001', 'VALIDATION_FAILED', 'request_id null');
   return next throws_ok(format($q$select public.onboarding_create_company(%L::jsonb)$q$, v_ok || '{"request_id":"nope"}'),
     'P0001', 'VALIDATION_FAILED', 'request_id must be uuid');
+  return next throws_ok($q$select public.onboarding_create_company('[1]'::jsonb)$q$, 'P0001', 'VALIDATION_FAILED', 'array payload');
+  return next throws_ok($q$select public.onboarding_create_company('null'::jsonb)$q$, 'P0001', 'VALIDATION_FAILED', 'JSON null payload');
+  return next throws_ok(format($q$select public.onboarding_create_company(%L::jsonb)$q$, v_ok || '{"name":123}'),
+    'P0001', 'VALIDATION_FAILED', 'name as number');
+  return next throws_ok(format($q$select public.onboarding_create_company(%L::jsonb)$q$, v_ok || '{"usd_rate":"2500"}'),
+    'P0001', 'VALIDATION_FAILED', 'usd_rate as string');
+  return next throws_ok(format($q$select public.onboarding_create_company(%L::jsonb)$q$, v_ok || '{"usd_rate":1.123456789}'),
+    'P0001', 'VALIDATION_FAILED', 'usd_rate more than 8 decimals');
+  return next throws_ok(format($q$select public.onboarding_create_company(%L::jsonb)$q$, v_ok || '{"usd_rate":1000000000000}'),
+    'P0001', 'VALIDATION_FAILED', 'usd_rate >= 1e12');
+  return next throws_ok(format($q$select public.onboarding_create_company(%L::jsonb)$q$, v_ok || jsonb_build_object('name', E'\t \u00a0\n')),
+    'P0001', 'VALIDATION_FAILED', 'tab/NBSP/newline-only name is blank');
   return next is((select count(*)::int from public.company_members where user_id = v_u), 0, 'nothing created on failure');
 end $$;
 
@@ -170,9 +183,41 @@ begin
   return next is((select count(*)::int from public.document_sequences where company_id = v_c), 1, 'member sees own sequence');
   return next is((select count(*)::int from public.document_sequences where company_id = v_oc), 0, 'other company sequence invisible');
   perform tests.as_postgres();
-  return next throws_ok($q$select private.next_number(gen_random_uuid(), gen_random_uuid(), 'x')$q$ , 'P0001', 'NOT_FOUND', 'postgres can call next_number');
+  return next throws_ok($q$select private.next_number(gen_random_uuid(), gen_random_uuid(), 'x')$q$ , 'P0001', 'NOT_FOUND', 'postgres: unknown branch => NOT_FOUND');
   perform tests.as_user(v_u);
   return next throws_ok($q$update public.document_sequences set next_value = 1$q$, '42501', null, 'no write grant');
   return next throws_ok(format($q$select private.next_number(%L, %L, 'x')$q$, v_c, v_b), '42501', null, 'authenticated cannot call next_number');
   perform tests.as_postgres();
+end $$;
+
+create or replace function tests.test_onboarding_09_overflow_trim_scope_rate()
+returns setof text language plpgsql as $$
+declare
+  v_o uuid := tests.create_user('on9@x.test'); v_a uuid := tests.create_user('on9a@x.test'); v_b uuid := tests.create_user('on9b@x.test');
+  v_c uuid; v_br uuid; v_req uuid := gen_random_uuid(); ra jsonb; rb jsonb; r jsonb;
+begin
+  v_c := tests.create_company_fixture(v_o); v_br := tests.branch_id(v_c, 'B1');
+  perform private.next_number(v_c, v_br, 'receipt');
+  update public.document_sequences set next_value = 999999
+   where company_id = v_c and branch_id = v_br and doc_type = 'receipt';
+  return next is(private.next_number(v_c, v_br, 'receipt'), 'RCV-B1-999999', '999999');
+  return next is(private.next_number(v_c, v_br, 'receipt'), 'RCV-B1-1000000', '1000000 not truncated');
+
+  perform tests.set_claims(v_a);
+  ra := public.onboarding_create_company(jsonb_build_object('request_id', v_req, 'name', 'أ', 'branch_name', 'ف'));
+  perform tests.set_claims(v_b);
+  rb := public.onboarding_create_company(jsonb_build_object('request_id', v_req, 'name', 'ب', 'branch_name', 'ف'));
+  return next isnt(ra ->> 'company_id', rb ->> 'company_id', 'same request_id, different users => different companies');
+  return next is((select count(*)::int from private.onboarding_requests where request_id = v_req), 2, 'two ledger rows');
+
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(),
+         'name', E'\t شركة \u00a0\n', 'branch_name', E'\u00a0فرع\t'));
+  return next is((select name from public.companies where id = (r ->> 'company_id')::uuid), 'شركة', 'name trimmed of tab/NBSP/newline');
+  return next is((select name_ar from public.branches where id = (r ->> 'branch_id')::uuid), 'فرع', 'branch name trimmed of NBSP/tab');
+  return next ok(jsonb_typeof(public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(),
+         'name', 'x', 'branch_name', 'y', 'usd_rate', 2500.12345678)) -> 'company_id') = 'string', 'usd_rate with 8 decimals accepted');
+
+  return next is((select count(*)::int from private.rate_limit_rules
+                   where scope = 'rpc:onboarding_create_company' and key_type = 'user' and max_hits = 5 and window_seconds = 3600),
+                 1, 'onboarding rate rule exists');
 end $$;

@@ -55,14 +55,14 @@ begin
   end;
 
   if jsonb_typeof(p_payload -> 'name') = 'string' then
-    v_name := btrim(p_payload ->> 'name');
+    v_name := regexp_replace(p_payload ->> 'name', '^[[:space:]\u00a0]+|[[:space:]\u00a0]+$', '', 'g');
   end if;
   if v_name is null or v_name = '' or char_length(v_name) > 120 then
     v_errors := v_errors || jsonb_build_object('field', 'name', 'code', 'invalid');
   end if;
 
   if jsonb_typeof(p_payload -> 'branch_name') = 'string' then
-    v_branch_name := btrim(p_payload ->> 'branch_name');
+    v_branch_name := regexp_replace(p_payload ->> 'branch_name', '^[[:space:]\u00a0]+|[[:space:]\u00a0]+$', '', 'g');
   end if;
   if v_branch_name is null or v_branch_name = '' or char_length(v_branch_name) > 120 then
     v_errors := v_errors || jsonb_build_object('field', 'branch_name', 'code', 'invalid');
@@ -78,7 +78,11 @@ begin
   end if;
 
   if coalesce(jsonb_typeof(p_payload -> 'usd_rate'), 'null') <> 'null' then
-    if jsonb_typeof(p_payload -> 'usd_rate') = 'number' and (p_payload ->> 'usd_rate')::numeric > 0 then
+    -- numeric(20,8) in T002: > 0, < 1e12, at most 8 decimals
+    if jsonb_typeof(p_payload -> 'usd_rate') = 'number'
+       and (p_payload ->> 'usd_rate')::numeric > 0
+       and (p_payload ->> 'usd_rate')::numeric < 1000000000000
+       and (p_payload ->> 'usd_rate')::numeric = round((p_payload ->> 'usd_rate')::numeric, 8) then
       v_usd := (p_payload ->> 'usd_rate')::numeric;
     else
       v_errors := v_errors || jsonb_build_object('field', 'usd_rate', 'code', 'invalid');
@@ -99,6 +103,8 @@ begin
   end if;
 
   -- ---------------------------------------------------------------- idempotency
+  -- A replay with the same request_id returns the ORIGINAL result and ignores any payload change
+  -- (double-click guard).
   -- Serialize concurrent calls with the same (user, request); the second one waits, then sees the row.
   perform pg_advisory_xact_lock(hashtextextended(v_uid::text || v_request::text, 0));
   select r.company_id, r.branch_id into v_prev_company, v_prev_branch
@@ -143,3 +149,8 @@ end $$;
 
 revoke execute on function public.onboarding_create_company(jsonb) from public, anon;
 grant execute on function public.onboarding_create_company(jsonb) to authenticated;
+
+-- Per-user limit; invariant 13 requires every RPC with a user-keyed rule to be VOLATILE (it is).
+insert into private.rate_limit_rules (scope, key_type, max_hits, window_seconds)
+values ('rpc:onboarding_create_company', 'user', 5, 3600)
+on conflict (scope) do nothing;

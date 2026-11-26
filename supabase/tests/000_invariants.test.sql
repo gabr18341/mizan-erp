@@ -199,7 +199,8 @@ begin
                          where t.tgrelid = c.oid and not t.tgisinternal
                            and t.tgfoid = 'private.audit_trigger'::regproc
                            and (t.tgtype & 1) = 1 and (t.tgtype & 2) = 0 and (t.tgtype & 64) = 0
-                           and (t.tgtype & 4) = 4 and (t.tgtype & 8) = 8 and (t.tgtype & 16) = 16)),
+                           and (t.tgtype & 4) = 4 and (t.tgtype & 8) = 8 and (t.tgtype & 16) = 16
+                           and t.tgenabled <> 'D' and t.tgqual is null and t.tgattr = ''::int2vector)),
     '', 'every public table (except exempt ones) has a row-level AFTER insert/update/delete audit trigger');
 end $$;
 
