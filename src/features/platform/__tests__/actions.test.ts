@@ -21,7 +21,7 @@ beforeEach(() => vi.resetAllMocks());
 
 describe("platform actions", () => {
   it("rejects invalid input before touching session or repo", async () => {
-    const res = await createCompanyAction({ name: "" });
+    const res = await createCompanyAction({ name: "" } as never);
     expect(res).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
     expect(repo.currentUserId).not.toHaveBeenCalled();
     expect(repo.onboardingCreateCompany).not.toHaveBeenCalled();

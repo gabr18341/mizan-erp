@@ -1,3 +1,4 @@
+import "server-only";
 import { createServerClient as createSsrClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";

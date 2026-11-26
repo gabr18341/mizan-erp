@@ -1,3 +1,4 @@
+import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
 import { fail, ok, toActionError } from "@/lib/actions/result";
@@ -5,15 +6,16 @@ import type { ActionResult } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 
 type Db = SupabaseClient<Database>;
-type Rpc = { data: Json | null; error: PostgrestError | null };
+type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
 
 // Runs one RPC with the user's session client; RLS and in-RPC authorization apply.
 async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Json>> {
   const db = await createServerClient();
-  const { data, error } = await run(db);
+  const { data, error, status } = await run(db);
   if (error) {
-    const mapped = toActionError(error);
-    if (mapped.code === "UNKNOWN") console.error("rpc failed", error.code, error.message);
+    const mapped = toActionError({ ...error, status });
+    // Never log details, hint or arguments: they can hold PINs, invite tokens or emails.
+    if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
     return fail(mapped.code, mapped.detail);
   }
   return ok(data ?? null);

@@ -26,6 +26,12 @@ describe("toActionError", () => {
     expect(toActionError({ message: "slow down", status: 429 }).code).toBe("RATE_LIMITED");
   });
 
+  it("maps an HTTP 429 without a PT429 body to RATE_LIMITED", () => {
+    expect(toActionError({ message: "Too Many Requests", status: 429 })).toEqual({
+      code: "RATE_LIMITED",
+    });
+  });
+
   it("maps PT413 to UNKNOWN (PAYLOAD_TOO_LARGE is not in TRD 03 section 1)", () => {
     expect(toActionError({ code: "PT413", message: "PAYLOAD_TOO_LARGE" }).code).toBe("UNKNOWN");
   });

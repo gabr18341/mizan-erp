@@ -16,6 +16,7 @@ import {
   upsertBranchSchema,
 } from "./schemas";
 
+// Inputs are typed with z.input (so callers such as useActionMutation infer them) but still validated at runtime.
 // Not exported: a "use server" module may only export async functions.
 // Order per TRD 08 §2: zod first, then session, then exactly one service call.
 async function run<S extends z.ZodType>(
@@ -29,34 +30,34 @@ async function run<S extends z.ZodType>(
   return call(parsed.data);
 }
 
-export async function createCompanyAction(input: unknown) {
+export async function createCompanyAction(input: z.input<typeof createCompanySchema>) {
   return run(createCompanySchema, input, platformService.createCompany);
 }
 
-export async function inviteMemberAction(input: unknown) {
+export async function inviteMemberAction(input: z.input<typeof inviteMemberSchema>) {
   return run(inviteMemberSchema, input, platformService.inviteMember);
 }
 
-export async function acceptInviteAction(input: unknown) {
+export async function acceptInviteAction(input: z.input<typeof acceptInviteSchema>) {
   return run(acceptInviteSchema, input, platformService.acceptInvite);
 }
 
-export async function upsertBranchAction(input: unknown) {
+export async function upsertBranchAction(input: z.input<typeof upsertBranchSchema>) {
   return run(upsertBranchSchema, input, platformService.upsertBranch);
 }
 
-export async function updateMemberAction(input: unknown) {
+export async function updateMemberAction(input: z.input<typeof updateMemberSchema>) {
   return run(updateMemberSchema, input, platformService.updateMember);
 }
 
-export async function suspendMemberAction(input: unknown) {
+export async function suspendMemberAction(input: z.input<typeof suspendMemberSchema>) {
   return run(suspendMemberSchema, input, platformService.suspendMember);
 }
 
-export async function setPinAction(input: unknown) {
+export async function setPinAction(input: z.input<typeof setPinSchema>) {
   return run(setPinSchema, input, platformService.setPin);
 }
 
-export async function approveTerminalAction(input: unknown) {
+export async function approveTerminalAction(input: z.input<typeof approveTerminalSchema>) {
   return run(approveTerminalSchema, input, platformService.approveTerminal);
 }

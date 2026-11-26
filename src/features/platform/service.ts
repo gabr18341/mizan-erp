@@ -1,3 +1,4 @@
+import "server-only";
 import type { Json } from "@/types/database";
 import type { ActionResult } from "@/lib/actions/result";
 import { platformRepo } from "./repository";
