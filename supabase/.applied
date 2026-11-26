@@ -3,3 +3,4 @@
 20261125112522_platform_authz.sql
 20261125113911_platform_rls.sql
 20261126045512_platform_audit.sql
+20261126051042_platform_rate_limit.sql
