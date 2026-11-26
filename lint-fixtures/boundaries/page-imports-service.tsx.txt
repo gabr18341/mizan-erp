@@ -1,0 +1,6 @@
+import { platformService } from "../../features/platform/service";
+
+export default function Page() {
+  void platformService;
+  return null;
+}

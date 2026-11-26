@@ -1,0 +1,121 @@
+-- Test helpers (schema `tests`). Loaded by scripts/db-test-bundle.mjs only; never a migration.
+-- Helpers are NOT test_-prefixed so runtests() ignores them.
+
+grant usage on schema tests to anon, authenticated;
+
+create or replace function tests.create_user(p_email text)
+returns uuid
+language plpgsql
+as $$
+declare
+  v_id uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+          p_email, now(), now());
+  insert into public.profiles (user_id, full_name)
+  values (v_id, split_part(p_email, '@', 1))
+  on conflict (user_id) do nothing;
+  return v_id;
+end $$;
+
+create or replace function tests.as_user(p_user uuid)
+returns void
+language plpgsql
+as $$
+begin
+  perform set_config('request.jwt.claims',
+    jsonb_build_object('sub', p_user::text, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+end $$;
+
+create or replace function tests.as_anon()
+returns void
+language plpgsql
+as $$
+begin
+  perform set_config('request.jwt.claims', jsonb_build_object('role', 'anon')::text, true);
+  perform set_config('role', 'anon', true);
+end $$;
+
+create or replace function tests.as_postgres()
+returns void
+language plpgsql
+as $$
+begin
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+end $$;
+
+-- Creates (as postgres, bypassing RPCs) a trial company with p_branches branches
+-- (codes B1, B2, ...), one normal warehouse per branch (W1, W2, ...; default for sales),
+-- one company-level transit warehouse (TRANSIT) and an active owner member (all_branches).
+create or replace function tests.create_company_fixture(p_owner uuid, p_branches int default 2)
+returns uuid
+language plpgsql
+as $$
+declare
+  v_company uuid := gen_random_uuid();
+  v_branch uuid;
+  i int;
+begin
+  insert into public.companies (id, name, status, trial_ends_at, max_branches)
+  values (v_company, 'Fixture ' || left(v_company::text, 8), 'trial',
+          now() + interval '14 days', greatest(p_branches, 5));
+
+  for i in 1..p_branches loop
+    v_branch := gen_random_uuid();
+    insert into public.branches (id, company_id, code, name_ar)
+    values (v_branch, v_company, 'B' || i, 'فرع ' || i);
+    insert into public.warehouses (company_id, branch_id, code, name_ar, kind, is_default_sales)
+    values (v_company, v_branch, 'W' || i, 'مخزن ' || i, 'normal', true);
+  end loop;
+
+  insert into public.warehouses (company_id, branch_id, code, name_ar, kind)
+  values (v_company, null, 'TRANSIT', 'مخزن الانتقال', 'transit');
+
+  insert into public.company_members (company_id, user_id, role, all_branches, status)
+  values (v_company, p_owner, 'owner', true, 'active');
+
+  return v_company;
+end $$;
+
+-- Sets only the JWT claims (identity for auth.uid()) and stays the current role (postgres).
+-- Needed because private.* has no USAGE for `authenticated`; the functions under test are
+-- security definer and read the identity from auth.uid(), not from current_user.
+create or replace function tests.set_claims(p_user uuid)
+returns void
+language plpgsql
+as $$
+begin
+  reset role;
+  perform set_config('request.jwt.claims',
+    case when p_user is null then jsonb_build_object('role', 'anon')::text
+         else jsonb_build_object('sub', p_user::text, 'role', 'authenticated')::text end, true);
+end $$;
+
+-- Adds an active member (as postgres). p_branch_codes: null = all branches, else the listed codes.
+create or replace function tests.add_member(p_company uuid, p_user uuid, p_role text,
+                                            p_branch_codes text[] default null,
+                                            p_status text default 'active')
+returns uuid
+language plpgsql
+as $$
+declare
+  v_member uuid;
+begin
+  insert into public.company_members (company_id, user_id, role, all_branches, status)
+  values (p_company, p_user, p_role, p_branch_codes is null, p_status)
+  returning id into v_member;
+  if p_branch_codes is not null then
+    insert into public.member_branches (company_id, member_id, branch_id)
+    select p_company, v_member, b.id from public.branches b
+     where b.company_id = p_company and b.code = any (p_branch_codes);
+  end if;
+  return v_member;
+end $$;
+
+create or replace function tests.branch_id(p_company uuid, p_code text)
+returns uuid
+language sql stable
+as $$ select id from public.branches where company_id = p_company and code = p_code $$;

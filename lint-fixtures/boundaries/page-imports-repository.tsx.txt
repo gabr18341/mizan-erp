@@ -1,0 +1,6 @@
+import { platformRepo } from "../../features/platform/repository";
+
+export default function Page() {
+  void platformRepo;
+  return null;
+}

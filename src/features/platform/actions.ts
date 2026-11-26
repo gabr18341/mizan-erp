@@ -1,0 +1,100 @@
+"use server";
+
+import type { z } from "zod";
+import { fail, validationFailed } from "@/lib/actions/result";
+import type { ActionResult } from "@/lib/actions/result";
+import type { Json } from "@/types/database";
+import { platformService } from "./service";
+import {
+  acceptInviteSchema,
+  adminActivateSchema,
+  adminExtendSchema,
+  adminSuspendSchema,
+  approveTerminalSchema,
+  createCompanySchema,
+  inviteMemberSchema,
+  loginSchema,
+  revokeTerminalSchema,
+  setPinSchema,
+  signupSchema,
+  suspendMemberSchema,
+  updateMemberSchema,
+  upsertBranchSchema,
+} from "./schemas";
+
+// Inputs are typed with z.input (so callers such as useActionMutation infer them) but still validated at runtime.
+// Not exported: a "use server" module may only export async functions.
+// Order per TRD 08 §2: zod first, then session, then exactly one service call.
+async function run<S extends z.ZodType>(
+  schema: S,
+  input: unknown,
+  call: (data: z.output<S>) => Promise<ActionResult<Json>>,
+): Promise<ActionResult<Json>> {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) return validationFailed(parsed.error);
+  if (!(await platformService.currentUserId())) return fail("NOT_AUTHENTICATED");
+  return call(parsed.data);
+}
+
+export async function createCompanyAction(input: z.input<typeof createCompanySchema>) {
+  return run(createCompanySchema, input, platformService.createCompany);
+}
+
+export async function inviteMemberAction(input: z.input<typeof inviteMemberSchema>) {
+  return run(inviteMemberSchema, input, platformService.inviteMember);
+}
+
+export async function acceptInviteAction(input: z.input<typeof acceptInviteSchema>) {
+  return run(acceptInviteSchema, input, platformService.acceptInvite);
+}
+
+export async function upsertBranchAction(input: z.input<typeof upsertBranchSchema>) {
+  return run(upsertBranchSchema, input, platformService.upsertBranch);
+}
+
+export async function updateMemberAction(input: z.input<typeof updateMemberSchema>) {
+  return run(updateMemberSchema, input, platformService.updateMember);
+}
+
+export async function suspendMemberAction(input: z.input<typeof suspendMemberSchema>) {
+  return run(suspendMemberSchema, input, platformService.suspendMember);
+}
+
+export async function setPinAction(input: z.input<typeof setPinSchema>) {
+  return run(setPinSchema, input, platformService.setPin);
+}
+
+export async function approveTerminalAction(input: z.input<typeof approveTerminalSchema>) {
+  return run(approveTerminalSchema, input, platformService.approveTerminal);
+}
+
+// Auth actions run before a session exists, so they skip the session check of `run`.
+export async function loginAction(input: z.input<typeof loginSchema>) {
+  const parsed = loginSchema.safeParse(input);
+  return parsed.success ? platformService.signIn(parsed.data) : validationFailed(parsed.error);
+}
+
+export async function signupAction(input: z.input<typeof signupSchema>) {
+  const parsed = signupSchema.safeParse(input);
+  return parsed.success ? platformService.signUp(parsed.data) : validationFailed(parsed.error);
+}
+
+export async function logoutAction() {
+  return platformService.signOut();
+}
+
+export async function adminActivateAction(input: z.input<typeof adminActivateSchema>) {
+  return run(adminActivateSchema, input, platformService.adminActivate);
+}
+
+export async function adminExtendAction(input: z.input<typeof adminExtendSchema>) {
+  return run(adminExtendSchema, input, platformService.adminExtend);
+}
+
+export async function adminSuspendAction(input: z.input<typeof adminSuspendSchema>) {
+  return run(adminSuspendSchema, input, platformService.adminSuspend);
+}
+
+export async function revokeTerminalAction(input: z.input<typeof revokeTerminalSchema>) {
+  return run(revokeTerminalSchema, input, platformService.revokeTerminal);
+}

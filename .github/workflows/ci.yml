@@ -1,0 +1,247 @@
+# CI for Mizan ERP (TRD 06 §4). No secrets are used or needed: every job runs against code in this repo and,
+# where a database is needed, against a throwaway local Supabase stack started inside the job.
+# Actions are pinned to full commit SHAs (the comment names the release).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Local Supabase stack defaults (public, well-known values of `supabase start`; not secrets).
+  LOCAL_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+  SUPABASE_CLI_VERSION: 3.4.0
+
+jobs:
+  lint-typecheck:
+    name: lint-typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm 10 from package.json "packageManager")
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # eslint includes eslint-plugin-boundaries (layer rules, TRD 08)
+      - run: pnpm lint
+      - run: pnpm typecheck
+
+  unit:
+    name: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm 10 from package.json "packageManager")
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  db:
+    name: db
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: supabase start
+      # Applies every file in supabase/migrations to an empty database.
+      - run: supabase db reset
+      - name: Build the pgTAP bundle
+        # --assume-applied: `db reset` already applied all migrations, so none is "pending" for the bundle
+        # (the dev project's ledger supabase/.applied must not be consulted, or a new migration would run twice).
+        run: node scripts/db-test-bundle.mjs --assume-applied --out "$RUNNER_TEMP/bundle.sql"
+      - name: Run pgTAP (000_invariants and every other test)
+        run: |
+          set -o pipefail
+          # ON_ERROR_STOP: any SQL error (including a failing migration/helper) fails the job.
+          psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/bundle.sql" | tee "$RUNNER_TEMP/pgtap.out"
+          # Any `not ok`, and the final plan `1..N` must equal the number of ok + not ok result lines.
+          node scripts/check-pgtap-output.mjs "$RUNNER_TEMP/pgtap.out"
+
+  types-drift:
+    name: types-drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: supabase start
+      - run: supabase db reset
+      - name: Generate types from the local database
+        run: supabase gen types typescript --local --schema public > "$RUNNER_TEMP/database.generated.ts"
+      - name: Compare with src/types/database.ts
+        # Single source: `pnpm gen:types` (= this same CLI generator, --local --schema public) produces the committed
+        # file. Only the PostgREST-version header and whitespace are normalised away (scripts/normalize-db-types.mjs);
+        # any table, column, function or enum difference fails the job.
+        run: |
+          node scripts/normalize-db-types.mjs "$RUNNER_TEMP/database.generated.ts" > "$RUNNER_TEMP/generated.norm.ts"
+          node scripts/normalize-db-types.mjs src/types/database.ts > "$RUNNER_TEMP/committed.norm.ts"
+          if ! diff -u "$RUNNER_TEMP/committed.norm.ts" "$RUNNER_TEMP/generated.norm.ts"; then
+            echo "::error::src/types/database.ts differs from what the CLI generates from supabase/migrations. Download the 'database.generated.ts' artifact of this run and commit it as src/types/database.ts, or run 'supabase start && supabase db reset && pnpm gen:types' locally and commit."
+            exit 1
+          fi
+          echo "types: no drift"
+      - name: Print the generated file on failure
+        # The artifact may be unreachable for some consumers; the raw file (unnormalised) goes to the log too.
+        if: failure()
+        run: |
+          echo "===BEGIN database.generated.ts==="
+          cat "$RUNNER_TEMP/database.generated.ts"
+          echo "===END database.generated.ts==="
+      - name: Upload the generated file on drift
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: database.generated.ts
+          path: ${{ runner.temp }}/database.generated.ts
+          if-no-files-found: ignore
+          retention-days: 7
+
+  rpc-signatures:
+    name: rpc-signatures
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm 10 from package.json "packageManager")
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: supabase start
+      - run: supabase db reset
+      - name: Snapshot of the base branch
+        # The snapshot may only grow: a PR that edits an existing entry to make the check pass is rejected too.
+        # Fails closed: a base ref that cannot be fetched or read is an error. The only legitimate skips are
+        # (a) not a pull_request (push to main has no base to compare with; the live check still runs) and
+        # (b) the base branch exists but has no snapshot file yet (the PR that introduces it).
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BASE_REF" ]; then
+            echo "::error::github.base_ref is empty on a pull_request event"
+            exit 1
+          fi
+          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          git rev-parse --verify --quiet "origin/${BASE_REF}^{commit}" > /dev/null || {
+            echo "::error::base ref origin/${BASE_REF} is not available; cannot run the base comparison"
+            exit 1
+          }
+          if git cat-file -e "origin/${BASE_REF}:scripts/rpc-signatures.json" 2>/dev/null; then
+            git show "origin/${BASE_REF}:scripts/rpc-signatures.json" > "$RUNNER_TEMP/base-rpc-signatures.json"
+            echo "BASE_SNAPSHOT_ARGS=--base $RUNNER_TEMP/base-rpc-signatures.json" >> "$GITHUB_ENV"
+          else
+            echo "origin/${BASE_REF} has no scripts/rpc-signatures.json yet (this PR introduces it); skipping the base comparison."
+          fi
+      - name: Compare public functions with scripts/rpc-signatures.json
+        env:
+          DATABASE_URL: ${{ env.LOCAL_DB_URL }}
+        run: pnpm tsx scripts/check-rpc-signatures.ts ${BASE_SNAPSHOT_ARGS:-}
+      - name: A new function must be committed in the snapshot
+        run: |
+          if ! git diff --exit-code -- scripts/rpc-signatures.json; then
+            echo "::error::New public functions were found; commit the updated scripts/rpc-signatures.json."
+            exit 1
+          fi
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm 10 from package.json "packageManager")
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: supabase start
+      - name: Point the app at the local stack (URL and publishable key only)
+        run: |
+          status="$(supabase status -o json)"
+          url="$(jq -r '.API_URL // empty' <<<"$status")"
+          # Newer CLIs expose PUBLISHABLE_KEY; older ones only the legacy anon key. Nothing else is read from the status output.
+          key="$(jq -r '.PUBLISHABLE_KEY // .ANON_KEY // empty' <<<"$status")"
+          if [ -z "$url" ] || [ -z "$key" ]; then
+            echo "::error::supabase status did not report API_URL and a publishable/anon key"
+            exit 1
+          fi
+          echo "::add-mask::$key"
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$url"
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$key"
+          } >> "$GITHUB_ENV"
+      # Chrome is preinstalled on ubuntu runners; playwright.config.ts uses channel "chrome" (no browser download).
+      # webServer in playwright.config.ts runs `pnpm build && pnpm start`, so both see the NEXT_PUBLIC_* values above.
+      - name: Playwright
+        env:
+          # The 4 DB-backed specs must run here: unreachable Supabase or email confirmation fails instead of skipping.
+          E2E_REQUIRE_SUPABASE: "1"
+        run: pnpm e2e
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  bundle-size:
+    name: bundle-size
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm 10 from package.json "packageManager")
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        env:
+          # Placeholders: the build only inlines them; sizes do not depend on their values.
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder-publishable-key
+        run: pnpm build
+      # Merchant pages = the (app) route group, /[companyId]/**. Budget: 200 KB gzipped first-load JS.
+      - name: Merchant pages under 200 KB gzipped JS
+        run: node scripts/check-bundle-size.mjs --budget-kb 200

@@ -1,0 +1,109 @@
+import { describe, expect, it, vi } from "vitest";
+import { ok, fail } from "@/lib/actions/result";
+import { makePlatformService } from "../service";
+import type { PlatformRepo } from "../repository";
+
+const B = "11111111-1111-4111-8111-111111111111";
+const C = "22222222-2222-4222-8222-222222222222";
+
+function fakeRepo() {
+  return {
+    onboardingCreateCompany: vi.fn(async () => ok({ company_id: C, branch_id: B })),
+    memberInvite: vi.fn(async () => ok({ member_id: B })),
+    memberSuspend: vi.fn(async () => fail("INSUFFICIENT_PERMISSION")),
+    branchUpsert: vi.fn(async () => ok({ id: B })),
+    memberUpdate: vi.fn(async () => ok({ id: B })),
+  } as unknown as PlatformRepo & Record<string, ReturnType<typeof vi.fn>>;
+}
+
+describe("platformService", () => {
+  it("createCompany maps form fields to the RPC payload", async () => {
+    const repo = fakeRepo();
+    const res = await makePlatformService(repo).createCompany({
+      requestId: B,
+      name: "Acme",
+      branchName: "Main",
+      usdRate: 2500,
+    });
+    expect(repo.onboardingCreateCompany).toHaveBeenCalledWith({
+      request_id: B,
+      name: "Acme",
+      branch_name: "Main",
+      activity_type: undefined,
+      usd_rate: 2500,
+      tax_enabled: undefined,
+    });
+    expect(res).toEqual({ ok: true, data: { company_id: C, branch_id: B }, warnings: [] });
+  });
+
+  it("passes the company id through to the RPC without deciding on it", async () => {
+    const repo = fakeRepo();
+    await makePlatformService(repo).inviteMember({
+      companyId: C,
+      email: "a@b.co",
+      role: "cashier",
+      branchIds: [B],
+    });
+    expect(repo.memberInvite).toHaveBeenCalledWith(C, "a@b.co", "cashier", [B]);
+  });
+
+  it("returns repository errors unchanged", async () => {
+    const res = await makePlatformService(fakeRepo()).suspendMember({ companyId: C, memberId: B });
+    expect(res).toEqual({ ok: false, code: "INSUFFICIENT_PERMISSION" });
+  });
+
+  describe("shellData trialDaysLeft", () => {
+    const shell = (status: string, trialEndsAt: string) => ({
+      userId: "u",
+      company: { id: C, name: "x", status, trialEndsAt },
+      companies: [],
+      role: "owner",
+      allBranches: true,
+      branches: [],
+      can: { settings: true, members: true, terminals: true },
+    });
+    const run = async (status: string, ends: string, now: string) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(now));
+      try {
+        const repo = { shellData: vi.fn(async () => shell(status, ends)) } as unknown as PlatformRepo;
+        return (await makePlatformService(repo).shellData(C))?.trialDaysLeft;
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+
+    it("rounds partial days up and reaches 0 at the end", async () => {
+      expect(await run("trial", "2026-12-10T00:00:00Z", "2026-12-09T12:00:00Z")).toBe(1);
+      expect(await run("trial", "2026-12-10T00:00:00Z", "2026-12-10T00:00:00Z")).toBe(0);
+      expect(await run("trial", "2026-12-10T00:00:00Z", "2026-11-26T00:00:00Z")).toBe(14);
+    });
+
+    it("goes negative after the end and is null when not on trial", async () => {
+      expect(await run("trial", "2026-12-10T00:00:00Z", "2026-12-12T00:00:00Z")).toBe(-2);
+      expect(await run("active", "2026-12-10T00:00:00Z", "2026-12-01T00:00:00Z")).toBeNull();
+    });
+
+    it("passes null through for a non-member", async () => {
+      const repo = { shellData: vi.fn(async () => null) } as unknown as PlatformRepo;
+      expect(await makePlatformService(repo).shellData(C)).toBeNull();
+    });
+  });
+
+  it("revokeTerminal passes company and terminal ids to the RPC wrapper", async () => {
+    const repo = { terminalRevoke: vi.fn(async () => ok({ id: B })) } as unknown as PlatformRepo;
+    await makePlatformService(repo).revokeTerminal({ companyId: C, terminalId: B });
+    expect(repo.terminalRevoke).toHaveBeenCalledWith(C, B);
+  });
+
+  it("branchUpsert JSON payload has no id key when creating, and null clears on edit", async () => {
+    const repo = { branchUpsert: vi.fn(async () => ok({ id: B })) } as unknown as PlatformRepo;
+    const svc = makePlatformService(repo);
+    await svc.upsertBranch({ companyId: C, code: "KH", nameAr: "فرع" });
+    const created = JSON.parse(JSON.stringify((repo.branchUpsert as ReturnType<typeof vi.fn>).mock.calls[0][1]));
+    expect(created).toEqual({ code: "KH", name_ar: "فرع" }); // no id:null, no empty optionals
+    await svc.upsertBranch({ companyId: C, id: B, nameAr: "فرع", phone: null });
+    const edited = JSON.parse(JSON.stringify((repo.branchUpsert as ReturnType<typeof vi.fn>).mock.calls[1][1]));
+    expect(edited).toEqual({ id: B, name_ar: "فرع", phone: null });
+  });
+});

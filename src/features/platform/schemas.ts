@@ -1,0 +1,103 @@
+import { z } from "zod";
+
+// Light UX-level validation, shared by forms and Actions. The RPCs remain the authority (TRD 08 §2).
+const text = (max: number) => z.string().trim().min(1).max(max);
+const optionalText = (max: number) => z.string().trim().max(max).optional();
+
+export const createCompanySchema = z.object({
+  requestId: z.uuid(),
+  name: text(120),
+  branchName: text(120),
+  activityType: z.enum(["supermarket", "wholesale", "other"]).optional(),
+  usdRate: z.number().positive().lt(1_000_000_000_000).optional(),
+  taxEnabled: z.boolean().optional(),
+});
+export type CreateCompanyInput = z.infer<typeof createCompanySchema>;
+
+export const inviteMemberSchema = z.object({
+  companyId: z.uuid(),
+  email: z.email().max(254),
+  role: text(40),
+  branchIds: z.array(z.uuid()).default([]),
+});
+export type InviteMemberInput = z.infer<typeof inviteMemberSchema>;
+
+export const acceptInviteSchema = z.object({ token: text(200) });
+export type AcceptInviteInput = z.infer<typeof acceptInviteSchema>;
+
+export const upsertBranchSchema = z.object({
+  companyId: z.uuid(),
+  id: z.uuid().optional(),
+  code: optionalText(40),
+  nameAr: text(120),
+  // null clears the value on edit (the RPC accepts JSON null); an absent key leaves it unchanged.
+  nameEn: optionalText(120).nullable(),
+  address: optionalText(300).nullable(),
+  phone: optionalText(40).nullable(),
+  isActive: z.boolean().optional(),
+});
+export type UpsertBranchInput = z.infer<typeof upsertBranchSchema>;
+
+export const updateMemberSchema = z
+  .object({
+    companyId: z.uuid(),
+    memberId: z.uuid(),
+    role: text(40).optional(),
+    allBranches: z.boolean().optional(),
+    branchIds: z.array(z.uuid()).optional(),
+  })
+  .refine(
+    (v) => v.role !== undefined || v.allBranches !== undefined || v.branchIds !== undefined,
+    { message: "empty patch", path: ["patch"] },
+  );
+export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
+
+export const suspendMemberSchema = z.object({
+  companyId: z.uuid(),
+  memberId: z.uuid(),
+});
+export type SuspendMemberInput = z.infer<typeof suspendMemberSchema>;
+
+export const setPinSchema = z.object({
+  companyId: z.uuid(),
+  pin: z.string().regex(/^[0-9]{4,6}$/),
+});
+export type SetPinInput = z.infer<typeof setPinSchema>;
+
+export const approveTerminalSchema = z.object({
+  companyId: z.uuid(),
+  terminalId: z.uuid(),
+});
+export type ApproveTerminalInput = z.infer<typeof approveTerminalSchema>;
+
+export const loginSchema = z.object({
+  email: z.email().max(254),
+  password: z.string().min(1).max(200),
+});
+export type LoginInput = z.infer<typeof loginSchema>;
+
+export const signupSchema = z.object({
+  email: z.email().max(254),
+  password: z.string().min(8).max(72),
+});
+export type SignupInput = z.infer<typeof signupSchema>;
+
+const months = z.number().int().min(1).max(36);
+const paymentNote = z.string().trim().max(500).optional();
+
+export const adminActivateSchema = z.object({
+  companyId: z.uuid(),
+  planCode: text(40),
+  months,
+  paymentNote,
+});
+export type AdminActivateInput = z.infer<typeof adminActivateSchema>;
+
+export const adminExtendSchema = z.object({ companyId: z.uuid(), months, paymentNote });
+export type AdminExtendInput = z.infer<typeof adminExtendSchema>;
+
+export const adminSuspendSchema = z.object({ companyId: z.uuid(), reason: text(500) });
+export type AdminSuspendInput = z.infer<typeof adminSuspendSchema>;
+
+export const revokeTerminalSchema = approveTerminalSchema;
+export type RevokeTerminalInput = ApproveTerminalInput;

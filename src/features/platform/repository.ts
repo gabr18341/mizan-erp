@@ -1,0 +1,328 @@
+import "server-only";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { createServerClient } from "@/lib/supabase/server";
+import { fail, ok, toActionError } from "@/lib/actions/result";
+import type { ActionResult } from "@/lib/actions/result";
+import type { Database, Json } from "@/types/database";
+import type {
+  AdminCompanyRow,
+  BranchRow,
+  CompanyStatus,
+  CompanySummary,
+  MemberRow,
+  MemberStatus,
+  PlanRow,
+  ShellData,
+  TerminalRow,
+  TerminalStatus,
+} from "@/types/platform";
+
+type Db = SupabaseClient<Database>;
+type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
+
+// Runs one RPC with the user's session client; RLS and in-RPC authorization apply.
+async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Json>> {
+  const db = await createServerClient();
+  const { data, error, status } = await run(db);
+  if (error) {
+    const mapped = toActionError({ ...error, status });
+    // Never log details, hint or arguments: they can hold PINs, invite tokens or emails.
+    if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
+    return fail(mapped.code, mapped.detail);
+  }
+  return ok(data ?? null);
+}
+
+// Reads go through the user's session client, so RLS decides which rows exist for them.
+// A failed read throws a generic error (the route's error boundary shows it); nothing sensitive is logged.
+function readFailed(what: string, error: { code?: string }): never {
+  console.error("read failed", { what, code: error.code });
+  throw new Error(`read failed: ${what}`);
+}
+
+/** One function per platform RPC (TRD 03 §3), same name in camelCase. */
+export const platformRepo = {
+  /** Verified user id of the current session (JWT checked via getClaims), or null. */
+  async currentUserId(): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.auth.getClaims();
+    return error || !data?.claims.sub ? null : data.claims.sub;
+  },
+
+  onboardingCreateCompany: (payload: Json) =>
+    call((db) => db.rpc("onboarding_create_company", { p_payload: payload })),
+
+  companyUpdateSettings: (companyId: string, settings: Json) =>
+    call((db) =>
+      db.rpc("company_update_settings", { p_company_id: companyId, p_settings: settings }),
+    ),
+
+  branchUpsert: (companyId: string, branch: Json) =>
+    call((db) => db.rpc("branch_upsert", { p_company_id: companyId, p_branch: branch })),
+
+  warehouseUpsert: (companyId: string, warehouse: Json) =>
+    call((db) =>
+      db.rpc("warehouse_upsert", { p_company_id: companyId, p_warehouse: warehouse }),
+    ),
+
+  memberInvite: (companyId: string, email: string, role: string, branchIds: string[]) =>
+    call((db) =>
+      db.rpc("member_invite", {
+        p_company_id: companyId,
+        p_email: email,
+        p_role: role,
+        p_branch_ids: branchIds,
+      }),
+    ),
+
+  memberAcceptInvite: (token: string) =>
+    call((db) => db.rpc("member_accept_invite", { p_token: token })),
+
+  memberSetPin: (companyId: string, pin: string) =>
+    call((db) => db.rpc("member_set_pin", { p_company_id: companyId, p_pin: pin })),
+
+  memberUpdate: (companyId: string, memberId: string, patch: Json) =>
+    call((db) =>
+      db.rpc("member_update", {
+        p_company_id: companyId,
+        p_member_id: memberId,
+        p_patch: patch,
+      }),
+    ),
+
+  memberSuspend: (companyId: string, memberId: string) =>
+    call((db) => db.rpc("member_suspend", { p_company_id: companyId, p_member_id: memberId })),
+
+  roleOverrideSet: (companyId: string, role: string, permission: string, granted: boolean) =>
+    call((db) =>
+      db.rpc("role_override_set", {
+        p_company_id: companyId,
+        p_role: role,
+        p_permission: permission,
+        p_granted: granted,
+      }),
+    ),
+
+  terminalRegister: (companyId: string, branchId: string, fingerprint: string, name: string) =>
+    call((db) =>
+      db.rpc("terminal_register", {
+        p_company_id: companyId,
+        p_branch_id: branchId,
+        p_fingerprint: fingerprint,
+        p_name: name,
+      }),
+    ),
+
+  terminalApprove: (companyId: string, terminalId: string) =>
+    call((db) =>
+      db.rpc("terminal_approve", { p_company_id: companyId, p_terminal_id: terminalId }),
+    ),
+
+  terminalRevoke: (companyId: string, terminalId: string) =>
+    call((db) =>
+      db.rpc("terminal_revoke", { p_company_id: companyId, p_terminal_id: terminalId }),
+    ),
+
+  adminCompanyList: (filters: Json = {}) =>
+    call((db) => db.rpc("admin_company_list", { p_filters: filters })),
+
+  adminSubscriptionActivate: (
+    companyId: string,
+    planCode: string,
+    months: number,
+    paymentNote: string,
+  ) =>
+    call((db) =>
+      db.rpc("admin_subscription_activate", {
+        p_company_id: companyId,
+        p_plan_code: planCode,
+        p_months: months,
+        p_payment_note: paymentNote,
+      }),
+    ),
+
+  adminSubscriptionExtend: (companyId: string, months: number, paymentNote: string) =>
+    call((db) =>
+      db.rpc("admin_subscription_extend", {
+        p_company_id: companyId,
+        p_months: months,
+        p_payment_note: paymentNote,
+      }),
+    ),
+
+  adminCompanySuspend: (companyId: string, reason: string) =>
+    call((db) =>
+      db.rpc("admin_company_suspend", { p_company_id: companyId, p_reason: reason }),
+    ),
+
+  approvalRequest: (
+    companyId: string,
+    approverMemberId: string,
+    pin: string,
+    permission: string,
+  ) =>
+    call((db) =>
+      db.rpc("approval_request", {
+        p_company_id: companyId,
+        p_approver_member_id: approverMemberId,
+        p_pin: pin,
+        p_permission: permission,
+      }),
+    ),
+
+  auditLogList: (companyId: string, filters: Json = {}) =>
+    call((db) => db.rpc("audit_log_list", { p_company_id: companyId, p_filters: filters })),
+
+  // ------------------------------------------------------------------ auth (Supabase Auth, session cookies)
+  async signIn(email: string, password: string): Promise<ActionResult<Json>> {
+    const db = await createServerClient();
+    const { error } = await db.auth.signInWithPassword({ email, password });
+    if (!error) return ok(null);
+    // Bad credentials are one answer (no account oracle); everything else maps like an RPC error.
+    if (error.code === "invalid_credentials") return fail("NOT_AUTHENTICATED");
+    // Signed up but never opened the confirmation link: tell the user what to do (detail.reason, no new code).
+    if (error.code === "email_not_confirmed") return fail("NOT_AUTHENTICATED", { reason: "email_not_confirmed" });
+    return fail(toActionError(error).code);
+  },
+
+  /** `ok({ signedIn })`: false when the project requires email confirmation before a session exists. */
+  async signUp(email: string, password: string): Promise<ActionResult<Json>> {
+    const db = await createServerClient();
+    const { data, error } = await db.auth.signUp({ email, password });
+    if (error) {
+      if (error.code === "weak_password") {
+        return fail("VALIDATION_FAILED", { errors: [{ field: "password", code: "too_small" }] });
+      }
+      if (error.code === "user_already_exists") return fail("DUPLICATE", { field: "email" });
+      return fail(toActionError(error).code);
+    }
+    return ok({ signedIn: data.session !== null });
+  },
+
+  async signOut(): Promise<ActionResult<Json>> {
+    const db = await createServerClient();
+    const { error } = await db.auth.signOut();
+    return error ? fail(toActionError(error).code) : ok(null);
+  },
+
+  // ------------------------------------------------------------------ reads (tables under RLS)
+  async myCompanies(): Promise<CompanySummary[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("id,name,status").order("created_at");
+    if (error) readFailed("companies", error);
+    return (data ?? []).map((c) => ({ id: c.id, name: c.name, status: c.status as CompanyStatus }));
+  },
+
+  /** Company, caller's membership, permission hints and visible branches; null when the caller is not an active member. */
+  async shellData(companyId: string): Promise<Omit<ShellData, "trialDaysLeft"> | null> {
+    const userId = await platformRepo.currentUserId();
+    if (!userId) return null;
+    const db = await createServerClient();
+    const [company, member, companies, branches] = await Promise.all([
+      db.from("companies").select("id,name,status,trial_ends_at").eq("id", companyId).maybeSingle(),
+      db.from("company_members").select("role,all_branches").eq("company_id", companyId)
+        .eq("user_id", userId).eq("status", "active").maybeSingle(),
+      platformRepo.myCompanies(),
+      db.from("branches").select("id,code,name_ar,name_en,is_active").eq("company_id", companyId).order("code"),
+    ]);
+    if (company.error) readFailed("company", company.error);
+    if (member.error) readFailed("member", member.error);
+    if (branches.error) readFailed("branches", branches.error);
+    if (!company.data || !member.data) return null;
+    // TODO(effective permissions RPC): company_role_overrides is readable only with settings.manage
+    // (RLS), so a member without it cannot be given an override-aware hint from here. These hints are
+    // role-based; an RPC returning the caller's effective permissions should replace them.
+    const perms = await db.from("role_permissions").select("permission").eq("role_code", member.data.role);
+    if (perms.error) readFailed("permissions", perms.error);
+    const has = new Set((perms.data ?? []).map((p) => p.permission));
+    return {
+      userId,
+      company: {
+        id: company.data.id,
+        name: company.data.name,
+        status: company.data.status as CompanyStatus,
+        trialEndsAt: company.data.trial_ends_at,
+      },
+      companies,
+      role: member.data.role,
+      allBranches: member.data.all_branches,
+      branches: (branches.data ?? []).map((b) => ({
+        id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, isActive: b.is_active,
+      })),
+      can: {
+        settings: has.has("settings.manage"),
+        members: has.has("members.manage"),
+        terminals: has.has("terminals.manage"),
+      },
+    };
+  },
+
+  async listBranches(companyId: string): Promise<BranchRow[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("branches")
+      .select("id,code,name_ar,name_en,address,phone,is_active").eq("company_id", companyId).order("code");
+    if (error) readFailed("branches", error);
+    return (data ?? []).map((b) => ({
+      id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en,
+      address: b.address, phone: b.phone, isActive: b.is_active,
+    }));
+  },
+
+  async listMembers(companyId: string): Promise<MemberRow[]> {
+    const db = await createServerClient();
+    const [members, links] = await Promise.all([
+      db.from("company_members").select("id,user_id,invited_email,role,status,all_branches")
+        .eq("company_id", companyId).order("created_at"),
+      db.from("member_branches").select("member_id,branch_id").eq("company_id", companyId),
+    ]);
+    if (members.error) readFailed("members", members.error);
+    if (links.error) readFailed("member_branches", links.error);
+    return (members.data ?? []).map((m) => ({
+      id: m.id,
+      userId: m.user_id,
+      email: m.invited_email,
+      role: m.role,
+      status: m.status as MemberStatus,
+      allBranches: m.all_branches,
+      branchIds: (links.data ?? []).filter((l) => l.member_id === m.id).map((l) => l.branch_id),
+    }));
+  },
+
+  async listTerminals(companyId: string): Promise<TerminalRow[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("pos_terminals")
+      .select("id,code,name,status,branch_id,last_seen_at").eq("company_id", companyId).order("code");
+    if (error) readFailed("terminals", error);
+    return (data ?? []).map((t) => ({
+      id: t.id, code: t.code, name: t.name, status: t.status as TerminalStatus,
+      branchId: t.branch_id, lastSeenAt: t.last_seen_at,
+    }));
+  },
+
+  async listPlans(): Promise<PlanRow[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("plans").select("code,name,max_branches").eq("is_active", true).order("code");
+    if (error) readFailed("plans", error);
+    return (data ?? []).map((p) => ({ code: p.code, name: p.name, maxBranches: p.max_branches }));
+  },
+
+  /** Platform admins only; the RPC answers INSUFFICIENT_PERMISSION for everyone else. */
+  async adminCompanies(filters: Json = {}): Promise<ActionResult<AdminCompanyRow[]>> {
+    const res = await platformRepo.adminCompanyList(filters);
+    if (!res.ok) return res;
+    const items = (res.data as { items?: Record<string, unknown>[] } | null)?.items ?? [];
+    return ok(
+      items.map((c) => ({
+        id: String(c.id),
+        name: String(c.name),
+        status: c.status as CompanyStatus,
+        planCode: (c.plan_code as string | null) ?? null,
+        trialEndsAt: (c.trial_ends_at as string | null) ?? null,
+        subscriptionEndsAt: (c.subscription_ends_at as string | null) ?? null,
+        maxBranches: Number(c.max_branches),
+      })),
+    );
+  },
+};
+
+export type PlatformRepo = typeof platformRepo;

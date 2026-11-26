@@ -1,0 +1,25 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+@import "../styles/components.css";
+@import "../styles/app.css";
+
+/* Tailwind utilities (bg-paper, text-ink, ...) resolve to the design tokens. */
+@theme inline {
+  --color-paper: var(--paper);
+  --color-ground: var(--ground);
+  --color-ink: var(--ink);
+  --color-graphite: var(--graphite);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-edge: var(--edge);
+  --color-nile: var(--nile);
+  --color-nile-link: var(--nile-link);
+  --color-tint: var(--tint);
+  --color-ice: var(--ice);
+  --color-gold: var(--gold);
+  --color-gold-ink: var(--gold-ink);
+  --color-sand: var(--sand);
+  --color-danger: var(--danger);
+  --color-danger-tint: var(--danger-tint);
+  --color-on-nile: var(--on-nile);
+}

@@ -1,0 +1,108 @@
+import "server-only";
+import type { Json } from "@/types/database";
+import type { ActionResult } from "@/lib/actions/result";
+import type { ShellData } from "@/types/platform";
+import { platformRepo } from "./repository";
+import type { PlatformRepo } from "./repository";
+import type {
+  AcceptInviteInput,
+  AdminActivateInput,
+  AdminExtendInput,
+  AdminSuspendInput,
+  ApproveTerminalInput,
+  CreateCompanyInput,
+  InviteMemberInput,
+  LoginInput,
+  RevokeTerminalInput,
+  SetPinInput,
+  SignupInput,
+  SuspendMemberInput,
+  UpdateMemberInput,
+  UpsertBranchInput,
+} from "./schemas";
+
+type Res = Promise<ActionResult<Json>>;
+
+/**
+ * Platform service: input shaping (camelCase form fields -> RPC payloads) and coordination only.
+ * No permission or business rules here; the RPCs authorize and validate. Inputs are already
+ * zod-validated by the Action. The repository is injected for tests.
+ */
+export function makePlatformService(repo: PlatformRepo) {
+  return {
+    currentUserId: () => repo.currentUserId(),
+
+    signIn: (i: LoginInput): Res => repo.signIn(i.email, i.password),
+    signUp: (i: SignupInput): Res => repo.signUp(i.email, i.password),
+    signOut: (): Res => repo.signOut(),
+
+    // Reads for Server Components (TRD 08 section 1). Plain pass-through: the database decides what is visible.
+    myCompanies: () => repo.myCompanies(),
+    shellData: async (companyId: string): Promise<ShellData | null> => {
+      const data = await repo.shellData(companyId);
+      if (!data) return null;
+      const trialDaysLeft =
+        data.company.status === "trial"
+          ? Math.ceil((Date.parse(data.company.trialEndsAt) - Date.now()) / 86_400_000)
+          : null;
+      return { ...data, trialDaysLeft };
+    },
+    listBranches: (companyId: string) => repo.listBranches(companyId),
+    listMembers: (companyId: string) => repo.listMembers(companyId),
+    listTerminals: (companyId: string) => repo.listTerminals(companyId),
+    listPlans: () => repo.listPlans(),
+    adminCompanies: (status?: string) => repo.adminCompanies(status ? { status } : {}),
+
+    adminActivate: (i: AdminActivateInput): Res =>
+      repo.adminSubscriptionActivate(i.companyId, i.planCode, i.months, i.paymentNote ?? ""),
+    adminExtend: (i: AdminExtendInput): Res =>
+      repo.adminSubscriptionExtend(i.companyId, i.months, i.paymentNote ?? ""),
+    adminSuspend: (i: AdminSuspendInput): Res => repo.adminCompanySuspend(i.companyId, i.reason),
+
+    createCompany: (i: CreateCompanyInput): Res =>
+      repo.onboardingCreateCompany({
+        request_id: i.requestId,
+        name: i.name,
+        branch_name: i.branchName,
+        activity_type: i.activityType,
+        usd_rate: i.usdRate,
+        tax_enabled: i.taxEnabled,
+      }),
+
+    inviteMember: (i: InviteMemberInput): Res =>
+      repo.memberInvite(i.companyId, i.email, i.role, i.branchIds),
+
+    acceptInvite: (i: AcceptInviteInput): Res => repo.memberAcceptInvite(i.token),
+
+    upsertBranch: (i: UpsertBranchInput): Res =>
+      repo.branchUpsert(i.companyId, {
+        id: i.id,
+        code: i.code,
+        name_ar: i.nameAr,
+        name_en: i.nameEn,
+        address: i.address,
+        phone: i.phone,
+        is_active: i.isActive,
+      }),
+
+    updateMember: (i: UpdateMemberInput): Res =>
+      repo.memberUpdate(i.companyId, i.memberId, {
+        role: i.role,
+        all_branches: i.allBranches,
+        branch_ids: i.branchIds,
+      }),
+
+    suspendMember: (i: SuspendMemberInput): Res => repo.memberSuspend(i.companyId, i.memberId),
+
+    setPin: (i: SetPinInput): Res => repo.memberSetPin(i.companyId, i.pin),
+
+    revokeTerminal: (i: RevokeTerminalInput): Res => repo.terminalRevoke(i.companyId, i.terminalId),
+
+    approveTerminal: (i: ApproveTerminalInput): Res =>
+      repo.terminalApprove(i.companyId, i.terminalId),
+  };
+}
+
+export type PlatformService = ReturnType<typeof makePlatformService>;
+
+export const platformService = makePlatformService(platformRepo);

@@ -1,0 +1,5 @@
+import { platformRepo } from "./repository";
+
+export async function bad() {
+  return platformRepo;
+}

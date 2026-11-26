@@ -20,7 +20,8 @@
 - تعمل على كل طلب، لكنها **تعدّ طلبات الكتابة واستدعاءات RPC فقط** (`request.method = 'POST'`)، لأن طلبات القراءة (GET) تعمل في معاملة للقراءة فقط ولا تقبل الكتابة في جدول العدّ. القراءات محمية بالطبقات في §1.5.
 - كل RPCs النظام تُستدعى عبر POST (الافتراضي في `supabase.rpc`)، فكل الكتابة والتقارير مغطاة.
 - المفتاح: `auth.uid()` للمستخدم المسجّل. الطلبات المجهولة (الرابط العام فقط) تُحدّ لكل **رمز** في قاعدة البيانات، ولكل IP في Vercel Firewall.
-- التخزين: جدول **unlogged** `private.rate_counters(key text, window_start timestamptz, hits int, primary key (key, window_start))` بنافذة ثابتة لمدة دقيقة، وتحديث عبر `insert ... on conflict do update`. يُنظَّف ما هو أقدم من ساعة داخل نفس الدالة باحتمال 1% لكل طلب (لا `pg_cron`).
+- التخزين (قرار 2026-11-26): جدول **unlogged** إضافي فقط `private.rate_hits(key text, hit_at timestamptz)` بفهرس `(key, hit_at)` ونافذة منزلقة؛ كل طلب يضيف صفاً ثم يُعدّ ما في النافذة، بلا أقفال صفوف (التحديث عبر `on conflict` كان يجعل طلبات المستخدم المتزامنة تنتظر بعضها حتى نهاية المعاملة). تجاوز بسيط تحت التزامن مقبول. يُنظَّف ما هو أقدم من ساعة باحتمال 1% بدفعة ≤1000 صف (`skip locked`) (لا `pg_cron`). النوافذ بين 1 و3600 ثانية.
+- `check_request` لا يعدّ: طلبات GET/HEAD، المعاملات للقراءة فقط (PostgREST يشغّل POST لدوال STABLE/IMMUTABLE للقراءة فقط ⇒ **الدوال ذات الحد الخاص تكون VOLATILE**، فحص الثوابت 13)، `service_role`، والطلبات المجهولة (حمايتها حد لكل رمز داخل `public_document_view` + Vercel لكل IP).
 - عند التجاوز: `raise sqlstate 'PT429' using message = 'RATE_LIMITED', detail = json_build_object('retry_after', <ثوانٍ>)` ⇒ PostgREST يعيد HTTP 429.
 
 ### 1.3 الحدود الافتراضية [قرار تقني]

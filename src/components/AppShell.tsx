@@ -1,0 +1,125 @@
+"use client";
+
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { logoutAction } from "@/features/platform/actions";
+import { AudienceProvider } from "@/lib/hooks/useAudience";
+import { useActionMutation } from "@/lib/hooks/useActionMutation";
+import type { ShellData } from "@/types/platform";
+import { LocaleToggle } from "./LocaleToggle";
+import { Banner } from "./ui/Banner";
+import { BottomNav } from "./ui/BottomNav";
+import { Icon } from "./ui/Icon";
+import { SideNav } from "./ui/SideNav";
+import type { NavItem } from "./ui/nav";
+
+/**
+ * Desktop: SideNav on the right + top bar. Mobile: top bar + BottomNav (PRD 08 section 6).
+ * `can.*` only decides which links appear; every action is authorized again by the RPCs.
+ */
+export function AppShell({
+  data,
+  children,
+}: {
+  data: ShellData;
+  children: ReactNode;
+}) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const router = useRouter();
+  const logout = useActionMutation(logoutAction);
+  const [branchId, setBranchId] = useState(data.allBranches ? "all" : (data.branches[0]?.id ?? "all"));
+  const { company } = data;
+
+  // Only modules that exist and are enabled appear (D5). Sales, inventory and debts join in later tasks.
+  const items: NavItem[] = [{ id: "home", href: `/${company.id}`, label: t("nav.home"), icon: "home" }];
+  if (data.can.settings || data.can.members || data.can.terminals) {
+    items.push({ id: "settings", href: `/${company.id}/settings`, label: t("nav.settings"), icon: "settings" });
+  }
+
+  const banner = bannerFor(company.status, data.trialDaysLeft);
+
+  return (
+    <AudienceProvider role={data.role}>
+      <div className="mz-shell">
+        <a className="mz-skip" href="#main">
+          {t("common.skipToContent")}
+        </a>
+        <header className="mz-top">
+          <Link href={`/${company.id}`} className="mz-brand mz-brand--sm">
+            {t("brand.name")}
+          </Link>
+          <label className="mz-sr" htmlFor="company-switcher">
+            {t("shell.company")}
+          </label>
+          <select
+            id="company-switcher"
+            className="mz-field__input"
+            value={company.id}
+            onChange={(e) => router.push(`/${e.target.value}`)}
+          >
+            {data.companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <label className="mz-sr" htmlFor="branch-switcher">
+            {t("shell.branch")}
+          </label>
+          <select id="branch-switcher" className="mz-field__input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+            {data.allBranches ? <option value="all">{t("shell.allBranches")}</option> : null}
+            {data.branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {locale === "en" && b.nameEn ? b.nameEn : b.nameAr}
+              </option>
+            ))}
+          </select>
+          <span className="mz-top__spacer" />
+          <LocaleToggle />
+          <button
+            type="button"
+            className="mz-btn"
+            onClick={async () => {
+              // Leave only once signOut succeeded; otherwise stay and say so.
+              const res = await logout.mutateAsync(undefined).catch(() => null);
+              if (res?.ok) {
+                router.replace("/login");
+                router.refresh();
+              }
+            }}
+          >
+            <Icon name="logout" />
+            {t("auth.logout")}
+          </button>
+        </header>
+        <SideNav items={items} label={t("shell.nav")} />
+        <main id="main" className="mz-main">
+          <div className="mz-stack mz-stack--lg">
+            {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
+            {banner ? (
+              <Banner tone={banner.tone}>{t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}</Banner>
+            ) : null}
+            {children}
+          </div>
+        </main>
+        <BottomNav items={items} label={t("shell.mobileNav")} />
+      </div>
+    </AudienceProvider>
+  );
+}
+
+function bannerFor(status: ShellData["company"]["status"], days: number | null) {
+  if (status === "trial") {
+    return days !== null && days <= 0
+      ? ({ tone: "warn", key: "banner.trialEnded" } as const)
+      : ({ tone: "info", key: "banner.trial" } as const);
+  }
+  if (status === "past_due") return { tone: "warn", key: "banner.past_due" } as const;
+  if (status === "read_only") return { tone: "info", key: "banner.read_only" } as const;
+  if (status === "suspended") return { tone: "error", key: "banner.suspended" } as const;
+  return null;
+}

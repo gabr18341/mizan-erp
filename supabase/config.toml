@@ -1,0 +1,45 @@
+# Local Supabase CLI config, hand-written (CLI 3.4.0). Used by `supabase start` / `supabase db reset` in CI
+# (.github/workflows/ci.yml jobs `db`, `types-drift`, `rpc-signatures`, `e2e`). The CLI merges this file over its
+# built-in defaults, so only what we depend on or must change is listed. Nothing here is read by the dev project.
+project_id = "mizan-erp"
+
+[api]
+enabled = true
+port = 54321
+max_rows = 1000
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 17
+
+[db.migrations]
+# `supabase db reset` applies supabase/migrations in order on an empty database.
+enabled = true
+
+[db.seed]
+# T001 has no seed.sql; reference data lives in migrations (TRD 06 §5). Avoids a "seed file not found" warning.
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://localhost:3100"
+additional_redirect_urls = ["http://localhost:3100/**"]
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+# The e2e specs sign up through the UI and expect to land on /onboarding without opening a confirmation link.
+enable_confirmations = false
+
+# Not used by T001: skip their containers to shorten `supabase start`.
+[studio]
+enabled = false
+
+[analytics]
+enabled = false
+
+[edge_runtime]
+enabled = false

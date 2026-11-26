@@ -1,0 +1,126 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { Banner } from "@/components/ui/Banner";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Field } from "@/components/ui/Field";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useActionForm } from "@/lib/hooks/useActionForm";
+import type { BranchRow } from "@/types/platform";
+import { upsertBranchAction } from "../actions";
+
+// Blank optional field: clear it when editing (null), leave the key out when creating (undefined).
+const optional = (v: FormDataEntryValue | null, editing: boolean) => {
+  const s = String(v ?? "").trim();
+  return s === "" ? (editing ? null : undefined) : s;
+};
+
+export function BranchesManager({ companyId, branches }: { companyId: string; branches: BranchRow[] }) {
+  const t = useTranslations("settings.branches");
+  const s = useTranslations("status.branch");
+  const f = useTranslations("fields");
+  const c = useTranslations("common");
+  const locale = useLocale();
+  const router = useRouter();
+  const form = useActionForm(upsertBranchAction);
+  const [editing, setEditing] = useState<BranchRow | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    setSaved(false);
+    const res = await form.submit({
+      companyId,
+      id: editing?.id,
+      code: String(data.get("code") ?? "").trim() || undefined,
+      nameAr: String(data.get("nameAr")),
+      nameEn: optional(data.get("nameEn"), !!editing),
+      address: optional(data.get("address"), !!editing),
+      phone: optional(data.get("phone"), !!editing),
+      isActive: editing ? data.get("isActive") === "on" : undefined,
+    });
+    if (res?.ok) {
+      setSaved(true);
+      setEditing(null);
+      e.currentTarget.reset();
+      router.refresh();
+    }
+  }
+
+  return (
+    <div className="mz-stack mz-stack--lg">
+      <Card>
+        {branches.length === 0 ? (
+          <p className="mz-body">{t("empty")}</p>
+        ) : (
+          <div className="mz-table-wrap">
+            <table className="mz-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t("columns.code")}</th>
+                  <th scope="col">{t("columns.name")}</th>
+                  <th scope="col">{t("columns.phone")}</th>
+                  <th scope="col">{t("columns.status")}</th>
+                  <th scope="col">
+                    <span className="mz-sr">{c("edit")}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {branches.map((b) => (
+                  <tr key={b.id}>
+                    <td>
+                      <bdi dir="ltr">{b.code}</bdi>
+                    </td>
+                    <td>{locale === "en" && b.nameEn ? b.nameEn : b.nameAr}</td>
+                    <td>{b.phone ? <bdi dir="ltr">{b.phone}</bdi> : "—"}</td>
+                    <td>
+                      <StatusBadge tone={b.isActive ? "posted" : "neutral"}>{b.isActive ? s("active") : s("inactive")}</StatusBadge>
+                    </td>
+                    <td>
+                      <Button variant="ghost" onClick={() => { setEditing(b); setSaved(false); }}>
+                        {c("edit")}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Card>
+        <form key={editing?.id ?? "new"} onSubmit={onSubmit} className="mz-stack">
+          <h2 className="mz-h-feature">{editing ? t("editTitle") : t("newTitle")}</h2>
+          {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+          {saved ? <Banner tone="info">{t("saved")}</Banner> : null}
+          <div className="mz-grid-2">
+            <Field label={f("nameAr")} name="nameAr" required maxLength={120} defaultValue={editing?.nameAr} error={form.fields.nameAr} />
+            <Field label={f("nameEn")} name="nameEn" maxLength={120} dir="ltr" defaultValue={editing?.nameEn ?? ""} error={form.fields.nameEn} />
+            <Field label={f("code")} name="code" required={!editing} maxLength={20} pattern="[A-Za-z0-9_\-]+" dir="ltr" hint={t("codeHint")} defaultValue={editing?.code} error={form.fields.code} />
+            <Field label={f("phone")} name="phone" type="tel" maxLength={40} dir="ltr" defaultValue={editing?.phone ?? ""} error={form.fields.phone} />
+          </div>
+          <Field label={f("address")} name="address" maxLength={300} defaultValue={editing?.address ?? ""} error={form.fields.address} />
+          {editing ? (
+            <label className="mz-check">
+              <input type="checkbox" name="isActive" defaultChecked={editing.isActive} />
+              <span>{t("isActive")}</span>
+            </label>
+          ) : null}
+          <div className="mz-row">
+            <Button variant="primary" type="submit" disabled={form.pending}>
+              {c("save")}
+            </Button>
+            {editing ? <Button onClick={() => setEditing(null)}>{c("cancel")}</Button> : null}
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+}

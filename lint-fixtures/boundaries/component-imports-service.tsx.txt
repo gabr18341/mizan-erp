@@ -1,0 +1,6 @@
+import { platformService } from "../features/platform/service";
+
+export function Widget() {
+  void platformService;
+  return null;
+}
