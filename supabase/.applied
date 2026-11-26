@@ -8,3 +8,4 @@
 20261126052332_platform_rpc_onboarding.sql
 20261126100921_platform_rpc_members_branches.sql
 20261126101011_platform_rpc_terminals_admin.sql
+20261126231758_platform_trial_max_branches.sql

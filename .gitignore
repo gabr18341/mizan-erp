@@ -27,3 +27,4 @@ yarn-debug.log*
 !.env.example
 *.tsbuildinfo
 next-env.d.ts
+src/types/database.ts.tmp
