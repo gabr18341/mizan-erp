@@ -32,9 +32,12 @@ Until launch all work targets the production project; the dev project is synced 
 | Redirect URLs | the four `*.vercel.app` entries, `https://app.mizan-erp-sd.com/`, `https://app.mizan-erp-sd.com/**` | ONLY `https://app.mizan-erp-sd.com/**` |
 | Templates | the three files below, with their subjects | the same |
 | Password | | minimum 8, Secure password change ON, Confirm email ON |
-| Vercel `mizan-erp` | | Production env `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` point here |
+| Vercel `mizan-erp` | Preview env `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` point here | Production env, same two variables, point here |
 
-The production env vars were created by the Supabase↔Vercel integration (linked to the dev project). The two `NEXT_PUBLIC_*` values were edited by hand to point at production; if the integration re-syncs, check them again. The app reads only these two variables.
+The app reads only these two variables. They are plain project variables, not managed by any integration: the Supabase↔Vercel project
+connection was deleted on 2026-11-29 (it synced the dev project's credentials, including the service role key and database URLs, into the
+Vercel production env). Deleting the connection removed every variable it had created, despite the dashboard saying they would remain.
+Do not re-add the connection: it would push secret keys the app never uses. Functions run in `dub1` (`vercel.json`), next to `eu-west-1`.
 
 ## Resend SMTP values
 
