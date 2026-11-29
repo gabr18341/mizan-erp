@@ -145,6 +145,8 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
       }
 
       /* split headings into words (the heading keeps its text as its accessible name) */
+      // Arabic word masks are taller (globals.css, html[lang=ar] .w), so words start further down to stay hidden.
+      const hidePct = document.documentElement.lang === "ar" ? 165 : 110;
       const splits = new Map<Element, HTMLElement[]>();
       $$(".split").forEach((h) => {
         const text = h.dataset.text ?? h.textContent!.trim();
@@ -188,7 +190,7 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
       if (!late) {
         // Hide the hero text only when it has not been seen yet, then reveal it after the loader wipe.
         const heroWords = splits.get($("#h1")!)!;
-        gsap.set(heroWords, { yPercent: 110 });
+        gsap.set(heroWords, { yPercent: hidePct });
         gsap.set(".hero .fade", { opacity: 0, y: 24 });
         const loader = $(".loader")!, p = $<SVGPathElement>(".ld")!, len = p.getTotalLength();
         gsap.set(p, { strokeDasharray: len, strokeDashoffset: len });
@@ -235,7 +237,7 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
       $$(".split").forEach((h) => {
         if (h.id === "h1") return;
         const w = splits.get(h)!;
-        gsap.set(w, { yPercent: 110 });
+        gsap.set(w, { yPercent: hidePct });
         ScrollTrigger.create({ trigger: h, start: "top 85%", once: true, onEnter: () => gsap.to(w, { yPercent: 0, duration: 1, stagger: 0.06, ease: "expo.out" }) });
       });
       $$(".lead, .note, .pnote").forEach((el) => {
@@ -349,7 +351,7 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
         const cards = $$(".pcard");
         cards.forEach((c, i) => {
           if (i === cards.length - 1) return;
-          gsap.to(c, { scale: 0.92 - (cards.length - i) * 0.01, opacity: 0.55, ease: "none", scrollTrigger: { trigger: cards[i + 1], start: "top bottom", end: "top 110px", scrub: true } });
+          gsap.to(c, { scale: 0.92 - (cards.length - i) * 0.01, "--dim": 0.45, ease: "none", scrollTrigger: { trigger: cards[i + 1], start: "top bottom", end: "top 110px", scrub: true } });
         });
       });
       gsap.from(".pcard .bars rect", { scaleY: 0, transformOrigin: "bottom", stagger: 0.1, duration: 0.8, ease: "power3.out", scrollTrigger: { trigger: ".pcard .bars", start: "top 80%", once: true } });
