@@ -39,4 +39,19 @@ describe("ESLint layer boundaries (TRD 08 section 3)", () => {
     const errors = await lint("page-imports-service.tsx", "src/app/fixture/page.tsx");
     expect(errors).toEqual([]);
   });
+
+  it("fails a component importing the browser Supabase client directly (it goes through lib/auth)", async () => {
+    const errors = await lint("component-imports-browser-client.tsx", "src/features/platform/components/Fixture.tsx");
+    expect(errors.some((e) => e.ruleId === "boundaries/dependencies")).toBe(true);
+  });
+
+  it("fails a component importing supabase-js", async () => {
+    const errors = await lint("component-imports-supabase-js.tsx", "src/features/platform/components/Fixture.tsx");
+    expect(errors.some((e) => e.ruleId === "no-restricted-imports")).toBe(true);
+  });
+
+  it("allows a component importing the browser auth module", async () => {
+    const errors = await lint("component-imports-browser-auth.tsx", "src/features/platform/components/Fixture.tsx");
+    expect(errors).toEqual([]);
+  });
 });

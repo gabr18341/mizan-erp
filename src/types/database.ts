@@ -27,14 +27,14 @@ isOneToOne: false
                   ]
                 },"companies": {
                   Row: {
-                    "activity_type": string,"base_currency": string,"created_at": string,"created_by": string | null,"id": string,"logo_path": string | null,"max_branches": number,"name": string,"plan_code": string | null,"settings": NonNullable<Json>,"status": string,"subscription_ends_at": string | null,"timezone": string,"trial_ends_at": string,"updated_at": string,"updated_by": string | null
+                    "activity_type": string,"base_currency": string,"created_at": string,"created_by": string | null,"id": string,"logo_path": string | null,"max_branches": number,"max_terminals": number | null,"max_users": number | null,"name": string,"plan_code": string | null,"settings": NonNullable<Json>,"status": string,"subscription_ends_at": string | null,"timezone": string,"trial_ends_at": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "activity_type"?: string,"base_currency"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"logo_path"?: string | null,"max_branches"?: number,"name": string,"plan_code"?: string | null,"settings"?: NonNullable<Json>,"status"?: string,"subscription_ends_at"?: string | null,"timezone"?: string,"trial_ends_at"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "activity_type"?: string,"base_currency"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"logo_path"?: string | null,"max_branches"?: number,"max_terminals"?: number | null,"max_users"?: number | null,"name": string,"plan_code"?: string | null,"settings"?: NonNullable<Json>,"status"?: string,"subscription_ends_at"?: string | null,"timezone"?: string,"trial_ends_at"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "activity_type"?: string,"base_currency"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"logo_path"?: string | null,"max_branches"?: number,"name"?: string,"plan_code"?: string | null,"settings"?: NonNullable<Json>,"status"?: string,"subscription_ends_at"?: string | null,"timezone"?: string,"trial_ends_at"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "activity_type"?: string,"base_currency"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"logo_path"?: string | null,"max_branches"?: number,"max_terminals"?: number | null,"max_users"?: number | null,"name"?: string,"plan_code"?: string | null,"settings"?: NonNullable<Json>,"status"?: string,"subscription_ends_at"?: string | null,"timezone"?: string,"trial_ends_at"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -151,14 +151,14 @@ isOneToOne: false
                   ]
                 },"plans": {
                   Row: {
-                    "code": string,"created_at": string,"currency": string,"is_active": boolean,"max_branches": number,"name": string,"price_monthly": number
+                    "code": string,"created_at": string,"currency": string,"is_active": boolean,"max_branches": number,"max_terminals": number | null,"max_users": number | null,"name": string,"price_monthly": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"currency"?: string,"is_active"?: boolean,"max_branches": number,"name": string,"price_monthly"?: number
+                    "code": string,"created_at"?: string,"currency"?: string,"is_active"?: boolean,"max_branches": number,"max_terminals"?: number | null,"max_users"?: number | null,"name": string,"price_monthly"?: number
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"currency"?: string,"is_active"?: boolean,"max_branches"?: number,"name"?: string,"price_monthly"?: number
+                    "code"?: string,"created_at"?: string,"currency"?: string,"is_active"?: boolean,"max_branches"?: number,"max_terminals"?: number | null,"max_users"?: number | null,"name"?: string,"price_monthly"?: number
                   }
                   Relationships: [
                     

@@ -1,0 +1,6 @@
+import { getBrowserClient } from "@/lib/supabase/browser";
+
+export function Fixture() {
+  void getBrowserClient;
+  return null;
+}

@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const next = vi.hoisted(() => ({ del: vi.fn(), redirect: vi.fn((to: string) => { throw new Error(`NEXT_REDIRECT:${to}`); }) }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ delete: next.del }) }));
+vi.mock("next/navigation", () => ({ redirect: next.redirect }));
+
 const repo = vi.hoisted(() => ({
   currentUserId: vi.fn<() => Promise<string | null>>(),
   onboardingCreateCompany: vi.fn(),
   memberSetPin: vi.fn(),
   terminalApprove: vi.fn(),
-  signIn: vi.fn(),
   adminSubscriptionExtend: vi.fn(),
 }));
 vi.mock("../repository", () => ({ platformRepo: repo }));
@@ -13,7 +16,7 @@ vi.mock("../repository", () => ({ platformRepo: repo }));
 import {
   adminExtendAction,
   approveTerminalAction,
-  loginAction,
+  clearRecoveryAction,
   createCompanyAction,
   setPinAction,
 } from "../actions";
@@ -69,15 +72,6 @@ describe("platform actions", () => {
     });
   });
 
-  it("login validates input and needs no session", async () => {
-    expect(await loginAction({ email: "nope", password: "" })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
-    expect(repo.signIn).not.toHaveBeenCalled();
-    repo.signIn.mockResolvedValue({ ok: true, data: null, warnings: [] });
-    expect(await loginAction({ email: "a@b.co", password: "secret-pass" })).toMatchObject({ ok: true });
-    expect(repo.currentUserId).not.toHaveBeenCalled();
-    expect(repo.signIn).toHaveBeenCalledWith("a@b.co", "secret-pass");
-  });
-
   it("admin actions need a session and pass the note through", async () => {
     repo.currentUserId.mockResolvedValue(null);
     expect(await adminExtendAction({ companyId: ID, months: 1 })).toEqual({ ok: false, code: "NOT_AUTHENTICATED" });
@@ -85,5 +79,11 @@ describe("platform actions", () => {
     repo.adminSubscriptionExtend.mockResolvedValue({ ok: true, data: {}, warnings: [] });
     await adminExtendAction({ companyId: ID, months: 3, paymentNote: "cash" });
     expect(repo.adminSubscriptionExtend).toHaveBeenCalledWith(ID, 3, "cash");
+  });
+
+  it("clearRecoveryAction deletes the recovery cookie at Path=/reset-password and redirects to /", async () => {
+    await expect(clearRecoveryAction()).rejects.toThrow("NEXT_REDIRECT:/");
+    expect(next.del).toHaveBeenCalledWith({ name: "mz_recovery", path: "/reset-password" });
+    expect(next.redirect).toHaveBeenCalledWith("/");
   });
 });

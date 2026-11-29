@@ -29,10 +29,36 @@ site_url = "http://localhost:3100"
 additional_redirect_urls = ["http://localhost:3100/**"]
 enable_signup = true
 
+[auth.rate_limit]
+# Local only: the e2e mailbox specs send up to three auth emails per run; the stack's low default would answer 429.
+email_sent = 30
+
 [auth.email]
 enable_signup = true
 # The e2e specs sign up through the UI and expect to land on /onboarding without opening a confirmation link.
 enable_confirmations = false
+# A new password needs a recent sign-in: the recovery session qualifies, a stale stolen session does not.
+secure_password_change = true
+
+# Arabic-first auth emails (same files as the hosted dashboard; see docs/ops/auth-email.md for the subjects).
+# Links point at <site_url>/auth/confirm (token_hash flow), handled by src/app/auth/confirm/route.ts.
+[auth.email.template.confirmation]
+subject = "أكّد بريدك الإلكتروني في ميزان · Confirm your email"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "استعد كلمة المرور في ميزان · Reset your password"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.email_change]
+subject = "أكّد تغيير بريدك في ميزان · Confirm your new email"
+content_path = "./supabase/templates/email_change.html"
+
+# Local mail catcher (Mailpit; web + API on 54324). The mailbox e2e specs read the auth emails from it.
+# CLI versions before v2.108.0 call this section [inbucket]; CI pins a newer CLI.
+[local_smtp]
+enabled = true
+port = 54324
 
 # Not used by T001: skip their containers to shorten `supabase start`.
 [studio]

@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { LoginForm } from "@/features/platform/components/LoginForm";
 import { platformService } from "@/features/platform/service";
@@ -16,18 +17,38 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
 }
 
 async function Login({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const raw = (await searchParams).next;
-  const next = safeNext(Array.isArray(raw) ? raw[0] : raw);
+  const params = await searchParams;
+  const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const next = safeNext(first(params.next));
+  const linkInvalid = first(params.error) === "link_invalid";
   if (await platformService.currentUserId()) redirect(next);
   const t = await getTranslations("auth.login");
   return (
     <Card>
       <div className="mz-stack">
         <h1 className="mz-h-page">{t("title")}</h1>
+        {linkInvalid ? (
+          // /auth/confirm sends an expired, used or malformed link here: say so and offer the two ways to get a new one.
+          <Banner
+            tone="error"
+            action={
+              <span className="mz-row">
+                <Link className="mz-link mz-link--tap" href="/forgot-password">
+                  {t("linkInvalidReset")}
+                </Link>
+                <Link className="mz-link mz-link--tap" href="/check-email">
+                  {t("linkInvalidResend")}
+                </Link>
+              </span>
+            }
+          >
+            {t("linkInvalid")}
+          </Banner>
+        ) : null}
         <LoginForm next={next} />
         <p className="mz-meta">
           {t("noAccount")}{" "}
-          <Link className="mz-link" href={next === "/" ? "/signup" : `/signup?next=${encodeURIComponent(next)}`}>
+          <Link className="mz-link mz-link--tap" href={next === "/" ? "/signup" : `/signup?next=${encodeURIComponent(next)}`}>
             {t("toSignup")}
           </Link>
         </p>

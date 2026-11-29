@@ -65,6 +65,21 @@ describe("proxy", () => {
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 
+  it("lets the new auth pages through when signed out, /reset-password included (the page redirects, not the proxy)", async () => {
+    for (const path of ["/auth/confirm?token_hash=h&type=signup", "/auth/verify?token_hash=h&type=signup", "/forgot-password", "/reset-password", "/check-email"]) {
+      const res = await proxy(req(path));
+      expect(res.headers.get("x-middleware-next"), path).toBe("1");
+    }
+  });
+
+  it("does not make look-alike paths public", async () => {
+    for (const path of ["/auth", "/auth/confirmx", "/auth/other", "/reset-passwords", "/forgot-password-x"]) {
+      const res = await proxy(req(path));
+      expect(res.status, path).toBe(307);
+      expect(new URL(res.headers.get("location")!).pathname, path).toBe("/login");
+    }
+  });
+
   it("keeps the original path as ?next= on the login redirect", async () => {
     const res = await proxy(req("/co-1/settings/members?x=1"));
     const loc = new URL(res.headers.get("location")!);

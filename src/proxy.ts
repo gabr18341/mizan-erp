@@ -7,7 +7,23 @@ import type { Database } from "@/types/database";
 
 // Next 16 "proxy" (formerly middleware): refreshes the Supabase session cookies and redirects
 // signed-out visitors to /login. Optimistic only: authorization lives in the database (RPCs + RLS).
-const PUBLIC = [/^\/login(\/|$)/, /^\/signup(\/|$)/, /^\/invite\//, /^\/share\//, /^\/design(\/|$)/];
+//  - /auth/verify + /auth/confirm: emailed links arrive signed out; the page asks for one click, the POST handler verifies
+//    the token hash and sets the session.
+//  - /forgot-password, /check-email: reachable without a session by design.
+//  - /reset-password: needs the RECOVERY session /auth/confirm just created. The page checks the `amr` claim
+//    server-side; it stays public so a visitor without one is sent to /forgot-password (the useful place) rather than
+//    by this proxy to /login.
+const PUBLIC = [
+  /^\/login(\/|$)/,
+  /^\/signup(\/|$)/,
+  /^\/forgot-password(\/|$)/,
+  /^\/reset-password(\/|$)/,
+  /^\/check-email(\/|$)/,
+  /^\/auth\/(confirm|verify)(\/|$)/,
+  /^\/invite\//,
+  /^\/share\//,
+  /^\/design(\/|$)/,
+];
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });

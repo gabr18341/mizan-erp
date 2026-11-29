@@ -1,0 +1,89 @@
+# Auth email, redirects and CAPTCHA (hosted Supabase)
+
+Owner checklist for the dashboard side of "launch readiness". The code ships in the repo; none of this is applied by CI.
+The local stack (`supabase start`) already uses the same templates through `supabase/config.toml`.
+
+## Order of work
+
+1. Domain: buy it and point it at Vercel; note the production origin (`https://<domain>`).
+2. Resend: add the sending domain `auth.<domain>`, add the DNS records Resend lists (SPF, DKIM, return-path), wait for "Verified", create an API key restricted to sending.
+3. Supabase, Authentication > SMTP Settings: enable custom SMTP with the values below. Send a test message to yourself.
+4. Supabase, Authentication > URL Configuration: set Site URL and Redirect URLs (below).
+5. Supabase, Authentication > Sign In / Providers > Email: turn ON "Secure password change" (local stack: `secure_password_change = true`, already set).
+   What it does: a session older than about 24 hours must re-authenticate before it may change the password. It does NOT require a recovery session.
+   The gate on `/reset-password` is a UX gate, not the security boundary. It opens only for a fresh session (under 15 minutes) whose `amr` claim is
+   `otp` or `recovery` (GoTrue reports `otp` for a session made by a recovery link; measured on the local stack) AND that carries the httpOnly cookie
+   `mz_recovery`, which `/auth/confirm` sets only after a successful recovery verify and which must equal the session's `session_id`.
+   The security comes from two facts: only the owner of the mailbox can obtain a fresh `otp` session, and "Secure password change" forces any older session
+   to re-authenticate. A fresh ordinary session could still call the Supabase API directly to change its password; that is a Supabase limit.
+6. Supabase, Authentication > Email Templates: paste the three templates and subjects (below). Send yourself a sign-up and a reset to check them.
+7. Vercel project env: confirm `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` point at the same project you just configured.
+8. CAPTCHA, last (section "CAPTCHA"): both sides together, or sign-in breaks.
+9. Authentication > Sign In / Providers > Email: keep "Confirm email" ON. Do a real sign-up, confirm from the inbox, and land on onboarding.
+
+## Resend SMTP values
+
+| Field | Value |
+| --- | --- |
+| Host | `smtp.resend.com` |
+| Port | `465` (SSL) |
+| Username | `resend` |
+| Password | the Resend API key (keep it in the dashboard only; never in the repo or in `.env*`) |
+| Sender email | `no-reply@auth.<domain>` |
+| Sender name | `ميزان` |
+
+Supabase's built-in mailer is limited to a handful of messages per hour and only to team members: it cannot be used at launch.
+
+## URL Configuration
+
+- Site URL: `https://<domain>` (production project). On the dev project use the dev or preview origin.
+  The templates build links from `{{ .SiteURL }}`, so a wrong Site URL means links to the wrong host.
+- Redirect URLs (one per line). The allow-list decides which host `{{ .RedirectTo }}` may carry, so it must be tight:
+  - Production project: ONLY `https://<domain>/**` (the exact production origin; the `/**` is the path glob). Never a host wildcard such as
+    `https://*.vercel.app/**` or `https://*-<team>.vercel.app/**`: anyone could name a project to match it and read links built for other people.
+  - Dev project only: explicit entries for the preview hosts you use (`https://<project>-git-<branch>-<team>.vercel.app/**`) and `http://localhost:3000/**`.
+
+The app sends `emailRedirectTo = <origin><landing path>` (for example `https://<domain>/invite/<token>`) for sign-up and resend, and
+`redirectTo = <origin>/auth/confirm?type=recovery&next=/reset-password` for recovery. Both must match this list; otherwise Supabase falls back to the Site URL, which still works (`/` routes to onboarding).
+
+## Email templates
+
+Paste each file's contents into the matching template. Files live in `supabase/templates/`.
+The links are `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=<type>&next=<path>` (token-hash flow). The host is always `{{ .SiteURL }}`; for sign-up `next` is `{{ .RedirectTo }}`, which keeps an invitation through confirmation. `/auth/confirm` accepts `next` as a relative path or an absolute URL of its own origin and reduces it to a safe path.
+
+A GET on the link only opens a page with one button (`تأكيد`); the button POSTs to `/auth/confirm`, which verifies the token. This keeps mail scanners and link pre-fetchers from spending the one-time token. Links already sent keep working.
+
+| Dashboard template | File | Subject (paste exactly) | `type` / `next` |
+| --- | --- | --- | --- |
+| Confirm sign up | `confirmation.html` | `أكّد بريدك الإلكتروني في ميزان · Confirm your email` | `signup` / `{{ .RedirectTo }}` |
+| Reset password | `recovery.html` | `استعد كلمة المرور في ميزان · Reset your password` | `recovery` / `/reset-password` |
+| Change email address | `email_change.html` | `أكّد تغيير بريدك في ميزان · Confirm your new email` | `email_change` / `/` |
+
+Leave "Invite user" and "Magic link" untouched for now (not used: invitations are in-app links, there is no magic-link sign-in).
+Do not add images or tracking pixels. If you edit a file, keep the three `{{ ... }}` variables; the local stack picks the change up on `supabase stop && supabase start`.
+
+After pasting, send yourself a sign-up from an invitation link and check the rendered link in the mail: `next=` must hold a full URL without `&` or `#` (the app falls back to onboarding when a path would contain them). Check the same on the local stack's mail UI first.
+
+## CAPTCHA (Cloudflare Turnstile)
+
+Optional by environment; Supabase and the app must be switched on **together**:
+
+1. Cloudflare dashboard > Turnstile: add a widget for `<domain>` (and the preview domain if wanted). Note the site key and the secret key.
+2. Supabase > Authentication > Attack Protection: enable CAPTCHA, provider Turnstile, paste the **secret** key (dashboard only).
+3. Vercel > Environment Variables: set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (the **site** key, public by design) for Production, then redeploy.
+
+Enabling only step 2 makes every sign-up, sign-in, reset and resend fail with a "could not verify" message (no token sent).
+Enabling only step 3 shows the widget and sends a token Supabase ignores (harmless). So do step 3 first only if you will do step 2 within minutes.
+To turn CAPTCHA off, reverse the order: disable it in Supabase, then unset the env var.
+
+## Rate limits to review (Authentication > Rate Limits)
+
+Auth calls now come from the visitor's browser, so Supabase counts them per end-user IP. Review "Rate limit for sending emails"
+(with custom SMTP it is adjustable), "Rate limit for sign-ups and sign-ins" and "Rate limit for token verifications".
+The last one matters: the confirm button verifies the token on the server, so every verification counts against Vercel's shared egress IPs, not the visitor's. Raise it above the expected number of confirmations per 5 minutes (default 30 per IP). The app shows "Too many attempts, wait a minute" on a 429.
+
+## Known behaviour of Supabase (cannot be fixed in the app)
+
+- `/recover` answers at once for an unknown address, but for an existing account it returns 429 `over_email_send_rate_limit` on a second request within about a minute.
+  The app treats that code as the same neutral success, so its page reveals nothing. Someone calling the Supabase API directly can still tell the difference.
+- The per-IP limit `over_request_rate_limit` does not depend on the account and is shown as "Too many attempts".

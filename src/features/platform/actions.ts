@@ -1,6 +1,9 @@
 "use server";
 
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import type { z } from "zod";
+import { RECOVERY_COOKIE, RECOVERY_COOKIE_PATH } from "@/lib/actions/auth-recovery";
 import { fail, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
@@ -13,10 +16,8 @@ import {
   approveTerminalSchema,
   createCompanySchema,
   inviteMemberSchema,
-  loginSchema,
   revokeTerminalSchema,
   setPinSchema,
-  signupSchema,
   suspendMemberSchema,
   updateMemberSchema,
   upsertBranchSchema,
@@ -68,15 +69,15 @@ export async function approveTerminalAction(input: z.input<typeof approveTermina
   return run(approveTerminalSchema, input, platformService.approveTerminal);
 }
 
-// Auth actions run before a session exists, so they skip the session check of `run`.
-export async function loginAction(input: z.input<typeof loginSchema>) {
-  const parsed = loginSchema.safeParse(input);
-  return parsed.success ? platformService.signIn(parsed.data) : validationFailed(parsed.error);
-}
-
-export async function signupAction(input: z.input<typeof signupSchema>) {
-  const parsed = signupSchema.safeParse(input);
-  return parsed.success ? platformService.signUp(parsed.data) : validationFailed(parsed.error);
+// Sign-in, sign-up, resend and password recovery run in the browser (src/lib/auth/browser-auth.ts), not as Actions.
+/**
+ * Ends the recovery window once the password has changed (the cookie is httpOnly, so only the server can clear it) and
+ * leaves for "/" (onboarding or the company). It must redirect: deleting the cookie makes Next re-render the current route,
+ * and the gated /reset-password would send the visitor to /forgot-password.
+ */
+export async function clearRecoveryAction(): Promise<never> {
+  (await cookies()).delete({ name: RECOVERY_COOKIE, path: RECOVERY_COOKIE_PATH });
+  redirect("/");
 }
 
 export async function logoutAction() {

@@ -1,5 +1,6 @@
 import "server-only";
 import type { Json } from "@/types/database";
+import type { OtpType } from "@/lib/actions/auth-confirm";
 import type { ActionResult } from "@/lib/actions/result";
 import type { ShellData } from "@/types/platform";
 import { platformRepo } from "./repository";
@@ -12,10 +13,8 @@ import type {
   ApproveTerminalInput,
   CreateCompanyInput,
   InviteMemberInput,
-  LoginInput,
   RevokeTerminalInput,
   SetPinInput,
-  SignupInput,
   SuspendMemberInput,
   UpdateMemberInput,
   UpsertBranchInput,
@@ -31,9 +30,10 @@ type Res = Promise<ActionResult<Json>>;
 export function makePlatformService(repo: PlatformRepo) {
   return {
     currentUserId: () => repo.currentUserId(),
+    hasRecoverySession: (cookie: string | undefined) => repo.hasRecoverySession(cookie),
 
-    signIn: (i: LoginInput): Res => repo.signIn(i.email, i.password),
-    signUp: (i: SignupInput): Res => repo.signUp(i.email, i.password),
+    // Sign-in, sign-up, resend and recovery are browser calls (src/lib/auth/browser-auth.ts); the server verifies links.
+    confirmEmail: (tokenHash: string, type: OtpType): Res => repo.verifyOtp(tokenHash, type),
     signOut: (): Res => repo.signOut(),
 
     // Reads for Server Components (TRD 08 section 1). Plain pass-through: the database decides what is visible.
