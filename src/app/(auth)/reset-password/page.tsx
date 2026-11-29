@@ -13,10 +13,12 @@ export default function ResetPasswordPage() {
   );
 }
 
-// Public in the proxy on purpose: without a recovery session (expired or never opened link) the visitor goes to
-// /forgot-password, not to /login. The recovery session is created by /auth/confirm (verifyOtp sets the cookies).
+// Public in the proxy on purpose; the decision is here. Only a session made by verifying a recovery link (the `amr`
+// claim, read through the server-validated getClaims, under 15 minutes old) may set a new password. An ordinary
+// signed-in session, an expired link or no session goes to /forgot-password. Supabase's "Secure password change"
+// is the control that also stops a direct updateUser call; this page is the UX gate.
 async function ResetPassword() {
-  if (!(await platformService.currentUserId())) redirect("/forgot-password");
+  if (!(await platformService.hasRecoverySession())) redirect("/forgot-password");
   const t = await getTranslations("auth.reset");
   return (
     <Card>

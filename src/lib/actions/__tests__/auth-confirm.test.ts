@@ -14,28 +14,46 @@ describe("parseOtpType", () => {
   });
 });
 
+const ORIGIN = "https://app.example";
+
 describe("confirmTarget (safeNext reuse at /auth/confirm)", () => {
-  it("goes to the safe next for sign-up, email, email_change, invite and magiclink", () => {
+  it("goes to the normalized next for sign-up, email, email_change, invite and magiclink", () => {
     for (const t of ["signup", "email", "email_change", "invite", "magiclink"] as const) {
-      expect(confirmTarget(t, "/onboarding")).toBe("/onboarding");
-      expect(confirmTarget(t, "/co-1/settings?tab=a")).toBe("/co-1/settings?tab=a");
+      expect(confirmTarget(t, "/onboarding", ORIGIN)).toBe("/onboarding");
+      expect(confirmTarget(t, "/co-1/settings?tab=a", ORIGIN)).toBe("/co-1/settings?tab=a");
     }
   });
 
+  it("accepts a same-origin ABSOLUTE url (the template's {{ .RedirectTo }}) and keeps path + search", () => {
+    expect(confirmTarget("signup", "https://app.example/invite/abc", ORIGIN)).toBe("/invite/abc");
+    expect(confirmTarget("signup", "https://app.example/x?y=1", ORIGIN)).toBe("/x?y=1");
+    expect(confirmTarget("signup", "https://app.example", ORIGIN)).toBe("/");
+    expect(confirmTarget("signup", "https://app.example/onboarding#frag", ORIGIN)).toBe("/onboarding");
+  });
+
   it("recovery always goes to /reset-password, whatever next says", () => {
-    expect(confirmTarget("recovery", "/onboarding")).toBe("/reset-password");
-    expect(confirmTarget("recovery", "https://evil.example")).toBe("/reset-password");
-    expect(confirmTarget("recovery", null)).toBe("/reset-password");
+    expect(confirmTarget("recovery", "/onboarding", ORIGIN)).toBe("/reset-password");
+    expect(confirmTarget("recovery", "https://evil.example", ORIGIN)).toBe("/reset-password");
+    expect(confirmTarget("recovery", null, ORIGIN)).toBe("/reset-password");
   });
 
   it("falls back to / for a missing next", () => {
-    expect(confirmTarget("signup", null)).toBe("/");
-    expect(confirmTarget("signup", undefined)).toBe("/");
+    expect(confirmTarget("signup", null, ORIGIN)).toBe("/");
+    expect(confirmTarget("signup", undefined, ORIGIN)).toBe("/");
   });
 
   it("never redirects off-site (open-redirect cases)", () => {
     const evil = [
       "https://evil.example",
+      "https://evil.example/invite/abc", // foreign host
+      "https://app.example.evil.example/invite/abc", // look-alike host (suffix)
+      "https://evil-app.example/invite/abc", // look-alike host (prefix)
+      "https://app.example@evil.example/invite/abc", // userinfo: the real host is evil.example
+      "https://app.example:pw@app.example/invite/abc", // userinfo on our own host
+      "http://app.example/invite/abc", // other scheme = other origin
+      "https://app.example//evil.example", // absolute url whose path starts with //
+      "https://app.example/%2fevil.example",
+      "https://app.example/%5cevil.example",
       "//evil.example",
       "///evil.example",
       "/\\evil.example",
@@ -48,16 +66,21 @@ describe("confirmTarget (safeNext reuse at /auth/confirm)", () => {
       "javascript:alert(1)",
       "evil.example",
     ];
-    for (const next of evil) expect(confirmTarget("signup", next), next).toBe("/");
+    for (const next of evil) expect(confirmTarget("signup", next, ORIGIN), next).toBe("/");
   });
 });
 
 describe("redirect URLs", () => {
-  it("sign-up: <origin>/auth/confirm?next=<safe next>, default /onboarding", () => {
-    expect(signupRedirectUrl("https://app.example", undefined)).toBe("https://app.example/auth/confirm?next=%2Fonboarding");
-    expect(signupRedirectUrl("https://app.example", "/")).toBe("https://app.example/auth/confirm?next=%2Fonboarding");
-    expect(signupRedirectUrl("https://app.example", "/invite/abc")).toBe("https://app.example/auth/confirm?next=%2Finvite%2Fabc");
-    expect(signupRedirectUrl("https://app.example", "//evil.example")).toBe("https://app.example/auth/confirm?next=%2Fonboarding");
+  it("sign-up: <origin><safe next path>, default /onboarding", () => {
+    expect(signupRedirectUrl("https://app.example", undefined)).toBe("https://app.example/onboarding");
+    expect(signupRedirectUrl("https://app.example", "/")).toBe("https://app.example/onboarding");
+    expect(signupRedirectUrl("https://app.example", "/invite/abc")).toBe("https://app.example/invite/abc");
+    expect(signupRedirectUrl("https://app.example", "//evil.example")).toBe("https://app.example/onboarding");
+  });
+
+  it("a next that would corrupt the unencoded template link (&) falls back to onboarding; a fragment is dropped by safeNext", () => {
+    expect(signupRedirectUrl("https://app.example", "/x?a=1&b=2")).toBe("https://app.example/onboarding");
+    expect(signupRedirectUrl("https://app.example", "/x#y")).toBe("https://app.example/x");
   });
 
   it("recovery: type=recovery and next=/reset-password", () => {

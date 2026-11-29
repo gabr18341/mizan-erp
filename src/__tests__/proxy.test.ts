@@ -66,7 +66,7 @@ describe("proxy", () => {
   });
 
   it("lets the new auth pages through when signed out, /reset-password included (the page redirects, not the proxy)", async () => {
-    for (const path of ["/auth/confirm?token_hash=h&type=signup", "/forgot-password", "/reset-password", "/check-email?email=a%40b.co"]) {
+    for (const path of ["/auth/confirm?token_hash=h&type=signup", "/auth/verify?token_hash=h&type=signup", "/forgot-password", "/reset-password", "/check-email"]) {
       const res = await proxy(req(path));
       expect(res.headers.get("x-middleware-next"), path).toBe("1");
     }

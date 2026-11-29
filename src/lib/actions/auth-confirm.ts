@@ -8,15 +8,35 @@ export function parseOtpType(value: string | null | undefined): OtpType | null {
   return (OTP_TYPES as readonly string[]).includes(value ?? "") ? (value as OtpType) : null;
 }
 
-/** Where a verified link lands: recovery always goes to the reset form; everything else to the safe `next`. */
-export function confirmTarget(type: OtpType, next: string | null | undefined): string {
-  return type === "recovery" ? "/reset-password" : safeNext(next);
+/**
+ * `next` of an emailed link: a relative path, or an ABSOLUTE URL of this same origin (Supabase fills the template's
+ * {{ .RedirectTo }} with the `emailRedirectTo` the browser asked for). Reduced to path + search and run through
+ * safeNext; another host, a look-alike host, userinfo, another scheme or an encoded slash all become `fallback`.
+ */
+export function normalizeNext(next: string | null | undefined, origin: string, fallback = "/"): string {
+  if (!next) return fallback;
+  if (next.startsWith("/")) return safeNext(next, fallback);
+  try {
+    const url = new URL(next);
+    if (url.origin !== new URL(origin).origin || url.username || url.password) return fallback;
+    return safeNext(url.pathname + url.search, fallback);
+  } catch {
+    return fallback;
+  }
 }
 
-/** `<origin>/auth/confirm?next=<safe next>`: the sign-up / resend redirect. Default landing is onboarding. */
+/** Where a verified link lands: recovery always goes to the reset form; everything else to the normalized `next`. */
+export function confirmTarget(type: OtpType, next: string | null | undefined, origin: string): string {
+  return type === "recovery" ? "/reset-password" : normalizeNext(next, origin);
+}
+
+/**
+ * Sign-up / resend `emailRedirectTo`: `<origin><safe next path>`. The template appends it as `next={{ .RedirectTo }}`
+ * unencoded, so a path carrying `&` or `#` would corrupt the link and falls back to onboarding.
+ */
 export function signupRedirectUrl(origin: string, next: string | null | undefined): string {
-  const target = safeNext(next, "/onboarding");
-  return `${origin}/auth/confirm?next=${encodeURIComponent(target === "/" ? "/onboarding" : target)}`;
+  const path = safeNext(next, "/onboarding");
+  return `${origin}${path === "/" || /[&#]/.test(path) ? "/onboarding" : path}`;
 }
 
 /** `<origin>/auth/confirm?type=recovery&next=/reset-password`: the password-recovery redirect. */

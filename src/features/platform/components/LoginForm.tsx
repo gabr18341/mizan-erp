@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { TurnstileWidget, useTurnstile } from "@/components/Turnstile";
 import { authReason } from "@/lib/actions/auth-errors";
+import { writePending } from "@/lib/auth/pending";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { signInClient } from "./auth-client";
 
@@ -57,7 +58,7 @@ export function LoginForm({ next }: { next: string }) {
       {error ? <Banner tone="error">{error}</Banner> : null}
       {reason === "email_not_confirmed" ? (
         <p className="mz-meta">
-          <Link className="mz-link" href={`/check-email?email=${encodeURIComponent(email)}`}>
+          <Link className="mz-link mz-link--tap" href="/check-email" onClick={() => writePending({ email: email.trim(), next })}>
             {t("resendConfirm")}
           </Link>
         </p>
@@ -75,12 +76,12 @@ export function LoginForm({ next }: { next: string }) {
       />
       <Field label={f("password")} name="password" type="password" autoComplete="current-password" dir="ltr" required error={form.fields.password} />
       <p className="mz-meta">
-        <Link className="mz-link" href="/forgot-password">
+        <Link className="mz-link mz-link--tap" href="/forgot-password">
           {t("forgot")}
         </Link>
       </p>
       <TurnstileWidget captcha={captcha} />
-      <Button variant="primary" type="submit" block disabled={form.pending || done}>
+      <Button variant="primary" type="submit" block disabled={form.pending || done || captcha.blocked}>
         {t("submit")}
       </Button>
     </form>

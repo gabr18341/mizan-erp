@@ -1,6 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
+import { isRecoverySession } from "@/lib/actions/auth-recovery";
 import { mapAuthError } from "@/lib/actions/auth-errors";
 import type { OtpType } from "@/lib/actions/auth-confirm";
 import { fail, ok, toActionError } from "@/lib/actions/result";
@@ -49,6 +50,13 @@ export const platformRepo = {
     const db = await createServerClient();
     const { data, error } = await db.auth.getClaims();
     return error || !data?.claims.sub ? null : data.claims.sub;
+  },
+
+  /** True only for a session created by verifying a recovery link (JWT `amr` checked via getClaims), and still fresh. */
+  async hasRecoverySession(): Promise<boolean> {
+    const db = await createServerClient();
+    const { data, error } = await db.auth.getClaims();
+    return !error && isRecoverySession(data?.claims.amr, Math.floor(Date.now() / 1000));
   },
 
   onboardingCreateCompany: (payload: Json) =>

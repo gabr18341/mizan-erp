@@ -33,10 +33,10 @@ async function Login({ searchParams }: { searchParams: Promise<Record<string, st
             tone="error"
             action={
               <span className="mz-row">
-                <Link className="mz-link" href="/forgot-password">
+                <Link className="mz-link mz-link--tap" href="/forgot-password">
                   {t("linkInvalidReset")}
                 </Link>
-                <Link className="mz-link" href="/check-email">
+                <Link className="mz-link mz-link--tap" href="/check-email">
                   {t("linkInvalidResend")}
                 </Link>
               </span>
@@ -48,7 +48,7 @@ async function Login({ searchParams }: { searchParams: Promise<Record<string, st
         <LoginForm next={next} />
         <p className="mz-meta">
           {t("noAccount")}{" "}
-          <Link className="mz-link" href={next === "/" ? "/signup" : `/signup?next=${encodeURIComponent(next)}`}>
+          <Link className="mz-link mz-link--tap" href={next === "/" ? "/signup" : `/signup?next=${encodeURIComponent(next)}`}>
             {t("toSignup")}
           </Link>
         </p>

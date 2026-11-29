@@ -1,10 +1,11 @@
+import "client-only";
 import { mapAuthError } from "@/lib/actions/auth-errors";
 import { recoveryRedirectUrl, signupRedirectUrl } from "@/lib/actions/auth-confirm";
 import { ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import { getBrowserClient } from "@/lib/supabase/browser";
 
-// Browser-side auth calls (client-only module). Components reach Supabase Auth only through this file.
+// Browser-side auth calls (client-only module, enforced by the `client-only` import). Components reach Supabase Auth only through this file.
 // Every call returns the unified ActionResult, so forms reuse useActionForm and the error messages.
 // Never log arguments or results here: they hold passwords and tokens.
 
@@ -56,12 +57,21 @@ export function createBrowserAuth(
         redirectTo: recoveryRedirectUrl(getOrigin()),
         ...captcha(captchaToken),
       });
+      // GoTrue answers 429 `over_email_send_rate_limit` only for an EXISTING account that was mailed a moment ago:
+      // showing it would reveal the account, so it is the same neutral success. The per-IP 429
+      // (`over_request_rate_limit`) does not depend on the account and stays a visible error.
+      if (error?.code === "over_email_send_rate_limit") return ok(null);
       return error ? mapAuthError(error) : ok(null);
     },
 
     async updatePassword(password: string): Promise<ActionResult<null>> {
-      const { error } = await getAuth().updateUser({ password });
-      return error ? mapAuthError(error) : ok(null);
+      const auth = getAuth();
+      const { error } = await auth.updateUser({ password });
+      if (error) return mapAuthError(error);
+      // Every other device that held a session (or the stolen one that triggered the reset) is signed out.
+      // Best effort: the password is already changed, so a failure here must not read as a failed reset.
+      await auth.signOut({ scope: "others" }).catch(() => undefined);
+      return ok(null);
     },
   };
 }

@@ -1,11 +1,13 @@
 "use client";
 
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
 // Cloudflare Turnstile (TRD 07 section 1.1), optional by env: with NEXT_PUBLIC_TURNSTILE_SITE_KEY unset (dev, CI)
 // nothing renders and no token is sent. When set, enable CAPTCHA protection in the Supabase dashboard as well:
 // Supabase then rejects auth calls that carry no valid token. The official script is loaded here, no dependency.
+// Forms keep their submit button disabled until a token exists (`blocked`), and a script that cannot load (unstable
+// connections are common) shows a visible retry line instead of a button that silently never enables.
 
 type TurnstileApi = {
   render: (el: HTMLElement, opts: Record<string, unknown>) => string;
@@ -31,7 +33,8 @@ function loadScript(): Promise<void> {
     script.async = true;
     script.onload = () => resolve();
     script.onerror = () => {
-      loading = undefined; // allow a retry on the next mount (flaky connection)
+      script.remove();
+      loading = undefined; // allow a retry
       reject(new Error("turnstile script failed to load"));
     };
     document.head.appendChild(script);
@@ -42,14 +45,20 @@ function loadScript(): Promise<void> {
 /** Token state for one form. Tokens are single use: call `reset()` after every attempt that reached Supabase. */
 export function useTurnstile() {
   const [token, setToken] = useState<string | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
   const [round, setRound] = useState(0);
   return {
     enabled: turnstileEnabled,
     token,
+    failed,
     round,
     setToken,
+    setFailed,
+    /** True while CAPTCHA is configured and no token exists yet: the submit button stays disabled. */
+    blocked: turnstileEnabled && !token,
     reset: () => {
       setToken(undefined);
+      setFailed(false);
       setRound((r) => r + 1);
     },
   };
@@ -57,8 +66,9 @@ export function useTurnstile() {
 
 export function TurnstileWidget({ captcha }: { captcha: ReturnType<typeof useTurnstile> }) {
   const locale = useLocale();
+  const t = useTranslations("auth");
   const host = useRef<HTMLDivElement>(null);
-  const { setToken, round } = captcha;
+  const { setToken, setFailed, round } = captcha;
 
   useEffect(() => {
     if (!SITE_KEY) return;
@@ -71,17 +81,32 @@ export function TurnstileWidget({ captcha }: { captcha: ReturnType<typeof useTur
           sitekey: SITE_KEY,
           language: locale === "ar" ? "ar" : "en",
           theme: "auto",
-          callback: (t: string) => setToken(t),
+          callback: (tok: string) => setToken(tok),
           "expired-callback": () => setToken(undefined),
           "error-callback": () => setToken(undefined),
         });
       })
-      .catch(() => setToken(undefined));
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
     return () => {
       cancelled = true;
       if (widgetId && window.turnstile) window.turnstile.remove(widgetId);
     };
-  }, [locale, round, setToken]);
+  }, [locale, round, setToken, setFailed]);
 
-  return SITE_KEY ? <div ref={host} data-testid="turnstile" /> : null;
+  if (!SITE_KEY) return null;
+  return (
+    <>
+      <div ref={host} data-testid="turnstile" />
+      {captcha.failed ? (
+        <p className="mz-meta" role="alert">
+          {t("captchaLoadFailed")}{" "}
+          <button type="button" className="mz-link mz-link--tap" onClick={captcha.reset}>
+            {t("captchaRetry")}
+          </button>
+        </p>
+      ) : null}
+    </>
+  );
 }

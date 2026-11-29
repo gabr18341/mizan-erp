@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (p: string) => readFileSync(`${root}${p}`, "utf8");
 
 const TEMPLATES = [
-  ["confirmation", "signup", "/onboarding"],
+  ["confirmation", "signup", "{{ .RedirectTo }}"],
   ["recovery", "recovery", "/reset-password"],
   ["email_change", "email_change", "/"],
 ] as const;

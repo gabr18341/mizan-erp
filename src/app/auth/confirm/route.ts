@@ -1,25 +1,66 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { platformService } from "@/features/platform/service";
-import { confirmTarget, parseOtpType } from "@/lib/actions/auth-confirm";
+import { confirmTarget, normalizeNext, parseOtpType } from "@/lib/actions/auth-confirm";
 
-// Emailed links (sign-up confirmation, password recovery, email change, invite) land here.
-// GET with `token_hash`, `type` and `next`: the SERVER client verifies the hash so the session cookies are set.
-// Success -> safeNext(next) (recovery always -> /reset-password); anything else -> /login?error=link_invalid.
-// The token hash is never logged.
+// Emailed links (sign-up confirmation, password recovery, email change, invite) point here.
+//  - GET changes nothing: mail scanners that pre-open links must not spend the one-time token. It forwards to the
+//    /auth/verify page, whose single button POSTs back here.
+//  - POST verifies the token hash with the SERVER client (so the session cookies are set), after checking that the
+//    request comes from this site. Success -> the normalized `next` (recovery -> /reset-password), 303.
+//    Anything else -> /login?error=link_invalid. The token hash is never logged.
+const INVALID = "/login?error=link_invalid";
+
+const redirect = (url: URL | string, status: 303 | 307, origin: string) => {
+  const res = NextResponse.redirect(new URL(url, origin), status);
+  res.headers.set("Cache-Control", "private, no-store");
+  res.headers.set("Referrer-Policy", "no-referrer"); // the URL may carry the token hash
+  return res;
+};
+
 export async function GET(request: NextRequest) {
-  const params = request.nextUrl.searchParams;
-  const tokenHash = params.get("token_hash");
-  const type = parseOtpType(params.get("type"));
+  const { searchParams, origin } = request.nextUrl;
+  const tokenHash = searchParams.get("token_hash");
+  const type = parseOtpType(searchParams.get("type"));
+  if (!tokenHash || !type) return redirect(INVALID, 307, origin);
+  const verify = new URLSearchParams({
+    token_hash: tokenHash,
+    type,
+    next: type === "recovery" ? "/reset-password" : normalizeNext(searchParams.get("next"), origin),
+  });
+  return redirect(`/auth/verify?${verify.toString()}`, 307, origin);
+}
 
-  let target = "/login?error=link_invalid";
-  if (tokenHash && type) {
-    const res = await platformService.confirmEmail(tokenHash, type);
-    if (res.ok) target = confirmTarget(type, params.get("next"));
+/** Same-origin check for the POST: the Origin header must match the host the visitor reached us on. */
+function sameOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? request.nextUrl.host;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
   }
+}
 
-  const response = NextResponse.redirect(new URL(target, request.nextUrl.origin));
-  // The response sets (or refuses) a session: never cacheable.
-  response.headers.set("Cache-Control", "private, no-store");
-  return response;
+export async function POST(request: NextRequest) {
+  const { origin } = request.nextUrl;
+  if (!sameOrigin(request)) return redirect(INVALID, 303, origin);
+
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return redirect(INVALID, 303, origin);
+  }
+  const field = (name: string) => {
+    const v = form.get(name);
+    return typeof v === "string" ? v : null;
+  };
+  const tokenHash = field("token_hash");
+  const type = parseOtpType(field("type"));
+  if (!tokenHash || !type) return redirect(INVALID, 303, origin);
+
+  const res = await platformService.confirmEmail(tokenHash, type);
+  return redirect(res.ok ? confirmTarget(type, field("next"), origin) : INVALID, 303, origin);
 }

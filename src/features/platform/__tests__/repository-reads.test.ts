@@ -109,6 +109,16 @@ describe("list reads", () => {
 });
 
 describe("auth (server side)", () => {
+  it("hasRecoverySession needs the recovery amr claim from getClaims", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    db.claims.mockResolvedValue({ data: { claims: { sub: "u", amr: [{ method: "recovery", timestamp: now - 10 }] } }, error: null });
+    expect(await platformRepo.hasRecoverySession()).toBe(true);
+    db.claims.mockResolvedValue({ data: { claims: { sub: "u", amr: [{ method: "password", timestamp: now }] } }, error: null });
+    expect(await platformRepo.hasRecoverySession()).toBe(false);
+    db.claims.mockResolvedValue({ data: null, error: { message: "x" } });
+    expect(await platformRepo.hasRecoverySession()).toBe(false);
+  });
+
   it("verifyOtp passes the token hash and type to the server client; success is ok", async () => {
     db.verifyOtp.mockResolvedValue({ error: null });
     expect(await platformRepo.verifyOtp("hash-1", "recovery")).toMatchObject({ ok: true });

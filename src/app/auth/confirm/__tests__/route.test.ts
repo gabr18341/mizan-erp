@@ -4,55 +4,113 @@ import { NextRequest } from "next/server";
 const service = vi.hoisted(() => ({ confirmEmail: vi.fn() }));
 vi.mock("@/features/platform/service", () => ({ platformService: service }));
 
-import { GET } from "../route";
+import { GET, POST } from "../route";
 
-const get = (qs: string) => GET(new NextRequest(`https://app.example/auth/confirm${qs}`));
+const ORIGIN = "https://app.example";
+const get = (qs: string) => GET(new NextRequest(`${ORIGIN}/auth/confirm${qs}`));
+const post = (fields: Record<string, string>, headers: Record<string, string> = { origin: ORIGIN, host: "app.example" }) =>
+  POST(
+    new NextRequest(`${ORIGIN}/auth/confirm`, {
+      method: "POST",
+      headers,
+      body: new URLSearchParams(fields),
+    }),
+  );
 const location = (res: Response) => new URL(res.headers.get("location")!);
+const dest = (res: Response) => location(res).pathname + location(res).search;
 
 beforeEach(() => {
   vi.resetAllMocks();
   service.confirmEmail.mockResolvedValue({ ok: true, data: null, warnings: [] });
 });
 
-describe("GET /auth/confirm", () => {
-  it("verifies the token hash with the type, then redirects to the safe next", async () => {
+describe("GET /auth/confirm changes nothing", () => {
+  it("forwards to the /auth/verify page without touching Supabase", async () => {
     const res = await get("?token_hash=h1&type=signup&next=/onboarding");
-    expect(service.confirmEmail).toHaveBeenCalledWith("h1", "signup");
+    expect(service.confirmEmail).not.toHaveBeenCalled();
     expect(res.status).toBe(307);
-    expect(location(res).origin + location(res).pathname).toBe("https://app.example/onboarding");
+    expect(location(res).pathname).toBe("/auth/verify");
+    expect(location(res).searchParams.get("token_hash")).toBe("h1");
+    expect(location(res).searchParams.get("type")).toBe("signup");
+    expect(location(res).searchParams.get("next")).toBe("/onboarding");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  it("keeps a query string inside next", async () => {
-    const res = await get("?token_hash=h1&type=email_change&next=/co-1/settings%3Ftab%3Da");
-    expect(location(res).pathname + location(res).search).toBe("/co-1/settings?tab=a");
+  it("normalizes an absolute same-origin next to a path, and drops a foreign one", async () => {
+    expect(location(await get("?token_hash=h&type=signup&next=https%3A%2F%2Fapp.example%2Finvite%2Fabc")).searchParams.get("next")).toBe("/invite/abc");
+    for (const next of ["https://evil.example/invite/abc", "https://app.example@evil.example/", "//evil.example", "/%2fevil.example"]) {
+      const res = await get(`?token_hash=h&type=signup&next=${encodeURIComponent(next)}`);
+      expect(location(res).searchParams.get("next"), next).toBe("/");
+    }
+  });
+
+  it("recovery always carries next=/reset-password", async () => {
+    const res = await get("?token_hash=h&type=recovery&next=/onboarding");
+    expect(location(res).searchParams.get("next")).toBe("/reset-password");
+  });
+
+  it("a missing hash, a missing or unknown type go to /login?error=link_invalid", async () => {
+    for (const qs of ["", "?type=signup", "?token_hash=h1", "?token_hash=h1&type=sms", "?token_hash=&type=signup"]) {
+      expect(dest(await get(qs)), qs).toBe("/login?error=link_invalid");
+    }
+  });
+});
+
+describe("POST /auth/confirm verifies", () => {
+  it("verifies the token hash with the type, then 303-redirects to the next", async () => {
+    const res = await post({ token_hash: "h1", type: "signup", next: "/onboarding" });
+    expect(service.confirmEmail).toHaveBeenCalledWith("h1", "signup");
+    expect(res.status).toBe(303);
+    expect(location(res).origin + dest(res)).toBe("https://app.example/onboarding");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("keeps the invite through confirmation, also from an absolute same-origin url", async () => {
+    expect(dest(await post({ token_hash: "h", type: "signup", next: "/invite/abc" }))).toBe("/invite/abc");
+    expect(dest(await post({ token_hash: "h", type: "signup", next: "https://app.example/invite/abc" }))).toBe("/invite/abc");
+    expect(dest(await post({ token_hash: "h", type: "email_change", next: "/co-1/settings?tab=a" }))).toBe("/co-1/settings?tab=a");
   });
 
   it("recovery goes to /reset-password whatever next says", async () => {
-    const res = await get("?token_hash=h1&type=recovery&next=/onboarding");
-    expect(service.confirmEmail).toHaveBeenCalledWith("h1", "recovery");
-    expect(location(res).pathname).toBe("/reset-password");
+    expect(dest(await post({ token_hash: "h", type: "recovery", next: "/onboarding" }))).toBe("/reset-password");
   });
 
   it("an off-site next falls back to / (open redirect)", async () => {
-    for (const next of ["https://evil.example", "//evil.example", "/%2fevil.example", "/\\evil.example"]) {
-      const res = await get(`?token_hash=h1&type=signup&next=${encodeURIComponent(next)}`);
-      expect(location(res).origin, next).toBe("https://app.example");
+    for (const next of ["https://evil.example", "https://app.example.evil.example/x", "https://app.example@evil.example/x", "//evil.example", "/%2fevil.example", "/\\evil.example"]) {
+      const res = await post({ token_hash: "h", type: "signup", next });
+      expect(location(res).origin, next).toBe(ORIGIN);
       expect(location(res).pathname, next).toBe("/");
     }
   });
 
   it("a failed verification (expired or used link) goes to /login?error=link_invalid", async () => {
     service.confirmEmail.mockResolvedValue({ ok: false, code: "UNKNOWN" });
-    const res = await get("?token_hash=h1&type=signup&next=/onboarding");
-    expect(location(res).pathname).toBe("/login");
-    expect(location(res).searchParams.get("error")).toBe("link_invalid");
+    expect(dest(await post({ token_hash: "h1", type: "signup", next: "/onboarding" }))).toBe("/login?error=link_invalid");
   });
 
-  it("a missing hash, a missing or unknown type never reach Supabase", async () => {
-    for (const qs of ["", "?type=signup", "?token_hash=h1", "?token_hash=h1&type=sms", "?token_hash=&type=signup"]) {
-      const res = await get(qs);
-      expect(location(res).searchParams.get("error"), qs).toBe("link_invalid");
+  it("a cross-site POST (foreign or missing Origin) never reaches Supabase", async () => {
+    const cases: Record<string, string>[] = [
+      { origin: "https://evil.example", host: "app.example" },
+      { origin: "https://app.example.evil.example", host: "app.example" },
+      { host: "app.example" },
+      { origin: "null", host: "app.example" },
+    ];
+    for (const headers of cases) {
+      expect(dest(await post({ token_hash: "h1", type: "signup" }, headers)), JSON.stringify(headers)).toBe("/login?error=link_invalid");
+    }
+    expect(service.confirmEmail).not.toHaveBeenCalled();
+  });
+
+  it("honours x-forwarded-host behind a proxy", async () => {
+    const res = await post({ token_hash: "h", type: "signup", next: "/onboarding" }, { origin: ORIGIN, host: "internal:3000", "x-forwarded-host": "app.example" });
+    expect(dest(res)).toBe("/onboarding");
+  });
+
+  it("missing or unknown fields never reach Supabase", async () => {
+    const cases: Record<string, string>[] = [{}, { type: "signup" }, { token_hash: "h" }, { token_hash: "h", type: "sms" }];
+    for (const fields of cases) {
+      expect(dest(await post(fields)), JSON.stringify(fields)).toBe("/login?error=link_invalid");
     }
     expect(service.confirmEmail).not.toHaveBeenCalled();
   });

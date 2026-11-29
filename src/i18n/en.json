@@ -89,8 +89,7 @@
       "resendConfirm": "Resend the confirmation email",
       "linkInvalid": "This link has expired or was already used. Request a new one below.",
       "linkInvalidReset": "Reset your password",
-      "linkInvalidResend": "Resend the confirmation email",
-      "passwordReset": "Your password was changed — sign in with the new one"
+      "linkInvalidResend": "Resend the confirmation email"
     },
     "signup": {
       "title": "Create your account",
@@ -118,13 +117,20 @@
       "title": "Check your email",
       "intro": "We sent a confirmation link to",
       "introNoEmail": "Enter your email and we will send the confirmation link again.",
-      "hint": "Open the link on this device to finish. If it is not in your inbox, look in spam.",
+      "hint": "If it is not in your inbox, look in spam.",
       "resend": "Resend the email",
       "resendIn": "Resend in {seconds} s",
       "resent": "We sent it again — check your inbox",
-      "wrongEmail": "Wrong email? Create the account again",
       "toLogin": "Back to sign in"
-    }
+    },
+    "verify": {
+      "title": "Confirm to continue",
+      "intro": "To keep your account safe, press the button to finish this step.",
+      "submit": "Confirm",
+      "invalid": "This link is not valid — request a new one"
+    },
+    "captchaLoadFailed": "The security check did not load — check your connection and try again",
+    "captchaRetry": "Try again"
   },
   "onboarding": {
     "eyebrow": "Setup · 2 minutes",

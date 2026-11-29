@@ -10,6 +10,7 @@ function setup(over: Record<string, unknown> = {}) {
     resend: vi.fn().mockResolvedValue({ error: null }),
     resetPasswordForEmail: vi.fn().mockResolvedValue({ error: null }),
     updateUser: vi.fn().mockResolvedValue({ error: null }),
+    signOut: vi.fn().mockResolvedValue({ error: null }),
     ...over,
   };
   return { auth, api: createBrowserAuth(() => auth as unknown as Auth, () => "https://app.example") };
@@ -27,16 +28,16 @@ describe("browser auth: sign-up branching", () => {
     expect(await api.signUp(cred)).toMatchObject({ ok: true, data: { signedIn: false } });
   });
 
-  it("passes emailRedirectTo = <origin>/auth/confirm?next=<safe next>; unsafe next becomes /onboarding", async () => {
+  it("passes emailRedirectTo = <origin><safe next path>; unsafe next becomes /onboarding", async () => {
     const { auth, api } = setup();
     await api.signUp(cred, { next: "/invite/xyz" });
     expect(auth.signUp).toHaveBeenLastCalledWith({
       email: "a@b.co",
       password: "12345678",
-      options: { emailRedirectTo: "https://app.example/auth/confirm?next=%2Finvite%2Fxyz" },
+      options: { emailRedirectTo: "https://app.example/invite/xyz" },
     });
     await api.signUp(cred, { next: "https://evil.example" });
-    expect(auth.signUp.mock.lastCall?.[0].options.emailRedirectTo).toBe("https://app.example/auth/confirm?next=%2Fonboarding");
+    expect(auth.signUp.mock.lastCall?.[0].options.emailRedirectTo).toBe("https://app.example/onboarding");
   });
 
   it("maps weak password, existing user and rate limit", async () => {
@@ -89,7 +90,7 @@ describe("browser auth: resend, recovery, new password", () => {
     expect(auth.resend).toHaveBeenCalledWith({
       type: "signup",
       email: "a@b.co",
-      options: { emailRedirectTo: "https://app.example/auth/confirm?next=%2Fonboarding" },
+      options: { emailRedirectTo: "https://app.example/onboarding" },
     });
   });
 
@@ -101,10 +102,31 @@ describe("browser auth: resend, recovery, new password", () => {
     });
   });
 
-  it("updatePassword calls updateUser({ password }) and maps a reused password", async () => {
+  it("forgot-password stays neutral: the per-account email 429 is a success, the per-IP 429 is an error", async () => {
+    const failing = (code: string) =>
+      setup({ resetPasswordForEmail: vi.fn().mockResolvedValue({ error: { code, message: "x", status: 429 } }) }).api;
+    expect(await failing("over_email_send_rate_limit").requestPasswordReset("a@b.co")).toMatchObject({ ok: true });
+    expect(await failing("over_request_rate_limit").requestPasswordReset("a@b.co")).toMatchObject({ ok: false, code: "RATE_LIMITED" });
+  });
+
+  it("updatePassword calls updateUser({ password }), then signs the other sessions out", async () => {
     const { auth, api } = setup();
     expect(await api.updatePassword("new-password-1")).toMatchObject({ ok: true });
     expect(auth.updateUser).toHaveBeenCalledWith({ password: "new-password-1" });
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+  });
+
+  it("a failed updateUser signs nobody out; a failed signOut(others) does not turn success into failure", async () => {
+    const bad = setup({ updateUser: vi.fn().mockResolvedValue({ error: { code: "same_password", message: "x", status: 422 } }) });
+    await bad.api.updatePassword("x");
+    expect(bad.auth.signOut).not.toHaveBeenCalled();
+    const flaky = setup({ signOut: vi.fn().mockRejectedValue(new Error("network")) });
+    expect(await flaky.api.updatePassword("new-password-1")).toMatchObject({ ok: true });
+  });
+
+  it("updatePassword maps a reused password", async () => {
+    const { api } = setup();
+    void api;
     const same = setup({ updateUser: vi.fn().mockResolvedValue({ error: { code: "same_password", message: "x", status: 422 } }) });
     expect(await same.api.updatePassword("old")).toMatchObject({ code: "VALIDATION_FAILED" });
   });

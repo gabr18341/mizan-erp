@@ -10,6 +10,7 @@ import { Field } from "@/components/ui/Field";
 import { TurnstileWidget, useTurnstile } from "@/components/Turnstile";
 import { authReason } from "@/lib/actions/auth-errors";
 import { markResendSent } from "@/lib/auth/cooldown";
+import { writePending } from "@/lib/auth/pending";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { signUpClient } from "./auth-client";
 import { signupDestination } from "./signup-destination";
@@ -39,8 +40,11 @@ export function SignupForm({ next }: { next: string }) {
     }
     setDone(true);
     // The confirmation email was just sent: the check-email page starts its 60 s resend wait from now.
-    if (!res.data.signedIn) markResendSent(email);
-    router.replace(signupDestination(res.data.signedIn, email.trim(), next));
+    if (!res.data.signedIn) {
+      markResendSent(email);
+      writePending({ email: email.trim(), next }); // read by /check-email; the address never goes into the URL
+    }
+    router.replace(signupDestination(res.data.signedIn, next));
     router.refresh();
   }
 
@@ -63,7 +67,7 @@ export function SignupForm({ next }: { next: string }) {
         error={form.fields.password}
       />
       <TurnstileWidget captcha={captcha} />
-      <Button variant="primary" type="submit" block disabled={form.pending || done}>
+      <Button variant="primary" type="submit" block disabled={form.pending || done || captcha.blocked}>
         {t("submit")}
       </Button>
     </form>

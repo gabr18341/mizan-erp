@@ -33,6 +33,8 @@ enable_signup = true
 enable_signup = true
 # The e2e specs sign up through the UI and expect to land on /onboarding without opening a confirmation link.
 enable_confirmations = false
+# A new password needs a recent sign-in: the recovery session qualifies, a stale stolen session does not.
+secure_password_change = true
 
 # Arabic-first auth emails (same files as the hosted dashboard; see docs/ops/auth-email.md for the subjects).
 # Links point at <site_url>/auth/confirm (token_hash flow), handled by src/app/auth/confirm/route.ts.

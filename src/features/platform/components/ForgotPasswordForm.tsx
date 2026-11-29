@@ -44,11 +44,11 @@ export function ForgotPasswordForm() {
       {error ? <Banner tone="error">{error}</Banner> : null}
       <Field label={f("email")} name="email" type="email" autoComplete="email" dir="ltr" required error={form.fields.email} />
       <TurnstileWidget captcha={captcha} />
-      <Button variant="primary" type="submit" block disabled={form.pending}>
+      <Button variant="primary" type="submit" block disabled={form.pending || captcha.blocked}>
         {t("submit")}
       </Button>
       <p className="mz-meta">
-        <Link className="mz-link" href="/login">
+        <Link className="mz-link mz-link--tap" href="/login">
           {t("back")}
         </Link>
       </p>

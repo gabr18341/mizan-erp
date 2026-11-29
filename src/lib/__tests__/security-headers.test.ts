@@ -25,6 +25,11 @@ describe("security headers", () => {
     expect(rules.findIndex((r) => r.source === "/invite/:path*")).toBeGreaterThan(rules.findIndex((r) => r.source === "/:path*"));
   });
 
+  it("emailed-link pages (/auth/*) send no referrer either: their URL carries a one-time token", () => {
+    expect(value(rules, "/auth/:path*", "Referrer-Policy")).toBe("no-referrer");
+    expect(rules.findIndex((r) => r.source === "/auth/:path*")).toBeGreaterThan(rules.findIndex((r) => r.source === "/:path*"));
+  });
+
   it("next.config wires it through headers()", async () => {
     expect(await nextConfig.headers?.()).toEqual(rules);
   });

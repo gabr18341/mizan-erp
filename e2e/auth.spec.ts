@@ -23,12 +23,45 @@ test.describe("no database needed", () => {
     expect(new URL(recoverUrl).searchParams.get("redirect_to")).toBe(`http://localhost:3100/auth/confirm?type=recovery&next=%2Freset-password`);
   });
 
-  test("/auth/confirm with a bogus token goes to /login and says the link is invalid or expired", async ({ page }) => {
+  test("a per-account email 429 on /forgot-password is still the neutral message; the per-IP 429 is an error", async ({ page }) => {
+    const answer = (code: string) =>
+      page.route(authCall("recover"), (route) =>
+        route.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ code: 429, error_code: code, msg: "limit" }) }),
+      );
+    await answer("over_email_send_rate_limit");
+    await page.goto("/forgot-password");
+    await page.getByLabel("البريد الإلكتروني").fill("someone@example.org");
+    await page.getByRole("button", { name: "أرسل الرابط" }).click();
+    await expect(page.getByText("إذا كان لهذا البريد حساب")).toBeVisible();
+    await page.unroute(authCall("recover"));
+    await answer("over_request_rate_limit");
+    await page.goto("/forgot-password");
+    await page.getByLabel("البريد الإلكتروني").fill("someone@example.org");
+    await page.getByRole("button", { name: "أرسل الرابط" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "محاولات كثيرة" })).toBeVisible();
+  });
+
+  test("/auth/confirm GET only shows the confirm page; a bogus token fails on the button and lands on /login with the message", async ({ page }) => {
     await page.goto("/auth/confirm?token_hash=bogus&type=signup&next=/onboarding");
+    await expect(page).toHaveURL(/\/auth\/verify\?/);
+    await expect(page.getByRole("heading", { name: "أكّد للمتابعة" })).toBeVisible();
+    const confirm = page.getByRole("button", { name: "تأكيد" });
+    expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await confirm.click(); // a plain form POST (no client code), but the page itself streams behind Suspense, which needs the browser's inline scripts
     await expect(page).toHaveURL(/\/login\?error=link_invalid$/);
     await expect(page.getByRole("alert").filter({ hasText: "انتهت صلاحية هذا الرابط" })).toBeVisible();
     await expect(page.getByRole("link", { name: "استعد كلمة المرور" })).toHaveAttribute("href", "/forgot-password");
     await expect(page.getByRole("link", { name: "أعد إرسال رسالة التأكيد" }).first()).toBeVisible();
+  });
+
+  test("a cross-site POST to /auth/confirm is refused", async ({ request }) => {
+    const res = await request.post("/auth/confirm", {
+      form: { token_hash: "bogus", type: "signup" },
+      headers: { origin: "https://evil.example" },
+      maxRedirects: 0,
+    });
+    expect(res.status()).toBe(303);
+    expect(res.headers()["location"]).toContain("/login?error=link_invalid");
   });
 
   test("/auth/confirm without token or with an unknown type never reaches Supabase and goes to /login", async ({ page }) => {
@@ -45,9 +78,9 @@ test.describe("no database needed", () => {
   });
 
   test("the new public pages open without a session", async ({ page }) => {
-    for (const path of ["/forgot-password", "/check-email?email=a%40b.co"]) {
+    for (const path of ["/forgot-password", "/check-email"]) {
       await page.goto(path);
-      await expect(page).toHaveURL(new RegExp(`${path.split("?")[0]}`));
+      await expect(page).toHaveURL(new RegExp(path));
     }
   });
 
@@ -70,7 +103,7 @@ test.describe("no database needed", () => {
     await page.getByLabel("البريد الإلكتروني").fill(email);
     await page.getByLabel("كلمة المرور").fill("E2e-pass-12345");
     await page.getByRole("button", { name: "أنشئ الحساب" }).click();
-    await expect(page).toHaveURL(/\/check-email\?email=/);
+    await expect(page).toHaveURL(/\/check-email$/); // nothing personal in the URL
     await expect(page.getByText(email)).toBeVisible();
     // The email was just sent: the resend button shows the countdown and is disabled.
     const wait = page.getByRole("button", { name: /أعد الإرسال بعد \d+ ثانية/ });
@@ -85,19 +118,30 @@ test.describe("no database needed", () => {
 
   test("/check-email resend: after the wait the button works, then the countdown starts again", async ({ page }) => {
     const email = `late-${stamp()}@example.org`;
-    await page.addInitScript(([key]) => sessionStorage.setItem(key, String(Date.now() - 61_000)), [`mizan:resend:${email}`]);
+    await page.addInitScript(
+      ([key, pendingKey, pending]) => {
+        sessionStorage.setItem(key, String(Date.now() - 61_000));
+        sessionStorage.setItem(pendingKey, pending);
+      },
+      [`mizan:resend:${email}`, "mizan:pending-confirmation", JSON.stringify({ email, next: "/" })],
+    );
     let body: { type?: string; email?: string } = {};
     await page.route(authCall("resend"), (route) => {
       body = route.request().postDataJSON();
       return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
     });
-    await page.goto(`/check-email?email=${encodeURIComponent(email)}`);
+    await page.goto("/check-email");
     const resend = page.getByRole("button", { name: "أعد إرسال الرسالة" });
     await expect(resend).toBeEnabled();
     await resend.click();
     await expect(page.getByText("أرسلناها مرة أخرى")).toBeVisible();
     await expect(page.getByRole("button", { name: /أعد الإرسال بعد \d+ ثانية/ })).toBeDisabled();
     expect(body).toMatchObject({ type: "signup", email });
+  });
+
+  test("/check-email without a pending address asks for it", async ({ page }) => {
+    await page.goto("/check-email");
+    await expect(page.getByLabel("البريد الإلكتروني")).toBeVisible();
   });
 
   test("a 429 from Supabase is shown clearly on sign-in", async ({ page }) => {
