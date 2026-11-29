@@ -6,7 +6,7 @@ export function Nav({ lang, t, x, links }: SectionProps) {
   return (
     <header className="nav" id="nav">
       <div className="wrap">
-        <a className="brand" href="#top" aria-label={t.brand}><svg aria-hidden="true"><use href="#i-mark" /></svg><span>{t.brand}</span></a>
+        <a className="brand" href="#top" aria-label={t.brand}><svg className="logo" aria-hidden="true"><use href="#i-logo" /></svg></a>
         <ul>
           <li><a href="#features">{t.nav1}</a></li>
           <li><a href="#offline">{t.nav2}</a></li>

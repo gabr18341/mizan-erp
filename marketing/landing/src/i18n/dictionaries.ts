@@ -13,6 +13,8 @@ export type Extra = {
   dir: "rtl" | "ltr";
   metaTitle: string;
   metaDescription: string;
+  /** Alt text of the share image (public/og-<lang>.png). */
+  ogImageAlt: string;
   /** Label and accessible name of the link to the other language. */
   switchLabel: string;
   switchAria: string;
@@ -31,6 +33,7 @@ const extra: Record<Locale, Extra> = {
     dir: "rtl",
     metaTitle: "ميزان | Mizan",
     metaDescription: "ميزان: مبيعات، نقطة بيع، مخازن، حسابات ورواتب في نظام سحابي واحد صُمم للسوق السوداني.",
+    ogImageAlt: "شعار ميزان وتحته: تجارتك كلها، في ميزان واحد.",
     switchLabel: "EN",
     switchAria: "Switch to English",
     skipLabel: "تخطَّ إلى المحتوى",
@@ -44,6 +47,7 @@ const extra: Record<Locale, Extra> = {
     metaTitle: "Mizan | Business management",
     metaDescription:
       "Mizan: sales, point of sale, inventory, accounting and payroll in one cloud system built for the Sudanese market.",
+    ogImageAlt: "The Mizan logo above the line: Your whole business, on one balance.",
     switchLabel: "عربي",
     switchAria: "التبديل إلى العربية",
     skipLabel: "Skip to content",

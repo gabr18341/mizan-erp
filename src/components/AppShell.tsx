@@ -15,6 +15,7 @@ import { BottomNav } from "./ui/BottomNav";
 import { Icon } from "./ui/Icon";
 import { SideNav } from "./ui/SideNav";
 import type { NavItem } from "./ui/nav";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 /**
  * Desktop: SideNav on the right + top bar. Mobile: top bar + BottomNav (PRD 08 section 6).
@@ -49,8 +50,8 @@ export function AppShell({
           {t("common.skipToContent")}
         </a>
         <header className="mz-top">
-          <Link href={`/${company.id}`} className="mz-brand mz-brand--sm">
-            {t("brand.name")}
+          <Link href={`/${company.id}`} className="mz-brand-link" aria-label={t("brand.name")}>
+            <BrandLogo label={t("brand.name")} className="mz-logo--top" />
           </Link>
           <label className="mz-sr" htmlFor="company-switcher">
             {t("shell.company")}
