@@ -28,10 +28,10 @@
 | المتغير | الاستخدام | القيمة الافتراضية |
 |---|---|---|
 | `SITE_URL` | الرابط الأساسي (canonical)، وخريطة الموقع، ومعاينات المشاركة | `https://mizan-erp-sd.com` |
-| `SIGNUP_URL` | أزرار «ابدأ مجاناً» | `https://mizan-erp-chi.vercel.app/signup` |
+| `SIGNUP_URL` | أزرار «ابدأ مجاناً» | `https://app.mizan-erp-sd.com/signup` |
 | `WHATSAPP_NUMBER` | أزرار واتساب، بصيغة دولية (أي رمز غير رقمي يُتجاهل) | `966565950609` |
 
-بعد ربط التطبيق بـ `app.mizan-erp-sd.com` اضبط `SIGNUP_URL=https://app.mizan-erp-sd.com/signup`.
+النطاق الرئيسي `mizan-erp-sd.com` (و`www` يُحوَّل إليه) مربوط بهذا المشروع، و`app.mizan-erp-sd.com` مربوط بمشروع التطبيق. سجلات DNS في Hostinger.
 
 ## التشغيل محليًا
 
