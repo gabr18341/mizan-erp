@@ -50,7 +50,9 @@
       "mismatch": "The two passwords do not match"
     },
     "limit": {
-      "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade"
+      "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade",
+      "max_users": "You have reached the user limit of your plan — suspend a member or contact Mizan to upgrade",
+      "max_terminals": "You have reached the POS terminal limit of your plan — revoke a device or contact Mizan to upgrade"
     }
   },
   "fields": {
