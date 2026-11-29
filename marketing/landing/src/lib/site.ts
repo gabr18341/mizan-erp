@@ -8,7 +8,7 @@ export const site = {
   /** Public address of this page, used for canonical links, the sitemap and social previews. */
   url: process.env.SITE_URL ?? "https://mizan-erp-sd.com",
   /** Sign-up page of the app. */
-  signupUrl: process.env.SIGNUP_URL ?? "https://mizan-erp-chi.vercel.app/signup",
+  signupUrl: process.env.SIGNUP_URL ?? "https://app.mizan-erp-sd.com/signup",
   /** Sales WhatsApp number in international form; anything that is not a digit is ignored. */
   whatsappNumber: process.env.WHATSAPP_NUMBER ?? "966565950609",
 };
