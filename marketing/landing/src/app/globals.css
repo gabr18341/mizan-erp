@@ -7,7 +7,7 @@ LAYOUT: full-bleed bands; hero type set huge on the start edge, scale on the end
 */
 :root{
   --deep:#072a29;--nile:#0b3b3a;--nile2:#136b66;--tint:#dcedea;--ice:#eef6f4;
-  --sand:#f7efe2;--gold:#c8913a;--gold-ink:#8f6420;--ink:#14201f;--muted:#5b6b69;--paper:#fff;
+  --sand:#f7efe2;--gold:#c8913a;--gold-ink:#8f6420;--gold-text:#73501a;--graphite:#3a4644;--ink:#14201f;--muted:#5b6b69;--paper:#fff;
   --soft:rgba(220,237,234,.72);--line:rgba(220,237,234,.16);
   --fd:var(--font-alexandria-ar),var(--font-alexandria-lat),var(--font-plex-ar),system-ui,sans-serif;
   --ft:var(--font-plex-ar),var(--font-plex-lat),var(--font-alexandria-ar),system-ui,sans-serif;
@@ -40,7 +40,7 @@ p{margin:0}
    ي ب ج below). Arabic display lines get more leading, and each word mask makes room for those marks; the negative
    margins keep the line spacing itself unchanged. The reveal starts lower to match (landing-effects: hidePct). */
 html[lang=ar] h1,html[lang=ar] h2{line-height:1.3}
-html[lang=ar] .hero h1{line-height:1.24}
+html[lang=ar] .hero h1{line-height:1.24;font-size:clamp(42px,6.8vw,104px)}
 html[lang=ar] .final h2{line-height:1.22}
 html[lang=ar] h3{line-height:1.45}
 html[lang=ar] .w{padding-block:.16em .46em;margin-block:-.16em -.46em}
@@ -227,13 +227,13 @@ html[dir=ltr] .mods-bar i{transform-origin:left}
 .pricing .lead{color:var(--muted)}
 .ptop{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:24px}
 .toggle{display:inline-flex;padding:5px;border-radius:0;background:#efe3cf;position:relative}
-.toggle button{position:relative;z-index:1;min-height:44px;padding:0 20px;border:0;background:none;border-radius:0;cursor:pointer;font:500 15px/1 var(--fd);color:var(--graphite,#3a4644);transition:color .3s}
+.toggle button{position:relative;z-index:1;min-height:44px;padding:0 20px;border:0;background:none;border-radius:0;cursor:pointer;font:500 15px/1 var(--fd);color:var(--graphite);transition:color .3s}
 .toggle button[aria-pressed=true]{color:var(--paper)}
 /* until the script measures the knob, the pressed button carries the fill itself */
 .toggle:not(.ready) button[aria-pressed=true]{background:var(--nile)}
 .toggle:not(.ready) .knob{display:none}
 .toggle .knob{position:absolute;top:5px;bottom:5px;border-radius:0;background:var(--nile);transition:all .45s var(--ease)}
-.toggle small{font-size:13px;color:#73501a;margin-inline-start:8px}
+.toggle small{font-size:13px;color:var(--gold-text);margin-inline-start:8px}
 .toggle button[aria-pressed=true] small{color:#f2d39f}
 .plans{margin-top:50px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:stretch}
 .plan{border-radius:0;background:var(--paper);padding:30px;display:flex;flex-direction:column;gap:20px;position:relative;transition:translate .5s var(--ease)}
@@ -253,7 +253,7 @@ html[dir=ltr] .price{justify-content:flex-start}
 .plan.hot li svg{color:var(--gold)}
 .plan .btn{margin-top:auto;justify-content:center;--bg:var(--nile);--fg:var(--paper);--bd:var(--nile);--hbg:var(--nile2);--hfg:var(--paper);--hbd:var(--nile2)}
 .plan.hot .btn{--bg:var(--paper);--fg:var(--nile);--bd:var(--paper);--hbg:var(--gold);--hfg:var(--deep);--hbd:var(--gold)}
-.pnote{margin-top:clamp(36px,4vw,52px);padding-top:22px;border-top:1px solid rgba(20,32,31,.12);font-size:15px;line-height:1.8;color:var(--muted);max-width:none}
+.pnote{margin-top:clamp(36px,4vw,52px);padding-top:22px;border-top:1px solid rgba(20,32,31,.12);font-size:15px;line-height:1.8;color:var(--muted);max-width:68em}
 @media(max-width:960px){.plans{grid-template-columns:1fr;max-width:520px}}
 
 /* faq */

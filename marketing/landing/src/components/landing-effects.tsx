@@ -146,7 +146,11 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
 
       /* split headings into words (the heading keeps its text as its accessible name) */
       // Arabic word masks are taller (globals.css, html[lang=ar] .w), so words start further down to stay hidden.
-      const hidePct = document.documentElement.lang === "ar" ? 165 : 110;
+      // Start offset for the word reveal, in % of the word's own height (L em).
+      // A word is hidden once it travels L + the .w mask's block padding:
+      // ar: L 1.22-1.3 + .16em + .46em in globals.css => >=151%; en: .06em x2 => ~112%.
+      // Keep in step with the html[lang=ar] heading line-heights and .w padding.
+      const hidePct = document.documentElement.lang === "ar" ? 165 : 115;
       const splits = new Map<Element, HTMLElement[]>();
       $$(".split").forEach((h) => {
         const text = h.dataset.text ?? h.textContent!.trim();
