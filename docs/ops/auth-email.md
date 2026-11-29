@@ -21,6 +21,21 @@ The local stack (`supabase start`) already uses the same templates through `supa
 8. CAPTCHA, last (section "CAPTCHA"): both sides together, or sign-in breaks.
 9. Authentication > Sign In / Providers > Email: keep "Confirm email" ON. Do a real sign-up, confirm from the inbox, and land on onboarding.
 
+## Current setup (2026-11-29)
+
+Until launch all work targets the production project; the dev project is synced to it after launch.
+
+| | Dev (`uejknzetftaujpseeqew`, "Mizan ERP Project") | Production (`upzyyrgkbipkdegfhjvq`, "Mizan ERP Production") |
+| --- | --- | --- |
+| SMTP | Resend "Connect to Supabase" integration (key "Supabase Integration") | Manual SMTP, key "Supabase Production" (sending only, `auth.mizan-erp-sd.com`), entered by the owner. The Resend integration serves one project only. |
+| Site URL | `https://app.mizan-erp-sd.com` | `https://app.mizan-erp-sd.com` |
+| Redirect URLs | the four `*.vercel.app` entries, `https://app.mizan-erp-sd.com/`, `https://app.mizan-erp-sd.com/**` | ONLY `https://app.mizan-erp-sd.com/**` |
+| Templates | the three files below, with their subjects | the same |
+| Password | | minimum 8, Secure password change ON, Confirm email ON |
+| Vercel `mizan-erp` | | Production env `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` point here |
+
+The production env vars were created by the Supabase↔Vercel integration (linked to the dev project). The two `NEXT_PUBLIC_*` values were edited by hand to point at production; if the integration re-syncs, check them again. The app reads only these two variables.
+
 ## Resend SMTP values
 
 | Field | Value |
