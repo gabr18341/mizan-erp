@@ -10,8 +10,9 @@ type Props = {
 
 /**
  * The Mizan logo as inline SVG: sharp at every size, no extra request, and coloured by CSS.
- * Colours come from --logo-ink, --logo-gold and --logo-latin (defaults: brand nile, gold and muted),
- * so a dark surface only overrides the variables.
+ * Colours come from --logo-ink, --logo-gold and --logo-latin (defaults: brand nile, gold and muted), set as CSS
+ * (not fill attributes, where var() is not defined by the SVG spec), so a dark surface only overrides the variables.
+ * variant="full" (with the Latin line) is for large sizes only: under ~150px high that line is unreadable.
  */
 export function BrandLogo({ variant = "mark", label, className }: Props) {
   const full = variant === "full";
@@ -23,9 +24,9 @@ export function BrandLogo({ variant = "mark", label, className }: Props) {
       focusable="false"
       className={["mz-logo", full ? "mz-logo--full" : "mz-logo--mark", className].filter(Boolean).join(" ")}
     >
-      <path fill="var(--logo-ink, var(--nile))" fillRule="evenodd" d={LOGO_INK} />
-      <path fill="var(--logo-gold, var(--gold))" fillRule="evenodd" d={LOGO_GOLD} />
-      {full ? <path fill="var(--logo-latin, var(--muted))" fillRule="evenodd" d={LOGO_LATIN} /> : null}
+      <path style={{ fill: "var(--logo-ink, var(--nile))" }} fillRule="evenodd" d={LOGO_INK} />
+      <path style={{ fill: "var(--logo-gold, var(--gold))" }} fillRule="evenodd" d={LOGO_GOLD} />
+      {full ? <path style={{ fill: "var(--logo-latin, var(--muted))" }} fillRule="evenodd" d={LOGO_LATIN} /> : null}
     </svg>
   );
 }

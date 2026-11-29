@@ -6,7 +6,7 @@ function Row({ items }: { items: string[] }) {
     items.map((s) => (
       <span key={`${copy}-${s}`}>
         {s}
-        <svg aria-hidden="true"><use href="#i-mark" /></svg>
+        <svg viewBox="0 0 368 196" aria-hidden="true"><use href="#i-mark" /></svg>
       </span>
     )),
   );

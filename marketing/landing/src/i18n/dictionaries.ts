@@ -47,7 +47,7 @@ const extra: Record<Locale, Extra> = {
     metaTitle: "Mizan | Business management",
     metaDescription:
       "Mizan: sales, point of sale, inventory, accounting and payroll in one cloud system built for the Sudanese market.",
-    ogImageAlt: "The Mizan logo above the line: Your whole business, on one balance.",
+    ogImageAlt: "The Mizan logo above the tagline: Your whole business, on one balance.",
     switchLabel: "عربي",
     switchAria: "التبديل إلى العربية",
     skipLabel: "Skip to content",

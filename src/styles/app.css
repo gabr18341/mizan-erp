@@ -77,6 +77,6 @@ textarea.mz-field__input { min-height: 88px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
-.mz-brand-link { display: inline-flex; align-items: center; min-block-size: 44px; padding-inline: 2px; border-radius: var(--radius-md); }
+.mz-brand-link { display: inline-flex; align-items: center; min-block-size: 44px; padding-inline: 2px; }
 .mz-logo--top { height: 30px; }
 [hidden] { display: none !important; }

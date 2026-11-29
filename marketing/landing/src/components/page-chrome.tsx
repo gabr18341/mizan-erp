@@ -15,8 +15,8 @@ export function PageChrome() {
       <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
         <defs>
           <g id="mz-logo-art">
-            <path fill="var(--logo-ink, currentColor)" fillRule="evenodd" d={LOGO_INK} />
-            <path fill="var(--logo-gold, #c8913a)" fillRule="evenodd" d={LOGO_GOLD} />
+            <path style={{ fill: "var(--logo-ink, currentColor)" }} fillRule="evenodd" d={LOGO_INK} />
+            <path style={{ fill: "var(--logo-gold, #c8913a)" }} fillRule="evenodd" d={LOGO_GOLD} />
           </g>
         </defs>
         <symbol id="i-logo" viewBox={LOGO_VIEWBOX_MARK}><use href="#mz-logo-art" /></symbol>

@@ -50,7 +50,7 @@ export function AppShell({
           {t("common.skipToContent")}
         </a>
         <header className="mz-top">
-          <Link href={`/${company.id}`} className="mz-brand-link" aria-label={t("brand.name")}>
+          <Link href={`/${company.id}`} className="mz-brand-link">
             <BrandLogo label={t("brand.name")} className="mz-logo--top" />
           </Link>
           <label className="mz-sr" htmlFor="company-switcher">

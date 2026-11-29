@@ -14,10 +14,11 @@ Colours: ink `#0b3b3a` (token `--nile`), gold `#c8913a` (`--gold`), Latin line `
 
 ## Where it is used
 
-- App: `src/components/brand/BrandLogo.tsx` renders the mark inline (auth pages 56 px high, app header 30 px). The Latin line is
-  only in the full variant, for large sizes: under about 150 px high it becomes unreadable.
+- App: `src/components/brand/BrandLogo.tsx` renders the mark inline (auth pages 56 px high, app header 30 px). The full variant
+  (with the Latin line) is reserved for large sizes and has no user yet: under about 150 px high that line is unreadable.
 - Landing: `#i-logo` (nav and footer, white ink) and `#i-mark` (the scale cropped from the logo: marquee separators, closing
-  section) in `marketing/landing/src/components/page-chrome.tsx`.
+  section) in `marketing/landing/src/components/page-chrome.tsx`; the 404 page draws the mark inline. The intro loader keeps its
+  line-drawn scale on purpose: it is an animation of a scale being drawn, not the logo.
 - Share images: `marketing/landing/public/og-ar.png` and `og-en.png` (1200×630), rendered offline because `next/og` does not
   join Arabic letters.
 - Auth emails keep the text wordmark on purpose: many mail clients block images.
