@@ -164,6 +164,7 @@ begin
   -- the reserved slot is honoured on accept (no extra check)
   perform tests.as_postgres();
   v_inv := tests.create_user('pl5x@x.test');
+  update auth.users set email_confirmed_at = now() where id = v_inv;
   perform tests.set_claims(v_inv);
   perform public.member_accept_invite(v_again ->> 'invite_token');
   return next is((select status from public.company_members where id = v_old), 'active', 'accept works at the limit (slot reserved at invite time)');
@@ -242,6 +243,18 @@ begin
   end;
   return next is(v_state, 'VALIDATION_FAILED|{"errors": [{"code": "limit", "field": "max_terminals"}]}', 'dukkan allows one active terminal');
 
+  -- dukkan: 3 users (owner + 2 invites), the next invite is refused
+  perform public.member_invite(v_c, 'pl7d1@x.test', 'accountant', null);
+  perform public.member_invite(v_c, 'pl7d2@x.test', 'accountant', null);
+  v_state := 'none';
+  begin
+    perform public.member_invite(v_c, 'pl7d3@x.test', 'accountant', null);
+  exception when others then
+    get stacked diagnostics v_detail = pg_exception_detail;
+    v_state := sqlerrm || '|' || v_detail;
+  end;
+  return next is(v_state, 'VALIDATION_FAILED|{"errors": [{"code": "limit", "field": "max_users"}]}', 'dukkan allows 3 users');
+
   -- upgrade to muassasa lifts both limits
   perform tests.set_claims(v_adm);
   perform public.admin_subscription_activate(v_c, 'muassasa', 12, 'n');
@@ -250,6 +263,6 @@ begin
   for i in 1..5 loop
     perform public.member_invite(v_c, 'pl7u' || i || '@x.test', 'accountant', null);
   end loop;
-  return next is((select count(*)::int from public.company_members where company_id = v_c and status = 'invited'), 5,
-                 'muassasa: invites beyond the dukkan limit of 3 users');
+  return next is((select count(*)::int from public.company_members where company_id = v_c and status = 'invited'), 7,
+                 'muassasa: invites beyond the dukkan limit of 3 users (2 from dukkan + 5 more)');
 end $$;

@@ -34,7 +34,8 @@ export type TerminalRow = {
   lastSeenAt: string | null;
 };
 
-export type PlanRow = { code: string; name: string; maxBranches: number };
+/** maxTerminals / maxUsers: null = unlimited. */
+export type PlanRow = { code: string; name: string; maxBranches: number; maxTerminals: number | null; maxUsers: number | null };
 
 export type AdminCompanyRow = {
   id: string;
@@ -44,6 +45,9 @@ export type AdminCompanyRow = {
   trialEndsAt: string | null;
   subscriptionEndsAt: string | null;
   maxBranches: number;
+  /** null = unlimited */
+  maxTerminals: number | null;
+  maxUsers: number | null;
 };
 
 /**

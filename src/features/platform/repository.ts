@@ -296,9 +296,9 @@ export const platformRepo = {
 
   async listPlans(): Promise<PlanRow[]> {
     const db = await createServerClient();
-    const { data, error } = await db.from("plans").select("code,name,max_branches").eq("is_active", true).order("code");
+    const { data, error } = await db.from("plans").select("code,name,max_branches,max_terminals,max_users").eq("is_active", true).order("code");
     if (error) readFailed("plans", error);
-    return (data ?? []).map((p) => ({ code: p.code, name: p.name, maxBranches: p.max_branches }));
+    return (data ?? []).map((p) => ({ code: p.code, name: p.name, maxBranches: p.max_branches, maxTerminals: p.max_terminals, maxUsers: p.max_users }));
   },
 
   /** Platform admins only; the RPC answers INSUFFICIENT_PERMISSION for everyone else. */
@@ -315,6 +315,8 @@ export const platformRepo = {
         trialEndsAt: (c.trial_ends_at as string | null) ?? null,
         subscriptionEndsAt: (c.subscription_ends_at as string | null) ?? null,
         maxBranches: Number(c.max_branches),
+        maxTerminals: c.max_terminals == null ? null : Number(c.max_terminals),
+        maxUsers: c.max_users == null ? null : Number(c.max_users),
       })),
     );
   },

@@ -16,6 +16,11 @@ alter table public.companies
   add column max_terminals int check (max_terminals is null or max_terminals > 0),
   add column max_users     int check (max_users is null or max_users > 0);
 
+comment on column public.plans.max_terminals is 'Active POS terminals allowed. NULL = unlimited.';
+comment on column public.plans.max_users is 'Active members plus open invites allowed. NULL = unlimited.';
+comment on column public.companies.max_terminals is 'Active POS terminals allowed (copied from the plan). NULL = unlimited.';
+comment on column public.companies.max_users is 'Active members plus open invites allowed (copied from the plan). NULL = unlimited.';
+
 -- ---------------------------------------------------------------- plan seed
 insert into public.plans (code, name, max_branches, max_terminals, max_users, price_monthly, currency, is_active)
 values ('dukkan',   'دكان',  1,  1,    3,    12, 'USD', true),
@@ -211,6 +216,12 @@ begin
 
   v_all := cardinality(v_branches) = 0;
 
+  -- Lock order is companies, then company_members (as member_update and member_suspend do), so a re-issue
+  -- of an expired invite cannot deadlock with them. FOR NO KEY UPDATE serialises concurrent invites (it
+  -- conflicts with itself and with the other functions' FOR UPDATE, which keeps the ordering guarantee) without
+  -- blocking the FOR KEY SHARE that inserts of child rows (company_id foreign keys) take.
+  select c.max_users into v_max_users from public.companies c where c.id = p_company_id for no key update;
+
   -- already a member (active or suspended)
   if exists (select 1 from public.company_members m join auth.users u on u.id = m.user_id
               where m.company_id = p_company_id and lower(u.email) = v_email
@@ -228,10 +239,10 @@ begin
       detail = jsonb_build_object('field', 'email')::text;
   end if;
 
-  -- plan limits: seats = active members + open (unexpired) invites + invited rows already tied to a user.
-  -- An expired invite is not counted, so re-issuing it to the same email (same row) never double counts.
-  -- The company row lock serialises concurrent invites so the limit cannot be raced.
-  select c.max_users into v_max_users from public.companies c where c.id = p_company_id for update;
+  -- plan limits: seats = active members + open (unexpired) invites. An expired invite is not counted, so
+  -- re-issuing it to the same email (same row) never double counts.
+  -- (An 'invited' row with user_id set cannot normally exist, since accept sets status and user_id together;
+  -- the user_id test is only a safeguard.)
   if v_max_users is not null
      and (select count(*) from public.company_members m
            where m.company_id = p_company_id and m.status in ('active', 'invited')
@@ -295,8 +306,9 @@ begin
         jsonb_build_object('field', 'status', 'code', 'revoked')))::text;
   end if;
   if v_t.status = 'pending' then
-    -- plan limits: only active terminals count (pending ones do not); the company row lock serialises approvals
-    select c.max_terminals into v_max_terminals from public.companies c where c.id = p_company_id for update;
+    -- plan limits: only active terminals count (pending ones do not). FOR NO KEY UPDATE on the company row
+    -- serialises approvals (it conflicts with itself and with FOR UPDATE) without blocking child-row inserts.
+    select c.max_terminals into v_max_terminals from public.companies c where c.id = p_company_id for no key update;
     if v_max_terminals is not null
        and (select count(*) from public.pos_terminals t
              where t.company_id = p_company_id and t.status = 'active') >= v_max_terminals then
@@ -435,6 +447,16 @@ begin
                             'subscription_ends_at', v_ends, 'max_branches', v_plan.max_branches,
                             'max_terminals', v_plan.max_terminals, 'max_users', v_plan.max_users);
 end $$;
+
+revoke execute on function public.member_invite(uuid, text, text, uuid[]) from public, anon;
+revoke execute on function public.terminal_approve(uuid, uuid) from public, anon;
+revoke execute on function public.admin_company_list(jsonb) from public, anon;
+revoke execute on function public.admin_subscription_activate(uuid, text, int, text) from public, anon;
+
+grant execute on function public.member_invite(uuid, text, text, uuid[]) to authenticated;
+grant execute on function public.terminal_approve(uuid, uuid) to authenticated;
+grant execute on function public.admin_company_list(jsonb) to authenticated;
+grant execute on function public.admin_subscription_activate(uuid, text, int, text) to authenticated;
 
 -- ---------------------------------------------------------------- dev data
 -- Existing trial companies get the trial limits (production has no companies yet; this aligns dev data).
