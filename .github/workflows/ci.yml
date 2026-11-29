@@ -254,3 +254,23 @@ jobs:
       # Merchant pages = the (app) route group, /[companyId]/**. Budget: 200 KB gzipped first-load JS.
       - name: Merchant pages under 200 KB gzipped JS
         run: node scripts/check-bundle-size.mjs --budget-kb 200
+
+  # The marketing site (marketing/landing) is its own Next.js project with its own npm lockfile.
+  landing:
+    name: landing
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: marketing/landing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: marketing/landing/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
