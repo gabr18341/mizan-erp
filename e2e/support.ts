@@ -1,0 +1,41 @@
+// Shared by the DB-backed specs: is the Supabase project behind NEXT_PUBLIC_SUPABASE_URL usable for them?
+//
+// A hosted project with email confirmation ON (dev, prod) makes every sign-up send a real email and wait for it,
+// so DB-backed specs skip there, with the reason named. CI runs them against the local stack (confirmation off) with
+// E2E_REQUIRE_SUPABASE=1, where neither "unreachable" nor "confirmation on" is allowed to skip: both fail the run.
+
+export const REQUIRE_SUPABASE = process.env.E2E_REQUIRE_SUPABASE === "1";
+export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://uejknzetftaujpseeqew.supabase.co";
+
+export type SupabaseProbe = { reachable: boolean; confirmationRequired: boolean };
+
+/** Reads the public GET /auth/v1/settings (publishable key only): `mailer_autoconfirm: false` = confirmation required. */
+export async function probeSupabase(): Promise<SupabaseProbe> {
+  const headers = { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "" };
+  try {
+    const health = await fetch(`${SUPABASE_URL}/auth/v1/health`, { headers, signal: AbortSignal.timeout(8000) });
+    if (!health.ok) return { reachable: false, confirmationRequired: false };
+    const settings = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers, signal: AbortSignal.timeout(8000) });
+    const body = settings.ok ? ((await settings.json()) as { mailer_autoconfirm?: boolean }) : {};
+    // Unknown (settings unreadable) is treated as "confirmation required": the safe side, nothing gets emailed.
+    return { reachable: true, confirmationRequired: body.mailer_autoconfirm !== true };
+  } catch {
+    return { reachable: false, confirmationRequired: false };
+  }
+}
+
+/** Throws in CI mode when the stack is not what CI promises; otherwise returns the reason to skip, or null to run. */
+export function dbSkipReason(p: SupabaseProbe): string | null {
+  if (REQUIRE_SUPABASE) {
+    if (!p.reachable) throw new Error(`E2E_REQUIRE_SUPABASE=1 but ${SUPABASE_URL} is not reachable (is \`supabase start\` running?)`);
+    if (p.confirmationRequired) {
+      throw new Error("E2E_REQUIRE_SUPABASE=1 but Supabase requires email confirmation; CI expects the local stack with confirmations off (supabase/config.toml)");
+    }
+    return null;
+  }
+  if (!p.reachable) return `BLOCKER: Supabase at ${SUPABASE_URL} is not reachable from this environment, so real auth cannot run`;
+  if (p.confirmationRequired) {
+    return `SKIPPED: ${new URL(SUPABASE_URL).host} requires email confirmation, so DB specs would send real emails. Run against the local stack (supabase start) or set E2E_REQUIRE_SUPABASE=1 with confirmation off`;
+  }
+  return null;
+}

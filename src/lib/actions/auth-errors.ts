@@ -1,0 +1,37 @@
+import { fail, toActionError } from "./result";
+import type { ActionResult, ErrorLike } from "./result";
+
+/** Why a NOT_AUTHENTICATED / VALIDATION_FAILED result carries `detail.reason` (no new ErrorCode). */
+export type AuthReason = "email_not_confirmed" | "captcha";
+
+/**
+ * Supabase Auth error -> unified ActionResult (shared by the browser auth calls and the server-side OTP check).
+ * Bad credentials are one answer (no account oracle); everything else maps like an RPC error.
+ */
+export function mapAuthError(error: ErrorLike): ActionResult<never> {
+  switch (error.code) {
+    case "invalid_credentials":
+      return fail("NOT_AUTHENTICATED");
+    // Signed up but never opened the confirmation link: tell the user what to do.
+    case "email_not_confirmed":
+      return fail("NOT_AUTHENTICATED", { reason: "email_not_confirmed" satisfies AuthReason });
+    case "weak_password":
+      return fail("VALIDATION_FAILED", { errors: [{ field: "password", code: "too_small" }] });
+    case "same_password":
+      return fail("VALIDATION_FAILED", { errors: [{ field: "password", code: "invalid" }] });
+    case "user_already_exists":
+    case "email_exists":
+      return fail("DUPLICATE", { field: "email" });
+    case "captcha_failed":
+      return fail("VALIDATION_FAILED", { reason: "captcha" satisfies AuthReason });
+    default:
+      return fail(toActionError(error).code);
+  }
+}
+
+/** The reason carried by a failed result, when there is one. */
+export function authReason(result: ActionResult<unknown> | undefined): AuthReason | undefined {
+  if (!result || result.ok) return undefined;
+  const reason = (result.detail as { reason?: unknown } | undefined)?.reason;
+  return reason === "email_not_confirmed" || reason === "captcha" ? reason : undefined;
+}

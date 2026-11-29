@@ -13,10 +13,8 @@ import {
   approveTerminalSchema,
   createCompanySchema,
   inviteMemberSchema,
-  loginSchema,
   revokeTerminalSchema,
   setPinSchema,
-  signupSchema,
   suspendMemberSchema,
   updateMemberSchema,
   upsertBranchSchema,
@@ -68,17 +66,7 @@ export async function approveTerminalAction(input: z.input<typeof approveTermina
   return run(approveTerminalSchema, input, platformService.approveTerminal);
 }
 
-// Auth actions run before a session exists, so they skip the session check of `run`.
-export async function loginAction(input: z.input<typeof loginSchema>) {
-  const parsed = loginSchema.safeParse(input);
-  return parsed.success ? platformService.signIn(parsed.data) : validationFailed(parsed.error);
-}
-
-export async function signupAction(input: z.input<typeof signupSchema>) {
-  const parsed = signupSchema.safeParse(input);
-  return parsed.success ? platformService.signUp(parsed.data) : validationFailed(parsed.error);
-}
-
+// Sign-in, sign-up, resend and password recovery run in the browser (src/lib/auth/browser-auth.ts), not as Actions.
 export async function logoutAction() {
   return platformService.signOut();
 }

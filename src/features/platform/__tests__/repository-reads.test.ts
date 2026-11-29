@@ -4,8 +4,7 @@ type Result = { data: unknown; error: { code: string } | null };
 const db = vi.hoisted(() => ({
   claims: vi.fn(),
   tables: {} as Record<string, Result>,
-  signIn: vi.fn(),
-  signUp: vi.fn(),
+  verifyOtp: vi.fn(),
   signOut: vi.fn(),
 }));
 
@@ -22,7 +21,7 @@ function builder(table: string) {
 }
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({
-    auth: { getClaims: db.claims, signInWithPassword: db.signIn, signUp: db.signUp, signOut: db.signOut },
+    auth: { getClaims: db.claims, verifyOtp: db.verifyOtp, signOut: db.signOut },
     from: builder,
   }),
 }));
@@ -109,37 +108,18 @@ describe("list reads", () => {
   });
 });
 
-describe("auth error mapping", () => {
-  it("bad credentials are one NOT_AUTHENTICATED answer", async () => {
-    db.signIn.mockResolvedValue({ error: { code: "invalid_credentials", message: "x", status: 400 } });
-    expect(await platformRepo.signIn("a@b.co", "pw")).toEqual({ ok: false, code: "NOT_AUTHENTICATED" });
+describe("auth (server side)", () => {
+  it("verifyOtp passes the token hash and type to the server client; success is ok", async () => {
+    db.verifyOtp.mockResolvedValue({ error: null });
+    expect(await platformRepo.verifyOtp("hash-1", "recovery")).toMatchObject({ ok: true });
+    expect(db.verifyOtp).toHaveBeenCalledWith({ token_hash: "hash-1", type: "recovery" });
   });
 
-  it("an unconfirmed email says so (detail.reason) instead of UNKNOWN", async () => {
-    db.signIn.mockResolvedValue({ error: { code: "email_not_confirmed", message: "x", status: 400 } });
-    expect(await platformRepo.signIn("a@b.co", "pw")).toEqual({
-      ok: false,
-      code: "NOT_AUTHENTICATED",
-      detail: { reason: "email_not_confirmed" },
-    });
-  });
-
-  it("maps 429 to RATE_LIMITED and success to ok", async () => {
-    db.signIn.mockResolvedValue({ error: { code: "over_request_rate_limit", message: "x", status: 429 } });
-    expect(await platformRepo.signIn("a@b.co", "pw")).toMatchObject({ code: "RATE_LIMITED" });
-    db.signIn.mockResolvedValue({ error: null });
-    expect(await platformRepo.signIn("a@b.co", "pw")).toMatchObject({ ok: true });
-  });
-
-  it("signUp: weak password, existing user, and signedIn flag", async () => {
-    db.signUp.mockResolvedValue({ data: {}, error: { code: "weak_password", message: "x", status: 422 } });
-    expect(await platformRepo.signUp("a@b.co", "123")).toMatchObject({ code: "VALIDATION_FAILED" });
-    db.signUp.mockResolvedValue({ data: {}, error: { code: "user_already_exists", message: "x", status: 422 } });
-    expect(await platformRepo.signUp("a@b.co", "12345678")).toMatchObject({ code: "DUPLICATE" });
-    db.signUp.mockResolvedValue({ data: { session: null }, error: null });
-    expect(await platformRepo.signUp("a@b.co", "12345678")).toMatchObject({ ok: true, data: { signedIn: false } });
-    db.signUp.mockResolvedValue({ data: { session: {} }, error: null });
-    expect(await platformRepo.signUp("a@b.co", "12345678")).toMatchObject({ data: { signedIn: true } });
+  it("verifyOtp maps an expired or used link to a failure", async () => {
+    db.verifyOtp.mockResolvedValue({ error: { code: "otp_expired", message: "x", status: 403 } });
+    expect(await platformRepo.verifyOtp("hash-1", "signup")).toMatchObject({ ok: false });
+    db.verifyOtp.mockResolvedValue({ error: { code: "over_request_rate_limit", message: "x", status: 429 } });
+    expect(await platformRepo.verifyOtp("hash-1", "signup")).toMatchObject({ code: "RATE_LIMITED" });
   });
 
   it("signOut surfaces a failure instead of pretending it worked", async () => {

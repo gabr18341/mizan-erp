@@ -82,6 +82,15 @@ export const signupSchema = z.object({
 });
 export type SignupInput = z.infer<typeof signupSchema>;
 
+export const emailOnlySchema = z.object({ email: z.email().max(254) });
+export type EmailOnlyInput = z.infer<typeof emailOnlySchema>;
+
+// New password (min 8, same bounds as sign-up) typed twice; a mismatch is reported on the `confirm` field.
+export const resetPasswordSchema = z
+  .object({ password: z.string().min(8).max(72), confirm: z.string() })
+  .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "mismatch" });
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+
 const months = z.number().int().min(1).max(36);
 const paymentNote = z.string().trim().max(500).optional();
 

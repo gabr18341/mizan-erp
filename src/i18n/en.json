@@ -46,7 +46,8 @@
       "required": "This field is required",
       "too_small": "This value is too short",
       "too_big": "This value is too long",
-      "revoked": "This device is revoked"
+      "revoked": "This device is revoked",
+      "mismatch": "The two passwords do not match"
     },
     "limit": {
       "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade"
@@ -72,7 +73,9 @@
     "months": "Months",
     "planCode": "Plan",
     "paymentNote": "Payment note",
-    "reason": "Reason"
+    "reason": "Reason",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm the new password"
   },
   "auth": {
     "login": {
@@ -81,17 +84,47 @@
       "noAccount": "No account yet?",
       "toSignup": "Create one",
       "invalid": "Email or password is wrong — check them and try again",
-      "confirmEmail": "Open the confirmation link in your email, then sign in"
+      "confirmEmail": "Open the confirmation link in your email, then sign in",
+      "forgot": "Forgot your password?",
+      "resendConfirm": "Resend the confirmation email",
+      "linkInvalid": "This link has expired or was already used. Request a new one below.",
+      "linkInvalidReset": "Reset your password",
+      "linkInvalidResend": "Resend the confirmation email",
+      "passwordReset": "Your password was changed — sign in with the new one"
     },
     "signup": {
       "title": "Create your account",
       "submit": "Create account",
       "hasAccount": "Already have an account?",
       "toLogin": "Sign in",
-      "passwordHint": "At least 8 characters",
-      "confirmEmail": "We sent a message to your email — open the link in it, then sign in"
+      "passwordHint": "At least 8 characters"
     },
-    "logout": "Sign out"
+    "logout": "Sign out",
+    "captchaFailed": "We could not verify that you are human — reload the page and try again",
+    "forgot": {
+      "title": "Reset your password",
+      "intro": "Enter your email and we will send you a link to choose a new password.",
+      "submit": "Send the link",
+      "sent": "If this email has an account, we sent a link to it. Open it to choose a new password.",
+      "back": "Back to sign in"
+    },
+    "reset": {
+      "title": "Choose a new password",
+      "intro": "At least 8 characters. You will be signed in right after.",
+      "submit": "Save the password",
+      "done": "Your password was changed. Taking you to your account…"
+    },
+    "checkEmail": {
+      "title": "Check your email",
+      "intro": "We sent a confirmation link to",
+      "introNoEmail": "Enter your email and we will send the confirmation link again.",
+      "hint": "Open the link on this device to finish. If it is not in your inbox, look in spam.",
+      "resend": "Resend the email",
+      "resendIn": "Resend in {seconds} s",
+      "resent": "We sent it again — check your inbox",
+      "wrongEmail": "Wrong email? Create the account again",
+      "toLogin": "Back to sign in"
+    }
   },
   "onboarding": {
     "eyebrow": "Setup · 2 minutes",

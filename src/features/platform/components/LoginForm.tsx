@@ -1,47 +1,85 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
+import { TurnstileWidget, useTurnstile } from "@/components/Turnstile";
+import { authReason } from "@/lib/actions/auth-errors";
 import { useActionForm } from "@/lib/hooks/useActionForm";
-import { loginAction } from "../actions";
+import { signInClient } from "./auth-client";
 
 export function LoginForm({ next }: { next: string }) {
   const t = useTranslations("auth.login");
+  const ta = useTranslations("auth");
   const f = useTranslations("fields");
   const router = useRouter();
-  const form = useActionForm(loginAction);
+  const captcha = useTurnstile();
+  const form = useActionForm(signInClient);
   const [done, setDone] = useState(false);
+  const [email, setEmail] = useState("");
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
-    const res = await form.submit({ email: String(data.get("email")), password: String(data.get("password")) });
+    const res = await form.submit({
+      email: String(data.get("email")),
+      password: String(data.get("password")),
+      captchaToken: captcha.token,
+    });
     if (res?.ok) {
       setDone(true);
       router.replace(next);
       router.refresh();
+    } else if (captcha.enabled) {
+      captcha.reset(); // a token is single use
     }
   }
 
   // Wrong credentials are one answer, in the voice of the design system: what to do next.
+  const reason = authReason(form.result);
   const failed = form.result && !form.result.ok ? form.result : null;
   const error =
-    failed?.code === "NOT_AUTHENTICATED"
-      ? (failed.detail as { reason?: string } | undefined)?.reason === "email_not_confirmed"
-        ? t("confirmEmail")
-        : t("invalid")
-      : form.error;
+    reason === "captcha"
+      ? ta("captchaFailed")
+      : failed?.code === "NOT_AUTHENTICATED"
+        ? reason === "email_not_confirmed"
+          ? t("confirmEmail")
+          : t("invalid")
+        : form.error;
 
   return (
     <form onSubmit={onSubmit} className="mz-stack">
       {error ? <Banner tone="error">{error}</Banner> : null}
-      <Field label={f("email")} name="email" type="email" autoComplete="email" dir="ltr" required error={form.fields.email} />
+      {reason === "email_not_confirmed" ? (
+        <p className="mz-meta">
+          <Link className="mz-link" href={`/check-email?email=${encodeURIComponent(email)}`}>
+            {t("resendConfirm")}
+          </Link>
+        </p>
+      ) : null}
+      <Field
+        label={f("email")}
+        name="email"
+        type="email"
+        autoComplete="email"
+        dir="ltr"
+        required
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        error={form.fields.email}
+      />
       <Field label={f("password")} name="password" type="password" autoComplete="current-password" dir="ltr" required error={form.fields.password} />
+      <p className="mz-meta">
+        <Link className="mz-link" href="/forgot-password">
+          {t("forgot")}
+        </Link>
+      </p>
+      <TurnstileWidget captcha={captcha} />
       <Button variant="primary" type="submit" block disabled={form.pending || done}>
         {t("submit")}
       </Button>

@@ -1,0 +1,6 @@
+import { browserAuth } from "@/lib/auth/browser-auth";
+
+export function Fixture() {
+  void browserAuth;
+  return null;
+}

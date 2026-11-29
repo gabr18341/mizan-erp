@@ -34,6 +34,20 @@ enable_signup = true
 # The e2e specs sign up through the UI and expect to land on /onboarding without opening a confirmation link.
 enable_confirmations = false
 
+# Arabic-first auth emails (same files as the hosted dashboard; see docs/ops/auth-email.md for the subjects).
+# Links point at <site_url>/auth/confirm (token_hash flow), handled by src/app/auth/confirm/route.ts.
+[auth.email.template.confirmation]
+subject = "أكّد بريدك الإلكتروني في ميزان · Confirm your email"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "استعد كلمة المرور في ميزان · Reset your password"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.email_change]
+subject = "أكّد تغيير بريدك في ميزان · Confirm your new email"
+content_path = "./supabase/templates/email_change.html"
+
 # Not used by T001: skip their containers to shorten `supabase start`.
 [studio]
 enabled = false

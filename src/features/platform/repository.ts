@@ -1,6 +1,8 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
+import { mapAuthError } from "@/lib/actions/auth-errors";
+import type { OtpType } from "@/lib/actions/auth-confirm";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -173,30 +175,15 @@ export const platformRepo = {
   auditLogList: (companyId: string, filters: Json = {}) =>
     call((db) => db.rpc("audit_log_list", { p_company_id: companyId, p_filters: filters })),
 
-  // ------------------------------------------------------------------ auth (Supabase Auth, session cookies)
-  async signIn(email: string, password: string): Promise<ActionResult<Json>> {
-    const db = await createServerClient();
-    const { error } = await db.auth.signInWithPassword({ email, password });
-    if (!error) return ok(null);
-    // Bad credentials are one answer (no account oracle); everything else maps like an RPC error.
-    if (error.code === "invalid_credentials") return fail("NOT_AUTHENTICATED");
-    // Signed up but never opened the confirmation link: tell the user what to do (detail.reason, no new code).
-    if (error.code === "email_not_confirmed") return fail("NOT_AUTHENTICATED", { reason: "email_not_confirmed" });
-    return fail(toActionError(error).code);
-  },
+  // ------------------------------------------------------------------ auth (session cookies)
+  // Sign-in, sign-up, resend and recovery run in the browser (src/lib/auth/browser-auth.ts) so Supabase rate-limits
+  // per end-user IP. The server only verifies emailed links (cookies are set here) and signs out.
 
-  /** `ok({ signedIn })`: false when the project requires email confirmation before a session exists. */
-  async signUp(email: string, password: string): Promise<ActionResult<Json>> {
+  /** Verifies the token hash of an emailed link (/auth/confirm); on success the session cookies are set. */
+  async verifyOtp(tokenHash: string, type: OtpType): Promise<ActionResult<Json>> {
     const db = await createServerClient();
-    const { data, error } = await db.auth.signUp({ email, password });
-    if (error) {
-      if (error.code === "weak_password") {
-        return fail("VALIDATION_FAILED", { errors: [{ field: "password", code: "too_small" }] });
-      }
-      if (error.code === "user_already_exists") return fail("DUPLICATE", { field: "email" });
-      return fail(toActionError(error).code);
-    }
-    return ok({ signedIn: data.session !== null });
+    const { error } = await db.auth.verifyOtp({ token_hash: tokenHash, type });
+    return error ? mapAuthError(error) : ok(null);
   },
 
   async signOut(): Promise<ActionResult<Json>> {

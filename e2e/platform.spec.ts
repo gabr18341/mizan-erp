@@ -2,12 +2,12 @@ import { ESLint } from "eslint";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-// Flows that need Supabase (signup, onboarding, invites, RLS) skip themselves with a named blocker when the
-// instance behind NEXT_PUBLIC_SUPABASE_URL is unreachable, or when it requires email confirmation.
-// In CI (E2E_REQUIRE_SUPABASE=1, against the local stack, where confirmation is off) neither is allowed to skip:
-// an unreachable stack or a confirmation requirement fails the run instead of silently dropping 4 specs.
-const REQUIRE_SUPABASE = process.env.E2E_REQUIRE_SUPABASE === "1";
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://uejknzetftaujpseeqew.supabase.co";
+import { dbSkipReason, probeSupabase } from "./support";
+
+// Flows that need Supabase (signup, onboarding, invites, RLS) skip themselves, with the reason named, when the instance
+// behind NEXT_PUBLIC_SUPABASE_URL is unreachable or requires email confirmation (see e2e/support.ts: a hosted project
+// with confirmation ON would be sent real emails). CI sets E2E_REQUIRE_SUPABASE=1 against the local stack, where
+// neither is allowed to skip: the run fails instead of silently dropping the DB specs.
 const PASSWORD = "E2e-pass-" + Date.now();
 const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 // Hosted Supabase rejects reserved domains such as .test, so against a hosted project set E2E_EMAIL to a
@@ -19,36 +19,18 @@ const testEmail = (tag: string) => {
   return `${local}+e2e-${tag}${stamp()}@${domain}`;
 };
 
-let supabaseReachable = false;
+let skipReason: string | null = "BLOCKER: Supabase was not probed";
 test.beforeAll(async () => {
-  try {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/health`, {
-      headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "" },
-      signal: AbortSignal.timeout(8000),
-    });
-    supabaseReachable = res.ok;
-  } catch {
-    supabaseReachable = false;
-  }
-  if (!supabaseReachable && REQUIRE_SUPABASE) {
-    throw new Error(`E2E_REQUIRE_SUPABASE=1 but ${SUPABASE_URL} is not reachable (is \`supabase start\` running?)`);
-  }
+  skipReason = dbSkipReason(await probeSupabase());
 });
 
-const NEEDS_SUPABASE = `BLOCKER: Supabase at ${SUPABASE_URL} is not reachable from this environment, so real auth cannot run`;
-
-/** Signs up through the UI. Skips the test when the project demands email confirmation first. */
+/** Signs up through the UI; with confirmation off the visitor lands straight on onboarding. */
 async function signUp(page: Page, email: string) {
   await page.goto("/signup");
   await page.getByLabel("البريد الإلكتروني").fill(email);
   await page.getByLabel("كلمة المرور").fill(PASSWORD);
   await page.getByRole("button", { name: "أنشئ الحساب" }).click();
-  const outcome = await Promise.race([
-    page.waitForURL("**/onboarding", { timeout: 20_000 }).then(() => "ok" as const),
-    page.getByText("افتح الرابط فيها").waitFor({ timeout: 20_000 }).then(() => "confirm" as const),
-  ]);
-  if (outcome === "confirm" && REQUIRE_SUPABASE) throw new Error("Supabase requires email confirmation, but CI expects the local stack with confirmations off (supabase/config.toml)");
-  test.skip(outcome === "confirm", "BLOCKER: this Supabase instance requires email confirmation on signup, and we may not change its auth settings");
+  await page.waitForURL("**/onboarding", { timeout: 20_000 });
 }
 
 async function createCompany(page: Page, name = "بقالة الأمل", branch = "الفرع الرئيسي") {
@@ -138,7 +120,7 @@ test.describe("direction, language and guards (no database needed)", () => {
 });
 
 test.describe("platform flows (need the database)", () => {
-  test.beforeEach(() => test.skip(!supabaseReachable, NEEDS_SUPABASE));
+  test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
 
   test("signup, create company 'بقالة الأمل', land on /<companyId> and see 'صباح الخير'", async ({ page }) => {
     await signUp(page, testEmail("owner"));
@@ -188,10 +170,6 @@ test.describe("platform flows (need the database)", () => {
     await cashier.getByLabel("البريد الإلكتروني").fill(cashierEmail);
     await cashier.getByLabel("كلمة المرور").fill(PASSWORD);
     await cashier.getByRole("button", { name: "أنشئ الحساب" }).click();
-    const confirm = cashier.getByText("افتح الرابط فيها");
-    const needsConfirm = await confirm.isVisible({ timeout: 15_000 }).catch(() => false);
-    if (needsConfirm && REQUIRE_SUPABASE) throw new Error("Supabase requires email confirmation, but CI expects the local stack with confirmations off (supabase/config.toml)");
-    test.skip(needsConfirm, "BLOCKER: member_accept_invite requires a confirmed email and this Supabase instance requires email confirmation on signup; we may not change its auth settings");
     await cashier.getByRole("button", { name: "اقبل الدعوة" }).click();
     await expect(cashier.getByRole("heading", { name: "صباح الخير" })).toBeVisible();
     await expect(cashier.getByRole("link", { name: "الإعدادات" })).toHaveCount(0);
