@@ -12,9 +12,9 @@ const wf = parse(text) as {
 };
 
 describe(".github/workflows/ci.yml", () => {
-  it("has exactly the jobs of TRD 06 §4 / brief Task 12", () => {
+  it("has exactly the jobs of TRD 06 §4 / brief Task 12, plus the marketing site", () => {
     expect(Object.keys(wf.jobs).sort()).toEqual(
-      ["bundle-size", "db", "e2e", "lint-typecheck", "rpc-signatures", "types-drift", "unit"],
+      ["bundle-size", "db", "e2e", "landing", "lint-typecheck", "rpc-signatures", "types-drift", "unit"],
     );
     for (const [id, job] of Object.entries(wf.jobs)) expect(job.name).toBe(id);
   });
@@ -61,6 +61,13 @@ describe(".github/workflows/ci.yml", () => {
     expect(base).toMatch(/set -euo pipefail/);
     expect(base).toMatch(/git rev-parse --verify/);
     expect(base).not.toMatch(/\|\| true/);
+  });
+
+  it("landing job installs from its own lockfile, typechecks and builds marketing/landing", () => {
+    const job = wf.jobs.landing as (typeof wf.jobs)[string] & { defaults?: { run?: { "working-directory"?: string } } };
+    expect(job.defaults?.run?.["working-directory"]).toBe("marketing/landing");
+    const runs = job.steps.map((s) => s.run).filter(Boolean);
+    expect(runs).toEqual(["npm ci", "npm run typecheck", "npm run build"]);
   });
 
   it("bundle-size job enforces the 200 KB merchant budget", () => {
