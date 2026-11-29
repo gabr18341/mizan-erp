@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const next = vi.hoisted(() => ({ del: vi.fn(), redirect: vi.fn((to: string) => { throw new Error(`NEXT_REDIRECT:${to}`); }) }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ delete: next.del }) }));
+vi.mock("next/navigation", () => ({ redirect: next.redirect }));
+
 const repo = vi.hoisted(() => ({
   currentUserId: vi.fn<() => Promise<string | null>>(),
   onboardingCreateCompany: vi.fn(),
@@ -12,6 +16,7 @@ vi.mock("../repository", () => ({ platformRepo: repo }));
 import {
   adminExtendAction,
   approveTerminalAction,
+  clearRecoveryAction,
   createCompanyAction,
   setPinAction,
 } from "../actions";
@@ -74,5 +79,11 @@ describe("platform actions", () => {
     repo.adminSubscriptionExtend.mockResolvedValue({ ok: true, data: {}, warnings: [] });
     await adminExtendAction({ companyId: ID, months: 3, paymentNote: "cash" });
     expect(repo.adminSubscriptionExtend).toHaveBeenCalledWith(ID, 3, "cash");
+  });
+
+  it("clearRecoveryAction deletes the recovery cookie at Path=/reset-password and redirects to /", async () => {
+    await expect(clearRecoveryAction()).rejects.toThrow("NEXT_REDIRECT:/");
+    expect(next.del).toHaveBeenCalledWith({ name: "mz_recovery", path: "/reset-password" });
+    expect(next.redirect).toHaveBeenCalledWith("/");
   });
 });
