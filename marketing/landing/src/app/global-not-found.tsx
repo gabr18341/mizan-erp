@@ -4,8 +4,8 @@ import { fontVariables } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  // Next adds the noindex tag to this page itself.
   title: "404 | ميزان Mizan",
-  robots: { index: false },
 };
 
 /** Unmatched URLs have no language segment, so the page speaks both languages. */

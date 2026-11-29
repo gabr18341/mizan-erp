@@ -14,10 +14,7 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Arabic is served at the site root; /ar would duplicate it.
   async redirects() {
-    return [
-      { source: "/ar", destination: "/", permanent: true },
-      { source: "/ar/", destination: "/", permanent: true },
-    ];
+    return [{ source: "/ar", destination: "/", permanent: true }];
   },
   async rewrites() {
     return [{ source: "/", destination: "/ar" }];

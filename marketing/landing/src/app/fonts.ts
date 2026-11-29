@@ -6,7 +6,8 @@ import localFont from "next/font/local";
  * downloads the scripts it shows. The CSS stacks list Arabic then Latin, and the browser takes each glyph
  * from the first face that covers it. Only the Latin faces get next/font's metric-matched fallback: a
  * fallback after the Arabic face would catch every Latin letter and digit before the Latin face is reached.
- * next/font needs every path and option as a literal.
+ * Only the Arabic faces are preloaded (Arabic is the default page); the Latin faces load on first use, which
+ * keeps slow connections from downloading every file up front. next/font needs every path and option as a literal.
  */
 
 export const alexandriaArabic = localFont({
@@ -29,6 +30,7 @@ export const alexandriaLatin = localFont({
   weight: "300 700",
   variable: "--font-alexandria-lat",
   display: "swap",
+  preload: false,
   declarations: [
     {
       prop: "unicode-range",
@@ -64,6 +66,7 @@ export const plexLatin = localFont({
   ],
   variable: "--font-plex-lat",
   display: "swap",
+  preload: false,
   declarations: [
     {
       prop: "unicode-range",
