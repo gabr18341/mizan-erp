@@ -1,0 +1,56 @@
+import type { Metadata, Viewport } from "next";
+import { notFound } from "next/navigation";
+import { getDictionary, hasLocale, localePath, locales } from "@/i18n/dictionaries";
+import { site } from "@/lib/site";
+import { fontVariables } from "../fonts";
+import "../globals.css";
+
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return locales.map((lang) => ({ lang }));
+}
+
+export const viewport: Viewport = { themeColor: "#072a29", colorScheme: "dark" };
+
+export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Promise<Metadata> {
+  const { lang } = await params;
+  if (!hasLocale(lang)) return {};
+  const { x } = getDictionary(lang);
+  return {
+    metadataBase: new URL(site.url),
+    title: x.metaTitle,
+    description: x.metaDescription,
+    alternates: {
+      canonical: localePath(lang),
+      languages: { ar: localePath("ar"), en: localePath("en"), "x-default": localePath("ar") },
+    },
+    openGraph: {
+      type: "website",
+      siteName: lang === "ar" ? "ميزان" : "Mizan",
+      title: x.metaTitle,
+      description: x.metaDescription,
+      url: localePath(lang),
+      locale: lang === "ar" ? "ar_SD" : "en_US",
+    },
+  };
+}
+
+/** Runs before first paint: turns on JS-only styles and caps the intro loader at 3.5s. */
+const bootScript =
+  "document.documentElement.classList.add('js');" +
+  "setTimeout(function(){document.documentElement.classList.add('ld-done')},3500)";
+
+export default async function RootLayout({ children, params }: LayoutProps<"/[lang]">) {
+  const { lang } = await params;
+  if (!hasLocale(lang)) notFound();
+  const { x } = getDictionary(lang);
+  return (
+    <html lang={lang} dir={x.dir} className={fontVariables} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: bootScript }} />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
