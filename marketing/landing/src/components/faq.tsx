@@ -2,7 +2,7 @@ import type { SectionProps } from "./types";
 
 export function Faq({ t }: SectionProps) {
   return (
-    <section className="faq" id="faq" aria-labelledby="fh">
+    <section className="faq" id="faq" tabIndex={-1} aria-labelledby="fh">
       <div className="wrap">
         <h2 id="fh" className="split">{t.faqH}</h2>
         <div>

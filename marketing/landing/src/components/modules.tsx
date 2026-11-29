@@ -2,7 +2,7 @@ import type { SectionProps } from "./types";
 
 export function Modules({ t }: SectionProps) {
   return (
-    <section className="mods" id="features" aria-labelledby="mh">
+    <section className="mods" id="features" tabIndex={-1} aria-labelledby="mh">
       <div className="mods-pin">
         <div className="wrap mods-head">
           <h2 id="mh" className="split">{t.modsH}</h2>

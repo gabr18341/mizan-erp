@@ -2,7 +2,7 @@ import type { SectionProps } from "./types";
 
 export function Pricing({ t, links }: SectionProps) {
   return (
-    <section className="pricing" id="pricing" aria-labelledby="prh">
+    <section className="pricing" id="pricing" tabIndex={-1} aria-labelledby="prh">
       <div className="wrap">
         <div className="ptop">
           <div>

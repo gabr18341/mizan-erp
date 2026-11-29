@@ -2,7 +2,7 @@ import type { SectionProps } from "./types";
 
 export function Final({ t, links }: SectionProps) {
   return (
-    <section className="final" id="start" aria-labelledby="endh">
+    <section className="final" id="start" tabIndex={-1} aria-labelledby="endh">
       <div className="wrap">
         <svg className="mark" viewBox="0 0 40 40" aria-hidden="true" style={{ color: "#dcedea" }}><use href="#i-mark" /></svg>
         <h2 id="endh" className="split">{t.endH}</h2>

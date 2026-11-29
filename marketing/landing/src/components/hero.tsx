@@ -40,14 +40,14 @@ export function Hero({ t, links }: SectionProps) {
               <path d="M269 58l7 7 14-14" fill="none" stroke="#c8913a" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
             </g>
             {/* pans */}
-            <g id="panL">
+            <g id="panL" transform="translate(60 119)">
               <path d="M0 0L-82 150M0 0L82 150" stroke="#c8913a" strokeWidth="1.6" opacity=".8" />
               <g className="load" id="loadL"></g>
               <path d="M-100 150Q0 222 100 150z" fill="#136b66" />
               <ellipse cx="0" cy="150" rx="100" ry="13" fill="none" stroke="#c8913a" strokeWidth="5" />
               <text x="0" y="246" textAnchor="middle" fill="#dcedea" fontSize="20" fontWeight="500">{t.panL}</text>
             </g>
-            <g id="panR">
+            <g id="panR" transform="translate(500 119)">
               <path d="M0 0L-82 150M0 0L82 150" stroke="#c8913a" strokeWidth="1.6" opacity=".8" />
               <g className="load" id="loadR"></g>
               <path d="M-100 150Q0 222 100 150z" fill="#136b66" />

@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The marketing site is a separate project; keep its markup out of the app's class scan. */
+@source not "../../marketing";
 @import "../styles/tokens.css";
 @import "../styles/components.css";
 @import "../styles/app.css";

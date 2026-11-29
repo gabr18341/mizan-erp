@@ -63,11 +63,11 @@ describe(".github/workflows/ci.yml", () => {
     expect(base).not.toMatch(/\|\| true/);
   });
 
-  it("landing job installs from its own lockfile, typechecks and builds marketing/landing", () => {
+  it("landing job installs from its own lockfile, lints, typechecks and builds marketing/landing", () => {
     const job = wf.jobs.landing as (typeof wf.jobs)[string] & { defaults?: { run?: { "working-directory"?: string } } };
     expect(job.defaults?.run?.["working-directory"]).toBe("marketing/landing");
     const runs = job.steps.map((s) => s.run).filter(Boolean);
-    expect(runs).toEqual(["npm ci", "npm run typecheck", "npm run build"]);
+    expect(runs).toEqual(["npm ci", "npm run lint", "npm run typecheck", "npm run build"]);
   });
 
   it("bundle-size job enforces the 200 KB merchant budget", () => {

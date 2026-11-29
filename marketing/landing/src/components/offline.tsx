@@ -3,7 +3,7 @@ import type { SectionProps } from "./types";
 
 export function Offline({ t }: SectionProps) {
   return (
-    <section className="scene" id="offline" aria-labelledby="oh">
+    <section className="scene" id="offline" tabIndex={-1} aria-labelledby="oh">
       <div className="scene-pin">
         <div className="wrap">
           <div>

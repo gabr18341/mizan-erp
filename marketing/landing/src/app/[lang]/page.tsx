@@ -35,9 +35,10 @@ export default async function Page({ params }: PageProps<"/[lang]">) {
 
   return (
     <>
+      <a className="skip" href="#top">{x.skipLabel}</a>
       <PageChrome />
       <Nav {...props} />
-      <main id="top">
+      <main id="top" tabIndex={-1}>
         <Hero {...props} />
         <Marquee {...props} />
         <Statement {...props} />

@@ -36,10 +36,14 @@ export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Prom
   };
 }
 
-/** Runs before first paint: turns on JS-only styles and caps the intro loader at 3.5s. */
+/**
+ * Runs before first paint: turns on JS-only styles and caps the intro loader at 3.5s, even if the page
+ * script is slow or never arrives. The page script cancels the timer (window.__mzLoader) and runs the
+ * loader itself when it starts in time.
+ */
 const bootScript =
   "document.documentElement.classList.add('js');" +
-  "setTimeout(function(){document.documentElement.classList.add('ld-done')},3500)";
+  "window.__mzLoader=setTimeout(function(){document.documentElement.classList.add('ld-done')},3500)";
 
 export default async function RootLayout({ children, params }: LayoutProps<"/[lang]">) {
   const { lang } = await params;

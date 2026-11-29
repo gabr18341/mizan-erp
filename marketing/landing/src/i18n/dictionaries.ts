@@ -16,6 +16,8 @@ export type Extra = {
   /** Label and accessible name of the link to the other language. */
   switchLabel: string;
   switchAria: string;
+  /** Skip link to the main content, for keyboard users. */
+  skipLabel: string;
   /** Pre-filled WhatsApp message. */
   waText: string;
   segments: string[];
@@ -31,6 +33,7 @@ const extra: Record<Locale, Extra> = {
     metaDescription: "ميزان: مبيعات، نقطة بيع، مخازن، حسابات ورواتب في نظام سحابي واحد صُمم للسوق السوداني.",
     switchLabel: "EN",
     switchAria: "Switch to English",
+    skipLabel: "تخطَّ إلى المحتوى",
     waText: "مرحباً، أريد معرفة المزيد عن ميزان.",
     segments: ["سوبرماركت", "صيدلية", "تاجر جملة", "بقالة", "مخبز", "محل ملابس", "أدوات كهربائية", "مواد بناء"],
     debit: ["نقدية 85,000", "مخزون 240,000"],
@@ -43,6 +46,7 @@ const extra: Record<Locale, Extra> = {
       "Mizan: sales, point of sale, inventory, accounting and payroll in one cloud system built for the Sudanese market.",
     switchLabel: "عربي",
     switchAria: "التبديل إلى العربية",
+    skipLabel: "Skip to content",
     waText: "Hello, I would like to know more about Mizan.",
     segments: ["Supermarkets", "Pharmacies", "Wholesalers", "Groceries", "Bakeries", "Clothing stores", "Electronics", "Building supplies"],
     debit: ["Cash 85,000", "Stock 240,000"],

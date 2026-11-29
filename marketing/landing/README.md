@@ -39,6 +39,7 @@
 cd marketing/landing
 npm ci
 npm run dev        # http://localhost:3000
+npm run lint
 npm run typecheck
 npm run build
 ```
@@ -49,6 +50,14 @@ npm run build
 
 - Root Directory: `marketing/landing`
 - Framework: Next.js، والأوامر الافتراضية (يُكتشف npm من ملف القفل)
+- Node.js: الإصدار 22، مثل CI. الحقل `engines` في `package.json` مضبوط على `22.x`
 - Production Branch: `main`
+- خيار «تخطي النشر إذا لم يتغير المجلد» مفعّل، فلا يُعاد بناء الموقع عند تغيير التطبيق وحده
 
-يتحقق CI من هذا المشروع في مهمة `landing`، وتشمل `npm ci` والتحقق من الأنواع والبناء.
+يتحقق CI من هذا المشروع في مهمة `landing`، وتشمل `npm ci` وlint والتحقق من الأنواع والبناء.
+
+## ملاحظات
+
+- صفحة 404 (`src/app/global-not-found.tsx`) ثنائية اللغة، لأن الرابط غير المعروف لا يحدد لغة.
+- زر اللغة رابط عادي (`<a>`) وليس `Link`، حتى تُحمَّل اللغة الأخرى صفحةً جديدة كاملة تبدأ حركتها من البداية.
+- إذا تأخر تحميل JavaScript، تُخفى شاشة التحميل بعد ٣٫٥ ثانية، ويبقى نص الواجهة ظاهرًا ولا يُخفى ثانية بعد ظهوره.

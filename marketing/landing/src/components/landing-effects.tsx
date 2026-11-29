@@ -22,6 +22,10 @@ const $$ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+declare global {
+  interface Window { __mzLoader?: number }
+}
+
 /* Beam geometry of the hero scale (SVG units). */
 const L = 220, CX = 280, CY = 119;
 
@@ -47,6 +51,7 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
         const box = active.parentElement.getBoundingClientRect(), r = active.getBoundingClientRect();
         knob.style.left = `${r.left - box.left}px`;
         knob.style.width = `${r.width}px`;
+        active.parentElement.classList.add("ready");
       }
       $$(".price strong").forEach((el) => {
         const v = Number(el.dataset[b]);
@@ -65,14 +70,20 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
     on(window, "resize", () => setBill(bill));
 
     /* ===== motion ===== */
-    const loader = $(".loader");
-    const killLoader = () => loader?.remove();
+    // The loader is hidden through a class, never removed: React owns that node.
+    const html = document.documentElement;
+    const killLoader = () => html.classList.add("ld-done");
+    // Too late for an intro (the failsafe already showed the page, or it is about to): show the hero as it
+    // is and only animate the scale. Otherwise this script takes the loader over from the boot timer.
+    const late = html.classList.contains("ld-done") || performance.now() > 1500;
+    clearTimeout(window.__mzLoader);
+    if (late) killLoader();
     const loaderTimer = setTimeout(killLoader, 3500);
     cleanups.push(() => clearTimeout(loaderTimer));
 
     if (reduce) {
       killLoader();
-      document.documentElement.classList.add("no-anim");
+      html.classList.add("no-anim");
       $("#panL")?.setAttribute("transform", `translate(${CX - L} ${CY})`);
       $("#panR")?.setAttribute("transform", `translate(${CX + L} ${CY})`);
       $("#ok")?.setAttribute("opacity", "1");
@@ -80,7 +91,7 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
     }
 
     gsap.registerPlugin(ScrollTrigger);
-    const rtl = document.documentElement.dir === "rtl";
+    const rtl = html.dir === "rtl";
     const sign = rtl ? 1 : -1;
     const created: Element[] = [];
     const tickers: gsap.TickerCallback[] = [];
@@ -99,6 +110,7 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
         if (!target) return;
         e.preventDefault();
         lenis.scrollTo(target, { offset: id === "#top" ? 0 : -10, duration: 1.4 });
+        target.focus({ preventScroll: true });
       }),
     );
 
@@ -144,7 +156,7 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
 
       /* ===== hero balance ===== */
       const beam = $("#beam")!, panL = $("#panL")!, panR = $("#panR")!;
-      const st = { a: -16 };
+      const st = { a: late ? 0 : -16 };
       const setBeam = () => {
         const rad = (st.a * Math.PI) / 180, dx = L * Math.cos(rad), dy = L * Math.sin(rad);
         beam.setAttribute("transform", `rotate(${st.a} ${CX} ${CY})`);
@@ -172,22 +184,22 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
       $("#loadR")!.append(...cr);
       gsap.set([...cl, ...cr], { y: -420, opacity: 0 });
 
-      const heroWords = splits.get($("#h1")!)!;
-      gsap.set(heroWords, { yPercent: 110 });
-      gsap.set(".hero .fade", { opacity: 0, y: 24 });
-
       const intro = gsap.timeline({ defaults: { ease: "power3.out" } });
-      if (loader?.isConnected) {
-        const p = $<SVGPathElement>(".ld")!, len = p.getTotalLength();
+      if (!late) {
+        // Hide the hero text only when it has not been seen yet, then reveal it after the loader wipe.
+        const heroWords = splits.get($("#h1")!)!;
+        gsap.set(heroWords, { yPercent: 110 });
+        gsap.set(".hero .fade", { opacity: 0, y: 24 });
+        const loader = $(".loader")!, p = $<SVGPathElement>(".ld")!, len = p.getTotalLength();
         gsap.set(p, { strokeDasharray: len, strokeDashoffset: len });
         intro
           .to(p, { strokeDashoffset: 0, duration: 0.9, ease: "power2.inOut" })
-          .to(loader, { clipPath: "inset(0 0 100% 0)", duration: 0.8, ease: "expo.inOut", onComplete: killLoader }, "+=.1");
+          .to(loader, { clipPath: "inset(0 0 100% 0)", duration: 0.8, ease: "expo.inOut", onComplete: killLoader }, "+=.1")
+          .to(heroWords, { yPercent: 0, duration: 1.1, stagger: 0.07, ease: "expo.out" }, "-=.35")
+          .to(".hero .fade", { opacity: 1, y: 0, duration: 0.9, stagger: 0.1 }, "-=.7");
       }
       intro
-        .to(heroWords, { yPercent: 0, duration: 1.1, stagger: 0.07, ease: "expo.out" }, loader?.isConnected ? "-=.35" : 0)
-        .to(".hero .fade", { opacity: 1, y: 0, duration: 0.9, stagger: 0.1 }, "-=.7")
-        .to(cl[0], { y: 0, opacity: 1, duration: 0.55, ease: "bounce.out" }, "-=1")
+        .to(cl[0], { y: 0, opacity: 1, duration: 0.55, ease: "bounce.out" }, late ? 0.2 : "-=1")
         .to(st, { a: -22, duration: 0.35, onUpdate: setBeam }, "<.3")
         .to(cr[0], { y: 0, opacity: 1, duration: 0.55, ease: "bounce.out" }, "<.1")
         .to(st, { a: 0, duration: 0.9, ease: "elastic.out(1,.35)", onUpdate: setBeam }, "<.3")
@@ -235,8 +247,8 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
       const stEl = $("#statement")!;
       const stText = stEl.dataset.text ?? stEl.textContent!.trim();
       stEl.dataset.text = stText;
-      stEl.setAttribute("aria-label", stText);
-      stEl.innerHTML = stText.split(/\s+/).map((w) => `<span class="sw" aria-hidden="true">${esc(w)}</span>`).join(" ");
+      // Plain spans, not aria-hidden: a paragraph cannot carry an accessible name, so the words are the text.
+      stEl.innerHTML = stText.split(/\s+/).map((w) => `<span class="sw">${esc(w)}</span>`).join(" ");
       gsap.to("#statement .sw", { opacity: 1, stagger: 0.5, ease: "none", scrollTrigger: { trigger: stEl, start: "top 75%", end: "bottom 45%", scrub: true } });
 
       const mm = gsap.matchMedia();

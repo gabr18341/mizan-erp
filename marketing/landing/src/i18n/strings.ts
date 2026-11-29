@@ -1,4 +1,4 @@
-// Generated from the original static page (marketing/landing/index.html), then maintained by hand.
+// Extracted from the first static version of the page (PR #3), now maintained by hand.
 // Arabic is the source language; English must define every Arabic key.
 
 export const ar = {

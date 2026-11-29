@@ -13,7 +13,8 @@ export function Nav({ lang, t, x, links }: SectionProps) {
           <li><a href="#pricing">{t.nav3}</a></li>
           <li><a href="#faq">{t.nav4}</a></li>
         </ul>
-        <a className="lang" id="lang" href={localePath(other)} hrefLang={other} lang={other} aria-label={x.switchAria}>{x.switchLabel}</a>
+        {/* A plain link on purpose: a full load gives the other language a fresh page for its animations. */}
+        <a className="lang" id="lang" href={localePath(other)} hrefLang={other} lang={other} aria-label={`${x.switchLabel} – ${x.switchAria}`}>{x.switchLabel}</a>
         <a className="btn magnetic" href={links.signup}><span className="lbl"><span>{t.navCta}</span></span></a>
       </div>
     </header>
