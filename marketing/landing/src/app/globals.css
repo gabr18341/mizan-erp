@@ -64,8 +64,9 @@ html[dir] .cursor{left:0;right:auto}
 .nav.hide{transform:translateY(-110%)}
 .nav.solid{background:var(--deep);border-bottom:1px solid var(--line)}
 .nav .wrap{display:flex;align-items:center;gap:28px;height:76px}
-.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:600 22px/1 var(--fd)}
-.brand svg{width:34px;height:34px}
+.brand{display:flex;align-items:center;min-height:44px;text-decoration:none}
+.brand .logo{height:38px;width:auto;aspect-ratio:932/539;--logo-ink:#fff}
+.foot .brand .logo{height:30px}
 .nav ul{display:flex;gap:26px;list-style:none;margin:0;padding:0;margin-inline-start:auto}
 .nav ul a{text-decoration:none;font-size:15px;color:var(--soft);position:relative}
 .nav ul a::after{content:"";position:absolute;inset-inline:0;bottom:-4px;height:1.5px;background:var(--gold);transform:scaleX(0);transition:transform .4s var(--ease)}
@@ -96,7 +97,7 @@ html[dir=rtl] .hero .scroll-cue{transform:translateX(50%)}
 .marquee{background:var(--gold);color:var(--deep);overflow:hidden;padding-block:22px;font:500 clamp(22px,3vw,40px)/1 var(--fd)}
 .mq-row{display:flex;width:max-content;gap:0}
 .mq-row span{display:inline-flex;align-items:center;gap:28px;padding-inline-end:28px;white-space:nowrap}
-.mq-row svg{width:.9em;height:.9em}
+.mq-row svg{height:.8em;width:auto;aspect-ratio:368/196;--logo-gold:currentColor}
 .marquee .mq-row+.mq-row{margin-top:14px;opacity:.55}
 
 /* statement */
@@ -263,7 +264,7 @@ details .ans{padding:0 0 26px;color:var(--muted);max-width:40em;font-size:16.5px
 .final h2{font-size:clamp(48px,9vw,140px);line-height:1}
 .final .lead{margin:26px auto 0}
 .final .ctas{justify-content:center}
-.final .mark{width:clamp(90px,12vw,150px);margin:0 auto 40px}
+.final .mark{width:clamp(110px,14vw,180px);aspect-ratio:368/196;margin:0 auto 40px}
 .foot{margin-top:clamp(90px,12vw,150px);padding-top:30px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:20px 40px;justify-content:space-between;align-items:center;font-size:14.5px;color:var(--soft);text-align:start}
 .foot nav{display:flex;flex-wrap:wrap;gap:22px}
 .foot a{text-decoration:none}.foot a:hover{color:var(--tint)}

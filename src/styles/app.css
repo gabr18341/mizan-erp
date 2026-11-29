@@ -34,7 +34,11 @@ textarea.mz-field__input { min-height: 88px; }
 /* Auth pages */
 .mz-auth { min-height: 100dvh; display: grid; place-items: center; padding: var(--space-6) var(--space-4); }
 .mz-auth__box { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: var(--space-6); }
-.mz-brand { font-family: var(--font-display); font-weight: 450; font-size: 32px; line-height: 1.2; color: var(--ink); text-decoration: none; }
+/* Logo: inline SVG (components/brand/BrandLogo). Height sets the size; the aspect ratio keeps the width. */
+.mz-logo { display: block; width: auto; flex: none; }
+.mz-logo--mark { aspect-ratio: 932 / 539; }
+.mz-logo--full { aspect-ratio: 932 / 620; }
+.mz-logo--auth { height: 56px; margin-block-end: var(--space-2); }
 
 /* App shell */
 .mz-shell { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
@@ -73,5 +77,6 @@ textarea.mz-field__input { min-height: 88px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
-.mz-brand--sm { font-size: 22px; }
+.mz-brand-link { display: inline-flex; align-items: center; min-block-size: 44px; padding-inline: 2px; }
+.mz-logo--top { height: 30px; }
 [hidden] { display: none !important; }

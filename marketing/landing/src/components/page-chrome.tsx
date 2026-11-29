@@ -1,3 +1,8 @@
+import { LOGO_GOLD, LOGO_INK, LOGO_VIEWBOX_MARK } from "./logo-paths";
+
+// The logo artwork is defined once: #i-logo shows the whole word, #i-mark crops its scale (beam, pans, fulcrum).
+const SCALE_VIEWBOX = "280 244 368 196";
+
 export function PageChrome() {
   return (
     <>
@@ -8,7 +13,14 @@ export function PageChrome() {
 
       {/* symbols */}
       <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
-        <symbol id="i-mark" viewBox="0 0 40 40"><path d="M20 7v24M11 33h18M6 13h28M6 13l-4 10h8zM34 13l-4 10h8z" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /><circle cx="20" cy="7" r="2.4" fill="#c8913a" /></symbol>
+        <defs>
+          <g id="mz-logo-art">
+            <path style={{ fill: "var(--logo-ink, currentColor)" }} fillRule="evenodd" d={LOGO_INK} />
+            <path style={{ fill: "var(--logo-gold, #c8913a)" }} fillRule="evenodd" d={LOGO_GOLD} />
+          </g>
+        </defs>
+        <symbol id="i-logo" viewBox={LOGO_VIEWBOX_MARK}><use href="#mz-logo-art" /></symbol>
+        <symbol id="i-mark" viewBox={SCALE_VIEWBOX}><use href="#mz-logo-art" /></symbol>
         <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></symbol>
         <symbol id="i-wa" viewBox="0 0 24 24"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 18.8z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><path d="M9.2 8.6c.2-.5.6-.5.9-.5h.4c.2 0 .4.1.5.4l.6 1.5c.1.2 0 .4-.1.6l-.5.6c.4.8 1.2 1.6 2 2l.6-.5c.2-.1.4-.2.6-.1l1.5.6c.3.1.4.3.4.5v.4c0 .3 0 .7-.5.9-.6.3-1.7.4-3.2-.5a8 8 0 0 1-2.8-2.8c-.9-1.5-.8-2.6-.4-3.1z" fill="currentColor" /></symbol>
         <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></symbol>

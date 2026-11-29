@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LOGO_GOLD, LOGO_INK, LOGO_VIEWBOX_MARK } from "@/components/logo-paths";
 import { fontVariables } from "./fonts";
 import "./globals.css";
 
@@ -14,9 +15,10 @@ export default function GlobalNotFound() {
     <html lang="ar" dir="rtl" className={fontVariables}>
       <body>
         <main className="wrap" style={{ minHeight: "100svh", display: "grid", placeContent: "center", gap: "28px", textAlign: "center" }}>
-          <svg viewBox="0 0 40 40" aria-hidden="true" style={{ width: 72, height: 72, margin: "0 auto", color: "#dcedea" }}>
-            <path d="M20 7v24M11 33h18M6 13h28M6 13l-4 10h8zM34 13l-4 10h8z" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx="20" cy="7" r="2.4" fill="#c8913a" />
+          {/* This page has its own root layout, so it draws the logo inline instead of using the sprite. */}
+          <svg viewBox={LOGO_VIEWBOX_MARK} aria-hidden="true" style={{ height: 64, width: "auto", aspectRatio: "932 / 539", margin: "0 auto" }}>
+            <path style={{ fill: "#ffffff" }} fillRule="evenodd" d={LOGO_INK} />
+            <path style={{ fill: "#c8913a" }} fillRule="evenodd" d={LOGO_GOLD} />
           </svg>
           <h1 style={{ fontSize: "clamp(34px,5vw,56px)" }}>هذه الصفحة غير موجودة.</h1>
           <p className="lead" lang="en" dir="ltr" style={{ margin: "0 auto" }}>This page does not exist.</p>

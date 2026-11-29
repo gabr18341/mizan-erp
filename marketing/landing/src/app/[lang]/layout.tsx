@@ -32,7 +32,10 @@ export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Prom
       description: x.metaDescription,
       url: localePath(lang),
       locale: lang === "ar" ? "ar_SD" : "en_US",
+      // Static images: the Arabic line is shaped offline (next/og does not join Arabic letters).
+      images: [{ url: `/og-${lang}.png`, width: 1200, height: 630, alt: x.ogImageAlt }],
     },
+    twitter: { card: "summary_large_image", images: [{ url: `/og-${lang}.png`, alt: x.ogImageAlt }] },
   };
 }
 
