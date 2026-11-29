@@ -1,7 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
-import { isRecoverySession } from "@/lib/actions/auth-recovery";
+import { recoveryGate } from "@/lib/actions/auth-recovery";
 import { mapAuthError } from "@/lib/actions/auth-errors";
 import type { OtpType } from "@/lib/actions/auth-confirm";
 import { fail, ok, toActionError } from "@/lib/actions/result";
@@ -52,11 +52,20 @@ export const platformRepo = {
     return error || !data?.claims.sub ? null : data.claims.sub;
   },
 
-  /** True only for a session created by verifying a recovery link (JWT `amr` checked via getClaims), and still fresh. */
-  async hasRecoverySession(): Promise<boolean> {
+  /**
+   * True only for a fresh session made by verifying a recovery link: the otp/recovery `amr` (server-validated getClaims)
+   * plus the `mz_recovery` cookie value (passed by the page) bound to this session's `session_id`. See auth-recovery.ts.
+   */
+  async hasRecoverySession(cookie: string | undefined): Promise<boolean> {
     const db = await createServerClient();
     const { data, error } = await db.auth.getClaims();
-    return !error && isRecoverySession(data?.claims.amr, Math.floor(Date.now() / 1000));
+    if (error || !data) return false;
+    return recoveryGate({
+      amr: data.claims.amr,
+      sessionId: data.claims.session_id,
+      cookie,
+      nowSeconds: Math.floor(Date.now() / 1000),
+    });
   },
 
   onboardingCreateCompany: (payload: Json) =>
@@ -187,11 +196,16 @@ export const platformRepo = {
   // Sign-in, sign-up, resend and recovery run in the browser (src/lib/auth/browser-auth.ts) so Supabase rate-limits
   // per end-user IP. The server only verifies emailed links (cookies are set here) and signs out.
 
-  /** Verifies the token hash of an emailed link (/auth/confirm); on success the session cookies are set. */
+  /**
+   * Verifies the token hash of an emailed link (/auth/confirm); on success the session cookies are set.
+   * Returns the new session's `session_id` (from getClaims) so the route can bind the recovery cookie to it.
+   */
   async verifyOtp(tokenHash: string, type: OtpType): Promise<ActionResult<Json>> {
     const db = await createServerClient();
     const { error } = await db.auth.verifyOtp({ token_hash: tokenHash, type });
-    return error ? mapAuthError(error) : ok(null);
+    if (error) return mapAuthError(error);
+    const { data } = await db.auth.getClaims();
+    return ok({ sessionId: data?.claims.session_id ?? null });
   },
 
   async signOut(): Promise<ActionResult<Json>> {

@@ -30,7 +30,7 @@ type Res = Promise<ActionResult<Json>>;
 export function makePlatformService(repo: PlatformRepo) {
   return {
     currentUserId: () => repo.currentUserId(),
-    hasRecoverySession: () => repo.hasRecoverySession(),
+    hasRecoverySession: (cookie: string | undefined) => repo.hasRecoverySession(cookie),
 
     // Sign-in, sign-up, resend and recovery are browser calls (src/lib/auth/browser-auth.ts); the server verifies links.
     confirmEmail: (tokenHash: string, type: OtpType): Res => repo.verifyOtp(tokenHash, type),

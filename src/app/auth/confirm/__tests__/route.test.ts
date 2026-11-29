@@ -21,7 +21,7 @@ const dest = (res: Response) => location(res).pathname + location(res).search;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  service.confirmEmail.mockResolvedValue({ ok: true, data: null, warnings: [] });
+  service.confirmEmail.mockResolvedValue({ ok: true, data: { sessionId: "sid-1" }, warnings: [] });
 });
 
 describe("GET /auth/confirm changes nothing", () => {
@@ -82,6 +82,27 @@ describe("POST /auth/confirm verifies", () => {
       expect(location(res).origin, next).toBe(ORIGIN);
       expect(location(res).pathname, next).toBe("/");
     }
+  });
+
+  it("sets the recovery cookie (value = new session_id) only after a successful recovery verify", async () => {
+    const res = await post({ token_hash: "h", type: "recovery", next: "/reset-password" });
+    const c = res.headers.get("set-cookie")!;
+    expect(c).toMatch(/^mz_recovery=sid-1;/);
+    expect(c).toMatch(/Path=\/reset-password/i);
+    expect(c).toMatch(/HttpOnly/i);
+    expect(c).toMatch(/SameSite=lax/i);
+    expect(c).toMatch(/Max-Age=900/);
+    expect(c).toMatch(/Secure/i); // the test origin is https
+  });
+
+  it("no recovery cookie for other types, a failed verify, or a verify without a session id", async () => {
+    for (const type of ["signup", "email", "email_change", "invite", "magiclink"]) {
+      expect((await post({ token_hash: "h", type })).headers.get("set-cookie"), type).toBeNull();
+    }
+    service.confirmEmail.mockResolvedValue({ ok: false, code: "UNKNOWN" });
+    expect((await post({ token_hash: "h", type: "recovery" })).headers.get("set-cookie")).toBeNull();
+    service.confirmEmail.mockResolvedValue({ ok: true, data: { sessionId: null }, warnings: [] });
+    expect((await post({ token_hash: "h", type: "recovery" })).headers.get("set-cookie")).toBeNull();
   });
 
   it("a failed verification (expired or used link) goes to /login?error=link_invalid", async () => {

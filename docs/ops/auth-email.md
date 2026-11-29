@@ -11,8 +11,11 @@ The local stack (`supabase start`) already uses the same templates through `supa
 4. Supabase, Authentication > URL Configuration: set Site URL and Redirect URLs (below).
 5. Supabase, Authentication > Sign In / Providers > Email: turn ON "Secure password change" (local stack: `secure_password_change = true`, already set).
    What it does: a session older than about 24 hours must re-authenticate before it may change the password. It does NOT require a recovery session.
-   Our real control is the recovery-only gate on `/reset-password` (the page only opens for a session created by a fresh recovery link, checked server-side
-   from the `amr` claim). A fresh ordinary session could still call the Supabase API directly to change its password; that is a Supabase limit.
+   The gate on `/reset-password` is a UX gate, not the security boundary. It opens only for a fresh session (under 15 minutes) whose `amr` claim is
+   `otp` or `recovery` (GoTrue reports `otp` for a session made by a recovery link; measured on the local stack) AND that carries the httpOnly cookie
+   `mz_recovery`, which `/auth/confirm` sets only after a successful recovery verify and which must equal the session's `session_id`.
+   The security comes from two facts: only the owner of the mailbox can obtain a fresh `otp` session, and "Secure password change" forces any older session
+   to re-authenticate. A fresh ordinary session could still call the Supabase API directly to change its password; that is a Supabase limit.
 6. Supabase, Authentication > Email Templates: paste the three templates and subjects (below). Send yourself a sign-up and a reset to check them.
 7. Vercel project env: confirm `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` point at the same project you just configured.
 8. CAPTCHA, last (section "CAPTCHA"): both sides together, or sign-in breaks.

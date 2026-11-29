@@ -8,7 +8,7 @@ import { dbSkipReason, probeSupabase, SUPABASE_URL } from "./support";
 // real person: the mailbox is the stack's own catcher and the addresses are @mizan.test.
 //
 // Proves end to end: the recovery link lands on the /auth/verify interstitial, its button POST passes the
-// same-origin check in a real browser (Origin is not "null"), GoTrue's recovery session carries amr=recovery so
+// same-origin check in a real browser (Origin is not "null"), GoTrue's recovery session carries amr=otp and the recovery cookie is set, so
 // /reset-password opens, and an ordinary session does not.
 
 const MAILBOX = process.env.E2E_MAILBOX_URL?.replace(/\/$/, "");
@@ -52,7 +52,7 @@ test.describe("real mail from the local stack", () => {
   });
   test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
 
-  test("password recovery: mail -> interstitial -> confirm -> /reset-password (amr=recovery) -> new password -> sign in", async ({ page, context }) => {
+  test("password recovery: mail -> interstitial -> confirm -> /reset-password (amr=otp + recovery cookie) -> new password -> sign in", async ({ page, context }) => {
     const email = `mb-rec-${stamp()}@mizan.test`;
     const oldPassword = "Old-pass-" + stamp();
     const newPassword = "New-pass-" + stamp();
@@ -83,25 +83,6 @@ test.describe("real mail from the local stack", () => {
     // ... the button verifies it: the POST must carry a real Origin, so the same-origin check passes.
     await page.getByRole("button", { name: "تأكيد" }).click();
     await expect(page).toHaveURL(/\/reset-password$/);
-    // Diagnostic: the reset page streams and may still redirect client-side if the recovery gate refuses.
-    await page.waitForLoadState("networkidle");
-    console.log("[mailbox] url after confirm:", page.url());
-    {
-      // Diagnostic: decode the session cookie's access token and print only its amr/aal claims (no token is logged).
-      const parts = (await page.context().cookies())
-        .filter((c) => /^sb-.*-auth-token(\.\d+)?$/.test(c.name))
-        .sort((a, b) => a.name.localeCompare(b.name));
-      console.log("[mailbox] auth cookies:", parts.map((c) => c.name).join(","));
-      try {
-        let raw = parts.map((c) => c.value).join("");
-        if (raw.startsWith("base64-")) raw = Buffer.from(raw.slice(7), "base64url").toString("utf8");
-        const session = JSON.parse(raw) as { access_token?: string };
-        const payload = JSON.parse(Buffer.from((session.access_token ?? "").split(".")[1] ?? "", "base64url").toString("utf8"));
-        console.log("[mailbox] claims:", JSON.stringify({ amr: payload.amr, aal: payload.aal, iat: payload.iat, now: Math.floor(Date.now() / 1000) }));
-      } catch (e) {
-        console.log("[mailbox] could not decode session cookie:", (e as Error).message);
-      }
-    }
     await expect(page.getByRole("heading", { name: "اختر كلمة مرور جديدة" })).toBeVisible();
 
     await page.getByLabel("كلمة المرور الجديدة", { exact: true }).fill(newPassword);

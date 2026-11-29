@@ -7,6 +7,7 @@ import type { FormEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
+import { clearRecoveryAction } from "../actions";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { resetClient } from "./auth-client";
 
@@ -20,7 +21,9 @@ export function ResetPasswordForm() {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
-    await form.submit({ password: String(data.get("password")), confirm: String(data.get("confirm")) });
+    const res = await form.submit({ password: String(data.get("password")), confirm: String(data.get("confirm")) });
+    // The password changed: close the recovery window (best effort; it also expires on its own after 15 minutes).
+    if (res?.ok) await clearRecoveryAction().catch(() => undefined);
   }
 
   // Success message first, then on to the account (the recovery session is a normal signed-in session).

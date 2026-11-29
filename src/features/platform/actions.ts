@@ -1,7 +1,9 @@
 "use server";
 
+import { cookies } from "next/headers";
 import type { z } from "zod";
-import { fail, validationFailed } from "@/lib/actions/result";
+import { RECOVERY_COOKIE, RECOVERY_COOKIE_PATH } from "@/lib/actions/auth-recovery";
+import { fail, ok, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
 import { platformService } from "./service";
@@ -67,6 +69,12 @@ export async function approveTerminalAction(input: z.input<typeof approveTermina
 }
 
 // Sign-in, sign-up, resend and password recovery run in the browser (src/lib/auth/browser-auth.ts), not as Actions.
+/** Ends the recovery window once the password has changed (the cookie is httpOnly, so only the server can clear it). */
+export async function clearRecoveryAction() {
+  (await cookies()).delete({ name: RECOVERY_COOKIE, path: RECOVERY_COOKIE_PATH });
+  return ok(null);
+}
+
 export async function logoutAction() {
   return platformService.signOut();
 }

@@ -109,19 +109,23 @@ describe("list reads", () => {
 });
 
 describe("auth (server side)", () => {
-  it("hasRecoverySession needs the recovery amr claim from getClaims", async () => {
+  it("hasRecoverySession needs a fresh otp amr AND the cookie equal to the session_id", async () => {
     const now = Math.floor(Date.now() / 1000);
-    db.claims.mockResolvedValue({ data: { claims: { sub: "u", amr: [{ method: "recovery", timestamp: now - 10 }] } }, error: null });
-    expect(await platformRepo.hasRecoverySession()).toBe(true);
-    db.claims.mockResolvedValue({ data: { claims: { sub: "u", amr: [{ method: "password", timestamp: now }] } }, error: null });
-    expect(await platformRepo.hasRecoverySession()).toBe(false);
+    const claims = (method: string, sid = "s-1") => ({ data: { claims: { sub: "u", session_id: sid, amr: [{ method, timestamp: now - 10 }] } }, error: null });
+    db.claims.mockResolvedValue(claims("otp"));
+    expect(await platformRepo.hasRecoverySession("s-1")).toBe(true);
+    expect(await platformRepo.hasRecoverySession(undefined)).toBe(false);
+    expect(await platformRepo.hasRecoverySession("other-session")).toBe(false);
+    db.claims.mockResolvedValue(claims("password"));
+    expect(await platformRepo.hasRecoverySession("s-1")).toBe(false);
     db.claims.mockResolvedValue({ data: null, error: { message: "x" } });
-    expect(await platformRepo.hasRecoverySession()).toBe(false);
+    expect(await platformRepo.hasRecoverySession("s-1")).toBe(false);
   });
 
   it("verifyOtp passes the token hash and type to the server client; success is ok", async () => {
     db.verifyOtp.mockResolvedValue({ error: null });
-    expect(await platformRepo.verifyOtp("hash-1", "recovery")).toMatchObject({ ok: true });
+    db.claims.mockResolvedValue({ data: { claims: { session_id: "s-9" } }, error: null });
+    expect(await platformRepo.verifyOtp("hash-1", "recovery")).toMatchObject({ ok: true, data: { sessionId: "s-9" } });
     expect(db.verifyOtp).toHaveBeenCalledWith({ token_hash: "hash-1", type: "recovery" });
   });
 

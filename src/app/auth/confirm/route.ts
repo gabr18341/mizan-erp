@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { platformService } from "@/features/platform/service";
 import { confirmTarget, normalizeNext, parseOtpType } from "@/lib/actions/auth-confirm";
+import { RECOVERY_COOKIE, RECOVERY_COOKIE_PATH, RECOVERY_MAX_AGE_SECONDS } from "@/lib/actions/auth-recovery";
 
 // Emailed links (sign-up confirmation, password recovery, email change, invite) point here.
 //  - GET changes nothing: mail scanners that pre-open links must not spend the one-time token. It forwards to the
@@ -65,5 +66,17 @@ export async function POST(request: NextRequest) {
   if (!tokenHash || !type) return redirect(INVALID, 303, origin);
 
   const res = await platformService.confirmEmail(tokenHash, type);
-  return redirect(res.ok ? confirmTarget(type, field("next"), origin) : INVALID, 303, origin);
+  const response = redirect(res.ok ? confirmTarget(type, field("next"), origin) : INVALID, 303, origin);
+  // Recovery only: mark THIS session as the recovery session (value = its session_id) for the /reset-password gate.
+  const sessionId = res.ok ? (res.data as { sessionId?: string | null } | null)?.sessionId : null;
+  if (res.ok && type === "recovery" && sessionId) {
+    response.cookies.set(RECOVERY_COOKIE, sessionId, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: origin.startsWith("https:"),
+      path: RECOVERY_COOKIE_PATH,
+      maxAge: RECOVERY_MAX_AGE_SECONDS,
+    });
+  }
+  return response;
 }
