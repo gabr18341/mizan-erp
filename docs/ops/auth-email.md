@@ -9,7 +9,10 @@ The local stack (`supabase start`) already uses the same templates through `supa
 2. Resend: add the sending domain `auth.<domain>`, add the DNS records Resend lists (SPF, DKIM, return-path), wait for "Verified", create an API key restricted to sending.
 3. Supabase, Authentication > SMTP Settings: enable custom SMTP with the values below. Send a test message to yourself.
 4. Supabase, Authentication > URL Configuration: set Site URL and Redirect URLs (below).
-5. Supabase, Authentication > Sign In / Providers > Email: turn ON "Secure password change" (local stack: `secure_password_change = true`, already set). It is the control that stops a password change from a session that did not just come through a recovery link; the page gate alone is only UX.
+5. Supabase, Authentication > Sign In / Providers > Email: turn ON "Secure password change" (local stack: `secure_password_change = true`, already set).
+   What it does: a session older than about 24 hours must re-authenticate before it may change the password. It does NOT require a recovery session.
+   Our real control is the recovery-only gate on `/reset-password` (the page only opens for a session created by a fresh recovery link, checked server-side
+   from the `amr` claim). A fresh ordinary session could still call the Supabase API directly to change its password; that is a Supabase limit.
 6. Supabase, Authentication > Email Templates: paste the three templates and subjects (below). Send yourself a sign-up and a reset to check them.
 7. Vercel project env: confirm `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` point at the same project you just configured.
 8. CAPTCHA, last (section "CAPTCHA"): both sides together, or sign-in breaks.

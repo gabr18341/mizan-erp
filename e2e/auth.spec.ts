@@ -155,7 +155,7 @@ test.describe("no database needed", () => {
     await expect(page.getByRole("alert").filter({ hasText: "محاولات كثيرة" })).toBeVisible();
   });
 
-  test("security headers are on every route; invite links send no referrer", async ({ request }) => {
+  test("security headers are on every route; invite links send no cross-site referrer", async ({ request }) => {
     for (const path of ["/", "/login", "/forgot-password"]) {
       const res = await request.get(path, { maxRedirects: 0 });
       const h = res.headers();
@@ -166,7 +166,7 @@ test.describe("no database needed", () => {
       expect(h["permissions-policy"], path).toBe("camera=(), microphone=(), geolocation=()");
     }
     const invite = await request.get("/invite/x", { maxRedirects: 0 });
-    expect(invite.headers()["referrer-policy"]).toBe("no-referrer");
+    expect(invite.headers()["referrer-policy"]).toBe("same-origin");
     expect(invite.headers()["x-frame-options"]).toBe("DENY");
   });
 });

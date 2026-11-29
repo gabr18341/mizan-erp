@@ -95,11 +95,24 @@ describe("POST /auth/confirm verifies", () => {
       { origin: "https://app.example.evil.example", host: "app.example" },
       { host: "app.example" },
       { origin: "null", host: "app.example" },
+      { origin: "null", host: "app.example", "sec-fetch-site": "cross-site" },
+      { origin: "https://evil.example", host: "app.example", "sec-fetch-site": "same-origin" }, // a wrong Origin is never rescued
+      { host: "app.example", "sec-fetch-site": "same-site" },
     ];
     for (const headers of cases) {
       expect(dest(await post({ token_hash: "h1", type: "signup" }, headers)), JSON.stringify(headers)).toBe("/login?error=link_invalid");
     }
     expect(service.confirmEmail).not.toHaveBeenCalled();
+  });
+
+  it("accepts Sec-Fetch-Site: same-origin when Origin is absent or null", async () => {
+    const cases: Record<string, string>[] = [
+      { host: "app.example", "sec-fetch-site": "same-origin" },
+      { origin: "null", host: "app.example", "sec-fetch-site": "same-origin" },
+    ];
+    for (const headers of cases) {
+      expect(dest(await post({ token_hash: "h", type: "signup", next: "/onboarding" }, headers))).toBe("/onboarding");
+    }
   });
 
   it("honours x-forwarded-host behind a proxy", async () => {

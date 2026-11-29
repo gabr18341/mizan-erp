@@ -11,10 +11,15 @@ export const SECURITY_HEADERS: Header[] = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
-/** Invite links carry a secret token in the path: never send it onward in a Referer header. */
-export const INVITE_HEADERS: Header[] = [{ key: "Referrer-Policy", value: "no-referrer" }];
+/**
+ * Invite links carry a secret token in the path, and /auth/* pages a one-time token in the query: neither may go
+ * onward in a Referer header. `same-origin` sends no referrer to other sites, but unlike `no-referrer` it keeps a real
+ * `Origin` on same-origin POSTs. Under `no-referrer` a form POST (the /auth/verify button) and Next Server Actions
+ * (invite accept) send `Origin: null`, which their same-origin checks refuse. Never use `no-referrer` on a route that POSTs.
+ */
+export const INVITE_HEADERS: Header[] = [{ key: "Referrer-Policy", value: "same-origin" }];
 
-/** Emailed-link pages carry a one-time token in the query string: never send it onward in a Referer header. */
+/** Emailed-link pages: see INVITE_HEADERS. */
 const AUTH_LINK_SOURCES = ["/auth/:path*"];
 
 /** Order matters: for the same key the later entry wins, so the /invite rule overrides the global Referrer-Policy. */

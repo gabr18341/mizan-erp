@@ -31,10 +31,13 @@ export async function GET(request: NextRequest) {
   return redirect(`/auth/verify?${verify.toString()}`, 307, origin);
 }
 
-/** Same-origin check for the POST: the Origin header must match the host the visitor reached us on. */
+/**
+ * Same-origin check for the POST: the Origin header must match the host the visitor reached us on. When Origin is
+ * absent (some browsers omit it) or "null", the unforgeable `Sec-Fetch-Site: same-origin` is accepted instead.
+ */
 function sameOrigin(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
-  if (!origin) return false;
+  if (!origin || origin === "null") return request.headers.get("sec-fetch-site") === "same-origin";
   const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? request.nextUrl.host;
   try {
     return new URL(origin).host === host;

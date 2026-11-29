@@ -214,6 +214,8 @@ jobs:
         env:
           # The DB-backed specs (platform flows and the sign-up check) must run here: unreachable Supabase or email confirmation fails instead of skipping.
           E2E_REQUIRE_SUPABASE: "1"
+          # Local stack mail catcher (Mailpit): enables the real confirm / recovery email specs (e2e/mailbox.spec.ts).
+          E2E_MAILBOX_URL: http://127.0.0.1:54324
         run: pnpm e2e
       - name: Upload traces on failure
         if: failure()
