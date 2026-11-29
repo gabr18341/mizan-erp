@@ -1,0 +1,5 @@
+# The owner reviews every change to CI and to the database schema.
+# Code-owner review is not enforced yet (one maintainer cannot approve their own pull request); see docs/ops/github-protection.md.
+/.github/CODEOWNERS        @gabr18341
+/.github/workflows/ci.yml  @gabr18341
+/supabase/migrations/      @gabr18341
