@@ -83,6 +83,9 @@ test.describe("real mail from the local stack", () => {
     // ... the button verifies it: the POST must carry a real Origin, so the same-origin check passes.
     await page.getByRole("button", { name: "تأكيد" }).click();
     await expect(page).toHaveURL(/\/reset-password$/);
+    // Diagnostic: the reset page streams and may still redirect client-side if the recovery gate refuses.
+    await page.waitForLoadState("networkidle");
+    console.log("[mailbox] url after confirm:", page.url());
     await expect(page.getByRole("heading", { name: "اختر كلمة مرور جديدة" })).toBeVisible();
 
     await page.getByLabel("كلمة المرور الجديدة", { exact: true }).fill(newPassword);

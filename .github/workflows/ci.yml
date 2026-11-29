@@ -217,6 +217,13 @@ jobs:
           # Local stack mail catcher (Mailpit): enables the real confirm / recovery email specs (e2e/mailbox.spec.ts).
           E2E_MAILBOX_URL: http://127.0.0.1:54324
         run: pnpm e2e
+      - name: Print failure page snapshots
+        # Artifacts are not always downloadable; the page snapshot in the log is enough to diagnose most failures.
+        if: failure()
+        run: |
+          for f in $(find test-results -name error-context.md 2>/dev/null); do
+            echo "===BEGIN $f==="; cat "$f"; echo "===END $f==="
+          done
       - name: Upload traces on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
