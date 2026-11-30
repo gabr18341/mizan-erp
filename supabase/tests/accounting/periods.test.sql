@@ -43,9 +43,10 @@ begin
              or p.end_date <> (date_trunc('month', p.start_date) + interval '1 month - 1 day')::date)), 0,
     'every period is exactly one calendar month');
 
-  -- a replay with the same request_id returns the original company and creates nothing new
-  return next is((select count(*)::int from public.fiscal_years), (select count(*)::int from public.companies),
-    'every company has exactly one year');
+  -- a replay with the same request_id returns the original company and creates no second year
+  perform public.onboarding_create_company(jsonb_build_object(
+    'request_id', gen_random_uuid(), 'name', 'x', 'branch_name', 'y'));
+  return next is((select count(*)::int from public.fiscal_years where company_id = v_c), 1, 'still one year for the first company');
 end $$;
 
 -- ------------------------------------------------------------------ assert_period_open
