@@ -28,6 +28,6 @@ export default defineConfig({
     // Never reuse a server: one started without MIZAN_DESIGN_PREVIEW would 404 the /design previews.
     reuseExistingServer: false,
     // Enables the sample-data /design previews used by the RTL and screenshot specs.
-    env: { MIZAN_DESIGN_PREVIEW: "1" },
+    env: { MIZAN_DESIGN_PREVIEW: "1", NEXT_PUBLIC_SIGNUP_OPEN: "1" }, // e2e covers the open sign-up form
   },
 });
