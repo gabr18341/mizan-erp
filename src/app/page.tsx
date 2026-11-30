@@ -12,7 +12,5 @@ export default function Home() {
 }
 
 async function Router(): Promise<never> {
-  if (!(await platformService.currentUserId())) redirect("/login");
-  const [first] = await platformService.myCompanies();
-  return redirect(first ? `/${first.id}` : "/onboarding");
+  return redirect(await platformService.homePath());
 }

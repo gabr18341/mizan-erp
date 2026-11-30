@@ -87,9 +87,26 @@ test.describe("real mail from the local stack", () => {
 
     await page.getByLabel("كلمة المرور الجديدة", { exact: true }).fill(newPassword);
     await page.getByLabel("أعد كتابة كلمة المرور الجديدة").fill(newPassword);
+    // The confirmation is on screen while the Server Action that ends the recovery window is in flight, then stays until
+    // the destination renders. On a fast runner that is a few dozen ms, so the action is held until the message has been
+    // seen (otherwise the assertion races the navigation). The redirect goes straight to /onboarding, never through "/",
+    // whose empty prerendered shell would swap the message for a blank page (Next keeps the old route only hidden).
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/reset-password", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    const visited: string[] = [];
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
+    });
     await page.getByRole("button", { name: "احفظ كلمة المرور" }).click();
     await expect(page.getByText("تم تغيير كلمة المرور")).toBeVisible();
+    release();
     await page.waitForURL("**/onboarding", { timeout: 20_000 });
+    await page.unroute("**/reset-password");
+    expect(visited).not.toContain("/");
 
     // The new password signs in; the old one no longer does.
     await context.clearCookies();

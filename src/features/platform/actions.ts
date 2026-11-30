@@ -72,12 +72,15 @@ export async function approveTerminalAction(input: z.input<typeof approveTermina
 // Sign-in, sign-up, resend and password recovery run in the browser (src/lib/auth/browser-auth.ts), not as Actions.
 /**
  * Ends the recovery window once the password has changed (the cookie is httpOnly, so only the server can clear it) and
- * leaves for "/" (onboarding or the company). It must redirect: deleting the cookie makes Next re-render the current route,
- * and the gated /reset-password would send the visitor to /forgot-password.
+ * leaves for the visitor's home (onboarding or the company). It must redirect: deleting the cookie makes Next re-render the
+ * current route, and the gated /reset-password would send the visitor to /forgot-password.
+ * It redirects straight to the destination, not to "/": "/" only redirects again, and its prerendered shell is empty, so
+ * the router would swap the "password changed" message for a blank page while "/" resolves (Cache Components keeps the
+ * old route only as a hidden copy). Going straight there keeps the message on screen until the destination renders.
  */
 export async function clearRecoveryAction(): Promise<never> {
   (await cookies()).delete({ name: RECOVERY_COOKIE, path: RECOVERY_COOKIE_PATH });
-  redirect("/");
+  redirect(await platformService.homePath());
 }
 
 export async function logoutAction() {
