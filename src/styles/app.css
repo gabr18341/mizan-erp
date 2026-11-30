@@ -143,6 +143,7 @@ textarea.mz-field__input { min-height: 88px; }
 /* Secondary table columns appear from desktop width; the primary columns stay readable on a phone. */
 @media (max-width: 1023px) { .mz-hide-sm { display: none; } }
 .mz-col-name { min-width: 170px; }
+@media (max-width: 599px) { .mz-col-name { min-width: 130px; } }
 .mz-banner .mz-btn { white-space: nowrap; flex: none; }
 @media (min-width: 1024px) { .mz-line__label:not(.is-first) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
 @media (max-width: 1023px) {
@@ -157,4 +158,9 @@ textarea.mz-field__input { min-height: 88px; }
 @media (max-width: 599px) {
   .mz-seg { display: flex; flex-direction: column; align-self: stretch; }
   .mz-seg label + label { border-inline-start: 0; border-block-start: 1px solid var(--edge); }
+}
+.mz-banner { flex-wrap: wrap; }
+@media (max-width: 599px) {
+  .mz-table th, .mz-table td { padding-inline: var(--space-2); }
+  .mz-col-name { min-width: 130px; }
 }

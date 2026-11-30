@@ -763,7 +763,8 @@
         "input": "Purchases"
       },
       "computed": "Computed",
-      "consolidated": "Consolidated"
+      "consolidated": "Consolidated",
+      "inSdg": "Amounts in Sudanese pounds (SDG)"
     }
   }
 }

@@ -100,3 +100,22 @@ describe("accountingService", () => {
     expect(repo.reportTrialBalance).toHaveBeenCalledWith(C, { by_branch: true });
   });
 });
+
+describe("report export", () => {
+  it("shapes a trial balance into rows and writes CSV with a BOM, CRLF and quoted text", async () => {
+    const { reportTable, toCsv } = await import("../service");
+    const table = reportTable("trial-balance", {
+      rows: [{ code: "1111", name_ar: "الخزينة, الرئيسية", name_en: "Main", opening: 0, debit: 134500, credit: 5500, closing_debit: 129000, closing_credit: 0 }],
+    }, "ar");
+    expect(table.columns).toEqual(["code", "account", "opening", "debit", "credit", "closingDebit", "closingCredit"]);
+    const csv = toCsv(["الكود", "الحساب", "أ", "م", "د", "رم", "رد"], table.rows);
+    expect(csv.startsWith("﻿")).toBe(true);
+    expect(csv).toContain('1111,"الخزينة, الرئيسية",0,134500,5500,129000,0\r\n');
+    expect(toCsv(["x"], [["=SUM(A1)"]])).toContain("'=SUM(A1)");
+  });
+
+  it("uses the English name in English", async () => {
+    const { reportTable } = await import("../service");
+    expect(reportTable("fx", { rows: [{ code: "4211", name_ar: "أرباح", name_en: "Gains", debit: 0, credit: 10, amount: 10 }] }, "en").rows[0][1]).toBe("Gains");
+  });
+});

@@ -224,6 +224,61 @@ async function saveAndPostVoucher(repo: AccountingRepo, companyId: string, paylo
   return withDraft(await repo.voucherPost(companyId, id), id);
 }
 
+/** A report as a flat table for export: column keys (labels are the caller's) and rows of plain cells. */
+export type ReportTable = { columns: string[]; rows: (string | number)[][] };
+
+const name = (r: { name_ar: string; name_en?: string | null }, locale: string) =>
+  locale === "en" && r.name_en ? r.name_en : r.name_ar;
+
+/** Shapes a report payload (Task 7 result shapes) into rows for CSV export. Figures are passed through unchanged. */
+export function reportTable(kind: ReportKind, data: unknown, locale: string): ReportTable {
+  const d = data as Record<string, unknown> & { rows?: Record<string, unknown>[] };
+  const rows = d?.rows ?? [];
+  const nm = (r: Record<string, unknown>) => name(r as { name_ar: string; name_en?: string | null }, locale);
+  switch (kind) {
+    case "trial-balance":
+      return {
+        columns: ["code", "account", "opening", "debit", "credit", "closingDebit", "closingCredit"],
+        rows: rows.map((r) => [String(r.code), nm(r), num(r.opening), num(r.debit), num(r.credit), num(r.closing_debit), num(r.closing_credit)]),
+      };
+    case "income-statement":
+    case "balance-sheet":
+      return { columns: ["code", "account", "balance"], rows: rows.map((r) => [String(r.code), nm(r), num(r.balance)]) };
+    case "general-ledger":
+      return {
+        columns: ["date", "number", "description", "debit", "credit", "balance"],
+        rows: rows.map((r) => [String(r.entry_date), String(r.number), String(r.memo ?? r.description ?? ""), num(r.debit), num(r.credit), num(r.balance)]),
+      };
+    case "cash-movement":
+      return {
+        columns: ["code", "box", "branch", "opening", "in", "out", "closing"],
+        rows: rows.map((r) => [String(r.code), String(r.name), String(r.branch_name ?? ""), num(r.opening), num(r.in), num(r.out), num(r.closing)]),
+      };
+    case "tax":
+      return {
+        columns: ["code", "account", "kind", "debit", "credit", "net"],
+        rows: rows.map((r) => [String(r.code), nm(r), String(r.kind), num(r.debit), num(r.credit), num(r.net)]),
+      };
+    case "fx":
+      return {
+        columns: ["code", "account", "debit", "credit", "amount"],
+        rows: rows.map((r) => [String(r.code), nm(r), num(r.debit), num(r.credit), num(r.amount)]),
+      };
+  }
+}
+
+const num = (v: unknown): number | string => (typeof v === "number" ? v : v == null ? "" : String(v));
+
+/** RFC 4180 CSV with a UTF-8 BOM so Excel opens Arabic text correctly. Cells starting with = + - @ are quoted as text. */
+export function toCsv(header: string[], rows: (string | number)[][]): string {
+  const cell = (v: string | number) => {
+    if (typeof v === "number") return String(v);
+    const s = /^[=+\-@]/.test(v) ? `'${v}` : v;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return "\uFEFF" + [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
+}
+
 export type AccountingService = ReturnType<typeof makeAccountingService>;
 
 export const accountingService = makeAccountingService(accountingRepo);

@@ -1,4 +1,6 @@
-import type { AccountRow, CashAccountRow, FiscalYearRow, JournalDetail, RateInfo, VoucherRow } from "@/types/accounting";
+import type {
+  AccountRow, CashAccountRow, FiscalYearRow, JournalDetail, RateInfo, StatementReport, StatementRow, VoucherRow,
+} from "@/types/accounting";
 import { sampleShell } from "./sample";
 
 // Fabricated sample data for the accounting design previews only. Never read from or written to the database.
@@ -212,3 +214,83 @@ export const sampleYears: FiscalYearRow[] = [2026].map((y) => ({
     };
   }),
 }));
+
+// ------------------------------------------------------------------ report samples (two branches, Jan-Nov 2026)
+type Mv = [code: string, debit: number, credit: number];
+const MAIN: Mv[][] = [
+  [["1111", 1_500_000, 0], ["1141", 3_750_000, 0], ["3111", 0, 5_000_000], ["3214", 0, 250_000]],
+  [["1111", 4_200_000, 0], ["4111", 0, 4_200_000]],
+  [["5111", 2_900_000, 0], ["1141", 0, 2_900_000]],
+  [["1141", 2_450_000, 0], ["2111", 0, 2_450_000]],
+  [["2111", 1_800_000, 0], ["1121", 0, 1_800_000]],
+  [["1121", 2_500_000, 0], ["1111", 0, 2_500_000]],
+  [["5221", 600_000, 0], ["1121", 0, 600_000]],
+  [["5222", 45_000, 0], ["1111", 0, 45_000]],
+  [["5313", 12_500, 0], ["1111", 0, 12_500]],
+];
+const KH: Mv[][] = [
+  [["1111", 1_350_000, 0], ["4111", 0, 1_350_000]],
+  [["5111", 940_000, 0], ["1141", 0, 940_000]],
+  [["1141", 940_000, 0], ["2111", 0, 940_000]],
+  [["5211", 300_000, 0], ["1111", 0, 300_000]],
+];
+
+const sectionSign = (type: string) => (type === "asset" || type === "expense" ? 1 : -1);
+
+function statementRows(entries: Mv[][], keep: (a: AccountRow) => boolean, extra: Record<string, number> = {}): StatementRow[] {
+  const mv = new Map<string, { d: number; c: number }>();
+  for (const e of entries) for (const [code, d, c] of e) {
+    const m = mv.get(code) ?? { d: 0, c: 0 };
+    mv.set(code, { d: m.d + d, c: m.c + c });
+  }
+  for (const [code, v] of Object.entries(extra)) mv.set(code, { d: v < 0 ? -v : 0, c: v > 0 ? v : 0 });
+  const rows: StatementRow[] = [];
+  for (const a of sampleAccounts) {
+    if (!keep(a)) continue;
+    const leaves = [...mv.entries()].filter(([code]) => code === a.code || (a.isGroup && code.startsWith(a.code)));
+    if (!leaves.length) continue;
+    const d = leaves.reduce((s, [, v]) => s + v.d, 0);
+    const c = leaves.reduce((s, [, v]) => s + v.c, 0);
+    rows.push({
+      account_id: a.id, parent_id: a.parentId, code: a.code, name_ar: a.nameAr, name_en: a.nameEn, type: a.type,
+      is_group: a.isGroup, level: a.code.length, system_key: a.systemKey, opening: 0, debit: d, credit: c,
+      balance: sectionSign(a.type) * (d - c), closing_debit: Math.max(d - c, 0), closing_credit: Math.max(c - d, 0),
+      ...(extra[a.code] !== undefined ? { computed: extra[a.code] } : {}),
+    });
+  }
+  return rows;
+}
+
+function tb(entries: Mv[][]) {
+  const rows = statementRows(entries, () => true);
+  const leaves = rows.filter((r) => !r.is_group);
+  const sum = (k: "debit" | "credit" | "closing_debit" | "closing_credit") => leaves.reduce((s, r) => s + (r[k] ?? 0), 0);
+  return { rows, totals: { debit: sum("debit"), credit: sum("credit"), closing_debit: sum("closing_debit"), closing_credit: sum("closing_credit"), balanced: true } };
+}
+
+function bs(entries: Mv[][]) {
+  const pl = statementRows(entries, (a) => a.type === "revenue" || a.type === "expense").filter((r) => !r.is_group);
+  const net = pl.reduce((s, r) => s + (r.type === "revenue" ? r.balance : -r.balance), 0);
+  const rows = statementRows(entries, (a) => ["asset", "liability", "equity"].includes(a.type), { "3213": net });
+  const leaf = (t: string) => rows.filter((r) => !r.is_group && r.type === t).reduce((s, r) => s + r.balance, 0);
+  const assets = leaf("asset");
+  const liabilities = leaf("liability");
+  const equity = leaf("equity");
+  return {
+    rows,
+    totals: { assets, liabilities, equity, current_year_earnings: net, liabilities_and_equity: liabilities + equity,
+      difference: assets - liabilities - equity, balanced: assets === liabilities + equity },
+  };
+}
+
+const openingWarning = [{ code: "OPENING_NOT_ZERO" as const, balance: -250_000, side: "credit" as const }];
+
+export const sampleTrialBalance: StatementReport = {
+  from: "2026-01-01", to: "2026-11-30", ...tb([...MAIN, ...KH]), warnings: openingWarning,
+  branches: [
+    { branch_id: B1, branch_name: "الفرع الرئيسي", ...tb(MAIN) },
+    { branch_id: B2, branch_name: "فرع الخرطوم", ...tb(KH) },
+  ],
+};
+
+export const sampleBalanceSheet: StatementReport = { as_of: "2026-11-30", ...bs([...MAIN, ...KH]), warnings: openingWarning };
