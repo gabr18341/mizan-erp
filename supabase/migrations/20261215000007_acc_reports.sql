@@ -29,6 +29,16 @@
 --     the call starts, a set_config inside the body would not cover the running statement). They are VOLATILE on purpose:
 --     rule 'rpc:report_*' is a user-keyed rate limit and invariant 13 forbids STABLE for such RPCs (PostgREST would run a
 --     STABLE function in a read-only transaction where the limiter cannot count).
+--  I. Task 7b (owner decision 2026-11-30), account 1155 (key interbranch), whose lines the engine adds so that every
+--     branch nets to zero inside every entry:
+--     * consolidated (the caller's effective branch set is EVERY branch of the company): trial balance and balance sheet
+--       leave 1155 out of rows and totals; if its company-wide balance at the report date is not zero they add
+--       warnings:[{code:'INTERBRANCH_NOT_ZERO', balance, side}] and report `balanced` as the totals then stand;
+--     * per branch (by_branch blocks, and any result whose branch set is not the whole company): on the balance sheet a
+--       debit balance stays under assets (group 115); a credit balance leaves assets and becomes a positive row
+--       {code:'1155', name_ar, name_en, type:'liability', reclassified:true} closing current liabilities (group 21),
+--       counted in groups 21 / 2 and in totals.liabilities. The trial balance keeps the natural debit / credit columns;
+--     * report_general_ledger rows carry counterparty_branch_id; report_interbranch reconciles the branches.
 -- p_filters {from?, to?, as_of? (balance sheet), branch_ids?, level?, by_branch?, account_id? / limit? / after? (general ledger)}; dates are
 -- 'YYYY-MM-DD'. `to` defaults to today (company time zone) and `from` to the start of the fiscal year containing `to`;
 -- as_of defaults to `to`. Bad input => VALIDATION_FAILED {errors:[{field, code}]}.
@@ -226,7 +236,12 @@ language plpgsql security definer set search_path = ''
 as $$
 declare
   v_res jsonb;
+  v_ib uuid;          -- 1155, the interbranch account (I)
+  v_all boolean;      -- the branch set is every branch of the company: the consolidated presentation applies
 begin
+  select a.id into v_ib from public.accounts a where a.company_id = p_company and a.system_key = 'interbranch';
+  select count(*) = cardinality(p_branches) into v_all
+    from public.branches b where b.company_id = p_company;
   with
   led as (
     select * from private.report_ledger(p_company, p_branches,
@@ -263,7 +278,22 @@ begin
      where a.company_id = p_company
        and (p_kind = 'tb'
             or (p_kind = 'is' and a.type in ('revenue', 'expense'))
-            or (p_kind = 'bs' and a.type in ('asset', 'liability', 'equity')))),
+            or (p_kind = 'bs' and a.type in ('asset', 'liability', 'equity')))
+    union all
+    -- (I) the reclassified 1155 of the balance sheet: a liability row under 21; code '21~' sorts after every 21x code
+    -- (collate "C", codes are digits) and is shown as '1155'
+    select a.id, g.id, '21~', a.name_ar, a.name_en, 'liability', false, a.system_key, char_length(a.code), -1
+      from public.accounts a
+      join public.accounts g on g.company_id = p_company and g.code = '21'
+     where p_kind = 'bs' and a.company_id = p_company and a.id = v_ib),
+  -- the leaves with the code they roll up under (I): 1155 leaves the consolidated statements, and a credit 1155 of a
+  -- per-branch balance sheet rolls up under 21 as '21~'
+  leaf2 as (
+    select f.dim, f.a_id, f.od, f.oc, f.md, f.mc, f.cmp,
+           case when p_kind = 'bs' and f.a_id = v_ib and f.od + f.md - f.oc - f.mc < 0 then '21~' else la.code end as vcode
+      from leaf1 f
+      join acc la on la.id = f.a_id and la.code <> '21~'
+     where f.a_id is distinct from v_ib or f.dim is not null or not v_all),
   -- every account (group or leaf) = the sum of the leaves under its code
   roll as (
     select f.dim, a.id, a.parent_id, a.code, a.name_ar, a.name_en, a.type, a.is_group, a.system_key, a.lvl, a.sg,
@@ -271,21 +301,25 @@ begin
            sum(greatest(f.od + f.md - f.oc - f.mc, 0)) as cd,
            sum(greatest(f.oc + f.mc - f.od - f.md, 0)) as cc
       from acc a
-      join acc la on starts_with(la.code, a.code)
-      join leaf1 f on f.a_id = la.id
+      join leaf2 f on starts_with(f.vcode, a.code)
      group by f.dim, a.id, a.parent_id, a.code, a.name_ar, a.name_en, a.type, a.is_group, a.system_key, a.lvl, a.sg
     having sum(f.od) <> 0 or sum(f.oc) <> 0 or sum(f.md) <> 0 or sum(f.mc) <> 0),
+  -- (I) the company-wide balance of 1155 (consolidated only)
+  ibx as (
+    select coalesce(sum(z.od + z.md - z.oc - z.mc), 0) as b from leaf0 z where z.dim is null and z.a_id = v_ib),
   s as (
     select r.*, r.sg * (r.od - r.oc) as opening, r.sg * (r.od + r.md - r.oc - r.mc) as bal from roll r),
   rj as (
     select x.dim,
            jsonb_agg(jsonb_build_object(
-             'account_id', x.id, 'parent_id', x.parent_id, 'code', x.code, 'name_ar', x.name_ar, 'name_en', x.name_en,
+             'account_id', x.id, 'parent_id', x.parent_id, 'code', case when x.code = '21~' then '1155' else x.code end,
+             'name_ar', x.name_ar, 'name_en', x.name_en,
              'type', x.type, 'is_group', x.is_group, 'level', x.lvl, 'system_key', x.system_key,
              'opening', x.opening, 'debit', x.md, 'credit', x.mc, 'balance', x.bal,
              'closing_debit', x.cd, 'closing_credit', x.cc)
              || case when x.cmp <> 0 then jsonb_build_object('computed', x.cmp) else '{}'::jsonb end
-             order by x.code) as rows
+             || case when x.code = '21~' then jsonb_build_object('reclassified', true) else '{}'::jsonb end
+             order by x.code collate "C") as rows
       from s x
      where p_level is null or x.lvl <= p_level
      group by x.dim),
@@ -340,14 +374,18 @@ begin
               case when p_kind <> 'is' and x.obal <> 0
                    then jsonb_build_array(jsonb_build_object('code', 'OPENING_NOT_ZERO', 'balance', x.obal,
                           'side', case when x.obal > 0 then 'debit' else 'credit' end))
-                   else '[]'::jsonb end)
+                   else '[]'::jsonb end
+              || case when p_kind <> 'is' and v_all and i.b <> 0
+                      then jsonb_build_array(jsonb_build_object('code', 'INTERBRANCH_NOT_ZERO', 'balance', i.b,
+                             'side', case when i.b > 0 then 'debit' else 'credit' end))
+                      else '[]'::jsonb end)
          || case when p_by_branch
                  then jsonb_build_object('branches', coalesce(
                         (select jsonb_agg(jsonb_build_object('branch_id', y.dim, 'branch_name', y.nm) || y.j order by y.code)
                            from dj y where y.dim is not null), '[]'::jsonb))
                  else '{}'::jsonb end
     into v_res
-    from dj x where x.dim is null;
+    from dj x cross join ibx i where x.dim is null;
   return v_res;
 end $$;
 
@@ -409,7 +447,8 @@ end $$;
 -- 1..500, default 200) and after = {entry_date, number, line_no} (the `next` of the previous page).
 -- {from, to, limit, account:{id, code, name_ar, name_en, type, is_group}, opening_balance, closing_balance,
 --   rows:[{entry_id, number, entry_date, line_no, account_id, account_code, branch_id, source_type, description, memo,
---   party_type, party_id, currency, amount_currency, debit, credit, balance}], next, totals:{opening, debit, credit, closing}}
+--   party_type, party_id, currency, amount_currency, debit, credit, balance, counterparty_branch_id}], next,
+--   totals:{opening, debit, credit, closing}}. counterparty_branch_id is the other branch of a 1155 line (I), else null.
 -- Keyset paging in (entry_date, entry number, line_no) (the number is unique per company). A page's opening_balance is
 -- everything before its first line within the filters (history before `from` included) and its closing_balance the running
 -- balance after its last line, so pages chain exactly; `next` is null on the last page. totals cover the whole range
@@ -484,6 +523,7 @@ begin
   with p as (
     select l.entry_id, e.number, l.entry_date, l.line_no, l.account_id, a.code, l.branch_id, e.source_type,
            e.description, l.memo, l.party_type, l.party_id, l.currency, l.amount_currency, l.debit, l.credit,
+           l.counterparty_branch_id,
            case when l.debit > 0 then l.amount_currency else - l.amount_currency end as cs
       from public.journal_lines l
       join public.journal_entries e on e.company_id = l.company_id and e.id = l.entry_id
@@ -505,7 +545,7 @@ begin
            'source_type', t.source_type, 'description', t.description, 'memo', t.memo,
            'party_type', t.party_type, 'party_id', t.party_id, 'currency', t.currency,
            'amount_currency', t.amount_currency, 'debit', t.debit, 'credit', t.credit,
-           'balance', v_sg * (v_open + t.run))
+           'balance', v_sg * (v_open + t.run), 'counterparty_branch_id', t.counterparty_branch_id)
            || case when v_cur then jsonb_build_object('balance_currency', v_sg * (v_copen + t.crun)) else '{}'::jsonb end
            order by t.rn) filter (where t.rn <= v_a.o_limit), '[]'::jsonb),
          coalesce(sum(t.debit - t.credit) filter (where t.rn <= v_a.o_limit), 0),
@@ -682,11 +722,79 @@ begin
   return v_res;
 end $$;
 
+-- ================================================================ report_interbranch (Task 7b)
+-- p_filters {as_of? (or to), branch_ids?}. The 1155 (interbranch) balance of every branch in the caller's scope toward
+-- each other branch, cumulative to as_of:
+-- {as_of, rows:[{branch_id, branch_name, counterparty_branch_id, counterparty_name, balance, side}],
+--  pairs:[{branch_a, branch_b, a_toward_b, b_toward_a, matched}], totals:{company_balance}, warnings}.
+--  * balance = debit - credit (SDG); side 'debit' = the branch is owed by the counterparty («له على»), 'credit' = it owes
+--    the counterparty («عليه لـ»). Zero balances are not listed. Rows are ordered by branch code, then counterparty code.
+--  * pairs: only when BOTH branches are in scope (branch_a has the lower code); matched = a_toward_b + b_toward_a = 0.
+--  * totals.company_balance: the sum over the branches in scope (never a figure of a branch out of scope); with the whole
+--    company in scope it is the company balance of 1155, and when it is not zero warnings holds INTERBRANCH_NOT_ZERO.
+create or replace function public.report_interbranch(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql security definer set search_path = '' set statement_timeout = '15s'
+as $$
+declare
+  v_member uuid;
+  v_a record;
+  v_ib uuid;
+  v_all boolean;
+  v_res jsonb;
+begin
+  v_member := private.authorize(p_company_id, 'reports.profit.view', null, false);
+  select * into v_a from private.report_args(p_company_id, v_member, p_filters, 'bs');
+  select a.id into v_ib from public.accounts a where a.company_id = p_company_id and a.system_key = 'interbranch';
+  select count(*) = cardinality(v_a.o_branches) into v_all from public.branches b where b.company_id = p_company_id;
+
+  with bal as (
+    select l.branch_id as br, l.counterparty_branch_id as cp, sum(l.debit) - sum(l.credit) as b
+      from public.journal_lines l
+     where l.company_id = p_company_id and l.account_id = v_ib
+       and l.branch_id = any (v_a.o_branches) and l.entry_date <= v_a.o_to
+     group by l.branch_id, l.counterparty_branch_id
+    having sum(l.debit) - sum(l.credit) <> 0),
+  rws as (
+    select x.br, x.cp, x.b, b1.name_ar as bn, b1.code as bc, b2.name_ar as cn, b2.code as cc
+      from bal x
+      join public.branches b1 on b1.company_id = p_company_id and b1.id = x.br
+      join public.branches b2 on b2.company_id = p_company_id and b2.id = x.cp),
+  -- unordered pairs of in-scope branches with a balance in either direction, branch_a = the lower code
+  pk as (
+    select distinct case when x.bc < x.cc then x.br else x.cp end as pa, case when x.bc < x.cc then x.cp else x.br end as pb,
+           least(x.bc, x.cc) as pc, greatest(x.bc, x.cc) as qc
+      from rws x
+     where x.cp = any (v_a.o_branches)),
+  prs as (
+    select k.pa, k.pb, k.pc, k.qc,
+           coalesce((select y.b from bal y where y.br = k.pa and y.cp = k.pb), 0) as ab,
+           coalesce((select y.b from bal y where y.br = k.pb and y.cp = k.pa), 0) as ba
+      from pk k)
+  select jsonb_build_object(
+           'as_of', v_a.o_to,
+           'rows', coalesce((select jsonb_agg(jsonb_build_object(
+                       'branch_id', r.br, 'branch_name', r.bn, 'counterparty_branch_id', r.cp, 'counterparty_name', r.cn,
+                       'balance', r.b, 'side', case when r.b > 0 then 'debit' else 'credit' end)
+                       order by r.bc collate "C", r.cc collate "C") from rws r), '[]'::jsonb),
+           'pairs', coalesce((select jsonb_agg(jsonb_build_object(
+                       'branch_a', p.pa, 'branch_b', p.pb, 'a_toward_b', p.ab, 'b_toward_a', p.ba, 'matched', p.ab + p.ba = 0)
+                       order by p.pc collate "C", p.qc collate "C") from prs p), '[]'::jsonb),
+           'totals', jsonb_build_object('company_balance', t.tb),
+           'warnings', case when v_all and t.tb <> 0
+                            then jsonb_build_array(jsonb_build_object('code', 'INTERBRANCH_NOT_ZERO', 'balance', t.tb,
+                                   'side', case when t.tb > 0 then 'debit' else 'credit' end))
+                            else '[]'::jsonb end)
+    into v_res
+    from (select coalesce(sum(z.b), 0) as tb from bal z) t;
+  return v_res;
+end $$;
+
 revoke execute on function public.report_trial_balance(uuid, jsonb), public.report_general_ledger(uuid, jsonb),
   public.report_income_statement(uuid, jsonb), public.report_balance_sheet(uuid, jsonb),
   public.report_cash_movement(uuid, jsonb), public.report_tax(uuid, jsonb),
-  public.report_fx_differences(uuid, jsonb) from public, anon;
+  public.report_fx_differences(uuid, jsonb), public.report_interbranch(uuid, jsonb) from public, anon;
 grant execute on function public.report_trial_balance(uuid, jsonb), public.report_general_ledger(uuid, jsonb),
   public.report_income_statement(uuid, jsonb), public.report_balance_sheet(uuid, jsonb),
   public.report_cash_movement(uuid, jsonb), public.report_tax(uuid, jsonb),
-  public.report_fx_differences(uuid, jsonb) to authenticated;
+  public.report_fx_differences(uuid, jsonb), public.report_interbranch(uuid, jsonb) to authenticated;

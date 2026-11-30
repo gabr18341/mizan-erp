@@ -12,8 +12,10 @@
 --     per branch, so every branch balances within the entry. Every named branch must be in the caller's scope.
 --  D. One posted entry per company and fiscal year through private.post_journal (source 'opening', source_id = the fiscal
 --     year; a second apply => the engine's DUPLICATE). Rows on group, inactive or foreign accounts, on 3213 or on 3214
---     itself are row errors {row, field, code}. USD rows carry the USD amount and an exchange_rate; one rate per currency
---     per document: a row with another USD rate is a row error. Party fields pass through to the lines.
+--     itself are row errors {row, field, code}; so is 1155 (interbranch, Task 7b): each branch already balances
+--     through its own 3214 line, so an opening entry never gains inter-branch lines. USD rows carry the USD amount
+--     and an exchange_rate; one rate per currency per document: a row with another USD rate is a row error. Party
+--     fields pass through to the lines.
 --  E. The entry date is the first day of the company's current fiscal year (company time zone); a closed period =>
 --     PERIOD_CLOSED from the engine, as is.
 --  F. compute_tax: inclusive net = round_money(amount / (1 + rate / 100)), tax = amount - net; exclusive net = amount,
@@ -331,8 +333,9 @@ begin
         v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'group');
       elsif not v_acc.is_active then
         v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'inactive');
-      elsif v_acc.system_key in ('current_year_earnings', 'opening_balance') then
-        -- 3213 belongs to the year close; 3214 receives the difference, it is never entered
+      elsif v_acc.system_key in ('current_year_earnings', 'opening_balance', 'interbranch') then
+        -- 3213 belongs to the year close; 3214 receives the difference, it is never entered; 1155 (interbranch, Task 7b)
+        -- only takes the engine's balancing lines
         v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'not_allowed');
       end if;
     end if;

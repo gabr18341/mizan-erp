@@ -192,6 +192,12 @@
     "security_definer": true
   },
   {
+    "name": "report_interbranch",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_tax",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",

@@ -16,6 +16,14 @@
 --    'reversed'. journal_reverse reverses manual entries only (automatic entries are cancelled through their source
 --    document, PRD 02 §3); year_close and opening entries are never reversed (I).
 --  * year_close is the only source that may post to current_year_earnings (C) and that skips assert_period_open (D).
+--  * Task 7b (owner decision 2026-11-30): every branch nets to zero inside every entry. After the lines (rounding included)
+--    are built, a branch whose SDG debits - credits is not zero is settled against the others on the 'interbranch' key
+--    (1155): positive branches against negative ones, each list ordered by branch id, greedy; one pair of SDG lines per
+--    settlement (Cr on the positive branch toward the negative one, Dr on the negative branch toward the positive one),
+--    each carrying the other branch in journal_lines.counterparty_branch_id. The added lines count toward the 1000-line
+--    cap. 1155 takes no other line: a module or manual line on it => system_only; only a reversal copies 1155 lines (with
+--    their counterparty), and a reversal of a per-branch balanced entry is per-branch balanced, so it adds none.
+--    year_close and opening entries balance per branch by construction; if one did not, UNBALANCED_ENTRY.
 
 -- ================================================================ journal_entries
 create table public.journal_entries (
@@ -71,18 +79,24 @@ create table public.journal_lines (
   party_type      text check (party_type in ('customer', 'supplier', 'employee')),
   party_id        uuid,
   memo            text check (char_length(memo) <= 500),
+  -- Task 7b: the other branch of an inter-branch balancing line; set exactly on the company's interbranch account (1155)
+  counterparty_branch_id uuid,
   created_at      timestamptz not null default now(),
   check ((debit > 0 and credit = 0) or (credit > 0 and debit = 0)),
   check (currency <> 'SDG' or exchange_rate = 1),
   check ((party_type is null) = (party_id is null)),
+  check (counterparty_branch_id is distinct from branch_id),
   unique (company_id, entry_id, line_no),
   foreign key (company_id, entry_id) references public.journal_entries (company_id, id) on delete restrict,
   foreign key (company_id, account_id) references public.accounts (company_id, id) on delete restrict,
-  foreign key (company_id, branch_id) references public.branches (company_id, id) on delete restrict
+  foreign key (company_id, branch_id) references public.branches (company_id, id) on delete restrict,
+  foreign key (company_id, counterparty_branch_id) references public.branches (company_id, id) on delete restrict
 );
 create index journal_lines_account_date_idx on public.journal_lines (company_id, account_id, entry_date);
 create index journal_lines_branch_date_idx on public.journal_lines (company_id, branch_id, entry_date);
 create index journal_lines_party_idx on public.journal_lines (company_id, party_type, party_id) where party_id is not null;
+create index journal_lines_counterparty_idx on public.journal_lines (company_id, counterparty_branch_id)
+  where counterparty_branch_id is not null;
 
 -- ================================================================ RLS, grants, audit
 alter table public.journal_entries enable row level security;
@@ -173,12 +187,38 @@ create trigger journal_entries_guard before update or delete on public.journal_e
 create trigger journal_lines_guard before update or delete on public.journal_lines
   for each row execute function private.journal_guard();
 
-revoke execute on function private.check_entry_balanced(), private.journal_guard() from public, anon, authenticated;
+-- ================================================================ private.journal_line_counterparty (Task 7b)
+-- A line carries counterparty_branch_id exactly when its account is the company's interbranch account (1155), whoever
+-- writes it. SECURITY DEFINER: reads the account whatever the inserting role may see.
+create or replace function private.journal_line_counterparty()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_ib boolean;
+begin
+  select a.system_key is not distinct from 'interbranch' into v_ib
+    from public.accounts a where a.company_id = new.company_id and a.id = new.account_id;
+  if coalesce(v_ib, false) <> (new.counterparty_branch_id is not null) then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object(
+        'field', 'counterparty_branch_id', 'code', case when coalesce(v_ib, false) then 'required' else 'not_allowed' end,
+        'line', new.line_no)))::text;
+  end if;
+  return new;
+end $$;
+
+create trigger journal_lines_counterparty before insert on public.journal_lines
+  for each row execute function private.journal_line_counterparty();
+
+revoke execute on function private.check_entry_balanced(), private.journal_guard(), private.journal_line_counterparty()
+  from public, anon, authenticated;
 
 -- ================================================================ private.post_journal
 -- Creates one posted, balanced entry from any module, inside the caller's transaction (TRD 03 §11).
 -- p_lines: [{account_id | account_key, debit | credit (in the line currency), currency?, exchange_rate?, branch_id?,
---            party_type?, party_id?, memo?}, ...] (2..1000 lines).
+--            party_type?, party_id?, memo?, counterparty_branch_id? (reversal of a 1155 line only)}, ...] (2..1000 lines;
+--            with the rounding and inter-branch lines the entry may not exceed 1000 lines: lines/too_many_lines).
 --   currency: SDG | USD, default the account's; a USD account takes USD lines only (G).
 --   exchange_rate: explicit per line, else 1 for SDG, else current_rate at the document instant (one per currency).
 --   amounts: JSON numbers > 0 on exactly one side; SDG at most 2 decimals, USD at most 4.
@@ -224,6 +264,15 @@ declare
   v_status text;
   v_entry uuid;
   v_number text;
+  v_cp uuid;                               -- counterparty branch (a reversed 1155 line)
+  v_ib uuid;                               -- the interbranch account
+  v_pb uuid[];                             -- branches with a positive net (debits > credits), by id
+  v_pa numeric[];                          -- ... their nets
+  v_nb uuid[];                             -- branches with a negative net, by id
+  v_na numeric[];                          -- ... their nets, as positive amounts
+  v_pi int;
+  v_ni int;
+  v_x numeric;
 begin
   -- ---------------------------------------------------------------- the entry
   if p_date is null then
@@ -254,7 +303,7 @@ begin
   for v_line in select e from jsonb_array_elements(p_lines) e loop
     v_i := v_i + 1;
     v_branch := p_branch; v_acc_id := null; v_amt := null; v_side := null; v_rate := null;
-    v_ptype := null; v_pid := null; v_memo := null;
+    v_ptype := null; v_pid := null; v_memo := null; v_cp := null;
 
     if jsonb_typeof(v_line) <> 'object' then
       v_errors := v_errors || jsonb_build_object('field', 'line', 'code', 'invalid', 'line', v_i);
@@ -312,6 +361,9 @@ begin
       v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'inactive', 'line', v_i);
       continue;
     elsif v_acc.system_key = 'current_year_earnings' and not v_close then
+      v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'system_only', 'line', v_i);
+      continue;
+    elsif v_acc.system_key = 'interbranch' and not v_reversal then
       v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'system_only', 'line', v_i);
       continue;
     end if;
@@ -422,6 +474,29 @@ begin
       v_memo := nullif(btrim(v_line ->> 'memo'), '');
     end if;
 
+    -- counterparty (Task 7b): the engine sets it below; a reversal copies it from a 1155 line, and only there
+    if coalesce(jsonb_typeof(v_line -> 'counterparty_branch_id'), 'null') <> 'null' then
+      if not v_reversal or v_acc.system_key is distinct from 'interbranch' then
+        v_errors := v_errors || jsonb_build_object('field', 'counterparty_branch_id', 'code', 'not_allowed', 'line', v_i);
+        continue;
+      end if;
+      begin
+        if jsonb_typeof(v_line -> 'counterparty_branch_id') <> 'string' then raise exception 'x'; end if;
+        v_cp := (v_line ->> 'counterparty_branch_id')::uuid;
+      exception when others then
+        v_errors := v_errors || jsonb_build_object('field', 'counterparty_branch_id', 'code', 'invalid', 'line', v_i);
+        continue;
+      end;
+      if v_cp = v_branch
+         or not exists (select 1 from public.branches b where b.company_id = p_company and b.id = v_cp) then
+        v_errors := v_errors || jsonb_build_object('field', 'counterparty_branch_id', 'code', 'invalid', 'line', v_i);
+        continue;
+      end if;
+    elsif v_acc.system_key = 'interbranch' then
+      v_errors := v_errors || jsonb_build_object('field', 'counterparty_branch_id', 'code', 'required', 'line', v_i);
+      continue;
+    end if;
+
     if v_cur <> 'SDG' then
       v_fx := true;
     end if;
@@ -430,7 +505,7 @@ begin
       'account_id', v_acc_id, 'branch_id', v_branch, 'currency', v_cur, 'amount', v_amt, 'rate', v_rate,
       'debit', case when v_side = 'debit' then v_base else 0 end,
       'credit', case when v_side = 'credit' then v_base else 0 end,
-      'party_type', v_ptype, 'party_id', v_pid, 'memo', v_memo);
+      'party_type', v_ptype, 'party_id', v_pid, 'memo', v_memo, 'counterparty_branch_id', v_cp);
   end loop;
 
   if jsonb_array_length(v_errors) > 0 then
@@ -450,7 +525,51 @@ begin
       'currency', 'SDG', 'amount', abs(v_diff), 'rate', 1,
       'debit', case when v_diff < 0 then -v_diff else 0 end,
       'credit', case when v_diff > 0 then v_diff else 0 end,
-      'party_type', null, 'party_id', null, 'memo', null);
+      'party_type', null, 'party_id', null, 'memo', null, 'counterparty_branch_id', null);
+  end if;
+
+  -- ---------------------------------------------------------------- every branch nets to zero (Task 7b)
+  -- The entry balances in total here, so the positive nets add up to the negative ones exactly.
+  select coalesce(array_agg(x.b order by x.b) filter (where x.n > 0), '{}'::uuid[]),
+         coalesce(array_agg(x.n order by x.b) filter (where x.n > 0), '{}'::numeric[]),
+         coalesce(array_agg(x.b order by x.b) filter (where x.n < 0), '{}'::uuid[]),
+         coalesce(array_agg(- x.n order by x.b) filter (where x.n < 0), '{}'::numeric[])
+    into v_pb, v_pa, v_nb, v_na
+    from (select (r ->> 'branch_id')::uuid as b, sum((r ->> 'debit')::numeric - (r ->> 'credit')::numeric) as n
+            from jsonb_array_elements(v_rows) r
+           group by 1) x;
+  if cardinality(v_pb) > 0 then
+    if v_close or p_source_type = 'opening' then
+      -- these entries balance per branch by construction (fiscal_year_close, opening_rows): never paired
+      raise exception using errcode = 'P0001', message = 'UNBALANCED_ENTRY',
+        detail = jsonb_build_object('reason', 'branch_not_balanced', 'branch_id', v_pb[1], 'difference', v_pa[1])::text;
+    end if;
+    v_ib := private.mapped_account(p_company, p_branch, 'interbranch');
+    v_pi := 1;
+    v_ni := 1;
+    while v_pi <= cardinality(v_pb) and v_ni <= cardinality(v_nb) loop
+      v_x := least(v_pa[v_pi], v_na[v_ni]);
+      v_rows := v_rows || jsonb_build_array(
+        jsonb_build_object('account_id', v_ib, 'branch_id', v_pb[v_pi], 'currency', 'SDG', 'amount', v_x, 'rate', 1,
+                           'debit', 0, 'credit', v_x, 'party_type', null, 'party_id', null, 'memo', null,
+                           'counterparty_branch_id', v_nb[v_ni]),
+        jsonb_build_object('account_id', v_ib, 'branch_id', v_nb[v_ni], 'currency', 'SDG', 'amount', v_x, 'rate', 1,
+                           'debit', v_x, 'credit', 0, 'party_type', null, 'party_id', null, 'memo', null,
+                           'counterparty_branch_id', v_pb[v_pi]));
+      v_pa[v_pi] := v_pa[v_pi] - v_x;
+      v_na[v_ni] := v_na[v_ni] - v_x;
+      if v_pa[v_pi] = 0 then
+        v_pi := v_pi + 1;
+      end if;
+      if v_na[v_ni] = 0 then
+        v_ni := v_ni + 1;
+      end if;
+    end loop;
+  end if;
+  if jsonb_array_length(v_rows) > 1000 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'lines', 'code', 'too_many_lines', 'max', 1000)))::text;
   end if;
 
   -- ---------------------------------------------------------------- period, source, number
@@ -495,11 +614,12 @@ begin
   end;
 
   insert into public.journal_lines (company_id, entry_id, line_no, account_id, branch_id, entry_date, debit, credit,
-                                    currency, amount_currency, exchange_rate, party_type, party_id, memo)
+                                    currency, amount_currency, exchange_rate, party_type, party_id, memo,
+                                    counterparty_branch_id)
   select p_company, v_entry, r.n::int, (r.l ->> 'account_id')::uuid, (r.l ->> 'branch_id')::uuid, p_date,
          (r.l ->> 'debit')::numeric, (r.l ->> 'credit')::numeric, r.l ->> 'currency',
          (r.l ->> 'amount')::numeric, (r.l ->> 'rate')::numeric,
-         r.l ->> 'party_type', (r.l ->> 'party_id')::uuid, r.l ->> 'memo'
+         r.l ->> 'party_type', (r.l ->> 'party_id')::uuid, r.l ->> 'memo', (r.l ->> 'counterparty_branch_id')::uuid
     from jsonb_array_elements(v_rows) with ordinality as r(l, n);
 
   perform private.audit_event(p_company, 'post', 'journal_entries', v_entry, v_number,
@@ -509,8 +629,8 @@ begin
 end $$;
 
 -- ================================================================ private.reverse_journal
--- Posts the mirror of a posted entry on p_date (same accounts, branches, currencies, amounts and rates; sides swapped)
--- and marks the original 'reversed'. year_close and opening entries are never reversed.
+-- Posts the mirror of a posted entry on p_date (same accounts, branches, counterparty branches, currencies, amounts and
+-- rates; sides swapped) and marks the original 'reversed'. year_close and opening entries are never reversed.
 create or replace function private.reverse_journal(p_company uuid, p_entry uuid, p_date date, p_reason text)
 returns uuid
 language plpgsql security definer set search_path = ''
@@ -543,7 +663,8 @@ begin
   select jsonb_agg(jsonb_build_object(
            'account_id', l.account_id, 'branch_id', l.branch_id, 'currency', l.currency,
            'exchange_rate', l.exchange_rate, case when l.debit > 0 then 'credit' else 'debit' end, l.amount_currency,
-           'party_type', l.party_type, 'party_id', l.party_id, 'memo', l.memo) order by l.line_no)
+           'party_type', l.party_type, 'party_id', l.party_id, 'memo', l.memo,
+           'counterparty_branch_id', l.counterparty_branch_id) order by l.line_no)
     into v_lines
     from public.journal_lines l where l.company_id = p_company and l.entry_id = p_entry;
 
@@ -563,7 +684,8 @@ revoke execute on function private.post_journal(uuid, uuid, date, text, uuid, te
 -- ================================================================ journal_save_draft
 -- p_entry: {id?, branch_id, entry_date 'YYYY-MM-DD', description?, lines: [...] (post_journal line shape, 0..1000)}.
 -- A draft may be incomplete or unbalanced; journal_post validates it fully. Checked here: the shape, accounts of the
--- company, the 3213 rule (C), and the caller's scope over EVERY branch of the entry -- old and new (B).
+-- company, the 3213 rule (C) and the 1155 rule (Task 7b: interbranch is the engine's), and the caller's scope over EVERY
+-- branch of the entry -- old and new (B).
 create or replace function public.journal_save_draft(p_company_id uuid, p_entry jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -647,7 +769,7 @@ begin
     if coalesce(jsonb_typeof(v_line -> 'account_key'), 'null') <> 'null' then
       if jsonb_typeof(v_line -> 'account_key') <> 'string' then
         v_errors := v_errors || jsonb_build_object('field', 'account_key', 'code', 'invalid', 'line', v_i);
-      elsif v_line ->> 'account_key' = 'current_year_earnings' then
+      elsif v_line ->> 'account_key' in ('current_year_earnings', 'interbranch') then
         v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'system_only', 'line', v_i);
       end if;
     elsif coalesce(jsonb_typeof(v_line -> 'account_id'), 'null') <> 'null' then
@@ -657,7 +779,7 @@ begin
          where a.company_id = p_company_id and a.id = (v_line ->> 'account_id')::uuid;
         if not found then
           v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'not_found', 'line', v_i);
-        elsif v_acc.system_key = 'current_year_earnings' then
+        elsif v_acc.system_key in ('current_year_earnings', 'interbranch') then
           v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'system_only', 'line', v_i);
         elsif v_acc.is_group then
           v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'group', 'line', v_i);
@@ -800,6 +922,7 @@ end $$;
 -- year's last day, posted while the periods are closed, in two steps per branch:
 --   (1) every revenue/expense account balance of the branch -> current_year_earnings (3213) of that branch;
 --   (2) 3213 of the branch -> retained_earnings (3212) of that branch.
+-- Each branch balances on its own in both steps, so the entry gains no inter-branch (1155) line (Task 7b).
 -- A year without revenue/expense balances closes with no entry. Then the year is closed and the next year made to exist.
 create or replace function public.fiscal_year_close(p_company_id uuid, p_year_id uuid)
 returns jsonb

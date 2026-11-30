@@ -224,7 +224,7 @@ erDiagram
         uuid id PK
         uuid company_id FK
         uuid branch_id FK "null = الشركة"
-        text key "sales, cogs, fx_gain, fx_loss ... (24 مفتاحاً)"
+        text key "sales, cogs, fx_gain, fx_loss, interbranch ... (25 مفتاحاً)"
         uuid account_id FK
     }
     exchange_rates {
@@ -261,6 +261,7 @@ erDiagram
         numeric exchange_rate
         text party_type "customer / supplier / employee"
         uuid party_id
+        uuid counterparty_branch_id FK "الفرع المقابل؛ على حساب جاري الفروع 1155 فقط"
     }
     cash_accounts {
         uuid id PK
