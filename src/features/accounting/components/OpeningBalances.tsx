@@ -11,7 +11,7 @@ import { Field } from "@/components/ui/Field";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { applyOpeningAction, validateOpeningAction } from "../actions";
-import { parseOpeningText } from "../schemas";
+import { parseOpeningText } from "./opening-text";
 import { fmt } from "./format";
 import { OpeningWarning } from "./OpeningWarning";
 

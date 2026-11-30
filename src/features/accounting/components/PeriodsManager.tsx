@@ -13,7 +13,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { FiscalPeriodRow, FiscalYearRow } from "@/types/accounting";
 import { closePeriodAction, closeYearAction, reopenPeriodAction } from "../actions";
-import { fmtDate } from "./format";
+import { fmtDate } from "./format-lite";
 
 type Pending =
   | { kind: "close"; period: FiscalPeriodRow }

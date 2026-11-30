@@ -39,23 +39,6 @@ const optionalAmount = (scale: number) =>
 
 // ------------------------------------------------------------------ chart of accounts
 
-/** Code = level: the parent's code plus exactly one digit (account_upsert enforces the same). */
-export function codeFitsParent(code: string, parentCode: string | null): boolean {
-  if (!/^[0-9]+$/.test(code)) return false;
-  if (parentCode === null) return code.length === 1;
-  return code.length === parentCode.length + 1 && code.startsWith(parentCode);
-}
-
-/** The first free code under a parent (parent code + 1..9), or null when the group already has nine children. */
-export function suggestCode(parentCode: string, takenCodes: Iterable<string>): string | null {
-  const taken = new Set(takenCodes);
-  for (let d = 1; d <= 9; d++) {
-    const c = `${parentCode}${d}`;
-    if (!taken.has(c)) return c;
-  }
-  return null;
-}
-
 export const createAccountSchema = z.object({
   companyId: z.uuid(),
   parentId: z.uuid(),
@@ -199,23 +182,6 @@ export const openingSchema = z.object({
   rows: z.array(openingRowSchema).min(1).max(1000),
 });
 export type OpeningInput = z.infer<typeof openingSchema>;
-
-/**
- * Parses pasted opening rows: one row per line, cells split by tab, comma or semicolon:
- * account code, branch code (optional), debit, credit. Thousands separators inside numbers must not be commas
- * when commas separate cells, so tab-separated text (pasted from a spreadsheet) is preferred.
- */
-export function parseOpeningText(textIn: string): z.input<typeof openingRowSchema>[] {
-  return textIn
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l !== "")
-    .map((line) => {
-      const cells = (line.includes("\t") ? line.split("\t") : line.split(/[;,]/)).map((c) => c.trim());
-      const [accountCode = "", branch = "", debit = "", credit = ""] = cells;
-      return { accountCode, branch: branch || undefined, debit, credit };
-    });
-}
 
 // ------------------------------------------------------------------ reports (query string)
 

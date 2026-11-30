@@ -14,7 +14,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { AccountRow } from "@/types/accounting";
 import { createAccountAction, deactivateAccountAction, renameAccountAction } from "../actions";
-import { codeFitsParent, suggestCode } from "../schemas";
+import { codeFitsParent, suggestCode } from "./chart-codes";
 
 const nameOf = (a: AccountRow, locale: string) => (locale === "en" && a.nameEn ? a.nameEn : a.nameAr);
 

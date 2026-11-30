@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  codeFitsParent,
-  expenseSchema,
-  filtersFromSearch,
-  parseOpeningText,
-  setExchangeRateSchema,
-  suggestCode,
-  taxSchema,
-} from "../schemas";
+import { codeFitsParent, suggestCode } from "../components/chart-codes";
+import { parseOpeningText } from "../components/opening-text";
+import { expenseSchema, filtersFromSearch, setExchangeRateSchema, taxSchema } from "../schemas";
 
 const C = "11111111-1111-4111-8111-111111111111";
 
@@ -60,5 +54,21 @@ describe("accounting schemas", () => {
     const sp = new URLSearchParams("from=2026-01-01&to=bad&branch=" + C + "&branch=x&by_branch=1&level=3");
     expect(filtersFromSearch(sp)).toEqual({ from: "2026-01-01", byBranch: true, level: 3 });
     expect(filtersFromSearch({ branch: [C], account: C })).toEqual({ branchIds: [C], accountId: C });
+  });
+});
+
+describe("display helpers", () => {
+  it("fmtRate groups digits and drops trailing zeros", async () => {
+    const { fmtRate } = await import("../components/format-lite");
+    expect(fmtRate("2650.00000000")).toBe("2,650");
+    expect(fmtRate("2650.5")).toBe("2,650.5");
+    expect(fmtRate("1234567")).toBe("1,234,567");
+  });
+
+  it("fmt gives the number part of formatMoney", async () => {
+    const { fmt, fmtDate } = await import("../components/format");
+    expect(fmt("2650", "merchant")).toBe("2,650");
+    expect(fmt(134500, "accountant")).toBe("134,500.00");
+    expect(fmtDate("2026-11-30")).toBe("30/11/2026");
   });
 });

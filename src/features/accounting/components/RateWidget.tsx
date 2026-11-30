@@ -11,7 +11,7 @@ import { Field } from "@/components/ui/Field";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { RateInfo } from "@/types/accounting";
 import { setExchangeRateAction } from "../actions";
-import { fmtDateTime, fmtRate } from "./format";
+import { fmtDateTime, fmtRate } from "./format-lite";
 
 /**
  * «سعر الدولار اليوم» in the top bar: today's rate, and (with rates.manage) a dialog to enter a new one. The field
