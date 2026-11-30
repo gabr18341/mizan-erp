@@ -7,7 +7,7 @@ LAYOUT: full-bleed bands; hero type set huge on the start edge, scale on the end
 */
 :root{
   --deep:#072a29;--nile:#0b3b3a;--nile2:#136b66;--tint:#dcedea;--ice:#eef6f4;
-  --sand:#f7efe2;--gold:#c8913a;--gold-ink:#8f6420;--ink:#14201f;--muted:#5b6b69;--paper:#fff;
+  --sand:#f7efe2;--gold:#c8913a;--gold-ink:#8f6420;--gold-text:#73501a;--graphite:#3a4644;--ink:#14201f;--muted:#5b6b69;--paper:#fff;
   --soft:rgba(220,237,234,.72);--line:rgba(220,237,234,.16);
   --fd:var(--font-alexandria-ar),var(--font-alexandria-lat),var(--font-plex-ar),system-ui,sans-serif;
   --ft:var(--font-plex-ar),var(--font-plex-lat),var(--font-alexandria-ar),system-ui,sans-serif;
@@ -25,7 +25,7 @@ button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--gold);outline-offset:3px;border-radius:0}
 /* sections take focus after an in-page link so the next Tab continues from there; no ring on them */
 [tabindex="-1"]:focus{outline:none}
-.skip{position:fixed;inset-inline-start:12px;top:-60px;z-index:200;padding:12px 18px;background:var(--paper);color:var(--nile);font:600 15px/1 var(--fd);text-decoration:none}
+.skip{position:fixed;inset-inline-start:12px;top:-60px;z-index:200;display:inline-flex;align-items:center;min-height:44px;padding:0 18px;background:var(--paper);color:var(--nile);font:600 15px/1 var(--fd);text-decoration:none}
 .skip:focus{top:12px}
 .wrap{max-width:var(--max);margin-inline:auto;padding-inline:max(5vw,18px)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -36,6 +36,14 @@ p{margin:0}
 .lead{font-size:clamp(17px,1.5vw,20px);color:var(--soft);max-width:36em}
 .w{display:inline-block;overflow:hidden;vertical-align:top;padding-block:.06em;margin-block:-.06em}
 .w>span{display:inline-block}
+/* Arabic marks reach further than Latin above and below the em box (hamza and shadda above; kasra and the dots under
+   ي ب ج below). Arabic display lines get more leading, and each word mask makes room for those marks; the negative
+   margins keep the line spacing itself unchanged. The reveal starts lower to match (landing-effects: hidePct). */
+html[lang=ar] h1,html[lang=ar] h2{line-height:1.3}
+html[lang=ar] .hero h1{line-height:1.24;font-size:clamp(42px,6.8vw,104px)}
+html[lang=ar] .final h2{line-height:1.22}
+html[lang=ar] h3{line-height:1.45}
+html[lang=ar] .w{padding-block:.16em .46em;margin-block:-.16em -.46em}
 
 /* buttons: design system Button (44px, square corners, 600 weight, icon first) */
 .btn{--bg:var(--paper);--fg:var(--nile);--bd:var(--paper);--hbg:var(--gold);--hfg:var(--deep);--hbd:var(--gold);display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 22px;border-radius:0;background:var(--bg);color:var(--fg);border:1px solid var(--bd);font:600 15px/1 var(--fd);text-decoration:none;cursor:pointer;transition:background-color .2s ease,color .2s ease,border-color .2s ease}
@@ -68,8 +76,8 @@ html[dir] .cursor{left:0;right:auto}
 .brand .logo{height:38px;width:auto;aspect-ratio:932/539;--logo-ink:#fff}
 .foot .brand .logo{height:30px}
 .nav ul{display:flex;gap:26px;list-style:none;margin:0;padding:0;margin-inline-start:auto}
-.nav ul a{text-decoration:none;font-size:15px;color:var(--soft);position:relative}
-.nav ul a::after{content:"";position:absolute;inset-inline:0;bottom:-4px;height:1.5px;background:var(--gold);transform:scaleX(0);transition:transform .4s var(--ease)}
+.nav ul a{text-decoration:none;font-size:15px;color:var(--soft);position:relative;display:inline-flex;align-items:center;min-height:44px}
+.nav ul a::after{content:"";position:absolute;inset-inline:0;bottom:7px;height:1.5px;background:var(--gold);transform:scaleX(0);transition:transform .4s var(--ease)}
 .nav ul a:hover{color:var(--tint)}.nav ul a:hover::after{transform:scaleX(1)}
 .lang{display:inline-grid;place-items:center;text-decoration:none;min-height:44px;min-width:44px;padding:0 14px;border-radius:0;border:1.5px solid var(--line);background:none;cursor:pointer;font:500 14px/1 var(--fd)}
 .lang:hover{border-color:var(--gold)}
@@ -83,6 +91,8 @@ html[dir] .cursor{left:0;right:auto}
 .hero h1{font-size:clamp(46px,7.4vw,112px);font-weight:500;line-height:1.02}
 .hero .lead{margin-top:28px}
 .ctas{display:flex;flex-wrap:wrap;gap:14px;margin-top:38px}
+/* Phones: the two calls to action stack at one shared width instead of two ragged ones. */
+@media(max-width:560px){.ctas{display:grid;grid-template-columns:minmax(0,1fr);max-width:400px}.ctas .btn{justify-content:center}.final .ctas{margin-inline:auto}}
 .note{margin-top:16px;font-size:14px;color:var(--soft)}
 .scale{position:relative;width:100%;aspect-ratio:560/540}
 .scale svg{width:100%;height:100%;overflow:visible}
@@ -197,10 +207,12 @@ html[dir=ltr] .mods-bar i{transform-origin:left}
 .people{background:var(--ice);color:var(--ink);padding-block:clamp(100px,12vw,170px)}
 .people .lead{color:var(--muted)}
 .stack{margin-top:60px;display:grid;gap:30px}
-.pcard{position:sticky;top:110px;min-height:420px;border-radius:0;padding:clamp(24px,4vw,52px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:30px;align-items:center;transform-origin:50% 0;border-top:1px solid rgba(7,42,41,.12)}
+.pcard{--dim:0;position:sticky;top:110px;min-height:420px;border-radius:0;padding:clamp(24px,4vw,52px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:30px;align-items:center;transform-origin:50% 0;border-top:1px solid rgba(7,42,41,.12)}
 .pcard:nth-child(1){background:var(--nile);color:var(--tint)}
 .pcard:nth-child(2){background:var(--paper)}
 .pcard:nth-child(3){background:var(--sand)}
+/* A card being covered dims under a solid veil (driven by --dim) instead of turning see-through. */
+.pcard::after{content:"";position:absolute;inset:0;background:var(--deep);opacity:var(--dim);pointer-events:none}
 .pcard p{font-size:18px;margin-top:16px;max-width:26em;opacity:.82}
 .pcard .tag{display:inline-block;font:500 15px/1 var(--fd);padding:9px 14px;border-radius:0;background:var(--gold);color:var(--deep);margin-bottom:18px}
 .pcard .ill2{border-radius:0;overflow:hidden;aspect-ratio:4/3;display:grid;place-items:center}
@@ -215,17 +227,17 @@ html[dir=ltr] .mods-bar i{transform-origin:left}
 .pricing .lead{color:var(--muted)}
 .ptop{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:24px}
 .toggle{display:inline-flex;padding:5px;border-radius:0;background:#efe3cf;position:relative}
-.toggle button{position:relative;z-index:1;min-height:44px;padding:0 20px;border:0;background:none;border-radius:0;cursor:pointer;font:500 15px/1 var(--fd);color:var(--muted);transition:color .3s}
+.toggle button{position:relative;z-index:1;min-height:44px;padding:0 20px;border:0;background:none;border-radius:0;cursor:pointer;font:500 15px/1 var(--fd);color:var(--graphite);transition:color .3s}
 .toggle button[aria-pressed=true]{color:var(--paper)}
 /* until the script measures the knob, the pressed button carries the fill itself */
 .toggle:not(.ready) button[aria-pressed=true]{background:var(--nile)}
 .toggle:not(.ready) .knob{display:none}
 .toggle .knob{position:absolute;top:5px;bottom:5px;border-radius:0;background:var(--nile);transition:all .45s var(--ease)}
-.toggle small{font-size:12px;color:var(--gold-ink);margin-inline-start:6px}
+.toggle small{font-size:13px;color:var(--gold-text);margin-inline-start:8px}
 .toggle button[aria-pressed=true] small{color:#f2d39f}
 .plans{margin-top:50px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:stretch}
-.plan{border-radius:0;background:var(--paper);padding:30px;display:flex;flex-direction:column;gap:20px;position:relative;transition:transform .5s var(--ease)}
-.plan:hover{transform:translateY(-6px)}
+.plan{border-radius:0;background:var(--paper);padding:30px;display:flex;flex-direction:column;gap:20px;position:relative;transition:translate .5s var(--ease)}
+.plan:hover{translate:0 -6px}
 .plan.hot{background:var(--nile);color:var(--tint)}
 .plan .badge{position:absolute;inset-block-start:22px;inset-inline-end:22px;font:500 13px/1 var(--fd);padding:8px 12px;border-radius:0;background:var(--gold);color:var(--deep)}
 .plan h3{font-size:26px}
@@ -241,7 +253,7 @@ html[dir=ltr] .price{justify-content:flex-start}
 .plan.hot li svg{color:var(--gold)}
 .plan .btn{margin-top:auto;justify-content:center;--bg:var(--nile);--fg:var(--paper);--bd:var(--nile);--hbg:var(--nile2);--hfg:var(--paper);--hbd:var(--nile2)}
 .plan.hot .btn{--bg:var(--paper);--fg:var(--nile);--bd:var(--paper);--hbg:var(--gold);--hfg:var(--deep);--hbd:var(--gold)}
-.pnote{margin-top:28px;font-size:15px;color:var(--muted);max-width:52em}
+.pnote{margin-top:clamp(36px,4vw,52px);padding-top:22px;border-top:1px solid rgba(20,32,31,.12);font-size:15px;line-height:1.8;color:var(--muted);max-width:68em}
 @media(max-width:960px){.plans{grid-template-columns:1fr;max-width:520px}}
 
 /* faq */
@@ -267,7 +279,7 @@ details .ans{padding:0 0 26px;color:var(--muted);max-width:40em;font-size:16.5px
 .final .mark{width:clamp(110px,14vw,180px);aspect-ratio:368/196;margin:0 auto 40px}
 .foot{margin-top:clamp(90px,12vw,150px);padding-top:30px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:20px 40px;justify-content:space-between;align-items:center;font-size:14.5px;color:var(--soft);text-align:start}
 .foot nav{display:flex;flex-wrap:wrap;gap:22px}
-.foot a{text-decoration:none}.foot a:hover{color:var(--tint)}
+.foot a{text-decoration:none;display:inline-flex;align-items:center;min-height:44px}.foot a:hover{color:var(--tint)}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 /* arrows point toward the reading direction */
