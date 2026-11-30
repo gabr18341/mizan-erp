@@ -1,0 +1,49 @@
+import type { AccountRow } from "@/types/accounting";
+
+/**
+ * Merchant words for the expense accounts of the owner-approved chart («كهرباء» rather than «الكهرباء والمياه»).
+ * Accounts without a word here are shown by their own name.
+ */
+const KINDS: [code: string, kind: string][] = [
+  ["5221", "rent"],
+  ["5222", "electricity"],
+  ["5224", "fuel"],
+  ["5313", "transport"],
+  ["5223", "telecom"],
+  ["5225", "maintenance"],
+  ["5229", "cleaning"],
+  ["5226", "stationery"],
+  ["5227", "fees"],
+  ["5228", "bank"],
+  ["5311", "advertising"],
+  ["5211", "salaries"],
+  ["5212", "allowances"],
+  ["5312", "commissions"],
+];
+export const EXPENSE_KIND_BY_CODE: Record<string, string> = Object.fromEntries(KINDS);
+
+/**
+ * The expense types a merchant picks from: active expense leaves, without cost of sales (51), depreciation (54) and the
+ * engine's own accounts (rounding, exchange losses, cash over/short...), salaries excepted. UX only: voucher_save_draft
+ * decides what an expense may be booked to.
+ */
+export function merchantExpenseAccounts(accounts: AccountRow[]): AccountRow[] {
+  const list = accounts.filter(
+    (a) =>
+      a.type === "expense" && !a.isGroup && a.isActive &&
+      !a.code.startsWith("51") && !a.code.startsWith("54") &&
+      (a.systemKey === null || a.systemKey === "salaries_expense"),
+  );
+  // Known merchant words first, in the order above, then the rest by code.
+  const order = KINDS.map(([code]) => code);
+  const rank = (a: AccountRow) => (order.includes(a.code) ? order.indexOf(a.code) : order.length);
+  return list.sort((x, y) => rank(x) - rank(y) || x.code.localeCompare(y.code));
+}
+
+/** The label of an expense account: the merchant word when there is one, else the account's name. */
+export function expenseLabel(a: AccountRow | undefined, t: (key: string) => string, locale: string): string {
+  if (!a) return "";
+  const kind = EXPENSE_KIND_BY_CODE[a.code];
+  if (kind) return t(`kinds.${kind}`);
+  return locale === "en" && a.nameEn ? a.nameEn : a.nameAr;
+}

@@ -1,0 +1,99 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { Banner } from "@/components/ui/Banner";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Field } from "@/components/ui/Field";
+import { useActionForm } from "@/lib/hooks/useActionForm";
+import type { AccountRow, CashAccountRow } from "@/types/accounting";
+import { postExpenseAction } from "../actions";
+import { expenseLabel } from "./expense-kinds";
+
+/**
+ * «دفعت مصروف» for the merchant: amount, type and cash box. No accounting words; the expense voucher and its entry are
+ * created behind the scenes (voucher_save_draft + voucher_post).
+ */
+export function ExpenseForm({
+  companyId,
+  boxes,
+  kinds,
+}: {
+  companyId: string;
+  boxes: CashAccountRow[];
+  kinds: AccountRow[];
+}) {
+  const t = useTranslations("expense");
+  const locale = useLocale();
+  const router = useRouter();
+  const form = useActionForm(postExpenseAction);
+  const [saved, setSaved] = useState(false);
+  const [draftId, setDraftId] = useState<string | undefined>();
+  const [formKey, setFormKey] = useState(0);
+
+  if (boxes.length === 0) return <Banner tone="warn">{t("noBox")}</Banner>;
+  if (kinds.length === 0) return <Banner tone="warn">{t("noKinds")}</Banner>;
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSaved(false);
+    const data = new FormData(e.currentTarget);
+    const res = await form.submit({
+      companyId,
+      id: draftId,
+      amount: String(data.get("amount") ?? ""),
+      categoryAccountId: String(data.get("kind") ?? ""),
+      cashAccountId: String(data.get("box") ?? ""),
+      notes: String(data.get("notes") ?? "").trim() || undefined,
+    });
+    if (res?.ok) {
+      setSaved(true);
+      setDraftId(undefined);
+      setFormKey((k) => k + 1);
+      router.refresh();
+    } else if (res && !res.ok) {
+      const d = (res.detail as { draftId?: string } | undefined)?.draftId;
+      if (d) setDraftId(d);
+    }
+  }
+
+  return (
+    <Card>
+      <form key={formKey} onSubmit={onSubmit} className="mz-stack" noValidate>
+        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        {saved ? <Banner tone="info">{t("saved")}</Banner> : null}
+        <Field
+          label={t("amount")}
+          name="amount"
+          inputMode="decimal"
+          dir="ltr"
+          autoComplete="off"
+          required
+          error={form.fields.amount}
+        />
+        <Field as="select" label={t("kind")} name="kind" required defaultValue={kinds[0]?.id} error={form.fields.categoryAccountId}>
+          {kinds.map((k) => (
+            <option key={k.id} value={k.id}>
+              {expenseLabel(k, t, locale)}
+            </option>
+          ))}
+        </Field>
+        <Field as="select" label={t("box")} name="box" required defaultValue={boxes[0]?.id} error={form.fields.cashAccountId}>
+          {boxes.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+              {b.currency !== "SDG" ? ` (${b.currency})` : ""}
+            </option>
+          ))}
+        </Field>
+        <Field label={t("notes")} name="notes" maxLength={500} error={form.fields.notes} />
+        <Button variant="primary" type="submit" block disabled={form.pending}>
+          {t("submit")}
+        </Button>
+      </form>
+    </Card>
+  );
+}
