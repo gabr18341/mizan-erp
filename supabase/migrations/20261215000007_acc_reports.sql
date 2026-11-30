@@ -25,16 +25,18 @@
 --  G. Only journal_lines are read (drafts keep their lines as jsonb); an original and its reversal net out. The income
 --     statement leaves out year_close entries, otherwise a closed year would show a zero result.
 --  H. Permission: reports.profit.view for all seven (TRD 03 §10 names no narrower one for the accounting reports). Each RPC
---     authorizes first and raises the local statement_timeout to 15 s (TRD 07 §1). They are VOLATILE on purpose:
+--     authorizes first and carries `set statement_timeout = '15s'` in its SET clause (TRD 07 §1; the setting is applied before
+--     the call starts, a set_config inside the body would not cover the running statement). They are VOLATILE on purpose:
 --     rule 'rpc:report_*' is a user-keyed rate limit and invariant 13 forbids STABLE for such RPCs (PostgREST would run a
 --     STABLE function in a read-only transaction where the limiter cannot count).
--- p_filters {from?, to?, as_of? (balance sheet), branch_ids?, level?, by_branch?, account_id? (general ledger)}; dates are
+-- p_filters {from?, to?, as_of? (balance sheet), branch_ids?, level?, by_branch?, account_id? / limit? / after? (general ledger)}; dates are
 -- 'YYYY-MM-DD'. `to` defaults to today (company time zone) and `from` to the start of the fiscal year containing `to`;
 -- as_of defaults to `to`. Bad input => VALIDATION_FAILED {errors:[{field, code}]}.
 
 -- ================================================================ private.report_args
 create or replace function private.report_args(p_company uuid, p_member uuid, p_filters jsonb, p_kind text)
-returns table (o_from date, o_to date, o_branches uuid[], o_level int, o_by_branch boolean, o_account uuid)
+returns table (o_from date, o_to date, o_branches uuid[], o_level int, o_by_branch boolean, o_account uuid,
+               o_limit int, o_after_date date, o_after_no text, o_after_line int)
 language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -46,6 +48,10 @@ declare
   v_level int;
   v_by boolean := false;
   v_acc uuid;
+  v_limit int := 200;
+  v_ad date;
+  v_an text;
+  v_al int;
   v_req uuid[];
   v_scope uuid[];
   v_today date;
@@ -99,6 +105,28 @@ begin
       end if;
       v_acc := (v_f ->> 'account_id')::uuid;
     end if;
+    v_field := 'limit';
+    if v_f ? 'limit' and jsonb_typeof(v_f -> 'limit') <> 'null' then
+      if jsonb_typeof(v_f -> 'limit') <> 'number' or (v_f ->> 'limit')::numeric <> trunc((v_f ->> 'limit')::numeric)
+         or (v_f ->> 'limit')::numeric < 1 or (v_f ->> 'limit')::numeric > 500 then
+        raise exception 'x';
+      end if;
+      v_limit := (v_f ->> 'limit')::int;
+    end if;
+    v_field := 'after';
+    if v_f ? 'after' and jsonb_typeof(v_f -> 'after') <> 'null' then
+      if jsonb_typeof(v_f -> 'after') <> 'object' or coalesce(jsonb_typeof(v_f -> 'after' -> 'entry_date'), 'null') <> 'string'
+         or (v_f -> 'after' ->> 'entry_date') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+         or coalesce(jsonb_typeof(v_f -> 'after' -> 'number'), 'null') <> 'string'
+         or coalesce(jsonb_typeof(v_f -> 'after' -> 'line_no'), 'null') <> 'number'
+         or (v_f -> 'after' ->> 'line_no')::numeric <> trunc((v_f -> 'after' ->> 'line_no')::numeric)
+         or (v_f -> 'after' ->> 'line_no')::numeric < 1 then
+        raise exception 'x';
+      end if;
+      v_ad := (v_f -> 'after' ->> 'entry_date')::date;
+      v_an := v_f -> 'after' ->> 'number';
+      v_al := (v_f -> 'after' ->> 'line_no')::int;
+    end if;
     v_field := 'branch_ids';
     if v_f ? 'branch_ids' and jsonb_typeof(v_f -> 'branch_ids') <> 'null' then
       if jsonb_typeof(v_f -> 'branch_ids') <> 'array' or jsonb_array_length(v_f -> 'branch_ids') > 500 then
@@ -144,7 +172,7 @@ begin
     v_scope := array(select s from unnest(v_scope) s where s = any (v_req));
   end if;
 
-  return query select v_from, v_to, v_scope, v_level, v_by, v_acc;
+  return query select v_from, v_to, v_scope, v_level, v_by, v_acc, v_limit, v_ad, v_an, v_al;
 end $$;
 
 -- ================================================================ private.report_ledger
@@ -156,7 +184,8 @@ end $$;
 create or replace function private.report_ledger(
   p_company uuid, p_branches uuid[], p_from date, p_to date, p_by_branch boolean,
   p_accounts uuid[], p_types text[], p_with_open boolean, p_ex_close boolean)
-returns table (a_id uuid, br_id uuid, open_dr numeric, open_cr numeric, mov_dr numeric, mov_cr numeric)
+returns table (a_id uuid, br_id uuid, open_dr numeric, open_cr numeric, mov_dr numeric, mov_cr numeric,
+               cur_open numeric, cur_in numeric, cur_out numeric)
 language plpgsql security definer set search_path = ''
 as $$
 begin
@@ -166,7 +195,12 @@ begin
          coalesce(sum(l.debit) filter (where l.entry_date < p_from), 0),
          coalesce(sum(l.credit) filter (where l.entry_date < p_from), 0),
          coalesce(sum(l.debit) filter (where l.entry_date >= p_from), 0),
-         coalesce(sum(l.credit) filter (where l.entry_date >= p_from), 0)
+         coalesce(sum(l.credit) filter (where l.entry_date >= p_from), 0),
+         -- the same in the line currency (amount_currency is positive; the side says the sign): only meaningful for a
+         -- non-SDG account, where every line is in that currency
+         coalesce(sum(case when l.debit > 0 then l.amount_currency else - l.amount_currency end) filter (where l.entry_date < p_from), 0),
+         coalesce(sum(l.amount_currency) filter (where l.debit > 0 and l.entry_date >= p_from), 0),
+         coalesce(sum(l.amount_currency) filter (where l.credit > 0 and l.entry_date >= p_from), 0)
     from public.journal_lines l
     join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
    where l.company_id = p_company
@@ -327,14 +361,13 @@ revoke execute on function private.report_args(uuid, uuid, jsonb, text),
 --   warnings, branches? }. opening / balance are signed to the section; debit / credit are the movement from..to.
 create or replace function public.report_trial_balance(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
 returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
   v_member uuid;
   v_a record;
 begin
   v_member := private.authorize(p_company_id, 'reports.profit.view', null, false);
-  perform set_config('statement_timeout', '15s', true);
   select * into v_a from private.report_args(p_company_id, v_member, p_filters, 'tb');
   return private.report_statement(p_company_id, 'tb', v_a.o_branches, v_a.o_from, v_a.o_to, v_a.o_level, v_a.o_by_branch);
 end $$;
@@ -344,14 +377,13 @@ end $$;
 --   cost_of_sales (codes 51..), gross_profit, expense, net_income}, warnings: [], branches? }. year_close entries are left out.
 create or replace function public.report_income_statement(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
 returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
   v_member uuid;
   v_a record;
 begin
   v_member := private.authorize(p_company_id, 'reports.profit.view', null, false);
-  perform set_config('statement_timeout', '15s', true);
   select * into v_a from private.report_args(p_company_id, v_member, p_filters, 'is');
   return private.report_statement(p_company_id, 'is', v_a.o_branches, v_a.o_from, v_a.o_to, v_a.o_level, v_a.o_by_branch);
 end $$;
@@ -361,27 +393,32 @@ end $$;
 --   liabilities_and_equity, current_year_earnings, difference, balanced}, warnings, branches? }. p_filters.as_of (or `to`).
 create or replace function public.report_balance_sheet(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
 returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
   v_member uuid;
   v_a record;
 begin
   v_member := private.authorize(p_company_id, 'reports.profit.view', null, false);
-  perform set_config('statement_timeout', '15s', true);
   select * into v_a from private.report_args(p_company_id, v_member, p_filters, 'bs');
   return private.report_statement(p_company_id, 'bs', v_a.o_branches, v_a.o_from, v_a.o_to, v_a.o_level, v_a.o_by_branch);
 end $$;
 
 -- ================================================================ report_general_ledger
--- p_filters.account_id (required; a group account lists every account under it), from, to, branch_ids.
--- {from, to, account:{id, code, name_ar, name_en, type, is_group}, opening, rows:[{entry_id, number, entry_date, line_no,
---   account_id, account_code, branch_id, source_type, description, memo, party_type, party_id, currency, amount_currency,
---   debit, credit, balance}], totals:{debit, credit, closing}}; opening, balance and closing are signed to the section,
--- rows run in date / entry number / line order with the running balance.
+-- p_filters: account_id (required; a group account lists every account under it), from, to, branch_ids, limit (integer
+-- 1..500, default 200) and after = {entry_date, number, line_no} (the `next` of the previous page).
+-- {from, to, limit, account:{id, code, name_ar, name_en, type, is_group}, opening_balance, closing_balance,
+--   rows:[{entry_id, number, entry_date, line_no, account_id, account_code, branch_id, source_type, description, memo,
+--   party_type, party_id, currency, amount_currency, debit, credit, balance}], next, totals:{opening, debit, credit, closing}}
+-- Keyset paging in (entry_date, entry number, line_no) (the number is unique per company). A page's opening_balance is
+-- everything before its first line within the filters (history before `from` included) and its closing_balance the running
+-- balance after its last line, so pages chain exactly; `next` is null on the last page. totals cover the whole range
+-- (opening = before `from`). All balances are SDG, signed to the section. For a non-SDG account the page also carries
+-- currency, opening_balance_currency, closing_balance_currency, each row balance_currency, and totals.closing_currency
+-- (from journal_lines.amount_currency).
 create or replace function public.report_general_ledger(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
 returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
   v_member uuid;
@@ -389,13 +426,23 @@ declare
   v_acc public.accounts%rowtype;
   v_ids uuid[];
   v_sg int;
-  v_open numeric;
-  v_rows jsonb;
+  v_cur boolean;
+  v_pre numeric;
   v_dr numeric;
   v_cr numeric;
+  v_cursor numeric;
+  v_cpre numeric;
+  v_crng numeric;
+  v_ccur numeric;
+  v_open numeric;
+  v_copen numeric;
+  v_rows jsonb;
+  v_pnet numeric;
+  v_pcs numeric;
+  v_next jsonb;
+  v_res jsonb;
 begin
   v_member := private.authorize(p_company_id, 'reports.profit.view', null, false);
-  perform set_config('statement_timeout', '15s', true);
   select * into v_a from private.report_args(p_company_id, v_member, p_filters, 'gl');
   if v_a.o_account is null then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
@@ -407,48 +454,95 @@ begin
     raise exception using errcode = 'P0001', message = 'NOT_FOUND';
   end if;
   v_sg := case when v_acc.type in ('asset', 'expense') then 1 else -1 end;
+  v_cur := v_acc.currency <> 'SDG';
   v_ids := array(select a.id from public.accounts a
                   where a.company_id = p_company_id and starts_with(a.code, v_acc.code));
 
-  select coalesce(sum(l.debit - l.credit), 0) into v_open
+  -- query 1: opening before `from`, the whole range, and everything up to the cursor
+  select coalesce(sum(l.debit - l.credit) filter (where l.entry_date < v_a.o_from), 0),
+         coalesce(sum(l.debit) filter (where l.entry_date >= v_a.o_from), 0),
+         coalesce(sum(l.credit) filter (where l.entry_date >= v_a.o_from), 0),
+         coalesce(sum(l.debit - l.credit) filter (where l.entry_date >= v_a.o_from
+                    and (l.entry_date, e.number, l.line_no) <= (v_a.o_after_date, v_a.o_after_no, v_a.o_after_line)), 0),
+         coalesce(sum(case when l.debit > 0 then l.amount_currency else - l.amount_currency end)
+                    filter (where l.entry_date < v_a.o_from), 0),
+         coalesce(sum(case when l.debit > 0 then l.amount_currency else - l.amount_currency end)
+                    filter (where l.entry_date >= v_a.o_from), 0),
+         coalesce(sum(case when l.debit > 0 then l.amount_currency else - l.amount_currency end)
+                    filter (where l.entry_date >= v_a.o_from
+                    and (l.entry_date, e.number, l.line_no) <= (v_a.o_after_date, v_a.o_after_no, v_a.o_after_line)), 0)
+    into v_pre, v_dr, v_cr, v_cursor, v_cpre, v_crng, v_ccur
     from public.journal_lines l
+    join public.journal_entries e on e.company_id = l.company_id and e.id = l.entry_id
    where l.company_id = p_company_id and l.account_id = any (v_ids) and l.branch_id = any (v_a.o_branches)
-     and l.entry_date < v_a.o_from;
+     and l.entry_date <= v_a.o_to;
 
+  v_open := v_pre + v_cursor;
+  v_copen := v_cpre + v_ccur;
+
+  -- query 2: the page (one probe row more than the limit tells whether there is a next page)
+  with p as (
+    select l.entry_id, e.number, l.entry_date, l.line_no, l.account_id, a.code, l.branch_id, e.source_type,
+           e.description, l.memo, l.party_type, l.party_id, l.currency, l.amount_currency, l.debit, l.credit,
+           case when l.debit > 0 then l.amount_currency else - l.amount_currency end as cs
+      from public.journal_lines l
+      join public.journal_entries e on e.company_id = l.company_id and e.id = l.entry_id
+      join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
+     where l.company_id = p_company_id and l.account_id = any (v_ids) and l.branch_id = any (v_a.o_branches)
+       and l.entry_date >= v_a.o_from and l.entry_date <= v_a.o_to
+       and (v_a.o_after_date is null
+            or (l.entry_date, e.number, l.line_no) > (v_a.o_after_date, v_a.o_after_no, v_a.o_after_line))
+     order by l.entry_date, e.number, l.line_no
+     limit v_a.o_limit + 1),
+  w as (
+    select p.*, row_number() over (order by p.entry_date, p.number, p.line_no) as rn,
+           sum(p.debit - p.credit) over (order by p.entry_date, p.number, p.line_no) as run,
+           sum(p.cs) over (order by p.entry_date, p.number, p.line_no) as crun
+      from p)
   select coalesce(jsonb_agg(jsonb_build_object(
            'entry_id', t.entry_id, 'number', t.number, 'entry_date', t.entry_date, 'line_no', t.line_no,
            'account_id', t.account_id, 'account_code', t.code, 'branch_id', t.branch_id,
            'source_type', t.source_type, 'description', t.description, 'memo', t.memo,
            'party_type', t.party_type, 'party_id', t.party_id, 'currency', t.currency,
            'amount_currency', t.amount_currency, 'debit', t.debit, 'credit', t.credit,
-           'balance', v_sg * (v_open + t.run)) order by t.entry_date, t.number, t.line_no), '[]'::jsonb),
-         coalesce(sum(t.debit), 0), coalesce(sum(t.credit), 0)
-    into v_rows, v_dr, v_cr
-    from (select l.entry_id, e.number, l.entry_date, l.line_no, l.account_id, a.code, l.branch_id, e.source_type,
-                 e.description, l.memo, l.party_type, l.party_id, l.currency, l.amount_currency, l.debit, l.credit,
-                 sum(l.debit - l.credit) over (order by l.entry_date, e.number, l.line_no) as run
-            from public.journal_lines l
-            join public.journal_entries e on e.company_id = l.company_id and e.id = l.entry_id
-            join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
-           where l.company_id = p_company_id and l.account_id = any (v_ids) and l.branch_id = any (v_a.o_branches)
-             and l.entry_date >= v_a.o_from and l.entry_date <= v_a.o_to) t;
+           'balance', v_sg * (v_open + t.run))
+           || case when v_cur then jsonb_build_object('balance_currency', v_sg * (v_copen + t.crun)) else '{}'::jsonb end
+           order by t.rn) filter (where t.rn <= v_a.o_limit), '[]'::jsonb),
+         coalesce(sum(t.debit - t.credit) filter (where t.rn <= v_a.o_limit), 0),
+         coalesce(sum(t.cs) filter (where t.rn <= v_a.o_limit), 0),
+         case when count(*) > v_a.o_limit
+              then (select jsonb_build_object('entry_date', x.entry_date, 'number', x.number, 'line_no', x.line_no)
+                      from w x where x.rn = v_a.o_limit) end
+    into v_rows, v_pnet, v_pcs, v_next
+    from w t;
 
-  return jsonb_build_object(
-    'from', v_a.o_from, 'to', v_a.o_to,
+  v_res := jsonb_build_object(
+    'from', v_a.o_from, 'to', v_a.o_to, 'limit', v_a.o_limit,
     'account', jsonb_build_object('id', v_acc.id, 'code', v_acc.code, 'name_ar', v_acc.name_ar, 'name_en', v_acc.name_en,
                                   'type', v_acc.type, 'is_group', v_acc.is_group),
-    'opening', v_sg * v_open,
+    'opening_balance', v_sg * v_open,
+    'closing_balance', v_sg * (v_open + v_pnet),
     'rows', v_rows,
-    'totals', jsonb_build_object('debit', v_dr, 'credit', v_cr, 'closing', v_sg * (v_open + v_dr - v_cr)));
+    'next', v_next,
+    'totals', jsonb_build_object('opening', v_sg * v_pre, 'debit', v_dr, 'credit', v_cr, 'closing', v_sg * (v_pre + v_dr - v_cr)));
+  if v_cur then
+    v_res := v_res || jsonb_build_object('currency', v_acc.currency,
+                                         'opening_balance_currency', v_sg * v_copen,
+                                         'closing_balance_currency', v_sg * (v_copen + v_pcs))
+                   || jsonb_build_object('totals', v_res -> 'totals' || jsonb_build_object(
+                        'opening_currency', v_sg * v_cpre, 'closing_currency', v_sg * (v_cpre + v_crng)));
+  end if;
+  return v_res;
 end $$;
 
 -- ================================================================ report_cash_movement
--- {from, to, rows:[{cash_account_id, account_id, code, name, kind, currency, branch_id, branch_name, opening, in, out,
---   closing}], totals:{opening, in, out, closing}} over the boxes and banks (cash_accounts) of the caller's branches,
--- in SDG, from the lines of those branches. Inactive boxes appear only when they moved.
+-- {from, to, rows:[{cash_account_id, account_id, code, name, kind, currency, branch_id, branch_name, base_currency:'SDG',
+--   opening, in, out, closing, currency_amounts?}], totals:{opening, in, out, closing}} over the boxes and banks (cash_accounts)
+-- of the caller's branches. opening / in / out / closing and totals are SDG (base) from the lines of those branches; a
+-- non-SDG box also has currency_amounts:{currency, opening, in, out, closing} in its own currency (amount_currency). Inactive boxes appear only when they moved.
 create or replace function public.report_cash_movement(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
 returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
   v_member uuid;
@@ -456,7 +550,6 @@ declare
   v_res jsonb;
 begin
   v_member := private.authorize(p_company_id, 'reports.profit.view', null, false);
-  perform set_config('statement_timeout', '15s', true);
   select * into v_a from private.report_args(p_company_id, v_member, p_filters, 'cash');
 
   with boxes as (
@@ -469,7 +562,8 @@ begin
     select * from private.report_ledger(p_company_id, v_a.o_branches, v_a.o_from, v_a.o_to, false,
                                         array(select x.account_id from boxes x), null, true, false)),
   r as (
-    select x.*, coalesce(l.open_dr - l.open_cr, 0) as opening, coalesce(l.mov_dr, 0) as mdr, coalesce(l.mov_cr, 0) as mcr
+    select x.*, coalesce(l.open_dr - l.open_cr, 0) as opening, coalesce(l.mov_dr, 0) as mdr, coalesce(l.mov_cr, 0) as mcr,
+           coalesce(l.cur_open, 0) as c_open, coalesce(l.cur_in, 0) as c_in, coalesce(l.cur_out, 0) as c_out
       from boxes x left join led l on l.a_id = x.account_id
      where x.is_active or l.a_id is not null)
   select jsonb_build_object(
@@ -477,7 +571,11 @@ begin
            'rows', coalesce(jsonb_agg(jsonb_build_object(
                'cash_account_id', r.id, 'account_id', r.account_id, 'code', r.code, 'name', r.name, 'kind', r.kind,
                'currency', r.currency, 'branch_id', r.branch_id, 'branch_name', r.branch_name,
-               'opening', r.opening, 'in', r.mdr, 'out', r.mcr, 'closing', r.opening + r.mdr - r.mcr)
+               'base_currency', 'SDG', 'opening', r.opening, 'in', r.mdr, 'out', r.mcr, 'closing', r.opening + r.mdr - r.mcr)
+               || case when r.currency <> 'SDG'
+                       then jsonb_build_object('currency_amounts', jsonb_build_object('currency', r.currency,
+                              'opening', r.c_open, 'in', r.c_in, 'out', r.c_out, 'closing', r.c_open + r.c_in - r.c_out))
+                       else '{}'::jsonb end
                order by r.code), '[]'::jsonb),
            'totals', jsonb_build_object(
                'opening', coalesce(sum(r.opening), 0), 'in', coalesce(sum(r.mdr), 0), 'out', coalesce(sum(r.mcr), 0),
@@ -492,7 +590,7 @@ end $$;
 -- debit), input accounts = tax_input and every taxes.account_in (net = debit - credit); net_payable = output - input.
 create or replace function public.report_tax(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
 returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
   v_member uuid;
@@ -500,7 +598,6 @@ declare
   v_res jsonb;
 begin
   v_member := private.authorize(p_company_id, 'reports.profit.view', null, false);
-  perform set_config('statement_timeout', '15s', true);
   select * into v_a from private.report_args(p_company_id, v_member, p_filters, 'tax');
 
   with tx as (
@@ -550,7 +647,7 @@ end $$;
 --   fx_loss, net}}: gain = credit - debit of 4211, loss = debit - credit of 5511, net = gain - loss, for the window.
 create or replace function public.report_fx_differences(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
 returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
   v_member uuid;
@@ -558,7 +655,6 @@ declare
   v_res jsonb;
 begin
   v_member := private.authorize(p_company_id, 'reports.profit.view', null, false);
-  perform set_config('statement_timeout', '15s', true);
   select * into v_a from private.report_args(p_company_id, v_member, p_filters, 'fx');
 
   with acc as (

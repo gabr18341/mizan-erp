@@ -379,13 +379,13 @@ begin
   return next is(tests.rp_t(j, 'closing'), 129000::numeric, 'closing balance');
   return next is(tests.rp_t(j, 'debit'), 134500::numeric, 'total debit');
   return next is(tests.rp_t(j, 'credit'), 5500::numeric, 'total credit');
-  return next is((j ->> 'opening')::numeric, 0::numeric, 'opening 0');
+  return next is((j ->> 'opening_balance')::numeric, 0::numeric, 'opening 0');
   return next is(j -> 'account' ->> 'code', '1111', 'account block');
   return next is((j -> 'rows' -> 0 ->> 'number') is not null, true, 'rows carry the entry number');
   return next is(j -> 'rows' -> 0 ->> 'source_type', 'test', 'rows carry the source');
 
   j := public.report_general_ledger(c, jsonb_build_object('account_id', tests.rp_acc(c, '1111'), 'from', tests.rp_d(y, 6, 1), 'to', tests.rp_d(y, 12, 31)));
-  return next is((j ->> 'opening')::numeric, 100000::numeric, 'from Jun 1: opening 100000');
+  return next is((j ->> 'opening_balance')::numeric, 100000::numeric, 'from Jun 1: opening 100000');
   return next is(jsonb_array_length(j -> 'rows'), 4, 'from Jun 1: four lines');
   return next is(tests.rp_t(j, 'closing'), 129000::numeric, 'from Jun 1: closing 129000');
 
@@ -510,6 +510,145 @@ begin
   return next is(jsonb_array_length(j -> 'warnings'), 0, 'a balanced opening: no warning');
 end $$;
 
+-- ------------------------------------------------------------------ general ledger paging (fix round 1)
+create or replace function tests.rp_pages(p_c uuid, p_acc uuid, p_from text, p_to text, p_limit int)
+returns jsonb language plpgsql as $$
+declare
+  j jsonb; v_after jsonb; n int := 0; v_ids text[] := '{}'; v_chain boolean := true; v_prev numeric; v_first numeric;
+  v_f jsonb; v_max int := 0;
+begin
+  loop
+    v_f := jsonb_build_object('account_id', p_acc, 'from', p_from, 'to', p_to, 'limit', p_limit);
+    if v_after is not null then
+      v_f := v_f || jsonb_build_object('after', v_after);
+    end if;
+    j := public.report_general_ledger(p_c, v_f);
+    n := n + 1;
+    if n = 1 then
+      v_first := (j ->> 'opening_balance')::numeric;
+    elsif (j ->> 'opening_balance')::numeric <> v_prev then
+      v_chain := false;
+    end if;
+    v_max := greatest(v_max, jsonb_array_length(j -> 'rows'));
+    v_ids := v_ids || array(select (r ->> 'entry_id') || ':' || (r ->> 'line_no') from jsonb_array_elements(j -> 'rows') r);
+    v_prev := (j ->> 'closing_balance')::numeric;
+    v_after := j -> 'next';
+    exit when v_after is null or jsonb_typeof(v_after) = 'null' or n >= 100;
+  end loop;
+  return jsonb_build_object('pages', n, 'ids', to_jsonb(v_ids), 'chain', v_chain, 'first_open', v_first, 'last_close', v_prev, 'max_rows', v_max);
+end $$;
+
+create or replace function tests.test_reports_12_general_ledger_paging()
+returns setof text language plpgsql as $$
+declare
+  f jsonb := tests.rp_fixture('rp12@x.test'); c uuid := (f ->> 'company')::uuid; y int := (f ->> 'y')::int;
+  v_g uuid; p jsonb; u jsonb; j jsonb;
+begin
+  v_g := tests.rp_acc(c, '11');
+  u := public.report_general_ledger(c, jsonb_build_object('account_id', v_g, 'from', tests.rp_d(y, 1, 1), 'to', tests.rp_d(y, 12, 31), 'limit', 500));
+  return next is(jsonb_array_length(u -> 'rows'), 13, 'unpaged: 13 lines under group 11');
+  return next is(u -> 'next', 'null'::jsonb, 'last page: next is null');
+  return next is((u ->> 'limit')::int, 500, 'echoes the limit');
+  j := public.report_general_ledger(c, jsonb_build_object('account_id', v_g, 'from', tests.rp_d(y, 1, 1), 'to', tests.rp_d(y, 12, 31)));
+  return next is((j ->> 'limit')::int, 200, 'default limit 200');
+
+  p := tests.rp_pages(c, v_g, tests.rp_d(y, 1, 1), tests.rp_d(y, 12, 31), 3);
+  return next is((p ->> 'pages')::int, 5, 'limit 3: five pages');
+  return next is((p ->> 'max_rows')::int, 3, 'no page above the limit');
+  return next is((p ->> 'chain')::boolean, true, 'closing of page n = opening of page n+1');
+  return next is(p -> 'ids', (select jsonb_agg((r ->> 'entry_id') || ':' || (r ->> 'line_no') order by ord)
+                                from jsonb_array_elements(u -> 'rows') with ordinality t(r, ord)), 'concatenated pages = the unpaged rows, in order');
+  return next is((select count(distinct x)::int from jsonb_array_elements_text(p -> 'ids') x), 13, 'no row repeated');
+  return next is((p ->> 'last_close')::numeric, 224600::numeric, 'last page closes at the whole-range balance');
+  return next is((p ->> 'first_open')::numeric, 0::numeric, 'first page opens at 0');
+
+  p := tests.rp_pages(c, v_g, tests.rp_d(y, 1, 1), tests.rp_d(y, 12, 31), 1);
+  return next is((p ->> 'pages')::int, 13, 'limit 1: thirteen pages (cuts between lines of the same date)');
+  return next is((p ->> 'chain')::boolean, true, 'limit 1: pages chain');
+  return next is(p -> 'ids', (select jsonb_agg((r ->> 'entry_id') || ':' || (r ->> 'line_no') order by ord)
+                                from jsonb_array_elements(u -> 'rows') with ordinality t(r, ord)), 'limit 1: nothing skipped, nothing repeated');
+
+  p := tests.rp_pages(c, v_g, tests.rp_d(y, 6, 1), tests.rp_d(y, 12, 31), 4);
+  return next is((p ->> 'first_open')::numeric, 190000::numeric, 'from Jun 1: first page opens with the history before `from`');
+  return next is((p ->> 'chain')::boolean, true, 'from Jun 1: pages chain');
+  return next is((p ->> 'last_close')::numeric, 224600::numeric, 'from Jun 1: closing');
+
+  -- page figures and whole-range totals
+  j := public.report_general_ledger(c, jsonb_build_object('account_id', v_g, 'from', tests.rp_d(y, 1, 1), 'to', tests.rp_d(y, 12, 31), 'limit', 2));
+  return next is(jsonb_array_length(j -> 'rows'), 2, 'limit 2: two rows');
+  return next is(j -> 'next' ->> 'number', j -> 'rows' -> 1 ->> 'number', 'next = the last row of the page');
+  return next is((j -> 'rows' -> 1 ->> 'balance')::numeric, (j ->> 'closing_balance')::numeric, 'last row balance = page closing');
+  return next is(tests.rp_t(j, 'closing'), 224600::numeric, 'totals cover the whole range, not the page');
+  return next is(tests.rp_t(j, 'opening'), 0::numeric, 'totals.opening = before from');
+
+  -- validation
+  return next ok(tests.acc_err(format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L, 'limit', 0))$q$, c, v_g)) @> '[{"field":"limit","code":"invalid"}]', 'limit 0');
+  return next ok(tests.acc_err(format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L, 'limit', 501))$q$, c, v_g)) @> '[{"field":"limit","code":"invalid"}]', 'limit 501');
+  return next ok(tests.acc_err(format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L, 'limit', 1.5))$q$, c, v_g)) @> '[{"field":"limit","code":"invalid"}]', 'limit 1.5');
+  return next ok(tests.acc_err(format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L, 'limit', 'x'))$q$, c, v_g)) @> '[{"field":"limit","code":"invalid"}]', 'limit as a string');
+  return next ok(tests.acc_err(format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L, 'after', 'x'))$q$, c, v_g)) @> '[{"field":"after","code":"invalid"}]', 'cursor not an object');
+  return next ok(tests.acc_err(format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L, 'after', '{"entry_date":"x","number":"a","line_no":1}'::jsonb))$q$, c, v_g)) @> '[{"field":"after","code":"invalid"}]', 'cursor with a bad date');
+  return next ok(tests.acc_err(format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L, 'after', '{"entry_date":"2026-01-01","number":"a"}'::jsonb))$q$, c, v_g)) @> '[{"field":"after","code":"invalid"}]', 'cursor without line_no');
+  return next ok(tests.acc_err(format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L, 'after', '{"entry_date":"2026-01-01","number":5,"line_no":1}'::jsonb))$q$, c, v_g)) @> '[{"field":"after","code":"invalid"}]', 'cursor number not a string');
+  return next ok(tests.acc_err(format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L, 'after', '{"entry_date":"2026-01-01","number":"a","line_no":0}'::jsonb))$q$, c, v_g)) @> '[{"field":"after","code":"invalid"}]', 'cursor line_no 0');
+end $$;
+
+-- ------------------------------------------------------------------ foreign-currency balances (fix round 1)
+create or replace function tests.test_reports_13_currency_balances()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('rp13@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  y int := extract(year from tests.jv_today())::int; v jsonb; v_box uuid; v_acc uuid; v_code text; j jsonb; v_row jsonb;
+  v_w text := jsonb_build_object('from', tests.rp_d(y, 1, 1), 'to', tests.rp_d(y, 12, 31))::text;
+begin
+  perform public.exchange_rate_set(c, 'USD', 2500);
+  v := public.cash_account_upsert(c, jsonb_build_object('kind', 'cash', 'branch_id', b, 'currency', 'USD', 'name', 'خزينة الدولار'));
+  v_box := (v ->> 'id')::uuid; v_acc := (v ->> 'account_id')::uuid;
+  select code into v_code from public.accounts where id = v_acc;
+  perform public.voucher_post(c, (public.voucher_save_draft(c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_box,
+    'counter_account_id', tests.rp_acc(c, '4213'), 'amount', 100, 'note', 'استلام')) ->> 'id')::uuid);
+  perform public.exchange_rate_set(c, 'USD', 2600);
+  perform public.voucher_post(c, (public.voucher_save_draft(c, jsonb_build_object('type', 'payment', 'cash_account_id', v_box,
+    'counter_account_id', tests.rp_acc(c, '5222'), 'amount', 40, 'note', 'دفع')) ->> 'id')::uuid);
+
+  j := public.report_cash_movement(c, v_w::jsonb);
+  select x into v_row from jsonb_array_elements(j -> 'rows') x where x ->> 'code' = v_code;
+  return next is(v_row ->> 'currency', 'USD', 'USD box');
+  return next is(v_row ->> 'base_currency', 'SDG', 'base figures are labelled SDG');
+  return next is((v_row ->> 'in')::numeric, 250000::numeric, 'base in: 100 x 2500');
+  return next is((v_row ->> 'out')::numeric, 104000::numeric, 'base out: 40 x 2600 (the posted rate)');
+  return next is((v_row ->> 'closing')::numeric, 146000::numeric, 'base closing 146000');
+  return next is((v_row -> 'currency_amounts' ->> 'in')::numeric, 100::numeric, 'currency in 100');
+  return next is((v_row -> 'currency_amounts' ->> 'out')::numeric, 40::numeric, 'currency out 40');
+  return next is((v_row -> 'currency_amounts' ->> 'opening')::numeric, 0::numeric, 'currency opening 0');
+  return next is((v_row -> 'currency_amounts' ->> 'closing')::numeric, 60::numeric, 'currency closing 60');
+  return next is(v_row -> 'currency_amounts' ->> 'currency', 'USD', 'currency_amounts names the currency');
+  return next is((select x -> 'currency_amounts' from jsonb_array_elements(j -> 'rows') x where x ->> 'code' = '1111'), null::jsonb, 'an SDG box has no currency_amounts');
+  return next is(tests.rp_t(j, 'closing'), 146000::numeric, 'totals stay in SDG');
+  -- the opening of a later window, in currency
+  j := public.report_cash_movement(c, jsonb_build_object('from', tests.rp_d(y, 12, 31), 'to', tests.rp_d(y, 12, 31)));
+  select x into v_row from jsonb_array_elements(j -> 'rows') x where x ->> 'code' = v_code;
+  return next ok((v_row -> 'currency_amounts' ->> 'opening')::numeric in (0, 60), 'currency opening is computed before `from`');
+
+  j := public.report_general_ledger(c, jsonb_build_object('account_id', v_acc, 'from', tests.rp_d(y, 1, 1), 'to', tests.rp_d(y, 12, 31)));
+  return next is(j ->> 'currency', 'USD', 'ledger of a USD account names the currency');
+  return next is(array(select (x ->> 'amount_currency')::numeric from jsonb_array_elements(j -> 'rows') x), array[100, 40]::numeric[], 'rows carry amount_currency');
+  return next is(array(select (x ->> 'balance_currency')::numeric from jsonb_array_elements(j -> 'rows') x), array[100, 60]::numeric[], 'running balance in currency');
+  return next is(array(select (x ->> 'balance')::numeric from jsonb_array_elements(j -> 'rows') x), array[250000, 146000]::numeric[], 'running balance in SDG at the posted rates');
+  return next is((j ->> 'opening_balance_currency')::numeric, 0::numeric, 'page opening in currency');
+  return next is((j ->> 'closing_balance_currency')::numeric, 60::numeric, 'page closing in currency');
+  return next is((j -> 'totals' ->> 'closing_currency')::numeric, 60::numeric, 'totals.closing_currency');
+  j := public.report_general_ledger(c, jsonb_build_object('account_id', v_acc, 'from', tests.rp_d(y, 1, 1), 'to', tests.rp_d(y, 12, 31), 'limit', 1));
+  return next is((j ->> 'closing_balance_currency')::numeric, 100::numeric, 'page 1 closing in currency');
+  j := public.report_general_ledger(c, jsonb_build_object('account_id', v_acc, 'from', tests.rp_d(y, 1, 1), 'to', tests.rp_d(y, 12, 31), 'limit', 1,
+                                                          'after', j -> 'next'));
+  return next is((j ->> 'opening_balance_currency')::numeric, 100::numeric, 'page 2 opens at page 1''s currency closing');
+  return next is((j ->> 'opening_balance')::numeric, 250000::numeric, 'page 2 opens at page 1''s SDG closing');
+  return next is((j ->> 'closing_balance_currency')::numeric, 60::numeric, 'page 2 closing in currency');
+  j := public.report_general_ledger(c, jsonb_build_object('account_id', tests.rp_acc(c, '1111'), 'from', tests.rp_d(y, 1, 1), 'to', tests.rp_d(y, 12, 31)));
+  return next is(j ? 'currency', false, 'an SDG account has no currency block');
+end $$;
+
 -- ------------------------------------------------------------------ grants and declaration
 create or replace function tests.test_reports_11_grants()
 returns setof text language plpgsql as $$
@@ -523,6 +662,8 @@ begin
       v_n || ' is volatile (rate-limited rpc:report_*, invariant 13)');
     return next ok((select p.prosecdef and position('search_path=""' in array_to_string(p.proconfig, ',')) > 0
                       from pg_proc p where p.oid = to_regprocedure(format('public.%I(uuid, jsonb)', v_n))), v_n || ' security definer, search_path pinned');
+    return next ok((select 'statement_timeout=15s' = any (p.proconfig) from pg_proc p where p.oid = to_regprocedure(format('public.%I(uuid, jsonb)', v_n))),
+      v_n || ': statement_timeout = 15s in the function SET clause');
   end loop;
   return next ok(not has_function_privilege('authenticated', 'private.report_statement(uuid, text, uuid[], date, date, int, boolean)', 'execute')
                  and not has_function_privilege('authenticated', 'private.report_ledger(uuid, uuid[], date, date, boolean, uuid[], text[], boolean, boolean)', 'execute')
