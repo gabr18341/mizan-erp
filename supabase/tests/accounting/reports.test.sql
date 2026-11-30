@@ -308,7 +308,7 @@ begin
 
   perform tests.set_claims(v_cash);
   foreach v_n in array array['report_trial_balance', 'report_general_ledger', 'report_income_statement', 'report_balance_sheet',
-                             'report_cash_movement', 'report_tax', 'report_fx_differences'] loop
+                             'report_cash_movement', 'report_tax', 'report_fx_differences', 'report_interbranch'] loop
     return next throws_ok(format($q$select public.%I(%L, '{}')$q$, v_n, c), 'P0001', 'INSUFFICIENT_PERMISSION', 'cashier: ' || v_n);
   end loop;
 
@@ -655,7 +655,7 @@ returns setof text language plpgsql as $$
 declare v_n text;
 begin
   foreach v_n in array array['report_trial_balance', 'report_general_ledger', 'report_income_statement', 'report_balance_sheet',
-                             'report_cash_movement', 'report_tax', 'report_fx_differences'] loop
+                             'report_cash_movement', 'report_tax', 'report_fx_differences', 'report_interbranch'] loop
     return next ok(has_function_privilege('authenticated', format('public.%I(uuid, jsonb)', v_n), 'execute')
                    and not has_function_privilege('anon', format('public.%I(uuid, jsonb)', v_n), 'execute'), v_n || ': authenticated only');
     return next is((select p.provolatile::text from pg_proc p where p.oid = to_regprocedure(format('public.%I(uuid, jsonb)', v_n))), 'v',

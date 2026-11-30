@@ -19,6 +19,7 @@ all,1151,115,سلف الموظفين,Employee Advances,asset,false,debit,employe
 all,1152,115,مصروفات مدفوعة مقدماً,Prepaid Expenses,asset,false,debit,,owner
 all,1153,115,دفعات مقدمة للموردين,Advances to Suppliers,asset,false,debit,,owner
 all,1154,115,ضريبة القيمة المضافة – مدخلات,VAT Input,asset,false,debit,tax_input,owner
+all,1155,115,جاري الفروع,Inter-branch Current Account,asset,false,debit,interbranch,approved-addition
 all,12,1,الأصول الثابتة,Fixed Assets,asset,true,debit,,owner
 all,121,12,الأصول الثابتة بالتكلفة,Fixed Assets at Cost,asset,true,debit,,owner
 all,1211,121,الأراضي,Land,asset,false,debit,,owner

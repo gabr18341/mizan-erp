@@ -20,12 +20,13 @@ create table public.accounts (
   currency   text not null default 'SDG' check (currency in ('SDG', 'USD')),
   -- the side that increases the account (reports show contra accounts such as accumulated depreciation correctly)
   normal_balance text not null check (normal_balance in ('debit', 'credit')),
-  -- the 24 accounts the engine posts to; never deactivated (account_deactivate) and never groups
+  -- the 25 accounts the engine posts to; never deactivated (account_deactivate) and never groups.
+  -- interbranch (1155, Task 7b) only ever receives the engine's balancing lines between branches
   system_key text check (system_key in (
     'cash', 'bank_default', 'ar', 'ap', 'inventory', 'cogs', 'sales', 'sales_returns', 'sales_discount',
     'tax_output', 'tax_input', 'fx_gain', 'fx_loss', 'rounding', 'cash_over_short', 'inventory_loss',
     'inventory_adjust', 'goods_in_transit', 'salaries_expense', 'salaries_payable', 'employee_advances',
-    'opening_balance', 'retained_earnings', 'current_year_earnings')),
+    'opening_balance', 'retained_earnings', 'current_year_earnings', 'interbranch')),
   is_active  boolean not null default true,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -121,6 +122,7 @@ insert into private.coa_templates (activity_type, code, parent_code, name_ar, na
   ('supermarket', '1152', '115', 'مصروفات مدفوعة مقدماً', 'Prepaid Expenses', 'asset', false, 'debit', null),
   ('supermarket', '1153', '115', 'دفعات مقدمة للموردين', 'Advances to Suppliers', 'asset', false, 'debit', null),
   ('supermarket', '1154', '115', 'ضريبة القيمة المضافة – مدخلات', 'VAT Input', 'asset', false, 'debit', 'tax_input'),
+  ('supermarket', '1155', '115', 'جاري الفروع', 'Inter-branch Current Account', 'asset', false, 'debit', 'interbranch'),
   ('supermarket', '12', '1', 'الأصول الثابتة', 'Fixed Assets', 'asset', true, 'debit', null),
   ('supermarket', '121', '12', 'الأصول الثابتة بالتكلفة', 'Fixed Assets at Cost', 'asset', true, 'debit', null),
   ('supermarket', '1211', '121', 'الأراضي', 'Land', 'asset', false, 'debit', null),
@@ -570,6 +572,12 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(
         jsonb_build_object('field', 'account_id', 'code', case when v_acc.is_group then 'group' else 'inactive' end)))::text;
+  end if;
+  -- Task 7b: the inter-branch account is the engine's own: key interbranch stays on it and it serves no other key
+  if (p_key = 'interbranch') <> (v_acc.system_key is not distinct from 'interbranch') then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'account_id', 'code', 'system_only')))::text;
   end if;
 
   if p_branch_id is null then
