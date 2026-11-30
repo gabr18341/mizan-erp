@@ -1,4 +1,4 @@
-import type { AccountRow, CashAccountRow, RateInfo, VoucherRow } from "@/types/accounting";
+import type { AccountRow, CashAccountRow, JournalDetail, RateInfo, VoucherRow } from "@/types/accounting";
 import { sampleShell } from "./sample";
 
 // Fabricated sample data for the accounting design previews only. Never read from or written to the database.
@@ -167,3 +167,14 @@ export const sampleRecentExpenses: VoucherRow[] = [
   { id: V(3), number: "EXP-MAIN-000010", type: "expense", status: "cancelled", voucherDate: "2026-11-28", branchId: B1, cashAccountId: sampleCashAccounts[0].id, toCashAccountId: null, counterAccountId: acc("5224").id, currency: "SDG", amount: "30000", notes: "جازولين المولد", postedAt: "2026-11-28T10:00:00Z", createdAt: "2026-11-28T10:00:00Z" },
   { id: V(4), number: "EXP-MAIN-000009", type: "expense", status: "posted", voucherDate: "2026-11-27", branchId: B1, cashAccountId: sampleCashAccounts[0].id, toCashAccountId: null, counterAccountId: acc("5221").id, currency: "SDG", amount: "600000", notes: null, postedAt: "2026-11-27T10:00:00Z", createdAt: "2026-11-27T10:00:00Z" },
 ];
+
+const draftLines = (credit: string) => [
+  { accountId: acc("5221").id, branchId: null, debit: "600000", credit: "", currency: null, memo: "إيجار ديسمبر" },
+  { accountId: acc("5222").id, branchId: null, debit: "45000", credit: "", currency: null, memo: "كهرباء" },
+  { accountId: acc("1121").id, branchId: null, debit: "", credit, currency: null, memo: "تحويل بنكك" },
+];
+export const sampleDraftUnbalanced: JournalDetail = {
+  id: "e0000000-0000-4000-8000-000000000001", number: null, entryDate: "2026-11-30", status: "draft", sourceType: "manual",
+  description: "إيجار وكهرباء نوفمبر", branchId: B1, reversalOf: null, lines: draftLines("640000"),
+};
+export const sampleDraftBalanced: JournalDetail = { ...sampleDraftUnbalanced, lines: draftLines("645000") };

@@ -1,0 +1,270 @@
+"use client";
+
+import Decimal from "decimal.js";
+import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useId, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import { Amount } from "@/components/ui/Amount";
+import { Banner } from "@/components/ui/Banner";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Field } from "@/components/ui/Field";
+import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
+import { parseAmountInput, roundMoney } from "@/lib/money";
+import type { AccountRow, JournalDetail, RateInfo } from "@/types/accounting";
+import type { BranchRow } from "@/types/platform";
+import { postJournalAction, saveJournalAction } from "../actions";
+import { fmt, today } from "./format";
+
+type Line = { key: number; accountId: string; debit: string; credit: string; memo: string };
+type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn">;
+
+const blank = (key: number): Line => ({ key, accountId: "", debit: "", credit: "", memo: "" });
+
+/**
+ * Manual journal entry (accountant): lines with account, debit, credit and memo; running totals and the difference.
+ * «رحّل القيد» stays disabled until debits equal credits (in SDG; a USD account's line is converted at today's rate for
+ * this preview only — journal_post converts and enforces the balance itself).
+ */
+export function JournalEditor({
+  companyId,
+  accounts,
+  branches,
+  rate,
+  initial,
+}: {
+  companyId: string;
+  accounts: AccountRow[];
+  branches: Branch[];
+  rate: RateInfo | null;
+  initial?: JournalDetail | null;
+}) {
+  const t = useTranslations("accounting.journals");
+  const locale = useLocale();
+  const router = useRouter();
+  const ids = useId();
+  const save = useActionForm(saveJournalAction);
+  const post = useActionForm(postJournalAction);
+  const { message, fieldErrors } = useErrorMessages();
+
+  const postable = useMemo(
+    () => accounts.filter((a) => !a.isGroup && a.isActive && a.systemKey !== "current_year_earnings"),
+    [accounts],
+  );
+  const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+
+  const [draftId, setDraftId] = useState<string | undefined>(initial?.id);
+  const [entryDate, setEntryDate] = useState(initial?.entryDate ?? today());
+  const [branchId, setBranchId] = useState(initial?.branchId ?? branches[0]?.id ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [lines, setLines] = useState<Line[]>(() => {
+    const src = initial?.lines.length
+      ? initial.lines.map((l, i) => ({ key: i, accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo ?? "" }))
+      : [blank(0), blank(1)];
+    return src;
+  });
+  const [nextKey, setNextKey] = useState(lines.length);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Running totals in SDG (preview).
+  const totals = useMemo(() => {
+    let debit = new Decimal(0);
+    let credit = new Decimal(0);
+    let complete = true;
+    let count = 0;
+    for (const l of lines) {
+      const acc = byId.get(l.accountId);
+      const factor = acc?.currency === "USD" ? (rate ? new Decimal(rate.rate) : null) : new Decimal(1);
+      const d = l.debit ? parseAmountInput(l.debit) : null;
+      const c = l.credit ? parseAmountInput(l.credit) : null;
+      if ((l.debit && d === null) || (l.credit && c === null) || (d !== null && c !== null)) complete = false;
+      if (d === null && c === null) {
+        if (l.accountId) complete = false;
+        continue;
+      }
+      if (!l.accountId || factor === null) complete = false;
+      count++;
+      if (d !== null) debit = debit.plus(roundMoney(new Decimal(d).times(factor ?? 1)));
+      if (c !== null) credit = credit.plus(roundMoney(new Decimal(c).times(factor ?? 1)));
+    }
+    const difference = debit.minus(credit);
+    return { debit, credit, difference, balanced: difference.isZero() && debit.gt(0) && complete && count >= 2 };
+  }, [lines, byId, rate]);
+
+  const readOnly = initial ? initial.status !== "draft" : false;
+  const last = post.result ?? save.result;
+  const serverError = post.pending || save.pending ? null : message(last);
+  const fields = fieldErrors(last);
+
+  function update(key: number, patch: Partial<Line>) {
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  }
+
+  function payload() {
+    return {
+      companyId,
+      id: draftId,
+      branchId,
+      entryDate,
+      description: description.trim() || undefined,
+      lines: lines
+        .filter((l) => l.accountId || l.debit || l.credit)
+        .map((l) => ({ accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo.trim() || undefined })),
+    };
+  }
+
+  async function onSave() {
+    setNotice(null);
+    const res = await save.submit(payload());
+    if (res?.ok) {
+      const id = (res.data as { id: string }).id;
+      setDraftId(id);
+      setNotice(t("draftSaved"));
+      if (!initial) router.replace(`/${companyId}/accounting/journals/${id}`);
+      else router.refresh();
+    }
+  }
+
+  async function onPost() {
+    setNotice(null);
+    const res = await post.submit(payload());
+    if (res?.ok) {
+      const data = res.data as { id: string; number: string };
+      router.push(`/${companyId}/accounting/journals/${data.id}?posted=${encodeURIComponent(data.number)}`);
+      router.refresh();
+    } else if (res && !res.ok) {
+      const d = (res.detail as { draftId?: string } | undefined)?.draftId;
+      if (d) setDraftId(d);
+    }
+  }
+
+  const lineError = (i: number, field: string) =>
+    fields[`line.${i + 1}.${field}`] ?? fields[`lines.${i}.${field}`] ?? (field === "amount" ? fields[`line.${i + 1}.debit`] ?? fields[`line.${i + 1}.credit`] : undefined);
+
+  const branchName = (b: Branch) => (locale === "en" && b.nameEn ? b.nameEn : b.nameAr);
+  const accName = (a: AccountRow) => `${a.code} — ${locale === "en" && a.nameEn ? a.nameEn : a.nameAr}`;
+  const diffText = fmt(totals.difference.abs().toFixed(2));
+
+  return (
+    <div className="mz-stack mz-stack--lg">
+      {serverError ? <Banner tone="error">{serverError}</Banner> : null}
+      {notice ? <Banner tone="info">{notice}</Banner> : null}
+      <Card>
+        <div className="mz-filters">
+          <Field label={t("date")} type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} required
+            dir="ltr" disabled={readOnly} error={fields.entryDate} />
+          <Field as="select" label={t("branch")} value={branchId} onChange={(e) => setBranchId(e.target.value)} required
+            disabled={readOnly} error={fields.branchId}>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>{branchName(b)}</option>
+            ))}
+          </Field>
+          <Field label={t("description")} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500}
+            disabled={readOnly} error={fields.description} />
+        </div>
+      </Card>
+
+      <Card>
+        <div className="mz-lines" role="group" aria-label={t("editTitle")}>
+          {lines.map((l, i) => {
+            const n = i + 1;
+            return (
+              <div key={l.key} className="mz-line" data-testid={`journal-line-${n}`}>
+                <LineField id={`${ids}-a${l.key}`} label={`${t("account")} — ${t("line", { n })}`} first={i === 0} short={t("account")}
+                  error={lineError(i, "accountId")}>
+                  <select id={`${ids}-a${l.key}`} className="mz-field__input" value={l.accountId} disabled={readOnly}
+                    onChange={(e) => update(l.key, { accountId: e.target.value })} aria-invalid={lineError(i, "accountId") ? true : undefined}>
+                    <option value="">{t("accountChoose")}</option>
+                    {postable.map((a) => (
+                      <option key={a.id} value={a.id}>{accName(a)}{a.currency === "USD" ? " (USD)" : ""}</option>
+                    ))}
+                  </select>
+                </LineField>
+                <LineField id={`${ids}-d${l.key}`} label={`${t("debit")} — ${t("line", { n })}`} first={i === 0} short={t("debit")}
+                  error={lineError(i, "debit") ?? lineError(i, "amount")}>
+                  <input id={`${ids}-d${l.key}`} className="mz-field__input" inputMode="decimal" dir="ltr" autoComplete="off"
+                    value={l.debit} disabled={readOnly} onChange={(e) => update(l.key, { debit: e.target.value })} />
+                </LineField>
+                <LineField id={`${ids}-c${l.key}`} label={`${t("credit")} — ${t("line", { n })}`} first={i === 0} short={t("credit")}
+                  error={lineError(i, "credit")}>
+                  <input id={`${ids}-c${l.key}`} className="mz-field__input" inputMode="decimal" dir="ltr" autoComplete="off"
+                    value={l.credit} disabled={readOnly} onChange={(e) => update(l.key, { credit: e.target.value })} />
+                </LineField>
+                <LineField id={`${ids}-m${l.key}`} label={`${t("memo")} — ${t("line", { n })}`} first={i === 0} short={t("memo")}
+                  error={lineError(i, "memo")}>
+                  <input id={`${ids}-m${l.key}`} className="mz-field__input" value={l.memo} maxLength={500} disabled={readOnly}
+                    onChange={(e) => update(l.key, { memo: e.target.value })} />
+                </LineField>
+                {readOnly ? <span /> : (
+                  <div className="mz-line__remove">
+                    <Button variant="ghost" disabled={lines.length <= 2} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
+                      <span aria-hidden="true">×</span>
+                      <span className="mz-sr">{t("removeLine", { n })}</span>
+                    </Button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {!readOnly ? (
+          <div className="mz-row" style={{ marginBlockStart: "var(--space-4)" }}>
+            <Button onClick={() => { setLines((ls) => [...ls, blank(nextKey)]); setNextKey((k) => k + 1); }}>
+              {t("addLine")}
+            </Button>
+          </div>
+        ) : null}
+      </Card>
+
+      <div className="mz-sticky-bar">
+        <div className="mz-sum">
+          <div className="mz-sum__item">
+            <span className="mz-sum__label">{t("debit")}</span>
+            <Amount value={fmt(totals.debit.toFixed(2))} />
+          </div>
+          <div className="mz-sum__item">
+            <span className="mz-sum__label">{t("credit")}</span>
+            <Amount value={fmt(totals.credit.toFixed(2))} />
+          </div>
+          <div className="mz-sum__item">
+            <span className="mz-sum__label">{t("difference")}</span>
+            <span data-testid="journal-difference">
+              <Amount value={diffText} />
+            </span>
+          </div>
+          <p role="status" className={`mz-diff ${totals.balanced ? "mz-diff--ok" : totals.difference.isZero() ? "mz-diff--idle" : "mz-diff--bad"}`}>
+            {totals.balanced ? t("balanced") : totals.difference.isZero() ? t("postDisabledHint") : t("unbalanced", { amount: `SDG ${diffText}` })}
+          </p>
+          {!readOnly ? (
+            <div className="mz-row" style={{ marginInlineStart: "auto" }}>
+              <Button onClick={onSave} disabled={save.pending || post.pending}>{t("saveDraft")}</Button>
+              <Button variant="primary" onClick={onPost} disabled={!totals.balanced || save.pending || post.pending}
+                aria-describedby={`${ids}-hint`}>
+                {t("post")}
+              </Button>
+              <span id={`${ids}-hint`} className="mz-sr">{t("postDisabledHint")}</span>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** One cell of a line: the label is visible on a phone (and on the first desktop row), screen-reader-only otherwise. */
+function LineField({ id, label, short, first, error, children }: {
+  id: string; label: string; short: string; first: boolean; error?: string; children: ReactNode;
+}) {
+  return (
+    <div className={`mz-field${error ? " mz-field--error" : ""}`}>
+      <label htmlFor={id} className={`mz-field__label mz-line__label${first ? " is-first" : ""}`}>
+        <span aria-hidden="true">{short}</span>
+        <span className="mz-sr">{label}</span>
+      </label>
+      {children}
+      {error ? <span className="mz-field__hint" role="alert">{error}</span> : null}
+    </div>
+  );
+}
