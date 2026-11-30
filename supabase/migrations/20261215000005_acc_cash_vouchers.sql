@@ -159,8 +159,11 @@ create table public.voucher_allocations (
   branch_id     uuid not null,
   document_type text not null check (document_type ~ '^[a-z][a-z_]{0,39}$'),
   document_id   uuid not null,
-  amount        numeric(20, 4) not null check (amount > 0),
-  amount_base   numeric(20, 4) not null,                 -- amount x the payment rate, SDG
+  currency      text not null check (currency in ('SDG', 'USD')),  -- the DOCUMENT currency
+  amount        numeric(20, 4) not null check (amount > 0),         -- in the document currency
+  rate_doc      numeric(20, 8) not null check (rate_doc > 0),       -- the document's own rate
+  rate_pay      numeric(20, 8) not null check (rate_pay > 0),       -- the rate of the voucher for that currency
+  amount_base   numeric(20, 4) not null,                 -- amount x rate_pay, SDG
   fx_diff_base  numeric(20, 4) not null default 0,       -- amount x (rate_pay - rate_doc), SDG, signed
   created_at    timestamptz not null default now(),
   unique (company_id, voucher_id, document_type, document_id),
@@ -171,9 +174,14 @@ create index voucher_allocations_branch_idx on public.voucher_allocations (compa
 create index voucher_allocations_document_idx on public.voucher_allocations (company_id, document_type, document_id);
 
 -- ================================================================ registry of settleable document types
+-- Contract of a registered document relation (T004 / T005 register their invoice tables here):
+--   id, company_id, party_id (customer or supplier, per party_type), currency ('SDG'|'USD'), exchange_rate (the rate the
+--   document was booked at), total (the document total in ITS currency) and is_open (false = posted-and-closed, cancelled
+--   or draft: nothing may be allocated). allocate_settlement locks the document row, refuses over-allocation against
+--   total (exceeds_open) and sums what is already settled with private.document_allocated (POSTED vouchers only).
 create table private.settlement_sources (
   document_type text primary key check (document_type ~ '^[a-z][a-z_]{0,39}$'),
-  relation      regclass not null,  -- columns: id, company_id, party_id, currency, exchange_rate
+  relation      regclass not null,
   party_type    text not null check (party_type in ('customer', 'supplier'))
 );
 revoke all on private.settlement_sources from public, anon, authenticated;
@@ -467,21 +475,42 @@ begin
     'account_id', (select c.account_id from public.cash_accounts c where c.company_id = p_company_id and c.id = v_id));
 end $$;
 
+-- ================================================================ private.document_allocated
+-- What posted vouchers have settled of a document, in the document's currency. Draft and cancelled vouchers do not
+-- count: cancelling a voucher releases its allocations. T004 / T005 use it for open balances.
+create or replace function private.document_allocated(p_company uuid, p_document_type text, p_document_id uuid)
+returns numeric
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce(sum(a.amount), 0)
+    from public.voucher_allocations a
+    join public.vouchers v on v.company_id = a.company_id and v.id = a.voucher_id
+   where a.company_id = p_company and a.document_type = p_document_type and a.document_id = p_document_id
+     and v.status = 'posted'
+$$;
+revoke execute on function private.document_allocated(uuid, text, uuid) from public, anon, authenticated;
+
 -- ================================================================ private.allocate_settlement
 -- Settles documents with a voucher (called by voucher_post and, later, by T004 collections / T005 payments).
--- p_allocations: [{document_type, document_id, amount}] with the amount in the document currency (= the voucher
--- currency). For each: fx_diff_base = round_money(amount x (rate_pay - rate_doc)) where rate_pay is the voucher's
--- exchange_rate and rate_doc the document's own; writes voucher_allocations and returns the signed SUM. A positive sum
--- means the money is worth more SDG than the documents were booked at: a gain for a receipt from a customer, a loss for a
--- payment to a supplier (the caller picks fx_gain / fx_loss). Only a customer receipt or a supplier payment settles.
--- Errors: VALIDATION_FAILED {field: allocations, code, line}: invalid | unknown_document_type | party_mismatch |
--- not_found | currency_mismatch | exceeds_amount | not_allowed.
-create or replace function private.allocate_settlement(p_company uuid, p_voucher uuid, p_allocations jsonb)
+-- p_allocations: [{document_type, document_id, amount}], amount in the DOCUMENT currency. The voucher (and its box) may
+-- be SDG for an SDG or USD document, or USD for a USD document. rate_pay of a USD document is the voucher's USD rate: its
+-- exchange_rate when the voucher is USD, else current_rate at p_at (the one instant of the voucher). For each:
+-- fx_diff_base = round_money(amount x (rate_pay - rate_doc)); writes voucher_allocations and returns the signed SUM.
+-- A positive sum means the money is worth more SDG than the documents were booked at: a gain for a receipt from a
+-- customer, a loss for a payment to a supplier (the caller picks fx_gain / fx_loss). Only a customer receipt or a
+-- supplier payment settles. The document row is locked; over-allocation => exceeds_open.
+-- Cap: the allocations converted to the voucher currency (USD doc from an SDG voucher: round_money(sum x rate_pay)) may
+-- not exceed the voucher amount (exceeds_amount).
+-- Errors: VALIDATION_FAILED {field: allocations, code, line, document_id?}: invalid | unknown_document_type |
+-- party_mismatch | not_found | currency_mismatch | not_open | exceeds_open | exceeds_amount | not_allowed.
+create or replace function private.allocate_settlement(p_company uuid, p_voucher uuid, p_allocations jsonb,
+                                                       p_at timestamptz default null)
 returns numeric
 language plpgsql security definer set search_path = ''
 as $$
 declare
   v public.vouchers%rowtype;
+  v_at timestamptz := coalesce(p_at, clock_timestamp());
   v_errors jsonb := '[]'::jsonb;
   a jsonb;
   v_i int := 0;
@@ -492,8 +521,13 @@ declare
   d_cur text;
   d_rate numeric;
   d_party uuid;
+  d_total numeric;
+  d_open boolean;
+  v_usd_rate numeric;
+  v_rate_pay numeric;
   v_total numeric := 0;
-  v_sum numeric := 0;
+  v_susd numeric := 0;
+  v_ssdg numeric := 0;
   v_seen text[] := '{}';
   v_diff numeric;
 begin
@@ -512,10 +546,14 @@ begin
       detail = jsonb_build_object('errors', jsonb_build_array(
         jsonb_build_object('field', 'allocations', 'code', 'invalid')))::text;
   end if;
+  if v.currency = 'USD' then
+    v_usd_rate := v.exchange_rate;
+  end if;
 
   for a in select e from jsonb_array_elements(p_allocations) e loop
     v_i := v_i + 1;
     v_dtype := null; v_did := null; v_amt := null; d_cur := null; d_rate := null; d_party := null;
+    d_total := null; d_open := null;
     begin
       if jsonb_typeof(a) <> 'object' or jsonb_typeof(a -> 'document_type') is distinct from 'string'
          or jsonb_typeof(a -> 'document_id') is distinct from 'string' or jsonb_typeof(a -> 'amount') is distinct from 'number' then
@@ -543,27 +581,46 @@ begin
       continue;
     end if;
 
-    execute format('select d.currency, d.exchange_rate, d.party_id from %s d where d.company_id = $1 and d.id = $2', v_src.relation)
-      into d_cur, d_rate, d_party using p_company, v_did;
+    execute format('select d.currency, d.exchange_rate, d.party_id, d.total, d.is_open from %s d '
+                   'where d.company_id = $1 and d.id = $2 for update', v_src.relation)
+      into d_cur, d_rate, d_party, d_total, d_open using p_company, v_did;
     if d_cur is null then
       v_errors := v_errors || jsonb_build_object('field', 'allocations', 'code', 'not_found', 'line', v_i);
       continue;
     elsif d_party is distinct from v.party_id then
       v_errors := v_errors || jsonb_build_object('field', 'allocations', 'code', 'party_mismatch', 'line', v_i);
       continue;
-    elsif d_cur <> v.currency then
+    elsif not (d_cur = v.currency or (d_cur = 'USD' and v.currency = 'SDG')) then
       v_errors := v_errors || jsonb_build_object('field', 'allocations', 'code', 'currency_mismatch', 'line', v_i);
+      continue;
+    elsif not coalesce(d_open, false) then
+      v_errors := v_errors || jsonb_build_object('field', 'allocations', 'code', 'not_open', 'line', v_i, 'document_id', v_did);
+      continue;
+    elsif private.document_allocated(p_company, v_dtype, v_did) + v_amt > d_total then
+      v_errors := v_errors || jsonb_build_object('field', 'allocations', 'code', 'exceeds_open', 'line', v_i, 'document_id', v_did);
       continue;
     end if;
 
-    v_diff := private.round_money(v_amt * (v.exchange_rate - d_rate));
-    v_sum := v_sum + v_amt;
-    insert into public.voucher_allocations (company_id, voucher_id, branch_id, document_type, document_id, amount, amount_base, fx_diff_base)
-    values (p_company, p_voucher, v.branch_id, v_dtype, v_did, v_amt, private.round_money(v_amt * v.exchange_rate), v_diff);
+    if d_cur = 'SDG' then
+      v_rate_pay := 1;
+      v_ssdg := v_ssdg + v_amt;
+    else
+      if v_usd_rate is null then
+        v_usd_rate := private.current_rate(p_company, 'USD', v_at);
+      end if;
+      v_rate_pay := v_usd_rate;
+      v_susd := v_susd + v_amt;
+    end if;
+    v_diff := private.round_money(v_amt * (v_rate_pay - d_rate));
+    insert into public.voucher_allocations (company_id, voucher_id, branch_id, document_type, document_id, currency, amount,
+                                            rate_doc, rate_pay, amount_base, fx_diff_base)
+    values (p_company, p_voucher, v.branch_id, v_dtype, v_did, d_cur, v_amt, d_rate, v_rate_pay,
+            private.round_money(v_amt * v_rate_pay), v_diff);
     v_total := v_total + v_diff;
   end loop;
 
-  if v_sum > v.amount then
+  if jsonb_array_length(v_errors) = 0
+     and (case when v.currency = 'SDG' then coalesce(private.round_money(v_susd * v_usd_rate), 0) + v_ssdg else v_susd end) > v.amount then
     v_errors := v_errors || jsonb_build_object('field', 'allocations', 'code', 'exceeds_amount');
   end if;
   if jsonb_array_length(v_errors) > 0 then
@@ -572,7 +629,7 @@ begin
   end if;
   return v_total;
 end $$;
-revoke execute on function private.allocate_settlement(uuid, uuid, jsonb) from public, anon, authenticated;
+revoke execute on function private.allocate_settlement(uuid, uuid, jsonb, timestamptz) from public, anon, authenticated;
 
 -- ================================================================ voucher_save_draft
 -- p_voucher: {id?, type, voucher_date? 'YYYY-MM-DD' (default today, company time zone), cash_account_id, amount (box
@@ -824,12 +881,12 @@ begin
           v_errors := v_errors || jsonb_build_object('field', v_cfield, 'code', 'group');
         elsif not v_acc.is_active then
           v_errors := v_errors || jsonb_build_object('field', v_cfield, 'code', 'inactive');
-        elsif v_acc.system_key = 'current_year_earnings' then
-          v_errors := v_errors || jsonb_build_object('field', v_cfield, 'code', 'system_only');
         elsif v_type = 'expense' and v_acc.type <> 'expense' then
           v_errors := v_errors || jsonb_build_object('field', v_cfield, 'code', 'not_expense');
-        elsif v_cash_id is not null and v_acc.id = v_cash.account_id then
-          v_errors := v_errors || jsonb_build_object('field', v_cfield, 'code', 'same_account');
+        elsif v_type <> 'expense' and (v_acc.system_key is not null
+              or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = v_acc.id)) then
+          -- never a box / bank account (it would move another branch's cash) nor a system account (control accounts)
+          v_errors := v_errors || jsonb_build_object('field', v_cfield, 'code', 'not_allowed');
         end if;
       end if;
     end if;
@@ -872,9 +929,6 @@ begin
         v_sum := v_sum + v_aamt;
         v_allocs := v_allocs || jsonb_build_object('document_type', v_dtype, 'document_id', v_did, 'amount', v_aamt);
       end loop;
-      if v_amount is not null and v_sum > v_amount then
-        v_errors := v_errors || jsonb_build_object('field', 'allocations', 'code', 'exceeds_amount');
-      end if;
       if jsonb_array_length(v_allocs) = 0 then
         v_allocs := null;
       end if;
@@ -926,11 +980,16 @@ declare
   v_base numeric;
   v_d numeric := 0;
   v_cat_type text;
+  v_acc public.accounts%rowtype;
   v_key text;
-  v_deb jsonb := '[]'::jsonb;
-  v_cre jsonb := '[]'::jsonb;
+  v_all jsonb;
+  v_final jsonb;
   v_party jsonb;
-  v_counter jsonb;
+  v_plines jsonb;
+  v_pside text;
+  v_susd numeric := 0;
+  v_rpay numeric;
+  v_usd_base numeric;
   v_cashline jsonb;
   v_desc text;
   v_entry uuid;
@@ -969,6 +1028,15 @@ begin
           jsonb_build_object('field', 'to_cash_account_id', 'code', 'inactive')))::text;
     end if;
   end if;
+  if v.counter_account_id is not null and v.type <> 'expense' then
+    select a.* into v_acc from public.accounts a where a.company_id = p_company_id and a.id = v.counter_account_id;
+    if not found or v_acc.is_group or not v_acc.is_active or v_acc.system_key is not null
+       or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = v_acc.id) then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(
+          jsonb_build_object('field', 'counter_account_id', 'code', 'not_allowed')))::text;
+    end if;
+  end if;
   if v.type = 'expense' then
     select a.type into v_cat_type from public.accounts a where a.company_id = p_company_id and a.id = v.counter_account_id;
     if v_cat_type is distinct from 'expense' then
@@ -986,58 +1054,69 @@ begin
    where x.company_id = p_company_id and x.id = v.id;
 
   if v.draft_allocations is not null and jsonb_array_length(v.draft_allocations) > 0 then
-    v_d := private.allocate_settlement(p_company_id, v.id, v.draft_allocations);
+    v_d := private.allocate_settlement(p_company_id, v.id, v.draft_allocations, v_at);
+    select coalesce(sum(al.amount) filter (where al.currency = 'USD'), 0), max(al.rate_pay) filter (where al.currency = 'USD')
+      into v_susd, v_rpay
+      from public.voucher_allocations al where al.company_id = p_company_id and al.voucher_id = v.id;
   end if;
 
-  -- the box line
+  -- Lines in construction order; debits are then listed first, each side in construction order.
+  -- The box line is in the box currency. A party line carries the party; with USD documents it is in USD at the voucher's
+  -- USD rate (so the party account's amount_currency clears), an SDG adjustment line on the SAME party account brings its
+  -- base to the documents' value (D = the sum of the differences: opposite side of the party line when D > 0, the same
+  -- side when D < 0) and D goes to fx_gain / fx_loss (a receipt gains when D > 0, a payment loses).
   v_cashline := jsonb_build_object('account_id', v_cash.account_id, 'currency', v.currency, 'exchange_rate', v_rate,
                                    'branch_id', v.branch_id, case when v.type = 'receipt' then 'debit' else 'credit' end, v.amount);
   if v.type = 'transfer' then
-    v_deb := jsonb_build_array(jsonb_build_object('account_id', v_to.account_id, 'currency', v.currency, 'exchange_rate', v_rate,
-                                                  'branch_id', v_to.branch_id, 'debit', v.amount));
-    v_cre := jsonb_build_array(v_cashline);
+    v_all := jsonb_build_array(
+      jsonb_build_object('account_id', v_to.account_id, 'currency', v.currency, 'exchange_rate', v_rate,
+                         'branch_id', v_to.branch_id, 'debit', v.amount),
+      v_cashline);
   else
-    -- the other side
+    v_pside := case when v.type = 'receipt' then 'credit' else 'debit' end;
     if v.party_id is not null then
       v_key := case v.party_type when 'customer' then 'ar' when 'supplier' then 'ap' else 'employee_advances' end;
       v_party := jsonb_build_object('account_key', v_key, 'branch_id', v.branch_id,
                                     'party_type', v.party_type, 'party_id', v.party_id);
-      if v_d = 0 then
-        v_counter := v_party || jsonb_build_object('currency', v.currency, 'exchange_rate', v_rate,
-                                                   case when v.type = 'receipt' then 'credit' else 'debit' end, v.amount);
+      if v.currency = 'USD' then
+        v_plines := jsonb_build_array(v_party || jsonb_build_object('currency', 'USD', 'exchange_rate', v_rate, v_pside, v.amount));
+      elsif v_susd > 0 then
+        v_usd_base := private.round_money(v_susd * v_rpay);
+        v_plines := jsonb_build_array(v_party || jsonb_build_object('currency', 'USD', 'exchange_rate', v_rpay, v_pside, v_susd));
+        if v.amount - v_usd_base > 0 then
+          v_plines := v_plines || jsonb_build_array(v_party || jsonb_build_object('currency', 'SDG', 'exchange_rate', 1,
+                                                                                   v_pside, v.amount - v_usd_base));
+        end if;
       else
-        -- booked at the documents' own value: what was paid less the difference
-        v_counter := v_party || jsonb_build_object('currency', 'SDG', 'exchange_rate', 1,
-                                                   case when v.type = 'receipt' then 'credit' else 'debit' end, v_base - v_d);
+        v_plines := jsonb_build_array(v_party || jsonb_build_object('currency', 'SDG', 'exchange_rate', 1, v_pside, v.amount));
       end if;
     else
-      v_counter := jsonb_build_object('account_id', v.counter_account_id, 'currency', v.currency, 'exchange_rate', v_rate,
-                                      'branch_id', v.branch_id,
-                                      case when v.type = 'receipt' then 'credit' else 'debit' end, v.amount);
+      v_plines := jsonb_build_array(jsonb_build_object('account_id', v.counter_account_id, 'currency', v.currency,
+                                    'exchange_rate', v_rate, 'branch_id', v.branch_id, v_pside, v.amount));
     end if;
     if v.type = 'receipt' then
-      v_deb := jsonb_build_array(v_cashline);
-      v_cre := jsonb_build_array(v_counter);
+      v_all := jsonb_build_array(v_cashline) || v_plines;
     else
-      v_deb := jsonb_build_array(v_counter);
-      v_cre := jsonb_build_array(v_cashline);
+      v_all := v_plines || jsonb_build_array(v_cashline);
     end if;
-    -- the settlement difference: a receipt gains when D > 0, a payment loses
     if v_d <> 0 then
-      if (v.type = 'receipt') = (v_d > 0) then
-        v_cre := v_cre || jsonb_build_array(jsonb_build_object('account_key', 'fx_gain', 'branch_id', v.branch_id,
-                           'currency', 'SDG', 'exchange_rate', 1, 'credit', abs(v_d)));
-      else
-        v_deb := v_deb || jsonb_build_array(jsonb_build_object('account_key', 'fx_loss', 'branch_id', v.branch_id,
-                           'currency', 'SDG', 'exchange_rate', 1, 'debit', abs(v_d)));
-      end if;
+      v_all := v_all || jsonb_build_array(
+        v_party || jsonb_build_object('currency', 'SDG', 'exchange_rate', 1,
+                                      case when v_d > 0 then (case when v_pside = 'credit' then 'debit' else 'credit' end) else v_pside end,
+                                      abs(v_d)),
+        jsonb_build_object('account_key', case when (v.type = 'receipt') = (v_d > 0) then 'fx_gain' else 'fx_loss' end,
+                           'branch_id', v.branch_id, 'currency', 'SDG', 'exchange_rate', 1,
+                           case when (v.type = 'receipt') = (v_d > 0) then 'credit' else 'debit' end, abs(v_d)));
     end if;
   end if;
+  select coalesce(jsonb_agg(e order by n) filter (where e ? 'debit'), '[]'::jsonb)
+         || coalesce(jsonb_agg(e order by n) filter (where e ? 'credit'), '[]'::jsonb)
+    into v_final from jsonb_array_elements(v_all) with ordinality as t(e, n);
 
   v_desc := left(case v.type when 'receipt' then 'سند قبض' when 'payment' then 'سند صرف'
                               when 'expense' then 'مصروف' else 'تحويل بين الصناديق' end
                  || coalesce(' - ' || v.notes, ''), 500);
-  v_entry := private.post_journal(p_company_id, v.branch_id, v.voucher_date, 'voucher', v.id, v_desc, v_deb || v_cre);
+  v_entry := private.post_journal(p_company_id, v.branch_id, v.voucher_date, 'voucher', v.id, v_desc, v_final);
 
   v_number := private.next_number(p_company_id, v.branch_id, v.type);
   update public.vouchers x

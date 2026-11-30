@@ -51,25 +51,55 @@ returns text language sql stable as $$
     join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
    where v.id = p_voucher $$;
 
--- registers the fake document table (company, id, party, currency, rate) for customers and suppliers
+-- registers the fake document table for customers and suppliers (contract: id, company_id, party_id, currency,
+-- exchange_rate, total, is_open)
 create or replace function tests.vc_fake_docs()
 returns void language plpgsql as $$
 begin
   create table if not exists tests.fake_docs (
     id uuid primary key default gen_random_uuid(), company_id uuid not null, party_id uuid not null,
-    currency text not null, exchange_rate numeric not null);
+    currency text not null, exchange_rate numeric not null, total numeric not null, is_open boolean not null default true);
   insert into private.settlement_sources (document_type, relation, party_type)
   values ('test_sales_doc', 'tests.fake_docs'::regclass, 'customer'), ('test_purchase_doc', 'tests.fake_docs'::regclass, 'supplier')
   on conflict (document_type) do update set relation = excluded.relation, party_type = excluded.party_type;
 end $$;
 
-create or replace function tests.vc_doc(p_company uuid, p_party uuid, p_currency text, p_rate numeric)
+-- a fake document, no postings
+create or replace function tests.vc_doc(p_company uuid, p_party uuid, p_currency text, p_rate numeric, p_total numeric default 1000000)
 returns uuid language plpgsql as $$
 declare v_id uuid;
 begin
-  insert into tests.fake_docs (company_id, party_id, currency, exchange_rate) values (p_company, p_party, p_currency, p_rate) returning id into v_id;
+  insert into tests.fake_docs (company_id, party_id, currency, exchange_rate, total) values (p_company, p_party, p_currency, p_rate, p_total) returning id into v_id;
   return v_id;
 end $$;
+
+-- a fake invoice WITH its original posting (so the party account has something to clear):
+-- sales: Dr ar (party, amount in the document currency at the document rate) / Cr sales; purchase: Dr inventory / Cr ap.
+create or replace function tests.vc_inv(p_company uuid, p_party uuid, p_kind text, p_currency text, p_rate numeric, p_amount numeric)
+returns uuid language plpgsql as $$
+declare v_id uuid := tests.vc_doc(p_company, p_party, p_currency, p_rate, p_amount); v_base numeric := round(p_amount * p_rate, 2);
+begin
+  if p_kind = 'sales' then
+    perform tests.jv_post(p_company, jsonb_build_array(
+      jsonb_build_object('account_key', 'ar', 'debit', p_amount, 'currency', p_currency, 'exchange_rate', p_rate, 'party_type', 'customer', 'party_id', p_party),
+      jsonb_build_object('account_key', 'sales', 'credit', v_base)));
+  else
+    perform tests.jv_post(p_company, jsonb_build_array(
+      jsonb_build_object('account_key', 'inventory', 'debit', v_base),
+      jsonb_build_object('account_key', 'ap', 'credit', p_amount, 'currency', p_currency, 'exchange_rate', p_rate, 'party_type', 'supplier', 'party_id', p_party)));
+  end if;
+  return v_id;
+end $$;
+
+-- a party's balance on a control account: base (debit - credit) and USD amount_currency (debit - credit, USD lines only)
+create or replace function tests.vc_pbase(p_company uuid, p_key text, p_party uuid)
+returns numeric language sql stable as $$
+  select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l
+   where l.company_id = p_company and l.account_id = tests.acc_id(p_company, p_key) and l.party_id = p_party $$;
+create or replace function tests.vc_pusd(p_company uuid, p_key text, p_party uuid)
+returns numeric language sql stable as $$
+  select coalesce(sum(case when l.debit > 0 then l.amount_currency else -l.amount_currency end), 0) from public.journal_lines l
+   where l.company_id = p_company and l.account_id = tests.acc_id(p_company, p_key) and l.party_id = p_party and l.currency = 'USD' $$;
 
 -- ------------------------------------------------------------------ onboarding: the main cash box and the USD rate
 create or replace function tests.test_vouchers_01_onboarding()
@@ -479,11 +509,11 @@ begin
                                      'party_type', 'customer', 'party_id', gen_random_uuid()))) @> '[{"field":"counter_account_id","code":"conflict"}]',
     'party and counter account are exclusive');
   return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
-                  jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'counter_account_id', tests.vc_acc(v_c, '1111'), 'amount', 5))) @> '[{"field":"counter_account_id","code":"same_account"}]',
-    'the counter account is not the box itself');
+                  jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'counter_account_id', tests.vc_acc(v_c, '1111'), 'amount', 5))) @> '[{"field":"counter_account_id","code":"not_allowed"}]',
+    'the counter account is not a box (the box itself here)');
   return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
-                  jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'counter_account_id', tests.vc_acc(v_c, '3213'), 'amount', 5))) @> '[{"field":"counter_account_id","code":"system_only"}]',
-    '3213 is for the year close only');
+                  jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'counter_account_id', tests.vc_acc(v_c, '3213'), 'amount', 5))) @> '[{"field":"counter_account_id","code":"not_allowed"}]',
+    '3213 is a system account');
   return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
                   jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'counter_account_id', tests.vc_acc(v_c, '411'), 'amount', 5))) @> '[{"field":"counter_account_id","code":"group"}]',
     'a group is no counter account');
@@ -719,146 +749,180 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ settlement: the fx difference (amendment A)
+-- Allocations are in the DOCUMENT currency; the voucher may be an SDG one (USD document paid in SDG) or a USD one.
 create or replace function tests.test_vouchers_12_fx_settlement_customer()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.vc_new('vc12@x.test', 2700); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid;
-  v_usd jsonb; v_cust uuid := gen_random_uuid(); v_doc uuid; v_id uuid; vv public.vouchers; v_je uuid; v_doc2 uuid; v_id2 uuid;
+  r jsonb := tests.vc_new('vc12@x.test', 2700); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid; v_sdg uuid := (r ->> 'box')::uuid;
+  v_usd jsonb; v_cust uuid := gen_random_uuid(); v_doc uuid; v_id uuid; v_doc2 uuid; v_doc3 uuid; al public.voucher_allocations;
 begin
   perform tests.vc_fake_docs();
   v_usd := public.cash_account_upsert(v_c, jsonb_build_object('kind', 'cash', 'branch_id', v_main, 'currency', 'USD', 'name', 'دولار'));
-  -- an invoice of USD 100 recorded at 2500, collected at 2700: the customer paid more SDG than it was worth => a GAIN
-  v_doc := tests.vc_doc(v_c, v_cust, 'USD', 2500);
-  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', v_cust,
-            'amount', 100, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 100))));
-  select * into vv from public.vouchers where id = v_id;
-  return next is((select fx_diff_base from public.voucher_allocations where voucher_id = v_id), 20000::numeric, 'fx_diff_base = 100 x (2700 - 2500) = 20000');
-  return next is((select amount from public.voucher_allocations where voucher_id = v_id), 100::numeric, 'allocation amount (USD)');
-  return next is((select amount_base from public.voucher_allocations where voucher_id = v_id), 270000::numeric, 'allocation amount_base at the payment rate');
-  return next is((select document_type || ':' || document_id from public.voucher_allocations where voucher_id = v_id), 'test_sales_doc:' || v_doc, 'document reference');
-  return next is((select branch_id from public.voucher_allocations where voucher_id = v_id), v_main, 'allocation carries the voucher branch');
-  return next is(tests.vc_lines(v_id), '1113:D:270000 1131:C:250000 4211:C:20000',
-    'receipt at a higher rate: cash 270,000 / receivable cleared at 250,000 / 20,000 to fx_gain (4211, credit)');
+  -- USD 100 invoiced at 2500, collected in SDG at 2700: the customer paid more SDG than it was worth => a GAIN
+  v_doc := tests.vc_inv(v_c, v_cust, 'sales', 'USD', 2500, 100);
+  return next is(tests.vc_pbase(v_c, 'ar', v_cust), 250000::numeric, 'the invoice: receivable 250,000 SDG');
+  return next is(tests.vc_pusd(v_c, 'ar', v_cust), 100::numeric, 'the invoice: receivable USD 100');
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust,
+            'amount', 270000, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 100))));
+  select * into al from public.voucher_allocations where voucher_id = v_id;
+  return next is(al.fx_diff_base, 20000::numeric, 'fx_diff_base = 100 x (2700 - 2500) = 20000');
+  return next is(al.amount, 100::numeric, 'allocation amount in the document currency');
+  return next is(al.currency, 'USD', 'allocation currency = the document currency');
+  return next is(al.rate_doc, 2500::numeric, 'rate_doc');
+  return next is(al.rate_pay, 2700::numeric, 'rate_pay');
+  return next is(al.amount_base, 270000::numeric, 'amount_base at the payment rate');
+  return next is(al.branch_id, v_main, 'allocation carries the voucher branch');
+  return next is(tests.vc_lines(v_id), '1111:D:270000 1131:D:20000 1131:C:270000 4211:C:20000',
+    'cash 270,000 / AR USD 100 at 2700 / SDG adjustment 20,000 on the same account / 20,000 to fx_gain (4211, credit)');
+  return next is(tests.vc_pbase(v_c, 'ar', v_cust), 0::numeric, 'the party account clears in base');
+  return next is(tests.vc_pusd(v_c, 'ar', v_cust), 0::numeric, 'and in USD');
   return next is(tests.jv_bal(v_c, tests.acc_id(v_c, 'fx_gain')), -20000::numeric, 'fx_gain credited');
   return next is(tests.jv_bal(v_c, tests.acc_id(v_c, 'fx_loss')), 0::numeric, 'fx_loss untouched');
-  return next is(tests.jv_bal(v_c, tests.acc_id(v_c, 'ar')), -250000::numeric, 'the receivable is cleared at the invoice rate');
-  return next is((select party_type || ':' || party_id from public.journal_lines l where l.entry_id = vv.journal_entry_id and l.account_id = tests.acc_id(v_c, 'ar')),
-    'customer:' || v_cust, 'the receivable line carries the party');
-  return next is((select count(*)::int from public.journal_lines l where l.entry_id = vv.journal_entry_id and l.currency = 'USD' and l.amount_currency = 100 and l.exchange_rate = 2700), 1,
-    'only the box line is in USD (100 at 2700)');
-  return next is((select debit - credit from public.journal_lines l where l.entry_id = vv.journal_entry_id
-                   and l.account_id = (v_usd ->> 'account_id')::uuid), 270000::numeric, 'the USD box is debited 270,000 SDG');
+  return next is((select count(*)::int from public.journal_lines l join public.vouchers v on v.journal_entry_id = l.entry_id
+                   where v.id = v_id and l.account_id = tests.acc_id(v_c, 'ar') and l.party_id = v_cust), 2, 'both AR lines carry the party');
+  return next is(tests.jv_bal(v_c, tests.acc_id(v_c, 'cash')), 270000::numeric, 'cash in SDG');
 
-  -- collected at a LOWER rate: a loss
+  -- collected at a LOWER rate: a loss, the adjustment goes the other way
   perform public.exchange_rate_set(v_c, 'USD', 2400);
-  v_doc2 := tests.vc_doc(v_c, v_cust, 'USD', 2500);
-  v_id2 := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', v_cust,
-            'amount', 100, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc2, 'amount', 100))));
-  return next is((select fx_diff_base from public.voucher_allocations where voucher_id = v_id2), -10000::numeric, 'a lower rate gives a negative difference');
-  return next is(tests.vc_lines(v_id2), '1113:D:240000 5511:D:10000 1131:C:250000', 'receipt at a lower rate: loss to fx_loss (5511, debit)');
+  v_doc2 := tests.vc_inv(v_c, v_cust, 'sales', 'USD', 2500, 100);
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust,
+            'amount', 240000, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc2, 'amount', 100))));
+  return next is((select fx_diff_base from public.voucher_allocations where voucher_id = v_id), -10000::numeric, 'a lower rate gives a negative difference');
+  return next is(tests.vc_lines(v_id), '1111:D:240000 5511:D:10000 1131:C:240000 1131:C:10000', 'loss to fx_loss (5511, debit), adjustment on the credit side');
+  return next is(tests.vc_pbase(v_c, 'ar', v_cust), 0::numeric, 'cleared in base (rate down)');
+  return next is(tests.vc_pusd(v_c, 'ar', v_cust), 0::numeric, 'cleared in USD (rate down)');
 
-  -- partly allocated, the rest on account: 60 of 100 against a 2500 invoice paid at 2400 => 60 x -100
+  -- the same from a USD box
   perform public.exchange_rate_set(v_c, 'USD', 2700);
-  v_id2 := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', v_cust,
-            'amount', 100, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc2, 'amount', 60))));
-  return next is(tests.vc_lines(v_id2), '1113:D:270000 1131:C:258000 4211:C:12000',
-    '60 of 100 allocated: receivable credited 60 x 2500 + 40 x 2700 = 258,000, gain 12,000');
+  v_doc3 := tests.vc_inv(v_c, v_cust, 'sales', 'USD', 2500, 100);
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', v_cust,
+            'amount', 100, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc3, 'amount', 100))));
+  return next is(tests.vc_lines(v_id), '1113:D:270000 1131:D:20000 1131:C:270000 4211:C:20000', 'USD box: same lines');
+  return next is(tests.vc_pbase(v_c, 'ar', v_cust), 0::numeric, 'USD box: cleared in base');
+  return next is(tests.vc_pusd(v_c, 'ar', v_cust), 0::numeric, 'USD box: cleared in USD');
+  return next is((select count(*)::int from public.journal_lines l join public.vouchers v on v.journal_entry_id = l.entry_id
+                   where v.id = v_id and l.currency = 'USD' and l.amount_currency = 100 and l.exchange_rate = 2700), 2, 'USD box: cash and AR lines are USD 100 at 2700');
+
+  -- partly allocated from an SDG box: 60 USD of an amount of 270,000; the rest stays on account in SDG
+  v_doc := tests.vc_inv(v_c, v_cust, 'sales', 'USD', 2500, 100);
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust,
+            'amount', 270000, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 60))));
+  return next is(tests.vc_lines(v_id), '1111:D:270000 1131:D:12000 1131:C:162000 1131:C:108000 4211:C:12000',
+    '60 USD allocated (162,000), the remaining 108,000 on account, difference 60 x 200 = 12,000');
 
   -- two documents with different rates, one voucher
-  v_doc := tests.vc_doc(v_c, v_cust, 'USD', 2600);
-  v_id2 := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', v_cust,
-            'amount', 50, 'allocations', jsonb_build_array(
+  v_doc2 := tests.vc_inv(v_c, v_cust, 'sales', 'USD', 2500, 20);
+  v_doc3 := tests.vc_inv(v_c, v_cust, 'sales', 'USD', 2600, 30);
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust,
+            'amount', 135000, 'allocations', jsonb_build_array(
                jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc2, 'amount', 20),
-               jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 30))));
-  -- 20 x (2700-2500) + 30 x (2700-2600) = 4000 + 3000
-  return next is((select string_agg(fx_diff_base::text, ',' order by fx_diff_base) from public.voucher_allocations where voucher_id = v_id2), '3000.0000,4000.0000',
-    'each allocation has its own difference');
-  return next is(tests.vc_lines(v_id2), '1113:D:135000 1131:C:128000 4211:C:7000', 'the differences are summed into one fx line');
+               jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc3, 'amount', 30))));
+  return next is((select string_agg(fx_diff_base::text, ',' order by fx_diff_base) from public.voucher_allocations where voucher_id = v_id), '3000.0000,4000.0000',
+    'each allocation has its own difference (20 x 200, 30 x 100)');
+  return next is(tests.vc_lines(v_id), '1111:D:135000 1131:D:7000 1131:C:135000 4211:C:7000', 'the differences are summed; nothing left on account');
 
-  -- a difference of zero: no fx line
-  v_doc := tests.vc_doc(v_c, v_cust, 'USD', 2700);
-  v_id2 := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', v_cust,
-            'amount', 10, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 10))));
-  return next is(tests.vc_lines(v_id2), '1113:D:27000 1131:C:27000', 'same rate => no fx line');
-
-  -- cancelling reverses the settlement, the fx line included
-  perform public.voucher_cancel(v_c, v_id, 'خطأ');
-  return next is(tests.jv_bal(v_c, tests.acc_id(v_c, 'fx_gain')),
-                 (select -coalesce(sum(l.credit - l.debit), 0) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
-                   where l.account_id = tests.acc_id(v_c, 'fx_gain') and e.status = 'posted' and e.source_type = 'voucher'),
-                 'cancelling a settlement reverses its fx line (balance = the still-posted vouchers)');
-  return next is((select count(*)::int from public.voucher_allocations where voucher_id = v_id), 1, 'the allocation rows are kept as history');
+  -- an SDG document: no fx lines
+  v_doc := tests.vc_inv(v_c, v_cust, 'sales', 'SDG', 1, 5000);
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust,
+            'amount', 5000, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 5000))));
+  return next is(tests.vc_lines(v_id), '1111:D:5000 1131:C:5000', 'SDG document: no difference, no fx line');
+  return next is((select fx_diff_base from public.voucher_allocations where voucher_id = v_id), 0::numeric, 'fx_diff_base 0');
+  -- a USD document paid at the same rate: the party line is still USD, no adjustment
+  v_doc := tests.vc_inv(v_c, v_cust, 'sales', 'USD', 2700, 10);
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust,
+            'amount', 27000, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 10))));
+  return next is(tests.vc_lines(v_id), '1111:D:27000 1131:C:27000', 'same rate => no adjustment, no fx line');
+  return next is((select count(*)::int from public.journal_lines l join public.vouchers v on v.journal_entry_id = l.entry_id where v.id = v_id and l.currency = 'USD'), 1,
+    'the party line is USD');
 end $$;
 
 create or replace function tests.test_vouchers_13_fx_settlement_supplier()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.vc_new('vc13@x.test', 2700); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid;
+  r jsonb := tests.vc_new('vc13@x.test', 2700); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid; v_sdg uuid := (r ->> 'box')::uuid;
   v_usd jsonb; v_sup uuid := gen_random_uuid(); v_doc uuid; v_id uuid;
 begin
   perform tests.vc_fake_docs();
   v_usd := public.cash_account_upsert(v_c, jsonb_build_object('kind', 'cash', 'branch_id', v_main, 'currency', 'USD', 'name', 'دولار'));
-  -- the owner's example: a USD 100 invoice at 2500, paid at 2700 => 20,000
-  v_doc := tests.vc_doc(v_c, v_sup, 'USD', 2500);
-  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_usd ->> 'id', 'party_type', 'supplier', 'party_id', v_sup,
-            'amount', 100, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_purchase_doc', 'document_id', v_doc, 'amount', 100))));
+  -- the owner's example: a USD 100 invoice at 2500, paid from an SDG box at 2700 => 20,000
+  v_doc := tests.vc_inv(v_c, v_sup, 'purchase', 'USD', 2500, 100);
+  return next is(tests.vc_pbase(v_c, 'ap', v_sup), -250000::numeric, 'the invoice: payable 250,000 SDG');
+  return next is(tests.vc_pusd(v_c, 'ap', v_sup), -100::numeric, 'the invoice: payable USD 100');
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_sdg, 'party_type', 'supplier', 'party_id', v_sup,
+            'amount', 270000, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_purchase_doc', 'document_id', v_doc, 'amount', 100))));
   return next is((select fx_diff_base from public.voucher_allocations where voucher_id = v_id), 20000::numeric, 'fx_diff_base = 20000 (the brief)');
-  return next is(tests.vc_lines(v_id), '2111:D:250000 5511:D:20000 1113:C:270000',
-    'paying a supplier at a higher rate is a LOSS: payable cleared at 250,000, 20,000 to fx_loss (5511, debit)');
+  return next is(tests.vc_lines(v_id), '2111:D:270000 5511:D:20000 1111:C:270000 2111:C:20000',
+    'paying at a higher rate is a LOSS: Cr cash 270,000 / Dr AP USD 100 at 2700 / Cr AP SDG 20,000 (same party) / Dr 5511 20,000');
+  return next is(tests.vc_pbase(v_c, 'ap', v_sup), 0::numeric, 'the payable clears in base');
+  return next is(tests.vc_pusd(v_c, 'ap', v_sup), 0::numeric, 'and in USD');
   return next is(tests.jv_bal(v_c, tests.acc_id(v_c, 'fx_loss')), 20000::numeric, 'fx_loss debited');
   return next is(tests.jv_bal(v_c, tests.acc_id(v_c, 'fx_gain')), 0::numeric, 'fx_gain untouched');
-  return next is(tests.jv_bal(v_c, tests.acc_id(v_c, 'ap')), 250000::numeric, 'the payable is cleared at the invoice rate');
-  return next is((select party_type from public.journal_lines l where l.account_id = tests.acc_id(v_c, 'ap') limit 1), 'supplier', 'the payable line carries the party');
+  return next is((select count(*)::int from public.journal_lines l join public.vouchers v on v.journal_entry_id = l.entry_id
+                   where v.id = v_id and l.account_id = tests.acc_id(v_c, 'ap') and l.party_type = 'supplier' and l.party_id = v_sup), 2, 'both AP lines carry the party');
 
-  -- paid at a lower rate: a gain
+  -- paid at a lower rate: a gain, signs flip
   perform public.exchange_rate_set(v_c, 'USD', 2400);
-  v_doc := tests.vc_doc(v_c, v_sup, 'USD', 2500);
+  v_doc := tests.vc_inv(v_c, v_sup, 'purchase', 'USD', 2500, 100);
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_sdg, 'party_type', 'supplier', 'party_id', v_sup,
+            'amount', 240000, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_purchase_doc', 'document_id', v_doc, 'amount', 100))));
+  return next is((select fx_diff_base from public.voucher_allocations where voucher_id = v_id), -10000::numeric, 'a lower rate gives a negative difference');
+  return next is(tests.vc_lines(v_id), '2111:D:240000 2111:D:10000 1111:C:240000 4211:C:10000', 'paying at a lower rate is a GAIN (4211, credit)');
+  return next is(tests.vc_pbase(v_c, 'ap', v_sup), 0::numeric, 'cleared in base (rate down)');
+  return next is(tests.vc_pusd(v_c, 'ap', v_sup), 0::numeric, 'cleared in USD (rate down)');
+
+  -- from a USD box
+  perform public.exchange_rate_set(v_c, 'USD', 2700);
+  v_doc := tests.vc_inv(v_c, v_sup, 'purchase', 'USD', 2500, 100);
   v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_usd ->> 'id', 'party_type', 'supplier', 'party_id', v_sup,
             'amount', 100, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_purchase_doc', 'document_id', v_doc, 'amount', 100))));
-  return next is((select fx_diff_base from public.voucher_allocations where voucher_id = v_id), -10000::numeric, 'a lower rate gives a negative difference');
-  return next is(tests.vc_lines(v_id), '2111:D:250000 1113:C:240000 4211:C:10000', 'paying at a lower rate is a GAIN (4211, credit)');
-  -- a payment without allocations: the payable is debited as paid
+  return next is(tests.vc_lines(v_id), '2111:D:270000 5511:D:20000 1113:C:270000 2111:C:20000', 'USD box: same lines');
+  return next is(tests.vc_pbase(v_c, 'ap', v_sup), 0::numeric, 'USD box: cleared in base');
+  return next is(tests.vc_pusd(v_c, 'ap', v_sup), 0::numeric, 'USD box: cleared in USD');
+  perform public.exchange_rate_set(v_c, 'USD', 2400);
+  v_doc := tests.vc_inv(v_c, v_sup, 'purchase', 'USD', 2500, 100);
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_usd ->> 'id', 'party_type', 'supplier', 'party_id', v_sup,
+            'amount', 100, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_purchase_doc', 'document_id', v_doc, 'amount', 100))));
+  return next is(tests.vc_lines(v_id), '2111:D:240000 2111:D:10000 1113:C:240000 4211:C:10000', 'USD box, rate down: signs flip');
+  -- a payment without allocations: the payable is debited as paid, in the box currency
   v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_usd ->> 'id', 'party_type', 'supplier', 'party_id', v_sup, 'amount', 10));
   return next is(tests.vc_lines(v_id), '2111:D:24000 1113:C:24000', 'no allocations: no fx line');
   return next is((select count(*)::int from public.journal_lines l where l.entry_id = (select journal_entry_id from public.vouchers where id = v_id) and l.currency = 'USD'), 2,
     'no allocations: the party line keeps the USD amount like the box line');
   -- an SDG settlement of an SDG document
-  v_doc := tests.vc_doc(v_c, v_sup, 'SDG', 1);
-  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', r ->> 'box', 'party_type', 'supplier', 'party_id', v_sup,
+  v_doc := tests.vc_inv(v_c, v_sup, 'purchase', 'SDG', 1, 5000);
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_sdg, 'party_type', 'supplier', 'party_id', v_sup,
             'amount', 5000, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_purchase_doc', 'document_id', v_doc, 'amount', 5000))));
   return next is(tests.vc_lines(v_id), '2111:D:5000 1111:C:5000', 'SDG settlement: no difference');
   return next is((select fx_diff_base from public.voucher_allocations where voucher_id = v_id), 0::numeric, 'fx_diff_base 0');
   -- employee party goes to the advances account
-  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', r ->> 'box', 'party_type', 'employee', 'party_id', gen_random_uuid(), 'amount', 300));
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_sdg, 'party_type', 'employee', 'party_id', gen_random_uuid(), 'amount', 300));
   return next is(tests.vc_lines(v_id), '1151:D:300 1111:C:300', 'a payment to an employee debits employee_advances');
 end $$;
 
--- ------------------------------------------------------------------ allocate_settlement: direct and validation
+-- ------------------------------------------------------------------ allocate_settlement: validation, open amount, cancel releases
 create or replace function tests.test_vouchers_14_allocate_settlement()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.vc_new('vc14@x.test', 2700); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid;
+  r jsonb := tests.vc_new('vc14@x.test', 2700); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid; v_sdg uuid := (r ->> 'box')::uuid;
   v_o jsonb := tests.vc_new('vc14o@x.test', 2700);
-  v_usd jsonb; v_cust uuid := gen_random_uuid(); v_doc uuid; v_id uuid; v_sum numeric; v_alloc jsonb;
+  v_usd jsonb; v_cust uuid := gen_random_uuid(); v_doc uuid; v_id uuid; v_id2 uuid; v_sum numeric; v_alloc jsonb; v_err jsonb;
 begin
   perform tests.set_claims((r ->> 'user')::uuid);
   perform tests.vc_fake_docs();
   v_usd := public.cash_account_upsert(v_c, jsonb_build_object('kind', 'cash', 'branch_id', v_main, 'currency', 'USD', 'name', 'دولار'));
-  v_doc := tests.vc_doc(v_c, v_cust, 'USD', 2500);
+  v_doc := tests.vc_doc(v_c, v_cust, 'USD', 2500, 100);
 
-  -- direct call on a draft whose rate is set: returns the signed total and writes the rows
-  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', v_cust, 'amount', 100));
-  update public.vouchers set exchange_rate = 2700 where id = v_id;
+  -- direct call: returns the signed total and writes the rows (USD rate = current_rate for an SDG voucher)
+  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust, 'amount', 270000));
   v_sum := private.allocate_settlement(v_c, v_id, jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 100)));
   return next is(v_sum, 20000::numeric, 'allocate_settlement returns the signed base difference');
   return next is((select count(*)::int from public.voucher_allocations where voucher_id = v_id), 1, 'and writes the allocation row');
   return next is(private.allocate_settlement(v_c, v_id, '[]'::jsonb), 0::numeric, 'no allocations => 0');
-  delete from public.voucher_allocations where false;
+  return next is(private.document_allocated(v_c, 'test_sales_doc', v_doc), 0::numeric, 'a draft voucher does not count as settled');
 
-  -- validation (each on a fresh draft so rows do not collide)
+  -- save_draft refuses malformed allocations
   foreach v_alloc in array array[
     jsonb_build_array(jsonb_build_object('document_type', 'nope', 'document_id', v_doc, 'amount', 1)),
-    jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 101)),
     jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 0)),
     jsonb_build_array(jsonb_build_object('document_type', 'test_purchase_doc', 'document_id', v_doc, 'amount', 1)),
     jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 5),
@@ -866,34 +930,126 @@ begin
     jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'amount', 5)),
     '{"a":1}'::jsonb] loop
     return next throws_ok(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
-        jsonb_build_object('type', 'receipt', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', v_cust, 'amount', 100, 'allocations', v_alloc)),
+        jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust, 'amount', 270000, 'allocations', v_alloc)),
       'P0001', 'VALIDATION_FAILED', 'save_draft refuses allocations ' || left(v_alloc::text, 60));
   end loop;
-  -- a document of another party, another company's document, another currency: refused at post
-  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', gen_random_uuid(), 'amount', 10,
+  -- refused at posting
+  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', gen_random_uuid(), 'amount', 270000,
             'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 10))));
   return next ok(tests.acc_err(format($q$select public.voucher_post(%L, %L)$q$, v_c, v_id)) @> '[{"field":"allocations","code":"party_mismatch","line":1}]',
     'a document of another customer => party_mismatch');
-  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', v_cust, 'amount', 10,
+  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust, 'amount', 27000,
             'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', tests.vc_doc((v_o ->> 'company')::uuid, v_cust, 'USD', 2500), 'amount', 10))));
   return next ok(tests.acc_err(format($q$select public.voucher_post(%L, %L)$q$, v_c, v_id)) @> '[{"field":"allocations","code":"not_found","line":1}]',
     'a document of another company => not_found');
   v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', v_cust, 'amount', 10,
             'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', tests.vc_doc(v_c, v_cust, 'SDG', 1), 'amount', 10))));
   return next ok(tests.acc_err(format($q$select public.voucher_post(%L, %L)$q$, v_c, v_id)) @> '[{"field":"allocations","code":"currency_mismatch","line":1}]',
-    'a document in another currency => currency_mismatch');
+    'an SDG document from a USD box => currency_mismatch');
   return next is((select status from public.vouchers where id = v_id), 'draft', 'a refused post leaves the draft');
+  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust, 'amount', 100,
+            'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 100))));
+  return next ok(tests.acc_err(format($q$select public.voucher_post(%L, %L)$q$, v_c, v_id)) @> '[{"field":"allocations","code":"exceeds_amount"}]',
+    'USD 100 = 270,000 SDG does not fit a voucher of 100 SDG => exceeds_amount');
+  v_doc := tests.vc_doc(v_c, v_cust, 'USD', 2500, 100);
+  update tests.fake_docs set is_open = false where id = v_doc;
+  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust, 'amount', 270000,
+            'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 10))));
+  return next ok(tests.acc_err(format($q$select public.voucher_post(%L, %L)$q$, v_c, v_id)) @> '[{"field":"allocations","code":"not_open","line":1}]',
+    'a closed document => not_open');
+
+  -- open amount: 60 + 40 fine, one more refused (two vouchers in sequence)
+  v_doc := tests.vc_inv(v_c, v_cust, 'sales', 'USD', 2500, 100);
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust, 'amount', 162000,
+            'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 60))));
+  return next is(private.document_allocated(v_c, 'test_sales_doc', v_doc), 60::numeric, '60 settled');
+  v_id2 := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust, 'amount', 108000,
+            'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 40))));
+  return next is(private.document_allocated(v_c, 'test_sales_doc', v_doc), 100::numeric, '60 + 40 = 100 settled');
+  v_id2 := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust, 'amount', 2700,
+            'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 1))));
+  v_err := tests.acc_err(format($q$select public.voucher_post(%L, %L)$q$, v_c, v_id2));
+  return next ok(v_err @> jsonb_build_array(jsonb_build_object('field', 'allocations', 'code', 'exceeds_open', 'line', 1, 'document_id', v_doc)),
+    'one more USD => exceeds_open (with the document id)');
+  return next is((select count(*)::int from public.voucher_allocations where voucher_id = v_id2), 0, 'nothing was written by the refused post');
+
+  -- cancel releases the allocation
+  v_doc := tests.vc_inv(v_c, v_cust, 'sales', 'USD', 2500, 100);
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust, 'amount', 270000,
+            'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 100))));
+  return next is(private.document_allocated(v_c, 'test_sales_doc', v_doc), 100::numeric, 'allocated 100');
+  perform public.voucher_cancel(v_c, v_id, 'خطأ');
+  return next is(private.document_allocated(v_c, 'test_sales_doc', v_doc), 0::numeric, 'after the cancel: document_allocated = 0');
+  return next is((select count(*)::int from public.voucher_allocations where voucher_id = v_id), 1, 'the rows stay as history');
+  v_id2 := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust, 'amount', 270000,
+            'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 100))));
+  return next is(private.document_allocated(v_c, 'test_sales_doc', v_doc), 100::numeric, 'the document can be allocated 100 again');
+
   -- allocations only for a customer receipt / a supplier payment
   return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
-                  jsonb_build_object('type', 'payment', 'cash_account_id', v_usd ->> 'id', 'party_type', 'customer', 'party_id', v_cust, 'amount', 10,
+                  jsonb_build_object('type', 'payment', 'cash_account_id', v_sdg, 'party_type', 'customer', 'party_id', v_cust, 'amount', 10,
                                      'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_sales_doc', 'document_id', v_doc, 'amount', 10)))))
                  @> '[{"field":"allocations","code":"not_allowed"}]', 'allocations on a payment to a customer are not allowed');
   return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
-                  tests.vc_expense((r ->> 'box')::uuid, tests.vc_acc(v_c, '5222'), 10) || jsonb_build_object('allocations', '[]'::jsonb)))
+                  tests.vc_expense(v_sdg, tests.vc_acc(v_c, '5222'), 10) || jsonb_build_object('allocations', '[]'::jsonb)))
                  @> '[{"field":"allocations","code":"not_allowed"}]', 'allocations on an expense are not allowed');
   -- the allocation rows are append-only
   return next throws_ok($q$update public.voucher_allocations set amount = amount$q$, 'P0001', 'DOCUMENT_NOT_DRAFT', 'allocation rows cannot be updated');
   return next throws_ok($q$delete from public.voucher_allocations$q$, 'P0001', 'DOCUMENT_NOT_DRAFT', 'allocation rows cannot be deleted');
+end $$;
+
+-- ------------------------------------------------------------------ counter-account rules of party-less receipts / payments
+create or replace function tests.test_vouchers_18_counter_account_rules()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.vc_new('vc18@x.test'); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid; v_box uuid := (r ->> 'box')::uuid;
+  v_acct uuid := tests.create_user('vc18a@x.test'); v_b2 uuid; v_box2 uuid; v_id uuid; v_k text;
+begin
+  v_b2 := (public.branch_upsert(v_c, '{"code":"B2","name_ar":"فرع 2"}'::jsonb) ->> 'id')::uuid;
+  select id into v_box2 from public.cash_accounts where company_id = v_c and branch_id = v_b2;
+  perform tests.add_member(v_c, v_acct, 'accountant', array['B2']);
+
+  -- the scenario: an accountant of B2 must not drain MAIN's box through the counter account
+  perform tests.set_claims(v_acct);
+  return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
+                  jsonb_build_object('type', 'receipt', 'cash_account_id', v_box2, 'counter_account_id', tests.acc_id(v_c, 'cash'), 'amount', 5)))
+                 @> '[{"field":"counter_account_id","code":"not_allowed"}]', 'B2 receipt with counter = 1111 (MAIN''s box) => not_allowed');
+  return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
+                  jsonb_build_object('type', 'payment', 'cash_account_id', v_box2, 'counter_account_id', tests.acc_id(v_c, 'cash'), 'amount', 5)))
+                 @> '[{"field":"counter_account_id","code":"not_allowed"}]', 'and a payment');
+  perform tests.set_claims((r ->> 'user')::uuid);
+  -- any box / bank account, and every system account, is refused
+  return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
+                  jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'counter_account_id', (select account_id from public.cash_accounts where id = v_box2), 'amount', 5)))
+                 @> '[{"field":"counter_account_id","code":"not_allowed"}]', 'another branch''s box account (1113) => not_allowed');
+  foreach v_k in array array['1131', '2111', '3212', '1141', '4211', '5511', '1121'] loop
+    return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
+                    jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'counter_account_id', tests.vc_acc(v_c, v_k), 'amount', 5)))
+                   @> '[{"field":"counter_account_id","code":"not_allowed"}]', v_k || ' (system account) without a party => not_allowed');
+  end loop;
+  -- a bank account created through the RPC is a box too
+  return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
+                  jsonb_build_object('type', 'payment', 'cash_account_id', v_box, 'counter_account_id',
+                    (public.cash_account_upsert(v_c, jsonb_build_object('kind', 'bank', 'branch_id', v_main, 'name', 'بنك')) ->> 'account_id')::uuid, 'amount', 5)))
+                 @> '[{"field":"counter_account_id","code":"not_allowed"}]', 'a bank account => not_allowed');
+  -- ordinary non-system leaves still work
+  foreach v_k in array array['3111', '4213', '1112', '5221'] loop
+    v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'counter_account_id', tests.vc_acc(v_c, v_k), 'amount', 5));
+    return next is((select status from public.vouchers where id = v_id), 'posted', v_k || ' is an ordinary account => posted');
+  end loop;
+  -- re-checked at posting: a draft whose counter account became a control account is refused
+  v_id := tests.vc_save(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'counter_account_id', tests.vc_acc(v_c, '4213'), 'amount', 5));
+  update public.vouchers set counter_account_id = tests.vc_acc(v_c, '1131') where id = v_id;
+  return next ok(tests.acc_err(format($q$select public.voucher_post(%L, %L)$q$, v_c, v_id)) @> '[{"field":"counter_account_id","code":"not_allowed"}]',
+    'voucher_post re-checks the counter account (system account)');
+  update public.vouchers set counter_account_id = (select account_id from public.cash_accounts where id = v_box2) where id = v_id;
+  return next ok(tests.acc_err(format($q$select public.voucher_post(%L, %L)$q$, v_c, v_id)) @> '[{"field":"counter_account_id","code":"not_allowed"}]',
+    'voucher_post re-checks the counter account (a box)');
+  update public.vouchers set counter_account_id = tests.vc_acc(v_c, '4213') where id = v_id;
+  update public.accounts set is_active = false where id = tests.vc_acc(v_c, '4213');
+  return next ok(tests.acc_err(format($q$select public.voucher_post(%L, %L)$q$, v_c, v_id)) @> '[{"field":"counter_account_id","code":"not_allowed"}]',
+    'voucher_post re-checks the counter account (inactive)');
+  return next is(tests.jv_bal(v_c, (select account_id from public.cash_accounts where id = v_box2)), 0::numeric, 'B2''s box was never touched');
 end $$;
 
 -- ------------------------------------------------------------------ attachments (amendment H)
@@ -956,7 +1112,7 @@ begin
     return next ok(not has_function_privilege('anon', ('public.' || v_s)::regprocedure, 'execute'), v_s || ': anon cannot');
     return next ok(position('private.authorize(' in (select p.prosrc from pg_proc p where p.oid = ('public.' || v_s)::regprocedure)) > 0, v_s || ': calls private.authorize(');
   end loop;
-  foreach v_s in array array['private.allocate_settlement(uuid,uuid,jsonb)', 'private.create_cash_account(uuid,uuid,text,text,text,text,boolean)'] loop
+  foreach v_s in array array['private.allocate_settlement(uuid,uuid,jsonb,timestamp with time zone)', 'private.document_allocated(uuid,text,uuid)', 'private.create_cash_account(uuid,uuid,text,text,text,text,boolean)'] loop
     return next ok(not has_function_privilege('authenticated', v_s::regprocedure, 'execute') and not has_function_privilege('anon', v_s::regprocedure, 'execute'),
       v_s || ': not executable by API roles');
   end loop;
