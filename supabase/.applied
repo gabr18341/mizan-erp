@@ -11,3 +11,4 @@
 20261126231758_platform_trial_max_branches.sql
 20261126233203_platform_pin_set_audit.sql
 20261126234706_platform_api_privileges.sql
+20261201000014_platform_plan_limits.sql
