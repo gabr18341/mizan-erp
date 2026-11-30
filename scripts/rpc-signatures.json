@@ -60,6 +60,12 @@
     "security_definer": true
   },
   {
+    "name": "cash_account_upsert",
+    "args": "p_company_id uuid, p_cash_account jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "company_update_settings",
     "args": "p_company_id uuid, p_settings jsonb",
     "returns": "jsonb",
@@ -164,6 +170,24 @@
   {
     "name": "terminal_revoke",
     "args": "p_company_id uuid, p_terminal_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "voucher_cancel",
+    "args": "p_company_id uuid, p_voucher_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "voucher_post",
+    "args": "p_company_id uuid, p_voucher_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "voucher_save_draft",
+    "args": "p_company_id uuid, p_voucher jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
