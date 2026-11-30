@@ -431,6 +431,10 @@ begin
   return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type) values (%L, 'X8', 'x', 'bogus')$q$, v_ca), '23514', null, 'type check');
   return next throws_ok(format($q$insert into public.account_mappings (company_id, key, account_id) values (%L, 'sales', %L)$q$, v_ca, tests.acc_id(v_ca, 'sales')),
     '23505', null, 'one company-level mapping per key');
-  return next throws_ok(format($q$insert into public.account_mappings (company_id, key, account_id) values (%L, 'sales2', %L)$q$, v_ca, tests.acc_id(v_cb, 'sales')),
+  return next throws_ok(format($q$insert into public.account_mappings (company_id, branch_id, key, account_id) values (%L, %L, 'sales', %L)$q$,
+      v_ca, (a ->> 'branch')::uuid, tests.acc_id(v_cb, 'sales')),
     '23503', null, 'mapping account must belong to the same company');
+  return next throws_ok(format($q$insert into public.account_mappings (company_id, branch_id, key, account_id) values (%L, %L, 'sales', %L)$q$,
+      v_ca, (b ->> 'branch')::uuid, tests.acc_id(v_ca, 'sales')),
+    '23503', null, 'mapping branch must belong to the same company');
 end $$;
