@@ -90,6 +90,15 @@ describe("parseAmountInput", () => {
       expect(parseAmountInput(bad), JSON.stringify(bad)).toBeNull();
     }
   });
+  it("rejects misplaced thousands separators", () => {
+    for (const bad of ["2,5", "1.2,5", "2.6,50", ",2650", "2650,", "1,23", "1,2345", "12,34,567", "٢٬٥"]) {
+      expect(parseAmountInput(bad), bad).toBeNull();
+    }
+  });
+  it("accepts valid 3-digit groups", () => {
+    expect(parseAmountInput("12,345,678.9")).toBe("12345678.9");
+    expect(parseAmountInput("-1,000")).toBe("-1000");
+  });
   it("accepts a bare decimal point form", () => {
     expect(parseAmountInput(".5")).toBe(".5");
   });

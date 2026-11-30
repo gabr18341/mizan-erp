@@ -59,13 +59,14 @@ const PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹"; // U+06F0-06F9
  */
 export function parseAmountInput(s: string): string | null {
   if (typeof s !== "string") return null;
-  const t = s
-    .trim()
-    .replace(/[٠-٩۰-۹]/g, (c) => {
-      const i = EASTERN_ARABIC_DIGITS.indexOf(c);
-      return String(i >= 0 ? i : PERSIAN_DIGITS.indexOf(c));
-    })
-    .replace(/[٬,]/g, "")
-    .replace(/٫/g, ".");
-  return /^-?(\d+(\.\d+)?|\.\d+)$/.test(t) ? t : null;
+  const t = s.trim().replace(/[٠-٩۰-۹]/g, (c) => {
+    const i = EASTERN_ARABIC_DIGITS.indexOf(c);
+    return String(i >= 0 ? i : PERSIAN_DIGITS.indexOf(c));
+  });
+  // Thousands separators ("," or U+066C) are valid only as 3-digit groups in the integer part ("2,5" is not 25).
+  // Without separators: plain digits with an optional decimal part (".", or U+066B).
+  const plain = /^-?(\d+([.٫]\d+)?|[.٫]\d+)$/;
+  const grouped = /^-?\d{1,3}([,٬]\d{3})+([.٫]\d+)?$/;
+  if (!plain.test(t) && !grouped.test(t)) return null;
+  return t.replace(/[٬,]/g, "").replace(/٫/g, ".");
 }

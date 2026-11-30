@@ -195,22 +195,24 @@ begin
   perform tests.set_claims((r ->> 'user')::uuid);
 
   -- SDG is always 1, with or without rows; age 0
-  return next is(private.current_rate(v_c, 'SDG'), 1::numeric, 'SDG => 1');
-  return next is(private.rate_age_minutes(v_c, 'SDG'), 0, 'SDG age is 0');
+  return next is(private.current_rate(v_c, 'SDG', clock_timestamp()), 1::numeric, 'SDG => 1');
+  return next throws_ok(format($q$select private.current_rate(%L, 'USD', null)$q$, v_c),
+    'P0001', 'VALIDATION_FAILED', 'null instant => VALIDATION_FAILED');
+  return next is(private.rate_age_minutes(v_c, 'SDG', clock_timestamp()), 0, 'SDG age is 0');
 
   -- no USD rate yet
   begin
-    perform private.current_rate(v_c, 'USD');
+    perform private.current_rate(v_c, 'USD', clock_timestamp());
     return next fail('no rate must raise');
   exception when others then
     get stacked diagnostics v_detail = pg_exception_detail;
     return next is(sqlerrm, 'VALIDATION_FAILED', 'no rate => VALIDATION_FAILED');
     return next is(v_detail::jsonb -> 'errors' -> 0 ->> 'field', 'exchange_rate', 'field is exchange_rate');
   end;
-  return next is(private.rate_age_minutes(v_c, 'USD'), null::int, 'no rate => age null');
-  return next throws_ok(format($q$select private.current_rate(%L, 'EUR')$q$, v_c),
+  return next is(private.rate_age_minutes(v_c, 'USD', clock_timestamp()), null::int, 'no rate => age null');
+  return next throws_ok(format($q$select private.current_rate(%L, 'EUR', clock_timestamp())$q$, v_c),
     'P0001', 'VALIDATION_FAILED', 'unsupported currency => VALIDATION_FAILED');
-  return next throws_ok(format($q$select private.current_rate(%L, null)$q$, v_c),
+  return next throws_ok(format($q$select private.current_rate(%L, null, clock_timestamp())$q$, v_c),
     'P0001', 'VALIDATION_FAILED', 'null currency => VALIDATION_FAILED');
 
   -- two rates on the same day: the latest wins; asking earlier returns the first
@@ -218,17 +220,17 @@ begin
   values (v_c, 'USD', 2600, v_t0, (r ->> 'user')::uuid),
          (v_c, 'USD', 2650, v_t0 + interval '2 hours', (r ->> 'user')::uuid),
          (v_c2, 'USD', 9999, v_t0 + interval '2 hours 30 minutes', (v_o ->> 'user')::uuid);
-  return next is(private.current_rate(v_c, 'USD'), 2650::numeric, 'now => the latest rate');
+  return next is(private.current_rate(v_c, 'USD', clock_timestamp()), 2650::numeric, 'now => the latest rate');
   return next is(private.current_rate(v_c, 'USD', v_t0 + interval '1 hour'), 2600::numeric, 'earlier than the second => the first');
   return next is(private.current_rate(v_c, 'USD', v_t0 + interval '2 hours'), 2650::numeric, 'at the exact instant of a rate => that rate');
   return next is(private.current_rate(v_c, 'USD', v_t0), 2600::numeric, 'at the exact instant of the first rate');
   return next throws_ok(format($q$select private.current_rate(%L, 'USD', %L)$q$, v_c, v_t0 - interval '1 minute'),
     'P0001', 'VALIDATION_FAILED', 'before the first rate => VALIDATION_FAILED');
-  return next is(private.current_rate(v_c2, 'USD'), 9999::numeric, 'rates are per company');
-  return next is(private.current_rate(v_c, 'USD'), 2650::numeric, 'another company''s rate does not leak');
+  return next is(private.current_rate(v_c2, 'USD', clock_timestamp()), 9999::numeric, 'rates are per company');
+  return next is(private.current_rate(v_c, 'USD', clock_timestamp()), 2650::numeric, 'another company''s rate does not leak');
 
   -- age in whole minutes since the rate in force
-  return next ok(private.rate_age_minutes(v_c, 'USD') between 59 and 61, 'age is about 60 minutes');
+  return next ok(private.rate_age_minutes(v_c, 'USD', clock_timestamp()) between 59 and 61, 'age is about 60 minutes');
   return next ok(private.rate_age_minutes(v_c, 'USD', v_t0 + interval '2 hours 30 minutes') = 30, 'age at a given instant');
   return next is(private.rate_age_minutes(v_c, 'USD', v_t0 + interval '1 hour'), 60, 'age relative to p_at uses the rate in force then');
 
@@ -236,6 +238,11 @@ begin
   return next is(private.rate_age_minutes(v_c, 'USD', v_t0 + interval '2 hours' + interval '26 hours'), 26 * 60,
     'a rate 26 hours old reports 1560 minutes (> 1440 = RATE_STALE for the engine)');
 
+  return next ok(
+    (select bool_and(p.provolatile = 's' and p.pronargs = 3 and p.pronargdefaults = 0) from pg_proc p
+      where p.oid in ('private.current_rate(uuid, text, timestamptz)'::regprocedure,
+                      'private.rate_age_minutes(uuid, text, timestamptz)'::regprocedure)),
+    'both helpers are STABLE with a required p_at (no default instant)');
   return next ok(not has_function_privilege('authenticated', 'private.current_rate(uuid, text, timestamptz)', 'execute')
                  and not has_function_privilege('anon', 'private.current_rate(uuid, text, timestamptz)', 'execute')
                  and not has_function_privilege('authenticated', 'private.rate_age_minutes(uuid, text, timestamptz)', 'execute'),
@@ -259,7 +266,7 @@ begin
   select id into v_id from public.exchange_rates where company_id = v_c order by effective_at limit 1;
 
   -- the same-transaction pair is ordered by clock time: the second call is the later rate
-  return next is(private.current_rate(v_c, 'USD'), 2650::numeric, 'two rates in one transaction: the later call wins');
+  return next is(private.current_rate(v_c, 'USD', clock_timestamp()), 2650::numeric, 'two rates in one transaction: the later call wins');
 
   -- RLS: members read their own company only; nobody writes through the API
   perform tests.as_user(v_u);

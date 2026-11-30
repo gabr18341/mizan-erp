@@ -55,15 +55,21 @@ $$;
 
 -- ================================================================ private.current_rate
 -- The rate in force at p_at: SDG is always 1; otherwise the latest row with effective_at <= p_at. Two rates on the
--- same day are two rows, the later one wins. The default instant is clock_timestamp() (not now()) so a rate set earlier
--- in the same transaction is already in force. No rate (or none yet at p_at) => VALIDATION_FAILED {field: exchange_rate}.
-create or replace function private.current_rate(p_company uuid, p_currency text, p_at timestamptz default clock_timestamp())
+-- same day are two rows, the later one wins. p_at is required: the caller reads one instant per document (e.g.
+-- clock_timestamp() once) and passes it for every line, so all lines of one entry get the same rate. No clock call
+-- inside, hence STABLE. A null p_at is a validation error. No rate (or none yet at p_at) => VALIDATION_FAILED {field: exchange_rate}.
+create or replace function private.current_rate(p_company uuid, p_currency text, p_at timestamptz)
 returns numeric
 language plpgsql stable security definer set search_path = ''
 as $$
 declare
   v_rate numeric;
 begin
+  if p_at is null then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'at', 'code', 'invalid')))::text;
+  end if;
   if p_currency = 'SDG' then
     return 1;
   end if;
@@ -75,7 +81,7 @@ begin
 
   select x.rate into v_rate
     from public.exchange_rates x
-   where x.company_id = p_company and x.currency = p_currency and x.effective_at <= coalesce(p_at, clock_timestamp())
+   where x.company_id = p_company and x.currency = p_currency and x.effective_at <= p_at
    order by x.effective_at desc, x.created_at desc, x.id desc
    limit 1;
   if v_rate is null then
@@ -89,12 +95,11 @@ end $$;
 -- ================================================================ private.rate_age_minutes
 -- Whole minutes between the rate in force at p_at and p_at (SDG: 0). null when there is no rate. The engine raises
 -- the RATE_STALE warning when this exceeds 1440 (24 hours).
-create or replace function private.rate_age_minutes(p_company uuid, p_currency text, p_at timestamptz default clock_timestamp())
+create or replace function private.rate_age_minutes(p_company uuid, p_currency text, p_at timestamptz)
 returns int
 language plpgsql stable security definer set search_path = ''
 as $$
 declare
-  v_at timestamptz := coalesce(p_at, clock_timestamp());
   v_eff timestamptz;
 begin
   if p_currency = 'SDG' then
@@ -102,13 +107,13 @@ begin
   end if;
   select x.effective_at into v_eff
     from public.exchange_rates x
-   where x.company_id = p_company and x.currency = p_currency and x.effective_at <= v_at
+   where x.company_id = p_company and x.currency = p_currency and x.effective_at <= p_at
    order by x.effective_at desc, x.created_at desc, x.id desc
    limit 1;
   if v_eff is null then
     return null;
   end if;
-  return floor(extract(epoch from (v_at - v_eff)) / 60)::int;
+  return floor(extract(epoch from (p_at - v_eff)) / 60)::int;
 end $$;
 
 revoke execute on function private.round_money(numeric, int), private.round_to_step(numeric, numeric),
