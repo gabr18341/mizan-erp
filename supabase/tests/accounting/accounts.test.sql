@@ -395,7 +395,7 @@ begin
   exception when others then v_anon := -2; end;
   perform tests.as_postgres();
 
-  return next cmp_ok(v_own, '>', 20, 'member sees own accounts');
+  return next cmp_ok(v_own, '>', 20::bigint, 'member sees own accounts');
   return next is(v_other, 0::bigint, 'member sees no accounts of another company');
   return next is(v_own_m, 22::bigint, 'member sees own mappings');
   return next is(v_other_m, 0::bigint, 'member sees no mappings of another company');
