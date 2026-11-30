@@ -6,34 +6,34 @@
     <meta name="color-scheme" content="light" />
     <title>أكّد تغيير بريدك الإلكتروني</title>
   </head>
-  <body style="margin:0;padding:0;background:#f5f7f6;">
+  <body style="margin:0;padding:0;background:#f7f3ec;">
     <!-- Mizan auth email. No images and no tracking pixels: the wordmark is text. Arabic first, one English line under it. -->
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f7f6;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f3ec;">
       <tr>
         <td align="center" style="padding:24px 12px;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border:1px solid #dfe6e4;border-radius:8px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border:1px solid #e4dacb;border-radius:8px;">
             <tr>
-              <td style="padding:20px 24px;background:#0b3b3a;border-radius:8px 8px 0 0;font-family:Tahoma,'Segoe UI',Arial,sans-serif;font-size:22px;font-weight:600;color:#ffffff;text-align:right;">
+              <td style="padding:20px 24px;background:#0f3d3e;border-radius:8px 8px 0 0;font-family:Tahoma,'Segoe UI',Arial,sans-serif;font-size:22px;font-weight:600;color:#ffffff;text-align:right;">
                 ميزان
               </td>
             </tr>
             <tr>
-              <td style="padding:24px;font-family:Tahoma,'Segoe UI',Arial,sans-serif;color:#14201f;text-align:right;">
-                <h1 style="margin:0 0 12px;font-size:20px;line-height:1.4;font-weight:600;color:#14201f;">أكّد تغيير بريدك الإلكتروني</h1>
-                <p style="margin:0 0 20px;font-size:16px;line-height:1.7;color:#3a4644;">طُلب تغيير بريد حسابك في ميزان من {{ .Email }} إلى {{ .NewEmail }}. اضغط الزر لتأكيد التغيير.</p>
+              <td style="padding:24px;font-family:Tahoma,'Segoe UI',Arial,sans-serif;color:#0a0f14;text-align:right;">
+                <h1 style="margin:0 0 12px;font-size:20px;line-height:1.4;font-weight:600;color:#0a0f14;">أكّد تغيير بريدك الإلكتروني</h1>
+                <p style="margin:0 0 20px;font-size:16px;line-height:1.7;color:#2a4045;">طُلب تغيير بريد حسابك في ميزان من {{ .Email }} إلى {{ .NewEmail }}. اضغط الزر لتأكيد التغيير.</p>
                 <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
                   <tr>
-                    <td align="center" style="border-radius:4px;background:#0b3b3a;">
+                    <td align="center" style="border-radius:4px;background:#0f3d3e;">
                       <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email_change&amp;next=/" style="display:block;padding:14px 24px;min-height:20px;font-size:16px;font-weight:600;line-height:20px;color:#ffffff;text-decoration:none;text-align:center;">أكّد التغيير</a>
                     </td>
                   </tr>
                 </table>
-                <p style="margin:20px 0 0;font-size:13px;line-height:1.6;color:#5b6b69;">إذا لم تطلب هذا التغيير، تجاهل هذه الرسالة وغيّر كلمة مرورك.</p>
-                <hr style="margin:20px 0;border:0;border-top:1px solid #dfe6e4;" />
-                <p dir="ltr" style="margin:0;font-size:13px;line-height:1.6;color:#5b6b69;text-align:left;">A change of your Mizan email from {{ .Email }} to {{ .NewEmail }} was requested. Confirm it with the button. If it was not you, ignore this message and change your password.</p>
-                <p dir="ltr" style="margin:12px 0 0;font-size:12px;line-height:1.6;color:#5b6b69;text-align:left;word-break:break-all;">
+                <p style="margin:20px 0 0;font-size:13px;line-height:1.6;color:#4a6366;">إذا لم تطلب هذا التغيير، تجاهل هذه الرسالة وغيّر كلمة مرورك.</p>
+                <hr style="margin:20px 0;border:0;border-top:1px solid #e4dacb;" />
+                <p dir="ltr" style="margin:0;font-size:13px;line-height:1.6;color:#4a6366;text-align:left;">A change of your Mizan email from {{ .Email }} to {{ .NewEmail }} was requested. Confirm it with the button. If it was not you, ignore this message and change your password.</p>
+                <p dir="ltr" style="margin:12px 0 0;font-size:12px;line-height:1.6;color:#4a6366;text-align:left;word-break:break-all;">
                   If the button does not work, copy this link into your browser:<br />
-                  <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email_change&amp;next=/" style="color:#136b66;">{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email_change&amp;next=/</a>
+                  <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email_change&amp;next=/" style="color:#2e6f73;">{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email_change&amp;next=/</a>
                 </p>
               </td>
             </tr>

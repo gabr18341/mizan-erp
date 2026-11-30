@@ -4,7 +4,7 @@ export function Final({ t, links }: SectionProps) {
   return (
     <section className="final" id="start" tabIndex={-1} aria-labelledby="endh">
       <div className="wrap">
-        <svg className="mark" viewBox="0 0 368 196" aria-hidden="true" style={{ color: "#dcedea" }}><use href="#i-mark" /></svg>
+        <svg className="mark" viewBox="0 0 368 196" aria-hidden="true" style={{ color: "#EADCC8" }}><use href="#i-mark" /></svg>
         <h2 id="endh" className="split">{t.endH}</h2>
         <p className="lead">{t.endLead}</p>
         <div className="ctas">
