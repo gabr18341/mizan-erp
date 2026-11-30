@@ -109,6 +109,8 @@ export const accountingRepo = {
     call((db) => db.rpc("report_tax", { p_company_id: companyId, p_filters: filters })),
   reportFxDifferences: (companyId: string, filters: Json) =>
     call((db) => db.rpc("report_fx_differences", { p_company_id: companyId, p_filters: filters })),
+  reportInterbranch: (companyId: string, filters: Json) =>
+    call((db) => db.rpc("report_interbranch", { p_company_id: companyId, p_filters: filters })),
 
   // ------------------------------------------------------------------ table reads (RLS decides what is visible)
   async listAccounts(companyId: string): Promise<AccountRow[]> {
@@ -214,12 +216,13 @@ export const accountingRepo = {
       }));
     } else {
       const res = await db.from("journal_lines")
-        .select("account_id,branch_id,debit,credit,currency,amount_currency,memo,line_no")
+        .select("account_id,branch_id,counterparty_branch_id,debit,credit,currency,amount_currency,memo,line_no")
         .eq("company_id", companyId).eq("entry_id", id).order("line_no");
       if (res.error) readFailed("journal_lines", res.error);
       lines = (res.data ?? []).map((l) => ({
         accountId: l.account_id,
         branchId: l.branch_id,
+        counterpartyBranchId: l.counterparty_branch_id,
         debit: Number(l.debit) > 0 ? num(l.debit) : "",
         credit: Number(l.credit) > 0 ? num(l.credit) : "",
         currency: l.currency as Currency,

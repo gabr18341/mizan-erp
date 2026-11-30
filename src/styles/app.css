@@ -164,3 +164,5 @@ textarea.mz-field__input { min-height: 88px; }
   .mz-table th, .mz-table td { padding-inline: var(--space-2); }
   .mz-col-name { min-width: 130px; }
 }
+.mz-tag { font-size: 12px; font-weight: 500; color: var(--gold-ink); background: var(--sand); padding: 0 6px; border-radius: var(--radius-sm); white-space: nowrap; }
+.mz-table tr.is-mismatch td { background: var(--danger-tint); }

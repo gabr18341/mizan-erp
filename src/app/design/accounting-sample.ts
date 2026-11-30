@@ -1,5 +1,5 @@
 import type {
-  AccountRow, CashAccountRow, FiscalYearRow, JournalDetail, RateInfo, StatementReport, StatementRow, VoucherRow,
+  AccountRow, CashAccountRow, FiscalYearRow, InterbranchReport, JournalDetail, RateInfo, StatementReport, StatementRow, VoucherRow,
 } from "@/types/accounting";
 import { sampleShell } from "./sample";
 
@@ -27,6 +27,7 @@ const RAW: Raw[] = [
   ["a0000000-0000-4000-8000-000000000010", "a0000000-0000-4000-8000-00000000000e", "1152", "مصروفات مدفوعة مقدماً", "Prepaid Expenses", "asset", false, "debit", null],
   ["a0000000-0000-4000-8000-000000000011", "a0000000-0000-4000-8000-00000000000e", "1153", "دفعات مقدمة للموردين", "Advances to Suppliers", "asset", false, "debit", null],
   ["a0000000-0000-4000-8000-000000000012", "a0000000-0000-4000-8000-00000000000e", "1154", "ضريبة القيمة المضافة – مدخلات", "VAT Input", "asset", false, "debit", "tax_input"],
+  ["a0000000-0000-4000-8000-0000000000ff", "a0000000-0000-4000-8000-00000000000e", "1155", "جاري الفروع", "Inter-branch Current Account", "asset", false, "debit", "interbranch"],
   ["a0000000-0000-4000-8000-000000000013", "a0000000-0000-4000-8000-000000000000", "12", "الأصول الثابتة", "Fixed Assets", "asset", true, "debit", null],
   ["a0000000-0000-4000-8000-000000000014", "a0000000-0000-4000-8000-000000000013", "121", "الأصول الثابتة بالتكلفة", "Fixed Assets at Cost", "asset", true, "debit", null],
   ["a0000000-0000-4000-8000-000000000015", "a0000000-0000-4000-8000-000000000014", "1211", "الأراضي", "Land", "asset", false, "debit", null],
@@ -237,9 +238,10 @@ const KH: Mv[][] = [
 
 const sectionSign = (type: string) => (type === "asset" || type === "expense" ? 1 : -1);
 
-function statementRows(entries: Mv[][], keep: (a: AccountRow) => boolean, extra: Record<string, number> = {}): StatementRow[] {
+function statementRows(entries: Mv[][], keep: (a: AccountRow) => boolean, extra: Record<string, number> = {}, exclude: string[] = []): StatementRow[] {
   const mv = new Map<string, { d: number; c: number }>();
   for (const e of entries) for (const [code, d, c] of e) {
+    if (exclude.includes(code)) continue;
     const m = mv.get(code) ?? { d: 0, c: 0 };
     mv.set(code, { d: m.d + d, c: m.c + c });
   }
@@ -268,10 +270,10 @@ function tb(entries: Mv[][]) {
   return { rows, totals: { debit: sum("debit"), credit: sum("credit"), closing_debit: sum("closing_debit"), closing_credit: sum("closing_credit"), balanced: true } };
 }
 
-function bs(entries: Mv[][]) {
+function bs(entries: Mv[][], exclude: string[] = []) {
   const pl = statementRows(entries, (a) => a.type === "revenue" || a.type === "expense").filter((r) => !r.is_group);
   const net = pl.reduce((s, r) => s + (r.type === "revenue" ? r.balance : -r.balance), 0);
-  const rows = statementRows(entries, (a) => ["asset", "liability", "equity"].includes(a.type), { "3213": net });
+  const rows = statementRows(entries, (a) => ["asset", "liability", "equity"].includes(a.type), { "3213": net }, exclude);
   const leaf = (t: string) => rows.filter((r) => !r.is_group && r.type === t).reduce((s, r) => s + r.balance, 0);
   const assets = leaf("asset");
   const liabilities = leaf("liability");
@@ -294,3 +296,58 @@ export const sampleTrialBalance: StatementReport = {
 };
 
 export const sampleBalanceSheet: StatementReport = { as_of: "2026-11-30", ...bs([...MAIN, ...KH]), warnings: openingWarning };
+
+// ------------------------------------------------------------------ inter-branch samples (Task 8b)
+// MAIN sent KH 1,000,000 of cash (the engine's 1155 pair), and a hand-made 50,000 on MAIN's 1155 that KH never matched:
+// the company's 1155 is 50,000 debit (INTERBRANCH_NOT_ZERO), the consolidated sheet leaves 1155 out.
+const MAIN_IB: Mv[][] = [...MAIN, [["1155", 1_000_000, 0], ["1111", 0, 1_000_000]], [["1155", 50_000, 0], ["3111", 0, 50_000]]];
+const KH_IB: Mv[][] = [...KH, [["1111", 1_000_000, 0], ["1155", 0, 1_000_000]]];
+const interbranchWarning = [{ code: "INTERBRANCH_NOT_ZERO" as const, balance: 50_000, side: "debit" as const }];
+
+/** A branch sheet as report_statement presents it: a credit 1155 leaves assets for a liability row under 21. */
+function branchSheet(entries: Mv[][]) {
+  const sheet = bs(entries);
+  const ib = sheet.rows.find((r) => r.code === "1155");
+  if (!ib || ib.balance >= 0) return sheet;
+  const x = -ib.balance;
+  const g21 = acc("21");
+  const rows = sheet.rows
+    .filter((r) => r !== ib)
+    .map((r) => (r.is_group && "1155".startsWith(r.code) ? { ...r, balance: r.balance + x }
+      : r.is_group && (r.code === "2" || r.code === "21") ? { ...r, balance: r.balance + x } : r))
+    // a group left with no leaf (115 when 1155 was its only line) disappears, as in the report
+    .filter((r, _, all) => !r.is_group || all.some((l) => !l.is_group && l.code.startsWith(r.code)));
+  const at = rows.reduce((last, r, i) => (r.code.startsWith("21") ? i : last), -1);
+  rows.splice(at + 1, 0, { ...ib, parent_id: g21.id, type: "liability", balance: x, reclassified: true, level: 4 });
+  const totals = { ...sheet.totals, assets: sheet.totals.assets + x, liabilities: sheet.totals.liabilities + x,
+    liabilities_and_equity: sheet.totals.liabilities_and_equity + x };
+  return { rows, totals };
+}
+
+const consolidatedIb = bs([...MAIN_IB, ...KH_IB], ["1155"]);
+export const sampleBranchBalanceSheet: StatementReport = {
+  as_of: "2026-11-30",
+  ...consolidatedIb,
+  warnings: interbranchWarning,
+  branches: [
+    { branch_id: B1, branch_name: "الفرع الرئيسي", ...branchSheet(MAIN_IB) },
+    { branch_id: B2, branch_name: "فرع الخرطوم", ...branchSheet(KH_IB) },
+  ],
+};
+
+const OM = "33333333-3333-4333-8333-333333333334";
+export const sampleInterbranch: InterbranchReport = {
+  as_of: "2026-11-30",
+  rows: [
+    { branch_id: B1, branch_name: "الفرع الرئيسي", counterparty_branch_id: B2, counterparty_name: "فرع الخرطوم", balance: 1_050_000, side: "debit" },
+    { branch_id: B1, branch_name: "الفرع الرئيسي", counterparty_branch_id: OM, counterparty_name: "فرع أم درمان", balance: -200_000, side: "credit" },
+    { branch_id: B2, branch_name: "فرع الخرطوم", counterparty_branch_id: B1, counterparty_name: "الفرع الرئيسي", balance: -1_000_000, side: "credit" },
+    { branch_id: OM, branch_name: "فرع أم درمان", counterparty_branch_id: B1, counterparty_name: "الفرع الرئيسي", balance: 200_000, side: "debit" },
+  ],
+  pairs: [
+    { branch_a: B1, branch_b: B2, a_toward_b: 1_050_000, b_toward_a: -1_000_000, matched: false },
+    { branch_a: B1, branch_b: OM, a_toward_b: -200_000, b_toward_a: 200_000, matched: true },
+  ],
+  totals: { company_balance: 50_000 },
+  warnings: interbranchWarning,
+};

@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
@@ -40,12 +40,18 @@ async function Report({ params, searchParams }: {
   if (!shell?.can.reports) return <NoPermission />;
   const filters = filtersFromSearch(sp);
   const needsAccount = report === "general-ledger" && !filters.accountId;
-  const [t, te, accounts, res] = await Promise.all([
+  const [t, te, locale, accounts, res] = await Promise.all([
     getTranslations("accounting"),
     getTranslations("errors"),
+    getLocale(),
     report === "general-ledger" ? accountingService.listAccounts(companyId) : Promise.resolve([]),
     needsAccount ? Promise.resolve(null) : accountingService.report(report, companyId, filters),
   ]);
+  const branchNames = shell.branches.map((b) => ({ id: b.id, name: locale === "en" && b.nameEn ? b.nameEn : b.nameAr }));
+  // "Whole company" (as report_interbranch counts it) is only knowable for a member who sees every branch and did not
+  // narrow the report; anyone else gets the neutral «مجموع الفروع الظاهرة».
+  const wholeCompany = shell.allBranches && (!filters.branchIds?.length
+    || shell.branches.every((b) => filters.branchIds!.includes(b.id)));
   const exportHref = `/api/accounting/reports/${report}?${query(sp, { company: companyId, format: "csv" }, ["after_date", "after_number", "after_line"])}`;
   let nextHref: string | null = null;
   if (res?.ok && report === "general-ledger") {
@@ -67,7 +73,10 @@ async function Report({ params, searchParams }: {
         exportHref={exportHref} />
       {needsAccount ? <p className="mz-body">{t("reports.chooseAccount")}</p> : null}
       {res && !res.ok ? <ReportError text={te(res.code)} /> : null}
-      {res?.ok ? <ReportView kind={report} data={res.data} companyId={companyId} nextHref={nextHref} /> : null}
+      {res?.ok ? (
+        <ReportView kind={report} data={res.data} companyId={companyId} nextHref={nextHref} branches={branchNames}
+          wholeCompany={wholeCompany} />
+      ) : null}
     </div>
   );
 }

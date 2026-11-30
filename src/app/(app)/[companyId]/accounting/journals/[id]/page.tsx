@@ -58,7 +58,7 @@ async function Journal({ params, searchParams }: {
       ) : (
         <>
           <p className="mz-body">{t("journals.readOnly")}</p>
-          <JournalView entry={entry} accounts={accounts} />
+          <JournalView entry={entry} accounts={accounts} branches={shell.branches} />
         </>
       )}
     </div>

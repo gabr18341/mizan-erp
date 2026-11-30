@@ -1,13 +1,16 @@
+import Decimal from "decimal.js";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import type {
   BranchBreakdown,
   CashReport,
   FxReport,
+  InterbranchReport,
   LedgerReport,
   ReportKind,
   StatementReport,
@@ -15,7 +18,8 @@ import type {
   TaxReport,
 } from "@/types/accounting";
 import { fmt, fmtDate } from "./format";
-import { OpeningWarning } from "./OpeningWarning";
+import { ReportWarnings } from "./OpeningWarning";
+import { treeRows } from "./statement-tree";
 
 const n = (v: unknown) => (v === undefined || v === null ? "0" : String(v));
 /** A ledger figure without the currency code (the report is in SDG, said once in the title row); zero reads "—". */
@@ -27,12 +31,18 @@ const A = ({ v }: { v: unknown }) => {
 const Num = ({ v }: { v: unknown }) => <td className="mz-num"><A v={v} /></td>;
 
 /** One accounting report (Task 7 result shapes) as a ledger table, with totals, warnings and the per-branch breakdown. */
-export function ReportView({ kind, data, companyId, nextHref }: {
+type BranchName = { id: string; name: string };
+
+export function ReportView({ kind, data, companyId, nextHref, branches = [], wholeCompany = false }: {
   kind: ReportKind;
   data: unknown;
   companyId: string;
   /** General ledger: link to the next page, when there is one. */
   nextHref?: string | null;
+  /** Names of the caller's branches (general ledger counterparty, reconciliation pairs). */
+  branches?: BranchName[];
+  /** Every branch of the company is in scope (labels the reconciliation total as the company balance). */
+  wholeCompany?: boolean;
 }) {
   switch (kind) {
     case "trial-balance":
@@ -40,13 +50,15 @@ export function ReportView({ kind, data, companyId, nextHref }: {
     case "balance-sheet":
       return <Statement kind={kind} data={data as StatementReport} companyId={companyId} />;
     case "general-ledger":
-      return <Ledger data={data as LedgerReport} nextHref={nextHref ?? null} />;
+      return <Ledger data={data as LedgerReport} nextHref={nextHref ?? null} branches={branches} />;
     case "cash-movement":
       return <Cash data={data as CashReport} />;
     case "tax":
       return <Tax data={data as TaxReport} />;
     case "fx":
       return <Fx data={data as FxReport} />;
+    case "interbranch":
+      return <Interbranch data={data as InterbranchReport} companyId={companyId} branches={branches} wholeCompany={wholeCompany} />;
   }
 }
 
@@ -65,7 +77,7 @@ function Statement({ kind, data, companyId }: { kind: "trial-balance" | "income-
   const totals = data.totals ?? {};
   return (
     <div className="mz-stack mz-stack--lg">
-      {kind !== "income-statement" ? <OpeningWarning companyId={companyId} warnings={data.warnings} /> : null}
+      {kind !== "income-statement" ? <ReportWarnings companyId={companyId} warnings={data.warnings} /> : null}
       {data.branches?.length ? <h2 className="mz-h-feature">{t("consolidated")}</h2> : null}
       <StatementTable kind={kind} rows={data.rows} totals={totals} />
       <TotalsSummary kind={kind} totals={totals} />
@@ -107,13 +119,15 @@ function StatementTable({ kind, rows, totals }: { kind: string; rows: StatementR
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.account_id} className={r.is_group ? "is-group" : undefined}>
+            {treeRows(rows).map(({ row: r, depth }) => (
+              <tr key={`${r.account_id}${r.reclassified ? "-r" : ""}`} className={r.is_group ? "is-group" : undefined}
+                data-testid={r.reclassified ? "reclassified-row" : undefined}>
                 <td><span className="mz-code">{r.code}</span></td>
                 <td>
-                  <span className="mz-tree__name" style={{ paddingInlineStart: `${(r.code.length - 1) * 12}px` }}>
+                  <span className="mz-tree__name" style={{ paddingInlineStart: `${depth * 12}px` }}>
                     <span className={r.is_group ? "mz-tree__group" : undefined}>{name(r)}</span>
                     {r.computed !== undefined ? <span className="mz-meta">({t("computed")})</span> : null}
+                    {r.reclassified ? <span className="mz-tag" title={t("reclassifiedHint")}>{t("reclassified")}</span> : null}
                   </span>
                 </td>
                 {tb ? (
@@ -181,10 +195,14 @@ function TotalsSummary({ kind, totals }: { kind: string; totals: Record<string, 
   );
 }
 
-function Ledger({ data, nextHref }: { data: LedgerReport; nextHref: string | null }) {
+function Ledger({ data, nextHref, branches }: { data: LedgerReport; nextHref: string | null; branches: BranchName[] }) {
   const t = useTranslations("accounting.reports");
   const name = useName();
   const usd = data.currency && data.currency !== "SDG";
+  // Inter-branch (1155) lines carry the other branch; the column appears only when some line has one.
+  const cp = data.rows.some((r) => r.counterparty_branch_id);
+  const branchName = (id: string | null | undefined) => (id ? branches.find((b) => b.id === id)?.name ?? "—" : "");
+  const extra = (usd ? 1 : 0) + (cp ? 1 : 0);
   return (
     <div className="mz-stack">
       <h2 className="mz-h-feature">
@@ -198,6 +216,7 @@ function Ledger({ data, nextHref }: { data: LedgerReport; nextHref: string | nul
                 <th scope="col">{t("columns.date")}</th>
                 <th scope="col">{t("columns.number")}</th>
                 <th scope="col" className="mz-col-name">{t("columns.description")}</th>
+                {cp ? <th scope="col">{t("columns.counterparty")}</th> : null}
                 {usd ? <th scope="col" className="mz-num">{t("columns.currency")}</th> : null}
                 <th scope="col" className="mz-num">{t("columns.debit")}</th>
                 <th scope="col" className="mz-num">{t("columns.credit")}</th>
@@ -206,7 +225,7 @@ function Ledger({ data, nextHref }: { data: LedgerReport; nextHref: string | nul
             </thead>
             <tbody>
               <tr className="is-group">
-                <td colSpan={usd ? 6 : 5}>{t("columns.opening")}</td>
+                <td colSpan={5 + extra}>{t("columns.opening")}</td>
                 <Num v={data.opening_balance} />
               </tr>
               {data.rows.map((r) => (
@@ -214,6 +233,7 @@ function Ledger({ data, nextHref }: { data: LedgerReport; nextHref: string | nul
                   <td><bdi dir="ltr">{fmtDate(r.entry_date)}</bdi></td>
                   <td><span className="mz-code">{r.number}</span></td>
                   <td>{r.memo ?? r.description ?? ""}</td>
+                  {cp ? <td data-testid="ledger-counterparty">{branchName(r.counterparty_branch_id)}</td> : null}
                   {usd ? <td className="mz-num"><Amount value={fmt(n(r.amount_currency), "accountant", "USD")} currency="USD" /></td> : null}
                   <Num v={r.debit || ""} />
                   <Num v={r.credit || ""} />
@@ -223,7 +243,7 @@ function Ledger({ data, nextHref }: { data: LedgerReport; nextHref: string | nul
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={usd ? 4 : 3}>{t("totals.total")}</td>
+                <td colSpan={3 + extra}>{t("totals.total")}</td>
                 <Num v={data.totals.debit} />
                 <Num v={data.totals.credit} />
                 <Num v={data.totals.closing} />
@@ -387,6 +407,98 @@ function Fx({ data }: { data: FxReport }) {
       <SimpleTotals items={[[t("totals.fx_gain"), data.totals?.fx_gain], [t("totals.fx_loss"), data.totals?.fx_loss], [t("totals.net"), data.totals?.net]]} />
     </div>
   );
+}
+
+function Interbranch({ data, companyId, branches, wholeCompany }: {
+  data: InterbranchReport; companyId: string; branches: BranchName[]; wholeCompany: boolean;
+}) {
+  const t = useTranslations("accounting.reports");
+  const known = new Map<string, string>(branches.map((b) => [b.id, b.name]));
+  for (const r of data.rows ?? []) {
+    known.set(r.branch_id, r.branch_name);
+    known.set(r.counterparty_branch_id, r.counterparty_name);
+  }
+  const bn = (id: string) => known.get(id) ?? "—";
+  const total = data.totals?.company_balance ?? 0;
+  return (
+    <div className="mz-stack mz-stack--lg">
+      <ReportWarnings companyId={companyId} warnings={data.warnings} only={["INTERBRANCH_NOT_ZERO"]} />
+      <p className="mz-body">{t("interbranch.intro")}</p>
+      <section className="mz-stack">
+        <h2 className="mz-h-feature">{t("interbranch.rows")}</h2>
+        {data.rows?.length ? (
+          <AccountTable
+            head={
+              <tr>
+                <th scope="col" className="mz-col-name">{t("columns.branch")}</th>
+                <th scope="col" className="mz-col-name">{t("columns.counterparty")}</th>
+                <th scope="col" className="mz-num">{t("columns.owedBy")}</th>
+                <th scope="col" className="mz-num">{t("columns.owedTo")}</th>
+              </tr>
+            }
+            rows={data.rows.map((r) => (
+              <tr key={`${r.branch_id}-${r.counterparty_branch_id}`}>
+                <td>{r.branch_name}</td>
+                <td>{r.counterparty_name}</td>
+                <Num v={r.side === "debit" ? r.balance : 0} />
+                <Num v={r.side === "credit" ? String(r.balance).replace("-", "") : 0} />
+              </tr>
+            ))}
+          />
+        ) : <Card><Empty /></Card>}
+      </section>
+      <section className="mz-stack">
+        <h2 className="mz-h-feature">{t("interbranch.pairs")}</h2>
+        {data.pairs?.length ? (
+          <AccountTable
+            head={
+              <tr>
+                <th scope="col">{t("columns.branchA")}</th>
+                <th scope="col">{t("columns.branchB")}</th>
+                <th scope="col" className="mz-num">{t("columns.aTowardB")}</th>
+                <th scope="col" className="mz-num">{t("columns.bTowardA")}</th>
+                <th scope="col">{t("columns.matched")}</th>
+              </tr>
+            }
+            rows={data.pairs.map((p) => {
+              // matched: A's balance toward B is exactly the opposite of B's toward A (the RPC decides).
+              const diff = new Decimal(String(p.a_toward_b)).plus(String(p.b_toward_a)).abs().toFixed(2);
+              return (
+                <tr key={`${p.branch_a}-${p.branch_b}`} className={p.matched ? undefined : "is-mismatch"} data-testid="interbranch-pair">
+                  <td>{bn(p.branch_a)}</td>
+                  <td>{bn(p.branch_b)}</td>
+                  <td className="mz-num"><SignedAmount v={p.a_toward_b} /></td>
+                  <td className="mz-num"><SignedAmount v={p.b_toward_a} /></td>
+                  <td>
+                    <StatusBadge tone={p.matched ? "posted" : "cancelled"}>
+                      {p.matched ? t("interbranch.matched") : t("interbranch.mismatch", { amount: fmt(diff) })}
+                    </StatusBadge>
+                  </td>
+                </tr>
+              );
+            })}
+          />
+        ) : <Card><p className="mz-body">{t("interbranch.noPairs")}</p></Card>}
+      </section>
+      <Card tone="ice">
+        <div className="mz-sum">
+          <div className="mz-sum__item" data-testid="interbranch-total">
+            <span className="mz-sum__label">{wholeCompany ? t("interbranch.companyTotal") : t("interbranch.visibleTotal")}</span>
+            {/* Only the company balance must be zero; a partial scope can legitimately be anything. */}
+            <span className={wholeCompany ? (Number(total) === 0 ? "mz-diff--ok" : "mz-diff--bad") : undefined}>
+              <SignedAmount v={total} />
+            </span>
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+/** A signed figure (debit positive) with its sign kept: «له» positive, «عليه» negative. */
+function SignedAmount({ v }: { v: unknown }) {
+  const s = n(v);
+  return <bdi className="mz-amount" dir="ltr">{Number(s) === 0 ? "0.00" : fmt(s)}</bdi>;
 }
 
 /** A report RPC error in plain words (the shared errors.* messages). */

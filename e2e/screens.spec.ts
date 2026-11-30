@@ -24,6 +24,9 @@ const PAGES = [
   ["trial-balance-by-branch", "/design/trial-balance"],
   ["balance-sheet", "/design/balance-sheet"],
   ["periods", "/design/periods"],
+  // T002 Task 8b: branch reconciliation and a by-branch balance sheet with the reclassified 1155 and the warning.
+  ["interbranch", "/design/interbranch"],
+  ["branch-balance-sheet", "/design/branch-balance-sheet"],
 ] as const;
 
 for (const [size, viewport] of Object.entries(SIZES)) {

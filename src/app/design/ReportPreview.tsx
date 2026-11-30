@@ -21,7 +21,9 @@ function Heading({ kind }: { kind: ReportKind }) {
 }
 
 /** A report page with sample data, as the accountant sees it. */
-export function ReportPreview({ kind, data, filters }: { kind: ReportKind; data: unknown; filters: Filters }) {
+export function ReportPreview({ kind, data, filters, wholeCompany }: {
+  kind: ReportKind; data: unknown; filters: Filters; wholeCompany?: boolean;
+}) {
   const c = sampleShell.company.id;
   return (
     <Suspense fallback={null}>
@@ -31,7 +33,8 @@ export function ReportPreview({ kind, data, filters }: { kind: ReportKind; data:
             <Heading kind={kind} />
             <ReportFilters kind={kind} companyId={c} filters={filters} branches={sampleShell.branches} accounts={sampleAccounts}
               exportHref="#" />
-            <ReportView kind={kind} data={data} companyId={c} />
+            <ReportView kind={kind} data={data} companyId={c} wholeCompany={wholeCompany}
+              branches={sampleShell.branches.map((b) => ({ id: b.id, name: b.nameAr }))} />
           </div>
         </AppShell>
       </DesignGate>

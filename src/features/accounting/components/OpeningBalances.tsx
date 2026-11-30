@@ -24,7 +24,11 @@ type RowError = { row: number; field: string; code: string };
  * Opening balances (accountant): type or paste rows (account code, branch code, debit, credit); «افحص» runs
  * opening_balances_validate and lists row errors and the difference that goes to 3214; «طبّق» posts the one entry.
  */
-export function OpeningBalances({ companyId }: { companyId: string }) {
+export function OpeningBalances({ companyId, blockedCodes = [] }: {
+  companyId: string;
+  /** Codes the RPC refuses as opening rows (3213, 3214, 1155): flagged before sending; the RPC still decides. */
+  blockedCodes?: string[];
+}) {
   const t = useTranslations("accounting.opening");
   const tf = useTranslations("errors.field");
   const c = useTranslations("common");
@@ -37,6 +41,17 @@ export function OpeningBalances({ companyId }: { companyId: string }) {
   const [nextKey, setNextKey] = useState(2);
   const [paste, setPaste] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [localErrors, setLocalErrors] = useState<RowError[]>([]);
+
+  /** Row errors the browser can see without asking (system accounts); 1-based over the sent rows, like the RPC's. */
+  function precheck(): boolean {
+    const sent = rows.filter(isSent);
+    const errs = sent.flatMap((r, i) =>
+      blockedCodes.includes(r.accountCode.trim()) ? [{ row: i + 1, field: "account", code: "not_allowed" }] : []);
+    setSubmittedKeys(sentKeys(rows, isSent, (r) => r.key));
+    setLocalErrors(errs);
+    return errs.length === 0;
+  }
 
   const isSent = (r: Row) => !!(r.accountCode || r.debit || r.credit);
   // Which on-screen row each sent row is, frozen at submit (server {row: n} and zod "rows.i" refer to the sent list).
@@ -52,11 +67,11 @@ export function OpeningBalances({ companyId }: { companyId: string }) {
       .map((r) => ({ accountCode: r.accountCode.trim(), branch: r.branch.trim() || undefined, debit: r.debit, credit: r.credit })),
   });
 
-  const checked = check.result?.ok ? (check.result.data as {
+  const checked = !localErrors.length && check.result?.ok ? (check.result.data as {
     valid: boolean; errors: RowError[]; difference?: number; already_applied?: boolean; warnings?: { code: string }[];
   }) : null;
   const applied = apply.result?.ok ? (apply.result.data as { number: string; warnings?: { code: string }[] }) : null;
-  const rowErrors: RowError[] = checked?.errors ?? ((apply.result && !apply.result.ok
+  const rowErrors: RowError[] = localErrors.length ? localErrors : checked?.errors ?? ((apply.result && !apply.result.ok
     ? (apply.result.detail as { errors?: RowError[] } | undefined)?.errors?.filter((e) => e.row !== undefined) : undefined) ?? []);
   const errText = (e: RowError) => (tf.has(e.code) ? tf(e.code) : tf("invalid"));
   const update = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -160,7 +175,7 @@ export function OpeningBalances({ companyId }: { companyId: string }) {
       </Card>
 
       <div className="mz-row">
-        <Button disabled={check.pending} onClick={() => check.submit(input())}>{t("check")}</Button>
+        <Button disabled={check.pending} onClick={() => { if (precheck()) check.submit(input()); }}>{t("check")}</Button>
         <Button variant="primary" disabled={!checked?.valid || checked.already_applied || apply.pending}
           onClick={() => setConfirming(true)}>
           {t("apply")}
@@ -172,6 +187,7 @@ export function OpeningBalances({ companyId }: { companyId: string }) {
           <p className="mz-body">{t("applyConfirm")}</p>
           <div className="mz-row">
             <Button variant="primary" disabled={apply.pending} onClick={async () => {
+              if (!precheck()) { setConfirming(false); return; }
               const res = await apply.submit(input());
               setConfirming(false);
               if (res?.ok) router.refresh();

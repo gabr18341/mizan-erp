@@ -72,3 +72,29 @@ describe("display helpers", () => {
     expect(fmtDate("2026-11-30")).toBe("30/11/2026");
   });
 });
+
+describe("inter-branch report filters (Task 8b)", () => {
+  const B = "22222222-2222-4222-8222-222222222222";
+  it("reads as_of and the branch from the query string and sends them as p_filters", async () => {
+    const { toRpcFilters } = await import("../service");
+    const f = filtersFromSearch(new URLSearchParams(`as_of=2026-11-30&branch=${B}&company=x&format=csv`));
+    expect(f).toEqual({ asOf: "2026-11-30", branchIds: [B] });
+    expect(toRpcFilters(f)).toEqual({ as_of: "2026-11-30", branch_ids: [B] });
+  });
+
+  it("drops a malformed date or branch instead of failing the page", () => {
+    expect(filtersFromSearch(new URLSearchParams("as_of=30-11-2026&branch=main"))).toEqual({});
+  });
+
+  it("interbranch is a report kind and exports branch / counterparty / owed by / owes columns", async () => {
+    const { isReportKind } = await import("@/types/accounting");
+    const { reportTable } = await import("../service");
+    expect(isReportKind("interbranch")).toBe(true);
+    const t = reportTable("interbranch", { rows: [
+      { branch_name: "الرئيسي", counterparty_name: "فرع ب", balance: 100, side: "debit" },
+      { branch_name: "فرع ب", counterparty_name: "الرئيسي", balance: -100, side: "credit" },
+    ] }, "ar");
+    expect(t.columns).toEqual(["branch", "counterparty", "owedBy", "owedTo"]);
+    expect(t.rows).toEqual([["الرئيسي", "فرع ب", 100, ""], ["فرع ب", "الرئيسي", "", 100]]);
+  });
+});

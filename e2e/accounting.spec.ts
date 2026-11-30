@@ -106,10 +106,33 @@ test.describe("accounting screens (no database needed)", () => {
     await expect(page.getByTestId("branch-breakdown")).toHaveCount(2);
   });
 
+  test("inter-branch: reconciliation shows a mismatched pair and the company total; a branch sheet reclassifies 1155", async ({ page }) => {
+    await page.goto("/design/interbranch");
+    await expect(page.getByRole("heading", { name: "مطابقة الفروع", level: 1 })).toBeVisible();
+    const pairs = page.getByTestId("interbranch-pair");
+    await expect(pairs).toHaveCount(2);
+    await expect(pairs.first()).toContainText("غير مطابق — الفرق 50,000.00");
+    await expect(pairs.nth(1)).toContainText("مطابق");
+    await expect(page.getByTestId("interbranch-total")).toContainText("رصيد الشركة (يجب أن يكون صفراً)");
+    await expect(page.getByTestId("interbranch-warning")).toContainText("50,000.00");
+
+    await page.goto("/design/branch-balance-sheet");
+    await expect(page.getByTestId("interbranch-warning")).toBeVisible();
+    await expect(page.getByRole("link", { name: "مطابقة الفروع" })).toHaveAttribute("href", /\/accounting\/reports\/interbranch$/);
+    // consolidated (first table) has no 1155; Khartoum's credit 1155 is a positive liability row tagged «مُعاد تصنيفه»
+    const consolidated = page.locator("table").first();
+    await expect(consolidated.getByRole("row").filter({ hasText: "1155" })).toHaveCount(0);
+    const re = page.getByTestId("reclassified-row");
+    await expect(re).toHaveCount(1);
+    await expect(re).toContainText("مُعاد تصنيفه");
+    await expect(re).toContainText("1,000,000.00");
+    await expect(re).not.toContainText("-");
+  });
+
   test("mobile (390px): accounting previews do not overflow the page", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const path of ["/design/accounts", "/design/journal", "/design/vouchers", "/design/expense", "/design/trial-balance",
-      "/design/balance-sheet", "/design/periods"]) {
+      "/design/balance-sheet", "/design/periods", "/design/interbranch", "/design/branch-balance-sheet"]) {
       await page.goto(path);
       const w = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
       expect(w.scroll, path).toBeLessThanOrEqual(w.inner);

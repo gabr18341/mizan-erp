@@ -21,7 +21,7 @@ export function ReportFilters({ kind, companyId, filters, branches, accounts, ex
   return (
     <form method="get" className="mz-card mz-no-print" action={`/${companyId}/accounting/reports/${kind}`}>
       <div className="mz-filters">
-        {kind === "balance-sheet" ? (
+        {kind === "balance-sheet" || kind === "interbranch" ? (
           <Field id={id("as_of")} label={t("asOf")}>
             <input id={id("as_of")} name="as_of" type="date" dir="ltr" className="mz-field__input" defaultValue={filters.asOf ?? ""} />
           </Field>

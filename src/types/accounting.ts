@@ -56,6 +56,8 @@ export type JournalListRow = {
 export type JournalLine = {
   accountId: string;
   branchId: string | null;
+  /** Automatic inter-branch (1155) line: the other branch. */
+  counterpartyBranchId?: string | null;
   debit: string;
   credit: string;
   currency: Currency | null;
@@ -129,6 +131,7 @@ export const REPORT_KINDS = [
   "cash-movement",
   "tax",
   "fx",
+  "interbranch",
 ] as const;
 export type ReportKind = (typeof REPORT_KINDS)[number];
 
@@ -137,7 +140,7 @@ export function isReportKind(v: unknown): v is ReportKind {
 }
 
 /** Warning shape of TB / BS / opening balances (Task 6 / 7): 3214 is not zero. */
-export type OpeningWarning = { code: "OPENING_NOT_ZERO"; balance: number; side: Side };
+export type OpeningWarning = { code: "OPENING_NOT_ZERO" | "INTERBRANCH_NOT_ZERO"; balance: number; side: Side };
 
 /** Report payloads as the RPCs return them (Task 7 report). Numbers are JSON numbers from numeric. */
 export type StatementRow = {
@@ -157,6 +160,8 @@ export type StatementRow = {
   closing_debit?: number;
   closing_credit?: number;
   computed?: number;
+  /** Balance sheet of one branch: a credit 1155 shown as a liability under 21 (Task 7b). Same account_id as 1155. */
+  reclassified?: boolean;
 };
 
 export type BranchBreakdown = {
@@ -199,6 +204,8 @@ export type LedgerReport = {
     debit: number;
     credit: number;
     balance: number;
+    /** The other branch of an inter-branch (1155) line; null on every other account. */
+    counterparty_branch_id?: string | null;
   }[];
   next: { entry_date: string; number: string; line_no: number } | null;
   totals: { opening: number; debit: number; credit: number; closing: number };
@@ -235,6 +242,15 @@ export type FxReport = {
   to: string;
   rows: { key: "fx_gain" | "fx_loss"; account_id: string; code: string; name_ar: string; name_en: string | null; debit: number; credit: number; amount: number }[];
   totals: { fx_gain: number; fx_loss: number; net: number };
+};
+
+/** report_interbranch (Task 7b). balance = debit - credit of the branch toward the counterparty. */
+export type InterbranchReport = {
+  as_of: string;
+  rows: { branch_id: string; branch_name: string; counterparty_branch_id: string; counterparty_name: string; balance: number; side: Side }[];
+  pairs: { branch_a: string; branch_b: string; a_toward_b: number; b_toward_a: number; matched: boolean }[];
+  totals: { company_balance: number };
+  warnings: OpeningWarning[];
 };
 
 export type ReportFilters = {

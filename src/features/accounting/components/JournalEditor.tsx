@@ -19,6 +19,9 @@ import { postJournalAction, saveJournalAction } from "../actions";
 import { fmt, today } from "./format";
 import { errorsByKey, sentKeys } from "./line-index";
 
+/** Accounts only the engine posts to (journal_save_draft answers system_only): never offered. */
+const ENGINE_ONLY = new Set(["current_year_earnings", "interbranch"]);
+
 type Line = { key: number; accountId: string; debit: string; credit: string; memo: string };
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn">;
 
@@ -51,7 +54,7 @@ export function JournalEditor({
   const { message, fieldErrors } = useErrorMessages();
 
   const postable = useMemo(
-    () => accounts.filter((a) => !a.isGroup && a.isActive && a.systemKey !== "current_year_earnings"),
+    () => accounts.filter((a) => !a.isGroup && a.isActive && !ENGINE_ONLY.has(a.systemKey ?? "")),
     [accounts],
   );
   const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);

@@ -6,10 +6,18 @@ import type { AccountRow, JournalDetail } from "@/types/accounting";
 import { fmt } from "./format";
 
 /** A posted or reversed entry: read only (posted documents never change). */
-export function JournalView({ entry, accounts }: { entry: JournalDetail; accounts: AccountRow[] }) {
+export function JournalView({ entry, accounts, branches = [] }: {
+  entry: JournalDetail;
+  accounts: AccountRow[];
+  branches?: { id: string; nameAr: string; nameEn: string | null }[];
+}) {
   const t = useTranslations("accounting.journals");
   const locale = useLocale();
   const byId = new Map(accounts.map((a) => [a.id, a]));
+  const branchName = (id: string) => {
+    const b = branches.find((x) => x.id === id);
+    return b ? (locale === "en" && b.nameEn ? b.nameEn : b.nameAr) : "—";
+  };
   const sum = (k: "debit" | "credit") =>
     entry.lines.reduce((acc, l) => acc.plus(l[k] || "0"), new Decimal(0)).toFixed(2);
   return (
@@ -30,7 +38,16 @@ export function JournalView({ entry, accounts }: { entry: JournalDetail; account
               return (
                 <tr key={i}>
                   <td className="mz-col-name">
-                    <span className="mz-code">{a?.code}</span> {a ? (locale === "en" && a.nameEn ? a.nameEn : a.nameAr) : ""}
+                    <span className="mz-tree__name">
+                      <span><span className="mz-code">{a?.code}</span> {a ? (locale === "en" && a.nameEn ? a.nameEn : a.nameAr) : ""}</span>
+                      {/* Automatic inter-branch line (1155): added by the engine, never edited by hand. */}
+                      {l.counterpartyBranchId ? (
+                        <>
+                          <span className="mz-tag" title={t("automaticHint")} data-testid="automatic-line">{t("automatic")}</span>
+                          <span className="mz-meta">{t("counterparty", { branch: branchName(l.counterpartyBranchId) })}</span>
+                        </>
+                      ) : null}
+                    </span>
                   </td>
                   <td className="mz-hide-sm">{l.memo ?? ""}</td>
                   <td className="mz-num">{l.debit ? <Amount value={fmt(l.debit)} /> : ""}</td>

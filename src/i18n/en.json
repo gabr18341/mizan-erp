@@ -121,6 +121,10 @@
       },
       "reason": {
         "invalid": "Enter the reason"
+      },
+      "counterparty_branch_id": {
+        "not_allowed": "Only the system sets the counterparty branch",
+        "required": "Only the system sets the counterparty branch"
       }
     }
   },
@@ -575,7 +579,10 @@
         "opening": "Opening balances",
         "year_close": "Year close"
       },
-      "readOnly": "This entry is posted and cannot change; you can reverse it."
+      "readOnly": "This entry is posted and cannot change; you can reverse it.",
+      "automatic": "Automatic",
+      "automaticHint": "Inter-branch line added by the system",
+      "counterparty": "Counterparty: {branch}"
     },
     "vouchers": {
       "title": "Vouchers",
@@ -693,7 +700,8 @@
         "general-ledger": "General ledger",
         "cash-movement": "Cash movement",
         "tax": "Tax report",
-        "fx": "Exchange differences"
+        "fx": "Exchange differences",
+        "interbranch": "Branch reconciliation"
       },
       "from": "From",
       "to": "To",
@@ -730,7 +738,15 @@
         "net": "Net",
         "amount": "Amount",
         "kind": "Kind",
-        "currency": "In currency"
+        "currency": "In currency",
+        "counterparty": "Counterparty branch",
+        "owedBy": "Owed to it (debit)",
+        "owedTo": "It owes (credit)",
+        "branchA": "Branch A",
+        "branchB": "Branch B",
+        "aTowardB": "A toward B",
+        "bTowardA": "B toward A",
+        "matched": "Matched?"
       },
       "totals": {
         "total": "Total",
@@ -765,7 +781,21 @@
       "computed": "Computed",
       "consolidated": "Consolidated",
       "inSdg": "Amounts in Sudanese pounds (SDG)",
-      "truncated": "Only the first {count} lines were exported — narrow the dates or branch to export the rest"
-    }
+      "truncated": "Only the first {count} lines were exported — narrow the dates or branch to export the rest",
+      "reclassified": "Reclassified",
+      "reclassifiedHint": "A credit inter-branch balance: shown under this branch's current liabilities",
+      "interbranch": {
+        "rows": "Branch balances",
+        "pairs": "Reconciliation of every two branches",
+        "matched": "Matched",
+        "mismatch": "Not matched — difference {amount}",
+        "visibleTotal": "Total of the visible branches",
+        "companyTotal": "Company balance (must be zero)",
+        "noPairs": "No two visible branches have movements between them",
+        "intro": "What each branch is owed by, or owes to, the other branches, and the reconciliation of every two branches."
+      }
+    },
+    "interbranchWarning": "The inter-branch account (1155) is not zero for the company: {amount} {side} — review the branch reconciliation",
+    "interbranchWarningLink": "Branch reconciliation"
   }
 }

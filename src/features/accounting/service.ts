@@ -57,6 +57,7 @@ const REPORT_RPC = {
   "cash-movement": "reportCashMovement",
   tax: "reportTax",
   fx: "reportFxDifferences",
+  interbranch: "reportInterbranch",
 } as const satisfies Record<ReportKind, keyof AccountingRepo>;
 
 /** camelCase filters -> the RPC's p_filters keys (Task 7). */
@@ -305,6 +306,15 @@ export function reportTable(kind: ReportKind, data: unknown, locale: string): Re
       return {
         columns: ["code", "account", "debit", "credit", "amount"],
         rows: rows.map((r) => [String(r.code), nm(r), num(r.debit), num(r.credit), num(r.amount)]),
+      };
+    case "interbranch":
+      // balance = debit - credit: «له على» (owed to the branch) in the debit column, «عليه لـ» in the credit column.
+      return {
+        columns: ["branch", "counterparty", "owedBy", "owedTo"],
+        rows: rows.map((r) => {
+          const b = Number(r.balance);
+          return [String(r.branch_name), String(r.counterparty_name), b > 0 ? b : "", b < 0 ? -b : ""];
+        }),
       };
   }
 }

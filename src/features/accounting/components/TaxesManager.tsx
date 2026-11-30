@@ -29,7 +29,8 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   const current = editing === "new" ? null : editing;
   // tax_upsert: an active SDG leaf, liability for sales tax, asset for purchase tax, never a cash box.
   const allowed = (type: "liability" | "asset") =>
-    accounts.filter((x) => !x.isGroup && x.isActive && x.currency === "SDG" && x.type === type && !x.isCashBox);
+    accounts.filter((x) => !x.isGroup && x.isActive && x.currency === "SDG" && x.type === type && !x.isCashBox
+      && x.systemKey !== "interbranch");
   const label = (x: AccountRow) => `${x.code} — ${locale === "en" && x.nameEn ? x.nameEn : x.nameAr}`;
   const byId = new Map(accounts.map((x) => [x.id, x]));
 
