@@ -21,7 +21,9 @@
 --  G. opening_balances_apply is limited to 10 calls per hour per company, the values of import_*_apply (TRD 07 §1.3).
 -- Row format: {account_code | account_id, debit | credit (in the row currency), currency? (default the account's),
 --  exchange_rate? (required for USD), branch? (code or id), party_type?, party_id?, memo?}.
--- Engine limit: post_journal takes at most 1000 lines, so rows + the 3214 lines may not exceed 1000 (rows:too_many_lines).
+-- Engine limit: post_journal takes at most 1000 lines per entry, so rows + the 3214 lines (one per unbalanced branch) may
+-- not exceed 1000: VALIDATION_FAILED {field: rows, code: too_many_lines, max} from validate and apply alike (more than
+-- 1000 rows is refused up front; otherwise max = 1000 - the 3214 lines this payload needs).
 
 -- ================================================================ taxes
 create table public.taxes (
@@ -80,7 +82,8 @@ revoke execute on function private.compute_tax(numeric, numeric, boolean) from p
 -- ================================================================ tax_upsert
 -- p_tax: {id?, name_ar, rate (0..100, at most 4 decimals), is_inclusive?, account_out?, account_in?, is_active?}.
 -- Create: name_ar and rate required. Update (id): only the keys present change; an account key set to json null clears it.
--- An account must be an active leaf account of the company.
+-- An account must be an active leaf SDG account of the company: a liability for account_out, an asset for account_in,
+-- and not a cash box / bank account (not_allowed).
 create or replace function public.tax_upsert(p_company_id uuid, p_tax jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -172,6 +175,11 @@ begin
       v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'group');
     elsif not v_acc.is_active then
       v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'inactive');
+    elsif v_acc.currency <> 'SDG'
+          or v_acc.type <> case when v_key = 'account_out' then 'liability' else 'asset' end
+          or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = v_acc.id) then
+      -- tax lines post in SDG: an SDG liability for output tax, an SDG asset for input tax, never a cash box / bank
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'not_allowed');
     elsif v_key = 'account_out' then
       v_out := v_acc.id;
     else
@@ -208,7 +216,7 @@ grant execute on function public.tax_upsert(uuid, jsonb) to authenticated;
 
 -- ================================================================ private.opening_rows
 -- Validates and normalizes the opening rows of a company. Raises VALIDATION_FAILED for the shape of the list itself
--- (rows invalid / too_many). Otherwise returns {errors:[{row, field, code}], lines, branches, net, rows, opening_account_id}:
+-- (rows invalid / too_many_lines for more than 1000 rows). Otherwise returns {errors:[{row, field, code}], lines, branches, net, rows, opening_account_id}:
 --  * errors: per row (1-based) and field; a row with no error becomes a line for post_journal; errors without a row
 --    (rows:too_many_lines) concern the whole list. One USD rate per document: the first USD rate seen wins.
 --  * lines: the post_journal lines (rows first, then the 3214 line of every branch whose rows do not balance, in SDG).
@@ -255,10 +263,12 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(
         jsonb_build_object('field', 'rows', 'code', 'invalid')))::text;
-  elsif jsonb_array_length(p_rows) > 5000 then
+  elsif jsonb_array_length(p_rows) > 1000 then
+    -- the engine takes 1000 lines per entry: refused before any row is looked at (upper bound; the exact maximum
+    -- also depends on how many 3214 lines the payload needs, see below)
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(
-        jsonb_build_object('field', 'rows', 'code', 'too_many')))::text;
+        jsonb_build_object('field', 'rows', 'code', 'too_many_lines', 'max', 1000)))::text;
   end if;
 
   select b.id into v_main from public.branches b
@@ -475,7 +485,8 @@ begin
         'memo', 'فرق الأرصدة الافتتاحية');
     end loop;
     if jsonb_array_length(v_lines) > 1000 then
-      v_errors := v_errors || jsonb_build_object('field', 'rows', 'code', 'too_many_lines');
+      v_errors := v_errors || jsonb_build_object('field', 'rows', 'code', 'too_many_lines',
+        'max', 1000 - (jsonb_array_length(v_lines) - v_i));   -- rows allowed for this payload = 1000 - its 3214 lines
     end if;
   end if;
 
@@ -485,7 +496,8 @@ end $$;
 revoke execute on function private.opening_rows(uuid, jsonb) from public, anon, authenticated;
 
 -- ================================================================ opening_balances_validate
--- Returns {valid, errors:[{row, field, code}], entry_date, rows, difference, already_applied, warnings}. Writes nothing.
+-- Returns {valid, errors:[{row, field, code}], entry_date, fiscal_year_pending, rows, difference, already_applied, warnings}.
+-- Writes nothing (the fiscal year is looked up, not created).
 -- difference (debits - credits of the rows) and warnings (OPENING_NOT_ZERO with the would-be balance of 3214) are given
 -- only when there are no errors. A branch outside the caller's scope raises BRANCH_OUT_OF_SCOPE.
 create or replace function public.opening_balances_validate(p_company_id uuid, p_rows jsonb)
@@ -499,6 +511,8 @@ declare
   v_tz text;
   v_fy uuid;
   v_date date;
+  v_today date;
+  v_pending boolean := false;
   v_net numeric;
   v_bal numeric;
   v_warn jsonb := '[]'::jsonb;
@@ -510,12 +524,20 @@ begin
   end loop;
   v_errors := v_res -> 'errors';
 
+  -- the fiscal year is only looked up, never created here. When there is none yet and today falls in the calendar year
+  -- right after the latest one, apply will create it (ensure_fiscal_year): the result says so with fiscal_year_pending.
   select c.timezone into v_tz from public.companies c where c.id = p_company_id;
-  v_fy := private.ensure_fiscal_year(p_company_id, (now() at time zone v_tz)::date);
+  v_today := (now() at time zone v_tz)::date;
+  select f.id, f.start_date into v_fy, v_date from public.fiscal_years f
+   where f.company_id = p_company_id and f.start_date <= v_today and f.end_date >= v_today;
   if v_fy is null then
-    v_errors := v_errors || jsonb_build_object('field', 'fiscal_year', 'code', 'no_fiscal_period');
-  else
-    select f.start_date into v_date from public.fiscal_years f where f.company_id = p_company_id and f.id = v_fy;
+    if exists (select 1 from public.fiscal_years f where f.company_id = p_company_id
+               having max(f.end_date) = make_date(extract(year from v_today)::int - 1, 12, 31)) then
+      v_pending := true;
+      v_date := make_date(extract(year from v_today)::int, 1, 1);
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'fiscal_year', 'code', 'no_fiscal_period');
+    end if;
   end if;
 
   v_net := (v_res ->> 'net')::numeric;
@@ -533,6 +555,7 @@ begin
     'valid', jsonb_array_length(v_errors) = 0,
     'errors', v_errors,
     'entry_date', v_date,
+    'fiscal_year_pending', v_pending,
     'rows', (v_res ->> 'rows')::int,
     'difference', case when jsonb_array_length(v_errors) = 0 then v_net end,
     'already_applied', v_fy is not null and exists (

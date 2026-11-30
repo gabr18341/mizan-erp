@@ -119,7 +119,7 @@ e2e/accounting.spec.ts
 
 **Interfaces:**
 - Produces: `taxes`؛ `tax_upsert(p_company_id, p_tax jsonb)` (`accounting.settings.manage`، يُضاف في T001 Task 2؛ `0 ≤ rate ≤ 100`)؛ `private.compute_tax(p_amount numeric, p_rate numeric, p_inclusive bool) returns table(net numeric, tax numeric)`.
-- Produces: `opening_balances_validate(p_company_id, p_rows jsonb) returns jsonb` (أخطاء لكل صف `{row, field, code}`)، `opening_balances_apply(p_company_id, p_rows jsonb)` (`accounting.opening`؛ ≤5000 صف؛ قيد واحد `source_type='opening'` بتاريخ أول يوم في السنة؛ الفرق إلى `opening_balance`)؛ حد `import_*_apply`.
+- Produces: `opening_balances_validate(p_company_id, p_rows jsonb) returns jsonb` (أخطاء لكل صف `{row, field, code}`)، `opening_balances_apply(p_company_id, p_rows jsonb)` (`accounting.opening`؛ ≤1000 سطر (الصفوف + سطر 3214 لكل فرع)؛ قيد واحد `source_type='opening'` بتاريخ أول يوم في السنة؛ الفرق إلى `opening_balance`)؛ حد `import_*_apply`.
 
 - [ ] **Step 1: اختبارات:** `compute_tax(1150, 15, true)` ⇒ `(1000, 150)`؛ `compute_tax(1000, 15, false)` ⇒ `(1000, 150)`؛ صفوف افتتاحية برمز حساب غير موجود ⇒ خطأ للصف فقط في validate ولا شيء يُكتب في apply؛ صفوف سليمة غير متوازنة ⇒ الفرق في `opening_balance` والقيد متوازن.
 - [ ] **Step 2:** FAIL → **Step 3:** نفّذ → **Step 4:** PASS → **Step 5:** Commit `feat(accounting): taxes and opening balances`.

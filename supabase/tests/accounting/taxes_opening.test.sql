@@ -103,8 +103,19 @@ begin
     '-:rate:invalid', 'rate required on create');
   return next lives_ok(format($q$select public.tax_upsert(%L, '{"name_ar":"صفر","rate":0}')$q$, v_c), 'rate 0 is valid');
   return next lives_ok(format($q$select public.tax_upsert(%L, '{"name_ar":"مئة","rate":100}')$q$, v_c), 'rate 100 is valid');
-  return next lives_ok(format($q$select public.tax_upsert(%L, jsonb_build_object('name_ar','x','rate',5,'account_out',%L))$q$, v_c, tests.acc_id(v_c, 'cash')),
-    'an active leaf account of the company is accepted');
+  return next lives_ok(format($q$select public.tax_upsert(%L, jsonb_build_object('name_ar','x','rate',5,'account_out',%L,'account_in',%L))$q$, v_c,
+      tests.acc_id(v_c, 'tax_output'), tests.acc_id(v_c, 'tax_input')), 'an SDG liability out / SDG asset in is accepted');
+  return next is(tests.ob_errs(jsonb_build_object('errors', tests.acc_err(format($q$select public.tax_upsert(%L, jsonb_build_object('name_ar','x','rate',5,'account_out',%L))$q$, v_c, tests.acc_id(v_c, 'cash'))))),
+    '-:account_out:not_allowed', 'a cash account is not an output tax account');
+  return next is(tests.ob_errs(jsonb_build_object('errors', tests.acc_err(format($q$select public.tax_upsert(%L, jsonb_build_object('name_ar','x','rate',5,'account_in',%L))$q$, v_c, tests.acc_id(v_c, 'cash'))))),
+    '-:account_in:not_allowed', 'a cash-box account is not an input tax account (asset, SDG, but a cash box)');
+  return next is(tests.ob_errs(jsonb_build_object('errors', tests.acc_err(format($q$select public.tax_upsert(%L, jsonb_build_object('name_ar','x','rate',5,'account_out',%L,'account_in',%L))$q$, v_c,
+      tests.acc_id(v_c, 'tax_input'), tests.acc_id(v_c, 'tax_output'))))),
+    '-:account_in:not_allowed,-:account_out:not_allowed', 'type must match: asset as out, liability as in');
+  update public.accounts set currency = 'USD' where company_id = v_c and system_key = 'tax_output';
+  return next is(tests.ob_errs(jsonb_build_object('errors', tests.acc_err(format($q$select public.tax_upsert(%L, jsonb_build_object('name_ar','x','rate',5,'account_out',%L))$q$, v_c, tests.acc_id(v_c, 'tax_output'))))),
+    '-:account_out:not_allowed', 'a USD account is refused');
+  update public.accounts set currency = 'SDG' where company_id = v_c and system_key = 'tax_output';
   return next is(tests.ob_errs(jsonb_build_object('errors', tests.acc_err(format($q$select public.tax_upsert(%L, jsonb_build_object('name_ar','x','rate',5,'account_out',%L))$q$, v_c,
       (select id from public.accounts where company_id = v_c and code = '213'))))), '-:account_out:group', 'a group account is refused');
   return next is(tests.ob_errs(jsonb_build_object('errors', tests.acc_err(format($q$select public.tax_upsert(%L, jsonb_build_object('name_ar','x','rate',5,'account_in',%L))$q$, v_c, v_other_acc)))),
@@ -188,7 +199,9 @@ begin
     '-:rows:invalid', 'not an array');
   return next is(tests.ob_errs(jsonb_build_object('errors', tests.acc_err(format($q$select public.opening_balances_validate(%L, %L::jsonb)$q$, v_c,
       (select jsonb_agg(tests.ob_row('1111', 'debit', 1)) from generate_series(1, 5001)))))),
-    '-:rows:too_many', 'more than 5000 rows');
+    '-:rows:too_many_lines', 'more than 1000 rows are refused up front');
+  return next is(tests.acc_err(format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, v_c,
+      (select jsonb_agg(tests.ob_row('1111', 'debit', 1)) from generate_series(1, 1001)))) -> 0 ->> 'max', '1000', 'the up-front error carries max');
   -- the engine takes at most 1000 lines (the rows plus a 3214 line): a longer list is refused here, not half-posted
   return next is(tests.ob_errs(tests.ob_validate(v_c, (select jsonb_agg(tests.ob_row('1111', 'debit', 1)) from generate_series(1, 1000)))),
     '-:rows:too_many_lines', '1000 rows + the balancing line exceed the engine''s 1000 lines');
@@ -441,4 +454,68 @@ begin
     return next is(v_msg, 'RATE_LIMITED', 'message RATE_LIMITED');
   end;
   return next is((select count(*)::int from public.journal_entries where company_id = v_c), 0, 'nothing written');
+end $$;
+
+-- ------------------------------------------------------------------ the 1000-line cap, at the boundary (fix round 1)
+create or replace function tests.test_opening_11_line_cap_boundary()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('ob11@x.test'); v_c uuid := (r ->> 'company')::uuid;
+  v_fit jsonb; v_over jsonb; v_res jsonb;
+begin
+  perform tests.set_claims((r ->> 'user')::uuid);
+  v_fit := (select jsonb_agg(tests.ob_row('1111', 'debit', 1)) from generate_series(1, 999));      -- 999 rows + one 3214 line = 1000
+  v_over := v_fit || jsonb_build_array(tests.ob_row('1111', 'debit', 1));                          -- 1000 rows + 3214 = 1001
+  v_res := tests.ob_validate(v_c, v_over);
+  return next is(tests.ob_errs(v_res), '-:rows:too_many_lines', 'validate refuses one row more');
+  return next is(v_res -> 'errors' -> 0 ->> 'max', '999', 'max = the rows allowed for this payload (1000 - its 3214 line)');
+  return next is(v_res -> 'valid', 'false'::jsonb, 'validate: not valid');
+  return next is(tests.ob_errs(jsonb_build_object('errors', tests.acc_err(format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, v_c, v_over)))),
+    '-:rows:too_many_lines', 'apply refuses it too');
+  return next is((select count(*)::int from public.journal_entries where company_id = v_c), 0, 'nothing written');
+  return next is(tests.ob_validate(v_c, v_fit) -> 'valid', 'true'::jsonb, 'validate accepts the list that exactly fits');
+  v_res := tests.ob_apply(v_c, v_fit);
+  return next is(v_res ->> 'lines', '1000', 'apply posts exactly 1000 lines');
+  return next is((select count(*)::int from public.journal_lines where entry_id = (v_res ->> 'entry_id')::uuid), 1000, '1000 lines in the ledger');
+end $$;
+
+-- ------------------------------------------------------------------ validate has no side effects (fix round 1)
+create or replace function tests.ob_counts(p_company uuid)
+returns text language sql stable as $$
+  select (select count(*) from public.journal_entries where company_id = p_company) || '/'
+      || (select count(*) from public.journal_lines where company_id = p_company) || '/'
+      || (select count(*) from public.fiscal_years where company_id = p_company) || '/'
+      || (select count(*) from public.fiscal_periods where company_id = p_company) || '/'
+      || (select count(*) from audit.log where company_id = p_company) $$;
+
+create or replace function tests.test_opening_12_validate_writes_nothing()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('ob12@x.test'); v_c uuid := (r ->> 'company')::uuid;
+  v_before text; v_res jsonb; v_rows jsonb := jsonb_build_array(tests.ob_row('1111', 'debit', 5), tests.ob_row('3111', 'credit', 5));
+begin
+  perform tests.set_claims((r ->> 'user')::uuid);
+  v_before := tests.ob_counts(v_c);
+  v_res := tests.ob_validate(v_c, v_rows);
+  perform tests.ob_validate(v_c, jsonb_build_array(tests.ob_row('9999999', 'debit', 5)));
+  return next is(v_res -> 'fiscal_year_pending', 'false'::jsonb, 'the current year exists: not pending');
+  return next is(tests.ob_counts(v_c), v_before, 'validate changes no row of journal_entries / lines / fiscal_years / fiscal_periods / audit.log');
+
+  -- no fiscal year for today yet: the latest year ended on 31 Dec of last year. validate reports it and creates nothing;
+  -- apply then creates the year (the engine's on-demand rule) and posts.
+  update public.fiscal_periods set start_date = (start_date - interval '1 year')::date,
+         end_date = ((start_date - interval '1 year') + interval '1 month' - interval '1 day')::date where company_id = v_c;
+  update public.fiscal_years set start_date = (start_date - interval '1 year')::date, end_date = (end_date - interval '1 year')::date
+   where company_id = v_c;
+  v_before := tests.ob_counts(v_c);
+  v_res := tests.ob_validate(v_c, v_rows);
+  return next is(v_res -> 'valid', 'true'::jsonb, 'pending year: still valid');
+  return next is(v_res -> 'fiscal_year_pending', 'true'::jsonb, 'pending year: reported as fiscal_year_pending');
+  return next is(v_res ->> 'entry_date', tests.ob_jan1(v_c)::text, 'pending year: the entry date is 1 January of this year');
+  return next is(v_res -> 'already_applied', 'false'::jsonb, 'pending year: not applied');
+  return next is(tests.ob_counts(v_c), v_before, 'pending year: validate created no fiscal year or period');
+  v_res := tests.ob_apply(v_c, v_rows);
+  return next is(v_res ->> 'entry_date', tests.ob_jan1(v_c)::text, 'apply creates the year and posts on 1 January');
+  return next is((select count(*)::int from public.fiscal_years where company_id = v_c), 2, 'apply created the year');
+
 end $$;
