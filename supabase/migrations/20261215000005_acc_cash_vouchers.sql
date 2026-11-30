@@ -1291,8 +1291,12 @@ begin
       detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
-  -- serialise branch creation/activation per company so the limit cannot be raced
-  select c.max_branches into v_max from public.companies c where c.id = p_company_id for update;
+  -- serialise branch creation/activation per company so the limit cannot be raced.
+  -- FOR NO KEY UPDATE (final review I7): create_cash_account below takes the per-company accounts advisory lock, while
+  -- account_upsert holds that lock and then needs FOR KEY SHARE on this companies row (the accounts -> companies FK).
+  -- FOR UPDATE would conflict with KEY SHARE and the two orders would deadlock; NO KEY UPDATE still serialises
+  -- branch_upsert calls among themselves but lets the FK checks of account_upsert / create_cash_account through.
+  select c.max_branches into v_max from public.companies c where c.id = p_company_id for no key update;
 
   if v_code is not null
      and exists (select 1 from public.branches b
@@ -1320,12 +1324,11 @@ begin
     insert into public.warehouses (company_id, branch_id, code, name_ar, name_en, kind, is_default_sales, created_by)
     values (p_company_id, v_id, v_code, v_name_ar, v_name_en, 'normal', true, auth.uid());
 
-    -- T002 Task 5: a cash box per branch (a leaf under 111 with its own branch-level 'cash' mapping). A company
-    -- without a chart (no group 111) gets none: every real company has one from onboarding.
-    if exists (select 1 from public.accounts a where a.company_id = p_company_id and a.code = '111' and a.is_group) then
-      perform private.create_cash_account(p_company_id, v_id, 'cash', 'SDG', left('خزينة ' || v_name_ar, 120),
-                                          left('Cash Box – ' || coalesce(v_name_en, v_name_ar), 120), true);
-    end if;
+    -- T002 Task 5: a cash box per branch (a leaf under 111 with its own branch-level 'cash' mapping). Every company has
+    -- a chart (onboarding, or the backfill 20261215000008 for older companies); a company without group 111 is a
+    -- broken setup and the branch is refused (create_cash_account: VALIDATION_FAILED {field: chart, code: missing_group}).
+    perform private.create_cash_account(p_company_id, v_id, 'cash', 'SDG', left('خزينة ' || v_name_ar, 120),
+                                        left('Cash Box – ' || coalesce(v_name_en, v_name_ar), 120), true);
     -- end T002 Task 5
   else
     if v_active is true and not v_cur.is_active

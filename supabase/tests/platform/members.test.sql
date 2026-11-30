@@ -10,6 +10,7 @@ declare
 begin
   v_c := tests.create_company_fixture(v_o);            -- B1,B2 ; max_branches = 5
   v_c2 := tests.create_company_fixture(v_o2);
+  perform tests.give_chart(v_c);                        -- T002: branch_upsert gives every new branch a cash box
   perform tests.set_claims(v_o);
 
   r := public.branch_upsert(v_c, jsonb_build_object('code', 'B3', 'name_ar', 'فرع ثلاثة', 'name_en', 'Three',
@@ -529,6 +530,7 @@ declare
   v_log audit.log%rowtype;
 begin
   v_c := tests.create_company_fixture(v_o);
+  perform tests.give_chart(v_c);                        -- T002: branch_upsert gives every new branch a cash box
   v_mo := (select id from public.company_members where company_id = v_c and user_id = v_o);
   perform tests.set_claims(v_o);
 
