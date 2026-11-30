@@ -1,4 +1,4 @@
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Amount } from "@/components/ui/Amount";
 import { Card } from "@/components/ui/Card";
@@ -11,7 +11,6 @@ const TONE = { draft: "draft", posted: "posted", reversed: "cancelled" } as cons
 /** Journal entries, newest first: manual and automatic (vouchers, opening, year close, reversals). */
 export function JournalList({ companyId, rows }: { companyId: string; rows: JournalListRow[] }) {
   const t = useTranslations("accounting");
-  const locale = useLocale();
   return (
     <Card>
       {rows.length === 0 ? (
@@ -37,7 +36,7 @@ export function JournalList({ companyId, rows }: { companyId: string; rows: Jour
                       {r.number ?? t("status.draft")}
                     </Link>
                   </td>
-                  <td><bdi dir="ltr">{fmtDate(r.entryDate, locale)}</bdi></td>
+                  <td><bdi dir="ltr">{fmtDate(r.entryDate)}</bdi></td>
                   <td>{r.description ?? "—"}</td>
                   <td className="mz-hide-sm">{t.has(`journals.sourceTypes.${r.sourceType}`) ? t(`journals.sourceTypes.${r.sourceType}`) : r.sourceType}</td>
                   <td><StatusBadge tone={TONE[r.status]}>{t(`status.${r.status}`)}</StatusBadge></td>

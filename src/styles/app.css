@@ -153,3 +153,8 @@ textarea.mz-field__input { min-height: 88px; }
   .mz-sticky-bar .mz-sum > .mz-row .mz-btn { flex: 1 1 0; white-space: nowrap; }
 }
 .mz-diff--idle { color: var(--muted); font-weight: 500; }
+.mz-table .mz-btn { white-space: nowrap; }
+@media (max-width: 599px) {
+  .mz-seg { display: flex; flex-direction: column; align-self: stretch; }
+  .mz-seg label + label { border-inline-start: 0; border-block-start: 1px solid var(--edge); }
+}

@@ -24,7 +24,7 @@ export function RecentExpenses({ items, accounts }: { items: VoucherRow[]; accou
                 <div>
                   <div>{t("line", { kind: expenseLabel(byId.get(v.counterAccountId ?? ""), t, locale) })}</div>
                   <div className="mz-meta">
-                    {fmtDate(v.voucherDate, locale)}
+                    <bdi dir="ltr">{fmtDate(v.voucherDate)}</bdi>
                     {v.notes ? ` · ${v.notes}` : ""}
                   </div>
                 </div>

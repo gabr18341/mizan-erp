@@ -178,3 +178,13 @@ export const sampleDraftUnbalanced: JournalDetail = {
   description: "إيجار وكهرباء نوفمبر", branchId: B1, reversalOf: null, lines: draftLines("640000"),
 };
 export const sampleDraftBalanced: JournalDetail = { ...sampleDraftUnbalanced, lines: draftLines("645000") };
+
+const [BOX, BANK, BOX_KH] = sampleCashAccounts;
+const W = (n: number) => `d1000000-0000-4000-8000-00000000000${n}`;
+export const sampleVouchers: VoucherRow[] = [
+  { id: W(1), number: "RCV-MAIN-000031", type: "receipt", status: "posted", voucherDate: "2026-11-30", branchId: B1, cashAccountId: BOX.id, toCashAccountId: null, counterAccountId: acc("4213").id, currency: "SDG", amount: "250000", notes: "إيجار مخزن من الباطن", postedAt: "2026-11-30T08:00:00Z", createdAt: "2026-11-30T08:00:00Z" },
+  { id: W(2), number: "TRF-MAIN-000008", type: "transfer", status: "posted", voucherDate: "2026-11-30", branchId: B1, cashAccountId: BOX.id, toCashAccountId: BANK.id, counterAccountId: null, currency: "SDG", amount: "1500000", notes: "توريد للبنك", postedAt: "2026-11-30T07:00:00Z", createdAt: "2026-11-30T07:00:00Z" },
+  ...sampleRecentExpenses.slice(0, 2),
+  { id: W(3), number: "PAY-KH-000004", type: "payment", status: "posted", voucherDate: "2026-11-29", branchId: B2, cashAccountId: BOX_KH.id, toCashAccountId: null, counterAccountId: acc("2122").id, currency: "SDG", amount: "80000", notes: null, postedAt: "2026-11-29T12:00:00Z", createdAt: "2026-11-29T12:00:00Z" },
+  { id: W(4), number: "PAY-MAIN-000017", type: "payment", status: "cancelled", voucherDate: "2026-11-28", branchId: B1, cashAccountId: BOX.id, toCashAccountId: null, counterAccountId: acc("3311").id, currency: "SDG", amount: "300000", notes: null, postedAt: "2026-11-28T12:00:00Z", createdAt: "2026-11-28T12:00:00Z" },
+];

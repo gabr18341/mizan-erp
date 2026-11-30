@@ -26,16 +26,18 @@ export function sumTyped(values: (string | undefined)[]): Decimal {
   }, new Decimal(0));
 }
 
-/** "2026-11-30" (or an ISO instant) as a short local date. */
-export function fmtDate(v: string, locale: string): string {
-  const d = new Date(v.length === 10 ? `${v}T00:00:00` : v);
-  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ar-SD-u-nu-latn", { day: "2-digit", month: "2-digit", year: "numeric" }).format(d);
+/**
+ * "2026-11-30" as "30/11/2026" in both languages (Latin digits, no bidi marks: shown inside an LTR isolate).
+ */
+export function fmtDate(v: string): string {
+  const [y, m, d] = v.slice(0, 10).split("-");
+  return `${d}/${m}/${y}`;
 }
 
 export function fmtDateTime(v: string, locale: string): string {
   return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ar-SD-u-nu-latn", {
     day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Khartoum",
-  }).format(new Date(v));
+  }).format(new Date(v)).replace(/[\u200e\u200f\u061c]/g, "");
 }
 
 /** Today in the company time zone (Africa/Khartoum), YYYY-MM-DD. */
