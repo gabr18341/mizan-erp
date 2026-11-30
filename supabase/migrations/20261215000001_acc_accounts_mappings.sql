@@ -453,8 +453,8 @@ begin
     if v_group is true and not v_cur.is_group then
       if exists (select 1 from public.account_mappings m where m.company_id = p_company_id and m.account_id = v_id) then
         v_in_use := true;
-      elsif to_regclass('public.journal_lines') is not null then
-        execute 'select exists (select 1 from public.journal_lines l where l.account_id = $1)' into v_in_use using v_id;
+      elsif exists (select 1 from public.journal_lines l where l.company_id = p_company_id and l.account_id = v_id) then
+        v_in_use := true;
       end if;
       if v_in_use then
         v_errors := v_errors || jsonb_build_object('field', 'is_group', 'code', 'in_use');
@@ -501,15 +501,15 @@ end $$;
 
 -- ================================================================ account_deactivate
 -- IN_USE (detail.reason): system | has_entries | mapped | has_children.
--- journal_lines is created by a later T002 task; until it exists nothing can have entries, so the check
--- is skipped (to_regclass) rather than the function being redefined later.
+-- public.journal_lines is created by Task 4 (20261215000004); PL/pgSQL resolves table names when a statement first
+-- runs, not at CREATE FUNCTION, so the direct, company-filtered queries here (and in account_upsert) are valid as
+-- long as the later migration is applied, which every environment applies together (amendment H).
 create or replace function public.account_deactivate(p_company_id uuid, p_account_id uuid)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
   v_cur public.accounts%rowtype;
-  v_used boolean := false;
 begin
   perform private.authorize(p_company_id, 'accounting.accounts.manage');
 
@@ -524,11 +524,8 @@ begin
   if v_cur.system_key is not null then
     raise exception using errcode = 'P0001', message = 'IN_USE', detail = jsonb_build_object('reason', 'system')::text;
   end if;
-  if to_regclass('public.journal_lines') is not null then
-    execute 'select exists (select 1 from public.journal_lines l where l.account_id = $1)' into v_used using p_account_id;
-    if v_used then
-      raise exception using errcode = 'P0001', message = 'IN_USE', detail = jsonb_build_object('reason', 'has_entries')::text;
-    end if;
+  if exists (select 1 from public.journal_lines l where l.company_id = p_company_id and l.account_id = p_account_id) then
+    raise exception using errcode = 'P0001', message = 'IN_USE', detail = jsonb_build_object('reason', 'has_entries')::text;
   end if;
   if exists (select 1 from public.account_mappings m where m.company_id = p_company_id and m.account_id = p_account_id) then
     raise exception using errcode = 'P0001', message = 'IN_USE', detail = jsonb_build_object('reason', 'mapped')::text;

@@ -9,7 +9,7 @@ returns date language sql stable as $$ select (now() at time zone 'Africa/Kharto
 
 create or replace function tests.jv_main(p_company uuid)
 returns uuid language sql stable as
-$$ select b.id from public.branches b where b.company_id = p_company order by b.created_at, b.id limit 1 $$;
+$$ select b.id from public.branches b where b.company_id = p_company order by (b.code <> 'MAIN'), b.created_at, b.id limit 1 $$;
 
 -- one line: p_side 'debit' | 'credit'; p_extra adds currency, exchange_rate, branch_id, party, memo ...
 create or replace function tests.jv_line(p_account uuid, p_side text, p_amount numeric, p_extra jsonb default '{}'::jsonb)
@@ -493,7 +493,7 @@ begin
              jsonb_build_array(tests.jv_line(tests.acc_id(v_other, 'cash'), 'debit', 10), tests.jv_line(v_sales, 'credit', 10))));
   return next ok(v_err @> '[{"field":"account_id","code":"not_found"}]', 'another company''s account => account_id/not_found');
   v_err := tests.acc_err(format($q$select tests.jv_post(%L, %L)$q$, v_c,
-             jsonb_build_array(tests.jv_line(v_usd, 'debit', 10), tests.jv_line(v_sales, 'credit', 10))));
+             jsonb_build_array(tests.jv_line(v_usd, 'debit', 10, '{"currency":"SDG"}'), tests.jv_line(v_sales, 'credit', 10))));
   return next ok(v_err @> '[{"field":"currency","code":"account_currency"}]', 'SDG line on a USD account => currency/account_currency');
   return next lives_ok(format($q$select tests.jv_post(%L, %L)$q$, v_c,
              jsonb_build_array(tests.jv_line(v_usd, 'debit', 10, '{"currency":"USD"}'), tests.jv_line(v_sales, 'credit', 26500))),

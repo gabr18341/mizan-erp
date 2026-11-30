@@ -2,7 +2,9 @@
 -- Adds public.fiscal_years, public.fiscal_periods, private.assert_period_open, private.first_open_date,
 -- the RPCs fiscal_period_close / fiscal_period_reopen, gives every existing company its current fiscal year,
 -- and re-defines onboarding_create_company (same signature) to create the year and its 12 periods.
--- fiscal_year_close needs the journal engine and is added in Task 4.
+-- fiscal_year_close needs the journal engine and is added in Task 4 (20261215000004_acc_journals.sql).
+-- Task 4 amendment E (edited in place, nothing applied yet): private.ensure_fiscal_year creates the calendar year right
+-- after the latest one on demand; assert_period_open calls it before reporting no_fiscal_period.
 -- Decisions: a date with no period => VALIDATION_FAILED (no_fiscal_period); first_open_date with no open period on or
 -- after the date => PERIOD_CLOSED (no_open_period); close/reopen are idempotent; reopen is owner-only with a reason.
 -- The onboarding body below is an exact copy of its latest definition (20261215000001_acc_accounts_mappings.sql)
@@ -83,11 +85,61 @@ select y.company_id, y.id,
        ((y.start_date + make_interval(months => m.n + 1))::date - 1)
   from y cross join generate_series(0, 11) as m(n);
 
+-- ================================================================ private.ensure_fiscal_year
+-- The fiscal year that contains p_date. When there is none and p_date falls in the calendar year right after the latest
+-- year of the company, that year is created (January-December, 12 open monthly periods, as onboarding builds it) without
+-- requiring the previous year to be closed. Any other date: null (the caller reports no_fiscal_period).
+-- Used by assert_period_open (posting on 1 January) and fiscal_year_close (the next year must exist).
+-- The advisory lock serializes two postings that both reach a new year; the second one finds the year.
+create or replace function private.ensure_fiscal_year(p_company uuid, p_date date)
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_last date;
+  v_year int;
+begin
+  if p_company is null or p_date is null then
+    return null;
+  end if;
+  select f.id into v_id from public.fiscal_years f
+   where f.company_id = p_company and f.start_date <= p_date and f.end_date >= p_date;
+  if v_id is not null then
+    return v_id;
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('fiscal_years:' || p_company::text, 0));
+  select f.id into v_id from public.fiscal_years f
+   where f.company_id = p_company and f.start_date <= p_date and f.end_date >= p_date;
+  if v_id is not null then
+    return v_id;
+  end if;
+
+  select max(f.end_date) into v_last from public.fiscal_years f where f.company_id = p_company;
+  v_year := extract(year from p_date)::int;
+  if v_last is null or v_last <> make_date(v_year - 1, 12, 31) then
+    return null;
+  end if;
+
+  insert into public.fiscal_years (company_id, start_date, end_date, created_by)
+  values (p_company, make_date(v_year, 1, 1), make_date(v_year, 12, 31), auth.uid())
+  returning id into v_id;
+  insert into public.fiscal_periods (company_id, fiscal_year_id, start_date, end_date, created_by)
+  select p_company, v_id,
+         (make_date(v_year, 1, 1) + make_interval(months => m.n))::date,
+         ((make_date(v_year, 1, 1) + make_interval(months => m.n + 1))::date - 1),
+         auth.uid()
+    from generate_series(0, 11) as m(n);
+  return v_id;
+end $$;
+
 -- ================================================================ private.assert_period_open
 -- The posting engine calls this inside the posting transaction. FOR SHARE on the period row: a concurrent
 -- fiscal_period_close (FOR UPDATE) waits for the posting to finish, and a posting that starts after the close
 -- committed sees 'closed'. Many postings share the lock without blocking each other.
--- A date that belongs to no period is a data problem, not a closed period: VALIDATION_FAILED.
+-- A date that belongs to no period is a data problem, not a closed period: VALIDATION_FAILED -- except a date in the
+-- calendar year right after the latest year, which is created on demand (ensure_fiscal_year, amendment E).
 create or replace function private.assert_period_open(p_company uuid, p_date date)
 returns void
 language plpgsql security definer set search_path = ''
@@ -105,7 +157,13 @@ begin
     from public.fiscal_periods p
    where p.company_id = p_company and p.start_date <= p_date and p.end_date >= p_date
    for share;
-  if not found then
+  if v_status is null and private.ensure_fiscal_year(p_company, p_date) is not null then
+    select p.status into v_status
+      from public.fiscal_periods p
+     where p.company_id = p_company and p.start_date <= p_date and p.end_date >= p_date
+     for share;
+  end if;
+  if v_status is null then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(
         jsonb_build_object('field', 'date', 'code', 'no_fiscal_period')))::text;
@@ -145,8 +203,8 @@ begin
   return v_date;
 end $$;
 
-revoke execute on function private.assert_period_open(uuid, date), private.first_open_date(uuid, date)
-  from public, anon, authenticated;
+revoke execute on function private.ensure_fiscal_year(uuid, date), private.assert_period_open(uuid, date),
+  private.first_open_date(uuid, date) from public, anon, authenticated;
 
 -- ================================================================ fiscal_period_close
 create or replace function public.fiscal_period_close(p_company_id uuid, p_period_id uuid)
