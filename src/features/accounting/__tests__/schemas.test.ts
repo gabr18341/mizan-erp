@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import {
+  codeFitsParent,
+  expenseSchema,
+  filtersFromSearch,
+  parseOpeningText,
+  setExchangeRateSchema,
+  suggestCode,
+  taxSchema,
+} from "../schemas";
+
+const C = "11111111-1111-4111-8111-111111111111";
+
+describe("accounting schemas", () => {
+  it("turns Arabic digits and separators into an ASCII rate before the Action (Review Focus 5)", () => {
+    for (const typed of ["٢٬٦٥٠", "2,650", "2650", " ٢٦٥٠ "]) {
+      const r = setExchangeRateSchema.parse({ companyId: C, rate: typed });
+      expect(r.rate).toBe("2650");
+    }
+    expect(setExchangeRateSchema.parse({ companyId: C, rate: "٢٦٥٠٫٥" }).rate).toBe("2650.5");
+  });
+
+  it("refuses zero, negative, malformed and over-scale amounts", () => {
+    for (const rate of ["0", "-5", "abc", "2,65", "", "1.123456789"]) {
+      expect(setExchangeRateSchema.safeParse({ companyId: C, rate }).success).toBe(false);
+    }
+    expect(expenseSchema.safeParse({ companyId: C, cashAccountId: C, categoryAccountId: C, amount: "1.12345" }).success).toBe(false);
+    expect(expenseSchema.parse({ companyId: C, cashAccountId: C, categoryAccountId: C, amount: "١٢٬٥٠٠" }).amount).toBe("12500");
+  });
+
+  it("tax rate is 0..100", () => {
+    const base = { companyId: C, nameAr: "ق.م", isInclusive: false, accountOut: null, accountIn: null };
+    expect(taxSchema.parse({ ...base, rate: "0" }).rate).toBe("0");
+    expect(taxSchema.parse({ ...base, rate: "١٧" }).rate).toBe("17");
+    expect(taxSchema.safeParse({ ...base, rate: "100.5" }).success).toBe(false);
+  });
+
+  it("code = level: parent code plus one digit", () => {
+    expect(codeFitsParent("5223", "522")).toBe(true);
+    expect(codeFitsParent("52231", "522")).toBe(false);
+    expect(codeFitsParent("5323", "522")).toBe(false);
+    expect(codeFitsParent("6", null)).toBe(true);
+    expect(codeFitsParent("52a", "52")).toBe(false);
+  });
+
+  it("suggests the first free digit and reports a full group", () => {
+    expect(suggestCode("522", ["5221", "5222", "5224"])).toBe("5223");
+    expect(suggestCode("522", Array.from({ length: 9 }, (_, i) => `522${i + 1}`))).toBeNull();
+  });
+
+  it("parses pasted opening rows (tab or comma separated)", () => {
+    expect(parseOpeningText("1111\tMAIN\t5000\t\n3111\t\t\t5000\n")).toEqual([
+      { accountCode: "1111", branch: "MAIN", debit: "5000", credit: "" },
+      { accountCode: "3111", branch: undefined, debit: "", credit: "5000" },
+    ]);
+    expect(parseOpeningText("1111;;100;")).toEqual([{ accountCode: "1111", branch: undefined, debit: "100", credit: "" }]);
+  });
+
+  it("reads report filters from the query string and drops bad values", () => {
+    const sp = new URLSearchParams("from=2026-01-01&to=bad&branch=" + C + "&branch=x&by_branch=1&level=3");
+    expect(filtersFromSearch(sp)).toEqual({ from: "2026-01-01", byBranch: true, level: 3 });
+    expect(filtersFromSearch({ branch: [C], account: C })).toEqual({ branchIds: [C], accountId: C });
+  });
+});

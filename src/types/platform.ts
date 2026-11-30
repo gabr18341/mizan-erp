@@ -63,5 +63,30 @@ export type ShellData = {
   role: string;
   allBranches: boolean;
   branches: Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive">[];
-  can: { settings: boolean; members: boolean; terminals: boolean };
+  can: ShellPermissions;
+};
+
+/** Role-based permission hints (UX only; the RPCs authorize every call). */
+export type ShellPermissions = {
+  settings: boolean;
+  members: boolean;
+  terminals: boolean;
+  /** accounting.accounts.manage */
+  accounts: boolean;
+  /** accounting.journal.post */
+  journal: boolean;
+  /** accounting.period.close */
+  periods: boolean;
+  /** accounting.settings.manage (taxes) */
+  accountingSettings: boolean;
+  /** accounting.opening */
+  opening: boolean;
+  /** cash.vouchers.post */
+  vouchers: boolean;
+  /** cash.expense.post */
+  expense: boolean;
+  /** rates.manage */
+  rates: boolean;
+  /** reports.profit.view */
+  reports: boolean;
 };

@@ -65,15 +65,21 @@ describe("platformRepo.shellData", () => {
 
   it("derives can.* from the role's permissions and maps branches", async () => {
     const cashier = await platformRepo.shellData(C);
-    expect(cashier?.can).toEqual({ settings: false, members: false, terminals: false });
+    expect(cashier?.can).toEqual({
+      settings: false, members: false, terminals: false, accounts: false, journal: false, periods: false,
+      accountingSettings: false, opening: false, vouchers: false, expense: false, rates: false, reports: false,
+    });
     expect(cashier?.branches).toEqual([{ id: "b1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, isActive: true }]);
     expect(cashier?.allBranches).toBe(false);
 
     seed({
       company_members: ok([{ role: "owner", all_branches: true }]),
-      role_permissions: ok([{ permission: "settings.manage" }, { permission: "members.manage" }, { permission: "terminals.manage" }]),
+      role_permissions: ok([{ permission: "settings.manage" }, { permission: "members.manage" }, { permission: "terminals.manage" },
+        { permission: "cash.expense.post" }, { permission: "rates.manage" }, { permission: "reports.profit.view" }]),
     });
-    expect((await platformRepo.shellData(C))?.can).toEqual({ settings: true, members: true, terminals: true });
+    expect((await platformRepo.shellData(C))?.can).toMatchObject({
+      settings: true, members: true, terminals: true, expense: true, rates: true, reports: true, journal: false,
+    });
   });
 
   it("throws a generic error (no details) when a read fails", async () => {
