@@ -624,7 +624,7 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.acc_new_company('jv11@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid;
   v_owner uuid := (r ->> 'user')::uuid; v_acct uuid := tests.create_user('jv11acct@x.test'); v_cashier uuid := tests.create_user('jv11cash@x.test');
-  v_b2 uuid; v_d jsonb; v_id uuid; v_p jsonb; v_id2 uuid; v_cash uuid := (select id from public.accounts where company_id = v_c and code = '1112');  -- not a box: lines on other branches (I4) v_sales uuid := tests.acc_id(v_c, 'sales');
+  v_b2 uuid; v_d jsonb; v_id uuid; v_p jsonb; v_id2 uuid; v_cash uuid := (select id from public.accounts where company_id = v_c and code = '1112');  v_sales uuid := tests.acc_id(v_c, 'sales');
   v_lines jsonb; v_lines_b2 jsonb;
 begin
   v_b2 := tests.jv_branch(v_c, 'B2');
@@ -778,7 +778,7 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.acc_new_company('jv14@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid;
   v_b2 uuid; v_y int; v_fy uuid; v_res jsonb; v_entry uuid; v_m int; v_err jsonb; v_rent uuid; v_d date;
-  v_cash uuid := (select id from public.accounts where company_id = v_c and code = '1112');  -- not a box: lines on other branches (I4) v_sales uuid := tests.acc_id(v_c, 'sales');
+  v_cash uuid := (select id from public.accounts where company_id = v_c and code = '1112');  v_sales uuid := tests.acc_id(v_c, 'sales');
   v_cye uuid := tests.acc_id(v_c, 'current_year_earnings'); v_re uuid := tests.acc_id(v_c, 'retained_earnings');
 begin
   v_b2 := tests.jv_branch(v_c, 'B2');
@@ -974,7 +974,7 @@ declare
   r jsonb := tests.acc_new_company('jv18@x.test'); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid;
   v_owner uuid := (r ->> 'user')::uuid; v_acct uuid := tests.create_user('jv18a@x.test');
   v_b2 uuid; v_b3 uuid; v_id uuid; v_e uuid; v_res text; v_seen bigint;
-  v_cash uuid := (select id from public.accounts where company_id = v_c and code = '1112');  -- not a box: lines on other branches (I4) v_sales uuid := tests.acc_id(v_c, 'sales');
+  v_cash uuid := (select id from public.accounts where company_id = v_c and code = '1112');  v_sales uuid := tests.acc_id(v_c, 'sales');
 begin
   return next ok((select p.prosecdef and coalesce(p.proconfig, '{}') @> array['search_path=""']
                     from pg_proc p where p.oid = 'private.check_entry_balanced'::regproc),

@@ -183,6 +183,29 @@ test.describe("accounting flows (need the database)", () => {
     await acc.context().close();
   });
 
+  test("add-account dialog starts over after a save: no stale parent or code (final review I3)", async ({ page }) => {
+    const companyUrl = await ownerWithCompany(page, "coa");
+    await page.goto(`${companyUrl}/accounting/accounts`);
+    await page.getByRole("button", { name: "أضف حساب" }).click();
+    let dialog = page.getByRole("dialog", { name: "حساب جديد" });
+    await dialog.getByLabel("الحساب الرئيسي").selectOption({ label: "551 — مصروفات متنوعة" });
+    await expect(dialog.getByLabel("الكود")).toHaveValue("5519");
+    await dialog.getByLabel("الاسم بالعربية").fill("مصروفات طارئة");
+    await dialog.getByRole("button", { name: "احفظ" }).click();
+    await expect(page.getByText("حُفظ الحساب")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("row").filter({ hasText: "5519" })).toBeVisible();
+
+    await page.getByRole("button", { name: "أضف حساب" }).click();
+    dialog = page.getByRole("dialog", { name: "حساب جديد" });
+    await expect(dialog.getByLabel("الحساب الرئيسي")).toHaveValue("");
+    await expect(dialog.getByLabel("الكود")).toHaveValue("");
+    await expect(dialog.getByLabel("الاسم بالعربية")).toHaveValue("");
+    await expect(dialog.getByRole("button", { name: "احفظ" })).toBeDisabled();
+    // the suggestion is recomputed from the refreshed chart: 551 now holds 5511..5519
+    await dialog.getByLabel("الحساب الرئيسي").selectOption({ label: "551 — مصروفات متنوعة" });
+    await expect(dialog.getByText(/المجموعة 551 ممتلئة/)).toBeVisible();
+  });
+
   test("merchant «دفعت مصروف» shows «دفعت مصروف كهرباء» in latest activity, never «سند صرف»", async ({ page }) => {
     const companyUrl = await ownerWithCompany(page, "exp");
     await page.getByRole("link", { name: "دفعت مصروف" }).first().click();

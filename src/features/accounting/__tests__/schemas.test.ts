@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { codeFitsParent, suggestCode } from "../components/chart-codes";
 import { parseOpeningText } from "../components/opening-text";
-import { expenseSchema, filtersFromSearch, setExchangeRateSchema, taxSchema } from "../schemas";
+import { expenseSchema, filtersFromSearch, openingRowSchema, optionalAmount, setExchangeRateSchema, taxSchema } from "../schemas";
 
 const C = "11111111-1111-4111-8111-111111111111";
 
@@ -48,6 +48,19 @@ describe("accounting schemas", () => {
       { accountCode: "3111", branch: undefined, debit: "", credit: "5000" },
     ]);
     expect(parseOpeningText("1111;;100;")).toEqual([{ accountCode: "1111", branch: undefined, debit: "100", credit: "" }]);
+  });
+
+  it("a 0 on the empty side of an opening row / journal line means no amount (final review I1)", () => {
+    // pasted "1111<TAB><TAB>5000<TAB>0": the 0 credit is not an error, it is the absent side
+    const row = openingRowSchema.parse({ accountCode: "1111", branch: "", debit: "5000", credit: "0" });
+    expect(row.debit).toBe("5000");
+    expect(row.credit).toBeUndefined();
+    for (const zero of ["0", "0.00", "٠", "٠٫٠٠", ""]) {
+      expect(optionalAmount(4).parse(zero), zero).toBeUndefined();
+    }
+    expect(optionalAmount(4).parse("12.5")).toBe("12.5");
+    expect(optionalAmount(4).safeParse("-1").success).toBe(false);
+    expect(optionalAmount(2).safeParse("1.234").success).toBe(false);
   });
 
   it("reads report filters from the query string and drops bad values", () => {
@@ -125,5 +138,24 @@ describe("inter-branch fix round 1", () => {
       ["ب", "أ", "", "9007199254740993.01"],
       ["ج", "أ", "0.1", ""],
     ]);
+  });
+});
+
+describe("pickers follow the server rules (final review S2 / I3)", () => {
+  it("a merchant expense type is never a system account (not even salaries 5211)", async () => {
+    const { merchantExpenseAccounts } = await import("../components/expense-kinds");
+    const acc = (code: string, systemKey: string | null) => ({
+      id: code, parentId: null, code, nameAr: code, nameEn: null, type: "expense" as const, isGroup: false,
+      currency: "SDG" as const, normalBalance: "debit" as const, systemKey, isActive: true, isCashBox: false,
+    });
+    const list = merchantExpenseAccounts([acc("5211", "salaries_expense"), acc("5212", null), acc("5511", "fx_loss"), acc("5222", null)]);
+    expect(list.map((a) => a.code)).toEqual(["5222", "5212"]);
+  });
+
+  it("one list of engine-only / opening-blocked keys", async () => {
+    const { ENGINE_ONLY_KEYS, OPENING_BLOCKED_KEYS, TAX_ACCOUNT_KEY } = await import("../components/system-keys");
+    expect([...ENGINE_ONLY_KEYS].sort()).toEqual(["current_year_earnings", "interbranch"]);
+    expect([...OPENING_BLOCKED_KEYS].sort()).toEqual(["current_year_earnings", "interbranch", "opening_balance"]);
+    expect(TAX_ACCOUNT_KEY).toEqual({ liability: "tax_output", asset: "tax_input" });
   });
 });

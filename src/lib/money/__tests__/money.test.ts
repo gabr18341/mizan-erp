@@ -95,6 +95,11 @@ describe("parseAmountInput", () => {
       expect(parseAmountInput(bad), bad).toBeNull();
     }
   });
+  it("rejects a grouped number whose first group starts with 0 (\"0,500\" may be 0.5 with a decimal comma)", () => {
+    for (const bad of ["0,500", "00,500", "-0,500", "٠٬٥٠٠", "0,500.25", "01,000"]) {
+      expect(parseAmountInput(bad), bad).toBeNull();
+    }
+  });
   it("accepts valid 3-digit groups", () => {
     expect(parseAmountInput("12,345,678.9")).toBe("12345678.9");
     expect(parseAmountInput("-1,000")).toBe("-1000");

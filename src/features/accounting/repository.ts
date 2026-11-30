@@ -180,9 +180,18 @@ export const accountingRepo = {
     const ids = (data ?? []).filter((e) => e.status !== "draft").map((e) => e.id);
     const totals = new Map<string, Decimal>();
     if (ids.length) {
-      const lines = await db.from("journal_lines").select("entry_id,debit").eq("company_id", companyId).in("entry_id", ids);
-      if (lines.error) readFailed("journal_lines", lines.error);
-      for (const l of lines.data ?? []) totals.set(l.entry_id, (totals.get(l.entry_id) ?? new Decimal(0)).plus(String(l.debit)));
+      // PostgREST returns at most max_rows (1000) rows per request, and 100 entries can hold far more lines: read the
+      // lines page by page until a short page (bounded: an entry has at most 1000 lines, so 100 x 1000 / PAGE pages).
+      const PAGE = 1000;
+      const maxPages = Math.ceil((ids.length * 1000) / PAGE) + 1;
+      for (let page = 0; page < maxPages; page++) {
+        const lines = await db.from("journal_lines").select("entry_id,debit").eq("company_id", companyId).in("entry_id", ids)
+          .order("entry_id").order("line_no").range(page * PAGE, page * PAGE + PAGE - 1);
+        if (lines.error) readFailed("journal_lines", lines.error);
+        const rows = lines.data ?? [];
+        for (const l of rows) totals.set(l.entry_id, (totals.get(l.entry_id) ?? new Decimal(0)).plus(String(l.debit)));
+        if (rows.length < PAGE) break;
+      }
     }
     return (data ?? []).map((e) => ({
       id: e.id,

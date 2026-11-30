@@ -40,6 +40,9 @@ export function ChartOfAccounts({
   const [query, setQuery] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const [adding, setAdding] = useState<boolean>(!!initialAdd);
+  // Each opening of the add dialog mounts a fresh one: parent, suggested code and form state start over (a saved 5519
+  // must not stay in the code box of the next opening).
+  const [addSeq, setAddSeq] = useState(0);
   const [renaming, setRenaming] = useState<AccountRow | null>(null);
   const [deactivating, setDeactivating] = useState<AccountRow | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -65,7 +68,7 @@ export function ChartOfAccounts({
           <span>{t("showInactive")}</span>
         </label>
         {canManage ? (
-          <Button variant="primary" onClick={() => { setNotice(null); setAdding(true); }}>
+          <Button variant="primary" onClick={() => { setNotice(null); setAddSeq((n) => n + 1); setAdding(true); }}>
             {t("add")}
           </Button>
         ) : null}
@@ -131,10 +134,11 @@ export function ChartOfAccounts({
       {canManage ? (
         <>
           <AddAccountDialog
+            key={`a-${addSeq}`}
             companyId={companyId}
             accounts={accounts}
             open={adding}
-            initialParentCode={initialAdd?.parentCode}
+            initialParentCode={addSeq === 0 ? initialAdd?.parentCode : undefined}
             onClose={() => setAdding(false)}
             onSaved={() => { setAdding(false); setNotice(t("saved")); }}
           />

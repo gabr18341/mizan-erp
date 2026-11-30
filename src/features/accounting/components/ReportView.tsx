@@ -449,6 +449,7 @@ function Interbranch({ data, companyId, branches, wholeCompany }: {
       </section>
       <section className="mz-stack">
         <h2 className="mz-h-feature">{t("interbranch.pairs")}</h2>
+        {data.pairs?.length ? <p className="mz-meta" data-testid="interbranch-pairs-legend">{t("interbranch.pairsLegend")}</p> : null}
         {data.pairs?.length ? (
           <AccountTable
             head={
@@ -467,8 +468,8 @@ function Interbranch({ data, companyId, branches, wholeCompany }: {
                 <tr key={`${p.branch_a}-${p.branch_b}`} className={p.matched ? undefined : "is-mismatch"} data-testid="interbranch-pair">
                   <td>{bn(p.branch_a)}</td>
                   <td>{bn(p.branch_b)}</td>
-                  <td className="mz-num"><SignedAmount v={p.a_toward_b} /></td>
-                  <td className="mz-num"><SignedAmount v={p.b_toward_a} /></td>
+                  <td className="mz-num"><SignedAmount v={p.a_toward_b} dashZero /></td>
+                  <td className="mz-num"><SignedAmount v={p.b_toward_a} dashZero /></td>
                   <td>
                     <StatusBadge tone={p.matched ? "posted" : "cancelled"}>
                       {p.matched ? t("interbranch.matched") : t("interbranch.mismatch", { amount: fmt(diff) })}
@@ -495,9 +496,10 @@ function Interbranch({ data, companyId, branches, wholeCompany }: {
   );
 }
 
-/** A signed figure (debit positive) with its sign kept: «له» positive, «عليه» negative. */
-function SignedAmount({ v }: { v: unknown }) {
+/** A signed figure (debit positive) with its sign kept: «له» positive, «عليه» negative. dashZero: zero reads "—" (table cells). */
+function SignedAmount({ v, dashZero = false }: { v: unknown; dashZero?: boolean }) {
   const s = n(v);
+  if (dashZero && (s === "" || Number(s) === 0)) return <span className="mz-meta" aria-label="0">—</span>;
   return <bdi className="mz-amount" dir="ltr">{Number(s) === 0 ? "0.00" : fmt(s)}</bdi>;
 }
 

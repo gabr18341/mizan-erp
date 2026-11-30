@@ -33,9 +33,17 @@ export function decimalText(scale: number, opts: { max?: number; allowZero?: boo
     });
 }
 
-/** Same as decimalText but an empty string means "no amount" (the other side of a journal line). */
-const optionalAmount = (scale: number) =>
-  z.union([z.literal("").transform(() => undefined), decimalText(scale)]).optional();
+/**
+ * Same as decimalText but an empty string, or a parsed zero ("0", "0.00", "٠"), means "no amount" (the other side of
+ * a journal line or an opening row: pasted sheets often carry 0 there, and the RPC treats 0 as an absent side).
+ */
+export const optionalAmount = (scale: number) =>
+  z
+    .union([
+      z.literal("").transform(() => undefined),
+      decimalText(scale, { allowZero: true }).transform((v) => (Number(v) === 0 ? undefined : v)),
+    ])
+    .optional();
 
 // ------------------------------------------------------------------ chart of accounts
 

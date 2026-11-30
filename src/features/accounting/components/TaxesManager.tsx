@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { AccountRow, TaxRow } from "@/types/accounting";
 import { upsertTaxAction } from "../actions";
+import { TAX_ACCOUNT_KEY } from "./system-keys";
 
 /** Taxes (tax_upsert): name, rate 0..100, inclusive flag and optional accounts (allowed ones only; null = mapping). */
 export function TaxesManager({ companyId, taxes, accounts, canManage }: {
@@ -27,10 +28,11 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   const [editing, setEditing] = useState<TaxRow | "new" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const current = editing === "new" ? null : editing;
-  // tax_upsert: an active SDG leaf, liability for sales tax, asset for purchase tax, never a cash box.
+  // tax_upsert: an active SDG leaf, liability for sales tax, asset for purchase tax, never a cash box, and of the system
+  // accounts only the default tax account of that side (2131 / 1154).
   const allowed = (type: "liability" | "asset") =>
     accounts.filter((x) => !x.isGroup && x.isActive && x.currency === "SDG" && x.type === type && !x.isCashBox
-      && x.systemKey !== "interbranch");
+      && (x.systemKey === null || x.systemKey === TAX_ACCOUNT_KEY[type]));
   const label = (x: AccountRow) => `${x.code} — ${locale === "en" && x.nameEn ? x.nameEn : x.nameAr}`;
   const byId = new Map(accounts.map((x) => [x.id, x]));
 

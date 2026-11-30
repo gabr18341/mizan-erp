@@ -124,7 +124,7 @@ create or replace function tests.test_interbranch_03_manual_entries()
 returns setof text language plpgsql as $$
 declare
   f jsonb := tests.ib_fixture('ib3@x.test'); c uuid := (f ->> 'company')::uuid; a uuid := (f ->> 'a')::uuid; b uuid := (f ->> 'b')::uuid;
-  ib uuid := (f ->> 'ib')::uuid; v_cash uuid := tests.rp_acc(c, '1112');  -- not a box: lines on other branches (I4) v_rent uuid := tests.rp_acc(c, '5221');
+  ib uuid := (f ->> 'ib')::uuid; v_cash uuid := tests.rp_acc(c, '1112');  v_rent uuid := tests.rp_acc(c, '5221');
   v_id uuid; v_x uuid; v_rev jsonb; e uuid;
 begin
   -- does not balance per branch: B +100, MAIN -100
@@ -173,7 +173,7 @@ returns setof text language plpgsql as $$
 declare
   f jsonb := tests.ib_fixture('ib4@x.test'); c uuid := (f ->> 'company')::uuid; a uuid := (f ->> 'a')::uuid;
   b uuid := (f ->> 'b')::uuid; bc uuid := (f ->> 'c')::uuid;
-  v_cash uuid := tests.rp_acc(c, '1112');  -- not a box: lines on other branches (I4) v_rent uuid := tests.rp_acc(c, '5221');
+  v_cash uuid := tests.rp_acc(c, '1112');  v_rent uuid := tests.rp_acc(c, '5221');
   p1 uuid; p2 uuid; n1 uuid; n2 uuid; e uuid; e2 uuid; v_lines jsonb;
 begin
   -- MAIN +100, B -60, C -40
@@ -207,7 +207,7 @@ create or replace function tests.test_interbranch_05_line_cap()
 returns setof text language plpgsql as $$
 declare
   f jsonb := tests.ib_fixture('ib5@x.test'); c uuid := (f ->> 'company')::uuid; b uuid := (f ->> 'b')::uuid;
-  v_cash uuid := tests.rp_acc(c, '1112');  -- not a box: lines on other branches (I4) v_sales uuid := tests.acc_id(c, 'sales'); e uuid; v_l998 jsonb; v_l999 jsonb;
+  v_cash uuid := tests.rp_acc(c, '1112');  v_sales uuid := tests.acc_id(c, 'sales'); e uuid; v_l998 jsonb; v_l999 jsonb;
 begin
   v_l998 := jsonb_build_array(tests.jv_line(v_cash, 'debit', 997, jsonb_build_object('branch_id', b)))
             || (select jsonb_agg(tests.jv_line(v_sales, 'credit', 1)) from generate_series(1, 997));

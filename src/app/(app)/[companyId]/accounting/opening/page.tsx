@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { OpeningBalances } from "@/features/accounting/components/OpeningBalances";
+import { OPENING_BLOCKED_KEYS } from "@/features/accounting/components/system-keys";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../shell-data";
 
@@ -21,7 +22,7 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
   const [t, accounts] = await Promise.all([getTranslations("accounting"), accountingService.listAccounts(companyId)]);
   // opening_balances_* refuse these as rows (row error account/not_allowed); the screen flags them before sending.
   const blockedCodes = accounts
-    .filter((a) => a.systemKey && ["interbranch", "current_year_earnings", "opening_balance"].includes(a.systemKey))
+    .filter((a) => a.systemKey !== null && OPENING_BLOCKED_KEYS.has(a.systemKey))
     .map((a) => a.code);
   return (
     <div className="mz-stack mz-stack--lg">

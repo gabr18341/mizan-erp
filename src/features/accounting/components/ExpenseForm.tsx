@@ -33,6 +33,9 @@ export function ExpenseForm({
   const [saved, setSaved] = useState(false);
   const [draftId, setDraftId] = useState<string | undefined>();
   const [formKey, setFormKey] = useState(0);
+  const [boxId, setBoxId] = useState(boxes[0]?.id ?? "");
+  // the amount is in the chosen box's currency: the label says which (a USD box takes dollars)
+  const currency = (boxes.find((b) => b.id === boxId) ?? boxes[0])?.currency ?? "SDG";
 
   if (boxes.length === 0) return <Banner tone="warn">{t("noBox")}</Banner>;
   if (kinds.length === 0) return <Banner tone="warn">{t("noKinds")}</Banner>;
@@ -63,10 +66,15 @@ export function ExpenseForm({
   return (
     <Card>
       <form key={formKey} onSubmit={onSubmit} className="mz-stack" noValidate>
-        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        {form.error ? (
+          <Banner tone="error">
+            {/* this form has no date: the generic PERIOD_CLOSED text ("choose a date") would send the merchant nowhere */}
+            {form.result && !form.result.ok && form.result.code === "PERIOD_CLOSED" ? t("periodClosed") : form.error}
+          </Banner>
+        ) : null}
         {saved ? <Banner tone="info">{t("saved")}</Banner> : null}
         <Field
-          label={t("amount")}
+          label={`${t("amount")} (${t(`currency.${currency}`)})`}
           name="amount"
           inputMode="decimal"
           dir="ltr"
@@ -81,7 +89,8 @@ export function ExpenseForm({
             </option>
           ))}
         </Field>
-        <Field as="select" label={t("box")} name="box" required defaultValue={boxes[0]?.id} error={form.fields.cashAccountId}>
+        <Field as="select" label={t("box")} name="box" required value={boxId} onChange={(e) => setBoxId(e.target.value)}
+          error={form.fields.cashAccountId}>
           {boxes.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name}

@@ -8,6 +8,7 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { JournalEditor } from "@/features/accounting/components/JournalEditor";
 import { JournalView } from "@/features/accounting/components/JournalView";
+import { fmtDate } from "@/features/accounting/components/format-lite";
 import { ReverseJournal } from "@/features/accounting/components/ReverseJournal";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../../shell-data";
@@ -47,7 +48,7 @@ async function Journal({ params, searchParams }: {
           </h1>
           <div className="mz-row">
             <StatusBadge tone={tone}>{t(`status.${entry.status}`)}</StatusBadge>
-            <span className="mz-meta">{entry.entryDate}{entry.description ? ` · ${entry.description}` : ""}</span>
+            <span className="mz-meta"><bdi dir="ltr">{fmtDate(entry.entryDate)}</bdi>{entry.description ? ` · ${entry.description}` : ""}</span>
           </div>
         </div>
         {entry.status === "posted" && entry.sourceType === "manual" ? <ReverseJournal companyId={companyId} entryId={entry.id} /> : null}

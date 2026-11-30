@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import ar from "@/i18n/ar.json";
+import en from "@/i18n/en.json";
+import { errorMessage } from "../error-message";
+import type { ErrorsTranslator } from "../error-message";
+
+/** A translator over the real "errors" namespace (what next-intl gives client and server code). */
+const translator = (messages: Record<string, unknown>): ErrorsTranslator => {
+  const get = (key: string) => key.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], messages);
+  const t = ((key: string) => {
+    const v = get(key);
+    if (typeof v !== "string") throw new Error(`missing ${key}`);
+    return v;
+  }) as ErrorsTranslator;
+  t.has = (key: string) => typeof get(key) === "string";
+  return t;
+};
+
+describe("errorMessage", () => {
+  it("a report's from.after_to gets its own sentence, not the generic VALIDATION_FAILED (final review)", () => {
+    const res = { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "from", code: "after_to" }] } };
+    expect(errorMessage(translator(ar.errors), res)).toBe(ar.errors.form.from.after_to);
+    expect(errorMessage(translator(en.errors), res)).toBe(en.errors.form.from.after_to);
+  });
+
+  it("falls back to the code's sentence, and is null for a success", () => {
+    const t = translator(ar.errors);
+    expect(errorMessage(t, { ok: false, code: "PERIOD_CLOSED" })).toBe(ar.errors.PERIOD_CLOSED);
+    expect(errorMessage(t, { ok: true, data: null, warnings: [] })).toBeNull();
+  });
+
+  it("the new chart codes of the fix wave have messages in both languages", () => {
+    for (const m of [ar.errors, en.errors]) {
+      for (const code of ["parent_mismatch", "system", "cash_box_branch"]) expect(m.field).toHaveProperty(code);
+      for (const k of ["type.parent_mismatch", "type.has_children", "type.system", "is_group.system", "currency.not_allowed"]) {
+        expect(translator(m).has(`form.${k}`), k).toBe(true);
+      }
+    }
+  });
+});

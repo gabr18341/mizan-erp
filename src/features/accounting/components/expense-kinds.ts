@@ -23,16 +23,16 @@ const KINDS: [code: string, kind: string][] = [
 export const EXPENSE_KIND_BY_CODE: Record<string, string> = Object.fromEntries(KINDS);
 
 /**
- * The expense types a merchant picks from: active expense leaves, without cost of sales (51), depreciation (54) and the
- * engine's own accounts (rounding, exchange losses, cash over/short...), salaries excepted. UX only: voucher_save_draft
- * decides what an expense may be booked to.
+ * The expense types a merchant picks from: active expense leaves, without cost of sales (51), depreciation (54) and any
+ * system account (rounding, exchange losses, cash over/short, salaries 5211 that payroll posts...): voucher_save_draft
+ * refuses those as a category (final review S2). UX only: the RPC decides what an expense may be booked to.
  */
 export function merchantExpenseAccounts(accounts: AccountRow[]): AccountRow[] {
   const list = accounts.filter(
     (a) =>
       a.type === "expense" && !a.isGroup && a.isActive &&
       !a.code.startsWith("51") && !a.code.startsWith("54") &&
-      (a.systemKey === null || a.systemKey === "salaries_expense"),
+      a.systemKey === null,
   );
   // Known merchant words first, in the order above, then the rest by code.
   const order = KINDS.map(([code]) => code);

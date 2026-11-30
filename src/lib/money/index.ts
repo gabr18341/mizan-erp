@@ -68,5 +68,7 @@ export function parseAmountInput(s: string): string | null {
   const plain = /^-?(\d+([.٫]\d+)?|[.٫]\d+)$/;
   const grouped = /^-?\d{1,3}([,٬]\d{3})+([.٫]\d+)?$/;
   if (!plain.test(t) && !grouped.test(t)) return null;
+  // A grouped number never starts with a 0 group ("0,500" is someone's 0.5 with a decimal comma, not 500).
+  if (grouped.test(t) && /^-?0/.test(t)) return null;
   return t.replace(/[٬,]/g, "").replace(/٫/g, ".");
 }

@@ -70,7 +70,10 @@
       "base_currency": "SDG is the base currency and has no rate",
       "out_of_range": "The amount is out of range",
       "custom": "Invalid value — please correct it",
-      "too_many_lines": "Too many lines"
+      "too_many_lines": "Too many lines",
+      "parent_mismatch": "The account type must match the parent account's type",
+      "system": "This is a core chart account the system relies on, so its code and place cannot change — you can rename it",
+      "cash_box_branch": "This is another branch's cash box account — post it on the box's own branch"
     },
     "limit": {
       "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade",
@@ -125,6 +128,20 @@
       "counterparty_branch_id": {
         "not_allowed": "Only the system sets the counterparty branch",
         "required": "Only the system sets the counterparty branch"
+      },
+      "type": {
+        "parent_mismatch": "The account type must match its parent's (an asset under assets, an expense under expenses...)",
+        "has_children": "This group has accounts under it, so its type cannot change",
+        "system": "This is a core group of the chart, so its type cannot change"
+      },
+      "is_group": {
+        "system": "This is a core group of the chart and stays a group"
+      },
+      "currency": {
+        "not_allowed": "Revenue and expense accounts are in SDG only"
+      },
+      "from": {
+        "after_to": "The start date is after the end date — fix the period"
       }
     }
   },
@@ -454,7 +471,12 @@
       "salaries": "Salaries",
       "allowances": "Bonuses",
       "commissions": "Commissions"
-    }
+    },
+    "currency": {
+      "SDG": "SDG",
+      "USD": "USD"
+    },
+    "periodClosed": "This month is closed in the books, so no expense can be recorded now — ask your accountant to reopen it"
   },
   "accounting": {
     "eyebrow": "Accounting",
@@ -792,7 +814,8 @@
         "visibleTotal": "Total of the visible branches",
         "companyTotal": "Company balance (must be zero)",
         "noPairs": "No two visible branches have movements between them",
-        "intro": "What each branch is owed by, or owes to, the other branches, and the reconciliation of every two branches."
+        "intro": "What each branch is owed by, or owes to, the other branches, and the reconciliation of every two branches.",
+        "pairsLegend": "Positive = owed to it by the other branch; negative = it owes the other branch"
       }
     },
     "interbranchWarning": "The inter-branch account (1155) is not zero for the company: {amount} {side} — review the branch reconciliation",

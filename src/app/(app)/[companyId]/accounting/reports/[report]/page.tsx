@@ -8,6 +8,7 @@ import { ReportFilters } from "@/features/accounting/components/ReportFilters";
 import { isWholeCompany } from "@/features/accounting/components/report-scope";
 import { filtersFromSearch } from "@/features/accounting/schemas";
 import { accountingService } from "@/features/accounting/service";
+import { errorMessage } from "@/lib/actions/error-message";
 import { isReportKind } from "@/types/accounting";
 import type { LedgerReport } from "@/types/accounting";
 import { getShell } from "../../../shell-data";
@@ -70,7 +71,7 @@ async function Report({ params, searchParams }: {
       <ReportFilters kind={report} companyId={companyId} filters={filters} branches={shell.branches} accounts={accounts}
         exportHref={exportHref} />
       {needsAccount ? <p className="mz-body">{t("reports.chooseAccount")}</p> : null}
-      {res && !res.ok ? <ReportError text={te(res.code)} /> : null}
+      {res && !res.ok ? <ReportError text={errorMessage(te, res) ?? te(res.code)} /> : null}
       {res?.ok ? (
         <ReportView kind={report} data={res.data} companyId={companyId} nextHref={nextHref} branches={branchNames}
           wholeCompany={wholeCompany} />
