@@ -10,7 +10,7 @@ Source files from the owner (2026-11-29). The PNGs are the originals and the ref
 | `mizan-app-icon.png` | App icon (2048 px). Source of `favicon.ico`, `icon.png` and `apple-icon.png` in `src/app/` and `marketing/landing/src/app/`. |
 | `mizan-logo.svg`, `mizan-mark.svg` (+ `-on-dark`) | Vector versions traced from the primary PNG, one layer per brand colour (99.5% pixel overlap with the source). |
 
-Colours of the supplied files and the traced SVGs: ink `#0b3b3a`, gold `#c8913a`, Latin line `#5b6b69` (the original brand palette, kept as supplied). The inline logo in the app and landing (`BrandLogo`, `#i-logo`) takes its colours from the tokens instead (`--nile`, `--gold`, `--muted`), so it follows the current palette (`palette.md`): deep teal ink and ember accent. On dark: ink becomes white.
+Colours: the supplied files were recoloured (2026-11-30) from the original brand palette (ink `#0b3b3a`, gold `#c8913a`, Latin line `#5b6b69`) to the current palette (`palette.md`): ink `#0F3D3E`, ember `#C6601F`, Latin line `#4A6366`; on dark, the Latin line is sand `#EADCC8`. Shapes are unchanged; anti-aliased edges were re-blended between the new colours. The originals are in git history. The inline logo in the app and landing (`BrandLogo`, `#i-logo`) takes its colours from the tokens (`--nile`, `--gold`, `--muted`), so both match. On dark: ink becomes white.
 
 ## Where it is used
 
