@@ -95,8 +95,8 @@ create table public.journal_lines (
 create index journal_lines_account_date_idx on public.journal_lines (company_id, account_id, entry_date);
 create index journal_lines_branch_date_idx on public.journal_lines (company_id, branch_id, entry_date);
 create index journal_lines_party_idx on public.journal_lines (company_id, party_type, party_id) where party_id is not null;
-create index journal_lines_counterparty_idx on public.journal_lines (company_id, counterparty_branch_id)
-  where counterparty_branch_id is not null;
+-- full (not partial) index: it backs the (company_id, counterparty_branch_id) foreign key (invariant 3)
+create index journal_lines_counterparty_idx on public.journal_lines (company_id, counterparty_branch_id);
 
 -- ================================================================ RLS, grants, audit
 alter table public.journal_entries enable row level security;

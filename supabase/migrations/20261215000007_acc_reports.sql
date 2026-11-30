@@ -17,7 +17,7 @@
 --  D. Balance sheet equity carries a computed amount on 3213 (current_year_earnings) = net income of every revenue and
 --     expense line up to as_of (closing entries zero the closed years and put their result in 3212, so nothing is counted
 --     twice; years not yet closed are included, so assets = liabilities + equity always).
---  E. 24 system keys, no fx_diff: report_fx_differences reports fx_gain / fx_loss and their net; report_tax reports output
+--  E. 25 system keys (interbranch added by Task 7b), no fx_diff: report_fx_differences reports fx_gain / fx_loss and their net; report_tax reports output
 --     (tax_output key / mapping and taxes.account_out) and input (tax_input and taxes.account_in) and the net payable;
 --     report_cash_movement lists every cash_accounts box (cash and bank): opening, in, out, closing.
 --  F. Trial balance and balance sheet carry warnings:[{code:'OPENING_NOT_ZERO', balance, side}] (same shape as Task 6)
