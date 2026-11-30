@@ -176,9 +176,9 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
       const mkChip = (txt: string, y: number, gold: boolean) => {
         const g = document.createElementNS(NS, "g");
         const r = document.createElementNS(NS, "rect");
-        Object.entries({ x: -78, y, width: 156, height: 34, rx: 0, fill: gold ? "#c8913a" : "#dcedea" }).forEach(([k, v]) => r.setAttribute(k, String(v)));
+        Object.entries({ x: -78, y, width: 156, height: 34, rx: 0, fill: gold ? "#C6601F" : "#EADCC8" }).forEach(([k, v]) => r.setAttribute(k, String(v)));
         const t = document.createElementNS(NS, "text");
-        Object.entries({ x: 0, y: y + 23, "text-anchor": "middle", "font-size": 15, "font-weight": 500, fill: "#072a29", direction: rtl ? "rtl" : "ltr" }).forEach(([k, v]) => t.setAttribute(k, String(v)));
+        Object.entries({ x: 0, y: y + 23, "text-anchor": "middle", "font-size": 15, "font-weight": 500, fill: "#0A0F14", direction: rtl ? "rtl" : "ltr" }).forEach(([k, v]) => t.setAttribute(k, String(v)));
         t.textContent = txt;
         g.append(r, t);
         created.push(g);

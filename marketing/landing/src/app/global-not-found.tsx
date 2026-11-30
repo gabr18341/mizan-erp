@@ -18,7 +18,7 @@ export default function GlobalNotFound() {
           {/* This page has its own root layout, so it draws the logo inline instead of using the sprite. */}
           <svg viewBox={LOGO_VIEWBOX_MARK} aria-hidden="true" style={{ height: 64, width: "auto", aspectRatio: "932 / 539", margin: "0 auto" }}>
             <path style={{ fill: "#ffffff" }} fillRule="evenodd" d={LOGO_INK} />
-            <path style={{ fill: "#c8913a" }} fillRule="evenodd" d={LOGO_GOLD} />
+            <path style={{ fill: "#C6601F" }} fillRule="evenodd" d={LOGO_GOLD} />
           </svg>
           <h1 style={{ fontSize: "clamp(34px,5vw,56px)" }}>هذه الصفحة غير موجودة.</h1>
           <p className="lead" lang="en" dir="ltr" style={{ margin: "0 auto" }}>This page does not exist.</p>

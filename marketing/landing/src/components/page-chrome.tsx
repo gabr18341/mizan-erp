@@ -7,7 +7,7 @@ export function PageChrome() {
   return (
     <>
       <div className="loader" aria-hidden="true">
-        <svg viewBox="0 0 120 120"><path className="stroke ld" d="M60 22v74M24 96h72M22 40h76M22 40l-12 30h24zM98 40l-12 30h24z" /><circle cx="60" cy="22" r="5" fill="#c8913a" /></svg>
+        <svg viewBox="0 0 120 120"><path className="stroke ld" d="M60 22v74M24 96h72M22 40h76M22 40l-12 30h24zM98 40l-12 30h24z" /><circle cx="60" cy="22" r="5" fill="#C6601F" /></svg>
       </div>
       <div className="cursor" aria-hidden="true"></div>
 
@@ -16,7 +16,7 @@ export function PageChrome() {
         <defs>
           <g id="mz-logo-art">
             <path style={{ fill: "var(--logo-ink, currentColor)" }} fillRule="evenodd" d={LOGO_INK} />
-            <path style={{ fill: "var(--logo-gold, #c8913a)" }} fillRule="evenodd" d={LOGO_GOLD} />
+            <path style={{ fill: "var(--logo-gold, #C6601F)" }} fillRule="evenodd" d={LOGO_GOLD} />
           </g>
         </defs>
         <symbol id="i-logo" viewBox={LOGO_VIEWBOX_MARK}><use href="#mz-logo-art" /></symbol>

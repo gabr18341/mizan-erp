@@ -11,7 +11,7 @@ export function generateStaticParams() {
   return locales.map((lang) => ({ lang }));
 }
 
-export const viewport: Viewport = { themeColor: "#072a29", colorScheme: "dark" };
+export const viewport: Viewport = { themeColor: "#0A0F14", colorScheme: "dark" };
 
 export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Promise<Metadata> {
   const { lang } = await params;
