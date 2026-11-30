@@ -34,6 +34,6 @@ Token names did not change (they are the API); only values did. `--gold` is now 
 
 Landing-only shades (page `globals.css`, `hero.tsx`, `modules.tsx`, `people.tsx`) are mixes between abyss, deep teal and teal, and light/dark steps of ember.
 
-## Not changed yet
+## Static brand files
 
-The static brand files (`docs/brand/*.svg|png`, `favicon.ico`, `icon.png`, `apple-icon.png`, `og-*.png`) keep the original gold and green.
+The static brand files (`docs/brand/*.svg|png`, `favicon.ico`, `icon.png`, `apple-icon.png`, `og-*.png`) were recoloured to this palette on 2026-11-30.
