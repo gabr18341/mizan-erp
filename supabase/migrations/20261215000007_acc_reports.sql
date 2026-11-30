@@ -25,8 +25,11 @@
 --  G. Only journal_lines are read (drafts keep their lines as jsonb); an original and its reversal net out. The income
 --     statement leaves out year_close entries, otherwise a closed year would show a zero result.
 --  H. Permission: reports.profit.view for all seven (TRD 03 §10 names no narrower one for the accounting reports). Each RPC
---     authorizes first and carries `set statement_timeout = '15s'` in its SET clause (TRD 07 §1; the setting is applied before
---     the call starts, a set_config inside the body would not cover the running statement). They are VOLATILE on purpose:
+--     authorizes first and carries `set statement_timeout = '15s'` in its SET clause (TRD 07 §1). Postgres itself does not
+--     bound the running statement with a function's statement_timeout (the timer is armed when the calling statement
+--     starts); the limit is effective because PostgREST reads the called function's SET settings and applies them to the
+--     request transaction before it runs the call ("hoisting" of function settings). A direct SQL caller is not bounded by
+--     it, and a set_config inside the body would not help either. They are VOLATILE on purpose:
 --     rule 'rpc:report_*' is a user-keyed rate limit and invariant 13 forbids STABLE for such RPCs (PostgREST would run a
 --     STABLE function in a read-only transaction where the limiter cannot count).
 --  I. Task 7b (owner decision 2026-11-30), account 1155 (key interbranch), whose lines the engine adds so that every

@@ -81,7 +81,7 @@ e2e/accounting.spec.ts
 **Files:** `…000003_acc_exchange_rates_money.sql`، `tests/accounting/rates.test.sql`، `src/lib/money/{index.ts,vectors.json,__tests__/money.test.ts}`
 
 **Interfaces:**
-- Produces: `exchange_rates`؛ `exchange_rate_set(p_company_id uuid, p_currency text, p_rate numeric)` (`rates.manage`، حد `private.hit` 60/ساعة، `p_rate > 0`)؛ `private.current_rate(p_company uuid, p_currency text, p_at timestamptz default now()) returns numeric` (SDG ⇒ 1؛ لا سعر ⇒ `VALIDATION_FAILED {field:'exchange_rate'}`)؛ `private.rate_age_minutes(...)`.
+- Produces: `exchange_rates`؛ `exchange_rate_set(p_company_id uuid, p_currency text, p_rate numeric)` (`rates.manage`، حد `private.hit` 60/ساعة، `p_rate > 0`)؛ `private.current_rate(p_company uuid, p_currency text, p_at timestamptz) returns numeric` (`p_at` إلزامي بلا قيمة افتراضية: المستند يقرأ لحظة واحدة ويمررها لكل السطور) (SDG ⇒ 1؛ لا سعر ⇒ `VALIDATION_FAILED {field:'exchange_rate'}`)؛ `private.rate_age_minutes(...)`.
 - Produces: `private.round_money(p_value numeric, p_scale int default 2) returns numeric` (half-up)، `private.round_to_step(p_value numeric, p_step numeric) returns numeric` (لأقرب مضاعف، half-up؛ step 0 أو null ⇒ round_money).
 - Produces TS: `roundMoney(v: Decimal | string, scale = 2): Decimal`، `roundToStep(v, step): Decimal`، `formatMoney(v, currency: 'SDG'|'USD', opts: {audience: 'merchant'|'accountant'}): string` (التاجر: بلا كسور صفرية بالجنيه)، `parseAmountInput(s: string): string | null` (يقبل الأرقام العربية `٠-٩` والفواصل).
 - `vectors.json`: 20 حالة مشتركة `{in, scale|step, out}` يختبرها pgTAP وVitest معاً، منها `2.005→2.01`، `-2.005→-2.01`، `13249.5 step 50→13250`، `13224.99 step 50→13200`.
@@ -130,7 +130,7 @@ e2e/accounting.spec.ts
 **Files:** `…000007_acc_reports.sql`، `tests/accounting/reports.test.sql`
 
 **Interfaces:**
-- Produces (قراءة، `p_write=false`، `p_filters jsonb {from, to, branch_ids?, level?}`، تقاطع الفروع مع نطاق المستخدم): `report_trial_balance`, `report_general_ledger(+account_id)`, `report_income_statement`, `report_balance_sheet(+as_of)`, `report_cash_movement`, `report_tax`, `report_fx_differences` — إذن `reports.profit.view` للدخل والميزانية؛ تعيد `jsonb {rows, totals}`؛ `statement_timeout` محلي 15s.
+- Produces (قراءة، `p_write=false`، `p_filters jsonb {from, to, branch_ids?, level?}`، تقاطع الفروع مع نطاق المستخدم): `report_trial_balance`, `report_general_ledger(+account_id)`, `report_income_statement`, `report_balance_sheet(+as_of)`, `report_cash_movement`, `report_tax`, `report_fx_differences` — إذن `reports.profit.view` لكل تقارير المحاسبة (ومعها `report_interbranch`، Task 7b)؛ تعيد `jsonb {rows, totals}`؛ `statement_timeout` محلي 15s.
 
 - [ ] **Step 1: اختبارات (fixture بقيود معروفة):** مجموع مدين ميزان المراجعة = مجموع دائنه؛ صافي الدخل من قائمة الدخل = الفرق في الميزانية العمومية لحقوق الملكية؛ الميزانية متوازنة؛ مستخدم بنطاق فرع واحد يطلب فرعين ⇒ يرى فرعه فقط؛ كاشير ⇒ `INSUFFICIENT_PERMISSION`.
 - [ ] **Step 2:** FAIL → **Step 3:** نفّذ → **Step 4:** PASS → **Step 5:** Commit `feat(accounting): accounting reports`.
