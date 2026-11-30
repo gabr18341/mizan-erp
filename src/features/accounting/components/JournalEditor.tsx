@@ -17,6 +17,7 @@ import type { AccountRow, JournalDetail, RateInfo } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { postJournalAction, saveJournalAction } from "../actions";
 import { fmt, today } from "./format";
+import { errorsByKey, sentKeys } from "./line-index";
 
 type Line = { key: number; accountId: string; debit: string; credit: string; memo: string };
 type Branch = Pick<BranchRow, "id" | "nameAr" | "nameEn">;
@@ -102,7 +103,12 @@ export function JournalEditor({
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   }
 
+  const isSent = (l: Line) => !!(l.accountId || l.debit || l.credit);
+  // Which on-screen line each sent line is, frozen at submit (errors refer to the sent list).
+  const [submittedKeys, setSubmittedKeys] = useState<number[]>([]);
+
   function payload() {
+    setSubmittedKeys(sentKeys(lines, isSent, (l) => l.key));
     return {
       companyId,
       id: draftId,
@@ -110,7 +116,7 @@ export function JournalEditor({
       entryDate,
       description: description.trim() || undefined,
       lines: lines
-        .filter((l) => l.accountId || l.debit || l.credit)
+        .filter(isSent)
         .map((l) => ({ accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo.trim() || undefined })),
     };
   }
@@ -140,8 +146,9 @@ export function JournalEditor({
     }
   }
 
-  const lineError = (i: number, field: string) =>
-    fields[`line.${i + 1}.${field}`] ?? fields[`lines.${i}.${field}`] ?? (field === "amount" ? fields[`line.${i + 1}.debit`] ?? fields[`line.${i + 1}.credit`] : undefined);
+  const byKey = errorsByKey(fields, submittedKeys, { server: "line", client: "lines" });
+  const lineError = (key: number, field: string) =>
+    byKey[`${key}.${field}`] ?? (field === "amount" ? byKey[`${key}.debit`] ?? byKey[`${key}.credit`] : undefined);
 
   const branchName = (b: Branch) => (locale === "en" && b.nameEn ? b.nameEn : b.nameAr);
   const accName = (a: AccountRow) => `${a.code} — ${locale === "en" && a.nameEn ? a.nameEn : a.nameAr}`;
@@ -173,9 +180,9 @@ export function JournalEditor({
             return (
               <div key={l.key} className="mz-line" data-testid={`journal-line-${n}`}>
                 <LineField id={`${ids}-a${l.key}`} label={`${t("account")} — ${t("line", { n })}`} first={i === 0} short={t("account")}
-                  error={lineError(i, "accountId")}>
+                  error={lineError(l.key, "accountId")}>
                   <select id={`${ids}-a${l.key}`} aria-label={`${t("account")} — ${t("line", { n })}`} className="mz-field__input" value={l.accountId} disabled={readOnly}
-                    onChange={(e) => update(l.key, { accountId: e.target.value })} aria-invalid={lineError(i, "accountId") ? true : undefined}>
+                    onChange={(e) => update(l.key, { accountId: e.target.value })} aria-invalid={lineError(l.key, "accountId") ? true : undefined}>
                     <option value="">{t("accountChoose")}</option>
                     {postable.map((a) => (
                       <option key={a.id} value={a.id}>{accName(a)}{a.currency === "USD" ? " (USD)" : ""}</option>
@@ -183,17 +190,17 @@ export function JournalEditor({
                   </select>
                 </LineField>
                 <LineField id={`${ids}-d${l.key}`} label={`${t("debit")} — ${t("line", { n })}`} first={i === 0} short={t("debit")}
-                  error={lineError(i, "debit") ?? lineError(i, "amount")}>
+                  error={lineError(l.key, "debit") ?? lineError(l.key, "amount")}>
                   <input id={`${ids}-d${l.key}`} aria-label={`${t("debit")} — ${t("line", { n })}`} className="mz-field__input" inputMode="decimal" dir="ltr" autoComplete="off"
                     value={l.debit} disabled={readOnly} onChange={(e) => update(l.key, { debit: e.target.value })} />
                 </LineField>
                 <LineField id={`${ids}-c${l.key}`} label={`${t("credit")} — ${t("line", { n })}`} first={i === 0} short={t("credit")}
-                  error={lineError(i, "credit")}>
+                  error={lineError(l.key, "credit")}>
                   <input id={`${ids}-c${l.key}`} aria-label={`${t("credit")} — ${t("line", { n })}`} className="mz-field__input" inputMode="decimal" dir="ltr" autoComplete="off"
                     value={l.credit} disabled={readOnly} onChange={(e) => update(l.key, { credit: e.target.value })} />
                 </LineField>
                 <LineField id={`${ids}-m${l.key}`} label={`${t("memo")} — ${t("line", { n })}`} first={i === 0} short={t("memo")}
-                  error={lineError(i, "memo")}>
+                  error={lineError(l.key, "memo")}>
                   <input id={`${ids}-m${l.key}`} aria-label={`${t("memo")} — ${t("line", { n })}`} className="mz-field__input" value={l.memo} maxLength={500} disabled={readOnly}
                     onChange={(e) => update(l.key, { memo: e.target.value })} />
                 </LineField>

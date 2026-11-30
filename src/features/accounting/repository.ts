@@ -239,12 +239,16 @@ export const accountingRepo = {
     };
   },
 
-  async listVouchers(companyId: string, opts: { limit: number; types?: VoucherType[] }): Promise<VoucherRow[]> {
+  async listVouchers(
+    companyId: string,
+    opts: { limit: number; types?: VoucherType[]; statuses?: VoucherStatus[] },
+  ): Promise<VoucherRow[]> {
     const db = await createServerClient();
     let q = db.from("vouchers")
       .select("id,number,type,status,voucher_date,branch_id,cash_account_id,to_cash_account_id,counter_account_id,currency,amount,notes,posted_at,created_at")
       .eq("company_id", companyId);
     if (opts.types?.length) q = q.in("type", opts.types);
+    if (opts.statuses?.length) q = q.in("status", opts.statuses);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit);
     if (error) readFailed("vouchers", error);
     return (data ?? []).map((v) => ({

@@ -1,9 +1,10 @@
 import "server-only";
 import type { Json } from "@/types/database";
-import { fail } from "@/lib/actions/result";
+import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type {
   AccountRow,
+  LedgerReport,
   RateInfo,
   ReportFilters,
   ReportKind,
@@ -32,6 +33,9 @@ import type {
 type Res = Promise<ActionResult<Json>>;
 
 const STALE_MS = 24 * 60 * 60 * 1000;
+/** General-ledger export: lines per RPC call (the RPC's maximum) and the most lines one CSV may hold. */
+export const LEDGER_PAGE = 500;
+export const LEDGER_EXPORT_CAP = 20_000;
 
 /** Decimal strings from the forms become JSON numbers for the RPCs (they validate scale and range themselves). */
 const n = (v: string | undefined): number | undefined => (v === undefined || v === "" ? undefined : Number(v));
@@ -85,8 +89,12 @@ export function makeAccountingService(repo: AccountingRepo) {
     getJournal: (companyId: string, id: string) => repo.getJournal(companyId, id),
     listVouchers: (companyId: string, limit = 100) =>
       repo.listVouchers(companyId, { limit, types: ["receipt", "payment", "transfer", "expense"] }),
+    /**
+     * «آخر العمليات» of the merchant: posted and cancelled expenses only. A draft left by a failed post was never booked,
+     * so it must not read «دفعت مصروف ...».
+     */
     recentExpenses: (companyId: string, limit = 10): Promise<VoucherRow[]> =>
-      repo.listVouchers(companyId, { limit, types: ["expense"] }),
+      repo.listVouchers(companyId, { limit, types: ["expense"], statuses: ["posted", "cancelled"] }),
     listFiscalYears: (companyId: string) => repo.listFiscalYears(companyId),
     listTaxes: (companyId: string) => repo.listTaxes(companyId),
 
@@ -98,6 +106,40 @@ export function makeAccountingService(repo: AccountingRepo) {
 
     report: (kind: ReportKind, companyId: string, filters: ReportFilters): Res =>
       repo[REPORT_RPC[kind]](companyId, toRpcFilters(filters)),
+
+    /**
+     * The whole general ledger of the filters for export: pages of `pageSize` lines followed through `next` until it is
+     * null, stopping at `cap` lines (truncated = more lines exist than were returned). Totals and opening come from the
+     * RPC (they always cover the whole range); rows are the concatenated pages.
+     */
+    async ledgerAll(
+      companyId: string,
+      filters: ReportFilters,
+      opts: { pageSize?: number; cap?: number } = {},
+    ): Promise<ActionResult<{ report: LedgerReport; truncated: boolean }>> {
+      const pageSize = opts.pageSize ?? LEDGER_PAGE;
+      const cap = opts.cap ?? LEDGER_EXPORT_CAP;
+      const rows: LedgerReport["rows"] = [];
+      let first: LedgerReport | null = null;
+      let last: LedgerReport | null = null;
+      let after: ReportFilters["after"] = undefined;
+      for (;;) {
+        const res = await repo.reportGeneralLedger(companyId, toRpcFilters({ ...filters, limit: pageSize, after }));
+        if (!res.ok) return res;
+        const page = res.data as unknown as LedgerReport;
+        first ??= page;
+        last = page;
+        rows.push(...(page.rows ?? []));
+        if (!page.next) break;
+        if (rows.length >= cap) break;
+        after = page.next;
+      }
+      const truncated = rows.length > cap || (rows.length >= cap && !!last?.next);
+      return ok({
+        report: { ...first!, rows: rows.slice(0, cap), next: null, closing_balance: last!.closing_balance },
+        truncated,
+      });
+    },
 
     // ---------------------------------------------------------------- chart of accounts
     createAccount: (i: CreateAccountInput): Res =>
@@ -269,11 +311,14 @@ export function reportTable(kind: ReportKind, data: unknown, locale: string): Re
 
 const num = (v: unknown): number | string => (typeof v === "number" ? v : v == null ? "" : String(v));
 
-/** RFC 4180 CSV with a UTF-8 BOM so Excel opens Arabic text correctly. Cells starting with = + - @ are quoted as text. */
+/**
+ * RFC 4180 CSV with a UTF-8 BOM so Excel opens Arabic text correctly. Text cells starting with = + - @ tab or carriage
+ * return are prefixed with ' so a spreadsheet never reads them as a formula.
+ */
 export function toCsv(header: string[], rows: (string | number)[][]): string {
   const cell = (v: string | number) => {
     if (typeof v === "number") return String(v);
-    const s = /^[=+\-@]/.test(v) ? `'${v}` : v;
+    const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return "\uFEFF" + [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";

@@ -764,7 +764,8 @@
       },
       "computed": "Computed",
       "consolidated": "Consolidated",
-      "inSdg": "Amounts in Sudanese pounds (SDG)"
+      "inSdg": "Amounts in Sudanese pounds (SDG)",
+      "truncated": "Only the first {count} lines were exported — narrow the dates or branch to export the rest"
     }
   }
 }

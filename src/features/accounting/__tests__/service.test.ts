@@ -119,3 +119,64 @@ describe("report export", () => {
     expect(reportTable("fx", { rows: [{ code: "4211", name_ar: "أرباح", name_en: "Gains", debit: 0, credit: 10, amount: 10 }] }, "en").rows[0][1]).toBe("Gains");
   });
 });
+
+describe("fix round 1", () => {
+  it("the merchant's latest activity asks for posted and cancelled expenses only (never drafts)", async () => {
+    const listVouchers = vi.fn(async () => []);
+    await makeAccountingService(fakeRepo({ listVouchers })).recentExpenses(C);
+    expect(listVouchers).toHaveBeenCalledWith(C, { limit: 10, types: ["expense"], statuses: ["posted", "cancelled"] });
+  });
+
+  const page = (n: number, from: number, next: unknown) => ok({
+    from: "2026-01-01", to: "2026-11-30", limit: 2, account: { id: A1, code: "1111" }, opening_balance: from * 10,
+    closing_balance: (from + n) * 10, totals: { opening: 0, debit: 999, credit: 0, closing: 999 },
+    rows: Array.from({ length: n }, (_, i) => ({ number: `JV-${from + i + 1}`, debit: 10, credit: 0, balance: (from + i + 1) * 10 })),
+    next,
+  });
+  const cursor = (k: number) => ({ entry_date: "2026-02-01", number: `JV-${k}`, line_no: 1 });
+
+  it("ledgerAll follows `next` through every page (500 per call) and keeps the whole-range totals", async () => {
+    const reportGeneralLedger = vi.fn()
+      .mockResolvedValueOnce(page(2, 0, cursor(2)))
+      .mockResolvedValueOnce(page(2, 2, cursor(4)))
+      .mockResolvedValueOnce(page(1, 4, null));
+    const res = await makeAccountingService(fakeRepo({ reportGeneralLedger })).ledgerAll(C, { accountId: A1, from: "2026-01-01" });
+    expect(reportGeneralLedger).toHaveBeenCalledTimes(3);
+    expect(reportGeneralLedger.mock.calls[0][1]).toEqual({ from: "2026-01-01", account_id: A1, limit: 500 });
+    expect(reportGeneralLedger.mock.calls[1][1]).toEqual({ from: "2026-01-01", account_id: A1, limit: 500, after: cursor(2) });
+    expect(reportGeneralLedger.mock.calls[2][1]).toMatchObject({ after: cursor(4) });
+    if (!res.ok) throw new Error("expected ok");
+    expect(res.data.truncated).toBe(false);
+    expect(res.data.report.rows.map((r) => r.number)).toEqual(["JV-1", "JV-2", "JV-3", "JV-4", "JV-5"]);
+    expect(res.data.report).toMatchObject({ next: null, opening_balance: 0, closing_balance: 50, totals: { debit: 999 } });
+  });
+
+  it("ledgerAll stops at the cap and says the export is truncated; the route adds the notice row", async () => {
+    const reportGeneralLedger = vi.fn()
+      .mockResolvedValueOnce(page(2, 0, cursor(2)))
+      .mockResolvedValueOnce(page(2, 2, cursor(4)))
+      .mockResolvedValueOnce(page(2, 4, null));
+    const res = await makeAccountingService(fakeRepo({ reportGeneralLedger })).ledgerAll(C, { accountId: A1 }, { pageSize: 2, cap: 4 });
+    expect(reportGeneralLedger).toHaveBeenCalledTimes(2);
+    if (!res.ok) throw new Error("expected ok");
+    expect(res.data.truncated).toBe(true);
+    expect(res.data.report.rows).toHaveLength(4);
+    // exactly at the cap with nothing left is not truncated
+    const exact = vi.fn().mockResolvedValueOnce(page(2, 0, cursor(2))).mockResolvedValueOnce(page(2, 2, null));
+    const r2 = await makeAccountingService(fakeRepo({ reportGeneralLedger: exact })).ledgerAll(C, { accountId: A1 }, { pageSize: 2, cap: 4 });
+    expect(r2.ok && r2.data.truncated).toBe(false);
+  });
+
+  it("ledgerAll returns the RPC error unchanged", async () => {
+    const reportGeneralLedger = vi.fn().mockResolvedValueOnce(page(2, 0, cursor(2))).mockResolvedValueOnce(fail("RATE_LIMITED"));
+    expect(await makeAccountingService(fakeRepo({ reportGeneralLedger })).ledgerAll(C, { accountId: A1 })).toEqual({ ok: false, code: "RATE_LIMITED" });
+  });
+
+  it("the CSV guard also neutralises cells starting with a tab or a carriage return", async () => {
+    const { toCsv } = await import("../service");
+    const csv = toCsv(["x"], [["\t=1+1"], ["\rcmd"], ["-5 note"]]);
+    expect(csv).toContain("'\t=1+1");
+    expect(csv).toContain(`"'\rcmd"`);
+    expect(csv).toContain("'-5 note");
+  });
+});

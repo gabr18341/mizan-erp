@@ -2,7 +2,8 @@ import type { NextRequest } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
 import { z } from "zod";
 import { filtersFromSearch } from "@/features/accounting/schemas";
-import { accountingService, reportTable, toCsv } from "@/features/accounting/service";
+import { accountingService, LEDGER_EXPORT_CAP, reportTable, toCsv } from "@/features/accounting/service";
+import type { Json } from "@/types/database";
 import { isReportKind } from "@/types/accounting";
 
 // GET /api/accounting/reports/<kind>?company=<id>&from=…&to=…&branch=…&by_branch=1&format=csv|json
@@ -20,18 +21,25 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/accounti
   if (!(await accountingService.currentUserId())) {
     return Response.json({ ok: false, code: "NOT_AUTHENTICATED" }, { status: 401, headers: PRIVATE });
   }
-  const res = await accountingService.report(report, companyId, filtersFromSearch(sp));
+  const csv = sp.get("format") === "csv";
+  const filters = filtersFromSearch(sp);
+  // The ledger export follows every page (the page view shows one page and a «next» link); other reports are one call.
+  const ledger = csv && report === "general-ledger" ? await accountingService.ledgerAll(companyId, filters) : null;
+  const res = ledger
+    ? ledger.ok ? { ...ledger, data: ledger.data.report as unknown as Json } : ledger
+    : await accountingService.report(report, companyId, filters);
   if (!res.ok) {
     const status = res.code === "INSUFFICIENT_PERMISSION" || res.code === "NOT_A_MEMBER" ? 403 : res.code === "RATE_LIMITED" ? 429 : 400;
     return Response.json(res, { status, headers: PRIVATE });
   }
-  if (sp.get("format") !== "csv") return Response.json(res, { headers: PRIVATE });
+  if (!csv) return Response.json(res, { headers: PRIVATE });
 
   const [locale, t] = await Promise.all([getLocale(), getTranslations("accounting.reports")]);
   const table = reportTable(report, res.data, locale);
-  const csv = toCsv(table.columns.map((c) => t(`columns.${c}`)), table.rows);
+  if (ledger?.ok && ledger.data.truncated) table.rows.push([t("truncated", { count: LEDGER_EXPORT_CAP.toLocaleString("en-US") })]);
+  const body = toCsv(table.columns.map((c) => t(`columns.${c}`)), table.rows);
   const stamp = (sp.get("to") ?? sp.get("as_of") ?? new Date().toISOString().slice(0, 10)).replace(/[^0-9-]/g, "");
-  return new Response(csv, {
+  return new Response(body, {
     headers: {
       ...PRIVATE,
       "Content-Type": "text/csv; charset=utf-8",

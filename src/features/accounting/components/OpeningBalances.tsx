@@ -11,6 +11,7 @@ import { Field } from "@/components/ui/Field";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { applyOpeningAction, validateOpeningAction } from "../actions";
+import { keyOfSent, sentKeys } from "./line-index";
 import { parseOpeningText } from "./opening-text";
 import { fmt } from "./format";
 import { OpeningWarning } from "./OpeningWarning";
@@ -37,10 +38,17 @@ export function OpeningBalances({ companyId }: { companyId: string }) {
   const [paste, setPaste] = useState("");
   const [confirming, setConfirming] = useState(false);
 
-  const input = () => ({
+  const isSent = (r: Row) => !!(r.accountCode || r.debit || r.credit);
+  // Which on-screen row each sent row is, frozen at submit (server {row: n} and zod "rows.i" refer to the sent list).
+  const [submittedKeys, setSubmittedKeys] = useState<number[]>([]);
+  const input = () => {
+    setSubmittedKeys(sentKeys(rows, isSent, (r) => r.key));
+    return inputRows();
+  };
+  const inputRows = () => ({
     companyId,
     rows: rows
-      .filter((r) => r.accountCode || r.debit || r.credit)
+      .filter(isSent)
       .map((r) => ({ accountCode: r.accountCode.trim(), branch: r.branch.trim() || undefined, debit: r.debit, credit: r.credit })),
   });
 
@@ -52,12 +60,19 @@ export function OpeningBalances({ companyId }: { companyId: string }) {
     ? (apply.result.detail as { errors?: RowError[] } | undefined)?.errors?.filter((e) => e.row !== undefined) : undefined) ?? []);
   const errText = (e: RowError) => (tf.has(e.code) ? tf(e.code) : tf("invalid"));
   const update = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  // Client-side zod errors index rows from 0 ("rows.0.debit"); server errors from 1 ({row: 1}).
-  const clientErr = (i: number) => {
-    const r = check.result ?? apply.result;
+  // Client-side zod errors index sent rows from 0 ("rows.0.debit"); server errors from 1 ({row: 1}); both map to the UI row.
+  const clientErr = (key: number) => {
+    const r = apply.result && !apply.result.ok ? apply.result : check.result;
     if (!r || r.ok) return undefined;
     const errs = (r.detail as { errors?: { field: string }[] } | undefined)?.errors ?? [];
-    return errs.some((e) => e.field.startsWith(`rows.${i}.`)) ? tf("invalid") : undefined;
+    return errs.some((e) => {
+      const m = /^rows\.(\d+)\./.exec(e.field);
+      return m !== null && keyOfSent(submittedKeys, Number(m[1]), 0) === key;
+    }) ? tf("invalid") : undefined;
+  };
+  const uiRow = (sentRow: number) => {
+    const key = keyOfSent(submittedKeys, sentRow, 1);
+    return key === undefined ? sentRow : rows.findIndex((r) => r.key === key) + 1;
   };
 
   const serverError = check.pending || apply.pending ? null : message(apply.result ?? check.result);
@@ -77,7 +92,7 @@ export function OpeningBalances({ companyId }: { companyId: string }) {
         <Banner tone="error">
           <ul className="mz-list" style={{ gap: 0 }}>
             {rowErrors.map((e, i) => (
-              <li key={i} style={{ padding: 0, border: 0 }}>{t("rowError", { n: e.row, message: errText(e) })}</li>
+              <li key={i} style={{ padding: 0, border: 0 }}>{t("rowError", { n: uiRow(e.row), message: errText(e) })}</li>
             ))}
           </ul>
         </Banner>
@@ -113,7 +128,7 @@ export function OpeningBalances({ companyId }: { companyId: string }) {
             <tbody>
               {rows.map((r, i) => {
                 const n = i + 1;
-                const bad = rowErrors.some((e) => e.row === n) || !!clientErr(i);
+                const bad = rowErrors.some((e) => keyOfSent(submittedKeys, e.row, 1) === r.key) || !!clientErr(r.key);
                 return (
                   <tr key={r.key} className={bad ? "is-selected" : undefined}>
                     <td><span className="mz-code">{n}</span></td>

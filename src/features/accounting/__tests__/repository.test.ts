@@ -37,3 +37,17 @@ describe("accountingRepo", () => {
     expect(db.rpc).toHaveBeenCalledWith("report_balance_sheet", { p_company_id: C, p_filters: { as_of: "2026-11-30" } });
   });
 });
+
+describe("accountingRepo.listVouchers", () => {
+  it("filters by type and status when asked", async () => {
+    const calls: [string, ...unknown[]][] = [];
+    const b: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "in", "order", "limit"]) b[m] = (...a: unknown[]) => { calls.push([m, ...a]); return b; };
+    b.then = (okf: (r: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(okf);
+    const server = await import("@/lib/supabase/server");
+    vi.spyOn(server, "createServerClient").mockResolvedValue({ from: () => b } as never);
+    await accountingRepo.listVouchers(C, { limit: 10, types: ["expense"], statuses: ["posted", "cancelled"] });
+    expect(calls).toContainEqual(["in", "type", ["expense"]]);
+    expect(calls).toContainEqual(["in", "status", ["posted", "cancelled"]]);
+  });
+});
