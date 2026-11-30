@@ -311,12 +311,12 @@ begin
   perform tests.set_claims((r ->> 'user')::uuid);
   -- row errors on the branch
   return next is(tests.ob_errs(tests.ob_validate(v_c, jsonb_build_array(
-      tests.ob_row('1111', 'debit', 5, '{"branch":"ZZ"}'), tests.ob_row('1111', 'debit', 5, '{"branch":"OLD"}'),
-      tests.ob_row('1111', 'debit', 5, jsonb_build_object('branch', gen_random_uuid())), tests.ob_row('1111', 'debit', 5, '{"branch":7}')))),
+      tests.ob_row('1112', 'debit', 5, '{"branch":"ZZ"}'), tests.ob_row('1112', 'debit', 5, '{"branch":"OLD"}'),
+      tests.ob_row('1112', 'debit', 5, jsonb_build_object('branch', gen_random_uuid())), tests.ob_row('1112', 'debit', 5, '{"branch":7}')))),
     '1:branch:not_found,2:branch:inactive,3:branch:not_found,4:branch:invalid', 'unknown, inactive and malformed branches are row errors');
   -- B2 by code, main by id, the rest default to the main branch
   v_res := tests.ob_apply(v_c, jsonb_build_array(
-    tests.ob_row('1111', 'debit', 1000, '{"branch":"B2"}'),
+    tests.ob_row('1112', 'debit', 1000, '{"branch":"B2"}'),
     tests.ob_row('1131', 'debit', 200, jsonb_build_object('branch', v_main)),
     tests.ob_row('3111', 'credit', 700)));
   v_e := (v_res ->> 'entry_id')::uuid;

@@ -222,7 +222,8 @@ begin
   perform public.account_upsert(v_c, jsonb_build_object('id', v_leaf, 'name_ar', 'اسم جديد', 'name_en', 'New', 'currency', 'USD'));
   return next is((select name_ar || '/' || name_en || '/' || currency from public.accounts where id = v_leaf), 'اسم جديد/New/USD', 'update applies');
 
-  -- system accounts: rename and recode allowed, structural fields immutable, key untouched
+  -- system accounts: rename allowed; code, parent (final review I2, see test_fixwave_02) and structural fields immutable,
+  -- key untouched
   perform public.account_upsert(v_c, jsonb_build_object('id', v_cash, 'name_ar', 'الخزنة', 'system_key', 'ar'));
   return next is((select name_ar || '/' || system_key from public.accounts where id = v_cash), 'الخزنة/cash', 'system account renamed, system_key unchanged');
   return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'type', 'expense'))$q$, v_c, v_cash),

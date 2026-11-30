@@ -124,7 +124,7 @@ create or replace function tests.test_interbranch_03_manual_entries()
 returns setof text language plpgsql as $$
 declare
   f jsonb := tests.ib_fixture('ib3@x.test'); c uuid := (f ->> 'company')::uuid; a uuid := (f ->> 'a')::uuid; b uuid := (f ->> 'b')::uuid;
-  ib uuid := (f ->> 'ib')::uuid; v_cash uuid := tests.acc_id(c, 'cash'); v_rent uuid := tests.rp_acc(c, '5221');
+  ib uuid := (f ->> 'ib')::uuid; v_cash uuid := tests.rp_acc(c, '1112');  -- not a box: lines on other branches (I4) v_rent uuid := tests.rp_acc(c, '5221');
   v_id uuid; v_x uuid; v_rev jsonb; e uuid;
 begin
   -- does not balance per branch: B +100, MAIN -100
@@ -132,7 +132,7 @@ begin
             tests.jv_line(v_rent, 'debit', 100, jsonb_build_object('branch_id', b)), tests.jv_line(v_cash, 'credit', 100)))) ->> 'id')::uuid;
   perform public.journal_post(c, v_id);
   v_x := v_id;
-  return next is(tests.ib_lines(v_id), '5221:D:100:B 1111:C:100:MAIN 1155:C:100:B>MAIN 1155:D:100:MAIN>B',
+  return next is(tests.ib_lines(v_id), '5221:D:100:B 1112:C:100:MAIN 1155:C:100:B>MAIN 1155:D:100:MAIN>B',
     'manual entry across branches: 1155 lines added');
   return next is(tests.ib_unbalanced(v_id), 0, 'each branch nets to zero');
 
@@ -151,7 +151,7 @@ begin
   -- reversal of the cross-branch manual entry
   v_rev := public.journal_reverse(c, v_x, 'خطأ');
   e := (v_rev ->> 'id')::uuid;
-  return next is(tests.ib_lines(e), '5221:C:100:B 1111:D:100:MAIN 1155:D:100:B>MAIN 1155:C:100:MAIN>B',
+  return next is(tests.ib_lines(e), '5221:C:100:B 1112:D:100:MAIN 1155:D:100:B>MAIN 1155:C:100:MAIN>B',
     'journal_reverse mirrors the 1155 lines with their counterparty and adds none');
   return next is(tests.jv_bal(c, ib, a), 0::numeric, 'MAIN 1155 back to zero');
   return next is(tests.jv_bal(c, ib, b), 0::numeric, 'B 1155 back to zero');
@@ -161,7 +161,7 @@ begin
   e := tests.jv_post(c, jsonb_build_array(
          tests.jv_line(v_rent, 'debit', 33.335, jsonb_build_object('currency', 'USD', 'branch_id', b)),
          tests.jv_line(v_cash, 'credit', 88338)));
-  return next is(tests.ib_lines(e), '5221:D:88337.75:B 1111:C:88338:MAIN 5515:D:0.25:MAIN 1155:C:88337.75:B>MAIN 1155:D:88337.75:MAIN>B',
+  return next is(tests.ib_lines(e), '5221:D:88337.75:B 1112:C:88338:MAIN 5515:D:0.25:MAIN 1155:C:88337.75:B>MAIN 1155:D:88337.75:MAIN>B',
     'USD: the rounding line is on the entry branch, then 1155 settles each branch');
   return next is(tests.ib_unbalanced(e), 0, 'USD entry: each branch nets to zero');
   return next is((select sum(debit) - sum(credit) from public.journal_lines where entry_id = e), 0::numeric, 'USD entry balances in total');
@@ -173,7 +173,7 @@ returns setof text language plpgsql as $$
 declare
   f jsonb := tests.ib_fixture('ib4@x.test'); c uuid := (f ->> 'company')::uuid; a uuid := (f ->> 'a')::uuid;
   b uuid := (f ->> 'b')::uuid; bc uuid := (f ->> 'c')::uuid;
-  v_cash uuid := tests.acc_id(c, 'cash'); v_rent uuid := tests.rp_acc(c, '5221');
+  v_cash uuid := tests.rp_acc(c, '1112');  -- not a box: lines on other branches (I4) v_rent uuid := tests.rp_acc(c, '5221');
   p1 uuid; p2 uuid; n1 uuid; n2 uuid; e uuid; e2 uuid; v_lines jsonb;
 begin
   -- MAIN +100, B -60, C -40
@@ -207,7 +207,7 @@ create or replace function tests.test_interbranch_05_line_cap()
 returns setof text language plpgsql as $$
 declare
   f jsonb := tests.ib_fixture('ib5@x.test'); c uuid := (f ->> 'company')::uuid; b uuid := (f ->> 'b')::uuid;
-  v_cash uuid := tests.acc_id(c, 'cash'); v_sales uuid := tests.acc_id(c, 'sales'); e uuid; v_l998 jsonb; v_l999 jsonb;
+  v_cash uuid := tests.rp_acc(c, '1112');  -- not a box: lines on other branches (I4) v_sales uuid := tests.acc_id(c, 'sales'); e uuid; v_l998 jsonb; v_l999 jsonb;
 begin
   v_l998 := jsonb_build_array(tests.jv_line(v_cash, 'debit', 997, jsonb_build_object('branch_id', b)))
             || (select jsonb_agg(tests.jv_line(v_sales, 'credit', 1)) from generate_series(1, 997));
@@ -281,7 +281,7 @@ declare
   v_cash uuid := tests.acc_id(c, 'cash'); v_rent uuid := tests.rp_acc(c, '5221'); v_sales uuid := tests.acc_id(c, 'sales');
   v_y int; v_fy uuid; v_m int; v_res jsonb; e uuid;
 begin
-  v_res := tests.ob_apply(c, jsonb_build_array(tests.ob_row('1111', 'debit', 1000, '{"branch":"B"}'), tests.ob_row('3111', 'credit', 700)));
+  v_res := tests.ob_apply(c, jsonb_build_array(tests.ob_row('1112', 'debit', 1000, '{"branch":"B"}'), tests.ob_row('3111', 'credit', 700)));
   e := (v_res ->> 'entry_id')::uuid;
   return next is(tests.ib_lines(e, true), '', 'opening entry across branches: no 1155 line (3214 balances each branch)');
   return next is(tests.ib_unbalanced(e), 0, 'opening entry: each branch nets to zero');

@@ -22,11 +22,11 @@ begin
     raise exception 'upgrade: the seeded company is missing';
   end if;
 
-  -- chart: the supermarket template ('other' uses it), every row once
+  -- chart: the supermarket template ('other' uses it), every row once, plus the box account of each extra branch
   select count(*) into v_n from public.accounts where company_id = v_c;
   select count(*) into v_tmpl from private.coa_templates where activity_type = 'supermarket';
-  if v_n <> v_tmpl then
-    raise exception 'upgrade: % accounts, template has %', v_n, v_tmpl;
+  if v_n <> v_tmpl + (select count(*) from public.branches where company_id = v_c) - 1 then
+    raise exception 'upgrade: % accounts, template has % (+ one box per extra branch)', v_n, v_tmpl;
   end if;
   if exists (select 1 from private.coa_templates t
               where t.activity_type = 'supermarket'

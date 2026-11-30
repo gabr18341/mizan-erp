@@ -22,7 +22,8 @@
 --     tax = round_money(amount x rate / 100).
 --  G. opening_balances_apply is limited to 10 calls per hour per company, the values of import_*_apply (TRD 07 §1.3).
 -- Row format: {account_code | account_id, debit | credit (in the row currency), currency? (default the account's),
---  exchange_rate? (required for USD), branch? (code or id), party_type?, party_id?, memo?}.
+--  exchange_rate? (required for USD), branch? (code or id; a cash box / bank account row defaults to the box's branch and
+--  may name no other: branch/cash_box_branch, final review I4), party_type?, party_id?, memo?}.
 -- Engine limit: post_journal takes at most 1000 lines per entry, so rows + the 3214 lines (one per unbalanced branch) may
 -- not exceed 1000: VALIDATION_FAILED {field: rows, code: too_many_lines, max} from validate and apply alike (more than
 -- 1000 rows is refused up front; otherwise max = 1000 - the 3214 lines this payload needs).
@@ -85,7 +86,8 @@ revoke execute on function private.compute_tax(numeric, numeric, boolean) from p
 -- p_tax: {id?, name_ar, rate (0..100, at most 4 decimals), is_inclusive?, account_out?, account_in?, is_active?}.
 -- Create: name_ar and rate required. Update (id): only the keys present change; an account key set to json null clears it.
 -- An account must be an active leaf SDG account of the company: a liability for account_out, an asset for account_in,
--- and not a cash box / bank account (not_allowed).
+-- not a cash box / bank account, and no system account other than tax_output (account_out) / tax_input (account_in)
+-- (not_allowed).
 create or replace function public.tax_upsert(p_company_id uuid, p_tax jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -187,7 +189,11 @@ begin
       v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'group');
     elsif not v_acc.is_active then
       v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'inactive');
-    elsif v_acc.currency <> 'SDG' or v_acc.type <> v_type or v_box then
+    elsif v_acc.currency <> 'SDG' or v_acc.type <> v_type or v_box
+          or (v_acc.system_key is not null
+              and v_acc.system_key <> case when v_key = 'account_out' then 'tax_output' else 'tax_input' end) then
+      -- final review I3: no control account (AR 1131, AP 2111, inter-branch 1155, ...): of the system accounts only the
+      -- default tax account of the same direction may be named
       v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'not_allowed');
     elsif v_key = 'account_out' then
       v_out := v_acc.id;
@@ -252,6 +258,7 @@ declare
   v_found boolean;
   v_ref text;
   v_branch uuid;
+  v_boxb uuid;
   v_bactive boolean;
   v_btxt text;
   v_pick text;
@@ -341,8 +348,13 @@ begin
     end if;
 
     -- ---------------------------------------------------------------- branch (code or id; default = main)
+    -- a cash box / bank account row defaults to the box's own branch and may not name another (final review I4)
+    v_boxb := null;
+    if v_found then
+      select c.branch_id into v_boxb from public.cash_accounts c where c.company_id = p_company and c.account_id = v_acc.id;
+    end if;
     if coalesce(jsonb_typeof(v_row -> 'branch'), 'null') = 'null' then
-      v_branch := v_main;
+      v_branch := coalesce(v_boxb, v_main);
     elsif jsonb_typeof(v_row -> 'branch') = 'string' then
       v_btxt := btrim(v_row ->> 'branch');
       if v_btxt ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
@@ -360,11 +372,13 @@ begin
       v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'branch', 'code', 'invalid');
     end if;
     if v_branch is not null then
-      if v_branch = v_main and coalesce(jsonb_typeof(v_row -> 'branch'), 'null') = 'null' then
-        select b.is_active into v_bactive from public.branches b where b.company_id = p_company and b.id = v_main;
+      if coalesce(jsonb_typeof(v_row -> 'branch'), 'null') = 'null' then
+        select b.is_active into v_bactive from public.branches b where b.company_id = p_company and b.id = v_branch;
       end if;
       if not v_bactive then
         v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'branch', 'code', 'inactive');
+      elsif v_boxb is not null and v_boxb <> v_branch then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'branch', 'code', 'cash_box_branch');
       end if;
       if not v_branch = any (v_branches) then
         v_branches := v_branches || v_branch;

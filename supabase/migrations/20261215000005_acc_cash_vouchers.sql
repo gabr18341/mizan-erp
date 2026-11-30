@@ -5,7 +5,8 @@
 -- create_cash_account and allocate_settlement; re-defines next_number (prefixes PAY / EXP / TRF), onboarding_create_company
 -- and branch_upsert (same signatures).
 -- Decisions (controller amendments A-I of Task 5):
---  A. No fx_diff key: allocate_settlement returns the signed base difference sum(amount x (rate_pay - rate_doc));
+--  A. No fx_diff key: allocate_settlement returns the signed base difference
+--     sum(round(amount x rate_pay) - round(amount x rate_doc)) (final review S1: the residual of the base amounts);
 --     a receipt from a customer posts a positive difference to fx_gain (4211, credit), a payment to a supplier to
 --     fx_loss (5511, debit); a negative difference goes the other way.
 --  B. Every cash box / bank account is linked to its own leaf account under 111 / 112 (cash_accounts.account_id). The
@@ -164,7 +165,7 @@ create table public.voucher_allocations (
   rate_doc      numeric(20, 8) not null check (rate_doc > 0),       -- the document's own rate
   rate_pay      numeric(20, 8) not null check (rate_pay > 0),       -- the rate of the voucher for that currency
   amount_base   numeric(20, 4) not null,                 -- amount x rate_pay, SDG
-  fx_diff_base  numeric(20, 4) not null default 0,       -- amount x (rate_pay - rate_doc), SDG, signed
+  fx_diff_base  numeric(20, 4) not null default 0,       -- round(amount x rate_pay) - round(amount x rate_doc), SDG, signed
   created_at    timestamptz not null default now(),
   unique (company_id, voucher_id, document_type, document_id),
   foreign key (company_id, voucher_id) references public.vouchers (company_id, id) on delete restrict,
@@ -197,12 +198,28 @@ alter table public.voucher_allocations force row level security;
 revoke all on public.cash_accounts, public.vouchers, public.voucher_allocations from public, anon, authenticated;
 grant select on public.cash_accounts, public.vouchers, public.voucher_allocations to authenticated;
 
+-- cash_accounts: branch scope only. A box row holds no amount (balances come from journal_lines), and the expense
+-- screen of a branch manager («دفعت مصروف», cash.expense.post) and the voucher / cash screens pick boxes from it.
 create policy cash_accounts_select on public.cash_accounts
   for select to authenticated using ((select private.can_access_branch(company_id, branch_id)));
+-- Final review I1: vouchers and their allocations are financial documents (TRD 01 §5 sensitive tables): branch scope AND
+-- a permission that works with them (cash.vouchers.post, cash.expense.post or reports.profit.view). A transfer is also
+-- visible at its destination box's branch (its second side is posted there).
 create policy vouchers_select on public.vouchers
-  for select to authenticated using ((select private.can_access_branch(company_id, branch_id)));
+  for select to authenticated using (
+    ((select private.has_permission(company_id, 'cash.vouchers.post'))
+     or (select private.has_permission(company_id, 'cash.expense.post'))
+     or (select private.has_permission(company_id, 'reports.profit.view')))
+    and ((select private.can_access_branch(company_id, branch_id))
+         or exists (select 1 from public.cash_accounts d
+                     where d.company_id = vouchers.company_id and d.id = vouchers.to_cash_account_id
+                       and private.can_access_branch(d.company_id, d.branch_id))));
 create policy voucher_allocations_select on public.voucher_allocations
-  for select to authenticated using ((select private.can_access_branch(company_id, branch_id)));
+  for select to authenticated using (
+    ((select private.has_permission(company_id, 'cash.vouchers.post'))
+     or (select private.has_permission(company_id, 'cash.expense.post'))
+     or (select private.has_permission(company_id, 'reports.profit.view')))
+    and (select private.can_access_branch(company_id, branch_id)));
 
 create trigger audit_cash_accounts after insert or update or delete on public.cash_accounts
   for each row execute function private.audit_trigger();
@@ -495,7 +512,8 @@ revoke execute on function private.document_allocated(uuid, text, uuid) from pub
 -- p_allocations: [{document_type, document_id, amount}], amount in the DOCUMENT currency. The voucher (and its box) may
 -- be SDG for an SDG or USD document, or USD for a USD document. rate_pay of a USD document is the voucher's USD rate: its
 -- exchange_rate when the voucher is USD, else current_rate at p_at (the one instant of the voucher). For each:
--- fx_diff_base = round_money(amount x (rate_pay - rate_doc)); writes voucher_allocations and returns the signed SUM.
+-- fx_diff_base = round_money(amount x rate_pay) - round_money(amount x rate_doc) (the residual of the base amounts);
+-- writes voucher_allocations and returns the signed SUM. Documents are processed (and locked) sorted by type and id.
 -- A positive sum means the money is worth more SDG than the documents were booked at: a gain for a receipt from a
 -- customer, a loss for a payment to a supplier (the caller picks fx_gain / fx_loss). Only a customer receipt or a
 -- supplier payment settles. The document row is locked; over-allocation => exceeds_open.
@@ -550,8 +568,13 @@ begin
     v_usd_rate := v.exchange_rate;
   end if;
 
-  for a in select e from jsonb_array_elements(p_allocations) e loop
-    v_i := v_i + 1;
+  -- documents are locked in one deterministic order (type, id) whatever the order of the list, so two vouchers settling
+  -- the same documents cannot deadlock (final review S1); errors keep the line number of the input list
+  for a, v_i in
+    select e, n::int from jsonb_array_elements(p_allocations) with ordinality t(e, n)
+     order by (case when jsonb_typeof(e) = 'object' then e ->> 'document_type' end),
+              lower(case when jsonb_typeof(e) = 'object' then e ->> 'document_id' end), n
+  loop
     v_dtype := null; v_did := null; v_amt := null; d_cur := null; d_rate := null; d_party := null;
     d_total := null; d_open := null;
     begin
@@ -611,7 +634,9 @@ begin
       v_rate_pay := v_usd_rate;
       v_susd := v_susd + v_amt;
     end if;
-    v_diff := private.round_money(v_amt * (v_rate_pay - d_rate));
+    -- the residual of the two base amounts (final review S1): what the document was booked at (amount x rate_doc) plus
+    -- this difference is exactly what the settlement brings in (amount x rate_pay), so no 0.01 is left on the party
+    v_diff := private.round_money(v_amt * v_rate_pay) - private.round_money(v_amt * d_rate);
     insert into public.voucher_allocations (company_id, voucher_id, branch_id, document_type, document_id, currency, amount,
                                             rate_doc, rate_pay, amount_base, fx_diff_base)
     values (p_company, p_voucher, v.branch_id, v_dtype, v_did, d_cur, v_amt, d_rate, v_rate_pay,
@@ -883,6 +908,9 @@ begin
           v_errors := v_errors || jsonb_build_object('field', v_cfield, 'code', 'inactive');
         elsif v_type = 'expense' and v_acc.type <> 'expense' then
           v_errors := v_errors || jsonb_build_object('field', v_cfield, 'code', 'not_expense');
+        elsif v_type = 'expense' and v_acc.system_key is not null then
+          -- final review S2: never an engine account (fx_loss 5511, cogs 5111, salaries 5211, ...)
+          v_errors := v_errors || jsonb_build_object('field', v_cfield, 'code', 'not_allowed');
         elsif v_type <> 'expense' and (v_acc.system_key is not null
               or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = v_acc.id)) then
           -- never a box / bank account (it would move another branch's cash) nor a system account (control accounts)
@@ -1038,11 +1066,17 @@ begin
     end if;
   end if;
   if v.type = 'expense' then
-    select a.type into v_cat_type from public.accounts a where a.company_id = p_company_id and a.id = v.counter_account_id;
+    select a.* into v_acc from public.accounts a where a.company_id = p_company_id and a.id = v.counter_account_id;
+    v_cat_type := v_acc.type;
     if v_cat_type is distinct from 'expense' then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
         detail = jsonb_build_object('errors', jsonb_build_array(
           jsonb_build_object('field', 'category_account_id', 'code', 'not_expense')))::text;
+    end if;
+    if v_acc.system_key is not null then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(
+          jsonb_build_object('field', 'category_account_id', 'code', 'not_allowed')))::text;
     end if;
   end if;
 

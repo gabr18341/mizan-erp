@@ -107,10 +107,18 @@ alter table public.journal_lines force row level security;
 revoke all on public.journal_entries, public.journal_lines from public, anon, authenticated;
 grant select on public.journal_entries, public.journal_lines to authenticated;
 
+-- Final review I1: the books are a sensitive table (TRD 01 §5): branch scope AND a permission that already shows them
+-- (reports.profit.view or accounting.journal.post). A cashier or storekeeper of the branch reads nothing here.
 create policy journal_entries_select on public.journal_entries
-  for select to authenticated using ((select private.can_access_branch(company_id, branch_id)));
+  for select to authenticated using (
+    ((select private.has_permission(company_id, 'reports.profit.view'))
+     or (select private.has_permission(company_id, 'accounting.journal.post')))
+    and (select private.can_access_branch(company_id, branch_id)));
 create policy journal_lines_select on public.journal_lines
-  for select to authenticated using ((select private.can_access_branch(company_id, branch_id)));
+  for select to authenticated using (
+    ((select private.has_permission(company_id, 'reports.profit.view'))
+     or (select private.has_permission(company_id, 'accounting.journal.post')))
+    and (select private.can_access_branch(company_id, branch_id)));
 
 create trigger audit_journal_entries after insert or update or delete on public.journal_entries
   for each row execute function private.audit_trigger();
@@ -222,7 +230,8 @@ revoke execute on function private.check_entry_balanced(), private.journal_guard
 --   currency: SDG | USD, default the account's; a USD account takes USD lines only (G).
 --   exchange_rate: explicit per line, else 1 for SDG, else current_rate at the document instant (one per currency).
 --   amounts: JSON numbers > 0 on exactly one side; SDG at most 2 decimals, USD at most 4.
---   branch_id: default p_branch; must be a branch of the company, active (except for reversal / year_close lines).
+--   branch_id: default p_branch; must be a branch of the company, active (except for reversal / year_close lines); a line
+--              on a cash box / bank account (cash_accounts) must carry that box's branch (branch_id/cash_box_branch).
 --   account_key: a system key resolved through private.mapped_account for the line's branch.
 -- source_type 'manual': p_source_id is the draft entry, posted in place. Any other source: a new entry; a source that
 -- already has a posted entry => DUPLICATE. 'year_close' skips assert_period_open (its periods are closed by then).
@@ -494,6 +503,14 @@ begin
       end if;
     elsif v_acc.system_key = 'interbranch' then
       v_errors := v_errors || jsonb_build_object('field', 'counterparty_branch_id', 'code', 'required', 'line', v_i);
+      continue;
+    end if;
+
+    -- a cash box / bank account moves only on its own branch (final review I4): otherwise a box's balance would depend on
+    -- the branches the viewer can see (report_cash_movement). Vouchers, transfers and opening rows comply by construction.
+    if exists (select 1 from public.cash_accounts c
+                where c.company_id = p_company and c.account_id = v_acc_id and c.branch_id <> v_branch) then
+      v_errors := v_errors || jsonb_build_object('field', 'branch_id', 'code', 'cash_box_branch', 'line', v_i);
       continue;
     end if;
 

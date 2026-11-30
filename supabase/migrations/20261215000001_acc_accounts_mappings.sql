@@ -281,6 +281,9 @@ declare
   v_eparent uuid;
   v_pcode text;
   v_in_use boolean := false;
+  v_etype text;
+  v_ptype text;
+  v_tgroup boolean := false;
 begin
   perform private.authorize(p_company_id, 'accounting.accounts.manage');
 
@@ -394,11 +397,12 @@ begin
     end if;
   end if;
 
+  select case when c.activity_type = 'wholesale' then 'wholesale' else 'supermarket' end into v_activity
+    from public.companies c where c.id = p_company_id;
+
   -- reserved codes: a code that only another activity's template uses (e.g. 1133 / 4123 for a non-wholesale company)
   -- cannot be created or renamed into here, so a later switch of template never collides with a user account
   if v_code is not null and (v_id is null or v_code is distinct from v_cur.code) then
-    select case when c.activity_type = 'wholesale' then 'wholesale' else 'supermarket' end into v_activity
-      from public.companies c where c.id = p_company_id;
     if exists (select 1 from private.coa_templates t where t.code = v_code and t.activity_type <> v_activity)
        and not exists (select 1 from private.coa_templates t where t.code = v_code and t.activity_type = v_activity) then
       v_errors := v_errors || jsonb_build_object('field', 'code', 'code', 'reserved');
@@ -431,7 +435,46 @@ begin
     v_errors := v_errors || jsonb_build_object('field', 'code', 'code', 'has_children');
   end if;
 
+  -- final review I2: the reports and the engine read the chart by code (roll-up by code prefix, cost of sales = '51',
+  -- 1155 under '21', boxes under '111' / '112'), so its shape must hold:
+  --  (a) a child has its parent's type (assets roll up into assets only)
+  v_etype := coalesce(v_type, v_cur.type);
+  v_eparent := case when p_account ? 'parent_id' then v_parent else v_cur.parent_id end;
+  if v_eparent is not null and (v_type is not null or p_account ? 'parent_id') then
+    select a.type into v_ptype from public.accounts a where a.company_id = p_company_id and a.id = v_eparent;
+    if v_ptype is not null and v_etype is not null and v_etype <> v_ptype then
+      v_errors := v_errors || jsonb_build_object('field', 'type', 'code', 'parent_mismatch');
+    end if;
+  end if;
+  if v_id is not null and v_type is not null and v_type <> v_cur.type
+     and exists (select 1 from public.accounts c where c.company_id = p_company_id and c.parent_id = v_id) then
+    v_errors := v_errors || jsonb_build_object('field', 'type', 'code', 'has_children');
+  end if;
+  --  (S2) revenue and expense accounts are SDG: the year close nets them in SDG only
+  if coalesce(v_currency, v_cur.currency, 'SDG') = 'USD' and v_etype in ('revenue', 'expense') then
+    v_errors := v_errors || jsonb_build_object('field', 'currency', 'code', 'not_allowed');
+  end if;
+
   if v_id is not null then
+    --  (b) a system account keeps its code and parent (its name stays editable);
+    --  (c) so does every group of the company's template (1, 11, 111, 112, 115, 2, 21, 5, 51, ...), even emptied, and
+    --      it keeps its type and stays a group
+    v_tgroup := v_cur.is_group and exists (select 1 from private.coa_templates t
+                                            where t.activity_type = v_activity and t.code = v_cur.code and t.is_group);
+    if v_cur.system_key is not null or v_tgroup then
+      if (v_code is not null and v_code <> v_cur.code)
+         or (p_account ? 'parent_id' and v_parent is distinct from v_cur.parent_id) then
+        v_errors := v_errors || jsonb_build_object('field', 'code', 'code', 'system');
+      end if;
+    end if;
+    if v_tgroup then
+      if v_type is not null and v_type <> v_cur.type then
+        v_errors := v_errors || jsonb_build_object('field', 'type', 'code', 'system');
+      end if;
+      if v_group is false then
+        v_errors := v_errors || jsonb_build_object('field', 'is_group', 'code', 'system');
+      end if;
+    end if;
     -- system accounts keep their nature: the engine posts to them with a fixed meaning
     if v_cur.system_key is not null then
       if v_type is not null and v_type <> v_cur.type then
@@ -502,7 +545,8 @@ begin
 end $$;
 
 -- ================================================================ account_deactivate
--- IN_USE (detail.reason): system | has_entries | mapped | has_children.
+-- IN_USE (detail.reason): system (a system account or a group of the company's template) | has_entries | mapped |
+-- has_children.
 -- public.journal_lines is created by Task 4 (20261215000004); PL/pgSQL resolves table names when a statement first
 -- runs, not at CREATE FUNCTION, so the direct, company-filtered queries here (and in account_upsert) are valid as
 -- long as the later migration is applied, which every environment applies together (amendment H).
@@ -523,7 +567,12 @@ begin
     return jsonb_build_object('id', p_account_id, 'is_active', false);
   end if;
 
-  if v_cur.system_key is not null then
+  -- system accounts, and the groups of the company's template the reports and the engine find by code (final review I2)
+  if v_cur.system_key is not null
+     or (v_cur.is_group
+         and exists (select 1 from private.coa_templates t join public.companies c on c.id = p_company_id
+                      where t.activity_type = case when c.activity_type = 'wholesale' then 'wholesale' else 'supermarket' end
+                        and t.code = v_cur.code and t.is_group)) then
     raise exception using errcode = 'P0001', message = 'IN_USE', detail = jsonb_build_object('reason', 'system')::text;
   end if;
   if exists (select 1 from public.journal_lines l where l.company_id = p_company_id and l.account_id = p_account_id) then
