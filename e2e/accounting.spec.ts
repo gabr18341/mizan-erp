@@ -116,6 +116,11 @@ test.describe("accounting screens (no database needed)", () => {
     await expect(page.getByTestId("interbranch-total")).toContainText("رصيد الشركة (يجب أن يكون صفراً)");
     await expect(page.getByTestId("interbranch-warning")).toContainText("50,000.00");
 
+    // Narrowed to one branch: the neutral label, never "must be zero".
+    await page.goto("/design/interbranch-partial");
+    await expect(page.getByTestId("interbranch-total")).toContainText("مجموع الفروع الظاهرة");
+    await expect(page.getByTestId("interbranch-total")).not.toContainText("يجب أن يكون صفراً");
+
     await page.goto("/design/branch-balance-sheet");
     await expect(page.getByTestId("interbranch-warning")).toBeVisible();
     await expect(page.getByRole("link", { name: "مطابقة الفروع" })).toHaveAttribute("href", /\/accounting\/reports\/interbranch$/);

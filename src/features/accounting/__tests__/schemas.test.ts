@@ -95,6 +95,35 @@ describe("inter-branch report filters (Task 8b)", () => {
       { branch_name: "فرع ب", counterparty_name: "الرئيسي", balance: -100, side: "credit" },
     ] }, "ar");
     expect(t.columns).toEqual(["branch", "counterparty", "owedBy", "owedTo"]);
-    expect(t.rows).toEqual([["الرئيسي", "فرع ب", 100, ""], ["فرع ب", "الرئيسي", "", 100]]);
+    expect(t.rows).toEqual([["الرئيسي", "فرع ب", "100", ""], ["فرع ب", "الرئيسي", "", "100"]]);
+  });
+});
+
+describe("inter-branch fix round 1", () => {
+  it("isWholeCompany: only an all-branches member with no narrowing filter, or a filter listing every branch", async () => {
+    const { isWholeCompany } = await import("../components/report-scope");
+    const branches = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    expect(isWholeCompany(true, branches, undefined)).toBe(true);
+    expect(isWholeCompany(true, branches, [])).toBe(true);
+    expect(isWholeCompany(true, branches, ["a", "b"])).toBe(false); // narrowed filter
+    expect(isWholeCompany(true, branches, ["c", "a", "b"])).toBe(true); // all branches listed
+    expect(isWholeCompany(false, branches, undefined)).toBe(false); // branch-limited member
+    expect(isWholeCompany(false, branches, ["a", "b", "c"])).toBe(false);
+    expect(isWholeCompany(true, [], ["a"])).toBe(false);
+  });
+
+  it("interbranch export keeps amounts exact (no float math)", async () => {
+    const { reportTable } = await import("../service");
+    // 9007199254740993.01 cannot be represented as a float (it would read 9007199254740992)
+    const t = reportTable("interbranch", { rows: [
+      { branch_name: "أ", counterparty_name: "ب", balance: "9007199254740993.01", side: "debit" },
+      { branch_name: "ب", counterparty_name: "أ", balance: "-9007199254740993.01", side: "credit" },
+      { branch_name: "ج", counterparty_name: "أ", balance: 0.1, side: "debit" },
+    ] }, "ar");
+    expect(t.rows).toEqual([
+      ["أ", "ب", "9007199254740993.01", ""],
+      ["ب", "أ", "", "9007199254740993.01"],
+      ["ج", "أ", "0.1", ""],
+    ]);
   });
 });

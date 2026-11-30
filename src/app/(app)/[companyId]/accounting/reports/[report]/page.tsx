@@ -5,6 +5,7 @@ import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { ReportError, ReportView } from "@/features/accounting/components/ReportView";
 import { ReportFilters } from "@/features/accounting/components/ReportFilters";
+import { isWholeCompany } from "@/features/accounting/components/report-scope";
 import { filtersFromSearch } from "@/features/accounting/schemas";
 import { accountingService } from "@/features/accounting/service";
 import { isReportKind } from "@/types/accounting";
@@ -48,10 +49,7 @@ async function Report({ params, searchParams }: {
     needsAccount ? Promise.resolve(null) : accountingService.report(report, companyId, filters),
   ]);
   const branchNames = shell.branches.map((b) => ({ id: b.id, name: locale === "en" && b.nameEn ? b.nameEn : b.nameAr }));
-  // "Whole company" (as report_interbranch counts it) is only knowable for a member who sees every branch and did not
-  // narrow the report; anyone else gets the neutral «مجموع الفروع الظاهرة».
-  const wholeCompany = shell.allBranches && (!filters.branchIds?.length
-    || shell.branches.every((b) => filters.branchIds!.includes(b.id)));
+  const wholeCompany = isWholeCompany(shell.allBranches, shell.branches, filters.branchIds);
   const exportHref = `/api/accounting/reports/${report}?${query(sp, { company: companyId, format: "csv" }, ["after_date", "after_number", "after_line"])}`;
   let nextHref: string | null = null;
   if (res?.ok && report === "general-ledger") {

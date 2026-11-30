@@ -1,4 +1,5 @@
 import "server-only";
+import Decimal from "decimal.js";
 import type { Json } from "@/types/database";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
@@ -312,8 +313,9 @@ export function reportTable(kind: ReportKind, data: unknown, locale: string): Re
       return {
         columns: ["branch", "counterparty", "owedBy", "owedTo"],
         rows: rows.map((r) => {
-          const b = Number(r.balance);
-          return [String(r.branch_name), String(r.counterparty_name), b > 0 ? b : "", b < 0 ? -b : ""];
+          // decimal.js on the balance's own text: no float arithmetic on amounts
+          const b = new Decimal(String(r.balance ?? 0));
+          return [String(r.branch_name), String(r.counterparty_name), b.gt(0) ? b.toFixed() : "", b.lt(0) ? b.neg().toFixed() : ""];
         }),
       };
   }
