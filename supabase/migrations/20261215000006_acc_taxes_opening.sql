@@ -99,6 +99,9 @@ declare
   v_out uuid;
   v_in uuid;
   v_key text;
+  v_type text;
+  v_found boolean;
+  v_box boolean;
   v_acc public.accounts%rowtype;
 begin
   perform private.authorize(p_company_id, 'accounting.settings.manage');
@@ -169,16 +172,20 @@ begin
       v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'invalid');
       continue;
     end;
-    if not found then
+    v_found := found;
+    v_type := 'asset';
+    if v_key = 'account_out' then
+      v_type := 'liability';
+    end if;
+    v_box := v_found and exists (select 1 from public.cash_accounts c
+                                  where c.company_id = p_company_id and c.account_id = v_acc.id);
+    if not v_found then
       v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'not_found');
     elsif v_acc.is_group then
       v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'group');
     elsif not v_acc.is_active then
       v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'inactive');
-    elsif v_acc.currency <> 'SDG'
-          or v_acc.type <> case when v_key = 'account_out' then 'liability' else 'asset' end
-          or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = v_acc.id) then
-      -- tax lines post in SDG: an SDG liability for output tax, an SDG asset for input tax, never a cash box / bank
+    elsif v_acc.currency <> 'SDG' or v_acc.type <> v_type or v_box then
       v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'not_allowed');
     elsif v_key = 'account_out' then
       v_out := v_acc.id;
