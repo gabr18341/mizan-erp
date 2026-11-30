@@ -122,20 +122,20 @@ begin
   v_line := (public.account_upsert(v_c, '{"code":"6","name_ar":"عليه قيود","type":"expense"}') ->> 'id')::uuid;
   create table if not exists public.journal_lines (account_id uuid not null);
   insert into public.journal_lines (account_id) values (v_line);
-  return next throws_ok(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_line),
+  return next ok(tests.acc_err(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_line),
     'P0001', 'IN_USE', 'account with journal lines => IN_USE');
   return next ok((select is_active from public.accounts where id = v_line), 'account with lines still active');
 
   -- mapped account
   v_mapped := (public.account_upsert(v_c, '{"code":"7","name_ar":"مربوط","type":"revenue"}') ->> 'id')::uuid;
   perform public.account_mapping_set(v_c, 'sales', v_mapped);
-  return next throws_ok(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_mapped),
+  return next ok(tests.acc_err(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_mapped),
     'P0001', 'IN_USE', 'mapped account => IN_USE');
 
   -- group with an active child
   v_parent := (public.account_upsert(v_c, '{"code":"8","name_ar":"أب","type":"expense","is_group":true}') ->> 'id')::uuid;
   v_child := (public.account_upsert(v_c, jsonb_build_object('code', '81', 'name_ar', 'ابن', 'type', 'expense', 'parent_id', v_parent)) ->> 'id')::uuid;
-  return next throws_ok(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_parent),
+  return next ok(tests.acc_err(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_parent),
     'P0001', 'IN_USE', 'group with active child => IN_USE');
 
   -- plain account
@@ -147,7 +147,7 @@ begin
   perform public.account_deactivate(v_c, v_child);
   return next lives_ok(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_parent), 'group deactivates once children are inactive');
 
-  return next throws_ok(format($q$select public.account_deactivate(%L, gen_random_uuid())$q$, v_c), 'P0001', 'NOT_FOUND', 'unknown account => NOT_FOUND');
+  return next ok(tests.acc_err(format($q$select public.account_deactivate(%L, gen_random_uuid())$q$, v_c), 'P0001', 'NOT_FOUND', 'unknown account => NOT_FOUND');
 end $$;
 
 -- ------------------------------------------------------------------ account_upsert
@@ -178,11 +178,11 @@ begin
   v_grp := (public.account_upsert(v_c, '{"code":"7","name_ar":"مجموعة","type":"asset","is_group":true}') ->> 'id')::uuid;
   v_sub := (public.account_upsert(v_c, jsonb_build_object('code', '71', 'name_ar', 'تحتها', 'type', 'asset', 'parent_id', v_grp)) ->> 'id')::uuid;
   return next is((select parent_id from public.accounts where id = v_sub), v_grp, 'child created under a group');
-  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L))$q$, v_c, v_sub, v_leaf),
+  return next ok(tests.acc_err(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L))$q$, v_c, v_sub, v_leaf),
     'P0001', 'VALIDATION_FAILED', 'moving under a non-group => VALIDATION_FAILED');
   -- cycle: group under its own child group is rejected; under itself too
   perform public.account_upsert(v_c, jsonb_build_object('id', v_sub, 'is_group', true));
-  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L))$q$, v_c, v_grp, v_sub),
+  return next ok(tests.acc_err(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L))$q$, v_c, v_grp, v_sub),
     'P0001', 'VALIDATION_FAILED', 'parent cycle => VALIDATION_FAILED');
   return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L))$q$, v_c, v_grp, v_grp),
     'P0001', 'VALIDATION_FAILED', 'own parent => VALIDATION_FAILED');
@@ -561,6 +561,18 @@ begin
     'restating the same normal_balance on a system account is fine');
 end $$;
 
+-- Runs a statement that must fail and returns its detail errors array (null when it did not fail).
+create or replace function tests.acc_err(p_sql text)
+returns jsonb language plpgsql as $$
+declare v_detail text;
+begin
+  execute p_sql;
+  return null;
+exception when others then
+  get stacked diagnostics v_detail = pg_exception_detail;
+  return (v_detail::jsonb) -> 'errors';
+end $$;
+
 -- ------------------------------------------------------------------ code = level (Task 1b amendment)
 create or replace function tests.test_accounts_13_code_level_rule()
 returns setof text language plpgsql as $$
@@ -580,14 +592,10 @@ begin
     return next is(sqlerrm, 'VALIDATION_FAILED', '52210 under 522 is rejected');
     return next ok((v_detail::jsonb -> 'errors') @> '[{"field":"code","code":"level_mismatch"}]'::jsonb, 'detail code/level_mismatch');
   end;
-  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '61', 'name_ar', 'x', 'type', 'expense', 'parent_id', %L))$q$, v_c, v_5),
-    'P0001', 'VALIDATION_FAILED', '61 under 5 is rejected (prefix mismatch)');
-  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"61","name_ar":"x","type":"expense"}')$q$, v_c),
-    'P0001', 'VALIDATION_FAILED', 'a root must have one digit');
-  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '5A', 'name_ar', 'x', 'type', 'expense', 'parent_id', %L))$q$, v_c, v_5),
-    'P0001', 'VALIDATION_FAILED', 'letters are rejected');
-  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '523', 'name_ar', 'x', 'type', 'expense', 'parent_id', %L))$q$, v_c, v_5),
-    'P0001', 'VALIDATION_FAILED', '523 under 5 is rejected (too long)');
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '61', 'name_ar', 'x', 'type', 'expense', 'parent_id', %L))$q$, v_c, v_5)) @> '[{"field":"code","code":"level_mismatch"}]'::jsonb, '61 under 5 is rejected (prefix mismatch) (level_mismatch)');
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"61","name_ar":"x","type":"expense"}')$q$, v_c)) @> '[{"field":"code","code":"level_mismatch"}]'::jsonb, 'a root must have one digit (level_mismatch)');
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '5A', 'name_ar', 'x', 'type', 'expense', 'parent_id', %L))$q$, v_c, v_5)) @> '[{"field":"code","code":"level_mismatch"}]'::jsonb, 'letters are rejected (level_mismatch)');
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '523', 'name_ar', 'x', 'type', 'expense', 'parent_id', %L))$q$, v_c, v_5)) @> '[{"field":"code","code":"level_mismatch"}]'::jsonb, '523 under 5 is rejected (too long) (level_mismatch)');
 
   v_523 := (public.account_upsert(v_c, jsonb_build_object('code', '523', 'name_ar', 'مجموعة جديدة', 'type', 'expense', 'is_group', true, 'parent_id', v_52)) ->> 'id')::uuid;
   return next ok(v_523 is not null, 'a new group 523 under 52 is accepted');
@@ -599,15 +607,34 @@ begin
 
   -- updates: renaming without touching code/parent is fine; a code change must still match; a parent change needs a matching code
   return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'name_ar', 'اسم'))$q$, v_c, v_523), 'rename keeps working');
-  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '524'))$q$, v_c, (select id from public.accounts where company_id = v_c and code = '5231')),
-    'P0001', 'VALIDATION_FAILED', 'recoding 5231 to 524 breaks the parent prefix');
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '524'))$q$, v_c, (select id from public.accounts where company_id = v_c and code = '5231'))) @> '[{"field":"code","code":"level_mismatch"}]'::jsonb, 'recoding 5231 to 524 breaks the parent prefix (level_mismatch)');
   v_leaf := (public.account_upsert(v_c, jsonb_build_object('code', '5232', 'name_ar', 'للنقل', 'type', 'expense', 'parent_id', v_523)) ->> 'id')::uuid;
-  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L))$q$, v_c, v_leaf, v_522),
-    'P0001', 'VALIDATION_FAILED', 'moving 5232 under 522 without a new code is rejected');
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L))$q$, v_c, v_leaf, v_522)) @> '[{"field":"code","code":"level_mismatch"}]'::jsonb, 'moving 5232 under 522 without a new code is rejected (level_mismatch)');
   return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L, 'code', '5230'))$q$, v_c, v_leaf, v_523),
     'a matching code under the same parent is accepted');
   return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L, 'code', '5239'))$q$, v_c, v_leaf, v_523),
     'recode with the parent restated is accepted');
   return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance) values (%L, '5A', 'x', 'asset', 'debit')$q$, v_c),
     '23514', null, 'the table check allows digits only');
+
+  -- a group that has children keeps its code and parent (no cascade)
+  declare
+    v_before jsonb; v_53 uuid := (select id from public.accounts where company_id = v_c and code = '53');
+  begin
+    select jsonb_agg(to_jsonb(a) order by a.code) into v_before from public.accounts a
+     where a.company_id = v_c and a.code like '523%';
+    return next ok(tests.acc_err(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '531', 'parent_id', %L))$q$, v_c, v_523, v_53))
+                   @> '[{"field":"code","code":"has_children"}]'::jsonb, 'moving 523 to 531 under 53 is refused with has_children');
+    return next ok(tests.acc_err(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '524'))$q$, v_c, v_523))
+                   @> '[{"field":"code","code":"has_children"}]'::jsonb, 're-coding 523 alone is refused with has_children');
+    return next ok(tests.acc_err(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L))$q$, v_c, v_523, v_5))
+                   @> '[{"field":"code","code":"has_children"}]'::jsonb, 'moving 523 alone is refused with has_children');
+    return next is((select jsonb_agg(to_jsonb(a) order by a.code) from public.accounts a where a.company_id = v_c and a.code like '523%'),
+                   v_before, 'the group and its children are unchanged');
+    return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '523', 'parent_id', %L, 'name_ar', 'اسم آخر'))$q$, v_c, v_523, v_52),
+      'restating the same code and parent on a group with children is fine');
+    -- a childless group can still be re-coded
+    return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '7'))$q$, v_c, v_root), 'a childless group can be re-coded');
+    return next is((select code from public.accounts where id = v_root), '7', 'and now has the new code');
+  end;
 end $$;

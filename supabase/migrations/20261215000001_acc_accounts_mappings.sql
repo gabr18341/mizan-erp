@@ -420,6 +420,15 @@ begin
     end if;
   end if;
 
+  -- a group with children keeps its code and parent: children's codes extend it, so re-coding or moving it
+  -- would silently break the code = level rule below it (no cascade)
+  if v_id is not null
+     and (v_code is distinct from v_cur.code and v_code is not null
+          or (p_account ? 'parent_id' and v_parent is distinct from v_cur.parent_id))
+     and exists (select 1 from public.accounts c where c.company_id = p_company_id and c.parent_id = v_id) then
+    v_errors := v_errors || jsonb_build_object('field', 'code', 'code', 'has_children');
+  end if;
+
   if v_id is not null then
     -- system accounts keep their nature: the engine posts to them with a fixed meaning
     if v_cur.system_key is not null then
