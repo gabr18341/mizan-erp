@@ -3,6 +3,8 @@
 -- the RPCs fiscal_period_close / fiscal_period_reopen, gives every existing company its current fiscal year,
 -- and re-defines onboarding_create_company (same signature) to create the year and its 12 periods.
 -- fiscal_year_close needs the journal engine and is added in Task 4.
+-- Decisions: a date with no period => VALIDATION_FAILED (no_fiscal_period); first_open_date with no open period on or
+-- after the date => PERIOD_CLOSED (no_open_period); close/reopen are idempotent; reopen is owner-only with a reason.
 -- The onboarding body below is an exact copy of its latest definition (20261215000001_acc_accounts_mappings.sql)
 -- plus the block marked "T002 Task 2".
 
