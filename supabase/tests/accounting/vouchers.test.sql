@@ -1158,3 +1158,53 @@ begin
       select company_id, branch_id, type, 'posted', number, voucher_date, cash_account_id, counter_account_id, currency, exchange_rate, amount, amount_base, posted_at, journal_entry_id
         from public.vouchers where id = %L$q$, v_id), '23505', null, 'number is unique per company');
 end $$;
+
+-- ------------------------------------------------------------------ cancelling a settlement restores party and fx balances
+create or replace function tests.test_vouchers_19_cancel_restores_balances()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.vc_new('vc19@x.test', 2700); v_c uuid := (r ->> 'company')::uuid; v_sdg uuid := (r ->> 'box')::uuid;
+  v_party uuid; v_doc uuid; v_id uuid; vv public.vouchers; v_k text; v_t text; v_pk text; v_fx text; v_cash_before numeric; v_pb numeric; v_pu numeric; v_fb numeric;
+  v_orig int; v_mirror int;
+begin
+  perform tests.vc_fake_docs();
+  foreach v_t in array array['payment', 'receipt'] loop
+    v_party := gen_random_uuid();
+    v_pk := case when v_t = 'payment' then 'ap' else 'ar' end;
+    v_fx := case when v_t = 'payment' then 'fx_loss' else 'fx_gain' end;
+    v_doc := tests.vc_inv(v_c, v_party, case when v_t = 'payment' then 'purchase' else 'sales' end, 'USD', 2500, 100);
+    v_pb := tests.vc_pbase(v_c, v_pk, v_party); v_pu := tests.vc_pusd(v_c, v_pk, v_party);
+    v_fb := tests.jv_bal(v_c, tests.acc_id(v_c, v_fx)); v_cash_before := tests.jv_bal(v_c, tests.acc_id(v_c, 'cash'));
+
+    v_id := tests.vc_post(v_c, jsonb_build_object('type', v_t, 'cash_account_id', v_sdg, 'party_type', case when v_t = 'payment' then 'supplier' else 'customer' end,
+              'party_id', v_party, 'amount', 270000, 'allocations', jsonb_build_array(jsonb_build_object(
+                'document_type', case when v_t = 'payment' then 'test_purchase_doc' else 'test_sales_doc' end, 'document_id', v_doc, 'amount', 100))));
+    return next is(tests.vc_pbase(v_c, v_pk, v_party), 0::numeric, v_t || ': settled, the party account is clear in base');
+    return next isnt(tests.jv_bal(v_c, tests.acc_id(v_c, v_fx)), v_fb, v_t || ': the fx account moved');
+    perform public.voucher_cancel(v_c, v_id, 'إلغاء');
+    select * into vv from public.vouchers where id = v_id;
+
+    return next is(tests.vc_pbase(v_c, v_pk, v_party), v_pb, v_t || ': party base balance back to its pre-voucher value');
+    return next is(tests.vc_pusd(v_c, v_pk, v_party), v_pu, v_t || ': party USD balance back to its pre-voucher value');
+    return next is(tests.jv_bal(v_c, tests.acc_id(v_c, v_fx)), v_fb, v_t || ': ' || v_fx || ' back to its pre-voucher balance');
+    return next is(tests.jv_bal(v_c, tests.acc_id(v_c, 'cash')), v_cash_before, v_t || ': the cash box is back');
+    return next is(vv.status, 'cancelled', v_t || ': voucher cancelled');
+    return next is((select status from public.journal_entries where id = vv.journal_entry_id), 'reversed', v_t || ': its entry is reversed');
+    return next is((select reversal_of from public.journal_entries where id = vv.reversal_entry_id), vv.journal_entry_id, v_t || ': the reversal points at the entry');
+
+    -- the reversal mirrors the original line by line: same account, branch, party, currency, amount_currency, rate; sides swapped
+    select count(*)::int into v_orig from public.journal_lines where entry_id = vv.journal_entry_id;
+    select count(*)::int into v_mirror
+      from public.journal_lines o join public.journal_lines x
+        on x.entry_id = vv.reversal_entry_id and x.account_id = o.account_id and x.branch_id = o.branch_id
+       and x.party_id is not distinct from o.party_id and x.party_type is not distinct from o.party_type
+       and x.currency = o.currency and x.amount_currency = o.amount_currency and x.exchange_rate = o.exchange_rate
+       and x.debit = o.credit and x.credit = o.debit
+     where o.entry_id = vv.journal_entry_id;
+    return next is(v_orig, 4, v_t || ': the settlement entry has the cash, party (USD), adjustment and fx lines');
+    return next is(v_mirror, v_orig, v_t || ': every original line has its mirror in the reversal');
+    return next is((select count(*)::int from public.journal_lines where entry_id = vv.reversal_entry_id), v_orig, v_t || ': and the reversal has no other line');
+    return next is(private.document_allocated(v_c, case when v_t = 'payment' then 'test_purchase_doc' else 'test_sales_doc' end, v_doc), 0::numeric,
+      v_t || ': the document is open again');
+  end loop;
+end $$;
