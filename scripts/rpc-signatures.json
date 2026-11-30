@@ -150,8 +150,26 @@
     "security_definer": true
   },
   {
+    "name": "opening_balances_apply",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "opening_balances_validate",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "role_override_set",
     "args": "p_company_id uuid, p_role text, p_permission text, p_granted boolean",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "tax_upsert",
+    "args": "p_company_id uuid, p_tax jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
