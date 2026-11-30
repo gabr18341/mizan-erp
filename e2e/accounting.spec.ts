@@ -113,6 +113,7 @@ test.describe("accounting screens (no database needed)", () => {
     await expect(pairs).toHaveCount(2);
     await expect(pairs.first()).toContainText("غير مطابق — الفرق 50,000.00");
     await expect(pairs.nth(1)).toContainText("مطابق");
+    await expect(page.getByTestId("interbranch-pairs-legend")).toContainText("موجب = له على الفرع المقابل");
     await expect(page.getByTestId("interbranch-total")).toContainText("رصيد الشركة (يجب أن يكون صفراً)");
     await expect(page.getByTestId("interbranch-warning")).toContainText("50,000.00");
 
