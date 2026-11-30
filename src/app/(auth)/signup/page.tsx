@@ -2,9 +2,12 @@ import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { Banner } from "@/components/ui/Banner";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { SignupForm } from "@/features/platform/components/SignupForm";
 import { platformService } from "@/features/platform/service";
+import { bookingUrl, signupOpen } from "@/features/platform/signup-gate";
 import { safeNext } from "@/lib/actions/safe-next";
 
 export default function SignupPage({ searchParams }: PageProps<"/signup">) {
@@ -24,7 +27,16 @@ async function Signup({ searchParams }: { searchParams: Promise<Record<string, s
     <Card>
       <div className="mz-stack">
         <h1 className="mz-h-page">{t("title")}</h1>
-        <SignupForm next={next} />
+        {signupOpen ? (
+          <SignupForm next={next} />
+        ) : (
+          <>
+            <Banner tone="warn">{t("closed")}</Banner>
+            <Button variant="primary" block href={bookingUrl(t("bookingText"))}>
+              {t("bookViaWhatsapp")}
+            </Button>
+          </>
+        )}
         <p className="mz-meta">
           {t("hasAccount")}{" "}
           <Link className="mz-link" href={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`}>
