@@ -17,7 +17,7 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.acc_new_company('per1@x.test'); v_c uuid := (r ->> 'company')::uuid;
   v_year int := extract(year from (now() at time zone 'Africa/Khartoum'))::int;
-  v_fy public.fiscal_years;
+  v_fy public.fiscal_years; v_req uuid; v_u uuid; v_r1 jsonb; v_r2 jsonb;
 begin
   select * into v_fy from public.fiscal_years where company_id = v_c;
   return next is((select count(*)::int from public.fiscal_years where company_id = v_c), 1, 'one fiscal year');
@@ -44,9 +44,16 @@ begin
     'every period is exactly one calendar month');
 
   -- a replay with the same request_id returns the original company and creates no second year
-  perform public.onboarding_create_company(jsonb_build_object(
-    'request_id', gen_random_uuid(), 'name', 'x', 'branch_name', 'y'));
-  return next is((select count(*)::int from public.fiscal_years where company_id = v_c), 1, 'still one year for the first company');
+  v_req := gen_random_uuid();
+  v_u := tests.create_user('per1b@x.test');
+  perform tests.set_claims(v_u);
+  v_r1 := public.onboarding_create_company(jsonb_build_object('request_id', v_req, 'name', 'x', 'branch_name', 'y'));
+  v_r2 := public.onboarding_create_company(jsonb_build_object('request_id', v_req, 'name', 'x', 'branch_name', 'y'));
+  return next is(v_r2 ->> 'company_id', v_r1 ->> 'company_id', 'replay returns the same company');
+  return next is((select count(*)::int from public.fiscal_years where company_id = (v_r1 ->> 'company_id')::uuid), 1,
+    'replay creates no second year');
+  return next is((select count(*)::int from public.fiscal_periods where company_id = (v_r1 ->> 'company_id')::uuid), 12,
+    'replay creates no extra periods');
 end $$;
 
 -- ------------------------------------------------------------------ assert_period_open

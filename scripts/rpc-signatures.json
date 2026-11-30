@@ -66,6 +66,18 @@
     "security_definer": true
   },
   {
+    "name": "fiscal_period_close",
+    "args": "p_company_id uuid, p_period_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "fiscal_period_reopen",
+    "args": "p_company_id uuid, p_period_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "member_accept_invite",
     "args": "p_token text",
     "returns": "jsonb",

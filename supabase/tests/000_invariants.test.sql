@@ -232,7 +232,8 @@ declare
   v_intended constant text[] := array[
     'plans', 'companies', 'branches', 'warehouses', 'roles', 'role_permissions',
     'member_branches', 'company_role_overrides', 'pos_terminals', 'profiles',
-    'subscription_events', 'document_sequences', 'accounts', 'account_mappings'];
+    'subscription_events', 'document_sequences', 'accounts', 'account_mappings',
+    'fiscal_years', 'fiscal_periods'];
   v_privs text[] := array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 begin
   if current_setting('server_version_num')::int >= 170000 then
