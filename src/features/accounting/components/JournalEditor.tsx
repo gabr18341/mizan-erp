@@ -174,7 +174,7 @@ export function JournalEditor({
               <div key={l.key} className="mz-line" data-testid={`journal-line-${n}`}>
                 <LineField id={`${ids}-a${l.key}`} label={`${t("account")} — ${t("line", { n })}`} first={i === 0} short={t("account")}
                   error={lineError(i, "accountId")}>
-                  <select id={`${ids}-a${l.key}`} className="mz-field__input" value={l.accountId} disabled={readOnly}
+                  <select id={`${ids}-a${l.key}`} aria-label={`${t("account")} — ${t("line", { n })}`} className="mz-field__input" value={l.accountId} disabled={readOnly}
                     onChange={(e) => update(l.key, { accountId: e.target.value })} aria-invalid={lineError(i, "accountId") ? true : undefined}>
                     <option value="">{t("accountChoose")}</option>
                     {postable.map((a) => (
@@ -184,17 +184,17 @@ export function JournalEditor({
                 </LineField>
                 <LineField id={`${ids}-d${l.key}`} label={`${t("debit")} — ${t("line", { n })}`} first={i === 0} short={t("debit")}
                   error={lineError(i, "debit") ?? lineError(i, "amount")}>
-                  <input id={`${ids}-d${l.key}`} className="mz-field__input" inputMode="decimal" dir="ltr" autoComplete="off"
+                  <input id={`${ids}-d${l.key}`} aria-label={`${t("debit")} — ${t("line", { n })}`} className="mz-field__input" inputMode="decimal" dir="ltr" autoComplete="off"
                     value={l.debit} disabled={readOnly} onChange={(e) => update(l.key, { debit: e.target.value })} />
                 </LineField>
                 <LineField id={`${ids}-c${l.key}`} label={`${t("credit")} — ${t("line", { n })}`} first={i === 0} short={t("credit")}
                   error={lineError(i, "credit")}>
-                  <input id={`${ids}-c${l.key}`} className="mz-field__input" inputMode="decimal" dir="ltr" autoComplete="off"
+                  <input id={`${ids}-c${l.key}`} aria-label={`${t("credit")} — ${t("line", { n })}`} className="mz-field__input" inputMode="decimal" dir="ltr" autoComplete="off"
                     value={l.credit} disabled={readOnly} onChange={(e) => update(l.key, { credit: e.target.value })} />
                 </LineField>
                 <LineField id={`${ids}-m${l.key}`} label={`${t("memo")} — ${t("line", { n })}`} first={i === 0} short={t("memo")}
                   error={lineError(i, "memo")}>
-                  <input id={`${ids}-m${l.key}`} className="mz-field__input" value={l.memo} maxLength={500} disabled={readOnly}
+                  <input id={`${ids}-m${l.key}`} aria-label={`${t("memo")} — ${t("line", { n })}`} className="mz-field__input" value={l.memo} maxLength={500} disabled={readOnly}
                     onChange={(e) => update(l.key, { memo: e.target.value })} />
                 </LineField>
                 {readOnly ? <span /> : (
@@ -253,15 +253,17 @@ export function JournalEditor({
   );
 }
 
-/** One cell of a line: the label is visible on a phone (and on the first desktop row), screen-reader-only otherwise. */
-function LineField({ id, label, short, first, error, children }: {
-  id: string; label: string; short: string; first: boolean; error?: string; children: ReactNode;
+/**
+ * One cell of a line: the column name is visible on a phone (and on the first desktop row), hidden otherwise; the
+ * control itself carries the full name («الحساب — السطر 2») in aria-label.
+ */
+function LineField({ id, short, first, error, children }: {
+  id: string; label?: string; short: string; first: boolean; error?: string; children: ReactNode;
 }) {
   return (
     <div className={`mz-field${error ? " mz-field--error" : ""}`}>
       <label htmlFor={id} className={`mz-field__label mz-line__label${first ? " is-first" : ""}`}>
-        <span aria-hidden="true">{short}</span>
-        <span className="mz-sr">{label}</span>
+        {short}
       </label>
       {children}
       {error ? <span className="mz-field__hint" role="alert">{error}</span> : null}

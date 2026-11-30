@@ -88,6 +88,10 @@ test.describe("accounting screens (no database needed)", () => {
 
   test("journal editor: unbalanced => post disabled and the difference shown; balanced => post enabled", async ({ page }) => {
     await page.goto("/design/journal");
+    // Every line control is reachable by its full name (the same locators the DB flow uses).
+    await expect(page.getByLabel("مدين — السطر 1", { exact: true })).toHaveValue("600000");
+    await expect(page.getByLabel("الحساب — السطر 3", { exact: true })).toHaveValue(/.+/);
+    await page.getByLabel("دائن — السطر 3", { exact: true }).fill("٦٤٠٬٠٠٠");
     await expect(page.getByTestId("journal-difference")).toContainText("5,000.00");
     await expect(page.getByRole("button", { name: "رحّل القيد" })).toBeDisabled();
     await page.goto("/design/journal-balanced");
