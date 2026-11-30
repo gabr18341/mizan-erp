@@ -55,8 +55,9 @@ $$;
 
 -- ================================================================ private.current_rate
 -- The rate in force at p_at: SDG is always 1; otherwise the latest row with effective_at <= p_at. Two rates on the
--- same day are two rows, the later one wins. No rate (or none yet at p_at) => VALIDATION_FAILED {field: exchange_rate}.
-create or replace function private.current_rate(p_company uuid, p_currency text, p_at timestamptz default now())
+-- same day are two rows, the later one wins. The default instant is clock_timestamp() (not now()) so a rate set earlier
+-- in the same transaction is already in force. No rate (or none yet at p_at) => VALIDATION_FAILED {field: exchange_rate}.
+create or replace function private.current_rate(p_company uuid, p_currency text, p_at timestamptz default clock_timestamp())
 returns numeric
 language plpgsql stable security definer set search_path = ''
 as $$
@@ -74,7 +75,7 @@ begin
 
   select x.rate into v_rate
     from public.exchange_rates x
-   where x.company_id = p_company and x.currency = p_currency and x.effective_at <= coalesce(p_at, now())
+   where x.company_id = p_company and x.currency = p_currency and x.effective_at <= coalesce(p_at, clock_timestamp())
    order by x.effective_at desc, x.created_at desc, x.id desc
    limit 1;
   if v_rate is null then
@@ -88,12 +89,12 @@ end $$;
 -- ================================================================ private.rate_age_minutes
 -- Whole minutes between the rate in force at p_at and p_at (SDG: 0). null when there is no rate. The engine raises
 -- the RATE_STALE warning when this exceeds 1440 (24 hours).
-create or replace function private.rate_age_minutes(p_company uuid, p_currency text, p_at timestamptz default now())
+create or replace function private.rate_age_minutes(p_company uuid, p_currency text, p_at timestamptz default clock_timestamp())
 returns int
 language plpgsql stable security definer set search_path = ''
 as $$
 declare
-  v_at timestamptz := coalesce(p_at, now());
+  v_at timestamptz := coalesce(p_at, clock_timestamp());
   v_eff timestamptz;
 begin
   if p_currency = 'SDG' then
