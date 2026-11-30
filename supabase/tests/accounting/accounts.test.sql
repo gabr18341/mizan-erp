@@ -20,28 +20,31 @@ create or replace function tests.acc_id(p_company uuid, p_key text)
 returns uuid language sql as
 $$ select id from public.accounts where company_id = p_company and system_key = p_key $$;
 
--- ------------------------------------------------------------------ 22 system keys, once each
+-- ------------------------------------------------------------------ 24 system keys, once each
 create or replace function tests.test_accounts_01_system_keys_once()
 returns setof text language plpgsql as $$
 declare
   v_keys constant text[] := array['cash','bank_default','ar','ap','inventory','cogs','sales','sales_returns',
-    'sales_discount','tax_output','tax_input','fx_diff','rounding','cash_over_short','inventory_loss',
+    'sales_discount','tax_output','tax_input','fx_gain','fx_loss','rounding','cash_over_short','inventory_loss',
     'inventory_adjust','goods_in_transit','salaries_expense','salaries_payable','employee_advances',
-    'opening_balance','retained_earnings'];
+    'opening_balance','retained_earnings','current_year_earnings'];
   v_k text; v_c uuid; v_act text;
 begin
   foreach v_act in array array['supermarket', 'wholesale', 'other'] loop
     v_c := (tests.acc_new_company('acc1' || v_act || '@x.test', v_act) ->> 'company')::uuid;
-    return next is(cardinality(v_keys), 22, 'the list under test has 22 keys');
+    return next is(cardinality(v_keys), 24, 'the list under test has 24 keys');
     foreach v_k in array v_keys loop
       return next is((select count(*)::int from public.accounts where company_id = v_c and system_key = v_k), 1,
         v_act || ': system key ' || v_k || ' exactly once');
     end loop;
-    return next is((select count(*)::int from public.accounts where company_id = v_c and system_key is not null), 22,
+    return next is((select count(*)::int from public.accounts where company_id = v_c and system_key is not null), 24,
       v_act || ': no other system keys');
     return next is((select count(*)::int from public.accounts
                      where company_id = v_c and system_key is not null and (is_group or not is_active)), 0,
       v_act || ': system accounts are active postable accounts');
+    return next is((select count(*)::int from public.accounts where company_id = v_c),
+                   case when v_act = 'wholesale' then 123 else 121 end,
+                   v_act || ': account count (121 supermarket/other, 123 wholesale)');
   end loop;
 end $$;
 
@@ -53,17 +56,17 @@ declare
   v_w uuid := (tests.acc_new_company('acc2w@x.test', 'wholesale') ->> 'company')::uuid;
   v_o uuid := (tests.acc_new_company('acc2o@x.test', 'other') ->> 'company')::uuid;
 begin
-  return next is((select count(*)::int from private.coa_templates where activity_type = 'supermarket' and system_key is not null), 22,
-    'supermarket template has the 22 system keys');
-  return next is((select count(*)::int from private.coa_templates where activity_type = 'wholesale' and system_key is not null), 22,
-    'wholesale template has the same 22 system keys');
+  return next is((select count(*)::int from private.coa_templates where activity_type = 'supermarket' and system_key is not null), 24,
+    'supermarket template has the 24 system keys');
+  return next is((select count(*)::int from private.coa_templates where activity_type = 'wholesale' and system_key is not null), 24,
+    'wholesale template has the same 24 system keys');
   return next is((select count(*)::int from private.coa_templates where activity_type not in ('supermarket', 'wholesale')), 0,
     'only the two templates exist');
   return next is((select count(*)::int from public.accounts where company_id = v_w and name_ar = 'عملاء الجملة'), 1,
     'wholesale has the wholesale-customers account');
-  return next is((select count(*)::int from public.accounts where company_id = v_w and name_ar = 'خصم كمية'), 1,
+  return next is((select count(*)::int from public.accounts where company_id = v_w and name_ar = 'خصم الكمية'), 1,
     'wholesale has the quantity-discount account');
-  return next is((select count(*)::int from public.accounts where company_id = v_s and name_ar in ('عملاء الجملة', 'خصم كمية')), 0,
+  return next is((select count(*)::int from public.accounts where company_id = v_s and name_ar in ('عملاء الجملة', 'خصم الكمية')), 0,
     'supermarket has neither');
   return next is((select count(*)::int from public.accounts where company_id = v_o),
                  (select count(*)::int from public.accounts where company_id = v_s),
@@ -88,11 +91,11 @@ returns setof text language plpgsql as $$
 declare
   v_c uuid := (tests.acc_new_company('acc3@x.test') ->> 'company')::uuid;
 begin
-  return next is((select count(*)::int from public.account_mappings where company_id = v_c), 22, '22 default mappings');
+  return next is((select count(*)::int from public.account_mappings where company_id = v_c), 24, '24 default mappings');
   return next is((select count(*)::int from public.account_mappings where company_id = v_c and branch_id is not null), 0,
     'all company-level');
   return next is((select count(*)::int from public.account_mappings m join public.accounts a on a.id = m.account_id
-                   where m.company_id = v_c and a.system_key = m.key), 22,
+                   where m.company_id = v_c and a.system_key = m.key), 24,
     'each key maps to the account with that system_key');
 end $$;
 
@@ -427,7 +430,7 @@ begin
 
   return next cmp_ok(v_own, '>', 20::bigint, 'member sees own accounts');
   return next is(v_other, 0::bigint, 'member sees no accounts of another company');
-  return next is(v_own_m, 22::bigint, 'member sees own mappings');
+  return next is(v_own_m, 24::bigint, 'member sees own mappings');
   return next is(v_other_m, 0::bigint, 'member sees no mappings of another company');
   return next is(v_ins, '42501', 'direct insert into accounts is denied');
   return next is(v_upd, '42501', 'direct update of accounts is denied');
@@ -450,15 +453,23 @@ declare
   v_ca uuid := (a ->> 'company')::uuid; v_cb uuid := (b ->> 'company')::uuid;
 begin
   perform tests.as_postgres();
-  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, system_key) values (%L, 'DUP1', 'x', 'asset', 'cash')$q$, v_ca),
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance, system_key) values (%L, 'DUP1', 'x', 'asset', 'debit', 'cash')$q$, v_ca),
     '23505', null, 'system_key is unique per company');
-  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type) values (%L, '1111', 'x', 'asset')$q$, v_ca),
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance) values (%L, '1111', 'x', 'asset', 'debit')$q$, v_ca),
     '23505', null, 'code is unique per company');
   return next is((select count(distinct company_id)::int from public.accounts where code = '1111' and company_id in (v_ca, v_cb)), 2,
     'the same code exists in two companies (uniqueness is per company)');
-  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, parent_id) values (%L, 'X9', 'x', 'asset', %L)$q$, v_ca, tests.acc_id(v_cb, 'cash')),
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance, parent_id) values (%L, 'X9', 'x', 'asset', 'debit', %L)$q$, v_ca, tests.acc_id(v_cb, 'cash')),
     '23503', null, 'parent must belong to the same company');
-  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type) values (%L, 'X8', 'x', 'bogus')$q$, v_ca), '23514', null, 'type check');
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance) values (%L, 'X8', 'x', 'bogus', 'debit')$q$, v_ca), '23514', null, 'type check');
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance) values (%L, 'X7', 'x', 'asset', 'left')$q$, v_ca),
+    '23514', null, 'normal_balance check');
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type) values (%L, 'X6', 'x', 'asset')$q$, v_ca),
+    '23502', null, 'normal_balance is required');
+  return next throws_ok($q$insert into private.coa_templates (activity_type, code, name_ar, name_en, type, is_group, normal_balance) values ('supermarket', 'ZZ', 'x', 'x', 'asset', false, 'left')$q$,
+    '23514', null, 'template normal_balance check');
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance, system_key) values (%L, 'X5', 'x', 'asset', 'debit', 'fx_diff')$q$, v_ca),
+    '23514', null, 'fx_diff is no longer a system key');
   return next throws_ok(format($q$insert into public.account_mappings (company_id, key, account_id) values (%L, 'sales', %L)$q$, v_ca, tests.acc_id(v_ca, 'sales')),
     '23505', null, 'one company-level mapping per key');
   return next throws_ok(format($q$insert into public.account_mappings (company_id, branch_id, key, account_id) values (%L, %L, 'sales', %L)$q$,
@@ -467,4 +478,84 @@ begin
   return next throws_ok(format($q$insert into public.account_mappings (company_id, branch_id, key, account_id) values (%L, %L, 'sales', %L)$q$,
       v_ca, (b ->> 'branch')::uuid, tests.acc_id(v_ca, 'sales')),
     '23503', null, 'mapping branch must belong to the same company');
+end $$;
+
+-- ------------------------------------------------------------------ owner-approved chart (Task 1b)
+create or replace function tests.test_accounts_12_owner_chart()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('acc12s@x.test', 'supermarket'); v_s uuid := (r ->> 'company')::uuid;
+  w jsonb := tests.acc_new_company('acc12w@x.test', 'wholesale'); v_w uuid := (w ->> 'company')::uuid;
+  v_detail text; v_parent uuid; v_child uuid; v_credit_parent uuid; v_child2 uuid; v_explicit uuid;
+begin
+  perform tests.set_claims((r ->> 'user')::uuid);
+  -- spot checks
+  return next is((select name_ar || '/' || name_en || '/' || system_key from public.accounts where company_id = v_s and code = '1111'),
+    'الخزينة الرئيسية/Main Cash Box/cash', '1111 is the main cash box with key cash');
+  return next is((select normal_balance from public.accounts where company_id = v_s and code = '122'), 'credit', '122 is credit');
+  return next is((select type from public.accounts where company_id = v_s and code = '122'), 'asset', '122 sits under assets');
+  return next is((select normal_balance from public.accounts where company_id = v_s and code = '4121'), 'debit', '4121 is debit');
+  return next is((select normal_balance from public.accounts where company_id = v_s and code = '3311'), 'debit', '3311 is debit');
+  return next is((select name_ar from public.accounts where company_id = v_s and code = '2134'), 'زكاة مستحقة', '2134 zakat payable');
+  return next is((select name_ar from public.accounts where company_id = v_s and code = '5518'), 'مصروف الزكاة', '5518 zakat expense');
+  return next is((select a.code from public.account_mappings m join public.accounts a on a.id = m.account_id
+                   where m.company_id = v_s and m.key = 'fx_gain'), '4211', 'fx_gain maps to 4211');
+  return next is((select a.code from public.account_mappings m join public.accounts a on a.id = m.account_id
+                   where m.company_id = v_s and m.key = 'fx_loss'), '5511', 'fx_loss maps to 5511');
+  return next is((select code from public.accounts where company_id = v_s and system_key = 'current_year_earnings'), '3213',
+    'current_year_earnings is 3213');
+  return next is((select count(*)::int from public.account_mappings where company_id = v_s and key = 'fx_diff'), 0, 'no fx_diff mapping');
+  return next is((select count(*)::int from public.accounts where company_id = v_s and normal_balance is null), 0, 'normal_balance copied for every account');
+
+  -- reserved codes: the wholesale-only codes cannot be created in a supermarket company
+  begin
+    perform public.account_upsert(v_s, '{"code":"1133","name_ar":"x","type":"asset"}');
+    return next fail('expected VALIDATION_FAILED');
+  exception when others then
+    get stacked diagnostics v_detail = pg_exception_detail;
+    return next is(sqlerrm, 'VALIDATION_FAILED', 'supermarket cannot create 1133');
+    return next ok((v_detail::jsonb -> 'errors') @> '[{"field":"code","code":"reserved"}]'::jsonb, 'detail code/reserved');
+  end;
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"4123","name_ar":"x","type":"revenue"}')$q$, v_s),
+    'P0001', 'VALIDATION_FAILED', 'supermarket cannot create 4123');
+  -- renaming a code into a reserved one is refused too
+  v_parent := (public.account_upsert(v_s, '{"code":"9900","name_ar":"x","type":"asset"}') ->> 'id')::uuid;
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '1133'))$q$, v_s, v_parent),
+    'P0001', 'VALIDATION_FAILED', 'recoding into a reserved code is refused');
+  return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'name_ar', 'اسم جديد'))$q$, v_s, v_parent),
+    'updating without touching the code is fine');
+  -- the wholesale company already has 1133 and 4123 from its own template
+  return next is((select count(*)::int from public.accounts where company_id = v_w and code in ('1133', '4123')), 2, 'wholesale has 1133 and 4123');
+  perform tests.set_claims((w ->> 'user')::uuid);
+  return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', (select id from public.accounts where company_id = %L and code = '1133'), 'name_ar', 'عملاء الجملة 2'))$q$, v_w, v_w),
+    'wholesale can edit its own 1133');
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"1133","name_ar":"x","type":"asset"}')$q$, v_w),
+    'P0001', 'DUPLICATE', 'wholesale re-creating 1133 is a plain duplicate, not reserved');
+
+  -- normal_balance: inherited from the parent when absent, explicit wins, invalid refused
+  perform tests.set_claims((r ->> 'user')::uuid);
+  v_credit_parent := (select id from public.accounts where company_id = v_s and code = '122');
+  v_child := (public.account_upsert(v_s, jsonb_build_object('code', '1221', 'name_ar', 'إهلاك', 'type', 'asset', 'parent_id', v_credit_parent)) ->> 'id')::uuid;
+  return next is((select normal_balance from public.accounts where id = v_child), 'credit', 'a new child inherits the parent normal_balance');
+  v_explicit := (public.account_upsert(v_s, jsonb_build_object('code', '1222', 'name_ar', 'صريح', 'type', 'asset', 'parent_id', v_credit_parent, 'normal_balance', 'debit')) ->> 'id')::uuid;
+  return next is((select normal_balance from public.accounts where id = v_explicit), 'debit', 'an explicit normal_balance wins');
+  v_child2 := (public.account_upsert(v_s, '{"code":"9901","name_ar":"بلا أب","type":"revenue"}') ->> 'id')::uuid;
+  return next is((select normal_balance from public.accounts where id = v_child2), 'credit', 'without a parent it follows the type (revenue => credit)');
+  return next is((select normal_balance from public.accounts where id = v_parent), 'debit', 'without a parent it follows the type (asset => debit)');
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9902","name_ar":"x","type":"asset","normal_balance":"left"}')$q$, v_s),
+    'P0001', 'VALIDATION_FAILED', 'invalid normal_balance');
+  perform public.account_upsert(v_s, jsonb_build_object('id', v_child2, 'normal_balance', 'debit'));
+  return next is((select normal_balance from public.accounts where id = v_child2), 'debit', 'a plain account can change normal_balance');
+
+  -- system accounts: normal_balance is immutable
+  begin
+    perform public.account_upsert(v_s, jsonb_build_object('id', tests.acc_id(v_s, 'cash'), 'normal_balance', 'credit'));
+    return next fail('expected VALIDATION_FAILED');
+  exception when others then
+    get stacked diagnostics v_detail = pg_exception_detail;
+    return next is(sqlerrm, 'VALIDATION_FAILED', 'system account normal_balance is immutable');
+    return next ok((v_detail::jsonb -> 'errors') @> '[{"field":"normal_balance","code":"immutable"}]'::jsonb, 'detail normal_balance/immutable');
+  end;
+  return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'normal_balance', 'debit'))$q$, v_s, tests.acc_id(v_s, 'cash')),
+    'restating the same normal_balance on a system account is fine');
 end $$;

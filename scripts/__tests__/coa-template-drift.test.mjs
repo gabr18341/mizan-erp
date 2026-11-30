@@ -1,0 +1,157 @@
+// Drift guard: the owner-approved chart (docs/accounting/chart-of-accounts.csv) and the SQL template rows in
+// migration 20261215000001 must be identical. No database needed.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const root = new URL('../../', import.meta.url);
+const read = (p) => readFileSync(fileURLToPath(new URL(p, root)), 'utf8');
+
+const FIELDS = ['code', 'parent_code', 'name_ar', 'name_en', 'type', 'is_group', 'normal_balance', 'system_key'];
+const EXPECTED_KEYS = [
+  'cash', 'bank_default', 'ar', 'ap', 'inventory', 'cogs', 'sales', 'sales_returns', 'sales_discount', 'tax_output',
+  'tax_input', 'fx_gain', 'fx_loss', 'rounding', 'cash_over_short', 'inventory_loss', 'inventory_adjust',
+  'goods_in_transit', 'salaries_expense', 'salaries_payable', 'employee_advances', 'opening_balance',
+  'retained_earnings', 'current_year_earnings',
+];
+
+// ---- CSV (no quoting in this file; asserted below)
+function parseCsv(text) {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
+  const header = lines[0].split(',');
+  assert.deepEqual(header, ['activity', 'code', 'parent_code', 'name_ar', 'name_en', 'type', 'is_group', 'normal_balance', 'system_key', 'source']);
+  return lines.slice(1).map((l, i) => {
+    assert.ok(!l.includes('"'), `CSV row ${i + 2} uses quotes; extend the parser`);
+    const f = l.split(',');
+    assert.equal(f.length, header.length, `CSV row ${i + 2} has ${f.length} fields`);
+    return Object.fromEntries(header.map((h, j) => [h, f[j]]));
+  });
+}
+
+// ---- SQL tuples: ('a', null, true, 'it''s', ...)
+function parseTuples(body) {
+  const out = [];
+  let i = 0;
+  while (i < body.length) {
+    if (body[i] !== '(') { i++; continue; }
+    i++;
+    const vals = [];
+    for (;;) {
+      while (body[i] === ' ' || body[i] === '\n') i++;
+      if (body[i] === "'") {
+        let s = '';
+        i++;
+        for (;;) {
+          if (body[i] === "'" && body[i + 1] === "'") { s += "'"; i += 2; }
+          else if (body[i] === "'") { i++; break; }
+          else s += body[i++];
+        }
+        vals.push(s);
+      } else {
+        const m = /^(null|true|false)/.exec(body.slice(i));
+        assert.ok(m, `unexpected token near: ${body.slice(i, i + 30)}`);
+        vals.push(m[1] === 'null' ? null : m[1] === 'true');
+        i += m[1].length;
+      }
+      while (body[i] === ' ' || body[i] === '\n') i++;
+      if (body[i] === ',') { i++; continue; }
+      assert.equal(body[i], ')');
+      i++;
+      break;
+    }
+    out.push(vals);
+  }
+  return out;
+}
+
+function sqlTemplates() {
+  const sql = read('supabase/migrations/20261215000001_acc_accounts_mappings.sql');
+  const stmts = sql.match(/insert into private\.coa_templates[\s\S]*?;\n/g) ?? [];
+  assert.ok(stmts.length >= 2, 'template inserts not found');
+  const cols = '(activity_type, code, parent_code, name_ar, name_en, type, is_group, normal_balance, system_key)';
+  const byAct = { supermarket: [], wholesale: [] };
+  for (const st of stmts) {
+    assert.ok(st.startsWith(`insert into private.coa_templates ${cols}`), 'unexpected insert column list');
+    const rest = st.slice(st.indexOf(cols) + cols.length);
+    if (/^\s*values/.test(rest)) {
+      for (const v of parseTuples(rest)) {
+        assert.equal(v.length, 9);
+        byAct[v[0]].push(Object.fromEntries(FIELDS.map((f, j) => [f, v[j + 1]])));
+      }
+    } else {
+      // the wholesale template starts as a verbatim copy of the supermarket one
+      assert.ok(/select 'wholesale', t\.code, t\.parent_code, t\.name_ar, t\.name_en, t\.type, t\.is_group, t\.normal_balance, t\.system_key\s+from private\.coa_templates t where t\.activity_type = 'supermarket';/.test(rest),
+        'unexpected insert-select form');
+      byAct.wholesale.push(...byAct.supermarket.map((r) => ({ ...r })));
+    }
+  }
+  return byAct;
+}
+
+function csvTemplates() {
+  const byAct = { supermarket: [], wholesale: [] };
+  for (const r of parseCsv(read('docs/accounting/chart-of-accounts.csv'))) {
+    const row = {
+      code: r.code,
+      parent_code: r.parent_code === '' ? null : r.parent_code,
+      name_ar: r.name_ar,
+      name_en: r.name_en,
+      type: r.type,
+      is_group: r.is_group === 'true',
+      normal_balance: r.normal_balance,
+      system_key: r.system_key === '' ? null : r.system_key,
+    };
+    assert.ok(['true', 'false'].includes(r.is_group), `bad is_group for ${r.code}`);
+    assert.ok(r.activity === 'all' || r.activity === 'wholesale', `bad activity for ${r.code}`);
+    if (r.activity === 'all') byAct.supermarket.push(row);
+    byAct.wholesale.push(row);
+  }
+  // wholesale = the shared rows plus its own, shared first; sort both sides by code for the comparison
+  return byAct;
+}
+
+const byCode = (rows) => [...rows].sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+
+test('CSV has 123 rows: 121 shared + 2 wholesale-only', () => {
+  const rows = parseCsv(read('docs/accounting/chart-of-accounts.csv'));
+  assert.equal(rows.length, 123);
+  assert.equal(rows.filter((r) => r.activity === 'all').length, 121);
+  assert.deepEqual(rows.filter((r) => r.activity === 'wholesale').map((r) => r.code).sort(), ['1133', '4123']);
+});
+
+for (const act of ['supermarket', 'wholesale']) {
+  test(`${act}: migration template rows equal the CSV row for row (all 8 fields)`, () => {
+    const sql = byCode(sqlTemplates()[act]);
+    const csv = byCode(csvTemplates()[act]);
+    assert.equal(sql.length, csv.length);
+    for (let i = 0; i < csv.length; i++) assert.deepEqual(sql[i], csv[i], `row ${csv[i].code}`);
+  });
+
+  test(`${act}: codes unique, parents exist and are groups, keys valid`, () => {
+    const rows = sqlTemplates()[act];
+    const codes = new Set(rows.map((r) => r.code));
+    assert.equal(codes.size, rows.length, 'duplicate codes');
+    for (const r of rows) {
+      if (r.parent_code !== null) {
+        const p = rows.find((x) => x.code === r.parent_code);
+        assert.ok(p, `${r.code}: parent ${r.parent_code} missing`);
+        assert.ok(p.is_group, `${r.code}: parent ${r.parent_code} is not a group`);
+      }
+      if (r.system_key !== null) assert.ok(!r.is_group, `${r.code}: system account must not be a group`);
+      assert.ok(['debit', 'credit'].includes(r.normal_balance), `${r.code}: bad normal_balance`);
+    }
+    const keys = rows.map((r) => r.system_key).filter((k) => k !== null);
+    assert.equal(new Set(keys).size, keys.length, 'a system key is used twice');
+    assert.equal(new Set(keys).size, 24);
+    assert.deepEqual([...new Set(keys)].sort(), [...EXPECTED_KEYS].sort());
+  });
+}
+
+test('the migration check constraint and the test list name exactly the 24 keys', () => {
+  const sql = read('supabase/migrations/20261215000001_acc_accounts_mappings.sql');
+  const m = /system_key text check \(system_key in \(([\s\S]*?)\)\),/.exec(sql);
+  assert.ok(m, 'system_key check constraint not found');
+  const keys = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  assert.deepEqual([...keys].sort(), [...EXPECTED_KEYS].sort());
+});
