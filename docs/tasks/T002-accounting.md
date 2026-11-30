@@ -15,7 +15,7 @@
 - كل ما في T001 Global Constraints.
 - المبالغ `numeric(20,4)`، أسعار الصرف `numeric(20,8)`؛ التقريب half-up لخانتين في `private.round_money` و`src/lib/money` بنفس حالات الاختبار.
 - فرق التقريب في القيد ≤ 1 جنيه يذهب لحساب `rounding`، وأكبر منه ⇒ `UNBALANCED_ENTRY`.
-- الحسابات النظامية (`system_key`): `cash, bank_default, ar, ap, inventory, cogs, sales, sales_returns, sales_discount, tax_output, tax_input, fx_diff, rounding, cash_over_short, inventory_loss, inventory_adjust, goods_in_transit, salaries_expense, salaries_payable, employee_advances, opening_balance, retained_earnings` — لا تُحذف ولا تُعطّل.
+- الحسابات النظامية (`system_key`): `cash, bank_default, ar, ap, inventory, cogs, sales, sales_returns, sales_discount, tax_output, tax_input, fx_gain, fx_loss, rounding, cash_over_short, inventory_loss, inventory_adjust, goods_in_transit, salaries_expense, salaries_payable, employee_advances, opening_balance, retained_earnings, current_year_earnings` (24 مفتاحاً، شجرة المالك المعتمدة في `docs/accounting/chart-of-accounts.csv`؛ أرباح فروق العملة إلى `fx_gain` والخسائر إلى `fx_loss`) — لا تُحذف ولا تُعطّل.
 - سعر صرف أقدم من 24 ساعة ⇒ تحذير `RATE_STALE` لا خطأ.
 - المستند المرحّل لا يُعدّل؛ الإلغاء بقيد عكسي مرتبط بـ `reversal_of`.
 
@@ -108,7 +108,7 @@ e2e/accounting.spec.ts
 **Interfaces:**
 - Produces: `cash_accounts`, `vouchers`, `voucher_allocations`؛ onboarding ينشئ صندوق `SDG` للفرع الرئيسي، و`branch_upsert` ينشئ صندوقاً لكل فرع جديد (نفس التوقيعات).
 - Produces RPC: `voucher_save_draft(p_company_id, p_voucher jsonb)`, `voucher_post(p_company_id, p_voucher_id)`, `voucher_cancel(p_company_id, p_voucher_id, p_reason)` — `cash.vouchers.post`؛ النوع `expense` بإذن `cash.expense.post` (المالك ومدير الفرع) ويقبل `{category_account_id, amount, cash_account_id, note, attachment_path?}`؛ النوع `transfer` بين صندوقين/بنكين.
-- Produces: `private.allocate_settlement(p_company uuid, p_voucher uuid, p_allocations jsonb) returns numeric` — لكل تخصيص `{document_type, document_id, amount}` يحسب `fx_diff_base = round_money(amount × (rate_pay − rate_doc))` ويعيد المجموع لسطر `fx_diff` في القيد. يُستخدم في T004 (تحصيل) وT005 (سداد)؛ هنا يُختبر بمستند وهمي من مخطط `tests`.
+- Produces: `private.allocate_settlement(p_company uuid, p_voucher uuid, p_allocations jsonb) returns numeric` — لكل تخصيص `{document_type, document_id, amount}` يحسب `fx_diff_base = round_money(amount × (rate_pay − rate_doc))` ويعيد المجموع لسطر `fx_gain`/`fx_loss` في القيد. يُستخدم في T004 (تحصيل) وT005 (سداد)؛ هنا يُختبر بمستند وهمي من مخطط `tests`.
 
 - [ ] **Step 1: اختبارات:** مصروف كهرباء 50,000 من صندوق الفرع ⇒ قيد (مصروف مدين / صندوق دائن)؛ مدير فرع يصرف من صندوق فرع آخر ⇒ `BRANCH_OUT_OF_SCOPE`؛ تخصيص USD 100 بسعر مستند 2500 ودفع بسعر 2700 ⇒ `fx_diff_base = 20000` وسطر `fx_diff` دائن (خسارة للدائن/ربح للمدين حسب الطرف)؛ إلغاء سند ⇒ قيد عكسي؛ مرفق بمسار شركة أخرى ⇒ `VALIDATION_FAILED`.
 - [ ] **Step 2:** FAIL → **Step 3:** نفّذ → **Step 4:** PASS → **Step 5:** Commit `feat(accounting): cash accounts, vouchers, expenses and fx settlement`.

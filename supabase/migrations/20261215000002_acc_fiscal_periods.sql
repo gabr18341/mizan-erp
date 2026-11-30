@@ -364,12 +364,12 @@ begin
   -- Template by activity ('other' uses the supermarket one), then one company-level mapping per system key.
   -- Later T002 tasks append their onboarding steps below this block (fiscal year, cash box, ...).
   with t as (
-    select c.code, c.parent_code, c.name_ar, c.name_en, c.type, c.is_group, c.system_key,
+    select c.code, c.parent_code, c.name_ar, c.name_en, c.type, c.is_group, c.normal_balance, c.system_key,
            gen_random_uuid() as id
       from private.coa_templates c
      where c.activity_type = case when v_activity = 'wholesale' then 'wholesale' else 'supermarket' end)
-  insert into public.accounts (id, company_id, parent_id, code, name_ar, name_en, type, is_group, system_key, created_by)
-  select t.id, v_company, p.id, t.code, t.name_ar, t.name_en, t.type, t.is_group, t.system_key, v_uid
+  insert into public.accounts (id, company_id, parent_id, code, name_ar, name_en, type, is_group, normal_balance, system_key, created_by)
+  select t.id, v_company, p.id, t.code, t.name_ar, t.name_en, t.type, t.is_group, t.normal_balance, t.system_key, v_uid
     from t left join t p on p.code = t.parent_code;
 
   insert into public.account_mappings (company_id, branch_id, key, account_id, created_by)

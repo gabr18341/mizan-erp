@@ -119,7 +119,7 @@ begin
   return next ok((select is_active from public.accounts where id = tests.acc_id(v_c, 'cash')), 'system account still active');
 
   -- account with journal lines (journal_lines arrives in Task 4: stand-in with the one column the check reads)
-  v_line := (public.account_upsert(v_c, '{"code":"9001","name_ar":"عليه قيود","type":"expense"}') ->> 'id')::uuid;
+  v_line := (public.account_upsert(v_c, '{"code":"6","name_ar":"عليه قيود","type":"expense"}') ->> 'id')::uuid;
   create table if not exists public.journal_lines (account_id uuid not null);
   insert into public.journal_lines (account_id) values (v_line);
   return next throws_ok(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_line),
@@ -127,19 +127,19 @@ begin
   return next ok((select is_active from public.accounts where id = v_line), 'account with lines still active');
 
   -- mapped account
-  v_mapped := (public.account_upsert(v_c, '{"code":"9002","name_ar":"مربوط","type":"revenue"}') ->> 'id')::uuid;
+  v_mapped := (public.account_upsert(v_c, '{"code":"7","name_ar":"مربوط","type":"revenue"}') ->> 'id')::uuid;
   perform public.account_mapping_set(v_c, 'sales', v_mapped);
   return next throws_ok(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_mapped),
     'P0001', 'IN_USE', 'mapped account => IN_USE');
 
   -- group with an active child
-  v_parent := (public.account_upsert(v_c, '{"code":"9003","name_ar":"أب","type":"expense","is_group":true}') ->> 'id')::uuid;
-  v_child := (public.account_upsert(v_c, jsonb_build_object('code', '9004', 'name_ar', 'ابن', 'type', 'expense', 'parent_id', v_parent)) ->> 'id')::uuid;
+  v_parent := (public.account_upsert(v_c, '{"code":"8","name_ar":"أب","type":"expense","is_group":true}') ->> 'id')::uuid;
+  v_child := (public.account_upsert(v_c, jsonb_build_object('code', '81', 'name_ar', 'ابن', 'type', 'expense', 'parent_id', v_parent)) ->> 'id')::uuid;
   return next throws_ok(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_parent),
     'P0001', 'IN_USE', 'group with active child => IN_USE');
 
   -- plain account
-  v_plain := (public.account_upsert(v_c, '{"code":"9005","name_ar":"عادي","type":"expense"}') ->> 'id')::uuid;
+  v_plain := (public.account_upsert(v_c, '{"code":"9","name_ar":"عادي","type":"expense"}') ->> 'id')::uuid;
   return next is(public.account_deactivate(v_c, v_plain), jsonb_build_object('id', v_plain, 'is_active', false), 'plain account deactivates');
   return next ok(not (select is_active from public.accounts where id = v_plain), 'plain account inactive');
   return next is(public.account_deactivate(v_c, v_plain), jsonb_build_object('id', v_plain, 'is_active', false), 'deactivate is idempotent');
@@ -157,7 +157,7 @@ declare
   r jsonb := tests.acc_new_company('acc5@x.test'); v_c uuid := (r ->> 'company')::uuid;
   v_leaf uuid; v_grp uuid; v_sub uuid; v_row public.accounts; v_detail text; v_cash uuid := tests.acc_id(v_c, 'cash');
 begin
-  v_leaf := (public.account_upsert(v_c, '{"code":"9100","name_ar":"حساب","type":"asset"}') ->> 'id')::uuid;
+  v_leaf := (public.account_upsert(v_c, '{"code":"6","name_ar":"حساب","type":"asset"}') ->> 'id')::uuid;
   select * into v_row from public.accounts where id = v_leaf;
   return next is(v_row.currency, 'SDG', 'currency defaults to SDG');
   return next is(v_row.is_group, false, 'is_group defaults to false');
@@ -165,18 +165,18 @@ begin
 
   -- child under a non-group account
   begin
-    perform public.account_upsert(v_c, jsonb_build_object('code', '9101', 'name_ar', 'فرعي', 'type', 'asset', 'parent_id', v_leaf));
+    perform public.account_upsert(v_c, jsonb_build_object('code', '61', 'name_ar', 'فرعي', 'type', 'asset', 'parent_id', v_leaf));
     return next fail('expected VALIDATION_FAILED');
   exception when others then
     get stacked diagnostics v_detail = pg_exception_detail;
     return next is(sqlerrm, 'VALIDATION_FAILED', 'child under a non-group account => VALIDATION_FAILED');
     return next ok((v_detail::jsonb -> 'errors') @> '[{"field":"parent_id","code":"not_group"}]'::jsonb, 'detail names parent_id/not_group');
   end;
-  return next is((select count(*)::int from public.accounts where company_id = v_c and code = '9101'), 0, 'nothing was created');
+  return next is((select count(*)::int from public.accounts where company_id = v_c and code = '61'), 0, 'nothing was created');
 
   -- child under a group works; moving under a non-group fails
-  v_grp := (public.account_upsert(v_c, '{"code":"9200","name_ar":"مجموعة","type":"asset","is_group":true}') ->> 'id')::uuid;
-  v_sub := (public.account_upsert(v_c, jsonb_build_object('code', '9201', 'name_ar', 'تحتها', 'type', 'asset', 'parent_id', v_grp)) ->> 'id')::uuid;
+  v_grp := (public.account_upsert(v_c, '{"code":"7","name_ar":"مجموعة","type":"asset","is_group":true}') ->> 'id')::uuid;
+  v_sub := (public.account_upsert(v_c, jsonb_build_object('code', '71', 'name_ar', 'تحتها', 'type', 'asset', 'parent_id', v_grp)) ->> 'id')::uuid;
   return next is((select parent_id from public.accounts where id = v_sub), v_grp, 'child created under a group');
   return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L))$q$, v_c, v_sub, v_leaf),
     'P0001', 'VALIDATION_FAILED', 'moving under a non-group => VALIDATION_FAILED');
@@ -192,7 +192,7 @@ begin
 
   -- duplicate code
   begin
-    perform public.account_upsert(v_c, '{"code":"9100","name_ar":"مكرر","type":"asset"}');
+    perform public.account_upsert(v_c, '{"code":"6","name_ar":"مكرر","type":"asset"}');
     return next fail('expected DUPLICATE');
   exception when others then
     get stacked diagnostics v_detail = pg_exception_detail;
@@ -201,20 +201,20 @@ begin
   end;
 
   -- other validation
-  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9300","name_ar":"x","type":"income"}')$q$, v_c),
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9","name_ar":"x","type":"income"}')$q$, v_c),
     'P0001', 'VALIDATION_FAILED', 'bad type');
-  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9300","name_ar":"x","type":"asset","currency":"EUR"}')$q$, v_c),
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9","name_ar":"x","type":"asset","currency":"EUR"}')$q$, v_c),
     'P0001', 'VALIDATION_FAILED', 'bad currency');
   return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9 3","name_ar":"x","type":"asset"}')$q$, v_c),
     'P0001', 'VALIDATION_FAILED', 'bad code');
-  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9300","name_ar":"  ","type":"asset"}')$q$, v_c),
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9","name_ar":"  ","type":"asset"}')$q$, v_c),
     'P0001', 'VALIDATION_FAILED', 'blank name');
   return next throws_ok(format($q$select public.account_upsert(%L, '{"name_ar":"x","type":"asset"}')$q$, v_c),
     'P0001', 'VALIDATION_FAILED', 'code required on create');
   return next throws_ok(format($q$select public.account_upsert(%L, '[]')$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'payload must be an object');
   return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', gen_random_uuid(), 'name_ar', 'x'))$q$, v_c),
     'P0001', 'NOT_FOUND', 'unknown id => NOT_FOUND');
-  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '9301', 'name_ar', 'x', 'type', 'asset', 'parent_id', gen_random_uuid()))$q$, v_c),
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '9', 'name_ar', 'x', 'type', 'asset', 'parent_id', gen_random_uuid()))$q$, v_c),
     'P0001', 'VALIDATION_FAILED', 'unknown parent => VALIDATION_FAILED');
 
   -- update: rename a leaf, USD currency
@@ -239,7 +239,7 @@ declare
   r jsonb := tests.acc_new_company('acc5b@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid;
   v_map uuid; v_line uuid; v_free uuid; v_detail text;
 begin
-  v_map := (public.account_upsert(v_c, '{"code":"9800","name_ar":"مربوط","type":"asset"}') ->> 'id')::uuid;
+  v_map := (public.account_upsert(v_c, '{"code":"6","name_ar":"مربوط","type":"asset"}') ->> 'id')::uuid;
   perform public.account_mapping_set(v_c, 'cash', v_map, v_b);
   begin
     perform public.account_upsert(v_c, jsonb_build_object('id', v_map, 'is_group', true));
@@ -251,13 +251,13 @@ begin
   end;
   return next ok(not (select is_group from public.accounts where id = v_map), 'mapped account is still a leaf');
 
-  v_line := (public.account_upsert(v_c, '{"code":"9801","name_ar":"عليه قيود","type":"asset"}') ->> 'id')::uuid;
+  v_line := (public.account_upsert(v_c, '{"code":"7","name_ar":"عليه قيود","type":"asset"}') ->> 'id')::uuid;
   create table if not exists public.journal_lines (account_id uuid not null);
   insert into public.journal_lines (account_id) values (v_line);
   return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'is_group', true))$q$, v_c, v_line),
     'P0001', 'VALIDATION_FAILED', 'leaf with journal lines cannot become a group');
 
-  v_free := (public.account_upsert(v_c, '{"code":"9802","name_ar":"حر","type":"asset"}') ->> 'id')::uuid;
+  v_free := (public.account_upsert(v_c, '{"code":"8","name_ar":"حر","type":"asset"}') ->> 'id')::uuid;
   perform public.account_upsert(v_c, jsonb_build_object('id', v_free, 'is_group', true));
   return next ok((select is_group from public.accounts where id = v_free), 'an unused leaf can become a group');
 end $$;
@@ -271,7 +271,7 @@ declare
   v_co uuid := tests.acc_id(v_c, 'cash'); v_br uuid; v_detail text;
 begin
   insert into public.branches (id, company_id, code, name_ar) values (v_b2, v_c, 'B2', 'فرع ٢'), (v_b3, v_c, 'B3', 'فرع ٣');
-  v_br := (public.account_upsert(v_c, '{"code":"9400","name_ar":"صندوق الفرع الثاني","type":"asset"}') ->> 'id')::uuid;
+  v_br := (public.account_upsert(v_c, '{"code":"6","name_ar":"صندوق الفرع الثاني","type":"asset"}') ->> 'id')::uuid;
 
   return next is(private.mapped_account(v_c, v_b1, 'cash'), v_co, 'no branch mapping => company mapping');
   return next is(private.mapped_account(v_c, null, 'cash'), v_co, 'null branch => company mapping');
@@ -315,9 +315,9 @@ declare
 begin
   perform tests.set_claims((r ->> 'user')::uuid);
   v_grp := (select id from public.accounts where company_id = v_c and is_group limit 1);
-  v_off := (public.account_upsert(v_c, '{"code":"9500","name_ar":"معطل","type":"revenue"}') ->> 'id')::uuid;
+  v_off := (public.account_upsert(v_c, '{"code":"6","name_ar":"معطل","type":"revenue"}') ->> 'id')::uuid;
   perform public.account_deactivate(v_c, v_off);
-  v_ok := (public.account_upsert(v_c, '{"code":"9501","name_ar":"سليم","type":"revenue"}') ->> 'id')::uuid;
+  v_ok := (public.account_upsert(v_c, '{"code":"7","name_ar":"سليم","type":"revenue"}') ->> 'id')::uuid;
 
   return next throws_ok(format($q$select public.account_mapping_set(%L, 'sales', %L)$q$, v_c, v_grp), 'P0001', 'VALIDATION_FAILED', 'group account cannot be mapped');
   return next throws_ok(format($q$select public.account_mapping_set(%L, 'sales', %L)$q$, v_c, v_off), 'P0001', 'VALIDATION_FAILED', 'inactive account cannot be mapped');
@@ -344,20 +344,20 @@ begin
   perform tests.add_member(v_c, v_ext, 'external_accountant', null);
 
   perform tests.set_claims(v_cash_user);
-  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9600","name_ar":"x","type":"asset"}')$q$, v_c),
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"6","name_ar":"x","type":"asset"}')$q$, v_c),
     'P0001', 'INSUFFICIENT_PERMISSION', 'cashier account_upsert => INSUFFICIENT_PERMISSION');
   return next throws_ok(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_sales), 'P0001', 'INSUFFICIENT_PERMISSION', 'cashier account_deactivate');
   return next throws_ok(format($q$select public.account_mapping_set(%L, 'sales', %L)$q$, v_c, v_sales), 'P0001', 'INSUFFICIENT_PERMISSION', 'cashier account_mapping_set');
 
   perform tests.set_claims(v_out);
-  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9600","name_ar":"x","type":"asset"}')$q$, v_c),
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"6","name_ar":"x","type":"asset"}')$q$, v_c),
     'P0001', 'NOT_A_MEMBER', 'non-member => NOT_A_MEMBER');
   perform tests.set_claims(null);
-  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9600","name_ar":"x","type":"asset"}')$q$, v_c),
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"6","name_ar":"x","type":"asset"}')$q$, v_c),
     'P0001', 'NOT_AUTHENTICATED', 'no session => NOT_AUTHENTICATED');
 
   perform tests.set_claims(v_acc);
-  v_new := (public.account_upsert(v_c, '{"code":"9601","name_ar":"من المحاسب","type":"asset"}') ->> 'id')::uuid;
+  v_new := (public.account_upsert(v_c, '{"code":"6","name_ar":"من المحاسب","type":"asset"}') ->> 'id')::uuid;
   return next ok(v_new is not null, 'accountant can upsert');
   perform tests.set_claims(v_ext);
   return next lives_ok(format($q$select public.account_mapping_set(%L, 'sales', %L)$q$, v_c, v_sales), 'external accountant can set a mapping');
@@ -366,7 +366,7 @@ begin
   perform tests.as_postgres();
   update public.companies set status = 'read_only' where id = v_c;
   perform tests.set_claims(v_owner);
-  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9602","name_ar":"x","type":"asset"}')$q$, v_c), 'P0001', 'SUBSCRIPTION_READ_ONLY', 'read_only: account_upsert');
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"7","name_ar":"x","type":"asset"}')$q$, v_c), 'P0001', 'SUBSCRIPTION_READ_ONLY', 'read_only: account_upsert');
   return next throws_ok(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_new), 'P0001', 'SUBSCRIPTION_READ_ONLY', 'read_only: account_deactivate');
   return next throws_ok(format($q$select public.account_mapping_set(%L, 'sales', %L)$q$, v_c, v_sales), 'P0001', 'SUBSCRIPTION_READ_ONLY', 'read_only: account_mapping_set');
 end $$;
@@ -378,7 +378,7 @@ declare
   r jsonb := tests.acc_new_company('acc9@x.test'); v_c uuid := (r ->> 'company')::uuid; v_before bigint; v_id uuid;
 begin
   select coalesce(max(id), 0) into v_before from audit.log;
-  v_id := (public.account_upsert(v_c, '{"code":"9700","name_ar":"مدقق","type":"expense"}') ->> 'id')::uuid;
+  v_id := (public.account_upsert(v_c, '{"code":"6","name_ar":"مدقق","type":"expense"}') ->> 'id')::uuid;
   return next ok(exists (select 1 from audit.log where id > v_before and company_id = v_c and table_name = 'accounts'
                           and record_id = v_id and action = 'insert'), 'account_upsert is audited');
   select coalesce(max(id), 0) into v_before from audit.log;
@@ -407,7 +407,7 @@ begin
   select count(*) into v_own_m from public.account_mappings where company_id = v_ca;
   select count(*) into v_other_m from public.account_mappings where company_id = v_cb;
   begin
-    insert into public.accounts (company_id, code, name_ar, type) values (v_ca, 'X1', 'x', 'asset');
+    insert into public.accounts (company_id, code, name_ar, type) values (v_ca, '9991', 'x', 'asset');
     v_ins := 'allowed';
   exception when others then v_ins := sqlstate; end;
   begin
@@ -453,22 +453,22 @@ declare
   v_ca uuid := (a ->> 'company')::uuid; v_cb uuid := (b ->> 'company')::uuid;
 begin
   perform tests.as_postgres();
-  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance, system_key) values (%L, 'DUP1', 'x', 'asset', 'debit', 'cash')$q$, v_ca),
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance, system_key) values (%L, '9996', 'x', 'asset', 'debit', 'cash')$q$, v_ca),
     '23505', null, 'system_key is unique per company');
   return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance) values (%L, '1111', 'x', 'asset', 'debit')$q$, v_ca),
     '23505', null, 'code is unique per company');
   return next is((select count(distinct company_id)::int from public.accounts where code = '1111' and company_id in (v_ca, v_cb)), 2,
     'the same code exists in two companies (uniqueness is per company)');
-  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance, parent_id) values (%L, 'X9', 'x', 'asset', 'debit', %L)$q$, v_ca, tests.acc_id(v_cb, 'cash')),
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance, parent_id) values (%L, '9997', 'x', 'asset', 'debit', %L)$q$, v_ca, tests.acc_id(v_cb, 'cash')),
     '23503', null, 'parent must belong to the same company');
-  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance) values (%L, 'X8', 'x', 'bogus', 'debit')$q$, v_ca), '23514', null, 'type check');
-  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance) values (%L, 'X7', 'x', 'asset', 'left')$q$, v_ca),
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance) values (%L, '9992', 'x', 'bogus', 'debit')$q$, v_ca), '23514', null, 'type check');
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance) values (%L, '9993', 'x', 'asset', 'left')$q$, v_ca),
     '23514', null, 'normal_balance check');
-  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type) values (%L, 'X6', 'x', 'asset')$q$, v_ca),
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type) values (%L, '9994', 'x', 'asset')$q$, v_ca),
     '23502', null, 'normal_balance is required');
   return next throws_ok($q$insert into private.coa_templates (activity_type, code, name_ar, name_en, type, is_group, normal_balance) values ('supermarket', 'ZZ', 'x', 'x', 'asset', false, 'left')$q$,
     '23514', null, 'template normal_balance check');
-  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance, system_key) values (%L, 'X5', 'x', 'asset', 'debit', 'fx_diff')$q$, v_ca),
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance, system_key) values (%L, '9995', 'x', 'asset', 'debit', 'fx_diff')$q$, v_ca),
     '23514', null, 'fx_diff is no longer a system key');
   return next throws_ok(format($q$insert into public.account_mappings (company_id, key, account_id) values (%L, 'sales', %L)$q$, v_ca, tests.acc_id(v_ca, 'sales')),
     '23505', null, 'one company-level mapping per key');
@@ -509,18 +509,19 @@ begin
 
   -- reserved codes: the wholesale-only codes cannot be created in a supermarket company
   begin
-    perform public.account_upsert(v_s, '{"code":"1133","name_ar":"x","type":"asset"}');
+    perform public.account_upsert(v_s, jsonb_build_object('code', '1133', 'name_ar', 'x', 'type', 'asset',
+      'parent_id', (select id from public.accounts where company_id = v_s and code = '113')));
     return next fail('expected VALIDATION_FAILED');
   exception when others then
     get stacked diagnostics v_detail = pg_exception_detail;
     return next is(sqlerrm, 'VALIDATION_FAILED', 'supermarket cannot create 1133');
     return next ok((v_detail::jsonb -> 'errors') @> '[{"field":"code","code":"reserved"}]'::jsonb, 'detail code/reserved');
   end;
-  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"4123","name_ar":"x","type":"revenue"}')$q$, v_s),
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '4123', 'name_ar', 'x', 'type', 'revenue', 'parent_id', (select id from public.accounts where company_id = %L and code = '412')))$q$, v_s, v_s),
     'P0001', 'VALIDATION_FAILED', 'supermarket cannot create 4123');
   -- renaming a code into a reserved one is refused too
-  v_parent := (public.account_upsert(v_s, '{"code":"9900","name_ar":"x","type":"asset"}') ->> 'id')::uuid;
-  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '1133'))$q$, v_s, v_parent),
+  v_parent := (public.account_upsert(v_s, '{"code":"6","name_ar":"x","type":"asset"}') ->> 'id')::uuid;
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '1133', 'parent_id', (select id from public.accounts where company_id = %L and code = '113')))$q$, v_s, v_parent, v_s),
     'P0001', 'VALIDATION_FAILED', 'recoding into a reserved code is refused');
   return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'name_ar', 'اسم جديد'))$q$, v_s, v_parent),
     'updating without touching the code is fine');
@@ -529,7 +530,7 @@ begin
   perform tests.set_claims((w ->> 'user')::uuid);
   return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', (select id from public.accounts where company_id = %L and code = '1133'), 'name_ar', 'عملاء الجملة 2'))$q$, v_w, v_w),
     'wholesale can edit its own 1133');
-  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"1133","name_ar":"x","type":"asset"}')$q$, v_w),
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '1133', 'name_ar', 'x', 'type', 'asset', 'parent_id', (select id from public.accounts where company_id = %L and code = '113')))$q$, v_w, v_w),
     'P0001', 'DUPLICATE', 'wholesale re-creating 1133 is a plain duplicate, not reserved');
 
   -- normal_balance: inherited from the parent when absent, explicit wins, invalid refused
@@ -539,10 +540,10 @@ begin
   return next is((select normal_balance from public.accounts where id = v_child), 'credit', 'a new child inherits the parent normal_balance');
   v_explicit := (public.account_upsert(v_s, jsonb_build_object('code', '1222', 'name_ar', 'صريح', 'type', 'asset', 'parent_id', v_credit_parent, 'normal_balance', 'debit')) ->> 'id')::uuid;
   return next is((select normal_balance from public.accounts where id = v_explicit), 'debit', 'an explicit normal_balance wins');
-  v_child2 := (public.account_upsert(v_s, '{"code":"9901","name_ar":"بلا أب","type":"revenue"}') ->> 'id')::uuid;
+  v_child2 := (public.account_upsert(v_s, '{"code":"7","name_ar":"بلا أب","type":"revenue"}') ->> 'id')::uuid;
   return next is((select normal_balance from public.accounts where id = v_child2), 'credit', 'without a parent it follows the type (revenue => credit)');
   return next is((select normal_balance from public.accounts where id = v_parent), 'debit', 'without a parent it follows the type (asset => debit)');
-  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"9902","name_ar":"x","type":"asset","normal_balance":"left"}')$q$, v_s),
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"8","name_ar":"x","type":"asset","normal_balance":"left"}')$q$, v_s),
     'P0001', 'VALIDATION_FAILED', 'invalid normal_balance');
   perform public.account_upsert(v_s, jsonb_build_object('id', v_child2, 'normal_balance', 'debit'));
   return next is((select normal_balance from public.accounts where id = v_child2), 'debit', 'a plain account can change normal_balance');
@@ -558,4 +559,55 @@ begin
   end;
   return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'normal_balance', 'debit'))$q$, v_s, tests.acc_id(v_s, 'cash')),
     'restating the same normal_balance on a system account is fine');
+end $$;
+
+-- ------------------------------------------------------------------ code = level (Task 1b amendment)
+create or replace function tests.test_accounts_13_code_level_rule()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('acc13@x.test'); v_c uuid := (r ->> 'company')::uuid;
+  v_522 uuid; v_52 uuid; v_5 uuid; v_523 uuid; v_leaf uuid; v_detail text; v_root uuid;
+begin
+  select id into v_522 from public.accounts where company_id = v_c and code = '522';
+  select id into v_52 from public.accounts where company_id = v_c and code = '52';
+  select id into v_5 from public.accounts where company_id = v_c and code = '5';
+
+  begin
+    perform public.account_upsert(v_c, jsonb_build_object('code', '52210', 'name_ar', 'x', 'type', 'expense', 'parent_id', v_522));
+    return next fail('expected VALIDATION_FAILED');
+  exception when others then
+    get stacked diagnostics v_detail = pg_exception_detail;
+    return next is(sqlerrm, 'VALIDATION_FAILED', '52210 under 522 is rejected');
+    return next ok((v_detail::jsonb -> 'errors') @> '[{"field":"code","code":"level_mismatch"}]'::jsonb, 'detail code/level_mismatch');
+  end;
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '61', 'name_ar', 'x', 'type', 'expense', 'parent_id', %L))$q$, v_c, v_5),
+    'P0001', 'VALIDATION_FAILED', '61 under 5 is rejected (prefix mismatch)');
+  return next throws_ok(format($q$select public.account_upsert(%L, '{"code":"61","name_ar":"x","type":"expense"}')$q$, v_c),
+    'P0001', 'VALIDATION_FAILED', 'a root must have one digit');
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '5A', 'name_ar', 'x', 'type', 'expense', 'parent_id', %L))$q$, v_c, v_5),
+    'P0001', 'VALIDATION_FAILED', 'letters are rejected');
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '523', 'name_ar', 'x', 'type', 'expense', 'parent_id', %L))$q$, v_c, v_5),
+    'P0001', 'VALIDATION_FAILED', '523 under 5 is rejected (too long)');
+
+  v_523 := (public.account_upsert(v_c, jsonb_build_object('code', '523', 'name_ar', 'مجموعة جديدة', 'type', 'expense', 'is_group', true, 'parent_id', v_52)) ->> 'id')::uuid;
+  return next ok(v_523 is not null, 'a new group 523 under 52 is accepted');
+  return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('code', '5231', 'name_ar', 'تحتها', 'type', 'expense', 'parent_id', %L))$q$, v_c, v_523),
+    '5231 under 523 is accepted');
+  return next is((select normal_balance from public.accounts where company_id = v_c and code = '5231'), 'debit', '5231 inherits debit from 523');
+  v_root := (public.account_upsert(v_c, '{"code":"6","name_ar":"جذر جديد","type":"expense","is_group":true}') ->> 'id')::uuid;
+  return next ok(v_root is not null, 'root 6 is accepted');
+
+  -- updates: renaming without touching code/parent is fine; a code change must still match; a parent change needs a matching code
+  return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'name_ar', 'اسم'))$q$, v_c, v_523), 'rename keeps working');
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '524'))$q$, v_c, (select id from public.accounts where company_id = v_c and code = '5231')),
+    'P0001', 'VALIDATION_FAILED', 'recoding 5231 to 524 breaks the parent prefix');
+  v_leaf := (public.account_upsert(v_c, jsonb_build_object('code', '5232', 'name_ar', 'للنقل', 'type', 'expense', 'parent_id', v_523)) ->> 'id')::uuid;
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L))$q$, v_c, v_leaf, v_522),
+    'P0001', 'VALIDATION_FAILED', 'moving 5232 under 522 without a new code is rejected');
+  return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L, 'code', '5230'))$q$, v_c, v_leaf, v_523),
+    'a matching code under the same parent is accepted');
+  return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L, 'code', '5239'))$q$, v_c, v_leaf, v_523),
+    'recode with the parent restated is accepted');
+  return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, normal_balance) values (%L, '5A', 'x', 'asset', 'debit')$q$, v_c),
+    '23514', null, 'the table check allows digits only');
 end $$;

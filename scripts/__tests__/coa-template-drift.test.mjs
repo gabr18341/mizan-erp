@@ -155,3 +155,19 @@ test('the migration check constraint and the test list name exactly the 24 keys'
   const keys = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
   assert.deepEqual([...keys].sort(), [...EXPECTED_KEYS].sort());
 });
+
+test('every CSV row obeys the code rule: digits only, parent code + exactly one digit (root = one digit)', () => {
+  for (const r of parseCsv(read('docs/accounting/chart-of-accounts.csv'))) {
+    assert.match(r.code, /^[0-9]+$/, `${r.code}: digits only`);
+    if (r.parent_code === '') assert.equal(r.code.length, 1, `${r.code}: a root has one digit`);
+    else {
+      assert.equal(r.code.length, r.parent_code.length + 1, `${r.code}: one digit longer than ${r.parent_code}`);
+      assert.ok(r.code.startsWith(r.parent_code), `${r.code}: starts with ${r.parent_code}`);
+    }
+  }
+});
+
+test('the accounts.code table check is digits only', () => {
+  const sql = read('supabase/migrations/20261215000001_acc_accounts_mappings.sql');
+  assert.ok(sql.includes("check (code ~ '^[0-9]{1,20}$')"));
+});

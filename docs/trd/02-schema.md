@@ -8,14 +8,15 @@
 ```text
 accounts            company_id, parent_id→accounts, code, name_ar, name_en,
                     type ('asset','liability','equity','revenue','expense'),
-                    is_group bool, currency ('SDG','USD'), system_key text null  -- مفتاح نظامي مثل 'cash','ar','inventory'
+                    is_group bool, currency ('SDG','USD'), normal_balance ('debit','credit'), system_key text null  -- مفتاح نظامي مثل 'cash','ar','inventory'
                     is_active · unique(company_id, code) · unique(company_id, system_key) where system_key not null
 
 account_mappings    company_id, branch_id null, key text, account_id→accounts
                     -- key: cash, bank_default, ar, ap, inventory, cogs, sales, sales_returns,
-                    --      sales_discount, tax_output, tax_input, fx_diff, rounding, cash_over_short,
+                    --      sales_discount, tax_output, tax_input, fx_gain, fx_loss, rounding, cash_over_short,
                     --      inventory_loss, inventory_adjust, goods_in_transit, salaries_expense,
-                    --      salaries_payable, employee_advances, opening_balance, retained_earnings
+                    --      salaries_payable, employee_advances, opening_balance, retained_earnings,
+                    --      current_year_earnings   (24 مفتاحاً)
                     unique(company_id, branch_id, key)  -- الفرع يتقدّم على الشركة
 
 exchange_rates      company_id, currency, rate numeric(20,8), effective_at timestamptz, entered_by

@@ -4,24 +4,28 @@
 -- onboarding_create_company (same signature) to copy the template and the default mappings.
 -- The onboarding body below is an exact copy of its latest definition (20261201000014_platform_plan_limits.sql)
 -- plus the block marked "T002 Task 1".
+-- The chart itself is the owner-approved one (docs/accounting/chart-of-accounts.csv, Task 1b).
 
 -- ================================================================ accounts
 create table public.accounts (
   id         uuid primary key default gen_random_uuid(),
   company_id uuid not null references public.companies (id) on delete restrict,
   parent_id  uuid,
-  code       text not null check (code ~ '^[A-Za-z0-9._-]{1,20}$'),
+  -- digits only; the length is the level (account_upsert: parent's code + one digit)
+  code       text not null check (code ~ '^[0-9]{1,20}$'),
   name_ar    text not null check (btrim(name_ar) <> '' and char_length(name_ar) <= 120),
   name_en    text check (char_length(name_en) <= 120),
   type       text not null check (type in ('asset', 'liability', 'equity', 'revenue', 'expense')),
   is_group   boolean not null default false,
   currency   text not null default 'SDG' check (currency in ('SDG', 'USD')),
-  -- the 22 accounts the engine posts to; never deactivated (account_deactivate) and never groups
+  -- the side that increases the account (reports show contra accounts such as accumulated depreciation correctly)
+  normal_balance text not null check (normal_balance in ('debit', 'credit')),
+  -- the 24 accounts the engine posts to; never deactivated (account_deactivate) and never groups
   system_key text check (system_key in (
     'cash', 'bank_default', 'ar', 'ap', 'inventory', 'cogs', 'sales', 'sales_returns', 'sales_discount',
-    'tax_output', 'tax_input', 'fx_diff', 'rounding', 'cash_over_short', 'inventory_loss', 'inventory_adjust',
-    'goods_in_transit', 'salaries_expense', 'salaries_payable', 'employee_advances', 'opening_balance',
-    'retained_earnings')),
+    'tax_output', 'tax_input', 'fx_gain', 'fx_loss', 'rounding', 'cash_over_short', 'inventory_loss',
+    'inventory_adjust', 'goods_in_transit', 'salaries_expense', 'salaries_payable', 'employee_advances',
+    'opening_balance', 'retained_earnings', 'current_year_earnings')),
   is_active  boolean not null default true,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -77,7 +81,7 @@ create trigger audit_account_mappings after insert or update or delete on public
 
 -- ================================================================ chart templates
 -- Copied into a company by onboarding_create_company. 'other' companies use the supermarket template;
--- wholesale = supermarket + wholesale customers and quantity discount. Never exposed to API roles.
+-- wholesale = supermarket + wholesale customers (1133) and quantity discount (4123). Never exposed to API roles.
 create table private.coa_templates (
   activity_type text not null check (activity_type in ('supermarket', 'wholesale')),
   code          text not null,
@@ -86,6 +90,7 @@ create table private.coa_templates (
   name_en       text not null,
   type          text not null check (type in ('asset', 'liability', 'equity', 'revenue', 'expense')),
   is_group      boolean not null,
+  normal_balance text not null check (normal_balance in ('debit', 'credit')),
   system_key    text,
   primary key (activity_type, code),
   unique (activity_type, system_key),
@@ -95,62 +100,136 @@ create table private.coa_templates (
 create index coa_templates_parent_idx on private.coa_templates (activity_type, parent_code);
 revoke all on private.coa_templates from public, anon, authenticated;
 
-insert into private.coa_templates (activity_type, code, parent_code, name_ar, name_en, type, is_group, system_key) values
-  ('supermarket', '1',    null,   'الأصول',                     'Assets',                    'asset',     true,  null),
-  ('supermarket', '11',   '1',    'الأصول المتداولة',           'Current assets',            'asset',     true,  null),
-  ('supermarket', '111',  '11',   'النقدية والبنوك',            'Cash and banks',            'asset',     true,  null),
-  ('supermarket', '1111', '111',  'الصندوق',                    'Cash on hand',              'asset',     false, 'cash'),
-  ('supermarket', '1112', '111',  'البنك الرئيسي',              'Main bank',                 'asset',     false, 'bank_default'),
-  ('supermarket', '112',  '11',   'الذمم المدينة',              'Receivables',               'asset',     true,  null),
-  ('supermarket', '1121', '112',  'العملاء',                    'Customers',                 'asset',     false, 'ar'),
-  ('supermarket', '1122', '112',  'سلف الموظفين',               'Employee advances',         'asset',     false, 'employee_advances'),
-  ('supermarket', '113',  '11',   'المخزون',                    'Inventory',                 'asset',     true,  null),
-  ('supermarket', '1131', '113',  'مخزون البضاعة',              'Merchandise inventory',     'asset',     false, 'inventory'),
-  ('supermarket', '1132', '113',  'بضاعة في الطريق',            'Goods in transit',          'asset',     false, 'goods_in_transit'),
-  ('supermarket', '1141', '11',   'ضريبة المدخلات',             'Input tax',                 'asset',     false, 'tax_input'),
-  ('supermarket', '2',    null,   'الخصوم',                     'Liabilities',               'liability', true,  null),
-  ('supermarket', '21',   '2',    'الخصوم المتداولة',           'Current liabilities',       'liability', true,  null),
-  ('supermarket', '211',  '21',   'الذمم الدائنة',              'Payables',                  'liability', true,  null),
-  ('supermarket', '2111', '211',  'الموردون',                   'Suppliers',                 'liability', false, 'ap'),
-  ('supermarket', '212',  '21',   'الضرائب المستحقة',           'Taxes payable',             'liability', true,  null),
-  ('supermarket', '2121', '212',  'ضريبة المخرجات',             'Output tax',                'liability', false, 'tax_output'),
-  ('supermarket', '213',  '21',   'مستحقات الموظفين',           'Employee payables',         'liability', true,  null),
-  ('supermarket', '2131', '213',  'رواتب مستحقة',               'Salaries payable',          'liability', false, 'salaries_payable'),
-  ('supermarket', '3',    null,   'حقوق الملكية',               'Equity',                    'equity',    true,  null),
-  ('supermarket', '31',   '3',    'رأس المال والأرباح',         'Capital and earnings',      'equity',    true,  null),
-  ('supermarket', '3101', '31',   'رأس المال',                  'Capital',                   'equity',    false, null),
-  ('supermarket', '3102', '31',   'الأرباح المحتجزة',           'Retained earnings',         'equity',    false, 'retained_earnings'),
-  ('supermarket', '3103', '31',   'الأرصدة الافتتاحية',         'Opening balances',          'equity',    false, 'opening_balance'),
-  ('supermarket', '4',    null,   'الإيرادات',                  'Revenue',                   'revenue',   true,  null),
-  ('supermarket', '41',   '4',    'إيرادات المبيعات',           'Sales revenue',             'revenue',   true,  null),
-  ('supermarket', '4101', '41',   'المبيعات',                   'Sales',                     'revenue',   false, 'sales'),
-  ('supermarket', '4102', '41',   'مردودات المبيعات',           'Sales returns',             'revenue',   false, 'sales_returns'),
-  ('supermarket', '4103', '41',   'الخصم المسموح به',           'Sales discounts',           'revenue',   false, 'sales_discount'),
-  ('supermarket', '42',   '4',    'إيرادات أخرى',               'Other revenue',             'revenue',   true,  null),
-  ('supermarket', '4201', '42',   'إيرادات متنوعة',             'Miscellaneous income',      'revenue',   false, null),
-  ('supermarket', '5',    null,   'المصروفات',                  'Expenses',                  'expense',   true,  null),
-  ('supermarket', '51',   '5',    'تكلفة المبيعات',             'Cost of sales',             'expense',   true,  null),
-  ('supermarket', '5101', '51',   'تكلفة البضاعة المباعة',      'Cost of goods sold',        'expense',   false, 'cogs'),
-  ('supermarket', '5102', '51',   'خسائر المخزون',              'Inventory losses',          'expense',   false, 'inventory_loss'),
-  ('supermarket', '5103', '51',   'تسويات المخزون',             'Inventory adjustments',     'expense',   false, 'inventory_adjust'),
-  ('supermarket', '52',   '5',    'مصروفات التشغيل',            'Operating expenses',        'expense',   true,  null),
-  ('supermarket', '5201', '52',   'الرواتب والأجور',            'Salaries and wages',        'expense',   false, 'salaries_expense'),
-  ('supermarket', '5202', '52',   'الإيجار',                    'Rent',                      'expense',   false, null),
-  ('supermarket', '5203', '52',   'الكهرباء والمياه',           'Utilities',                 'expense',   false, null),
-  ('supermarket', '5204', '52',   'النقل والمواصلات',           'Transport',                 'expense',   false, null),
-  ('supermarket', '5205', '52',   'مصروفات متنوعة',             'Miscellaneous expenses',    'expense',   false, null),
-  ('supermarket', '53',   '5',    'فروقات ومصروفات مالية',      'Differences and finance',   'expense',   true,  null),
-  ('supermarket', '5301', '53',   'فروقات العملة',              'Exchange differences',      'expense',   false, 'fx_diff'),
-  ('supermarket', '5302', '53',   'فروقات التقريب',             'Rounding differences',      'expense',   false, 'rounding'),
-  ('supermarket', '5303', '53',   'عجز وزيادة الصندوق',         'Cash over and short',       'expense',   false, 'cash_over_short'),
-  ('supermarket', '5304', '53',   'الرسوم البنكية',             'Bank charges',              'expense',   false, null);
+-- Generated from docs/accounting/chart-of-accounts.csv (owner-approved 2026-11-30); a node test keeps the two identical.
+insert into private.coa_templates (activity_type, code, parent_code, name_ar, name_en, type, is_group, normal_balance, system_key) values
+  ('supermarket', '1', null, 'الأصول', 'Assets', 'asset', true, 'debit', null),
+  ('supermarket', '11', '1', 'الأصول المتداولة', 'Current Assets', 'asset', true, 'debit', null),
+  ('supermarket', '111', '11', 'النقدية بالخزينة', 'Cash on Hand', 'asset', true, 'debit', null),
+  ('supermarket', '1111', '111', 'الخزينة الرئيسية', 'Main Cash Box', 'asset', false, 'debit', 'cash'),
+  ('supermarket', '1112', '111', 'العهد النقدية', 'Petty Cash', 'asset', false, 'debit', null),
+  ('supermarket', '112', '11', 'البنوك والمحافظ الإلكترونية', 'Banks & E-Wallets', 'asset', true, 'debit', null),
+  ('supermarket', '1121', '112', 'الحساب البنكي الرئيسي', 'Main Bank Account', 'asset', false, 'debit', 'bank_default'),
+  ('supermarket', '1122', '112', 'المحافظ وتطبيقات الدفع', 'Mobile Wallets & Payment Apps', 'asset', false, 'debit', null),
+  ('supermarket', '113', '11', 'العملاء والمدينون', 'Accounts Receivable', 'asset', true, 'debit', null),
+  ('supermarket', '1131', '113', 'العملاء', 'Customers', 'asset', false, 'debit', 'ar'),
+  ('supermarket', '1132', '113', 'أوراق القبض (شيكات)', 'Notes Receivable', 'asset', false, 'debit', null),
+  ('supermarket', '114', '11', 'المخزون', 'Inventory', 'asset', true, 'debit', null),
+  ('supermarket', '1141', '114', 'المستودع الرئيسي', 'Main Warehouse', 'asset', false, 'debit', 'inventory'),
+  ('supermarket', '1142', '114', 'بضاعة في الطريق', 'Goods in Transit', 'asset', false, 'debit', 'goods_in_transit'),
+  ('supermarket', '115', '11', 'أرصدة مدينة أخرى', 'Other Debit Balances', 'asset', true, 'debit', null),
+  ('supermarket', '1151', '115', 'سلف الموظفين', 'Employee Advances', 'asset', false, 'debit', 'employee_advances'),
+  ('supermarket', '1152', '115', 'مصروفات مدفوعة مقدماً', 'Prepaid Expenses', 'asset', false, 'debit', null),
+  ('supermarket', '1153', '115', 'دفعات مقدمة للموردين', 'Advances to Suppliers', 'asset', false, 'debit', null),
+  ('supermarket', '1154', '115', 'ضريبة القيمة المضافة – مدخلات', 'VAT Input', 'asset', false, 'debit', 'tax_input'),
+  ('supermarket', '12', '1', 'الأصول الثابتة', 'Fixed Assets', 'asset', true, 'debit', null),
+  ('supermarket', '121', '12', 'الأصول الثابتة بالتكلفة', 'Fixed Assets at Cost', 'asset', true, 'debit', null),
+  ('supermarket', '1211', '121', 'الأراضي', 'Land', 'asset', false, 'debit', null),
+  ('supermarket', '1212', '121', 'المباني', 'Buildings', 'asset', false, 'debit', null),
+  ('supermarket', '1213', '121', 'الأثاث والمفروشات', 'Furniture & Fixtures', 'asset', false, 'debit', null),
+  ('supermarket', '1214', '121', 'أجهزة الحاسب والمعدات المكتبية', 'Computers & Office Equipment', 'asset', false, 'debit', null),
+  ('supermarket', '1215', '121', 'السيارات ووسائل النقل', 'Vehicles', 'asset', false, 'debit', null),
+  ('supermarket', '1216', '121', 'الآلات والمعدات', 'Machinery & Equipment', 'asset', false, 'debit', null),
+  ('supermarket', '122', '12', 'مجمع الإهلاك', 'Accumulated Depreciation', 'asset', true, 'credit', null),
+  ('supermarket', '1221', '122', 'مجمع إهلاك المباني', 'Acc. Dep. – Buildings', 'asset', false, 'credit', null),
+  ('supermarket', '1222', '122', 'مجمع إهلاك الأثاث', 'Acc. Dep. – Furniture', 'asset', false, 'credit', null),
+  ('supermarket', '1223', '122', 'مجمع إهلاك أجهزة الحاسب', 'Acc. Dep. – Computers', 'asset', false, 'credit', null),
+  ('supermarket', '1224', '122', 'مجمع إهلاك السيارات', 'Acc. Dep. – Vehicles', 'asset', false, 'credit', null),
+  ('supermarket', '1225', '122', 'مجمع إهلاك الآلات', 'Acc. Dep. – Machinery', 'asset', false, 'credit', null),
+  ('supermarket', '2', null, 'الخصوم', 'Liabilities', 'liability', true, 'credit', null),
+  ('supermarket', '21', '2', 'الخصوم المتداولة', 'Current Liabilities', 'liability', true, 'credit', null),
+  ('supermarket', '211', '21', 'الموردون والدائنون', 'Accounts Payable', 'liability', true, 'credit', null),
+  ('supermarket', '2111', '211', 'الموردون', 'Suppliers', 'liability', false, 'credit', 'ap'),
+  ('supermarket', '2112', '211', 'أوراق الدفع', 'Notes Payable', 'liability', false, 'credit', null),
+  ('supermarket', '212', '21', 'أرصدة دائنة أخرى', 'Other Credit Balances', 'liability', true, 'credit', null),
+  ('supermarket', '2121', '212', 'رواتب مستحقة', 'Accrued Salaries', 'liability', false, 'credit', 'salaries_payable'),
+  ('supermarket', '2122', '212', 'مصروفات مستحقة', 'Accrued Expenses', 'liability', false, 'credit', null),
+  ('supermarket', '2123', '212', 'دفعات مقدمة من العملاء', 'Customer Advances', 'liability', false, 'credit', null),
+  ('supermarket', '2124', '212', 'تأمينات مستلمة', 'Deposits Received', 'liability', false, 'credit', null),
+  ('supermarket', '2125', '212', 'تأمينات اجتماعية مستحقة', 'Social Insurance Payable', 'liability', false, 'credit', null),
+  ('supermarket', '213', '21', 'الضرائب المستحقة', 'Taxes Payable', 'liability', true, 'credit', null),
+  ('supermarket', '2131', '213', 'ضريبة القيمة المضافة – مخرجات', 'VAT Output', 'liability', false, 'credit', 'tax_output'),
+  ('supermarket', '2132', '213', 'ضريبة أرباح الأعمال المستحقة', 'Business Profit Tax Payable', 'liability', false, 'credit', null),
+  ('supermarket', '2133', '213', 'ضريبة الدخل المستقطعة من الرواتب', 'Payroll Tax Withheld', 'liability', false, 'credit', null),
+  ('supermarket', '2134', '213', 'زكاة مستحقة', 'Zakat Payable', 'liability', false, 'credit', null),
+  ('supermarket', '22', '2', 'الخصوم طويلة الأجل', 'Long-term Liabilities', 'liability', true, 'credit', null),
+  ('supermarket', '221', '22', 'القروض والتمويل', 'Loans & Financing', 'liability', true, 'credit', null),
+  ('supermarket', '2211', '221', 'قروض بنكية طويلة الأجل', 'Long-term Bank Loans', 'liability', false, 'credit', null),
+  ('supermarket', '222', '22', 'المخصصات', 'Provisions', 'liability', true, 'credit', null),
+  ('supermarket', '2221', '222', 'مخصص مكافأة نهاية الخدمة', 'End-of-Service Provision', 'liability', false, 'credit', null),
+  ('supermarket', '3', null, 'حقوق الملكية', 'Equity', 'equity', true, 'credit', null),
+  ('supermarket', '31', '3', 'رأس المال', 'Capital', 'equity', true, 'credit', null),
+  ('supermarket', '311', '31', 'رأس المال المدفوع', 'Paid-up Capital', 'equity', true, 'credit', null),
+  ('supermarket', '3111', '311', 'رأس المال', 'Capital', 'equity', false, 'credit', null),
+  ('supermarket', '32', '3', 'الاحتياطيات والأرباح', 'Reserves & Earnings', 'equity', true, 'credit', null),
+  ('supermarket', '321', '32', 'الأرباح والاحتياطيات', 'Earnings & Reserves', 'equity', true, 'credit', null),
+  ('supermarket', '3211', '321', 'الاحتياطي القانوني', 'Legal Reserve', 'equity', false, 'credit', null),
+  ('supermarket', '3212', '321', 'الأرباح المحتجزة (المرحلة)', 'Retained Earnings', 'equity', false, 'credit', 'retained_earnings'),
+  ('supermarket', '3213', '321', 'أرباح وخسائر العام الجاري', 'Current Year Profit/Loss', 'equity', false, 'credit', 'current_year_earnings'),
+  ('supermarket', '3214', '321', 'الأرصدة الافتتاحية', 'Opening Balances', 'equity', false, 'credit', 'opening_balance'),
+  ('supermarket', '33', '3', 'جاري الشركاء', 'Partners'' Current Accounts', 'equity', true, 'debit', null),
+  ('supermarket', '331', '33', 'المسحوبات', 'Drawings', 'equity', true, 'debit', null),
+  ('supermarket', '3311', '331', 'مسحوبات الشركاء', 'Partners'' Drawings', 'equity', false, 'debit', null),
+  ('supermarket', '4', null, 'الإيرادات', 'Revenue', 'revenue', true, 'credit', null),
+  ('supermarket', '41', '4', 'إيرادات النشاط', 'Operating Revenue', 'revenue', true, 'credit', null),
+  ('supermarket', '411', '41', 'المبيعات', 'Sales', 'revenue', true, 'credit', null),
+  ('supermarket', '4111', '411', 'مبيعات البضائع', 'Sales of Goods', 'revenue', false, 'credit', 'sales'),
+  ('supermarket', '4112', '411', 'إيرادات الخدمات', 'Service Revenue', 'revenue', false, 'credit', null),
+  ('supermarket', '412', '41', 'مردودات وخصومات المبيعات', 'Sales Returns & Discounts', 'revenue', true, 'debit', null),
+  ('supermarket', '4121', '412', 'مردودات المبيعات', 'Sales Returns', 'revenue', false, 'debit', 'sales_returns'),
+  ('supermarket', '4122', '412', 'الخصم المسموح به', 'Discounts Allowed', 'revenue', false, 'debit', 'sales_discount'),
+  ('supermarket', '42', '4', 'إيرادات أخرى', 'Other Revenue', 'revenue', true, 'credit', null),
+  ('supermarket', '421', '42', 'إيرادات متنوعة', 'Miscellaneous Revenue', 'revenue', true, 'credit', null),
+  ('supermarket', '4211', '421', 'أرباح فروق العملة', 'Foreign Exchange Gains', 'revenue', false, 'credit', 'fx_gain'),
+  ('supermarket', '4212', '421', 'أرباح بيع أصول ثابتة', 'Gain on Sale of Assets', 'revenue', false, 'credit', null),
+  ('supermarket', '4213', '421', 'إيرادات أخرى متنوعة', 'Other Income', 'revenue', false, 'credit', null),
+  ('supermarket', '4214', '421', 'خصم مكتسب', 'Discounts Received', 'revenue', false, 'credit', null),
+  ('supermarket', '5', null, 'المصروفات', 'Expenses', 'expense', true, 'debit', null),
+  ('supermarket', '51', '5', 'تكلفة المبيعات', 'Cost of Sales', 'expense', true, 'debit', null),
+  ('supermarket', '511', '51', 'تكلفة البضاعة', 'Cost of Goods', 'expense', true, 'debit', null),
+  ('supermarket', '5111', '511', 'تكلفة البضاعة المباعة', 'Cost of Goods Sold', 'expense', false, 'debit', 'cogs'),
+  ('supermarket', '5112', '511', 'مصاريف شحن المشتريات', 'Freight-in', 'expense', false, 'debit', null),
+  ('supermarket', '5113', '511', 'تسويات المخزون (عجز وتلف)', 'Inventory Adjustments', 'expense', false, 'debit', 'inventory_loss'),
+  ('supermarket', '5114', '511', 'تسويات جرد المخزون', 'Stock Count Adjustments', 'expense', false, 'debit', 'inventory_adjust'),
+  ('supermarket', '52', '5', 'المصروفات العمومية والإدارية', 'General & Administrative Expenses', 'expense', true, 'debit', null),
+  ('supermarket', '521', '52', 'الرواتب والأجور', 'Salaries & Wages', 'expense', true, 'debit', null),
+  ('supermarket', '5211', '521', 'الرواتب والأجور', 'Salaries & Wages', 'expense', false, 'debit', 'salaries_expense'),
+  ('supermarket', '5212', '521', 'البدلات والحوافز', 'Allowances & Bonuses', 'expense', false, 'debit', null),
+  ('supermarket', '5213', '521', 'التأمينات الاجتماعية', 'Social Insurance', 'expense', false, 'debit', null),
+  ('supermarket', '522', '52', 'مصروفات التشغيل', 'Operating Expenses', 'expense', true, 'debit', null),
+  ('supermarket', '5221', '522', 'الإيجارات', 'Rent', 'expense', false, 'debit', null),
+  ('supermarket', '5222', '522', 'الكهرباء والمياه', 'Electricity & Water', 'expense', false, 'debit', null),
+  ('supermarket', '5223', '522', 'الاتصالات والإنترنت', 'Telecom & Internet', 'expense', false, 'debit', null),
+  ('supermarket', '5224', '522', 'الوقود والمولدات', 'Fuel & Generators', 'expense', false, 'debit', null),
+  ('supermarket', '5225', '522', 'الصيانة والإصلاح', 'Repairs & Maintenance', 'expense', false, 'debit', null),
+  ('supermarket', '5226', '522', 'القرطاسية والمطبوعات', 'Stationery & Printing', 'expense', false, 'debit', null),
+  ('supermarket', '5227', '522', 'الرسوم الحكومية والتراخيص', 'Government Fees & Licenses', 'expense', false, 'debit', null),
+  ('supermarket', '5228', '522', 'العمولات والمصاريف البنكية', 'Bank Charges', 'expense', false, 'debit', null),
+  ('supermarket', '5229', '522', 'الضيافة والنظافة', 'Hospitality & Cleaning', 'expense', false, 'debit', null),
+  ('supermarket', '53', '5', 'مصروفات البيع والتسويق', 'Selling & Marketing Expenses', 'expense', true, 'debit', null),
+  ('supermarket', '531', '53', 'مصروفات البيع', 'Selling Expenses', 'expense', true, 'debit', null),
+  ('supermarket', '5311', '531', 'الدعاية والإعلان', 'Advertising', 'expense', false, 'debit', null),
+  ('supermarket', '5312', '531', 'عمولات المبيعات', 'Sales Commissions', 'expense', false, 'debit', null),
+  ('supermarket', '5313', '531', 'مصاريف التوصيل والنقل', 'Delivery & Transport', 'expense', false, 'debit', null),
+  ('supermarket', '54', '5', 'الإهلاكات', 'Depreciation', 'expense', true, 'debit', null),
+  ('supermarket', '541', '54', 'مصروف الإهلاك', 'Depreciation Expense', 'expense', true, 'debit', null),
+  ('supermarket', '5411', '541', 'إهلاك الأصول الثابتة', 'Fixed Assets Depreciation', 'expense', false, 'debit', null),
+  ('supermarket', '55', '5', 'مصروفات أخرى', 'Other Expenses', 'expense', true, 'debit', null),
+  ('supermarket', '551', '55', 'مصروفات متنوعة', 'Miscellaneous Expenses', 'expense', true, 'debit', null),
+  ('supermarket', '5511', '551', 'خسائر فروق العملة', 'Foreign Exchange Losses', 'expense', false, 'debit', 'fx_loss'),
+  ('supermarket', '5512', '551', 'خسائر بيع أصول ثابتة', 'Loss on Sale of Assets', 'expense', false, 'debit', null),
+  ('supermarket', '5513', '551', 'فوائد ومصاريف التمويل', 'Finance Costs', 'expense', false, 'debit', null),
+  ('supermarket', '5514', '551', 'الديون المعدومة', 'Bad Debts', 'expense', false, 'debit', null),
+  ('supermarket', '5515', '551', 'فروق التقريب', 'Rounding Differences', 'expense', false, 'debit', 'rounding'),
+  ('supermarket', '5516', '551', 'عجز وزيادة الصندوق', 'Cash Over & Short', 'expense', false, 'debit', 'cash_over_short'),
+  ('supermarket', '5517', '551', 'مصروف ضريبة أرباح الأعمال', 'Business Profit Tax Expense', 'expense', false, 'debit', null),
+  ('supermarket', '5518', '551', 'مصروف الزكاة', 'Zakat Expense', 'expense', false, 'debit', null);
 
-insert into private.coa_templates (activity_type, code, parent_code, name_ar, name_en, type, is_group, system_key)
-select 'wholesale', t.code, t.parent_code, t.name_ar, t.name_en, t.type, t.is_group, t.system_key
+insert into private.coa_templates (activity_type, code, parent_code, name_ar, name_en, type, is_group, normal_balance, system_key)
+select 'wholesale', t.code, t.parent_code, t.name_ar, t.name_en, t.type, t.is_group, t.normal_balance, t.system_key
   from private.coa_templates t where t.activity_type = 'supermarket';
-insert into private.coa_templates (activity_type, code, parent_code, name_ar, name_en, type, is_group, system_key) values
-  ('wholesale', '1123', '112', 'عملاء الجملة', 'Wholesale customers', 'asset',   false, null),
-  ('wholesale', '4104', '41',  'خصم كمية',     'Quantity discount',   'revenue', false, null);
+insert into private.coa_templates (activity_type, code, parent_code, name_ar, name_en, type, is_group, normal_balance, system_key) values
+  ('wholesale', '1133', '113', 'عملاء الجملة', 'Wholesale Customers', 'asset', false, 'debit', null),
+  ('wholesale', '4123', '412', 'خصم الكمية', 'Quantity Discounts', 'revenue', false, 'debit', null);
 
 -- ================================================================ private.mapped_account
 -- The account an automatic posting uses for a key: the branch's own mapping first, then the company's.
@@ -193,7 +272,12 @@ declare
   v_type text;
   v_group boolean;
   v_currency text;
+  v_normal text;
   v_parent uuid;
+  v_activity text;
+  v_ecode text;
+  v_eparent uuid;
+  v_pcode text;
   v_in_use boolean := false;
 begin
   perform private.authorize(p_company_id, 'accounting.accounts.manage');
@@ -269,6 +353,13 @@ begin
       v_errors := v_errors || jsonb_build_object('field', 'currency', 'code', 'invalid');
     end if;
   end if;
+  if p_account ? 'normal_balance' then
+    if jsonb_typeof(p_account -> 'normal_balance') = 'string' and (p_account ->> 'normal_balance') in ('debit', 'credit') then
+      v_normal := p_account ->> 'normal_balance';
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'normal_balance', 'code', 'invalid');
+    end if;
+  end if;
   if p_account ? 'parent_id' and jsonb_typeof(p_account -> 'parent_id') <> 'null' then
     begin
       if jsonb_typeof(p_account -> 'parent_id') <> 'string' then raise exception 'x'; end if;
@@ -301,6 +392,34 @@ begin
     end if;
   end if;
 
+  -- reserved codes: a code that only another activity's template uses (e.g. 1133 / 4123 for a non-wholesale company)
+  -- cannot be created or renamed into here, so a later switch of template never collides with a user account
+  if v_code is not null and (v_id is null or v_code is distinct from v_cur.code) then
+    select case when c.activity_type = 'wholesale' then 'wholesale' else 'supermarket' end into v_activity
+      from public.companies c where c.id = p_company_id;
+    if exists (select 1 from private.coa_templates t where t.code = v_code and t.activity_type <> v_activity)
+       and not exists (select 1 from private.coa_templates t where t.code = v_code and t.activity_type = v_activity) then
+      v_errors := v_errors || jsonb_build_object('field', 'code', 'code', 'reserved');
+    end if;
+  end if;
+
+  -- code = level: digits only, the parent's code plus exactly one digit (a root has one digit);
+  -- checked whenever the code or the parent changes (a parent that failed above is not re-reported)
+  if v_code is not null or p_account ? 'parent_id' then
+    v_ecode := coalesce(v_code, v_cur.code);
+    v_eparent := case when p_account ? 'parent_id' then v_parent else v_cur.parent_id end;
+    if v_eparent is not null then
+      select a.code into v_pcode from public.accounts a where a.id = v_eparent and a.company_id = p_company_id;
+    end if;
+    if v_ecode is not null and not (v_eparent is not null and v_pcode is null)
+       and not (v_ecode ~ '^[0-9]+$'
+                and ((v_pcode is null and char_length(v_ecode) = 1)
+                     or (v_pcode is not null and char_length(v_ecode) = char_length(v_pcode) + 1
+                         and left(v_ecode, char_length(v_pcode)) = v_pcode))) then
+      v_errors := v_errors || jsonb_build_object('field', 'code', 'code', 'level_mismatch');
+    end if;
+  end if;
+
   if v_id is not null then
     -- system accounts keep their nature: the engine posts to them with a fixed meaning
     if v_cur.system_key is not null then
@@ -312,6 +431,9 @@ begin
       end if;
       if v_currency is not null and v_currency <> v_cur.currency then
         v_errors := v_errors || jsonb_build_object('field', 'currency', 'code', 'immutable');
+      end if;
+      if v_normal is not null and v_normal <> v_cur.normal_balance then
+        v_errors := v_errors || jsonb_build_object('field', 'normal_balance', 'code', 'immutable');
       end if;
     end if;
     if v_group is false and v_cur.is_group
@@ -339,9 +461,14 @@ begin
   begin
     if v_id is null then
       v_id := gen_random_uuid();
-      insert into public.accounts (id, company_id, parent_id, code, name_ar, name_en, type, is_group, currency, created_by)
+      -- absent normal_balance: the parent's, else the natural side of the type
+      insert into public.accounts (id, company_id, parent_id, code, name_ar, name_en, type, is_group, currency,
+                                   normal_balance, created_by)
       values (v_id, p_company_id, v_parent, v_code, v_name_ar, v_name_en, v_type,
-              coalesce(v_group, false), coalesce(v_currency, 'SDG'), auth.uid());
+              coalesce(v_group, false), coalesce(v_currency, 'SDG'),
+              coalesce(v_normal, v_par.normal_balance,
+                       case when v_type in ('asset', 'expense') then 'debit' else 'credit' end),
+              auth.uid());
     else
       update public.accounts a
          set code = coalesce(v_code, a.code),
@@ -350,6 +477,7 @@ begin
              type = coalesce(v_type, a.type),
              is_group = coalesce(v_group, a.is_group),
              currency = coalesce(v_currency, a.currency),
+             normal_balance = coalesce(v_normal, a.normal_balance),
              parent_id = case when p_account ? 'parent_id' then v_parent else a.parent_id end,
              updated_at = now(), updated_by = auth.uid()
        where a.id = v_id and a.company_id = p_company_id;
@@ -596,12 +724,12 @@ begin
   -- Template by activity ('other' uses the supermarket one), then one company-level mapping per system key.
   -- Later T002 tasks append their onboarding steps below this block (fiscal year, cash box, ...).
   with t as (
-    select c.code, c.parent_code, c.name_ar, c.name_en, c.type, c.is_group, c.system_key,
+    select c.code, c.parent_code, c.name_ar, c.name_en, c.type, c.is_group, c.normal_balance, c.system_key,
            gen_random_uuid() as id
       from private.coa_templates c
      where c.activity_type = case when v_activity = 'wholesale' then 'wholesale' else 'supermarket' end)
-  insert into public.accounts (id, company_id, parent_id, code, name_ar, name_en, type, is_group, system_key, created_by)
-  select t.id, v_company, p.id, t.code, t.name_ar, t.name_en, t.type, t.is_group, t.system_key, v_uid
+  insert into public.accounts (id, company_id, parent_id, code, name_ar, name_en, type, is_group, normal_balance, system_key, created_by)
+  select t.id, v_company, p.id, t.code, t.name_ar, t.name_en, t.type, t.is_group, t.normal_balance, t.system_key, v_uid
     from t left join t p on p.code = t.parent_code;
 
   insert into public.account_mappings (company_id, branch_id, key, account_id, created_by)

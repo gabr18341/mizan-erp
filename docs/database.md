@@ -216,6 +216,7 @@ erDiagram
         text type "asset / liability / equity / revenue / expense"
         boolean is_group
         text currency "SDG / USD"
+        text normal_balance "debit / credit"
         text system_key UK "cash, ar, ap, inventory ..."
         boolean is_active
     }
@@ -223,7 +224,7 @@ erDiagram
         uuid id PK
         uuid company_id FK
         uuid branch_id FK "null = الشركة"
-        text key "sales, cogs, fx_diff ..."
+        text key "sales, cogs, fx_gain, fx_loss ... (24 مفتاحاً)"
         uuid account_id FK
     }
     exchange_rates {
