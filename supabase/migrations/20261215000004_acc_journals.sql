@@ -108,9 +108,11 @@ create trigger audit_journal_lines after insert or update or delete on public.jo
 -- re-summed as a whole, so lines inserted in one statement or several are judged together. A posted/reversed entry
 -- needs at least two lines and SDG debits = SDG credits exactly (post_journal adds the rounding line before);
 -- a draft has no lines at all.
+-- SECURITY DEFINER: the check runs at commit, after the posting RPC has returned, i.e. as the session role under forced
+-- RLS; as a definer it always sees the whole entry (header and every line), whatever branches the committer can see.
 create or replace function private.check_entry_balanced()
 returns trigger
-language plpgsql set search_path = ''
+language plpgsql security definer set search_path = ''
 as $$
 declare
   v_entry uuid;
@@ -196,7 +198,8 @@ declare
   v_close boolean := p_source_type = 'year_close';
   v_reversal boolean := p_source_type = 'reversal';
   v_errors jsonb := '[]'::jsonb;
-  v_rates jsonb := '{}'::jsonb;            -- currency -> rate looked up for this document
+  v_rates jsonb := '{}'::jsonb;            -- currency -> the one rate this document uses for it (explicit or looked up)
+  v_looked jsonb := '{}'::jsonb;           -- currency -> current_rate at v_at (looked up once)
   v_rows jsonb := '[]'::jsonb;             -- normalized lines
   v_line jsonb;
   v_i int := 0;
@@ -360,7 +363,8 @@ begin
       continue;
     end if;
 
-    -- rate (F): explicit on the line, 1 for SDG, else one current rate per currency for the whole document
+    -- rate (F): explicit on the line, 1 for SDG, else the current rate at the document instant. Either way a document
+    -- uses ONE rate per currency: a line whose rate differs from an earlier line's => exchange_rate/conflict.
     if coalesce(jsonb_typeof(v_line -> 'exchange_rate'), 'null') <> 'null' then
       if jsonb_typeof(v_line -> 'exchange_rate') <> 'number' then
         v_errors := v_errors || jsonb_build_object('field', 'exchange_rate', 'code', 'invalid', 'line', v_i);
@@ -374,11 +378,18 @@ begin
     elsif v_cur = 'SDG' then
       v_rate := 1;
     else
-      v_rate := (v_rates ->> v_cur)::numeric;
+      v_rate := (v_looked ->> v_cur)::numeric;
       if v_rate is null then
         v_rate := private.current_rate(p_company, v_cur, v_at);
-        v_rates := v_rates || jsonb_build_object(v_cur, v_rate);
+        v_looked := v_looked || jsonb_build_object(v_cur, v_rate);
       end if;
+    end if;
+    if v_cur <> 'SDG' then
+      if v_rates ? v_cur and (v_rates ->> v_cur)::numeric <> v_rate then
+        v_errors := v_errors || jsonb_build_object('field', 'exchange_rate', 'code', 'conflict', 'line', v_i);
+        continue;
+      end if;
+      v_rates := v_rates || jsonb_build_object(v_cur, v_rate);
     end if;
 
     v_base := private.round_money(v_amt * v_rate);

@@ -920,3 +920,134 @@ begin
                      and not t.tgisinternal and t.tgfoid = 'private.audit_trigger'::regproc), 2,
     'both tables have the audit trigger');
 end $$;
+
+-- ------------------------------------------------------------------ one rate per currency per document (F, review I1)
+create or replace function tests.test_journals_17_one_rate_per_currency()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('jv17@x.test'); v_c uuid := (r ->> 'company')::uuid;
+  v_rent uuid; v_cash uuid := tests.acc_id(v_c, 'cash'); v_err jsonb; v_e uuid;
+begin
+  select id into v_rent from public.accounts where company_id = v_c and code = '5221';
+  perform public.exchange_rate_set(v_c, 'USD', 2650);
+
+  v_err := tests.acc_err(format($q$select tests.jv_post(%L, %L)$q$, v_c, jsonb_build_array(
+             tests.jv_line(v_rent, 'debit', 1, '{"currency":"USD","exchange_rate":2650}'),
+             tests.jv_line(v_rent, 'debit', 1, '{"currency":"USD","exchange_rate":2700}'),
+             tests.jv_line(v_cash, 'credit', 5350))));
+  return next ok(v_err @> '[{"field":"exchange_rate","code":"conflict","line":2}]',
+    'two explicit USD rates (2650, 2700) in one document => exchange_rate/conflict');
+  v_err := tests.acc_err(format($q$select tests.jv_post(%L, %L)$q$, v_c, jsonb_build_array(
+             tests.jv_line(v_rent, 'debit', 1, '{"currency":"USD","exchange_rate":2700}'),
+             tests.jv_line(v_rent, 'debit', 1, '{"currency":"USD"}'),
+             tests.jv_line(v_cash, 'credit', 5350))));
+  return next ok(v_err @> '[{"field":"exchange_rate","code":"conflict","line":2}]',
+    'explicit 2700 then a looked-up line (current 2650) => conflict');
+  v_err := tests.acc_err(format($q$select tests.jv_post(%L, %L)$q$, v_c, jsonb_build_array(
+             tests.jv_line(v_rent, 'debit', 1, '{"currency":"USD"}'),
+             tests.jv_line(v_rent, 'debit', 1, '{"currency":"USD","exchange_rate":2700}'),
+             tests.jv_line(v_cash, 'credit', 5350))));
+  return next ok(v_err @> '[{"field":"exchange_rate","code":"conflict","line":2}]',
+    'a looked-up line (2650) then explicit 2700 => conflict');
+
+  v_e := tests.jv_post(v_c, jsonb_build_array(
+           tests.jv_line(v_rent, 'debit', 1, '{"currency":"USD","exchange_rate":2650}'),
+           tests.jv_line(v_rent, 'debit', 1, '{"currency":"USD"}'),
+           tests.jv_line(v_cash, 'credit', 5300)));
+  return next is((select count(distinct exchange_rate)::int from public.journal_lines where entry_id = v_e and currency = 'USD'), 1,
+    'an explicit rate equal to the current one is the same rate: posts');
+  v_e := tests.jv_post(v_c, jsonb_build_array(
+           tests.jv_line(v_rent, 'debit', 1, '{"currency":"USD","exchange_rate":2700}'),
+           tests.jv_line(v_rent, 'debit', 2, '{"currency":"USD","exchange_rate":2700}'),
+           tests.jv_line(v_cash, 'credit', 8100)));
+  return next is((select max(exchange_rate) from public.journal_lines where entry_id = v_e), 2700::numeric,
+    'one explicit rate on every USD line (even if not the current one) posts');
+end $$;
+
+-- ------------------------------------------------------------------ the deferred check is role-independent (review I2)
+-- The bundle is one rolled-back transaction, so the commit-time check is forced with SET CONSTRAINTS ALL IMMEDIATE while
+-- the session role is the branch-scoped member (as when that member's transaction commits).
+create or replace function tests.test_journals_18_balance_check_as_scoped_member()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('jv18@x.test'); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid;
+  v_owner uuid := (r ->> 'user')::uuid; v_acct uuid := tests.create_user('jv18a@x.test');
+  v_b2 uuid; v_b3 uuid; v_id uuid; v_e uuid; v_res text; v_seen bigint;
+  v_cash uuid := tests.acc_id(v_c, 'cash'); v_sales uuid := tests.acc_id(v_c, 'sales');
+begin
+  return next ok((select p.prosecdef and coalesce(p.proconfig, '{}') @> array['search_path=""']
+                    from pg_proc p where p.oid = 'private.check_entry_balanced'::regproc),
+    'check_entry_balanced is SECURITY DEFINER with search_path = ''''');
+  return next ok(not has_function_privilege('authenticated', 'private.check_entry_balanced()', 'execute')
+                 and not has_function_privilege('anon', 'private.check_entry_balanced()', 'execute')
+                 and not exists (select 1 from pg_proc p, aclexplode(p.proacl) a
+                                  where p.oid = 'private.check_entry_balanced'::regproc and a.grantee = 0),
+    'check_entry_balanced: no EXECUTE for public, anon or authenticated');
+
+  v_b2 := tests.jv_branch(v_c, 'B2');
+  v_b3 := tests.jv_branch(v_c, 'B3');
+  perform tests.add_member(v_c, v_acct, 'accountant', array['B2', 'B3']);
+
+  -- the scoped member posts through the RPCs, lines in two branches
+  perform tests.set_claims(v_acct);
+  v_id := (public.journal_save_draft(v_c, jsonb_build_object('branch_id', v_b2, 'entry_date', tests.jv_today(),
+            'lines', jsonb_build_array(tests.jv_line(v_cash, 'debit', 40, jsonb_build_object('branch_id', v_b3)),
+                                       tests.jv_line(v_sales, 'credit', 40)))) ->> 'id')::uuid;
+  perform public.journal_post(v_c, v_id);
+  -- the owner posts an entry whose header (B2) the member sees but one of whose lines (MAIN) it does not,
+  -- and one entirely on MAIN (header hidden from the member)
+  perform tests.set_claims(v_owner);
+  v_id := (public.journal_save_draft(v_c, jsonb_build_object('branch_id', v_b2, 'entry_date', tests.jv_today(),
+            'lines', jsonb_build_array(tests.jv_line(v_cash, 'debit', 15), tests.jv_line(v_sales, 'credit', 15,
+                                       jsonb_build_object('branch_id', v_main))))) ->> 'id')::uuid;
+  perform public.journal_post(v_c, v_id);
+  perform tests.jv_post(v_c, jsonb_build_array(tests.jv_line(v_cash, 'debit', 5), tests.jv_line(v_sales, 'credit', 5)));
+
+  perform tests.as_user(v_acct);
+  select count(*) into v_seen from public.journal_lines where company_id = v_c;
+  perform tests.as_postgres();
+  return next is(v_seen, 3::bigint, 'precondition: the member sees only the 3 lines of its branches (of 6)');
+
+  -- valid entries pass the check evaluated as the scoped member
+  begin
+    perform tests.as_user(v_acct);
+    set constraints all immediate;
+    raise exception using message = 'BALANCED_OK';
+  exception when others then v_res := sqlerrm; end;
+  return next is(v_res, 'BALANCED_OK', 'valid entries (some lines/headers invisible to the member) pass when checked as that member');
+
+  perform tests.as_postgres();
+  set constraints all deferred;
+end $$;
+
+-- separate test (own savepoint): the only pending check is the hidden unbalanced entry, so nothing else can raise
+create or replace function tests.test_journals_19_hidden_unbalanced_caught_as_scoped_member()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('jv19@x.test'); v_c uuid := (r ->> 'company')::uuid; v_main uuid := (r ->> 'branch')::uuid;
+  v_acct uuid := tests.create_user('jv19a@x.test'); v_e uuid; v_res text; v_seen bigint;
+  v_cash uuid := tests.acc_id(v_c, 'cash'); v_sales uuid := tests.acc_id(v_c, 'sales');
+begin
+  perform tests.jv_branch(v_c, 'B2');
+  perform tests.add_member(v_c, v_acct, 'accountant', array['B2']);
+  -- an unbalanced entry whose header and lines the member cannot see is still caught as that member
+  v_e := gen_random_uuid();
+  insert into public.journal_entries (id, company_id, branch_id, entry_date, number, status, source_type, source_id, posted_at)
+  values (v_e, v_c, v_main, tests.jv_today(), 'T-18', 'posted', 'test', v_e, now());
+  insert into public.journal_lines (company_id, entry_id, line_no, account_id, branch_id, entry_date, debit, credit,
+                                    currency, amount_currency, exchange_rate)
+  values (v_c, v_e, 1, v_cash, v_main, tests.jv_today(), 100, 0, 'SDG', 100, 1),
+         (v_c, v_e, 2, v_sales, v_main, tests.jv_today(), 0, 99, 'SDG', 99, 1);
+  perform tests.as_user(v_acct);
+  select count(*) into v_seen from public.journal_entries where id = v_e;
+  perform tests.as_postgres();
+  return next is(v_seen, 0::bigint, 'precondition: the member cannot see the entry header');
+  begin
+    perform tests.as_user(v_acct);
+    set constraints all immediate;
+    raise exception using message = 'NOT_CHECKED';
+  exception when others then v_res := sqlerrm; end;
+  return next is(v_res, 'UNBALANCED_ENTRY', 'an unbalanced hidden entry is caught when checked as the scoped member');
+  perform tests.as_postgres();
+  set constraints all deferred;
+end $$;
