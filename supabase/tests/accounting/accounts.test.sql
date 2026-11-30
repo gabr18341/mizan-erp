@@ -424,7 +424,8 @@ begin
     '23505', null, 'system_key is unique per company');
   return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type) values (%L, '1111', 'x', 'asset')$q$, v_ca),
     '23505', null, 'code is unique per company');
-  return next lives_ok(format($q$insert into public.accounts (company_id, code, name_ar, type) values (%L, '1111x', 'x', 'asset')$q$, v_ca), 'a code can repeat across companies in principle (different code here)');
+  return next is((select count(distinct company_id)::int from public.accounts where code = '1111' and company_id in (v_ca, v_cb)), 2,
+    'the same code exists in two companies (uniqueness is per company)');
   return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type, parent_id) values (%L, 'X9', 'x', 'asset', %L)$q$, v_ca, tests.acc_id(v_cb, 'cash')),
     '23503', null, 'parent must belong to the same company');
   return next throws_ok(format($q$insert into public.accounts (company_id, code, name_ar, type) values (%L, 'X8', 'x', 'bogus')$q$, v_ca), '23514', null, 'type check');
