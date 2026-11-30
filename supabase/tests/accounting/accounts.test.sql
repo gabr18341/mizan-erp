@@ -229,6 +229,36 @@ begin
     'P0001', 'VALIDATION_FAILED', 'system account currency is immutable');
 end $$;
 
+-- leaf -> group is refused for a mapped account and for one with entries
+create or replace function tests.test_accounts_05b_leaf_to_group_in_use()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('acc5b@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid;
+  v_map uuid; v_line uuid; v_free uuid; v_detail text;
+begin
+  v_map := (public.account_upsert(v_c, '{"code":"9800","name_ar":"مربوط","type":"asset"}') ->> 'id')::uuid;
+  perform public.account_mapping_set(v_c, 'cash', v_map, v_b);
+  begin
+    perform public.account_upsert(v_c, jsonb_build_object('id', v_map, 'is_group', true));
+    return next fail('expected VALIDATION_FAILED');
+  exception when others then
+    get stacked diagnostics v_detail = pg_exception_detail;
+    return next is(sqlerrm, 'VALIDATION_FAILED', 'mapped leaf cannot become a group');
+    return next ok((v_detail::jsonb -> 'errors') @> '[{"field":"is_group","code":"in_use"}]'::jsonb, 'detail is_group/in_use');
+  end;
+  return next ok(not (select is_group from public.accounts where id = v_map), 'mapped account is still a leaf');
+
+  v_line := (public.account_upsert(v_c, '{"code":"9801","name_ar":"عليه قيود","type":"asset"}') ->> 'id')::uuid;
+  create table if not exists public.journal_lines (account_id uuid not null);
+  insert into public.journal_lines (account_id) values (v_line);
+  return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'is_group', true))$q$, v_c, v_line),
+    'P0001', 'VALIDATION_FAILED', 'leaf with journal lines cannot become a group');
+
+  v_free := (public.account_upsert(v_c, '{"code":"9802","name_ar":"حر","type":"asset"}') ->> 'id')::uuid;
+  perform public.account_upsert(v_c, jsonb_build_object('id', v_free, 'is_group', true));
+  return next ok((select is_group from public.accounts where id = v_free), 'an unused leaf can become a group');
+end $$;
+
 -- ------------------------------------------------------------------ account_mapping_set + mapped_account
 create or replace function tests.test_accounts_06_mapped_account_branch_first()
 returns setof text language plpgsql as $$

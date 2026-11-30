@@ -194,6 +194,7 @@ declare
   v_group boolean;
   v_currency text;
   v_parent uuid;
+  v_in_use boolean := false;
 begin
   perform private.authorize(p_company_id, 'accounting.accounts.manage');
 
@@ -316,6 +317,17 @@ begin
     if v_group is false and v_cur.is_group
        and exists (select 1 from public.accounts c where c.company_id = p_company_id and c.parent_id = v_id) then
       v_errors := v_errors || jsonb_build_object('field', 'is_group', 'code', 'has_children');
+    end if;
+    -- leaf -> group: a mapped account, or one with entries, would let postings land on a group
+    if v_group is true and not v_cur.is_group then
+      if exists (select 1 from public.account_mappings m where m.company_id = p_company_id and m.account_id = v_id) then
+        v_in_use := true;
+      elsif to_regclass('public.journal_lines') is not null then
+        execute 'select exists (select 1 from public.journal_lines l where l.account_id = $1)' into v_in_use using v_id;
+      end if;
+      if v_in_use then
+        v_errors := v_errors || jsonb_build_object('field', 'is_group', 'code', 'in_use');
+      end if;
     end if;
   end if;
 
