@@ -118,10 +118,11 @@ begin
   end;
   return next ok((select is_active from public.accounts where id = tests.acc_id(v_c, 'cash')), 'system account still active');
 
-  -- account with journal lines (journal_lines arrives in Task 4: stand-in with the one column the check reads)
+  -- account with posted journal lines
   v_line := (public.account_upsert(v_c, '{"code":"6","name_ar":"عليه قيود","type":"expense"}') ->> 'id')::uuid;
-  create table if not exists public.journal_lines (account_id uuid not null);
-  insert into public.journal_lines (account_id) values (v_line);
+  perform private.post_journal(v_c, (r ->> 'branch')::uuid, (now() at time zone 'Africa/Khartoum')::date, 'test', gen_random_uuid(),
+    null, jsonb_build_array(jsonb_build_object('account_id', v_line, 'debit', 10),
+                            jsonb_build_object('account_id', tests.acc_id(v_c, 'cash'), 'credit', 10)));
   return next throws_ok(format($q$select public.account_deactivate(%L, %L)$q$, v_c, v_line),
     'P0001', 'IN_USE', 'account with journal lines => IN_USE');
   return next ok((select is_active from public.accounts where id = v_line), 'account with lines still active');
@@ -252,8 +253,9 @@ begin
   return next ok(not (select is_group from public.accounts where id = v_map), 'mapped account is still a leaf');
 
   v_line := (public.account_upsert(v_c, '{"code":"7","name_ar":"عليه قيود","type":"asset"}') ->> 'id')::uuid;
-  create table if not exists public.journal_lines (account_id uuid not null);
-  insert into public.journal_lines (account_id) values (v_line);
+  perform private.post_journal(v_c, v_b, (now() at time zone 'Africa/Khartoum')::date, 'test', gen_random_uuid(),
+    null, jsonb_build_array(jsonb_build_object('account_id', v_line, 'debit', 10),
+                            jsonb_build_object('account_id', tests.acc_id(v_c, 'cash'), 'credit', 10)));
   return next throws_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'is_group', true))$q$, v_c, v_line),
     'P0001', 'VALIDATION_FAILED', 'leaf with journal lines cannot become a group');
 

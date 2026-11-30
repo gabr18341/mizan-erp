@@ -1,6 +1,6 @@
 -- T002 Task 2: fiscal years and periods.
 -- Uses tests.acc_new_company / tests.acc_id from accounts.test.sql (functions are created before any test runs).
--- fiscal_year_close belongs to Task 4 (needs the journal engine) and is not tested here.
+-- fiscal_year_close and the on-demand year rollover (Task 4) are tested in journals.test.sql.
 
 create or replace function tests.fp_year(p_company uuid)
 returns int language sql stable as
@@ -363,9 +363,9 @@ begin
   return next ok(not has_function_privilege('anon', 'public.fiscal_period_close(uuid, uuid)', 'execute')
                  and not has_function_privilege('anon', 'public.fiscal_period_reopen(uuid, uuid, text)', 'execute'),
     'anon cannot execute the period RPCs');
-  return next is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                   where n.nspname = 'public' and p.proname = 'fiscal_year_close'), 0,
-    'fiscal_year_close is not part of this task (Task 4)');
+  return next ok(has_function_privilege('authenticated', 'public.fiscal_year_close(uuid, uuid)', 'execute')
+                 and not has_function_privilege('anon', 'public.fiscal_year_close(uuid, uuid)', 'execute'),
+    'fiscal_year_close (Task 4) is executable by authenticated only');
   return next is((select count(*)::int from pg_trigger t
                    where t.tgrelid in ('public.fiscal_years'::regclass, 'public.fiscal_periods'::regclass)
                      and not t.tgisinternal and t.tgfoid = 'private.audit_trigger'::regproc), 2,
