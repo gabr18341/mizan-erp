@@ -12,6 +12,18 @@ const PAGES = [
   ["dashboard", "/design/dashboard"],
   ["settings-members", "/design/members"],
   ["design-system", "/design"],
+  // T002 accounting (owner review): chart with the add-account dialog open, journal editor unbalanced and balanced,
+  // vouchers, the merchant's «دفعت مصروف» (under a stale dollar rate), trial balance by branch with the 3214 warning,
+  // balance sheet, fiscal periods.
+  ["accounts-add-dialog", "/design/accounts"],
+  ["journal-unbalanced", "/design/journal"],
+  ["journal-balanced", "/design/journal-balanced"],
+  ["vouchers", "/design/vouchers"],
+  ["voucher-form", "/design/vouchers?form=1"],
+  ["expense", "/design/expense"],
+  ["trial-balance-by-branch", "/design/trial-balance"],
+  ["balance-sheet", "/design/balance-sheet"],
+  ["periods", "/design/periods"],
 ] as const;
 
 for (const [size, viewport] of Object.entries(SIZES)) {

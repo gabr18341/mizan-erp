@@ -1,0 +1,167 @@
+import { expect, test } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
+
+import { dbSkipReason, probeSupabase } from "./support";
+
+// T002 Task 8: the accounting UI. DB-backed flows skip themselves (reason named) when Supabase is unreachable or would
+// send real emails (e2e/support.ts); CI runs them against the local stack with E2E_REQUIRE_SUPABASE=1, where they must run.
+const PASSWORD = "E2e-pass-" + Date.now();
+const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
+const testEmail = (tag: string) => {
+  const [local, domain] = E2E_EMAIL.split("@");
+  return `${local}+e2e-${tag}${stamp()}@${domain}`;
+};
+
+let skipReason: string | null = "BLOCKER: Supabase was not probed";
+test.beforeAll(async () => {
+  skipReason = dbSkipReason(await probeSupabase());
+});
+
+async function signUp(page: Page, email: string) {
+  await page.goto("/signup");
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("كلمة المرور").fill(PASSWORD);
+  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+  await page.waitForURL("**/onboarding", { timeout: 20_000 });
+}
+
+/** Owner signs up and creates «بقالة الأمل»; returns the company URL. */
+async function ownerWithCompany(page: Page, tag: string): Promise<string> {
+  await signUp(page, testEmail(tag));
+  await page.getByLabel("اسم الشركة").fill("بقالة الأمل");
+  await page.getByLabel("اسم الفرع").fill("الفرع الرئيسي");
+  await page.getByRole("button", { name: "التالي" }).click();
+  await page.getByRole("button", { name: "أنشئ الشركة" }).click();
+  await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  return page.url();
+}
+
+/** The owner invites an accountant who signs up and accepts; returns the accountant's page (own browser context). */
+async function accountantOf(owner: Page, browser: Browser, companyUrl: string): Promise<Page> {
+  const email = testEmail("acc");
+  await owner.goto(`${companyUrl}/settings/members`);
+  await owner.getByLabel("البريد الإلكتروني").fill(email);
+  await owner.getByLabel("الدور").selectOption("accountant");
+  await owner.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
+  await owner.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  const link = await owner.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await page.goto(link);
+  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("كلمة المرور").fill(PASSWORD);
+  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
+  return page;
+}
+
+test.describe("accounting screens (no database needed)", () => {
+  test("a dollar rate older than 24 hours shows the warn banner with «حدّثه الآن»", async ({ page }) => {
+    // The stale case needs a rate entered more than a day ago, which no API can backdate; the sample-data preview renders
+    // the real AppShell with such a rate.
+    await page.goto("/design/expense");
+    const banner = page.getByRole("status").filter({ hasText: "سعر الدولار لم يُحدّث منذ أكثر من 24 ساعة" });
+    await expect(banner).toBeVisible();
+    await banner.getByRole("button", { name: "حدّثه الآن" }).click();
+    await expect(page.getByRole("dialog", { name: "سعر الدولار اليوم" })).toBeVisible();
+    // A fresh rate shows no banner.
+    await page.goto("/design/accounts");
+    await expect(page.getByText("سعر الدولار لم يُحدّث منذ أكثر من 24 ساعة")).toHaveCount(0);
+  });
+
+  test("add-account dialog suggests parent code + first free digit and checks code = level", async ({ page }) => {
+    await page.goto("/design/accounts");
+    const dialog = page.getByRole("dialog", { name: "حساب جديد" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel("الكود")).toHaveValue("5519");
+    await dialog.getByLabel("الكود").fill("55191");
+    await dialog.getByLabel("الكود").blur();
+    await expect(dialog.getByText("الكود يجب أن يبدأ بـ 551 ويزيد عليه رقماً واحداً")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "احفظ" })).toBeDisabled();
+    // 522 already has nine children: the dialog says the group is full.
+    await dialog.getByLabel("الحساب الرئيسي").selectOption({ label: "522 — مصروفات التشغيل" });
+    await expect(dialog.getByText(/المجموعة 522 ممتلئة/)).toBeVisible();
+  });
+
+  test("journal editor: unbalanced => post disabled and the difference shown; balanced => post enabled", async ({ page }) => {
+    await page.goto("/design/journal");
+    await expect(page.getByTestId("journal-difference")).toContainText("5,000.00");
+    await expect(page.getByRole("button", { name: "رحّل القيد" })).toBeDisabled();
+    await page.goto("/design/journal-balanced");
+    await expect(page.getByText("القيد متوازن")).toBeVisible();
+    await expect(page.getByRole("button", { name: "رحّل القيد" })).toBeEnabled();
+  });
+
+  test("trial balance preview: per-branch breakdown and the 3214 warning with a link to opening balances", async ({ page }) => {
+    await page.goto("/design/trial-balance");
+    await expect(page.getByTestId("opening-warning")).toContainText("250,000.00");
+    await expect(page.getByRole("link", { name: "الأرصدة الافتتاحية" })).toBeVisible();
+    await expect(page.getByTestId("branch-breakdown")).toHaveCount(2);
+  });
+
+  test("mobile (390px): accounting previews do not overflow the page", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const path of ["/design/accounts", "/design/journal", "/design/vouchers", "/design/expense", "/design/trial-balance",
+      "/design/balance-sheet", "/design/periods"]) {
+      await page.goto(path);
+      const w = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+      expect(w.scroll, path).toBeLessThanOrEqual(w.inner);
+    }
+  });
+});
+
+test.describe("accounting flows (need the database)", () => {
+  test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
+
+  test("owner updates the dollar rate typing ٢٬٦٥٠ and sees 2,650 (Review Focus 5)", async ({ page }) => {
+    await ownerWithCompany(page, "rate");
+    await page.getByRole("button", { name: /حدّث سعر الدولار/ }).click();
+    const dialog = page.getByRole("dialog", { name: "سعر الدولار اليوم" });
+    await dialog.getByLabel("سعر الدولار بالجنيه").fill("٢٬٦٥٠");
+    await dialog.getByRole("button", { name: "احفظ السعر" }).click();
+    await expect(page.getByTestId("usd-rate")).toHaveText("2,650");
+    await expect(page.getByText("سعر الدولار لم يُحدّث منذ أكثر من 24 ساعة")).toHaveCount(0);
+  });
+
+  test("accountant: unbalanced entry cannot be posted; balanced entry posts and shows in the trial balance", async ({ page, browser }) => {
+    const companyUrl = await ownerWithCompany(page, "jv");
+    const acc = await accountantOf(page, browser, companyUrl);
+    await acc.goto(`${companyUrl}/accounting/journals/new`);
+    await acc.getByLabel("البيان").fill("إيجار ديسمبر");
+    await acc.getByLabel("الحساب — السطر 1", { exact: true }).selectOption({ label: "5221 — الإيجارات" });
+    await acc.getByLabel("مدين — السطر 1", { exact: true }).fill("600000");
+    await acc.getByLabel("الحساب — السطر 2", { exact: true }).selectOption({ label: "1111 — الخزينة الرئيسية" });
+    await acc.getByLabel("دائن — السطر 2", { exact: true }).fill("٥٩٠٠٠٠");
+    await expect(acc.getByTestId("journal-difference")).toContainText("10,000.00");
+    await expect(acc.getByText("القيد غير متوازن")).toBeVisible();
+    await expect(acc.getByRole("button", { name: "رحّل القيد" })).toBeDisabled();
+
+    await acc.getByLabel("دائن — السطر 2", { exact: true }).fill("600,000");
+    await expect(acc.getByText("القيد متوازن")).toBeVisible();
+    await acc.getByRole("button", { name: "رحّل القيد" }).click();
+    await expect(acc.getByText(/رُحّل القيد JV-/)).toBeVisible({ timeout: 20_000 });
+
+    await acc.goto(`${companyUrl}/accounting/reports/trial-balance`);
+    const rent = acc.getByRole("row").filter({ hasText: "الإيجارات" }).filter({ hasText: "5221" });
+    await expect(rent).toContainText("600,000.00");
+    await expect(acc.getByText("الميزان متوازن")).toBeVisible();
+    await acc.context().close();
+  });
+
+  test("merchant «دفعت مصروف» shows «دفعت مصروف كهرباء» in latest activity, never «سند صرف»", async ({ page }) => {
+    const companyUrl = await ownerWithCompany(page, "exp");
+    await page.getByRole("link", { name: "دفعت مصروف" }).first().click();
+    await expect(page).toHaveURL(`${companyUrl}/expense`);
+    await page.getByLabel("المبلغ").fill("٤٥٬٠٠٠");
+    await page.getByLabel("نوع المصروف").selectOption({ label: "كهرباء" });
+    await page.getByRole("button", { name: "سجّل المصروف" }).click();
+    await expect(page.getByText("تم تسجيل المصروف")).toBeVisible({ timeout: 20_000 });
+    const recent = page.getByTestId("recent-activity");
+    await expect(recent).toContainText("دفعت مصروف كهرباء");
+    await expect(recent).toContainText("45,000");
+    await expect(page.getByText("سند صرف")).toHaveCount(0);
+  });
+});
