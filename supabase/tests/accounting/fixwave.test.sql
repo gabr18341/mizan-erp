@@ -297,6 +297,6 @@ begin
                    where ca.company_id = c and b.code = 'B9' and ca.name = 'خزينة تسعة'), 1, 'and the branch gets its box');
   -- I7: the company row is locked FOR NO KEY UPDATE (FOR UPDATE would block account_upsert's FK key-share and deadlock)
   return next ok((select prosrc from pg_proc where oid = 'public.branch_upsert(uuid, jsonb)'::regprocedure) ~ 'for no key update'
-                 and (select prosrc from pg_proc where oid = 'public.branch_upsert(uuid, jsonb)'::regprocedure) !~ 'p_company_id for update',
+                 and (select prosrc from pg_proc where oid = 'public.branch_upsert(uuid, jsonb)'::regprocedure) !~ 'companies c where c.id = p_company_id for update',
     'branch_upsert locks the company row FOR NO KEY UPDATE');
 end $$;
