@@ -1,0 +1,135 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { Banner } from "@/components/ui/Banner";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Dialog } from "@/components/ui/Dialog";
+import { Field } from "@/components/ui/Field";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useActionForm } from "@/lib/hooks/useActionForm";
+import type { AccountRow, TaxRow } from "@/types/accounting";
+import { upsertTaxAction } from "../actions";
+
+/** Taxes (tax_upsert): name, rate 0..100, inclusive flag and optional accounts (allowed ones only; null = mapping). */
+export function TaxesManager({ companyId, taxes, accounts, canManage }: {
+  companyId: string; taxes: TaxRow[]; accounts: AccountRow[]; canManage: boolean;
+}) {
+  const t = useTranslations("accounting.taxes");
+  const a = useTranslations("accounting");
+  const c = useTranslations("common");
+  const locale = useLocale();
+  const router = useRouter();
+  const form = useActionForm(upsertTaxAction);
+  const [editing, setEditing] = useState<TaxRow | "new" | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const current = editing === "new" ? null : editing;
+  // tax_upsert: an active SDG leaf, liability for sales tax, asset for purchase tax, never a cash box.
+  const allowed = (type: "liability" | "asset") =>
+    accounts.filter((x) => !x.isGroup && x.isActive && x.currency === "SDG" && x.type === type && !x.isCashBox);
+  const label = (x: AccountRow) => `${x.code} — ${locale === "en" && x.nameEn ? x.nameEn : x.nameAr}`;
+  const byId = new Map(accounts.map((x) => [x.id, x]));
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const d = new FormData(e.currentTarget);
+    const res = await form.submit({
+      companyId,
+      id: current?.id,
+      nameAr: String(d.get("name") ?? ""),
+      rate: String(d.get("rate") ?? ""),
+      isInclusive: d.get("inclusive") === "on",
+      accountOut: String(d.get("accountOut") ?? "") || null,
+      accountIn: String(d.get("accountIn") ?? "") || null,
+      isActive: current ? d.get("active") === "on" : undefined,
+    });
+    if (res?.ok) {
+      setEditing(null);
+      setNotice(t("saved"));
+      router.refresh();
+    }
+  }
+
+  return (
+    <div className="mz-stack mz-stack--lg">
+      {notice ? <Banner tone="info">{notice}</Banner> : null}
+      {canManage ? (
+        <div className="mz-row">
+          <Button variant="primary" onClick={() => { setNotice(null); setEditing("new"); }}>{t("add")}</Button>
+        </div>
+      ) : null}
+      <Card>
+        {taxes.length === 0 ? (
+          <p className="mz-body">{t("empty")}</p>
+        ) : (
+          <div className="mz-table-wrap">
+            <table className="mz-table">
+              <thead>
+                <tr>
+                  <th scope="col" className="mz-col-name">{t("name")}</th>
+                  <th scope="col" className="mz-num">{t("rate")}</th>
+                  <th scope="col">{t("inclusive")}</th>
+                  <th scope="col" className="mz-hide-sm">{t("accountOut")}</th>
+                  <th scope="col" className="mz-hide-sm">{t("accountIn")}</th>
+                  <th scope="col">{a("vouchers.status")}</th>
+                  {canManage ? <th scope="col"><span className="mz-sr">{c("edit")}</span></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {taxes.map((x) => (
+                  <tr key={x.id}>
+                    <td>{x.nameAr}</td>
+                    <td className="mz-num"><bdi dir="ltr">{Number(x.rate).toString()}%</bdi></td>
+                    <td>{x.isInclusive ? t("yes") : t("no")}</td>
+                    <td className="mz-hide-sm">{x.accountOut && byId.get(x.accountOut) ? label(byId.get(x.accountOut)!) : t("defaultAccount")}</td>
+                    <td className="mz-hide-sm">{x.accountIn && byId.get(x.accountIn) ? label(byId.get(x.accountIn)!) : t("defaultAccount")}</td>
+                    <td><StatusBadge tone={x.isActive ? "posted" : "neutral"}>{a(`status.${x.isActive ? "active" : "inactive"}`)}</StatusBadge></td>
+                    {canManage ? (
+                      <td><Button variant="ghost" onClick={() => { setNotice(null); setEditing(x); }}>{c("edit")}<span className="mz-sr"> {x.nameAr}</span></Button></td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+      {canManage ? (
+        <Dialog open={editing !== null} onClose={() => setEditing(null)} title={current ? t("edit") : t("add")} closeLabel={c("cancel")}>
+          <form key={current?.id ?? "new"} onSubmit={onSubmit} className="mz-stack" noValidate>
+            {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+            <div className="mz-grid-2">
+              <Field label={t("name")} name="name" required maxLength={120} defaultValue={current?.nameAr} error={form.fields.nameAr} />
+              <Field label={t("rate")} name="rate" required inputMode="decimal" dir="ltr" defaultValue={current ? Number(current.rate).toString() : ""}
+                error={form.fields.rate} />
+            </div>
+            <label className="mz-check">
+              <input type="checkbox" name="inclusive" defaultChecked={current?.isInclusive ?? false} />
+              <span>{t("inclusive")}</span>
+            </label>
+            <Field as="select" label={t("accountOut")} name="accountOut" defaultValue={current?.accountOut ?? ""} error={form.fields.accountOut}>
+              <option value="">{t("defaultAccount")}</option>
+              {allowed("liability").map((x) => <option key={x.id} value={x.id}>{label(x)}</option>)}
+            </Field>
+            <Field as="select" label={t("accountIn")} name="accountIn" defaultValue={current?.accountIn ?? ""} error={form.fields.accountIn}>
+              <option value="">{t("defaultAccount")}</option>
+              {allowed("asset").map((x) => <option key={x.id} value={x.id}>{label(x)}</option>)}
+            </Field>
+            {current ? (
+              <label className="mz-check">
+                <input type="checkbox" name="active" defaultChecked={current.isActive} />
+                <span>{t("active")}</span>
+              </label>
+            ) : null}
+            <div className="mz-row">
+              <Button variant="primary" type="submit" disabled={form.pending}>{c("save")}</Button>
+            </div>
+          </form>
+        </Dialog>
+      ) : null}
+    </div>
+  );
+}

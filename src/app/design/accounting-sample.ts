@@ -1,4 +1,4 @@
-import type { AccountRow, CashAccountRow, JournalDetail, RateInfo, VoucherRow } from "@/types/accounting";
+import type { AccountRow, CashAccountRow, FiscalYearRow, JournalDetail, RateInfo, VoucherRow } from "@/types/accounting";
 import { sampleShell } from "./sample";
 
 // Fabricated sample data for the accounting design previews only. Never read from or written to the database.
@@ -188,3 +188,27 @@ export const sampleVouchers: VoucherRow[] = [
   { id: W(3), number: "PAY-KH-000004", type: "payment", status: "posted", voucherDate: "2026-11-29", branchId: B2, cashAccountId: BOX_KH.id, toCashAccountId: null, counterAccountId: acc("2122").id, currency: "SDG", amount: "80000", notes: null, postedAt: "2026-11-29T12:00:00Z", createdAt: "2026-11-29T12:00:00Z" },
   { id: W(4), number: "PAY-MAIN-000017", type: "payment", status: "cancelled", voucherDate: "2026-11-28", branchId: B1, cashAccountId: BOX.id, toCashAccountId: null, counterAccountId: acc("3311").id, currency: "SDG", amount: "300000", notes: null, postedAt: "2026-11-28T12:00:00Z", createdAt: "2026-11-28T12:00:00Z" },
 ];
+
+const month = (y: number, m: number) => {
+  const start = `${y}-${String(m).padStart(2, "0")}-01`;
+  const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  return { start, end };
+};
+export const sampleYears: FiscalYearRow[] = [2026].map((y) => ({
+  id: `f0000000-0000-4000-8000-00000000${y}`,
+  startDate: `${y}-01-01`,
+  endDate: `${y}-12-31`,
+  status: "open" as const,
+  periods: Array.from({ length: 12 }, (_, i) => {
+    const { start, end } = month(y, i + 1);
+    const closed = i < 10;
+    return {
+      id: `f1000000-0000-4000-8000-0000000000${String(i + 10)}`,
+      yearId: `f0000000-0000-4000-8000-00000000${y}`,
+      startDate: start,
+      endDate: end,
+      status: closed ? ("closed" as const) : ("open" as const),
+      closedAt: closed ? `${end}T20:00:00Z` : null,
+    };
+  }),
+}));
