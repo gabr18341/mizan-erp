@@ -264,13 +264,14 @@ begin
   return next is((select source_id from public.journal_entries where id = v_rid), v_id, 'reversal source id = original');
   return next is(v_rev ->> 'reversal_of', v_id::text, 'RPC returns reversal_of');
   return next ok((v_rev ->> 'number') like 'JV-MAIN-%', 'reversal gets its own JV number');
-  return next is((select count(*)::int from public.journal_lines where entry_id = v_rid), 3, 'reversal copies every line (rounding too)');
+  return next is((select count(*)::int from public.journal_lines where entry_id = v_rid), 5, 'reversal copies every line (rounding and the two inter-branch lines too)');
   return next is(
     (select count(*)::int from public.journal_lines o join public.journal_lines n
         on n.entry_id = v_rid and n.line_no = o.line_no
       where o.entry_id = v_id and n.account_id = o.account_id and n.branch_id = o.branch_id
         and n.debit = o.credit and n.credit = o.debit and n.currency = o.currency
-        and n.amount_currency = o.amount_currency and n.exchange_rate = o.exchange_rate), 3,
+        and n.amount_currency = o.amount_currency and n.exchange_rate = o.exchange_rate
+        and n.counterparty_branch_id is not distinct from o.counterparty_branch_id), 5,
     'each reversal line mirrors the original: same account, branch, currency, amount and rate, sides swapped');
   return next is((select branch_id from public.journal_lines where entry_id = v_rid and line_no = 1), v_b2,
     'a reversal copies each line branch');
@@ -685,7 +686,7 @@ begin
   return next is((select status from public.journal_entries where id = v_id), 'posted', 'the draft row itself is posted');
   return next ok((select number from public.journal_entries where id = v_id) like 'JV-MAIN-%', 'numbered at post');
   return next is((select draft_lines from public.journal_entries where id = v_id), null, 'draft lines cleared at post');
-  return next is((select count(*)::int from public.journal_lines where entry_id = v_id), 2, 'lines written at post');
+  return next is((select count(*)::int from public.journal_lines where entry_id = v_id), 4, 'lines written at post (two + the inter-branch pair, Task 7b)');
   return next is((select branch_id from public.journal_lines where entry_id = v_id and line_no = 1), v_b2, 'draft line branch kept');
   return next throws_ok(format($q$select public.journal_post(%L, %L)$q$, v_c, v_id),
     'P0001', 'DOCUMENT_NOT_DRAFT', 'posting a posted entry => DOCUMENT_NOT_DRAFT');
@@ -1006,7 +1007,7 @@ begin
   perform tests.as_user(v_acct);
   select count(*) into v_seen from public.journal_lines where company_id = v_c;
   perform tests.as_postgres();
-  return next is(v_seen, 3::bigint, 'precondition: the member sees only the 3 lines of its branches (of 6)');
+  return next is(v_seen, 6::bigint, 'precondition: the member sees only the 6 lines of its branches (of 10, inter-branch pairs included)');
 
   -- valid entries pass the check evaluated as the scoped member
   begin

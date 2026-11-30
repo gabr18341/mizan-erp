@@ -13,7 +13,7 @@ const EXPECTED_KEYS = [
   'cash', 'bank_default', 'ar', 'ap', 'inventory', 'cogs', 'sales', 'sales_returns', 'sales_discount', 'tax_output',
   'tax_input', 'fx_gain', 'fx_loss', 'rounding', 'cash_over_short', 'inventory_loss', 'inventory_adjust',
   'goods_in_transit', 'salaries_expense', 'salaries_payable', 'employee_advances', 'opening_balance',
-  'retained_earnings', 'current_year_earnings',
+  'retained_earnings', 'current_year_earnings', 'interbranch',
 ];
 
 // ---- CSV (no quoting in this file; asserted below)
@@ -113,10 +113,10 @@ function csvTemplates() {
 
 const byCode = (rows) => [...rows].sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 
-test('CSV has 123 rows: 121 shared + 2 wholesale-only', () => {
+test('CSV has 124 rows: 122 shared + 2 wholesale-only', () => {
   const rows = parseCsv(read('docs/accounting/chart-of-accounts.csv'));
-  assert.equal(rows.length, 123);
-  assert.equal(rows.filter((r) => r.activity === 'all').length, 121);
+  assert.equal(rows.length, 124);
+  assert.equal(rows.filter((r) => r.activity === 'all').length, 122);
   assert.deepEqual(rows.filter((r) => r.activity === 'wholesale').map((r) => r.code).sort(), ['1133', '4123']);
 });
 
@@ -143,12 +143,12 @@ for (const act of ['supermarket', 'wholesale']) {
     }
     const keys = rows.map((r) => r.system_key).filter((k) => k !== null);
     assert.equal(new Set(keys).size, keys.length, 'a system key is used twice');
-    assert.equal(new Set(keys).size, 24);
+    assert.equal(new Set(keys).size, 25);
     assert.deepEqual([...new Set(keys)].sort(), [...EXPECTED_KEYS].sort());
   });
 }
 
-test('the migration check constraint and the test list name exactly the 24 keys', () => {
+test('the migration check constraint and the test list name exactly the 25 keys', () => {
   const sql = read('supabase/migrations/20261215000001_acc_accounts_mappings.sql');
   const m = /system_key text check \(system_key in \(([\s\S]*?)\)\),/.exec(sql);
   assert.ok(m, 'system_key check constraint not found');

@@ -20,31 +20,31 @@ create or replace function tests.acc_id(p_company uuid, p_key text)
 returns uuid language sql as
 $$ select id from public.accounts where company_id = p_company and system_key = p_key $$;
 
--- ------------------------------------------------------------------ 24 system keys, once each
+-- ------------------------------------------------------------------ 25 system keys, once each (Task 7b: + interbranch)
 create or replace function tests.test_accounts_01_system_keys_once()
 returns setof text language plpgsql as $$
 declare
   v_keys constant text[] := array['cash','bank_default','ar','ap','inventory','cogs','sales','sales_returns',
     'sales_discount','tax_output','tax_input','fx_gain','fx_loss','rounding','cash_over_short','inventory_loss',
     'inventory_adjust','goods_in_transit','salaries_expense','salaries_payable','employee_advances',
-    'opening_balance','retained_earnings','current_year_earnings'];
+    'opening_balance','retained_earnings','current_year_earnings','interbranch'];
   v_k text; v_c uuid; v_act text;
 begin
   foreach v_act in array array['supermarket', 'wholesale', 'other'] loop
     v_c := (tests.acc_new_company('acc1' || v_act || '@x.test', v_act) ->> 'company')::uuid;
-    return next is(cardinality(v_keys), 24, 'the list under test has 24 keys');
+    return next is(cardinality(v_keys), 25, 'the list under test has 25 keys');
     foreach v_k in array v_keys loop
       return next is((select count(*)::int from public.accounts where company_id = v_c and system_key = v_k), 1,
         v_act || ': system key ' || v_k || ' exactly once');
     end loop;
-    return next is((select count(*)::int from public.accounts where company_id = v_c and system_key is not null), 24,
+    return next is((select count(*)::int from public.accounts where company_id = v_c and system_key is not null), 25,
       v_act || ': no other system keys');
     return next is((select count(*)::int from public.accounts
                      where company_id = v_c and system_key is not null and (is_group or not is_active)), 0,
       v_act || ': system accounts are active postable accounts');
     return next is((select count(*)::int from public.accounts where company_id = v_c),
-                   case when v_act = 'wholesale' then 123 else 121 end,
-                   v_act || ': account count (121 supermarket/other, 123 wholesale)');
+                   case when v_act = 'wholesale' then 124 else 122 end,
+                   v_act || ': account count (122 supermarket/other, 124 wholesale)');
   end loop;
 end $$;
 
@@ -56,10 +56,10 @@ declare
   v_w uuid := (tests.acc_new_company('acc2w@x.test', 'wholesale') ->> 'company')::uuid;
   v_o uuid := (tests.acc_new_company('acc2o@x.test', 'other') ->> 'company')::uuid;
 begin
-  return next is((select count(*)::int from private.coa_templates where activity_type = 'supermarket' and system_key is not null), 24,
-    'supermarket template has the 24 system keys');
-  return next is((select count(*)::int from private.coa_templates where activity_type = 'wholesale' and system_key is not null), 24,
-    'wholesale template has the same 24 system keys');
+  return next is((select count(*)::int from private.coa_templates where activity_type = 'supermarket' and system_key is not null), 25,
+    'supermarket template has the 25 system keys');
+  return next is((select count(*)::int from private.coa_templates where activity_type = 'wholesale' and system_key is not null), 25,
+    'wholesale template has the same 25 system keys');
   return next is((select count(*)::int from private.coa_templates where activity_type not in ('supermarket', 'wholesale')), 0,
     'only the two templates exist');
   return next is((select count(*)::int from public.accounts where company_id = v_w and name_ar = 'عملاء الجملة'), 1,
@@ -91,11 +91,11 @@ returns setof text language plpgsql as $$
 declare
   v_c uuid := (tests.acc_new_company('acc3@x.test') ->> 'company')::uuid;
 begin
-  return next is((select count(*)::int from public.account_mappings where company_id = v_c), 24, '24 default mappings');
+  return next is((select count(*)::int from public.account_mappings where company_id = v_c), 25, '25 default mappings');
   return next is((select count(*)::int from public.account_mappings where company_id = v_c and branch_id is not null), 0,
     'all company-level');
   return next is((select count(*)::int from public.account_mappings m join public.accounts a on a.id = m.account_id
-                   where m.company_id = v_c and a.system_key = m.key), 24,
+                   where m.company_id = v_c and a.system_key = m.key), 25,
     'each key maps to the account with that system_key');
 end $$;
 
@@ -432,7 +432,7 @@ begin
 
   return next cmp_ok(v_own, '>', 20::bigint, 'member sees own accounts');
   return next is(v_other, 0::bigint, 'member sees no accounts of another company');
-  return next is(v_own_m, 24::bigint, 'member sees own mappings');
+  return next is(v_own_m, 25::bigint, 'member sees own mappings');
   return next is(v_other_m, 0::bigint, 'member sees no mappings of another company');
   return next is(v_ins, '42501', 'direct insert into accounts is denied');
   return next is(v_upd, '42501', 'direct update of accounts is denied');
