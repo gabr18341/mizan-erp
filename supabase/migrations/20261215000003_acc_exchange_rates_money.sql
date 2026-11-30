@@ -29,8 +29,9 @@ grant select on public.exchange_rates to authenticated;
 create policy exchange_rates_select on public.exchange_rates
   for select to authenticated using ((select private.is_member(company_id)));
 
--- append-only table: only inserts happen (through exchange_rate_set), so only inserts are audited
-create trigger audit_exchange_rates after insert on public.exchange_rates
+-- append-only table: in practice only inserts happen (through exchange_rate_set); the standard trigger is attached
+-- anyway (DB invariant 12) so a privileged correction would be audited too
+create trigger audit_exchange_rates after insert or update or delete on public.exchange_rates
   for each row execute function private.audit_trigger();
 
 -- ================================================================ private.round_money

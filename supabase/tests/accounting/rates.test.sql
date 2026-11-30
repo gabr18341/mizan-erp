@@ -253,7 +253,8 @@ begin
   perform tests.set_claims(v_u);
   perform public.exchange_rate_set(v_c, 'USD', 2600);
   perform public.exchange_rate_set(v_c, 'USD', 2650);
-  perform public.exchange_rate_set(v_c2, 'USD', 5000);
+  insert into public.exchange_rates (company_id, currency, rate, entered_by) values (v_c2, 'USD', 5000, (v_o ->> 'user')::uuid);
+  perform tests.set_claims(v_u);
   return next is((select count(*)::int from public.exchange_rates where company_id = v_c), 2, 'a new rate is a new row (history kept)');
   select id into v_id from public.exchange_rates where company_id = v_c order by effective_at limit 1;
 
