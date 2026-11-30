@@ -313,14 +313,14 @@ isOneToOne: false
                   ]
                 },"journal_lines": {
                   Row: {
-                    "account_id": string,"amount_currency": number,"branch_id": string,"company_id": string,"created_at": string,"credit": number,"currency": string,"debit": number,"entry_date": string,"entry_id": string,"exchange_rate": number,"id": string,"line_no": number,"memo": string | null,"party_id": string | null,"party_type": string | null
+                    "account_id": string,"amount_currency": number,"branch_id": string,"company_id": string,"counterparty_branch_id": string | null,"created_at": string,"credit": number,"currency": string,"debit": number,"entry_date": string,"entry_id": string,"exchange_rate": number,"id": string,"line_no": number,"memo": string | null,"party_id": string | null,"party_type": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"amount_currency": number,"branch_id": string,"company_id": string,"created_at"?: string,"credit"?: number,"currency": string,"debit"?: number,"entry_date": string,"entry_id": string,"exchange_rate": number,"id"?: string,"line_no": number,"memo"?: string | null,"party_id"?: string | null,"party_type"?: string | null
+                    "account_id": string,"amount_currency": number,"branch_id": string,"company_id": string,"counterparty_branch_id"?: string | null,"created_at"?: string,"credit"?: number,"currency": string,"debit"?: number,"entry_date": string,"entry_id": string,"exchange_rate": number,"id"?: string,"line_no": number,"memo"?: string | null,"party_id"?: string | null,"party_type"?: string | null
                   }
                   Update: {
-                    "account_id"?: string,"amount_currency"?: number,"branch_id"?: string,"company_id"?: string,"created_at"?: string,"credit"?: number,"currency"?: string,"debit"?: number,"entry_date"?: string,"entry_id"?: string,"exchange_rate"?: number,"id"?: string,"line_no"?: number,"memo"?: string | null,"party_id"?: string | null,"party_type"?: string | null
+                    "account_id"?: string,"amount_currency"?: number,"branch_id"?: string,"company_id"?: string,"counterparty_branch_id"?: string | null,"created_at"?: string,"credit"?: number,"currency"?: string,"debit"?: number,"entry_date"?: string,"entry_id"?: string,"exchange_rate"?: number,"id"?: string,"line_no"?: number,"memo"?: string | null,"party_id"?: string | null,"party_type"?: string | null
                   }
                   Relationships: [
                     {
@@ -332,6 +332,12 @@ isOneToOne: false
     },{
       foreignKeyName: "journal_lines_company_id_branch_id_fkey"
       columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "journal_lines_company_id_counterparty_branch_id_fkey"
+      columns: ["company_id","counterparty_branch_id"]
 isOneToOne: false
       referencedRelation: "branches"
       referencedColumns: ["company_id","id"]
@@ -755,6 +761,9 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_income_statement":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_interbranch":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_tax":
