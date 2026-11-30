@@ -536,9 +536,9 @@ begin
   -- normal_balance: inherited from the parent when absent, explicit wins, invalid refused
   perform tests.set_claims((r ->> 'user')::uuid);
   v_credit_parent := (select id from public.accounts where company_id = v_s and code = '122');
-  v_child := (public.account_upsert(v_s, jsonb_build_object('code', '1221', 'name_ar', 'إهلاك', 'type', 'asset', 'parent_id', v_credit_parent)) ->> 'id')::uuid;
+  v_child := (public.account_upsert(v_s, jsonb_build_object('code', '1226', 'name_ar', 'إهلاك', 'type', 'asset', 'parent_id', v_credit_parent)) ->> 'id')::uuid;
   return next is((select normal_balance from public.accounts where id = v_child), 'credit', 'a new child inherits the parent normal_balance');
-  v_explicit := (public.account_upsert(v_s, jsonb_build_object('code', '1222', 'name_ar', 'صريح', 'type', 'asset', 'parent_id', v_credit_parent, 'normal_balance', 'debit')) ->> 'id')::uuid;
+  v_explicit := (public.account_upsert(v_s, jsonb_build_object('code', '1227', 'name_ar', 'صريح', 'type', 'asset', 'parent_id', v_credit_parent, 'normal_balance', 'debit')) ->> 'id')::uuid;
   return next is((select normal_balance from public.accounts where id = v_explicit), 'debit', 'an explicit normal_balance wins');
   v_child2 := (public.account_upsert(v_s, '{"code":"7","name_ar":"بلا أب","type":"revenue"}') ->> 'id')::uuid;
   return next is((select normal_balance from public.accounts where id = v_child2), 'credit', 'without a parent it follows the type (revenue => credit)');
