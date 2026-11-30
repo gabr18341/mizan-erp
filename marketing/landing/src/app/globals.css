@@ -23,6 +23,8 @@ img,svg{display:block;max-width:100%}
 a{color:inherit}
 button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--gold);outline-offset:3px;border-radius:0}
+/* ember is 2.9:1 on deep teal (< 3:1); use light sand ring on the dark grounds */
+.hero :focus-visible,.mods :focus-visible,.rate :focus-visible,.final :focus-visible,.plan.hot :focus-visible,.pcard :focus-visible{outline-color:#F3C9A6}
 /* sections take focus after an in-page link so the next Tab continues from there; no ring on them */
 [tabindex="-1"]:focus{outline:none}
 .skip{position:fixed;inset-inline-start:12px;top:-60px;z-index:200;display:inline-flex;align-items:center;min-height:44px;padding:0 18px;background:var(--paper);color:var(--nile);font:600 15px/1 var(--fd);text-decoration:none}
@@ -166,7 +168,7 @@ html[dir=ltr] .mods-bar i{transform-origin:left}
 .queue{flex:1;display:flex;flex-direction:column;gap:8px;overflow:hidden}
 .tk{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border-radius:0;background:rgba(234,220,200,.06);font-size:13.5px}
 .tk span:last-child{font-family:var(--fd);direction:ltr}
-.tk em{font-style:normal;color:var(--gold);font-size:12px}
+.tk em{font-style:normal;color:#E58A4C;font-size:12px}
 .ph-foot{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:0;background:rgba(234,220,200,.06);font-size:13.5px}
 .ph-foot svg{width:22px;height:22px;flex:none;color:var(--gold)}
 
@@ -250,7 +252,7 @@ html[dir=ltr] .price{justify-content:flex-start}
 .plan ul{list-style:none;padding:0;margin:0;display:grid;gap:12px;font-size:15.5px}
 .plan li{display:flex;gap:10px;align-items:flex-start}
 .plan li svg{width:20px;height:20px;flex:none;margin-top:3px;color:var(--nile2)}
-.plan.hot li svg{color:var(--gold)}
+.plan.hot li svg{color:#F3C9A6}
 .plan .btn{margin-top:auto;justify-content:center;--bg:var(--nile);--fg:var(--paper);--bd:var(--nile);--hbg:var(--nile2);--hfg:var(--paper);--hbd:var(--nile2)}
 .plan.hot .btn{--bg:var(--paper);--fg:var(--nile);--bd:var(--paper);--hbg:var(--gold);--hfg:var(--deep);--hbd:var(--gold)}
 .pnote{margin-top:clamp(36px,4vw,52px);padding-top:22px;border-top:1px solid rgba(10,15,20,.12);font-size:15px;line-height:1.8;color:var(--muted);max-width:68em}
