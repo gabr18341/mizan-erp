@@ -178,7 +178,7 @@ declare
 begin
   drop table if exists public.zz_open;
   create table public.zz_open (tag text, company uuid, branch uuid, owner uuid, ext uuid);
-  foreach v_tag in array array['v', 'b', 'c'] loop
+  foreach v_tag in array array['v', 'b', 'c', 'd'] loop
     v_o := gen_random_uuid(); v_e := gen_random_uuid();
     insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at) values
       (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzo-' || v_tag || '@x.test', now(), now()),
@@ -198,6 +198,21 @@ begin
   begin
     if current_setting('zz.pause_open', true) = '1' then perform pg_sleep(2); end if;
     return round(p_value, p_scale);
+  end $f$;
+  -- the second hook (7d): the 2nd call of private.is_member in a session that sets zz.pause_guard = 1 sleeps. In the batch form of
+  -- opening_balances_validate the 1st call is the first guard and the 2nd is the final guard, so the sleep sits INSIDE the final
+  -- guard: its snapshot is taken, the restricted entry commits, then the guard answers from the old snapshot and the call goes on.
+  create or replace function private.is_member(p_company uuid) returns boolean
+  language plpgsql stable security definer set search_path = '' as $f$
+  declare v_n int;
+  begin
+    if current_setting('zz.pause_guard', true) = '1' then
+      v_n := coalesce(nullif(current_setting('zz.ism', true), '')::int, 0) + 1;
+      perform set_config('zz.ism', v_n::text, false);
+      if v_n = 2 then perform pg_sleep(2); end if;
+    end if;
+    return exists (select 1 from public.company_members m
+                    where m.company_id = p_company and m.user_id = auth.uid() and m.status = 'active');
   end $f$;
 end $$;
 SQL
@@ -249,3 +264,30 @@ fi
 [ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$OC' and source_type = 'opening'")" = "0" ] || fail "7c: an opening entry was left behind"
 [ "$("${P[@]}" -c "select count(*) from audit.log where company_id = '$OC' and action = 'opening_apply'")" = "0" ] || fail "7c: an opening_apply audit event was left behind"
 echo "ok - 7c: apply's last guard refuses and rolls back the posted entry, the stored batch result and the audit event"
+
+# 7d. (re-review 2, I-N1b) validate, batch form: the restricted entry commits INSIDE the final guard (the hook above sleeps in its
+# 2nd private.is_member call). Every amount is read into a variable before the guard, so the answer holds the pre-commit figure (0 here)
+# and never the restricted one; the call must not read journal_lines in a statement that runs after the guard.
+open_vars d
+"${P[@]}" -c "begin; $(OWN_CLAIMS) select pg_sleep(0.8); $(RESTRICTED_ENTRY) commit;" >"$T/i1.out" 2>"$T/i1.err" & p1=$!
+"${P[@]}" -c "select set_config('zz.pause_guard', '1', false); select set_config('zz.ism', '0', false); $(EXT_CLAIMS) select public.opening_balances_validate('$OC', $(BATCH $(cat /proc/sys/kernel/random/uuid)))::text;" >"$T/i2.out" 2>"$T/i2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "7d: the owner's restricted entry failed: $(cat "$T/i1.err")"
+if grep -q 515151 "$T/i2.out" "$T/i2.err"; then
+  fail "7d: validate (batch form) returned the restricted amount when the entry committed inside its final guard: $(cat "$T/i2.out" "$T/i2.err")"
+fi
+[ $r2 -eq 0 ] || grep -q cost_restricted "$T/i2.err" || fail "7d: unexpected failure: $(cat "$T/i2.err")"
+echo "ok - 7d: validate (batch form) reads every amount before its final guard: a restricted entry that commits inside the guard reaches no answer"
+
+# restore what section 7 replaced (the database is throwaway, but a re-run must start from the shipped code)
+"${P[@]}" <<'SQL' || fail "7 restore"
+create or replace function private.round_money(p_value numeric, p_scale int default 2) returns numeric
+  language sql immutable set search_path = '' as $f$ select round(p_value, p_scale) $f$;
+create or replace function private.is_member(p_company uuid) returns boolean
+  language sql stable security definer set search_path = '' as $f$
+  select exists (
+    select 1 from public.company_members m
+     where m.company_id = p_company and m.user_id = auth.uid() and m.status = 'active');
+$f$;
+SQL
+echo "ok - 7: the fixture hooks (private.round_money, private.is_member) are restored to the shipped bodies"

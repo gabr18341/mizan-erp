@@ -37,7 +37,10 @@
 --    aborts the migration on an existing mapping that breaks this.
 --    R24 report_tax is refused, never silently incomplete; the reports now test restricted entries with an inline NOT EXISTS (the
 --    per-row helper call cost 19x on 13k lines); the policies keep the helper.
--- Redefined: account_mapping_set, onboarding_create_company, journal_reverse, journal_post, journal_save_draft, private.opening_rows,
+--  * Fix round 3 (re-review 2): opening_balances_validate reads the 3214 balance into a variable BEFORE its final guard (it was read
+--    inside the return, a later snapshot); account_mapping_set refuses a non-cost key on a cost-sensitive account and a cost key on a
+--    tax account; tax_upsert refuses a cost-sensitive account.
+-- Redefined: tax_upsert, account_mapping_set, onboarding_create_company, journal_reverse, journal_post, journal_save_draft, private.opening_rows,
 -- opening_balances_validate / apply / undo, private.report_ledger, report_trial_balance, report_income_statement, report_balance_sheet,
 -- report_general_ledger, report_cash_movement, report_tax, report_fx_differences, report_interbranch, audit_log_list. Not redefined
 -- (decision): fiscal_year_close (answers ids only), voucher_* and private.post_journal (they return no line and no amount).
@@ -57,7 +60,7 @@ update private.coa_templates set is_cost_sensitive = true
 -- goods_in_transit to anything but an asset account, and none of them to a cash box; the backfill below would flag whatever those
 -- keys point at, so a conflicting existing mapping (a cash box flagged cost-sensitive would hide every cash entry from restricted
 -- callers) aborts the migration and names every company, account and key; nothing is applied. The conditions are the RPC's: type, cash
--- box, another system key, another key's mapping at any level. (inventory is covered by the Task CA guard.) Clean data changes nothing and writes nothing. Relies on the file running as ONE transaction, like the Task CA guard.
+-- box, another system key, another key's mapping at any level, a tax input / output account. (inventory is covered by the Task CA guard.) Clean data changes nothing and writes nothing. Relies on the file running as ONE transaction, like the Task CA guard.
 -- ==== BEGIN GUARD T003-CC ====
 do $$
 declare
@@ -77,7 +80,9 @@ begin
           or exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id)
           or (a.system_key is not null and a.system_key <> m.key)
           or exists (select 1 from public.account_mappings m2
-                      where m2.company_id = m.company_id and m2.account_id = m.account_id and m2.key <> m.key));
+                      where m2.company_id = m.company_id and m2.account_id = m.account_id and m2.key <> m.key)
+          or exists (select 1 from public.taxes t
+                      where t.company_id = m.company_id and m.account_id in (t.account_in, t.account_out)));
   if v_msg is not null then
     raise exception 'cost account conflict: %', v_msg;
   end if;
@@ -353,7 +358,23 @@ begin
           or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = p_account_id)
           or (v_acc.system_key is not null and v_acc.system_key <> p_key)
           or exists (select 1 from public.account_mappings m
-                      where m.company_id = p_company_id and m.account_id = p_account_id and m.key <> p_key)) then
+                      where m.company_id = p_company_id and m.account_id = p_account_id and m.key <> p_key)
+          or exists (select 1 from public.taxes t   -- fix round 3: a tax input / output account is no cost account
+                      where t.company_id = p_company_id and p_account_id in (t.account_in, t.account_out))) then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'account_id', 'code', 'cost_account_type')))::text;
+  end if;
+  -- CC (fix round 3): the inventory key never goes to a tax account either (the four keys above are covered in their condition)
+  if p_key = 'inventory'
+     and exists (select 1 from public.taxes t where t.company_id = p_company_id and p_account_id in (t.account_in, t.account_out)) then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'account_id', 'code', 'cost_account_type')))::text;
+  end if;
+  -- CC (fix round 3, the other direction): no other key goes to a cost-sensitive account. A salary or FX-loss mapping onto 5113 would
+  -- hide every such entry from restricted callers and post it into the stock-loss account. The five cost keys have their own rules above.
+  if p_key not in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust') and v_acc.is_cost_sensitive then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(
         jsonb_build_object('field', 'account_id', 'code', 'cost_account_type')))::text;
@@ -1179,6 +1200,146 @@ begin
   return jsonb_build_object('items', v_rows, 'next_cursor', v_next);
 end $$;
 
+-- ---------------------------------------------------------------- public.tax_upsert(uuid, jsonb) (latest earlier body: 20261218000002 (T003 CA), plus the marked CC additions)
+create or replace function public.tax_upsert(p_company_id uuid, p_tax jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_errors jsonb := '[]'::jsonb;
+  v_id uuid;
+  v_cur public.taxes%rowtype;
+  v_name text;
+  v_rate numeric;
+  v_incl boolean;
+  v_active boolean;
+  v_out uuid;
+  v_in uuid;
+  v_key text;
+  v_type text;
+  v_found boolean;
+  v_box boolean;
+  v_acc public.accounts%rowtype;
+begin
+  perform private.authorize(p_company_id, 'accounting.settings.manage');
+
+  if p_tax is null or jsonb_typeof(p_tax) <> 'object' then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'tax', 'code', 'invalid')))::text;
+  end if;
+
+  if coalesce(jsonb_typeof(p_tax -> 'id'), 'null') <> 'null' then
+    begin
+      if jsonb_typeof(p_tax -> 'id') <> 'string' then raise exception 'x'; end if;
+      v_id := (p_tax ->> 'id')::uuid;
+    exception when others then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(
+          jsonb_build_object('field', 'id', 'code', 'invalid')))::text;
+    end;
+    select * into v_cur from public.taxes t where t.company_id = p_company_id and t.id = v_id for update;
+    if not found then
+      raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+    end if;
+  end if;
+
+  -- name_ar
+  if v_id is null or coalesce(jsonb_typeof(p_tax -> 'name_ar'), 'null') <> 'null' then
+    if jsonb_typeof(p_tax -> 'name_ar') = 'string' then
+      v_name := btrim(p_tax ->> 'name_ar');
+    end if;
+    if v_name is null or v_name = '' or char_length(v_name) > 120 then
+      v_errors := v_errors || jsonb_build_object('field', 'name_ar', 'code', 'invalid');
+    end if;
+  end if;
+  -- rate: a JSON number, 0 <= rate <= 100, numeric(7,4)
+  if v_id is null or coalesce(jsonb_typeof(p_tax -> 'rate'), 'null') <> 'null' then
+    if jsonb_typeof(p_tax -> 'rate') = 'number' then
+      v_rate := (p_tax ->> 'rate')::numeric;
+    end if;
+    if v_rate is null or v_rate < 0 or v_rate > 100 or v_rate <> round(v_rate, 4) then
+      v_errors := v_errors || jsonb_build_object('field', 'rate', 'code', 'invalid');
+    end if;
+  end if;
+  -- flags
+  if coalesce(jsonb_typeof(p_tax -> 'is_inclusive'), 'null') <> 'null' then
+    if jsonb_typeof(p_tax -> 'is_inclusive') = 'boolean' then
+      v_incl := (p_tax ->> 'is_inclusive')::boolean;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'is_inclusive', 'code', 'invalid');
+    end if;
+  end if;
+  if coalesce(jsonb_typeof(p_tax -> 'is_active'), 'null') <> 'null' then
+    if jsonb_typeof(p_tax -> 'is_active') = 'boolean' then
+      v_active := (p_tax ->> 'is_active')::boolean;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'is_active', 'code', 'invalid');
+    end if;
+  end if;
+  -- accounts: an active leaf account of this company
+  foreach v_key in array array['account_out', 'account_in'] loop
+    if coalesce(jsonb_typeof(p_tax -> v_key), 'null') = 'null' then
+      continue;
+    end if;
+    begin
+      if jsonb_typeof(p_tax -> v_key) <> 'string' then raise exception 'x'; end if;
+      select * into v_acc from public.accounts a where a.company_id = p_company_id and a.id = (p_tax ->> v_key)::uuid;
+    exception when others then
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'invalid');
+      continue;
+    end;
+    v_found := found;
+    v_type := 'asset';
+    if v_key = 'account_out' then
+      v_type := 'liability';
+    end if;
+    v_box := v_found and exists (select 1 from public.cash_accounts c
+                                  where c.company_id = p_company_id and c.account_id = v_acc.id);
+    if not v_found then
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'not_found');
+    elsif v_acc.is_group then
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'group');
+    elsif not v_acc.is_active then
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'inactive');
+    elsif v_acc.currency <> 'SDG' or v_acc.type <> v_type or v_box or v_acc.is_control   -- CA
+          or v_acc.is_cost_sensitive   -- CC (fix round 3): no cost account (the role would hide every document that carries the tax)
+          or (v_acc.system_key is not null
+              and v_acc.system_key <> case when v_key = 'account_out' then 'tax_output' else 'tax_input' end) then
+      -- final review I3: no control account (AR 1131, AP 2111, inter-branch 1155, ...): of the system accounts only the
+      -- default tax account of the same direction may be named
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'not_allowed');
+    elsif v_key = 'account_out' then
+      v_out := v_acc.id;
+    else
+      v_in := v_acc.id;
+    end if;
+  end loop;
+
+  if jsonb_array_length(v_errors) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  if v_id is null then
+    insert into public.taxes (company_id, name_ar, rate, is_inclusive, account_out, account_in, is_active, created_by, updated_by)
+    values (p_company_id, v_name, v_rate, coalesce(v_incl, false), v_out, v_in, coalesce(v_active, true), auth.uid(), auth.uid())
+    returning id into v_id;
+  else
+    update public.taxes t
+       set name_ar = coalesce(v_name, t.name_ar),
+           rate = coalesce(v_rate, t.rate),
+           is_inclusive = coalesce(v_incl, t.is_inclusive),
+           account_out = case when p_tax ? 'account_out' then v_out else t.account_out end,
+           account_in = case when p_tax ? 'account_in' then v_in else t.account_in end,
+           is_active = coalesce(v_active, t.is_active),
+           updated_at = now(), updated_by = auth.uid()
+     where t.company_id = p_company_id and t.id = v_id;
+  end if;
+
+  return jsonb_build_object('id', v_id);
+end $$;
+
 -- ---------------------------------------------------------------- public.journal_post(uuid, uuid) (latest earlier body: 20261218000002 (T003 CA), plus the marked CC additions)
 create or replace function public.journal_post(p_company_id uuid, p_entry_id uuid)
 returns jsonb
@@ -1851,6 +2012,7 @@ declare
   v_pending boolean := false;
   v_net numeric;
   v_bal numeric;
+  v_ob numeric;   -- CC (fix round 3): the 3214 balance of the batch form, read before the final guard
   v_warn jsonb := '[]'::jsonb;
   -- T002B
   v_batch boolean := jsonb_typeof(p_rows) = 'object'
@@ -1998,10 +2160,19 @@ begin
     end if;
   end if;
 
-  -- CC (R21 b, re-review I-N1): the same guard again right before the answer. The first check and the reads above are separate
-  -- statements, each with its own snapshot (READ COMMITTED), so a restricted entry committed in between would otherwise reach the
-  -- 3214 figures; a restriction never goes away (flags are sticky, lines immutable), so a check AFTER the last read is sound. The
-  -- refusal aborts the call: nothing stored (apply: the entry, the batch result and the audit event roll back).
+  -- CC (fix round 3, I-N1b): the batch form's company-wide 3214 balance, read here (it was a sub-select inside the return)
+  if v_batch then
+    select coalesce(sum(l.debit - l.credit), 0) into v_ob from public.journal_lines l
+     where l.company_id = p_company_id and l.account_id = (v_res ->> 'opening_account_id')::uuid;
+  end if;
+
+  -- CC (R21 b, re-review I-N1 / I-N1b): the same guard again, AFTER the last read of an amount. The first check and the reads are
+  -- separate statements, each with its own snapshot (READ COMMITTED), so a restricted entry committed in between would otherwise
+  -- reach the 3214 figures. A restriction never goes away (flags are sticky, lines immutable), so a check that runs after the last
+  -- read is sound: what was read before it was read in a snapshot no later than the guard's, and if the guard passes the entry
+  -- was not committed in a snapshot that precedes it. Hence NO amount-bearing statement may follow this guard: the return below
+  -- uses variables only (a read inside the return would be a later snapshot). The refusal aborts the call: nothing stored (apply:
+  -- the entry, the batch result and the audit event roll back).
   if private.opening_cost_restricted(p_company_id) then
     raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
       detail = jsonb_build_object('code', 'cost_restricted')::text;
@@ -2027,9 +2198,7 @@ begin
          -- array result is unchanged) and also when the rows have errors or the import conflicts: it is the same
          -- company-wide figure the OPENING_NOT_ZERO warning (balance - difference) already gives any caller who
          -- passed authorize(accounting.opening) above, so nothing new is revealed.
-         'opening_balance', (select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l
-                              where l.company_id = p_company_id
-                                and l.account_id = (v_res ->> 'opening_account_id')::uuid)))
+         'opening_balance', v_ob))
        else '{}'::jsonb end;
 end $$;
 
@@ -2252,10 +2421,13 @@ begin
                                                rows_md5, entry_id, result, created_by)
     values (p_company_id, v_fy, v_import, v_no, v_count, jsonb_array_length(v_rows), v_md5, v_entry, v_result, auth.uid());
   end if;
-  -- CC (R21 b, re-review I-N1): the same guard again right before the answer. The first check and the reads above are separate
-  -- statements, each with its own snapshot (READ COMMITTED), so a restricted entry committed in between would otherwise reach the
-  -- 3214 figures; a restriction never goes away (flags are sticky, lines immutable), so a check AFTER the last read is sound. The
-  -- refusal aborts the call: nothing stored (apply: the entry, the batch result and the audit event roll back).
+  -- CC (R21 b, re-review I-N1 / I-N1b): the same guard again, AFTER the last read of an amount. The first check and the reads are
+  -- separate statements, each with its own snapshot (READ COMMITTED), so a restricted entry committed in between would otherwise
+  -- reach the 3214 figures. A restriction never goes away (flags are sticky, lines immutable), so a check that runs after the last
+  -- read is sound: what was read before it was read in a snapshot no later than the guard's, and if the guard passes the entry
+  -- was not committed in a snapshot that precedes it. Hence NO amount-bearing statement may follow this guard: the return below
+  -- uses variables only (a read inside the return would be a later snapshot). The refusal aborts the call: nothing stored (apply:
+  -- the entry, the batch result and the audit event roll back).
   if private.opening_cost_restricted(p_company_id) then
     raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
       detail = jsonb_build_object('code', 'cost_restricted')::text;
@@ -2380,14 +2552,14 @@ begin
   return jsonb_build_object('reversed', cardinality(v_ids), 'entry_ids', to_jsonb(v_ids), 'fiscal_year', v_start);   -- T002C
 end $$;
 
-revoke execute on function public.account_mapping_set(uuid, text, uuid, uuid), public.onboarding_create_company(jsonb),
+revoke execute on function public.tax_upsert(uuid, jsonb), public.account_mapping_set(uuid, text, uuid, uuid), public.onboarding_create_company(jsonb),
   public.journal_reverse(uuid, uuid, text), public.journal_post(uuid, uuid), public.journal_save_draft(uuid, jsonb),
   public.opening_balances_validate(uuid, jsonb), public.opening_balances_apply(uuid, jsonb), public.opening_balances_undo(uuid, text),
   public.report_trial_balance(uuid, jsonb), public.report_income_statement(uuid, jsonb),
   public.report_balance_sheet(uuid, jsonb), public.report_general_ledger(uuid, jsonb), public.report_cash_movement(uuid, jsonb),
   public.report_tax(uuid, jsonb), public.report_fx_differences(uuid, jsonb), public.report_interbranch(uuid, jsonb),
   public.audit_log_list(uuid, jsonb) from public, anon;
-grant execute on function public.account_mapping_set(uuid, text, uuid, uuid), public.onboarding_create_company(jsonb),
+grant execute on function public.tax_upsert(uuid, jsonb), public.account_mapping_set(uuid, text, uuid, uuid), public.onboarding_create_company(jsonb),
   public.journal_reverse(uuid, uuid, text), public.journal_post(uuid, uuid), public.journal_save_draft(uuid, jsonb),
   public.opening_balances_validate(uuid, jsonb), public.opening_balances_apply(uuid, jsonb), public.opening_balances_undo(uuid, text),
   public.report_trial_balance(uuid, jsonb), public.report_income_statement(uuid, jsonb),

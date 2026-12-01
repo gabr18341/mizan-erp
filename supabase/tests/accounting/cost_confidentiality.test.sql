@@ -951,7 +951,9 @@ begin
             or exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id)
             or (a.system_key is not null and a.system_key <> m.key)
             or exists (select 1 from public.account_mappings m2
-                        where m2.company_id = m.company_id and m2.account_id = m.account_id and m2.key <> m.key));
+                        where m2.company_id = m.company_id and m2.account_id = m.account_id and m2.key <> m.key)
+            or exists (select 1 from public.taxes t
+                        where t.company_id = m.company_id and m.account_id in (t.account_in, t.account_out)));
     if v_msg is not null then
       raise exception 'cost account conflict: %', v_msg;
     end if;
@@ -984,6 +986,11 @@ begin
   insert into public.account_mappings (company_id, branch_id, key, account_id) values (c, (f ->> 'b')::uuid, 'inventory_adjust', v_x);
   return next throws_ok(v_sql, 'P0001', format('cost account conflict: company %s, account 5119, inventory_adjust on an account that serves another role', c), 'a cost key on an account that another key is mapped to aborts');
   delete from public.account_mappings where company_id = c and account_id = v_x;
+  -- round 3 (minor 2): a tax account as a cost key's target
+  insert into public.taxes (company_id, name_ar, rate, account_in, created_by, updated_by)
+    values (c, 'ضريبة', 15, tests.acc_id(c, 'goods_in_transit'), tests.cc_u(f, 'owner'), tests.cc_u(f, 'owner'));
+  return next throws_ok(v_sql, 'P0001', format('cost account conflict: company %s, account 1142, goods_in_transit on an account that serves another role', c), 'goods_in_transit on a tax account aborts');
+  delete from public.taxes where company_id = c;
   execute v_sql;
   return next pass('restored: the guard passes again');
 end $t$;
@@ -1018,6 +1025,23 @@ begin
     'journal_save_draft over it: cost_restricted');
   r := tests.cc_rpc(tests.cc_u(f, 'acc'), format('select public.journal_post(%L, %L)', c, v_d));
   return next is(r ->> 'status', 'posted', 'the holder of the permission posts it');
+  -- round 3 (minor 6 c): the creator's request-id replay after another member posted his draft says nothing (re-review 1 minor 2: closed
+  -- by this guard, because posting sets updated_by to the poster). The first save above used a fresh request id inside the RPC, so
+  -- the replay is made with an explicit one on a second draft
+  declare v_rid uuid := gen_random_uuid(); v_d2 uuid; begin
+    perform tests.set_claims(tests.cc_u(f, 'ext'));
+    v_d2 := (public.journal_save_draft(c, jsonb_build_object('request_id', v_rid, 'branch_id', v_b, 'entry_date', tests.cc_year('jan1')::text,
+              'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 10), tests.jv_line(v_cash, 'credit', 10)))) ->> 'id')::uuid;
+    perform tests.set_claims(tests.cc_u(f, 'acc'));
+    perform public.journal_post(c, v_d2);
+    perform tests.as_postgres();
+    return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('request_id', v_rid, 'branch_id', v_b,
+        'entry_date', tests.cc_year('jan1')::text, 'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 10), tests.jv_line(v_cash, 'credit', 10))))), tests.cc_restricted_err(),
+      'the creator''s replay (same request id, same content) after a permitted member posted his draft: cost_restricted');
+    return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('request_id', v_rid, 'branch_id', v_b,
+        'entry_date', tests.cc_year('jan1')::text, 'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 99), tests.jv_line(v_cash, 'credit', 99))))), tests.cc_restricted_err(),
+      'and with other content: the same answer (no equality oracle)');
+  end;
 end $$;
 
 -- ------------------------------------------------------------------ 24 minor 3: a cost key's target serves no other key
@@ -1046,4 +1070,70 @@ begin
   -- the same key again, at company and branch level, is fine
   return next ok(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L, %L)', c, 'cogs', tests.acc_id(c, 'cogs'), f ->> 'b')) is null,
     'cogs onto its own account at branch level: ok');
+end $$;
+
+
+-- ================================================================== fix round 3 (re-review 2)
+
+-- ------------------------------------------------------------------ 25 minors 1 and 2: the reverse direction, and tax accounts
+create or replace function tests.test_cc_25_noncost_keys_and_tax_accounts()
+returns setof text language plpgsql as $$
+declare
+  f jsonb := tests.cc_new(false); c uuid := (f ->> 'c')::uuid; v_x uuid; v_t uuid; v_g uuid; v_e jsonb; v_act text; v_c uuid; v_n int;
+begin
+  v_e := jsonb_build_object('message', 'VALIDATION_FAILED', 'detail', jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'account_id', 'code', 'cost_account_type'))));
+  -- minor 1: the reviewer's reproduction (salaries_expense onto 5113), by the owner and by a restricted accountant
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'salaries_expense', tests.acc_id(c, 'inventory_loss'))), v_e,
+    'salaries_expense onto 5113 (inventory_loss): cost_account_type (owner)');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format('select public.account_mapping_set(%L, %L, %L)', c, 'salaries_expense', tests.acc_id(c, 'inventory_loss'))), v_e,
+    'salaries_expense onto 5113: cost_account_type (restricted accountant)');
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'fx_loss', tests.acc_id(c, 'inventory_adjust'))), v_e,
+    'fx_loss onto 5114 (inventory_adjust): cost_account_type');
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L, %L)', c, 'sales_discount', tests.acc_id(c, 'cogs'), f ->> 'b')), v_e,
+    'sales_discount onto 5111 at branch level: cost_account_type');
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  v_x := (public.account_upsert(c, jsonb_build_object('code', '5119', 'name_ar', 'تكلفة مخصص', 'type', 'expense',
+            'parent_id', (select id from public.accounts where company_id = c and code = '511'))) ->> 'id')::uuid;
+  perform public.account_mapping_set(c, 'cogs', v_x);   -- a custom account that becomes the cogs target (flagged)
+  perform tests.as_postgres();
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'salaries_expense', v_x)), v_e,
+    'salaries_expense onto a custom account that is the cogs target (flagged): cost_account_type');
+  return next ok(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'cogs', tests.acc_id(c, 'cogs'))) is null,
+    'the cost keys themselves are not restricted by the new rule: cogs back onto 5111');
+  return next ok(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'salaries_expense', tests.acc_id(c, 'salaries_expense'))) is null,
+    'a non-cost key onto an ordinary account: ok');
+  return next is((select count(*)::int from public.account_mappings where company_id = c and key = 'salaries_expense' and account_id in (select id from public.accounts where company_id = c and is_cost_sensitive)), 0,
+    'no non-cost key is mapped onto a cost-sensitive account');
+  -- the three default templates keep that property
+  foreach v_act in array array['supermarket', 'wholesale', 'other'] loop
+    v_c := (tests.acc_new_company('cc25' || v_act || '@x.test', v_act) ->> 'company')::uuid;
+    select count(*) into v_n from public.account_mappings m join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
+     where m.company_id = v_c and a.is_cost_sensitive and m.key not in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust');
+    return next is(v_n, 0, v_act || ': no non-cost default mapping points at a cost-sensitive account');
+    -- and every default mapping can be set again through the RPC (the new rule refuses none of them)
+    perform tests.set_claims((select user_id from public.company_members where company_id = v_c and role = 'owner'));
+    select count(*) into v_n from public.account_mappings m where m.company_id = v_c and m.branch_id is null
+       and (select count(*) from (select public.account_mapping_set(v_c, m.key, m.account_id)) z) = 1;
+    perform tests.as_postgres();
+    return next ok(v_n > 0, v_act || ': every default mapping re-sets through account_mapping_set (' || v_n || ')');
+  end loop;
+  -- minor 2: a tax account as a cost key's target
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  v_t := (public.account_upsert(c, jsonb_build_object('code', '1156', 'name_ar', 'ضريبة مدخلات مخصصة', 'type', 'asset',
+            'parent_id', (select id from public.accounts where company_id = c and code = '115'))) ->> 'id')::uuid;
+  perform public.tax_upsert(c, jsonb_build_object('name_ar', 'ضريبة', 'rate', 15, 'is_inclusive', false, 'account_in', v_t));
+  perform tests.as_postgres();
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'goods_in_transit', v_t)), v_e,
+    'goods_in_transit onto a tax input account: cost_account_type');
+  return next ok(not (select is_cost_sensitive from public.accounts where id = v_t), 'the tax account was not flagged');
+  -- tax_upsert refuses a cost-sensitive account (a custom asset account that is the goods_in_transit target)
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  v_g := (public.account_upsert(c, jsonb_build_object('code', '1157', 'name_ar', 'بضاعة بالطريق مخصص', 'type', 'asset',
+            'parent_id', (select id from public.accounts where company_id = c and code = '115'))) ->> 'id')::uuid;
+  perform public.account_mapping_set(c, 'goods_in_transit', v_g);
+  perform tests.as_postgres();
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format($q$select public.tax_upsert(%L, %L::jsonb)$q$, c,
+      jsonb_build_object('name_ar', 'ضريبة ٢', 'rate', 5, 'is_inclusive', false, 'account_in', v_g))),
+    jsonb_build_object('message', 'VALIDATION_FAILED', 'detail', jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'account_in', 'code', 'not_allowed')))),
+    'tax_upsert: a cost-sensitive account is not a tax account (not_allowed)');
 end $$;
