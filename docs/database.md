@@ -350,6 +350,7 @@ erDiagram
     warehouses ||--o{ stock_moves : "حركات"
     items ||--o{ stock_moves : ""
     batches ||--o{ stock_moves : ""
+    stock_moves ||--|| stock_move_costs : "التكلفة (محمية)"
     stock_transfers ||--|{ stock_transfer_lines : ""
     warehouses ||--o{ stock_transfers : "من / إلى"
     stock_counts ||--|{ stock_count_lines : ""
@@ -426,8 +427,9 @@ erDiagram
     }
     item_costs {
         uuid item_id PK,FK
-        numeric avg_cost_base "المتوسط المرجّح بالجنيه"
+        numeric avg_cost_base "المتوسط المرجّح بالجنيه (10 خانات)"
         numeric last_cost_base
+        numeric stock_value_base "قيمة المخزون الدقيقة للصنف (خانتان)"
     }
     item_warehouse_settings {
         uuid item_id PK,FK
@@ -456,11 +458,17 @@ erDiagram
         uuid batch_id FK
         timestamptz move_date
         numeric qty "+ وارد / - صادر"
-        numeric unit_cost_base
         text move_type
         text source_type
         uuid source_id
         uuid source_line_id
+    }
+    stock_move_costs {
+        uuid move_id PK,FK
+        numeric unit_cost_base "محمي: inventory.cost.view"
+        numeric cost_amount "ما يرحّله المستند إلى المخزون: + مدين / - دائن"
+        numeric cost_diff_amount "قيد فرق التكلفة: + مدين cogs"
+        uuid journal_entry_id FK
     }
     stock_transfers {
         uuid id PK
@@ -982,7 +990,7 @@ erDiagram
 
 1. لكل `journal_entries`: مجموع `debit` = مجموع `credit` في سطورها.
 2. لكل (مخزن، صنف، تشغيلة): `stock_balances.qty` = مجموع `stock_moves.qty`.
-3. رصيد حساب المخزون = مجموع `stock_balances.qty × item_costs.avg_cost_base`.
+3. رصيد حساب `inventory` في القيود المرحّلة = مجموع `item_costs.stock_value_base` **بالتمام** (حين يرحّل كل مستند `cost_amount` الذي أعاده المحرك)، و`stock_value_base` تساوي `qty × avg_cost_base` بفارق ≤ 0.01 لكل صنف رصيده ≥ 0، وتساوي 0 حين الكمية 0.
 4. رصيد كل عميل/مورد في `journal_lines` (حسب `party_id`) = كشف حسابه.
 5. لكل مستند مرحّل: قيد واحد فقط (`unique(company_id, source_type, source_id)` على القيود المرحّلة).
 6. لكل فاتورة جهاز: `client_uuid` لا يتكرر (`unique(company_id, client_uuid)`).

@@ -5,7 +5,11 @@
 #   1. negative control: two sessions that lock the items [A, B] and [B, A] by hand in that order DO deadlock (40P01);
 #   2. private.lock_items with the same two orders: both sessions finish, nothing deadlocks;
 #   3. the last piece sold from two sessions at the same moment: no deadlock, the balance ends at -1 and exactly one of the
-#      two results carries NEGATIVE_STOCK, and the invariant balance = sum(moves) holds.
+#      two results carries NEGATIVE_STOCK, and the invariant balance = sum(moves) holds;
+#   4. (R18) a move WITHOUT lock_items racing item_upsert(track_batches = true), in both orders: the engine locks the item itself,
+#      so the move is refused (batch_id/required) or item_upsert is refused (IN_USE has_moves), never both applied;
+#   5. a cost-difference entry racing fiscal_period_close: the move waits for the period lock, then is refused with PERIOD_CLOSED
+#      and nothing is written.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -15,22 +19,36 @@ fail() { echo "FAIL: $*"; exit 1; }
 
 "${P[@]}" <<'SQL' || fail "fixture"
 do $$
-declare v_c uuid := gen_random_uuid(); v_b uuid := gen_random_uuid(); v_u uuid := gen_random_uuid(); v_w uuid; v_a uuid; v_i uuid;
+declare
+  v_o uuid := gen_random_uuid(); r jsonb; v_c uuid; v_b uuid; v_w uuid; v_u uuid; v_p uuid;
 begin
-  insert into public.companies (id, name, status, trial_ends_at, max_branches) values (v_c, 'Concurrency', 'trial', now() + interval '14 days', 2);
-  insert into public.branches (id, company_id, code, name_ar) values (v_b, v_c, 'B1', 'فرع');
-  insert into public.warehouses (company_id, branch_id, code, name_ar, kind, is_default_sales) values (v_c, v_b, 'W1', 'مخزن', 'normal', true) returning id into v_w;
-  insert into public.units (id, company_id, name_ar) values (v_u, v_c, 'حبة');
-  insert into public.items (id, company_id, code, name_ar, base_unit_id) values ('00000000-0000-0000-0000-00000000000a', v_c, 'A', 'A', v_u),
-                                                                                ('00000000-0000-0000-0000-00000000000b', v_c, 'B', 'B', v_u);
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'concurrency@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_o, 'concurrency') on conflict (user_id) do nothing;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'Concurrency',
+         'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  perform set_config('request.jwt.claims', '', true);
+  v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
+  select id into v_w from public.warehouses where company_id = v_c and kind = 'normal';
+  select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
+  select id into v_p from public.fiscal_periods
+   where company_id = v_c and start_date <= (now() at time zone 'Africa/Khartoum')::date and end_date >= (now() at time zone 'Africa/Khartoum')::date;
+  insert into public.items (id, company_id, code, name_ar, base_unit_id) values
+    ('00000000-0000-0000-0000-00000000000a', v_c, 'A', 'A', v_u), ('00000000-0000-0000-0000-00000000000b', v_c, 'B', 'B', v_u),
+    ('00000000-0000-0000-0000-0000000000a1', v_c, 'R1', 'R1', v_u), ('00000000-0000-0000-0000-0000000000a2', v_c, 'R2', 'R2', v_u),
+    ('00000000-0000-0000-0000-0000000000a3', v_c, 'NEG', 'NEG', v_u);
   perform private.apply_stock_move(v_c, v_b, v_w, '00000000-0000-0000-0000-00000000000a', null, 1, 10, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
   perform private.apply_stock_move(v_c, v_b, v_w, '00000000-0000-0000-0000-00000000000b', null, 5, 10, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  perform private.apply_stock_move(v_c, v_b, v_w, '00000000-0000-0000-0000-0000000000a3', null, 10, 100, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  perform private.apply_stock_move(v_c, v_b, v_w, '00000000-0000-0000-0000-0000000000a3', null, -15, null, 'sale', 'fixture', gen_random_uuid(), null, now());
   drop table if exists public.zz_concurrency;
-  create table public.zz_concurrency (company uuid, branch uuid, wh uuid);
-  insert into public.zz_concurrency values (v_c, v_b, v_w);
+  create table public.zz_concurrency (company uuid, branch uuid, wh uuid, owner uuid, period uuid);
+  insert into public.zz_concurrency values (v_c, v_b, v_w, v_o, v_p);
 end $$;
 SQL
-read -r C B W < <("${P[@]}" -F ' ' -c "select company, branch, wh from public.zz_concurrency")
+read -r C B W O PER < <("${P[@]}" -F ' ' -c "select company, branch, wh, owner, period from public.zz_concurrency")
+CLAIMS="select set_config('request.jwt.claims', '{\"sub\":\"$O\",\"role\":\"authenticated\"}', true);"
 A=00000000-0000-0000-0000-00000000000a
 BB=00000000-0000-0000-0000-00000000000b
 
@@ -74,3 +92,39 @@ bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id
                      except select item_id, warehouse_id, batch_id, qty from public.stock_balances) x")
 [ "$bad" = "0" ] || fail "balance != sum(moves) after the race"
 echo "ok - last piece sold from two sessions: balance -1, one NEGATIVE_STOCK warning, no deadlock, balance = sum(moves)"
+
+# ---------------------------------------------------------------- 4. R18: the engine locks the item itself
+R1=00000000-0000-0000-0000-0000000000a1
+R2=00000000-0000-0000-0000-0000000000a2
+mv_in() { echo "select private.apply_stock_move('$C', '$B', '$W', '$1', null, 5, 10, 'purchase_receipt', 'conc', gen_random_uuid(), null, now())::text;"; }
+# 4a. item_upsert(track_batches = true) first and slow; a batch-less move (no lock_items) starts behind it
+"${P[@]}" -c "begin; $CLAIMS select public.item_upsert('$C', '{\"id\":\"$R1\",\"track_batches\":true}'::jsonb)::text; select pg_sleep(1.5); commit;" >"$T/u1.out" 2>"$T/u1.err" & p1=$!
+sleep 0.5
+"${P[@]}" -c "begin; $(mv_in $R1) commit;" >"$T/u2.out" 2>"$T/u2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "4a: item_upsert failed: $(cat "$T/u1.err")"
+[ $r2 -ne 0 ] && grep -q "VALIDATION_FAILED" "$T/u2.err" && grep -q "required" "$T/u2.err" || fail "4a: the batch-less move should be refused with batch_id/required, got: $(cat "$T/u2.out" "$T/u2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$R1'")" = "0" ] || fail "4a: a move was written for a batch-tracked item without a batch"
+echo "ok - R18 (a): item_upsert(track_batches) first: the move without lock_items is refused (batch_id/required), nothing written"
+# 4b. a move first and slow; item_upsert(track_batches = true) starts behind it
+"${P[@]}" -c "begin; $(mv_in $R2) select pg_sleep(1.5); commit;" >"$T/v1.out" 2>"$T/v1.err" & p1=$!
+sleep 0.5
+"${P[@]}" -c "begin; $CLAIMS select public.item_upsert('$C', '{\"id\":\"$R2\",\"track_batches\":true}'::jsonb)::text; commit;" >"$T/v2.out" 2>"$T/v2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "4b: the move failed: $(cat "$T/v1.err")"
+[ $r2 -ne 0 ] && grep -q "IN_USE" "$T/v2.err" || fail "4b: item_upsert should be refused with IN_USE, got: $(cat "$T/v2.out" "$T/v2.err")"
+[ "$("${P[@]}" -c "select track_batches from public.items where id = '$R2'")" = "f" ] || fail "4b: track_batches changed under a move"
+echo "ok - R18 (b): a move first: item_upsert(track_batches) is refused (IN_USE has_moves)"
+
+# ---------------------------------------------------------------- 5. a cost-difference entry racing fiscal_period_close
+NEG=00000000-0000-0000-0000-0000000000a3
+moves_before=$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$NEG'")
+"${P[@]}" -c "begin; $CLAIMS select public.fiscal_period_close('$C', '$PER')::text; select pg_sleep(1.5); commit;" >"$T/c1.out" 2>"$T/c1.err" & p1=$!
+sleep 0.5
+"${P[@]}" -c "begin; select private.apply_stock_move('$C', '$B', '$W', '$NEG', null, 10, 130, 'purchase_receipt', 'conc', gen_random_uuid(), null, now())::text; commit;" >"$T/c2.out" 2>"$T/c2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "5: fiscal_period_close failed: $(cat "$T/c1.err")"
+[ $r2 -ne 0 ] && grep -q "PERIOD_CLOSED" "$T/c2.err" || fail "5: the move should be refused with PERIOD_CLOSED once the period closes, got: $(cat "$T/c2.out" "$T/c2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$NEG'")" = "$moves_before" ] || fail "5: a move was written after PERIOD_CLOSED"
+[ "$("${P[@]}" -c "select sum(qty) from public.stock_balances where item_id = '$NEG'")" = "-5.000000" ] || fail "5: the balance changed"
+echo "ok - period lock: a cost-difference entry waiting behind fiscal_period_close is refused with PERIOD_CLOSED, nothing written"

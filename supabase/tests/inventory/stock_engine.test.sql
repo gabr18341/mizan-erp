@@ -8,6 +8,8 @@
 -- receipt) will do: it calls private.apply_stock_move and then posts the document's own journal entry through the engine
 -- private.post_journal by account key: a receipt posts Dr inventory / Cr opening_balance for quantity x cost; an issue posts
 -- Dr cogs / Cr inventory for quantity x the cost the engine returned. Only the cost-difference entry is written by the engine.
+-- Fix round 1 (ruling R17): the simulated document posts EXACTLY the cost_amount the engine returns (positive: Dr inventory,
+-- negative: Cr inventory), so the ledger must equal the sum of item_costs.stock_value_base to the cent.
 
 -- ------------------------------------------------------------------ helpers (not test_-prefixed)
 -- a company with its main branch, main warehouse W, the transit warehouse T and a unit: {user, company, branch, wh, transit, piece}
@@ -52,21 +54,21 @@ begin
            'test_doc', gen_random_uuid(), null, coalesce(p_at, now()));
 end $$;
 
--- a simulated document: the move plus the document's own entry (see the header)
+-- a simulated document: the move plus the document's own entry for EXACTLY the cost_amount the engine returned
 create or replace function tests.stk_doc(p_company uuid, p_branch uuid, p_wh uuid, p_item uuid, p_q numeric,
-                                         p_cost numeric default null, p_batch uuid default null)
+                                         p_cost numeric default null, p_batch uuid default null, p_type text default null)
 returns jsonb language plpgsql as $$
 declare
-  r jsonb := tests.stk_move(p_company, p_branch, p_wh, p_item, p_batch, p_q, p_cost);
-  v_amount numeric := round(abs(p_q) * (r ->> 'cost_base')::numeric, 2);
+  r jsonb := tests.stk_move(p_company, p_branch, p_wh, p_item, p_batch, p_q, p_cost, p_type);
+  v_amount numeric := (r ->> 'cost_amount')::numeric;
 begin
-  if v_amount > 0 then
+  if v_amount <> 0 then
     perform private.post_journal(p_company, p_branch, tests.jv_today(), 'test_doc', (r ->> 'move_id')::uuid, 'document',
-      case when p_q > 0
+      case when v_amount > 0
            then jsonb_build_array(jsonb_build_object('account_key', 'inventory', 'debit', v_amount),
                                   jsonb_build_object('account_key', 'opening_balance', 'credit', v_amount))
-           else jsonb_build_array(jsonb_build_object('account_key', 'cogs', 'debit', v_amount),
-                                  jsonb_build_object('account_key', 'inventory', 'credit', v_amount)) end);
+           else jsonb_build_array(jsonb_build_object('account_key', 'cogs', 'debit', - v_amount),
+                                  jsonb_build_object('account_key', 'inventory', 'credit', - v_amount)) end);
   end if;
   return r;
 end $$;
@@ -83,12 +85,27 @@ returns numeric language sql stable as $$
     from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
    where l.company_id = p_company and a.system_key = 'inventory' $$;
 
--- stock value = sum of qty x average cost over the company's balances
+-- the engine's money value of the stock: sum of item_costs.stock_value_base
 create or replace function tests.stk_value(p_company uuid)
-returns numeric language sql stable as $$
-  select coalesce(sum(sb.qty * ic.avg_cost_base), 0)
-    from public.stock_balances sb join public.item_costs ic on ic.item_id = sb.item_id
-   where sb.company_id = p_company $$;
+returns numeric language sql stable as
+$$ select coalesce(sum(stock_value_base), 0) from public.item_costs where company_id = p_company $$;
+
+-- the three value invariants (R17) after a scenario that posted every document leg through tests.stk_doc:
+-- (1) the inventory account = the sum of stock_value_base EXACTLY; (2) Q >= 0 => |value - Q x average| <= 0.01; (3) Q = 0 => value = 0
+create or replace function tests.stk_ties(p_company uuid, p_label text default '')
+returns setof text language plpgsql as $$
+begin
+  perform tests.as_postgres();
+  return next is(tests.stk_ledger(p_company), tests.stk_value(p_company), p_label || 'INVARIANT 1: inventory ledger = sum(stock_value_base) exactly');
+  return next is((select count(*)::int from public.item_costs ic
+                   where ic.company_id = p_company
+                     and tests.stk_qty(p_company, ic.item_id) >= 0
+                     and abs(ic.stock_value_base - tests.stk_qty(p_company, ic.item_id) * ic.avg_cost_base) > 0.01), 0,
+    p_label || 'INVARIANT 2: Q >= 0 => |value - Q x average| <= 0.01');
+  return next is((select count(*)::int from public.item_costs ic
+                   where ic.company_id = p_company and tests.stk_qty(p_company, ic.item_id) = 0 and ic.stock_value_base <> 0), 0,
+    p_label || 'INVARIANT 3: Q = 0 => value = 0');
+end $$;
 
 create or replace function tests.stk_qty(p_company uuid, p_item uuid)
 returns numeric language sql stable as
@@ -118,6 +135,14 @@ begin
                         on b.warehouse_id = m.warehouse_id and b.item_id = m.item_id and b.batch_id is not distinct from m.batch_id
                      where coalesce(b.q, 0) <> coalesce(m.q, 0)) x), 0,
     'stock: every balance equals the sum of its moves');
+  -- R17: after every test of the suite, whatever it did, the money value of every item stays within the bounds
+  return next is((select count(*)::int from public.item_costs ic
+                   where (select coalesce(sum(qty), 0) from public.stock_balances sb where sb.item_id = ic.item_id) = 0 and ic.stock_value_base <> 0), 0,
+    'stock: an item with no stock has no value');
+  return next is((select count(*)::int from public.item_costs ic
+                   where (select coalesce(sum(qty), 0) from public.stock_balances sb where sb.item_id = ic.item_id) > 0
+                     and abs(ic.stock_value_base - (select sum(qty) from public.stock_balances sb where sb.item_id = ic.item_id) * ic.avg_cost_base) > 0.01), 0,
+    'stock: with stock on hand, |value - Q x average| <= 0.01');
 end $$;
 
 create or replace function tests.teardown_stock_invariants()
@@ -137,6 +162,8 @@ declare
 begin
   m1 := tests.stk_move(c, b, w, i, null, 10, 100);
   return next is((m1 ->> 'cost_base')::numeric, 100::numeric, 'the first receipt costs 100');
+  return next is((m1 ->> 'cost_amount')::numeric, 1000::numeric, 'cost_amount = the amount the document posts to inventory (Dr, positive): 10 x 100');
+  return next is((select stock_value_base from public.item_costs where item_id = i), 1000::numeric, 'the stock value is 1000');
   return next is(tests.stk_avg(i), 100::numeric, 'the average is the first cost');
   m2 := tests.stk_move(c, b, w, i, null, 10, 200);
   return next is(tests.stk_avg(i), 150::numeric, '10 at 100 then 10 at 200 => average 150');
@@ -151,6 +178,8 @@ begin
   return next is(tests.stk_qty(c, i), 40::numeric, 'the company quantity is 40');
   -- an issue leaves the average alone and is costed at it
   m1 := tests.stk_move(c, b, w, i, null, -5);
+  return next is((m1 ->> 'cost_amount')::numeric, -750::numeric, 'an issue returns a negative cost_amount (Cr inventory): 5 x 150');
+  return next is((select stock_value_base from public.item_costs where item_id = i), 5250::numeric, 'the value is 6000 - 750');
   return next is((m1 ->> 'cost_base')::numeric, 150::numeric, 'an issue is costed at the average');
   return next is(tests.stk_avg(i), 150::numeric, '... and does not change it');
   return next is(tests.stk_codes(m1), '', '... positive balance: no warning');
@@ -169,6 +198,8 @@ begin
   perform tests.stk_move(c, b, w, i, null, 10, 100);
   perform tests.stk_move(c, b, w, i, null, 10, 200);
   m := tests.stk_move(c, b, w, i, null, -25);
+  return next is((m ->> 'cost_amount')::numeric, -3750::numeric, 'the issue across zero takes the whole value 3000 plus 5 x 150');
+  return next is((select stock_value_base from public.item_costs where item_id = i), -750::numeric, 'the value is -750');
   return next is(tests.stk_qty(c, i), -5::numeric, 'an issue of 25 from 20 leaves -5');
   return next is(tests.stk_codes(m), 'NEGATIVE_STOCK', '... with the NEGATIVE_STOCK warning');
   return next is((m -> 'warnings' -> 0 -> 'detail' ->> 'balance')::numeric, -5::numeric, '... naming the balance');
@@ -322,29 +353,124 @@ begin
   return next is(tests.stk_codes(m), '', 'an explicit 0 cost is accepted without a warning');
 end $$;
 
--- ------------------------------------------------------------------ 07 precision
-create or replace function tests.test_stk_07_average_precision()
+-- ------------------------------------------------------------------ 07 rounding: the books tie to the cent (R17)
+create or replace function tests.test_stk_07_rounding_ties_to_the_ledger()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.stk_new('stk7@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
-  w uuid := (r ->> 'wh')::uuid;
-  i uuid := tests.stk_item(c, (r ->> 'user')::uuid, (r ->> 'piece')::uuid, 'X1');
-  n int; v_in numeric := 0;
+  w uuid := (r ->> 'wh')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  i uuid := tests.stk_item(c, u, p, 'X1'); j uuid := tests.stk_item(c, u, p, 'X2'); k uuid := tests.stk_item(c, u, p, 'X3');
+  n int; m jsonb; v_amounts numeric[] := '{}';
 begin
-  perform tests.stk_move(c, b, w, i, null, 3, 10);
-  perform tests.stk_move(c, b, w, i, null, 7, 10.3333333333);
-  return next is(tests.stk_avg(i), 10.2333333333::numeric, '(3 x 10 + 7 x 10.3333333333) / 10 = 10.2333333333 (10 decimals kept)');
-  -- many small receipts at awkward costs: the stored average must not drift from the true weighted average
-  for n in 1..300 loop
-    perform tests.stk_move(c, b, w, i, null, 1.5, (n::numeric / 7) + 0.1234567);
-    v_in := v_in + 1.5 * ((n::numeric / 7) + 0.1234567);
+  -- the reviewer's reproduction: receive 3 for 10.00 (3.3333333333 each), sell 1 + 1 + 1, 101 times
+  for n in 1..101 loop
+    perform tests.stk_doc(c, b, w, i, 3, 3.3333333333);
+    m := tests.stk_doc(c, b, w, i, -1);
+    if n = 1 then v_amounts := v_amounts || (m ->> 'cost_amount')::numeric; end if;
+    m := tests.stk_doc(c, b, w, i, -1);
+    if n = 1 then v_amounts := v_amounts || (m ->> 'cost_amount')::numeric; end if;
+    m := tests.stk_doc(c, b, w, i, -1);
+    if n = 1 then v_amounts := v_amounts || (m ->> 'cost_amount')::numeric; end if;
   end loop;
-  v_in := v_in + 3 * 10 + 7 * 10.3333333333;
-  return next ok(abs(tests.stk_value(c) - v_in) < 0.000001, 'after 302 receipts the value qty x average equals the sum of qty x cost within 0.000001');
-  -- a cost with more than 10 decimals is rounded to 10
-  perform tests.stk_move(c, b, w, (select tests.stk_item(c, (r ->> 'user')::uuid, (r ->> 'piece')::uuid, 'X2')), null, 3, 1.0 / 3);
-  return next is((select avg_cost_base from public.item_costs where item_id = (select id from public.items where company_id = c and code = 'X2')),
-                 0.3333333333::numeric, '1/3 is stored with 10 decimals');
+  return next is(v_amounts, array[-3.33, -3.34, -3.33]::numeric[], 'the three sales take 3.33, 3.34 and the last takes what is left (3.33): 10.00 in all');
+  return next is(tests.stk_qty(c, i), 0::numeric, 'after 101 cycles the quantity is 0');
+  return next is(tests.stk_ledger(c), 0::numeric, '... and the ledger is exactly 0 (it was 1.01 with per-move rounding)');
+  return next is((select stock_value_base from public.item_costs where item_id = i), 0::numeric, '... and so is the stock value');
+  return query select * from tests.stk_ties(c, 'cycles: ');
+
+  -- the average is value / quantity: 3 at 10 then 7 at 10.3333333333
+  perform tests.stk_doc(c, b, w, j, 3, 10);
+  m := tests.stk_doc(c, b, w, j, 7, 10.3333333333);
+  return next is((m ->> 'cost_amount')::numeric, 72.33::numeric, 'the receipt amount is round(7 x 10.3333333333, 2) = 72.33');
+  return next is((select stock_value_base from public.item_costs where item_id = j), 102.33::numeric, 'value 30.00 + 72.33');
+  return next is(tests.stk_avg(j), 10.233::numeric, 'the average is value / quantity = 102.33 / 10');
+  return query select * from tests.stk_ties(c, 'two receipts: ');
+
+  -- a cost with more than 10 decimals; 1/3 each, three of them
+  m := tests.stk_doc(c, b, w, k, 3, 1.0 / 3);
+  return next is((select last_cost_base from public.item_costs where item_id = k), 0.3333333333::numeric, 'a cost is kept with 10 decimals');
+  return next is((m ->> 'cost_amount')::numeric, 1.00::numeric, '3 x 0.3333333333 = 1.00');
+  return query select * from tests.stk_ties(c, 'one third: ');
+
+  -- many receipts at awkward costs
+  for n in 1..300 loop
+    perform tests.stk_doc(c, b, w, j, 1.5, (n::numeric / 7) + 0.1234567);
+  end loop;
+  return query select * from tests.stk_ties(c, '300 receipts: ');
+end $$;
+
+-- ------------------------------------------------------------------ 19 a negative-stock sequence with awkward costs
+create or replace function tests.test_stk_19_negative_sequence_awkward_costs()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk19@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid;
+  i uuid := tests.stk_item(c, (r ->> 'user')::uuid, (r ->> 'piece')::uuid, 'NG1');
+  m jsonb;
+begin
+  m := tests.stk_doc(c, b, w, i, 7, 1.1111111111);
+  return next is((m ->> 'cost_amount')::numeric, 7.78::numeric, 'receive 7 at 1.1111111111: round(7.7777777777, 2) = 7.78');
+  return next is(tests.stk_avg(i), 1.1114285714::numeric, 'average 7.78 / 7');
+  m := tests.stk_doc(c, b, w, i, -9);
+  return next is((m ->> 'cost_amount')::numeric, -10.00::numeric, 'sell 9: the whole value 7.78 plus 2 x 1.1114285714 = 2.22');
+  return next is(tests.stk_qty(c, i), -2::numeric, 'quantity -2');
+  return next is((select stock_value_base from public.item_costs where item_id = i), -2.22::numeric, 'value -2.22');
+  m := tests.stk_doc(c, b, w, i, 5, 1.3333333333);
+  return next is((m ->> 'cost_amount')::numeric, 6.67::numeric, 'receive 5 at 1.3333333333: the document posts 6.67');
+  return next is((select stock_value_base from public.item_costs where item_id = i), 4.00::numeric, 'target value: 3 left x 1.3333333333 = 4.00');
+  return next is(tests.stk_diff_lines(c, (m ->> 'move_id')::uuid), 'cogs:0.45:0.00,inventory:0.00:0.45',
+    'the balancing entry is 4.00 - (-2.22 + 6.67) = -0.45: Dr cogs / Cr inventory');
+  return next is(tests.stk_avg(i), 1.3333333333::numeric, 'the remainder enters at the new cost');
+  return query select * from tests.stk_ties(c, 'negative sequence: ');
+  -- shortage again, partial cover with awkward numbers, then the exact cover
+  perform tests.stk_doc(c, b, w, i, -7);
+  perform tests.stk_doc(c, b, w, i, 2, 1.7777777777);
+  return next is(tests.stk_qty(c, i), -2::numeric, 'quantity -2 again');
+  return query select * from tests.stk_ties(c, 'partial cover: ');
+  perform tests.stk_doc(c, b, w, i, 2, 1.9999999999);
+  return next is(tests.stk_qty(c, i), 0::numeric, 'exact cover: quantity 0');
+  return next is((select stock_value_base from public.item_costs where item_id = i), 0::numeric, '... value 0');
+  return query select * from tests.stk_ties(c, 'exact cover: ');
+end $$;
+
+-- ------------------------------------------------------------------ 20 a scripted sequence of 240+ mixed moves
+create or replace function tests.test_stk_20_scripted_sequence()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk20@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; t uuid := (r ->> 'transit')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  v_items uuid[] := array[tests.stk_item(c, u, p, 'S1'), tests.stk_item(c, u, p, 'S2'), tests.stk_item(c, u, p, 'S3')];
+  n int; k int; v_item uuid; v_q numeric; v_moves int := 0; v_bad int := 0; v_first_bad int; v_emptied int := 0;
+begin
+  for n in 1..240 loop
+    v_item := v_items[1 + (n % 3)];
+    k := (n * 7919) % 13;
+    v_q := tests.stk_qty(c, v_item);
+    if k < 6 then          -- receipt, an awkward quantity and cost
+      perform tests.stk_doc(c, b, w, v_item, ((n * 31) % 9 + 1) * 0.75, ((n * 53) % 97) / 8.0 + 0.17);
+      v_moves := v_moves + 1;
+    elsif k < 9 then       -- issue of an awkward quantity (the stock may go negative)
+      perform tests.stk_doc(c, b, w, v_item, - (((n * 17) % 6 + 1) * 0.5));
+      v_moves := v_moves + 1;
+    elsif k < 11 and v_q > 0 then   -- sell out exactly what is there
+      perform tests.stk_doc(c, b, w, v_item, - v_q);
+      v_moves := v_moves + 1;
+      v_emptied := v_emptied + 1;
+    else                    -- a transfer of 0.5: out of the warehouse, into the transit warehouse, no cost given
+      perform tests.stk_doc(c, b, w, v_item, -0.5, null, null, 'transfer_out');
+      perform tests.stk_doc(c, b, t, v_item, 0.5, null, null, 'transfer_in');
+      v_moves := v_moves + 2;
+    end if;
+    if tests.stk_ledger(c) <> tests.stk_value(c) then
+      v_bad := v_bad + 1;
+      v_first_bad := coalesce(v_first_bad, n);
+    end if;
+  end loop;
+  return next ok(v_moves >= 240, 'the script made ' || v_moves || ' moves');
+  return next is((select count(*)::int from public.stock_moves where company_id = c), v_moves, 'every scripted move is a stock move');
+  return next ok(v_emptied > 5, 'the script emptied a stock ' || v_emptied || ' times');
+  return next is(v_bad, 0, 'the ledger equalled the stock value after EVERY step (first difference at step ' || coalesce(v_first_bad::text, 'none') || ')');
+  return query select * from tests.stk_ties(c, 'script: ');
 end $$;
 
 -- ------------------------------------------------------------------ 08 transfers keep the average; transit
@@ -360,7 +486,9 @@ begin
   perform tests.stk_doc(c, b, w, i, 10, 200);
   m := tests.stk_move(c, b, w, i, null, -8, null, 'transfer_out');
   return next is((m ->> 'cost_base')::numeric, 150::numeric, 'the sending leg is costed at the average');
+  return next is((m ->> 'cost_amount')::numeric, -1200::numeric, 'the sending leg: -1200');
   m := tests.stk_move(c, b, t, i, null, 8, null, 'transfer_in');
+  return next is((m ->> 'cost_amount')::numeric, 1200::numeric, 'the receiving leg: +1200, equal and opposite');
   return next is((m ->> 'cost_base')::numeric, 150::numeric, 'the receiving leg at the average too (null cost)');
   return next is(tests.stk_avg(i), 150::numeric, 'the average is unchanged by a transfer');
   return next is(tests.stk_qty(c, i), 20::numeric, 'the company quantity is unchanged');
@@ -620,8 +748,8 @@ begin
 
   -- a cashier: moves and balances yes, costs no
   perform tests.as_user(u_cash);
-  return next ok((select count(*) from public.stock_moves) >= 4, 'a cashier sees the stock moves');
-  return next ok((select count(*) from public.stock_balances) >= 2, '... and the balances');
+  return next is((select count(*)::int from public.stock_moves), 4, 'a cashier sees the 4 stock moves');
+  return next is((select count(*)::int from public.stock_balances), 2, '... and the 2 balances');
   return next is((select count(*)::int from public.item_costs), 0, 'a cashier reads 0 rows from item_costs');
   return next is((select count(*)::int from public.stock_move_costs), 0, '... 0 rows from stock_move_costs');
   return next is((select count(*)::int from public.v_stock_moves_costed), 0, '... 0 rows from v_stock_moves_costed');
@@ -637,9 +765,10 @@ begin
   -- an accountant holds inventory.cost.view
   perform tests.as_user(u_acct);
   return next is((select count(*)::int from public.item_costs), 1, 'a member with inventory.cost.view reads item_costs');
-  return next ok((select avg_cost_base from public.item_costs where item_id = i) > 0, 'the average cost is visible');
+  return next is((select avg_cost_base from public.item_costs where item_id = i), 140::numeric, 'the average cost is visible (140)');
+  return next is((select stock_value_base from public.item_costs where item_id = i), 3500::numeric, '... and so is the stock value (25 x 140)');
   return next is((select count(*)::int from public.stock_move_costs), (select count(*)::int from public.stock_moves), 'stock_move_costs: one row per move');
-  return next ok((select count(*) from public.v_stock_moves_costed where unit_cost_base is not null) >= 4, 'v_stock_moves_costed shows the costs');
+  return next is((select count(*)::int from public.v_stock_moves_costed where unit_cost_base is not null), 4, 'v_stock_moves_costed shows the costs of all 4 moves');
   -- the branch manager (all branches, cost.view)
   perform tests.as_user(u_mgr);
   return next is((select count(*)::int from public.v_stock_moves_costed), (select count(*)::int from public.stock_moves), 'a manager with cost.view sees every costed move');
@@ -677,8 +806,8 @@ begin
     'the stock tables are audited');
   return next is((select count(*)::int from audit.log
                    where company_id = c and table_name in ('stock_moves', 'stock_balances', 'stock_move_costs', 'item_costs')
-                     and (coalesce(new_data, '{}'::jsonb) ?| array['avg_cost_base', 'last_cost_base', 'unit_cost_base', 'cost_diff_amount']
-                          or coalesce(old_data, '{}'::jsonb) ?| array['avg_cost_base', 'last_cost_base', 'unit_cost_base', 'cost_diff_amount'])), 0,
+                     and (coalesce(new_data, '{}'::jsonb) ?| array['avg_cost_base', 'last_cost_base', 'unit_cost_base', 'cost_diff_amount', 'stock_value_base', 'cost_amount']
+                          or coalesce(old_data, '{}'::jsonb) ?| array['avg_cost_base', 'last_cost_base', 'unit_cost_base', 'cost_diff_amount', 'stock_value_base', 'cost_amount'])), 0,
     'no audit row of a stock table holds a cost value (audit_log_list is open to members without inventory.cost.view)');
   return next is((select count(*)::int from audit.log where company_id = c and table_name = 'stock_moves' and action = 'insert'), 3, 'each move is audited once');
 end $$;
@@ -716,10 +845,150 @@ begin
                    where table_schema = 'public' and table_name = 'stock_balances' and column_name = 'qty'), 'numeric:20,6', 'quantities are numeric(20,6)');
   return next is((select numeric_precision || ',' || numeric_scale from information_schema.columns
                    where table_schema = 'public' and table_name = 'item_costs' and column_name = 'avg_cost_base'), '30,10', 'the average cost has 10 decimals');
+  return next is((select numeric_precision || ',' || numeric_scale from information_schema.columns
+                   where table_schema = 'public' and table_name = 'item_costs' and column_name = 'stock_value_base'), '20,2', 'the stock value is money scale');
+  return next is((select numeric_precision || ',' || numeric_scale from information_schema.columns
+                   where table_schema = 'public' and table_name = 'stock_move_costs' and column_name = 'cost_amount'), '20,2', 'cost_amount is money scale');
   return next is((select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'stock_moves'
                      and column_name ~ 'cost'), 0, 'stock_moves carries no cost column (costs live in stock_move_costs)');
   return next is((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname ~ '^(stock_|apply_stock|allocate_fefo|lock_items)'), 0,
     'the engine adds no public function');
   -- Task 1 stand-in is gone: item_upsert checks the real table
   return next ok(to_regclass('public.stock_moves') is not null, 'public.stock_moves exists (item_upsert checks it at run time)');
+end $$;
+
+-- ------------------------------------------------------------------ 21 transfers are value-neutral; the reversal contract
+create or replace function tests.test_stk_21_transfer_neutral_and_reversal_contract()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk21@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; t uuid := (r ->> 'transit')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  i uuid := tests.stk_item(c, u, p, 'TN1'); j uuid := tests.stk_item(c, u, p, 'TN2');
+  o jsonb; n jsonb; v_avg numeric; v_val numeric;
+begin
+  perform tests.stk_doc(c, b, w, i, 3, 3.3333333333);
+  v_avg := tests.stk_avg(i);
+  v_val := (select stock_value_base from public.item_costs where item_id = i);
+  -- one unit out and back, no cost passed on the way in
+  o := tests.stk_doc(c, b, w, i, -1, null, null, 'transfer_out');
+  n := tests.stk_doc(c, b, t, i, 1, null, null, 'transfer_in');
+  return next is((o ->> 'cost_amount')::numeric, -3.33::numeric, 'transfer out of 1: -3.33');
+  return next is((n ->> 'cost_amount')::numeric, 3.33::numeric, 'transfer in of 1: +3.33, equal and opposite');
+  return next is(tests.stk_avg(i), v_avg, 'the average is unchanged by the pair');
+  return next is((select stock_value_base from public.item_costs where item_id = i), v_val, 'the value is unchanged by the pair');
+  return query select * from tests.stk_ties(c, 'transfer 1: ');
+  -- everything out and back
+  o := tests.stk_doc(c, b, w, i, -3, null, null, 'transfer_out');
+  n := tests.stk_doc(c, b, t, i, 3, null, null, 'transfer_in');
+  return next is((o ->> 'cost_amount')::numeric, -10.00::numeric, 'all 3 out: the whole value, -10.00');
+  return next is((n ->> 'cost_amount')::numeric, 10.00::numeric, 'all 3 back: +10.00');
+  return next is((select stock_value_base from public.item_costs where item_id = i), v_val, 'the value is unchanged');
+  return next is(tests.stk_avg(i), v_avg, 'the average is unchanged');
+  return next is((select count(*)::int from public.journal_entries where company_id = c and source_type = 'stock_cost_diff'), 0, 'no cost-difference entry');
+  return query select * from tests.stk_ties(c, 'transfer all: ');
+
+  -- reversal contract: a sale_return that passes the original sale's unit cost (|cost_amount| / quantity) restores the value exactly
+  o := tests.stk_doc(c, b, t, i, -2);
+  return next is((o ->> 'cost_amount')::numeric, -6.67::numeric, 'a sale of 2 costs 6.67');
+  n := tests.stk_doc(c, b, t, i, 2, abs((o ->> 'cost_amount')::numeric) / 2, null, 'sale_return');
+  return next is((n ->> 'cost_amount')::numeric, 6.67::numeric, 'the return, given 6.67 / 2 as its cost, posts +6.67');
+  return next is((select stock_value_base from public.item_costs where item_id = i), v_val, 'the value is back to 10.00');
+  return query select * from tests.stk_ties(c, 'sale return: ');
+  -- an issue ignores a cost it is given
+  perform tests.stk_doc(c, b, w, j, 10, 5);
+  o := tests.stk_doc(c, b, w, j, -2, 99, null, 'purchase_return');
+  return next is((o ->> 'cost_base')::numeric, 5::numeric, 'an issue is costed at the average and ignores the cost passed');
+  return next is((o ->> 'cost_amount')::numeric, -10::numeric, '... cost_amount -10');
+end $$;
+
+-- ------------------------------------------------------------------ 22 ZERO_COST on an issue
+create or replace function tests.test_stk_22_zero_cost_on_issue()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk22@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  i uuid := tests.stk_item(c, u, p, 'ZC1'); j uuid := tests.stk_item(c, u, p, 'ZC2'); k uuid := tests.stk_item(c, u, p, 'ZC3');
+  m jsonb;
+begin
+  m := tests.stk_move(c, b, w, i, null, -1);
+  return next is(tests.stk_codes(m), 'NEGATIVE_STOCK,ZERO_COST', 'an issue of an item that never had a cost warns ZERO_COST (and NEGATIVE_STOCK)');
+  perform tests.stk_move(c, b, w, j, null, 5, null);
+  m := tests.stk_move(c, b, w, j, null, -1);
+  return next is(tests.stk_codes(m), 'ZERO_COST', 'an item whose only receipts had no cost: ZERO_COST on the issue');
+  perform tests.stk_move(c, b, w, k, null, 5, 0);
+  m := tests.stk_move(c, b, w, k, null, -1);
+  return next is(tests.stk_codes(m), '', 'an explicit 0 cost is a cost: no warning');
+  perform tests.stk_move(c, b, w, k, null, 5, 7);
+  m := tests.stk_move(c, b, w, k, null, -1);
+  return next is(tests.stk_codes(m), '', 'an item with a cost: no warning');
+end $$;
+
+-- ------------------------------------------------------------------ 23 FEFO and the block policy
+create or replace function tests.test_stk_23_fefo_block_policy()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk23@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  i uuid := tests.stk_item(c, u, p, 'FB1', true); j uuid := tests.stk_item(c, u, p, 'FB2', true);
+  v_today date := tests.jv_today();
+  bo uuid := tests.stk_batch(c, i, 'OLD', v_today - 5); bf uuid := tests.stk_batch(c, i, 'FRESH', v_today + 60);
+  jo uuid := tests.stk_batch(c, j, 'OLD2', v_today - 5); jf uuid := tests.stk_batch(c, j, 'FRESH2', v_today + 60);
+  e jsonb;
+begin
+  perform tests.stk_move(c, b, w, i, bo, 3, 5);
+  perform tests.stk_move(c, b, w, i, bf, 4, 5);
+  perform tests.stk_move(c, b, w, j, jf, 4, 5);
+  -- warn (the default): FEFO order, the expired batch first and flagged
+  return next is((select string_agg(batch_id::text || ':' || trim_scale(base_qty)::text || ':' || expired::text, ',' order by ord) from (
+                    select batch_id, base_qty, expired, row_number() over () as ord from private.allocate_fefo(c, w, i, 5, v_today)) q),
+                 bo::text || ':3:true,' || bf::text || ':2:false', 'warn: FEFO order, the expired batch first and flagged');
+  -- block: expired batches are skipped, the sale comes from fresh stock
+  perform tests.as_postgres();
+  update public.companies set settings = settings || '{"expired_batch_policy":"block"}'::jsonb where id = c;
+  return next is((select string_agg(batch_id::text || ':' || trim_scale(base_qty)::text || ':' || expired::text, ',') from private.allocate_fefo(c, w, i, 3, v_today)),
+                 bf::text || ':3:false', 'block: 3 come from the fresh batch only');
+  e := tests.inv_err(format($q$select * from private.allocate_fefo(%L, %L, %L, 5, %L::date)$q$, c, w, i, v_today));
+  return next is(e ->> 'code', 'EXPIRED_BATCH', 'block: 5 asked, 4 fresh, and expired stock exists => EXPIRED_BATCH');
+  return next is(e -> 'detail', jsonb_build_object('item_id', i, 'requested', 5, 'fresh', 4, 'expired', 3), '... naming the item, the quantities asked, fresh and expired');
+  -- block, no expired stock on hand: a shortage goes negative on the fresh batch (D2 holds)
+  return next is((select string_agg(batch_id::text || ':' || trim_scale(base_qty)::text, ',') from private.allocate_fefo(c, w, j, 6, v_today)),
+                 jf::text || ':6', 'block, nothing expired in stock: the shortage goes to the fresh batch (negative, as D2 allows)');
+  -- the date is validated
+  return next is(tests.inv_verrs(format($q$select * from private.allocate_fefo(%L, %L, %L, 1, null)$q$, c, w, i)),
+                 '[{"field":"at","code":"invalid"}]'::jsonb, 'allocate_fefo: a null date is invalid');
+end $$;
+
+-- ------------------------------------------------------------------ 24 a closed period refuses the move whose cost-difference entry cannot post
+create or replace function tests.test_stk_24_closed_period()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk24@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; u uuid := (r ->> 'user')::uuid;
+  i uuid := tests.stk_item(c, u, (r ->> 'piece')::uuid, 'CP1'); j uuid := tests.stk_item(c, u, (r ->> 'piece')::uuid, 'CP2');
+  v_period uuid := (select id from public.fiscal_periods where company_id = c and start_date <= tests.jv_today() and end_date >= tests.jv_today());
+  e jsonb; v_moves bigint; v_entries bigint;
+begin
+  perform tests.stk_doc(c, b, w, i, 10, 100);
+  perform tests.stk_doc(c, b, w, i, -15);
+  select count(*) into v_moves from public.stock_moves where company_id = c;
+  select count(*) into v_entries from public.journal_entries where company_id = c;
+  perform tests.set_claims(u);
+  perform public.fiscal_period_close(c, v_period);
+  e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, 10, 130)$q$, c, b, w, i));
+  return next is(e ->> 'code', 'PERIOD_CLOSED', 'a closed period: the receipt that needs a cost-difference entry is refused with PERIOD_CLOSED');
+  return next is(e -> 'detail' ->> 'date', tests.jv_today()::text, '... naming the date');
+  return next is((select count(*) from public.stock_moves where company_id = c), v_moves, 'no move was written');
+  return next is((select count(*) from public.journal_entries where company_id = c), v_entries, 'no entry was written');
+  return next is(tests.stk_qty(c, i), -5::numeric, 'the balance is unchanged');
+  return next is((select stock_value_base from public.item_costs where item_id = i), -500::numeric, 'the value is unchanged (-5 x 100)');
+  return next is(tests.stk_avg(i), 100::numeric, 'the average is unchanged');
+  -- a move that needs no entry does not look at the period (the document's own entry carries that check)
+  e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, 4, 7)$q$, c, b, w, j));
+  return next is(e, null::jsonb, 'a receipt with no cost-difference entry is not refused by the engine');
+  -- reopened: the same call works
+  perform tests.set_claims(u);
+  perform public.fiscal_period_reopen(c, v_period, 'test');
+  e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, 10, 130)$q$, c, b, w, i));
+  return next is(e, null::jsonb, 'after the period is reopened the move is accepted');
+  return next is(tests.stk_qty(c, i), 5::numeric, '... balance 5');
 end $$;

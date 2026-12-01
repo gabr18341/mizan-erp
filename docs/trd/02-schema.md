@@ -84,6 +84,7 @@ branch_item_prices  company_id, branch_id, price_list_id, item_unit_id, price   
                     unique(company_id, branch_id, price_list_id, item_unit_id)
                     -- كل مفاتيح هذه الجداول مركّبة مع company_id (لا إشارة لصف شركة أخرى)
 item_costs          company_id, item_id primary, avg_cost_base numeric(30,10), last_cost_base numeric(30,10) null,
+                    stock_value_base numeric(20,2) default 0,   -- قيمة الصنف الدقيقة في الدفاتر (R17)، قد تكون سالبة
                     updated_at          -- محمي: RLS بإذن inventory.cost.view؛ يُنشأ صفه عند أول حركة للصنف
 item_warehouse_settings  company_id, item_id, warehouse_id, min_stock numeric(20,6)   -- pk (company_id, item_id, warehouse_id)
 batches             company_id, item_id, batch_no, expiry_date date null, production_date date null
@@ -97,6 +98,7 @@ stock_moves         company_id, branch_id, warehouse_id, item_id, batch_id null,
                     index(company_id, item_id, move_date) · index(company_id, source_type, source_id)
                     -- لا عمود تكلفة هنا (انظر stock_move_costs)؛ لا تعديل ولا حذف (trigger حارس STOCK_MOVE_IMMUTABLE)
 stock_move_costs    move_id primary → stock_moves, company_id, unit_cost_base numeric(30,10),
+                    cost_amount numeric(20,2) default 0,   -- ما يرحّله المستند إلى inventory لهذه الحركة: + مدين، − دائن
                     cost_diff_amount numeric(20,2) default 0, journal_entry_id null → journal_entries
                     -- T003 Task 3: تكلفة الحركة في جدول منفصل لأن RLS لا يخفي عموداً: السياسة تشترط inventory.cost.view
                     -- ورؤية الحركة (نطاق الفرع). cost_diff_amount ≠ 0 ⇔ journal_entry_id ≠ null (قيد فرق التكلفة)
@@ -113,8 +115,8 @@ stock_adjustment_lines adjustment_id, item_id, batch_id, qty, notes
 ```
 - «بضاعة في الطريق»: مخزن افتراضي نظامي واحد لكل شركة (`warehouses.kind = 'transit'`) **[قرار تقني]**؛ الإرسال يحوّل إليه والاستلام يحوّل منه، فيبقى منطق الحركات موحداً.
 - `stock_balances` يُحدّث فقط من `private.apply_stock_move()` داخل معاملة الترحيل.
-- **دقة التكلفة [قرار تقني، T003 Task 3]:** `numeric(30,10)` لا `(20,6)`: المتوسط `(Q×A + q×c)/(Q+q)` يُقرَّب مرة واحدة لكل حركة إلى 10 خانات، فخطأ الخطوة ≤ 5e-11 للوحدة، ومليون وحدة تنحرف ≤ 5e-5 جنيه، أقل بكثير من تقريب الدفاتر (0.01). الكميات تبقى `numeric(20,6)`.
-- **سرية التكلفة:** المتوسط وتكلفة الحركة وقيمة المخزون لا يراها إلا من يملك `inventory.cost.view`؛ لا يحمل أي جدول أو view أنشأته T003 عمود تكلفة لمن لا يملكه. `private.audit_strip` يحذف مفاتيح التكلفة الأربعة (`avg_cost_base, last_cost_base, unit_cost_base, cost_diff_amount`) من صفوف `audit.log` لأن `audit_log_list` لمن يملك `audit.view` فقط.
+- **دقة التكلفة [قرار تقني، T003 Task 3]:** المتوسط `numeric(30,10)` لا `(20,6)` ويُشتق من القيمة: `A = V / Q` (V = `stock_value_base` بخانتين)، فالدفاتر تتطابق مع القيمة بالسنت لا بالتقريب. الكميات تبقى `numeric(20,6)`. `record_id` في `audit.log` فارغ لجداول `item_costs` و`stock_move_costs` و`item_warehouse_settings` (لا عمود `id`).
+- **سرية التكلفة:** المتوسط وتكلفة الحركة وقيمة المخزون لا يراها إلا من يملك `inventory.cost.view`؛ لا يحمل أي جدول أو view أنشأته T003 عمود تكلفة لمن لا يملكه. `private.audit_strip` يحذف مفاتيح التكلفة الستة (`avg_cost_base, last_cost_base, unit_cost_base, cost_diff_amount, stock_value_base, cost_amount`) بالاسم لكل الجداول (أسماء محجوزة) من صفوف `audit.log` لأن `audit_log_list` لمن يملك `audit.view` فقط.
 
 ## 3. المبيعات ونقطة البيع (PRD 04)
 

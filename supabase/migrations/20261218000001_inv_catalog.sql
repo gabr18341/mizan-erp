@@ -14,7 +14,7 @@
 --     on update. `units` (when present) is the COMPLETE set of the item's units: the base unit with factor 1 is mandatory;
 --     a unit left out is removed together with its barcodes and prices (IN_USE when a later document still references it).
 --     A unit's `barcodes` (when present) is that unit's complete barcode set. `prices` (when present) is the complete set of
---     the item's list prices. Changing track_batches or base_unit_id of an item that has stock moves => IN_USE
+--     the item's list prices. Changing track_batches, base_unit_id or kind (away from 'stock') of an item that has stock moves => IN_USE
 --     {field, reason:'has_moves'} (checked against public.stock_moves once Task 3 creates it); the factor of a non-base unit may
 --     change (quantities are stored in base units). A scale_code is stored canonical (digits, no leading zeros): '00123' = '123'.
 --     Changing price_currency of an item that has list prices needs inventory.prices.manage AND a `prices` set that replaces
@@ -732,7 +732,9 @@ begin
   -- ---------------------------------------------------------------- items with stock moves keep their stock identity
   if not v_new then
     -- quantities are stored in base units, so the factor of a non-base unit may change; track_batches and the base unit may not
-    if v_track is distinct from v_cur.track_batches or v_base is distinct from v_cur.base_unit_id then
+    -- (T003 Task 3 review I3: the kind may not leave 'stock' either, it would strand the item's stock and its ledger value)
+    if v_track is distinct from v_cur.track_batches or v_base is distinct from v_cur.base_unit_id
+       or (v_cur.kind = 'stock' and v_kind <> 'stock') then
       -- public.stock_moves comes with Task 3; until then no item has moves
       if to_regclass('public.stock_moves') is not null then
         execute 'select exists (select 1 from public.stock_moves m where m.company_id = $1 and m.item_id = $2)'
@@ -741,7 +743,8 @@ begin
       if v_moves then
         raise exception using errcode = 'P0001', message = 'IN_USE',
           detail = jsonb_build_object('field',
-            case when v_track is distinct from v_cur.track_batches then 'track_batches' else 'base_unit_id' end,
+            case when v_track is distinct from v_cur.track_batches then 'track_batches'
+                 when v_base is distinct from v_cur.base_unit_id then 'base_unit_id' else 'kind' end,
             'reason', 'has_moves')::text;
       end if;
     end if;

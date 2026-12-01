@@ -388,6 +388,10 @@ begin
   e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'track_batches', true))$q$, c, v_id));
   return next is(e ->> 'code', 'IN_USE', 'track_batches of an item with moves => IN_USE');
   return next is(e -> 'detail' ->> 'field', 'track_batches', '... field track_batches');
+  e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'kind', 'service'))$q$, c, v_id));
+  return next is(e ->> 'code', 'IN_USE', 'kind stock -> service of an item with moves => IN_USE (it would strand its stock and value)');
+  return next is(e -> 'detail', jsonb_build_object('field', 'kind', 'reason', 'has_moves'), '... {field: kind, reason: has_moves}');
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'kind', 'stock'))$q$, c, v_id), 'an unchanged kind is fine');
   e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'base_unit_id', %L::uuid, 'units',
         jsonb_build_array(jsonb_build_object('unit_id', %L::uuid, 'factor', 1))))$q$, c, v_id, v_kg, v_kg));
   return next is(e ->> 'code', 'IN_USE', 'the base unit of an item with moves => IN_USE');
