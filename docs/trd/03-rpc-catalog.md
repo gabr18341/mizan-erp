@@ -94,7 +94,7 @@
 | `stock_transfer_save_draft`, `stock_transfer_send`, `stock_transfer_receive(p_lines)`, `stock_transfer_cancel` | `inventory.transfer` (+ نطاق الفرع لكل طرف) |
 | `stock_count_start`, `stock_count_record(p_lines)`, `stock_count_submit`, `stock_count_post` | `inventory.count` / `inventory.count.post` |
 | `stock_adjustment_post` | `inventory.adjust` |
-| `opening_stock_apply(p_rows)` | `inventory.opening` |
+| `opening_stock_validate(p_company_id, p_rows jsonb)`, `opening_stock_apply(p_company_id, p_rows jsonb)` | `inventory.opening` **و** `inventory.cost.view` (+ نطاق فرع كل مخزن) |
 
 القراءة المركّبة (بدل الاستعلامات المتعددة):
 - `item_lookup(p_company_id, p_query text, p_branch_id uuid, p_price_list_id uuid default null)` — بحث بالباركود (مطابقة تامة) أو الرمز (مطابقة تامة بلا اعتبار لحالة الأحرف) أو الاسم (`name_ar % p_query` أو احتواؤه)، مع السعر المحسوب بالجنيه للفرع. دالة قراءة (`private.authorize(..., p_write = false)`): عضوية فعّالة + نطاق الفرع `p_branch_id` (`BRANCH_OUT_OF_SCOPE`)؛ الكتالوج مقروء لكل أعضاء الشركة عبر RLS فلا إذن أضيق. لا تعيد التكلفة أبداً.
@@ -146,6 +146,17 @@
 - **لم تتغير:** `fiscal_year_close` (يُرجع معرّفات فقط)، `voucher_*`، `private.post_journal`، `account_upsert`. تواقيع الدوال العامة كما هي (لا دالة عامة جديدة).
 - **قراءة الأرصدة الافتتاحية [جولة 3]:** كل مبلغ تعيده `opening_balances_validate/apply` يُقرأ في متغيّر قبل الحارس الأخير ولا يُقرأ أي مبلغ في عبارة بعده (كل عبارة plpgsql لقطة جديدة تحت READ COMMITTED)؛ والـ`return` يستعمل متغيّرات فقط.
 - **التطبيق:** رسالة `errors.costRestricted` (للتقارير والعكس والافتتاحي والربط) وتنبيه `accounting.reports.restrictedOmitted` (يذكر أن الأرصدة من الأسطر الظاهرة فقط) ورسالتا `field.system_account` و`field.cost_account_type` (ar/en) وسطر ملاحظة في تصدير CSV.
+
+
+### 5.3 المخزون الافتتاحي (T003 Task 4، migration 20261218000006)
+
+- **المدخل**: `p_rows` مصفوفة صفوف `{warehouse_code, item_code, unit, qty, unit_cost, batch_no?, expiry_date?}` أو الكائن `{request_id?, rows:[...]}` (نمط T002: `request_id` اختياري)؛ 1..5000 صف (`rows/too_many_rows {max}`)؛ مفتاح آخر في الكائن ⇒ `{field:<key>, code:'unknown'}`. `unit` اسم وحدة الصنف (`name_ar` أو `name_en`)، و`unit_cost` لوحدة الصف (صفر صريح مقبول)؛ `qty` موجب بستة خانات عشرية كحد أقصى.
+- **الصلاحية (قرار)**: `inventory.opening` **و** `inventory.cost.view` معاً، لأن إدخال الكميات بتكلفتها هو كتابة تكلفة والقيد الناتج مقيّد (Task CC)؛ من يملك الأول دون الثاني (محاسب سُحبت منه رؤية التكلفة) ⇒ `INSUFFICIENT_PERMISSION {permission:'inventory.cost.view'}`. `validate` دالة قراءة (لا تكتب)، و`apply` تكتب (`SUBSCRIPTION_READ_ONLY`، `BRANCH_OUT_OF_SCOPE` لفرع كل مخزن).
+- **أخطاء الصفوف** `VALIDATION_FAILED {errors:[{row, field, code}]}` (الصف من 1؛ `validate` يعيدها في `errors` مع `valid:false`؛ `apply` يرفض ولا يكتب شيئاً): `warehouse` (`required|invalid|not_found|transit|inactive`)، `item` (`required|invalid|not_found|not_stock|inactive|duplicate_row|already_opened`)، `unit` (`required|invalid|not_found`)، `batch_no` (`BATCH_REQUIRED` لصنف متتبع بلا تشغيلة، `not_tracked`, `invalid`)، `expiry_date` (`invalid|not_tracked|conflict`: تشغيلة موجودة بتاريخ آخر)، `qty` و`unit_cost` (`invalid`, و`required|overflow` للتكلفة)، و`fiscal_year/no_fiscal_period`. تُقطع القائمة عند 500 خطأ (`truncated` في `validate`).
+- **الأثر**: حركة `move_type = 'opening'` لكل صف (`source_type = 'opening_stock'`، `source_id` = المستند) عبر `private.apply_stock_move` بـ`p_unit_cost_base = round(unit_cost / factor, 10)` والكمية الأساسية `qty × factor`؛ تشغيلة جديدة تُنشأ بتاريخ صلاحيتها؛ **قيد واحد** `source_type = 'opening_stock'` بتاريخ أول يوم من السنة المالية الحالية (`PERIOD_CLOSED` إن أُقفلت فترته): مدين `inventory` ودائن `opening_balance` لكل فرع على حدة بمجموع `cost_amount` التي أعادها المحرك بالضبط (لا قيد إن كانت التكاليف كلها صفراً). مصدر القيد ليس `opening` عمداً فلا تحسبه أدوات الأرصدة الافتتاحية ولا يعكسه `opening_balances_undo`. الاستلام داخل رصيد سالب يولّد قيد فرق التكلفة من المحرك نفسه.
+- **مرة واحدة لكل (مخزن، صنف، تشغيلة)**: مفتاح له حركة `opening` سابقة ⇒ `already_opened`، ومكرر داخل الحمولة ⇒ `duplicate_row` (رصيد قائم من حركات أخرى لا يمنع). التصحيح بتسوية مخزون (Task 6).
+- **القفل والتكرار**: قفل `pg_advisory_xact_lock('opening:<company>')` قبل أي قراءة أو ترحيل (كأرصدة الحسابات الافتتاحية وإقفال السنة)، ثم `lock_items` فالمحرك فالقيد. `request_id` مكرر لنفس المستخدم وبالصفوف نفسها ⇒ النتيجة نفسها + `replayed:true` بلا كتابة ولا تدقيق ولا عدّ للحد؛ لمستخدم آخر ⇒ `DUPLICATE {field:'request_id'}`؛ بصفوف أخرى ⇒ `request_id/conflict`. حد الطلبات `rpc:opening_stock_apply` = 10 في الساعة للشركة.
+- **النتيجة** `{id, entry_id, entry_date, rows, items, value, warnings}`؛ `value` رقم تكلفة لا يُعاد إلا لمن يملك `inventory.cost.view` (وهو كل مستدعٍ هنا)؛ لا `cost_base` ولا `cost_amount` لكل حركة. جدول `stock_openings` (رأس المستند) بلا تكلفة، وبصمة `rows_hash` لا يقرؤها إلا من يملك الصلاحيتين.
 
 ## 6. المبيعات
 

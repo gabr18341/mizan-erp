@@ -104,6 +104,9 @@ stock_move_costs    move_id primary → stock_moves, company_id, unit_cost_base 
                     -- T003 Task 3: تكلفة الحركة في جدول منفصل لأن RLS لا يخفي عموداً: السياسة تشترط inventory.cost.view
                     -- ورؤية الحركة (نطاق الفرع). cost_diff_amount ≠ 0 ⇔ journal_entry_id ≠ null (قيد فرق التكلفة)
 v_stock_moves_costed  view (security_invoker): stock_moves + stock_move_costs، بشرط inventory.cost.view
+stock_openings      id, company_id, entry_date, row_count, rows_hash, journal_entry_id → journal_entries, client_request_id, created_at, created_by
+                    -- رأس مستند المخزون الافتتاحي (T003 Task 4): بلا أي عمود تكلفة؛ rows_hash بصمة الصفوف بتكلفتها (اسمها *_hash فيُسقطها audit_strip)
+                    -- قراءة لمن يملك inventory.opening و inventory.cost.view معاً؛ لا كتابة؛ فريد (company_id, client_request_id) حين لا يكون null
 stock_transfers     company_id, number, from_warehouse_id, to_warehouse_id, status
                     ('draft','sent','received','cancelled'), sent_at, received_at, notes
 stock_transfer_lines transfer_id, item_id, item_unit_id, batch_id, qty_sent, qty_received, notes

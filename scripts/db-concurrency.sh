@@ -14,6 +14,10 @@
 #      and nothing is written;
 #   6. (I-N1) two documents that each insert a row referencing the SAME item (a batch: FOR KEY SHARE on the item) and then call
 #      the engine, one without and one with lock_items: both commit, no deadlock (FOR UPDATE on the item row would deadlock them).
+#   7. (see below) the opening-balances confidentiality guard under check-then-read races;
+#   8. (T003 Task 4) opening stock double submit from two sessions: with one request_id exactly one document is posted and the
+#      other session replays it; without a request_id the second session is refused (already_opened); either way one entry,
+#      one move, and the inventory ledger equals the stock value.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -291,3 +295,57 @@ create or replace function private.is_member(p_company uuid) returns boolean
 $f$;
 SQL
 echo "ok - 7: the fixture hooks (private.round_money, private.is_member) are restored to the shipped bodies"
+
+# ---------------------------------------------------------------- 8. opening stock: a double click from two sessions
+"${P[@]}" <<'SQL' || fail "8 fixture"
+do $$
+declare
+  v_o uuid := gen_random_uuid(); r jsonb; v_c uuid; v_b uuid; v_u uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzos@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_o, 'os') on conflict (user_id) do nothing;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'OS', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  perform set_config('request.jwt.claims', '', true);
+  v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
+  select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
+  insert into public.items (company_id, code, name_ar, base_unit_id) values (v_c, 'OS1', 'OS1', v_u), (v_c, 'OS2', 'OS2', v_u), (v_c, 'OS3', 'OS3', v_u), (v_c, 'OS4', 'OS4', v_u);
+  insert into public.item_units (company_id, item_id, unit_id, factor)
+    select v_c, i.id, v_u, 1 from public.items i where i.company_id = v_c and i.code in ('OS1', 'OS2', 'OS3', 'OS4');
+  drop table if exists public.zz_os;
+  create table public.zz_os (company uuid, owner uuid, wh text);
+  insert into public.zz_os select v_c, v_o, (select code from public.warehouses where company_id = v_c and kind = 'normal');
+end $$;
+SQL
+read -r SC SO SW < <("${P[@]}" -F ' ' -c "select company, owner, wh from public.zz_os")
+SCLAIMS="select set_config('request.jwt.claims', '{\"sub\":\"$SO\",\"role\":\"authenticated\"}', true);"
+SROWS="jsonb_build_array(jsonb_build_object('warehouse_code','$SW','item_code','OS1','unit','حبة','qty',7.25,'unit_cost',3.3333), jsonb_build_object('warehouse_code','$SW','item_code','OS2','unit','حبة','qty',3,'unit_cost',1.1))"
+SROWS2="jsonb_build_array(jsonb_build_object('warehouse_code','$SW','item_code','OS3','unit','حبة','qty',2.5,'unit_cost',9.99), jsonb_build_object('warehouse_code','$SW','item_code','OS4','unit','حبة','qty',11,'unit_cost',0.37))"
+os_ties() { # $1 label, $2 documents (= entries), $3 moves: ledger of inventory = sum of stock values
+  [ "$("${P[@]}" -c "select (select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id where l.company_id = '$SC' and a.system_key = 'inventory') = (select coalesce(sum(stock_value_base), 0) from public.item_costs where company_id = '$SC')")" = "t" ] || fail "$1: ledger(inventory) != sum(stock_value_base)"
+  [ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$SC' and source_type = 'opening_stock'")" = "$2" ] || fail "$1: expected $2 opening_stock entries"
+  [ "$("${P[@]}" -c "select count(*) from public.stock_moves where company_id = '$SC' and move_type = 'opening'")" = "$3" ] || fail "$1: expected $3 opening moves"
+  [ "$("${P[@]}" -c "select count(*) from public.stock_openings where company_id = '$SC'")" = "$2" ] || fail "$1: expected $2 documents"
+}
+# 8a. the same request_id from two sessions at once: the first holds the opening lock (a sleep after the call), the second replays it
+REQ=$(cat /proc/sys/kernel/random/uuid)
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_apply('$SC', jsonb_build_object('request_id','$REQ','rows',$SROWS))::text; select pg_sleep(1.5); commit;" >"$T/o1.out" 2>"$T/o1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_apply('$SC', jsonb_build_object('request_id','$REQ','rows',$SROWS))::text; commit;" >"$T/o2.out" 2>"$T/o2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "8a: a session failed: $(cat "$T/o1.err" "$T/o2.err")"
+grep -q '"replayed": true' "$T/o2.out" || fail "8a: the second session should replay the first, got: $(cat "$T/o2.out")"
+grep -q replayed "$T/o1.out" && fail "8a: the first session must not be a replay"
+os_ties "8a" 1 2
+echo "ok - 8a: opening stock, same request_id from two sessions: one document, the other session replays it, the ledger ties"
+# 8b. the same rows without a request_id: the second session waits for the opening lock, then sees the keys opened and is refused
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_apply('$SC', $SROWS2)::text; select pg_sleep(1.5); commit;" >"$T/q1.out" 2>"$T/q1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_apply('$SC', $SROWS2)::text; commit;" >"$T/q2.out" 2>"$T/q2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -ne 0 ] && [ $r2 -ne 0 ] && fail "8b: both sessions failed"
+[ $((r1 + r2)) -ne 0 ] || fail "8b: the second submit of the same rows must be refused (already_opened), both succeeded"
+cat "$T/q1.err" "$T/q2.err" | grep -q already_opened || fail "8b: the refusal should be already_opened: $(cat "$T/q1.err" "$T/q2.err")"
+os_ties "8b" 2 4
+echo "ok - 8b: opening stock, same rows from two sessions without a request_id: one is refused (already_opened), nothing posted twice, the ledger ties"
