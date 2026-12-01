@@ -40,7 +40,7 @@ describe("errorMessage", () => {
 
   it("a manual journal line on a control account says so in accountant wording (T003 Task CA)", () => {
     expect(translator(ar.errors).has("field.control_account")).toBe(true);
-    expect(ar.errors.field.control_account).toBe("حساب مراقبة: لا يقبل قيداً يدوياً، يتغذى من المستندات");
+    expect(ar.errors.field.control_account).toBe("حساب مراقبة: يتغذى من المستندات وحدها، فلا يقبل قيداً يدوياً ولا ربطاً بدور آخر");
     expect(en.errors.field.control_account).toMatch(/^Control account/);
     for (const m of [ar.errors, en.errors]) expect(m.field.control_account_required).toBeTruthy();
     expect(ar.accounting.opening.controlAccount).toBe("حساب مراقبة: رصيده الافتتاحي يدخل من شاشة العملاء/الموردين/المخزون");

@@ -277,7 +277,7 @@ test.describe("accounting flows (need the database)", () => {
     await acc.getByLabel("الحساب — السطر 2", { exact: true }).selectOption({ label: "1111 — الخزينة الرئيسية" });
     await acc.getByLabel("دائن — السطر 2", { exact: true }).fill("100");
     await acc.getByRole("button", { name: "رحّل القيد" }).click();
-    await expect(acc.getByText("حساب مراقبة: لا يقبل قيداً يدوياً، يتغذى من المستندات")).toBeVisible({ timeout: 20_000 });
+    await expect(acc.getByText("حساب مراقبة: يتغذى من المستندات وحدها، فلا يقبل قيداً يدوياً ولا ربطاً بدور آخر")).toBeVisible({ timeout: 20_000 });
     await acc.context().close();
   });
 

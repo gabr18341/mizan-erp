@@ -68,6 +68,13 @@ function buildWithStats({ root, pattern = '^test_', exclude = [], assumeApplied 
     .filter((p) => !exclude.some((x) => relOf(p).includes(x)))
     .sort((a, b) => cmp(path.relative(testsDir, a).split(path.sep).join('/'), path.relative(testsDir, b).split(path.sep).join('/')));
 
+  // a pattern that matches no test function would print `1..0` and look green: refuse it here (names are read from the test
+  // files; runtests() applies the pattern to the function names)
+  const names = testFiles.flatMap((p) => [...fs.readFileSync(p, 'utf8').matchAll(/create\s+(?:or\s+replace\s+)?function\s+tests\.([a-z0-9_]+)/gi)].map((m) => m[1]));
+  let rx;
+  try { rx = new RegExp(pattern); } catch { rx = null; }
+  if (pattern !== '^test_' && rx && !names.some((n) => rx.test(n))) throw new Error(`--pattern ${pattern} matches no test function (runtests would print 1..0)`);
+
   const parts = [
     'begin;\n',
     'create extension if not exists pgtap with schema extensions;\n',

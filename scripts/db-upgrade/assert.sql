@@ -174,17 +174,35 @@ begin
     raise exception 'upgrade: the seeded wholesale company is missing';
   end if;
   if (select string_agg(a.code, ',' order by a.code) from public.accounts a where a.company_id = v_w and a.is_control)
-       is distinct from '1131,1133,1141,2111'
+       is distinct from '1131,1133,1139,1141,1143,2111,2113'   -- + the accounts its ar / ap / inventory mappings pointed at before the upgrade (R12)
      or not exists (select 1 from public.accounts a join public.accounts p on p.company_id = a.company_id and p.id = a.parent_id
                      where a.company_id = v_w and a.code = '1133' and a.is_control and p.code = '113' and not a.is_group) then
-    raise exception 'upgrade: control accounts of the wholesale company are not exactly 1131, 1133, 1141, 2111';
+    raise exception 'upgrade: control accounts of the wholesale company are not exactly the template rows + the re-mapped targets';
+  end if;
+  -- R12: the company that re-mapped before the upgrade (remap-before-ca.sql): 1139 (ar), 2113 (ap), 1143 (inventory, main branch)
+  -- are flagged; and in EVERY company each ar / ap / inventory mapping target is a control account, and no other key and no tax
+  -- points at one
+  if (select count(*) from public.accounts a where a.company_id = v_w and a.code in ('1139', '2113', '1143') and a.is_control) <> 3 then
+    raise exception 'upgrade: the re-mapped ar / ap / inventory targets of the wholesale company are not flagged';
+  end if;
+  if exists (select 1 from public.account_mappings m join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
+              where m.key in ('ar', 'ap', 'inventory') and not a.is_control) then
+    raise exception 'upgrade: an ar / ap / inventory mapping target is not a control account';
+  end if;
+  if exists (select 1 from public.account_mappings m join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
+              where m.key not in ('ar', 'ap', 'inventory') and a.is_control)
+     or exists (select 1 from public.taxes t join public.accounts a on a.company_id = t.company_id and a.id in (t.account_in, t.account_out)
+                 where a.is_control) then
+    raise exception 'upgrade: a non-party key or a tax points at a control account';
   end if;
   -- every flagged account is a template row with the template's flag; no unflagged template row carries the template's flag
   if exists (select 1 from public.accounts a
               join public.companies c on c.id = a.company_id and c.id in (v_c, v_w)
               left join private.coa_templates t on t.activity_type = case when c.activity_type = 'wholesale' then 'wholesale' else 'supermarket' end
                                                and t.code = a.code
-             where a.is_control is distinct from coalesce(t.is_control, false)) then
+             where a.is_control is distinct from (coalesce(t.is_control, false)
+                     or exists (select 1 from public.account_mappings m where m.company_id = a.company_id and m.account_id = a.id
+                                 and m.key in ('ar', 'ap', 'inventory')))) then
     raise exception 'upgrade: an account differs from its template row in is_control';
   end if;
   -- the rule is live on the upgraded database: a manual line on 1141 is refused for the existing company

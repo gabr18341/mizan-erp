@@ -190,15 +190,17 @@ test('control accounts: exactly 1131, 1141, 2111 (all) and 1133 (wholesale); lea
   assert.deepEqual(keys, ['ap', 'ar', 'inventory']);
 });
 
-test('the pgTAP backfill test runs the same statement as the migration (between the BACKFILL T003-CA markers)', () => {
-  const block = (text) => {
-    const m = /-- ==== BEGIN BACKFILL T003-CA ====\n([\s\S]*?)-- ==== END BACKFILL T003-CA ====/g;
-    return [...text.matchAll(m)].map((x) => x[1].split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
-  };
-  const mig = block(read(CONTROL_MIGRATION));
-  assert.equal(mig.length, 1);
-  assert.ok(mig[0].startsWith('update public.accounts a'));
-  const tap = block(read('supabase/tests/accounting/control_accounts.test.sql'));
-  assert.ok(tap.length >= 2, 'the test runs the statement twice');
-  for (const b of tap) assert.equal(b, mig[0]);
-});
+for (const [name, startsWith, min] of [['BACKFILL', 'update public.accounts a', 2], ['GUARD', 'do $$', 1]]) {
+  test(`the pgTAP test runs the same statement as the migration (between the ${name} T003-CA markers)`, () => {
+    const block = (text) => {
+      const m = new RegExp(`-- ==== BEGIN ${name} T003-CA ====\\n([\\s\\S]*?)-- ==== END ${name} T003-CA ====`, 'g');
+      return [...text.matchAll(m)].map((x) => x[1].split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+    };
+    const mig = block(read(CONTROL_MIGRATION));
+    assert.equal(mig.length, 1);
+    assert.ok(mig[0].startsWith(startsWith));
+    const tap = block(read('supabase/tests/accounting/control_accounts.test.sql'));
+    assert.ok(tap.length >= min, `the test runs the statement ${min} time(s)`);
+    for (const b of tap) assert.equal(b, mig[0]);
+  });
+}

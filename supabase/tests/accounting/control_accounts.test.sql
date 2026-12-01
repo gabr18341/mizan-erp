@@ -290,7 +290,7 @@ declare
   w jsonb := tests.acc_new_company('ctl8w@x.test', 'wholesale'); v_w uuid := (w ->> 'company')::uuid;
   s jsonb := tests.acc_new_company('ctl8s@x.test'); v_s uuid := (s ->> 'company')::uuid;
   e jsonb := tests.acc_new_company('ctl8e@x.test', 'wholesale'); v_e uuid := (e ->> 'company')::uuid;
-  v_n1 bigint; v_n2 bigint; v_upd bigint; v_up2 bigint;
+  v_n1 bigint; v_n2 bigint; v_upd bigint; v_up2 bigint; v_y uuid; v_z uuid;
 begin
   perform tests.set_claims(null);
   -- the state before the migration: nothing flagged
@@ -304,12 +304,29 @@ begin
   --  (c) an ordinary account of company w that the owner edited (name, parent unchanged) stays unflagged
   update public.accounts set name_ar = 'ذمم الموزعين' where id = tests.ca_code(v_w, '1132');
 
+  --  (d) R12: a company that re-mapped ar (company level) and inventory (one branch) to custom accounts before the migration
+  perform tests.set_claims((w ->> 'user')::uuid);
+  v_y := (public.account_upsert(v_w, jsonb_build_object('code', '1139', 'name_ar', 'عملاء مخصص', 'type', 'asset', 'parent_id', tests.ca_code(v_w, '113'))) ->> 'id')::uuid;
+  insert into public.account_mappings (company_id, branch_id, key, account_id) values (v_w, null, 'ar', v_y)
+    on conflict (company_id, key) where branch_id is null do update set account_id = excluded.account_id;
+  v_z := (select id from public.accounts where company_id = v_w and code = '1143');
+  if v_z is null then
+    insert into public.accounts (company_id, parent_id, code, name_ar, type, is_group, normal_balance)
+    values (v_w, tests.ca_code(v_w, '114'), '1143', 'مخزن مخصص', 'asset', false, 'debit') returning id into v_z;
+  end if;
+  insert into public.account_mappings (company_id, branch_id, key, account_id) values (v_w, (w ->> 'branch')::uuid, 'inventory', v_z);
+  perform tests.set_claims(null);
+
   -- this statement is the one between the BEGIN / END BACKFILL T003-CA markers of 20261218000002 (a node test compares them)
   -- ==== BEGIN BACKFILL T003-CA ====
   update public.accounts a
      set is_control = true
    where not a.is_control
      and (a.system_key in ('inventory', 'ar', 'ap')
+          -- R12: whatever account is TODAY the target of an ar / ap / inventory mapping (company or branch level), re-mapped before
+          -- this migration or not; its history is the role's history
+          or exists (select 1 from public.account_mappings m
+                      where m.company_id = a.company_id and m.account_id = a.id and m.key in ('ar', 'ap', 'inventory'))
           or (not a.is_group
               and exists (select 1
                             from public.companies c
@@ -318,7 +335,7 @@ begin
                            where c.id = a.company_id and c.activity_type = 'wholesale')));
   -- ==== END BACKFILL T003-CA ====
   get diagnostics v_upd = row_count;
-  return next is(tests.ca_flagged(v_w), '1131,1133,1141,2111', 'wholesale company: the four template rows');
+  return next is(tests.ca_flagged(v_w), '1131,1133,1139,1141,1143,2111', 'wholesale company: the four template rows + the accounts its ar / inventory mappings point at (R12)');
   return next is(tests.ca_flagged(v_s), '1131,1141,2111', 'non-wholesale: system accounts only; the hand-made 1133 is not touched');
   return next is(tests.ca_flagged(v_e), '1131,1141,2111', 'wholesale with a moved 1133: that one is not flagged');
   -- a second run changes nothing and writes no audit row
@@ -328,6 +345,10 @@ begin
      set is_control = true
    where not a.is_control
      and (a.system_key in ('inventory', 'ar', 'ap')
+          -- R12: whatever account is TODAY the target of an ar / ap / inventory mapping (company or branch level), re-mapped before
+          -- this migration or not; its history is the role's history
+          or exists (select 1 from public.account_mappings m
+                      where m.company_id = a.company_id and m.account_id = a.id and m.key in ('ar', 'ap', 'inventory'))
           or (not a.is_group
               and exists (select 1
                             from public.companies c
@@ -340,7 +361,7 @@ begin
   return next is(v_up2, 0::bigint, 'the second run updates no row');
   return next is(v_n2, v_n1, 'and writes no audit row');
   return next is(tests.ca_flagged(v_w) || '|' || tests.ca_flagged(v_s) || '|' || tests.ca_flagged(v_e),
-                 '1131,1133,1141,2111|1131,1141,2111|1131,1141,2111', 'flags unchanged');
+                 '1131,1133,1139,1141,1143,2111|1131,1141,2111|1131,1141,2111', 'flags unchanged');
   return next is((select is_control from public.accounts where id = tests.ca_code(v_w, '1132')), false, 'an edited ordinary account stays unflagged');
 end $$;
 
@@ -435,3 +456,109 @@ begin
   return next is((select status from public.journal_entries where id = v_e), 'reversed', 'the old entry is reversed');
   return next is((select status from public.journal_entries where id = (v_rev ->> 'id')::uuid), 'posted', 'the reversal is posted on the control account');
 end $$;
+
+-- ------------------------------------------------------------------ I-A: every uuid form of a draft line
+create or replace function tests.test_ctl_11_draft_uuid_forms()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('ctl11@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid;
+  v_form text; v_n int := 0; v_x uuid; v_d uuid; v_id text;
+begin
+  foreach v_form in array array['braces', 'plain', 'upper'] loop
+    v_n := v_n + 1;
+    v_x := (public.account_upsert(v_c, jsonb_build_object('code', '113' || (v_n + 3), 'name_ar', 'حساب ' || v_n, 'type', 'asset',
+              'parent_id', tests.ca_code(v_c, '113'))) ->> 'id')::uuid;
+    v_id := case v_form when 'braces' then '{' || v_x::text || '}' when 'plain' then replace(v_x::text, '-', '') else upper(v_x::text) end;
+    v_d := (public.journal_save_draft(v_c, tests.ca_entry(v_c, v_b, jsonb_build_object('account_id', v_id, 'credit', 10))) ->> 'id')::uuid;
+    return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, v_x)),
+      '[{"field":"account_id","code":"control_account_required"}]'::jsonb, v_form || ': a draft line in that uuid form counts as history');
+    -- the account flagged by other means afterwards: the post refuses that form too
+    update public.accounts set is_control = true where id = v_x;
+    return next is(tests.acc_err(format($q$select public.journal_post(%L, %L)$q$, v_c, v_d)),
+      '[{"field":"account_id","code":"control_account","line":2}]'::jsonb, v_form || ': journal_post refuses the draft');
+  end loop;
+end $$;
+
+-- ------------------------------------------------------------------ I-B / m4 / m5: eligibility of the target
+create or replace function tests.test_ctl_12_mapping_eligibility()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('ctl12@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid;
+  v_x uuid; v_t uuid; v_box uuid; v_w uuid; v_ctl constant jsonb := '[{"field":"account_id","code":"control_account_required"}]';
+begin
+  perform tests.vc_new('ctl12v@x.test');   -- (own company; keeps the helper exercised)
+  perform tests.set_claims((r ->> 'user')::uuid);
+  -- another key already points at the target
+  v_x := (public.account_upsert(v_c, jsonb_build_object('code', '1139', 'name_ar', 'س', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '113'))) ->> 'id')::uuid;
+  perform public.account_mapping_set(v_c, 'sales_discount', v_x);
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, v_x)), v_ctl, 'sales_discount first, then ar on it: refused');
+  return next is((select is_control from public.accounts where id = v_x), false, 'not flagged');
+  -- also at branch level
+  perform public.account_mapping_set(v_c, 'cash_over_short', v_x, v_b);
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'inventory', %L)$q$, v_c, v_x)), v_ctl, 'a branch-level mapping of another key counts too');
+  -- a tax account
+  v_t := (public.account_upsert(v_c, jsonb_build_object('code', '1138', 'name_ar', 'ض', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '113'))) ->> 'id')::uuid;
+  perform public.tax_upsert(v_c, jsonb_build_object('name_ar', 'ضريبة', 'rate', 15, 'is_inclusive', false, 'account_in', v_t));
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'inventory', %L)$q$, v_c, v_t)), v_ctl, 'a tax account cannot become inventory');
+  -- a non-system cash box (separates the box rule from the system-key rule)
+  v_box := (public.account_upsert(v_c, jsonb_build_object('code', '1123', 'name_ar', 'محفظة', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '112'))) ->> 'id')::uuid;
+  insert into public.cash_accounts (company_id, branch_id, account_id, kind, name, currency) values (v_c, v_b, v_box, 'bank', 'محفظة', 'SDG');
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, v_box)), v_ctl, 'a non-system cash / bank box cannot become ar');
+  -- m4: the side of the key
+  v_x := (public.account_upsert(v_c, jsonb_build_object('code', '2113', 'name_ar', 'التزام', 'type', 'liability', 'parent_id', tests.ca_code(v_c, '211'))) ->> 'id')::uuid;
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, v_x)), v_ctl, 'a liability leaf cannot become ar');
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ap', %L)$q$, v_c, tests.ca_code(v_c, '1131'))), v_ctl, 'an asset cannot be ap (even the control 1131)');
+  -- m4: one control account, one party role
+  v_x := (public.account_upsert(v_c, jsonb_build_object('code', '1144', 'name_ar', 'مخزن', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '114'))) ->> 'id')::uuid;
+  perform public.account_mapping_set(v_c, 'inventory', v_x);
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, v_x)), v_ctl, 'inventory and ar cannot share one account');
+  -- nothing was flagged by the refusals
+  return next is(tests.ca_flagged(v_c), '1131,1141,1144,2111', 'only the successful inventory mapping flagged an account');
+end $$;
+
+-- ------------------------------------------------------------------ R12 guard (the statement between the GUARD markers of the migration)
+create or replace function tests.test_ctl_14_backfill_guard_conflict()
+returns setof text language plpgsql as $t$
+declare
+  r jsonb := tests.acc_new_company('ctl14@x.test'); v_c uuid := (r ->> 'company')::uuid; v_sql text; v_n bigint;
+begin
+  -- clean first; then 1131 (control) also serves sales_discount; then a tax names 1141; then ap joins ar on 1131
+  v_sql := $g$
+  -- ==== BEGIN GUARD T003-CA ====
+  do $$
+  declare
+    r record;
+  begin
+    for r in
+      select a.company_id, a.code, m.key as what
+        from public.accounts a
+        join public.account_mappings m on m.company_id = a.company_id and m.account_id = a.id
+       where a.is_control and (m.key not in ('ar', 'ap', 'inventory')
+                               or exists (select 1 from public.account_mappings m2
+                                           where m2.company_id = a.company_id and m2.account_id = a.id and m2.key <> m.key))
+      union all
+      select a.company_id, a.code, 'tax ' || t.id::text
+        from public.accounts a
+        join public.taxes t on t.company_id = a.company_id and a.id in (t.account_in, t.account_out)
+       where a.is_control
+      order by 1, 2, 3
+      limit 1
+    loop
+      raise exception 'control account conflict: company %, account %, also used as %', r.company_id, r.code, r.what;
+    end loop;
+  end $$;
+  -- ==== END GUARD T003-CA ====
+  $g$;
+  delete from public.account_mappings where company_id = v_c and key = 'sales_discount';
+  select count(*) into v_n from audit.log where company_id = v_c;
+  execute v_sql;
+  return next is((select count(*) from audit.log where company_id = v_c), v_n, 'clean data: the guard passes and writes nothing');
+  insert into public.account_mappings (company_id, branch_id, key, account_id) values (v_c, null, 'sales_discount', tests.ca_code(v_c, '1131'));
+  return next throws_like(v_sql, format('control account conflict: company %s, account 1131, also used as %%', v_c), 'another key on a control account aborts');
+  delete from public.account_mappings where company_id = v_c and key = 'sales_discount';
+  insert into public.taxes (company_id, name_ar, rate, is_inclusive, account_in) values (v_c, 'ض', 15, false, tests.ca_code(v_c, '1141'));
+  return next throws_like(v_sql, format('control account conflict: company %s, account 1141, also used as tax %%', v_c), 'a tax on a control account aborts');
+  delete from public.taxes where company_id = v_c;
+  update public.account_mappings set account_id = tests.ca_code(v_c, '1131') where company_id = v_c and key = 'ap';
+  return next throws_like(v_sql, format('control account conflict: company %s, account 1131, also used as a%%', v_c), 'two keys on one control account abort');
+end $t$;

@@ -30,6 +30,10 @@ update public.accounts a
    set is_control = true
  where not a.is_control
    and (a.system_key in ('inventory', 'ar', 'ap')
+        -- R12: whatever account is TODAY the target of an ar / ap / inventory mapping (company or branch level), re-mapped before
+        -- this migration or not; its history is the role's history
+        or exists (select 1 from public.account_mappings m
+                    where m.company_id = a.company_id and m.account_id = a.id and m.key in ('ar', 'ap', 'inventory'))
         or (not a.is_group
             and exists (select 1
                           from public.companies c
@@ -37,6 +41,34 @@ update public.accounts a
                           join public.accounts p on p.company_id = a.company_id and p.id = a.parent_id and p.code = t.parent_code
                          where c.id = a.company_id and c.activity_type = 'wholesale')));
 -- ==== END BACKFILL T003-CA ====
+
+-- R12 guard: after the flags are set, no control account may ALSO serve another role (another key's mapping, or a tax account),
+-- and no control account may serve two keys. A conflict aborts the whole migration (one transaction) and names company, account and
+-- the conflicting key / tax; nothing is applied. Clean data changes nothing and writes nothing.
+-- ==== BEGIN GUARD T003-CA ====
+do $$
+declare
+  r record;
+begin
+  for r in
+    select a.company_id, a.code, m.key as what
+      from public.accounts a
+      join public.account_mappings m on m.company_id = a.company_id and m.account_id = a.id
+     where a.is_control and (m.key not in ('ar', 'ap', 'inventory')
+                             or exists (select 1 from public.account_mappings m2
+                                         where m2.company_id = a.company_id and m2.account_id = a.id and m2.key <> m.key))
+    union all
+    select a.company_id, a.code, 'tax ' || t.id::text
+      from public.accounts a
+      join public.taxes t on t.company_id = a.company_id and a.id in (t.account_in, t.account_out)
+     where a.is_control
+    order by 1, 2, 3
+    limit 1
+  loop
+    raise exception 'control account conflict: company %, account %, also used as %', r.company_id, r.code, r.what;
+  end loop;
+end $$;
+-- ==== END GUARD T003-CA ====
 
 -- ================================================================ account_upsert
 create or replace function public.account_upsert(p_company_id uuid, p_account jsonb)
@@ -405,8 +437,8 @@ begin
         jsonb_build_object('field', 'account_id', 'code', 'system_only')))::text;
   end if;
 
-  -- CA (owner decision 2026-12-01, ruling R11): the control rule follows the ROLE. The keys that carry a party (ar, ap) or
-  -- stock (inventory) go to a control account: an existing one, or a plain leaf with no history at all, which becomes one
+  -- CA (owner decision 2026-12-01, rulings R11 / R12): the control rule follows the ROLE. The keys that carry a party (ar, ap)
+  -- or stock (inventory) go to a control account: an existing one, or a plain leaf with no history at all, which becomes one
   -- here; every other key stays off control accounts. The previously mapped account keeps its flag.
   v_party := p_key in ('ar', 'ap', 'inventory');
   if not v_party and v_acc.is_control then
@@ -414,23 +446,39 @@ begin
       detail = jsonb_build_object('errors', jsonb_build_array(
         jsonb_build_object('field', 'account_id', 'code', 'control_account')))::text;
   end if;
-  if v_party and not v_acc.is_control then
-    -- history: any journal line (posted or reversed), any DRAFT line (kept in journal_entries.draft_lines; every opening
-    -- row is a journal line of an opening entry, so opening_import_batches adds nothing), a cash / bank box, or an account that already has another role (a system key)
-    if exists (select 1 from public.journal_lines l where l.company_id = p_company_id and l.account_id = p_account_id)
-       or exists (select 1 from public.journal_entries e, jsonb_array_elements(coalesce(e.draft_lines, '[]'::jsonb)) dl
-                   where e.company_id = p_company_id and jsonb_typeof(dl) = 'object'
-                     and jsonb_typeof(dl -> 'account_id') = 'string' and lower(dl ->> 'account_id') = p_account_id::text)
-       or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = p_account_id)
-       or v_acc.system_key is not null then   -- another role's own account (bank_default, goods_in_transit, ...) never turns control
+  if v_party then
+    if
+       -- the side of the template rows: ar / inventory asset debit, ap liability credit
+       v_acc.type is distinct from (case when p_key = 'ap' then 'liability' else 'asset' end)
+       or v_acc.normal_balance is distinct from (case when p_key = 'ap' then 'credit' else 'debit' end)
+       -- one control account serves one role: no other key (company or any branch level) already points at it
+       or exists (select 1 from public.account_mappings m
+                   where m.company_id = p_company_id and m.account_id = p_account_id and m.key <> p_key)
+       or (not v_acc.is_control and (
+         -- a tax account
+         exists (select 1 from public.taxes t where t.company_id = p_company_id and p_account_id in (t.account_in, t.account_out))
+         -- history: any journal line (posted or reversed), any DRAFT line (kept in journal_entries.draft_lines, whose account_id
+         -- is compared in its hyphen-less lower-case form: uuid input also accepts braces and no hyphens), a draft voucher's
+         -- counter account, a cash / bank box, or an account that already has another role (a system key). Every opening row is a
+         -- journal line of an opening entry, so opening_import_batches adds nothing.
+         or exists (select 1 from public.journal_lines l where l.company_id = p_company_id and l.account_id = p_account_id)
+         or exists (select 1 from public.journal_entries e, jsonb_array_elements(coalesce(e.draft_lines, '[]'::jsonb)) dl
+                     where e.company_id = p_company_id and jsonb_typeof(dl) = 'object' and jsonb_typeof(dl -> 'account_id') = 'string'
+                       and replace(replace(replace(lower(dl ->> 'account_id'), '-', ''), '{', ''), '}', '')
+                           = replace(p_account_id::text, '-', ''))
+         or exists (select 1 from public.vouchers v where v.company_id = p_company_id and v.status = 'draft' and v.counter_account_id = p_account_id)
+         or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = p_account_id)
+         or v_acc.system_key is not null)) then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
         detail = jsonb_build_object('errors', jsonb_build_array(
           jsonb_build_object('field', 'account_id', 'code', 'control_account_required')))::text;
     end if;
-    update public.accounts a set is_control = true, updated_at = now(), updated_by = auth.uid()
-     where a.id = p_account_id and a.company_id = p_company_id;
-    perform private.audit_event(p_company_id, 'control_flag_set', 'accounts', p_account_id, v_acc.code,
-      jsonb_build_object('key', p_key, 'account_id', p_account_id, 'branch_id', p_branch_id));
+    if not v_acc.is_control then
+      update public.accounts a set is_control = true, updated_at = now(), updated_by = auth.uid()
+       where a.id = p_account_id and a.company_id = p_company_id;
+      perform private.audit_event(p_company_id, 'control_flag_set', 'accounts', p_account_id, v_acc.code,
+        jsonb_build_object('key', p_key, 'account_id', p_account_id, 'branch_id', p_branch_id));
+    end if;
   end if;
 
   if p_branch_id is null then
@@ -901,7 +949,8 @@ begin
               where m.company_id = p_company_id and m.key = x.l ->> 'account_key' and ca.is_control)
            when jsonb_typeof(x.l -> 'account_id') = 'string' then exists (
              select 1 from public.accounts ca
-              where ca.company_id = p_company_id and ca.id::text = lower(x.l ->> 'account_id') and ca.is_control)
+              where ca.company_id = p_company_id and ca.is_control
+                and replace(ca.id::text, '-', '') = replace(replace(replace(lower(x.l ->> 'account_id'), '-', ''), '{', ''), '}', ''))
            else false end;
   if v_ctl is not null then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',

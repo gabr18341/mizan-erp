@@ -57,7 +57,7 @@
       "in_use": "The account is in use, so it cannot become a group",
       "not_found": "Not found — refresh and pick from the list",
       "system_only": "Only the system posts to this account",
-      "control_account": "Control account: it takes no manual entry; it is fed by documents",
+      "control_account": "Control account: fed by documents only, so no manual entry and no other role",
       "control_account_required": "Customers, suppliers and stock map to a control account, or to a new account with no activity — this account already has activity",
       "group": "Choose a posting account, not a group",
       "inactive": "This item is inactive — choose another",

@@ -107,6 +107,10 @@ jobs:
         run: |
           for f in $(ls "$RUNNER_TEMP/later"/*.sql | sort); do
             echo "applying $(basename "$f")"
+            # T003 Task CA (ruling R12): before the control-account migration, the wholesale company re-maps ar / ap / inventory
+            if [[ "$(basename "$f")" == 20261218000002_* ]]; then
+              psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f scripts/db-upgrade/remap-before-ca.sql
+            fi
             psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$f"
           done
       - name: Check the companies' accounting setup (T002), price lists and units (T003 Task 1) and control accounts (T003 Task CA)
@@ -127,6 +131,11 @@ jobs:
           sed -n '/^-- ==== BEGIN BACKFILL T003-CA ====$/,/^-- ==== END BACKFILL T003-CA ====$/p' \
             "$RUNNER_TEMP/later/20261218000002_acc_control_accounts.sql" > "$RUNNER_TEMP/backfill-t003-ca.sql"
           grep -q '^update public.accounts a$' "$RUNNER_TEMP/backfill-t003-ca.sql"
+          # the guard (also between markers) finds nothing to report on the upgraded data
+          sed -n '/^-- ==== BEGIN GUARD T003-CA ====$/,/^-- ==== END GUARD T003-CA ====$/p' \
+            "$RUNNER_TEMP/later/20261218000002_acc_control_accounts.sql" > "$RUNNER_TEMP/guard-t003-ca.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/guard-t003-ca.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/guard-t003-ca.sql"
           # no -q: the command tag is the proof that the second run updated no row
           test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t003-ca.sql")" = "UPDATE 0"
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp2.txt"
