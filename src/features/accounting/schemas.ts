@@ -122,6 +122,8 @@ export const voucherSchema = z
     companyId: z.uuid(),
     /** A draft left by an earlier attempt whose posting failed: it is updated instead of creating another one. */
     id: z.uuid().optional(),
+    /** Idempotency key of this attempt (the form keeps it across retries of the same content): see voucher_save_draft. */
+    requestId: z.uuid().optional(),
     type: z.enum(["receipt", "payment", "transfer"]),
     voucherDate: date.optional(),
     cashAccountId: z.uuid(),
@@ -140,6 +142,7 @@ export type VoucherInput = z.infer<typeof voucherSchema>;
 export const expenseSchema = z.object({
   companyId: z.uuid(),
   id: z.uuid().optional(),
+  requestId: z.uuid().optional(),
   cashAccountId: z.uuid(),
   categoryAccountId: z.uuid(),
   amount: decimalText(4),

@@ -14,6 +14,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/types/accounting";
 import { cancelVoucherAction, postVoucherAction } from "../actions";
+import { isRequestConflict, useRequestId } from "./request-id";
 import { fmt, fmtDate, today } from "./format";
 
 const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as const;
@@ -122,6 +123,7 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
   const [type, setType] = useState<Exclude<VoucherType, "expense">>("receipt");
   const [boxId, setBoxId] = useState(boxes.find((b) => b.isActive)?.id ?? "");
   const [draftId, setDraftId] = useState<string | undefined>();
+  const requestId = useRequestId();
   const active = boxes.filter((b) => b.isActive);
   const box = boxes.find((b) => b.id === boxId);
   // Counter accounts: posting accounts that are neither system accounts nor linked to a box (voucher_save_draft rule).
@@ -131,25 +133,33 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const d = new FormData(e.currentTarget);
+    const voucherDate = String(d.get("date") ?? "") || undefined;
+    const toCashAccountId = type === "transfer" ? String(d.get("to") ?? "") || undefined : undefined;
+    const counterAccountId = type !== "transfer" ? String(d.get("counter") ?? "") || undefined : undefined;
+    const amount = String(d.get("amount") ?? "");
     const res = await form.submit({
       companyId,
       id: draftId,
+      // the same key for a retry of the same voucher (a lost response must not create it twice)
+      requestId: requestId.forAttempt([type, boxId, toCashAccountId, counterAccountId, amount, voucherDate].join("|")),
       type,
-      voucherDate: String(d.get("date") ?? "") || undefined,
+      voucherDate,
       cashAccountId: boxId,
-      toCashAccountId: type === "transfer" ? String(d.get("to") ?? "") || undefined : undefined,
-      counterAccountId: type !== "transfer" ? String(d.get("counter") ?? "") || undefined : undefined,
-      amount: String(d.get("amount") ?? ""),
+      toCashAccountId,
+      counterAccountId,
+      amount,
       reference: String(d.get("reference") ?? "").trim() || undefined,
       notes: String(d.get("notes") ?? "").trim() || undefined,
     });
     if (res?.ok) {
       setDraftId(undefined);
+      requestId.reset();
       router.refresh();
       onPosted(String((res.data as { number?: string }).number ?? ""));
     } else if (res && !res.ok) {
       const id = (res.detail as { draftId?: string } | undefined)?.draftId;
       if (id) setDraftId(id);
+      if (isRequestConflict(res)) requestId.reset();
     }
   }
 
