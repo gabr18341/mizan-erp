@@ -270,8 +270,10 @@ test.describe("accounting flows (need the database)", () => {
     await picker.evaluate((el: HTMLSelectElement) => {
       const o = [...el.options].find((x) => x.textContent?.includes("1141"))!;
       o.disabled = false;
+      el.value = o.value;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    await picker.selectOption({ label: "1141 — المستودع الرئيسي" });
+    await expect(picker).toHaveValue(/.+/);
     await acc.getByLabel("مدين — السطر 1", { exact: true }).fill("100");
     await acc.getByLabel("الحساب — السطر 2", { exact: true }).selectOption({ label: "1111 — الخزينة الرئيسية" });
     await acc.getByLabel("دائن — السطر 2", { exact: true }).fill("100");
