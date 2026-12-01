@@ -25,6 +25,7 @@ import {
   planOpeningImport,
   rowsLocked,
   saveImport,
+  stopAfterFailure,
 } from "./opening-import";
 import type { BatchCall, BatchResult, OpeningPlan, OpeningWarningData, RowError } from "./opening-import";
 
@@ -161,6 +162,14 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
       setPhase({ kind: "idle" });
       return;
     }
+    if (stopAfterFailure(out) === "edit") {
+      // the server answered batch 1 with an error: nothing of this import is in the books, the rows can be corrected
+      saveImport(companyId, null);
+      setPlan(null);
+      setFailure(out.failure);
+      setPhase({ kind: "idle" });
+      return;
+    }
     setPhase({ kind: "stopped", nextBatch: out.nextBatch, batchCount: plan.batchCount, failure: out.failure });
     if (out.applied > from - 1) router.refresh();
   }
@@ -213,11 +222,12 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
         }>
           <span data-testid="opening-interrupted">
             {resumed ? t("resumeFound", { next: phase.nextBatch, count: phase.batchCount })
+              : phase.nextBatch === 1 ? t("incompleteFirst", { count: phase.batchCount })
               : t("incomplete", { applied: phase.nextBatch - 1, count: phase.batchCount, next: phase.nextBatch })}
           </span>
         </Banner>
       ) : null}
-      {locked ? <Banner tone="info"><span data-testid="opening-locked">{t("lockedHint")}</span></Banner> : null}
+      {locked ? <Banner tone="info"><span data-testid="opening-locked">{t(phase.kind === "stopped" && phase.nextBatch === 1 ? "lockedHintFirst" : "lockedHint")}</span></Banner> : null}
       {rowErrors.length ? (
         <Banner tone="error">
           <ul className="mz-list" style={{ gap: 0 }}>
@@ -230,7 +240,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
 
       <Card>
         <div className="mz-stack">
-          <Field as="textarea" label={t("paste")} hint={t("pasteHint")} value={paste} dir="ltr" readOnly={locked} disabled={busy}
+          <Field as="textarea" label={t("paste")} hint={t("pasteHint")} value={paste} dir="ltr" disabled={frozen}
             onChange={(e) => setPaste(e.target.value)} />
           <div className="mz-row">
             <Button disabled={!paste.trim() || frozen} onClick={() => {
@@ -271,7 +281,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
                         </label>
                         <input id={`${ids}-${f}-${r.key}`} className="mz-field__input" dir="ltr" autoComplete="off"
                           inputMode={f === "debit" || f === "credit" || f === "accountCode" ? "decimal" : undefined}
-                          aria-invalid={bad ? true : undefined} disabled={busy} readOnly={locked}
+                          aria-invalid={bad ? true : undefined} disabled={frozen}
                           value={r[f]} onChange={(e) => update(r.key, { [f]: e.target.value })} style={{ minWidth: 110 }} />
                       </td>
                     ))}

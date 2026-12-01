@@ -279,7 +279,10 @@ begin
          'import_id', v_import, 'batch_no', v_no, 'batch_count', v_count, 'applied', v_applied,
          'expected', v_applied + 1, 'state', v_state,
          -- the company's balance of 3214 now: the app adds up every batch's difference and shows the would-be
-         -- OPENING_NOT_ZERO before applying, as the single-entry check did
+         -- OPENING_NOT_ZERO before applying, as the single-entry check did. Returned in the batch form only (the
+         -- array result is unchanged) and also when the rows have errors or the import conflicts: it is the same
+         -- company-wide figure the OPENING_NOT_ZERO warning (balance - difference) already gives any caller who
+         -- passed authorize(accounting.opening) above, so nothing new is revealed.
          'opening_balance', (select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l
                               where l.company_id = p_company_id
                                 and l.account_id = (v_res ->> 'opening_account_id')::uuid)))

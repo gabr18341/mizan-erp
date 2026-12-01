@@ -169,11 +169,21 @@ export async function checkOpeningImport<R>(companyId: string, rows: R[], batchS
 }
 
 /**
- * Rows are locked once part of the import is in the books and it stopped: «تابع الاستيراد» applies the remaining
- * batches exactly as checked, so an edit there would be silently ignored. Changing rows then needs the owner's undo.
+ * Rows are locked whenever the import stopped: «تابع الاستيراد» sends the batches exactly as checked (same import id,
+ * same rows), so an edit there would be silently ignored. This holds at batch 1 too: after a lost answer the server may
+ * have saved batch 1, and only the same rows replay it safely. Changing rows then needs the owner's undo (or, when the
+ * server answered that nothing was saved, the screen goes back to editing on its own, see stopAfterFailure).
  */
-export const rowsLocked = (phase: { kind: string; nextBatch?: number }): boolean =>
-  phase.kind === "stopped" && (phase.nextBatch ?? 1) > 1;
+export const rowsLocked = (phase: { kind: string }): boolean => phase.kind === "stopped";
+
+/**
+ * How an apply that stopped is shown. `stopped` (rows locked, «تابع الاستيراد») unless the server ANSWERED with an error
+ * at batch 1: a definite error rolls the batch back and a replay would have been answered with the first result, so
+ * nothing of this import is in the books and the user goes back to editing the rows (`edit`).
+ */
+export function stopAfterFailure(out: { nextBatch: number; failure?: BatchResult }): "stopped" | "edit" {
+  return out.nextBatch === 1 && !!out.failure && !out.failure.ok ? "edit" : "stopped";
+}
 
 export type ApplyOutcome =
   | { status: "done"; last: BatchResult & { ok: true }; applied: number }

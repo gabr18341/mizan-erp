@@ -59,6 +59,10 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       await page.goto(path);
       await expect(ready(page)).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
+      // phone, interrupted: start the view at the stop banner so the locked paste box and rows are in the picture
+      if (size === "mobile" && name === "opening-interrupted") {
+        await ready(page).evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 24));
+      }
       await page.screenshot({ path: `${DIR}/${name}-${size}.png`, fullPage: size !== "mobile" && name !== "opening-undo-dialog" });
     });
   }

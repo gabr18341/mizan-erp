@@ -1,7 +1,15 @@
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 
+import { fingerprintRows } from "../src/features/accounting/components/opening-import";
 import { dbSkipReason, probeSupabase } from "./support";
+
+// The rows the opening flow below pastes, as the screen sends them (for the saved-import fingerprint).
+const SENT = [
+  { accountCode: "1111", debit: "1000", credit: "" },
+  { accountCode: "3111", debit: "", credit: "400" },
+  { accountCode: "2111", debit: "", credit: "300" },
+];
 
 // T002 Task 8: the accounting UI. DB-backed flows skip themselves (reason named) when Supabase is unreachable or would
 // send real emails (e2e/support.ts); CI runs them against the local stack with E2E_REQUIRE_SUPABASE=1, where they must run.
@@ -96,6 +104,14 @@ test.describe("accounting screens (no database needed)", () => {
     await expect(page.getByLabel("لصق من جدول")).not.toBeEditable();
     await expect(page.getByRole("button", { name: "أضف سطراً" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "افحص" })).toBeDisabled();
+    // stopped at batch 1 (its answer lost): still locked, and the message does not claim anything was or was not saved
+    await page.goto("/design/opening?state=interrupted-first");
+    await expect(page.getByTestId("opening-interrupted")).toContainText("ربما حُفظت الدفعة الأولى وربما لا");
+    await expect(page.getByTestId("opening-interrupted")).not.toContainText("0 دفعة");
+    await expect(page.getByTestId("opening-locked")).toContainText("يرسل السطور نفسها التي فُحصت");
+    await expect(page.getByLabel("دائن 3", { exact: true })).not.toBeEditable();
+    await expect(page.getByLabel("لصق من جدول")).not.toBeEditable();
+    await expect(page.getByRole("button", { name: "تابع الاستيراد" })).toBeEnabled();
     // while applying nothing is locked-with-hint (it is simply busy); the progress says which batch
     await page.goto("/design/opening?state=progress");
     await expect(page.getByTestId("opening-progress")).toHaveText("جارٍ التطبيق: الدفعة 2 من 5");
@@ -226,6 +242,12 @@ test.describe("accounting flows (need the database)", () => {
   test("owner imports opening balances in two batches (test batch size 2), then undoes them", async ({ page }) => {
     // The e2e server sets MIZAN_E2E_OPENING_BATCH_SIZE=2 (playwright.config.ts), so three rows make two batches.
     const companyUrl = await ownerWithCompany(page, "obb");
+    // the import ids the screen sends (server-action bodies), in order
+    const importIds: string[] = [];
+    page.on("request", (r) => {
+      const m = /"importId":"([0-9a-f-]{36})"/.exec(r.postData() ?? "");
+      if (m && importIds.at(-1) !== m[1]) importIds.push(m[1]);
+    });
     await page.goto(`${companyUrl}/accounting/opening`);
     await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2111\t\t\t300");
     await page.getByRole("button", { name: "حوّل إلى سطور" }).click();
@@ -252,9 +274,18 @@ test.describe("accounting flows (need the database)", () => {
     await undo.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" }).click();
     await expect(page.getByText(/تم التراجع عن الأرصدة الافتتاحية \(قيدان\)/)).toBeVisible({ timeout: 20_000 });
 
-    // a fresh import is accepted again
+    // I1 (wiring of «افحص»): this browser still remembers the undone import for these rows (as after an interruption
+    // here and an undo on the owner's other device). The check must forget it and go on as a new import.
+    const companyId = new URL(companyUrl).pathname.split("/")[1];
+    await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+      key: `mizan:opening-import:${companyId}`,
+      value: JSON.stringify({ importId: importIds[0], fingerprint: fingerprintRows(SENT), batchSize: 2, batchCount: 2, applied: 1 }),
+    });
     await page.getByRole("button", { name: "افحص" }).click();
     await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("هذا الاستيراد تغيّر أو أُلغي")).toHaveCount(0);
+    expect(await page.evaluate((key) => localStorage.getItem(key), `mizan:opening-import:${companyId}`)).toBeNull();
+    expect(importIds.at(-1)).not.toBe(importIds[0]);
   });
 
   test("merchant «دفعت مصروف» shows «دفعت مصروف كهرباء» in latest activity, never «سند صرف»", async ({ page }) => {

@@ -83,7 +83,14 @@ begin
   return next is(tests.jv_bal(v_c, v_open), tests.jv_bal(v_c2, tests.acc_id(v_c2, 'opening_balance')),
     'total 3214 across the batches = the single-entry result');
   return next is(a3 -> 'warnings' -> 0, v_legacy -> 'warnings' -> 0, 'the final warning equals the single-entry warning');
-  return next ok(not (v_legacy ? 'import'), 'the legacy array result has no import block');
+  return next is((select array_agg(k order by k) from jsonb_object_keys(v_legacy) k),
+    array['difference', 'entry_date', 'entry_id', 'lines', 'number', 'warnings'],
+    'the legacy array apply result keeps exactly today''s keys (no import block)');
+  return next is((select array_agg(k order by k) from jsonb_object_keys(tests.ob_validate(v_c2, tests.obb_rows(1))) k),
+    array['already_applied', 'difference', 'entry_date', 'errors', 'fiscal_year_pending', 'rows', 'valid', 'warnings'],
+    'the legacy array validate result keeps exactly today''s keys (no import block, no opening_balance)');
+  return next ok(position('opening_balance' in tests.ob_validate(v_c2, tests.obb_rows(1))::text) = 0,
+    'no opening_balance anywhere in the array validate result');
   return next is((select source_id from public.journal_entries where id = (v_legacy ->> 'entry_id')::uuid),
     (select f.id from public.fiscal_years f where f.company_id = v_c2 and f.start_date = tests.ob_jan1(v_c2)), 'legacy: source_id = the fiscal year (unchanged)');
   return next is(tests.jv_bal(v_c, tests.acc_id(v_c, 'cash'), v_b), 1000::numeric, 'cash 1000 on the main branch');

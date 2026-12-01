@@ -11,6 +11,7 @@ import {
   planFor,
   planOpeningImport,
   saveImport,
+  stopAfterFailure,
   validateOpeningPlan,
 } from "../components/opening-import";
 import type { BatchCall, BatchPayload, BatchResult } from "../components/opening-import";
@@ -277,10 +278,34 @@ describe("checkOpeningImport (I1: a saved import the server no longer accepts)",
   });
 });
 
-describe("rowsLocked (I2)", () => {
-  it("locks the rows only when the import stopped after some batches are in the books", () => {
-    expect(rowsLocked({ kind: "stopped", nextBatch: 3 })).toBe(true);
-    expect(rowsLocked({ kind: "stopped", nextBatch: 1 })).toBe(false);
+describe("rowsLocked / stopAfterFailure (I2, F1)", () => {
+  it("locks the rows in EVERY stopped state, batch 1 included", () => {
+    expect(rowsLocked({ kind: "stopped" })).toBe(true);
     for (const kind of ["idle", "checked", "done", "checking", "applying"]) expect(rowsLocked({ kind })).toBe(false);
+  });
+
+  it("a lost answer at batch 1 stops with rows locked, and «تابع الاستيراد» sends exactly the planned rows and id", async () => {
+    const list = rows(3);
+    const plan = planOpeningImport(list, { batchSize: 2, importId: IMPORT });
+    const stopped = await applyOpeningBalances(plan, async () => undefined, { retries: 0, wait: noWait });
+    expect(stopped).toMatchObject({ status: "stopped", nextBatch: 1, applied: 0 });
+    if (stopped.status !== "stopped") throw new Error("expected a stop");
+    // the server may have saved batch 1: the screen keeps the plan and locks the rows
+    expect(stopAfterFailure(stopped)).toBe("stopped");
+    expect(rowsLocked({ kind: "stopped", nextBatch: stopped.nextBatch } as { kind: string })).toBe(true);
+    const sent: BatchPayload<R>[] = [];
+    const out = await applyOpeningBalances(plan, async (p) => { sent.push(p); return okRes({ replayed: p.batchNo === 1 }); },
+      { from: stopped.nextBatch, wait: noWait });
+    expect(out.status).toBe("done");
+    expect(sent.map((p) => [p.importId, p.batchNo, p.batchCount])).toEqual([[IMPORT, 1, 2], [IMPORT, 2, 2]]);
+    expect(sent.flatMap((p) => p.rows)).toEqual(list);
+  });
+
+  it("an error ANSWER at batch 1 (nothing saved) goes back to editing; a stop after batch 1 never does", () => {
+    const err: BatchResult = { ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ row: 1, field: "account", code: "inactive" }] } };
+    expect(stopAfterFailure({ nextBatch: 1, failure: err })).toBe("edit");
+    expect(stopAfterFailure({ nextBatch: 1 })).toBe("stopped");
+    expect(stopAfterFailure({ nextBatch: 2, failure: err })).toBe("stopped");
+    expect(stopAfterFailure({ nextBatch: 2 })).toBe("stopped");
   });
 });

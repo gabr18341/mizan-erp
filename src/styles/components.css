@@ -48,6 +48,8 @@
   padding: 10px 12px; min-height: 44px; width: 100%;
 }
 .mz-field__input:focus-visible { outline: none; border-color: var(--nile-link); box-shadow: var(--shadow-focus); }
+/* A field that cannot change right now (a posted entry, rows locked during an import) looks like a disabled button. */
+.mz-field__input:disabled { border-color: var(--rule); color: var(--muted); background: var(--ground); cursor: not-allowed; opacity: 1; }
 .mz-field__hint { font-size: 13px; color: var(--muted); }
 .mz-field--error .mz-field__input { border-color: var(--danger); }
 .mz-field--error .mz-field__hint { color: var(--danger); }

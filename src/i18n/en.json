@@ -739,7 +739,9 @@
       "undoReason": "Reason for the undo",
       "undoHint": "The reason is kept in the activity log",
       "undone": "Opening balances undone ({count, plural, one {# entry} other {# entries}}). You can import them again.",
-      "lockedHint": "Part of the balances is already in the books, so the rows are locked: «Continue the import» applies the remaining batches exactly as checked. To change any row, ask the owner to undo the opening balances, then import again."
+      "lockedHint": "Part of the balances is already in the books, so the rows are locked: «Continue the import» applies the remaining batches exactly as checked. To change any row, ask the owner to undo the opening balances, then import again.",
+      "incompleteFirst": "Applying stopped before the first batch was answered, so no batch is confirmed yet: the first batch may or may not have been saved. «Continue the import» checks that and continues safely without repeating anything.",
+      "lockedHintFirst": "The rows are locked: «Continue the import» sends exactly the rows that were checked, so nothing is repeated if the first batch was saved. To change any row afterwards, ask the owner to undo the opening balances, then import again."
     },
     "openingWarning": "The opening balances account (3214) is not zero: {amount} {side} — review the opening balances",
     "openingWarningLink": "Opening balances",

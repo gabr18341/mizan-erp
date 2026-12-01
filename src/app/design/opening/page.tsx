@@ -28,12 +28,15 @@ const ROWS = [
 const STATES: Record<string, { phase: OpeningPhase; undoOpen?: boolean }> = {
   progress: { phase: { kind: "applying", batchNo: 2, batchCount: 5 } },
   interrupted: { phase: { kind: "stopped", nextBatch: 3, batchCount: 5 } },
+  // the answer to batch 1 was lost: it may or may not be saved
+  "interrupted-first": { phase: { kind: "stopped", nextBatch: 1, batchCount: 5 } },
   undo: { phase: { kind: "idle" }, undoOpen: true },
 };
 
 /**
  * Opening balances as the owner sees them during a batched import. `?state=progress` (batch 2 of 5 being applied),
- * `?state=interrupted` (stopped after 2 of 5, «تابع الاستيراد»), `?state=undo` (the undo dialog open).
+ * `?state=interrupted` (stopped after 2 of 5, «تابع الاستيراد», rows locked), `?state=interrupted-first`
+ * (the answer to batch 1 was lost), `?state=undo` (the undo dialog open).
  */
 export default function OpeningPreview({ searchParams }: PageProps<"/design/opening">) {
   return (
