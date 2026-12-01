@@ -146,7 +146,7 @@ describe("pickers follow the server rules (final review S2 / I3)", () => {
     const { merchantExpenseAccounts } = await import("../components/expense-kinds");
     const acc = (code: string, systemKey: string | null) => ({
       id: code, parentId: null, code, nameAr: code, nameEn: null, type: "expense" as const, isGroup: false,
-      currency: "SDG" as const, normalBalance: "debit" as const, systemKey, isActive: true, isCashBox: false,
+      currency: "SDG" as const, normalBalance: "debit" as const, systemKey, isControl: false, isActive: true, isCashBox: false,
     });
     const list = merchantExpenseAccounts([acc("5211", "salaries_expense"), acc("5212", null), acc("5511", "fx_loss"), acc("5222", null), acc("5214", null)]);
     expect(list.map((a) => a.code)).toEqual(["5222", "5214", "5212"]);

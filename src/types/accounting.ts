@@ -16,6 +16,8 @@ export type AccountRow = {
   currency: Currency;
   normalBalance: Side;
   systemKey: string | null;
+  /** Control account (1141 / 1131 / 2111, and 1133 for wholesale): no manual journal line, no direct opening balance. The server decides; this only keeps pickers honest. */
+  isControl: boolean;
   isActive: boolean;
   /** Linked to a cash box or bank account (cash_accounts.account_id). */
   isCashBox: boolean;

@@ -20,8 +20,8 @@ function Heading() {
 
 const ROWS = [
   { accountCode: "1111", debit: "1250000", credit: "" },
-  { accountCode: "1131", debit: "480000", credit: "" },
-  { accountCode: "2111", debit: "", credit: "315000" },
+  { accountCode: "1132", debit: "480000", credit: "" },
+  { accountCode: "2112", debit: "", credit: "315000" },
   { accountCode: "3111", debit: "", credit: "1000000" },
 ];
 

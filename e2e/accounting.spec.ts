@@ -8,7 +8,7 @@ import { dbSkipReason, probeSupabase } from "./support";
 const SENT = [
   { accountCode: "1111", debit: "1000", credit: "" },
   { accountCode: "3111", debit: "", credit: "400" },
-  { accountCode: "2111", debit: "", credit: "300" },
+  { accountCode: "2112", debit: "", credit: "300" },
 ];
 
 // T002 Task 8: the accounting UI. DB-backed flows skip themselves (reason named) when Supabase is unreachable or would
@@ -159,6 +159,20 @@ test.describe("accounting screens (no database needed)", () => {
     await expect(page.getByRole("button", { name: "رحّل القيد" })).toBeEnabled();
   });
 
+  test("control accounts (T003 Task CA): the journal picker will not take 1141, the chart tags them «مراقبة», opening rows on them are flagged", async ({ page }) => {
+    await page.goto("/design/journal");
+    const picker = page.getByLabel("الحساب — السطر 1", { exact: true });
+    const inv = picker.locator("option", { hasText: "1141" });
+    await expect(inv).toHaveText(/مراقبة/);
+    await expect(inv).toBeDisabled();
+    await expect(picker.locator("option", { hasText: "1131" })).toBeDisabled();
+    await expect(picker.locator("option", { hasText: "5221" })).toBeEnabled();
+    // a browser that forces the value anyway still gets the server's refusal in accountant wording: the sentence exists
+    await page.goto("/design/accounts");
+    for (const code of ["1131", "1141", "2111"]) await expect(page.getByTestId(`control-tag-${code}`)).toHaveText("مراقبة");
+    await expect(page.getByTestId("control-tag-1111")).toHaveCount(0);
+  });
+
   test("trial balance preview: per-branch breakdown and the 3214 warning with a link to opening balances", async ({ page }) => {
     await page.goto("/design/trial-balance");
     await expect(page.getByTestId("opening-warning")).toContainText("250,000.00");
@@ -244,6 +258,28 @@ test.describe("accounting flows (need the database)", () => {
     await acc.context().close();
   });
 
+  test("accountant: 1141 cannot be picked in a manual journal; the server refuses it with the control-account message", async ({ page, browser }) => {
+    const companyUrl = await ownerWithCompany(page, "ctl");
+    const acc = await accountantOf(page, browser, companyUrl);
+    await acc.goto(`${companyUrl}/accounting/journals/new`);
+    const picker = acc.getByLabel("الحساب — السطر 1", { exact: true });
+    await expect(picker.locator("option", { hasText: "1141" })).toBeDisabled();
+    await expect(picker.locator("option", { hasText: "1131" })).toBeDisabled();
+    // force the value the screen would never offer: the server stays the authority
+    await acc.getByLabel("البيان").fill("محاولة على حساب مراقبة");
+    await picker.evaluate((el: HTMLSelectElement) => {
+      const o = [...el.options].find((x) => x.textContent?.includes("1141"))!;
+      o.disabled = false;
+    });
+    await picker.selectOption({ label: "1141 — المستودع الرئيسي" });
+    await acc.getByLabel("مدين — السطر 1", { exact: true }).fill("100");
+    await acc.getByLabel("الحساب — السطر 2", { exact: true }).selectOption({ label: "1111 — الخزينة الرئيسية" });
+    await acc.getByLabel("دائن — السطر 2", { exact: true }).fill("100");
+    await acc.getByRole("button", { name: "رحّل القيد" }).click();
+    await expect(acc.getByText("حساب مراقبة: لا يقبل قيداً يدوياً، يتغذى من المستندات")).toBeVisible({ timeout: 20_000 });
+    await acc.context().close();
+  });
+
   test("add-account dialog starts over after a save: no stale parent or code (final review I3)", async ({ page }) => {
     const companyUrl = await ownerWithCompany(page, "coa");
     await page.goto(`${companyUrl}/accounting/accounts`);
@@ -277,7 +313,7 @@ test.describe("accounting flows (need the database)", () => {
       if (m && importIds.at(-1) !== m[1]) importIds.push(m[1]);
     });
     await page.goto(`${companyUrl}/accounting/opening`);
-    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2111\t\t\t300");
+    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2112\t\t\t300");
     await page.getByRole("button", { name: "حوّل إلى سطور" }).click();
     await page.getByRole("button", { name: "افحص" }).click();
     await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
@@ -333,7 +369,7 @@ test.describe("accounting flows (need the database)", () => {
     await expect(page.getByText("أُقفلت الفترة")).toBeVisible({ timeout: 20_000 });
 
     await page.goto(`${companyUrl}/accounting/opening`);
-    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2111\t\t\t300");
+    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2112\t\t\t300");
     await page.getByRole("button", { name: "حوّل إلى سطور" }).click();
     await page.getByRole("button", { name: "افحص" }).click();
     await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
@@ -354,7 +390,7 @@ test.describe("accounting flows (need the database)", () => {
   test("batch 1 saved but its answer lost: rows locked at batch 1, «تابع الاستيراد» replays it and finishes (F1/F3)", async ({ page }) => {
     const companyUrl = await ownerWithCompany(page, "obl");
     await page.goto(`${companyUrl}/accounting/opening`);
-    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2111\t\t\t300");
+    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2112\t\t\t300");
     await page.getByRole("button", { name: "حوّل إلى سطور" }).click();
     await page.getByRole("button", { name: "افحص" }).click();
     await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
@@ -381,7 +417,7 @@ test.describe("accounting flows (need the database)", () => {
     await page.getByRole("button", { name: "تابع الاستيراد" }).click();
     // the screen reports the end of the import (its count is the plan's, not server data)
     await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية/)).toBeVisible({ timeout: 30_000 });
-    // server data: batch 1 (1111, 3111) is in the books ONCE (replayed, not posted twice) and batch 2 (2111) once
+    // server data: batch 1 (1111, 3111) is in the books ONCE (replayed, not posted twice) and batch 2 (2112) once
     await page.goto(`${companyUrl}/accounting/reports/trial-balance`);
     await expect(page.getByText("الميزان متوازن")).toBeVisible({ timeout: 20_000 });
     const tbRow = (code: string) => page.getByRole("row").filter({ hasText: new RegExp(`(^|\\D)${code}(\\D|$)`) }).first();
@@ -389,8 +425,8 @@ test.describe("accounting flows (need the database)", () => {
     await expect(tbRow("1111")).not.toContainText("2,000.00");
     await expect(tbRow("3111")).toContainText("400.00");
     await expect(tbRow("3111")).not.toContainText("800.00");
-    await expect(tbRow("2111")).toContainText("300.00");
-    await expect(tbRow("2111")).not.toContainText("600.00");
+    await expect(tbRow("2112")).toContainText("300.00");
+    await expect(tbRow("2112")).not.toContainText("600.00");
   });
 
   test("merchant «دفعت مصروف» shows «دفعت مصروف كهرباء» in latest activity, never «سند صرف»", async ({ page }) => {

@@ -1,126 +1,126 @@
-activity,code,parent_code,name_ar,name_en,type,is_group,normal_balance,system_key,source
-all,1,,الأصول,Assets,asset,true,debit,,owner
-all,11,1,الأصول المتداولة,Current Assets,asset,true,debit,,owner
-all,111,11,النقدية بالخزينة,Cash on Hand,asset,true,debit,,owner
-all,1111,111,الخزينة الرئيسية,Main Cash Box,asset,false,debit,cash,owner
-all,1112,111,العهد النقدية,Petty Cash,asset,false,debit,,owner
-all,112,11,البنوك والمحافظ الإلكترونية,Banks & E-Wallets,asset,true,debit,,owner
-all,1121,112,الحساب البنكي الرئيسي,Main Bank Account,asset,false,debit,bank_default,owner
-all,1122,112,المحافظ وتطبيقات الدفع,Mobile Wallets & Payment Apps,asset,false,debit,,owner
-all,113,11,العملاء والمدينون,Accounts Receivable,asset,true,debit,,owner
-all,1131,113,العملاء,Customers,asset,false,debit,ar,owner
-all,1132,113,أوراق القبض (شيكات),Notes Receivable,asset,false,debit,,owner
-wholesale,1133,113,عملاء الجملة,Wholesale Customers,asset,false,debit,,approved-addition
-all,114,11,المخزون,Inventory,asset,true,debit,,owner
-all,1141,114,المستودع الرئيسي,Main Warehouse,asset,false,debit,inventory,owner
-all,1142,114,بضاعة في الطريق,Goods in Transit,asset,false,debit,goods_in_transit,owner
-all,115,11,أرصدة مدينة أخرى,Other Debit Balances,asset,true,debit,,owner
-all,1151,115,سلف الموظفين,Employee Advances,asset,false,debit,employee_advances,owner
-all,1152,115,مصروفات مدفوعة مقدماً,Prepaid Expenses,asset,false,debit,,owner
-all,1153,115,دفعات مقدمة للموردين,Advances to Suppliers,asset,false,debit,,owner
-all,1154,115,ضريبة القيمة المضافة – مدخلات,VAT Input,asset,false,debit,tax_input,owner
-all,1155,115,جاري الفروع,Inter-branch Current Account,asset,false,debit,interbranch,approved-addition
-all,12,1,الأصول الثابتة,Fixed Assets,asset,true,debit,,owner
-all,121,12,الأصول الثابتة بالتكلفة,Fixed Assets at Cost,asset,true,debit,,owner
-all,1211,121,الأراضي,Land,asset,false,debit,,owner
-all,1212,121,المباني,Buildings,asset,false,debit,,owner
-all,1213,121,الأثاث والمفروشات,Furniture & Fixtures,asset,false,debit,,owner
-all,1214,121,أجهزة الحاسب والمعدات المكتبية,Computers & Office Equipment,asset,false,debit,,owner
-all,1215,121,السيارات ووسائل النقل,Vehicles,asset,false,debit,,owner
-all,1216,121,الآلات والمعدات,Machinery & Equipment,asset,false,debit,,owner
-all,122,12,مجمع الإهلاك,Accumulated Depreciation,asset,true,credit,,owner
-all,1221,122,مجمع إهلاك المباني,Acc. Dep. – Buildings,asset,false,credit,,owner
-all,1222,122,مجمع إهلاك الأثاث,Acc. Dep. – Furniture,asset,false,credit,,owner
-all,1223,122,مجمع إهلاك أجهزة الحاسب,Acc. Dep. – Computers,asset,false,credit,,owner
-all,1224,122,مجمع إهلاك السيارات,Acc. Dep. – Vehicles,asset,false,credit,,owner
-all,1225,122,مجمع إهلاك الآلات,Acc. Dep. – Machinery,asset,false,credit,,owner
-all,2,,الخصوم,Liabilities,liability,true,credit,,owner
-all,21,2,الخصوم المتداولة,Current Liabilities,liability,true,credit,,owner
-all,211,21,الموردون والدائنون,Accounts Payable,liability,true,credit,,owner
-all,2111,211,الموردون,Suppliers,liability,false,credit,ap,owner
-all,2112,211,أوراق الدفع,Notes Payable,liability,false,credit,,owner
-all,212,21,أرصدة دائنة أخرى,Other Credit Balances,liability,true,credit,,owner
-all,2121,212,رواتب مستحقة,Accrued Salaries,liability,false,credit,salaries_payable,owner
-all,2122,212,مصروفات مستحقة,Accrued Expenses,liability,false,credit,,owner
-all,2123,212,دفعات مقدمة من العملاء,Customer Advances,liability,false,credit,,owner
-all,2124,212,تأمينات مستلمة,Deposits Received,liability,false,credit,,owner
-all,2125,212,تأمينات اجتماعية مستحقة,Social Insurance Payable,liability,false,credit,,approved-addition
-all,213,21,الضرائب المستحقة,Taxes Payable,liability,true,credit,,owner
-all,2131,213,ضريبة القيمة المضافة – مخرجات,VAT Output,liability,false,credit,tax_output,owner
-all,2132,213,ضريبة أرباح الأعمال المستحقة,Business Profit Tax Payable,liability,false,credit,,owner
-all,2133,213,ضريبة الدخل المستقطعة من الرواتب,Payroll Tax Withheld,liability,false,credit,,owner
-all,2134,213,زكاة مستحقة,Zakat Payable,liability,false,credit,,approved-addition
-all,22,2,الخصوم طويلة الأجل,Long-term Liabilities,liability,true,credit,,owner
-all,221,22,القروض والتمويل,Loans & Financing,liability,true,credit,,owner
-all,2211,221,قروض بنكية طويلة الأجل,Long-term Bank Loans,liability,false,credit,,owner
-all,222,22,المخصصات,Provisions,liability,true,credit,,owner
-all,2221,222,مخصص مكافأة نهاية الخدمة,End-of-Service Provision,liability,false,credit,,owner
-all,3,,حقوق الملكية,Equity,equity,true,credit,,owner
-all,31,3,رأس المال,Capital,equity,true,credit,,owner
-all,311,31,رأس المال المدفوع,Paid-up Capital,equity,true,credit,,owner
-all,3111,311,رأس المال,Capital,equity,false,credit,,owner
-all,32,3,الاحتياطيات والأرباح,Reserves & Earnings,equity,true,credit,,owner
-all,321,32,الأرباح والاحتياطيات,Earnings & Reserves,equity,true,credit,,owner
-all,3211,321,الاحتياطي القانوني,Legal Reserve,equity,false,credit,,owner
-all,3212,321,الأرباح المحتجزة (المرحلة),Retained Earnings,equity,false,credit,retained_earnings,owner
-all,3213,321,أرباح وخسائر العام الجاري,Current Year Profit/Loss,equity,false,credit,current_year_earnings,owner
-all,3214,321,الأرصدة الافتتاحية,Opening Balances,equity,false,credit,opening_balance,approved-addition
-all,33,3,جاري الشركاء,Partners' Current Accounts,equity,true,debit,,owner
-all,331,33,المسحوبات,Drawings,equity,true,debit,,owner
-all,3311,331,مسحوبات الشركاء,Partners' Drawings,equity,false,debit,,owner
-all,4,,الإيرادات,Revenue,revenue,true,credit,,owner
-all,41,4,إيرادات النشاط,Operating Revenue,revenue,true,credit,,owner
-all,411,41,المبيعات,Sales,revenue,true,credit,,owner
-all,4111,411,مبيعات البضائع,Sales of Goods,revenue,false,credit,sales,owner
-all,4112,411,إيرادات الخدمات,Service Revenue,revenue,false,credit,,owner
-all,412,41,مردودات وخصومات المبيعات,Sales Returns & Discounts,revenue,true,debit,,owner
-all,4121,412,مردودات المبيعات,Sales Returns,revenue,false,debit,sales_returns,owner
-all,4122,412,الخصم المسموح به,Discounts Allowed,revenue,false,debit,sales_discount,owner
-wholesale,4123,412,خصم الكمية,Quantity Discounts,revenue,false,debit,,approved-addition
-all,42,4,إيرادات أخرى,Other Revenue,revenue,true,credit,,owner
-all,421,42,إيرادات متنوعة,Miscellaneous Revenue,revenue,true,credit,,owner
-all,4211,421,أرباح فروق العملة,Foreign Exchange Gains,revenue,false,credit,fx_gain,owner
-all,4212,421,أرباح بيع أصول ثابتة,Gain on Sale of Assets,revenue,false,credit,,owner
-all,4213,421,إيرادات أخرى متنوعة,Other Income,revenue,false,credit,,owner
-all,4214,421,خصم مكتسب,Discounts Received,revenue,false,credit,,approved-addition
-all,5,,المصروفات,Expenses,expense,true,debit,,owner
-all,51,5,تكلفة المبيعات,Cost of Sales,expense,true,debit,,owner
-all,511,51,تكلفة البضاعة,Cost of Goods,expense,true,debit,,owner
-all,5111,511,تكلفة البضاعة المباعة,Cost of Goods Sold,expense,false,debit,cogs,owner
-all,5112,511,مصاريف شحن المشتريات,Freight-in,expense,false,debit,,owner
-all,5113,511,تسويات المخزون (عجز وتلف),Inventory Adjustments,expense,false,debit,inventory_loss,owner
-all,5114,511,تسويات جرد المخزون,Stock Count Adjustments,expense,false,debit,inventory_adjust,approved-addition
-all,52,5,المصروفات العمومية والإدارية,General & Administrative Expenses,expense,true,debit,,owner
-all,521,52,الرواتب والأجور,Salaries & Wages,expense,true,debit,,owner
-all,5211,521,الرواتب والأجور,Salaries & Wages,expense,false,debit,salaries_expense,owner
-all,5212,521,البدلات والحوافز,Allowances & Bonuses,expense,false,debit,,owner
-all,5213,521,التأمينات الاجتماعية,Social Insurance,expense,false,debit,,owner
-all,5214,521,أجور نقدية,Cash Wages,expense,false,debit,,approved-addition
-all,522,52,مصروفات التشغيل,Operating Expenses,expense,true,debit,,owner
-all,5221,522,الإيجارات,Rent,expense,false,debit,,owner
-all,5222,522,الكهرباء والمياه,Electricity & Water,expense,false,debit,,owner
-all,5223,522,الاتصالات والإنترنت,Telecom & Internet,expense,false,debit,,owner
-all,5224,522,الوقود والمولدات,Fuel & Generators,expense,false,debit,,owner
-all,5225,522,الصيانة والإصلاح,Repairs & Maintenance,expense,false,debit,,owner
-all,5226,522,القرطاسية والمطبوعات,Stationery & Printing,expense,false,debit,,owner
-all,5227,522,الرسوم الحكومية والتراخيص,Government Fees & Licenses,expense,false,debit,,owner
-all,5228,522,العمولات والمصاريف البنكية,Bank Charges,expense,false,debit,,owner
-all,5229,522,الضيافة والنظافة,Hospitality & Cleaning,expense,false,debit,,owner
-all,53,5,مصروفات البيع والتسويق,Selling & Marketing Expenses,expense,true,debit,,owner
-all,531,53,مصروفات البيع,Selling Expenses,expense,true,debit,,owner
-all,5311,531,الدعاية والإعلان,Advertising,expense,false,debit,,owner
-all,5312,531,عمولات المبيعات,Sales Commissions,expense,false,debit,,owner
-all,5313,531,مصاريف التوصيل والنقل,Delivery & Transport,expense,false,debit,,owner
-all,54,5,الإهلاكات,Depreciation,expense,true,debit,,owner
-all,541,54,مصروف الإهلاك,Depreciation Expense,expense,true,debit,,owner
-all,5411,541,إهلاك الأصول الثابتة,Fixed Assets Depreciation,expense,false,debit,,owner
-all,55,5,مصروفات أخرى,Other Expenses,expense,true,debit,,owner
-all,551,55,مصروفات متنوعة,Miscellaneous Expenses,expense,true,debit,,owner
-all,5511,551,خسائر فروق العملة,Foreign Exchange Losses,expense,false,debit,fx_loss,owner
-all,5512,551,خسائر بيع أصول ثابتة,Loss on Sale of Assets,expense,false,debit,,owner
-all,5513,551,فوائد ومصاريف التمويل,Finance Costs,expense,false,debit,,owner
-all,5514,551,الديون المعدومة,Bad Debts,expense,false,debit,,owner
-all,5515,551,فروق التقريب,Rounding Differences,expense,false,debit,rounding,approved-addition
-all,5516,551,عجز وزيادة الصندوق,Cash Over & Short,expense,false,debit,cash_over_short,approved-addition
-all,5517,551,مصروف ضريبة أرباح الأعمال,Business Profit Tax Expense,expense,false,debit,,approved-addition
-all,5518,551,مصروف الزكاة,Zakat Expense,expense,false,debit,,approved-addition
+activity,code,parent_code,name_ar,name_en,type,is_group,normal_balance,system_key,source,is_control
+all,1,,الأصول,Assets,asset,true,debit,,owner,false
+all,11,1,الأصول المتداولة,Current Assets,asset,true,debit,,owner,false
+all,111,11,النقدية بالخزينة,Cash on Hand,asset,true,debit,,owner,false
+all,1111,111,الخزينة الرئيسية,Main Cash Box,asset,false,debit,cash,owner,false
+all,1112,111,العهد النقدية,Petty Cash,asset,false,debit,,owner,false
+all,112,11,البنوك والمحافظ الإلكترونية,Banks & E-Wallets,asset,true,debit,,owner,false
+all,1121,112,الحساب البنكي الرئيسي,Main Bank Account,asset,false,debit,bank_default,owner,false
+all,1122,112,المحافظ وتطبيقات الدفع,Mobile Wallets & Payment Apps,asset,false,debit,,owner,false
+all,113,11,العملاء والمدينون,Accounts Receivable,asset,true,debit,,owner,false
+all,1131,113,العملاء,Customers,asset,false,debit,ar,owner,true
+all,1132,113,أوراق القبض (شيكات),Notes Receivable,asset,false,debit,,owner,false
+wholesale,1133,113,عملاء الجملة,Wholesale Customers,asset,false,debit,,approved-addition,true
+all,114,11,المخزون,Inventory,asset,true,debit,,owner,false
+all,1141,114,المستودع الرئيسي,Main Warehouse,asset,false,debit,inventory,owner,true
+all,1142,114,بضاعة في الطريق,Goods in Transit,asset,false,debit,goods_in_transit,owner,false
+all,115,11,أرصدة مدينة أخرى,Other Debit Balances,asset,true,debit,,owner,false
+all,1151,115,سلف الموظفين,Employee Advances,asset,false,debit,employee_advances,owner,false
+all,1152,115,مصروفات مدفوعة مقدماً,Prepaid Expenses,asset,false,debit,,owner,false
+all,1153,115,دفعات مقدمة للموردين,Advances to Suppliers,asset,false,debit,,owner,false
+all,1154,115,ضريبة القيمة المضافة – مدخلات,VAT Input,asset,false,debit,tax_input,owner,false
+all,1155,115,جاري الفروع,Inter-branch Current Account,asset,false,debit,interbranch,approved-addition,false
+all,12,1,الأصول الثابتة,Fixed Assets,asset,true,debit,,owner,false
+all,121,12,الأصول الثابتة بالتكلفة,Fixed Assets at Cost,asset,true,debit,,owner,false
+all,1211,121,الأراضي,Land,asset,false,debit,,owner,false
+all,1212,121,المباني,Buildings,asset,false,debit,,owner,false
+all,1213,121,الأثاث والمفروشات,Furniture & Fixtures,asset,false,debit,,owner,false
+all,1214,121,أجهزة الحاسب والمعدات المكتبية,Computers & Office Equipment,asset,false,debit,,owner,false
+all,1215,121,السيارات ووسائل النقل,Vehicles,asset,false,debit,,owner,false
+all,1216,121,الآلات والمعدات,Machinery & Equipment,asset,false,debit,,owner,false
+all,122,12,مجمع الإهلاك,Accumulated Depreciation,asset,true,credit,,owner,false
+all,1221,122,مجمع إهلاك المباني,Acc. Dep. – Buildings,asset,false,credit,,owner,false
+all,1222,122,مجمع إهلاك الأثاث,Acc. Dep. – Furniture,asset,false,credit,,owner,false
+all,1223,122,مجمع إهلاك أجهزة الحاسب,Acc. Dep. – Computers,asset,false,credit,,owner,false
+all,1224,122,مجمع إهلاك السيارات,Acc. Dep. – Vehicles,asset,false,credit,,owner,false
+all,1225,122,مجمع إهلاك الآلات,Acc. Dep. – Machinery,asset,false,credit,,owner,false
+all,2,,الخصوم,Liabilities,liability,true,credit,,owner,false
+all,21,2,الخصوم المتداولة,Current Liabilities,liability,true,credit,,owner,false
+all,211,21,الموردون والدائنون,Accounts Payable,liability,true,credit,,owner,false
+all,2111,211,الموردون,Suppliers,liability,false,credit,ap,owner,true
+all,2112,211,أوراق الدفع,Notes Payable,liability,false,credit,,owner,false
+all,212,21,أرصدة دائنة أخرى,Other Credit Balances,liability,true,credit,,owner,false
+all,2121,212,رواتب مستحقة,Accrued Salaries,liability,false,credit,salaries_payable,owner,false
+all,2122,212,مصروفات مستحقة,Accrued Expenses,liability,false,credit,,owner,false
+all,2123,212,دفعات مقدمة من العملاء,Customer Advances,liability,false,credit,,owner,false
+all,2124,212,تأمينات مستلمة,Deposits Received,liability,false,credit,,owner,false
+all,2125,212,تأمينات اجتماعية مستحقة,Social Insurance Payable,liability,false,credit,,approved-addition,false
+all,213,21,الضرائب المستحقة,Taxes Payable,liability,true,credit,,owner,false
+all,2131,213,ضريبة القيمة المضافة – مخرجات,VAT Output,liability,false,credit,tax_output,owner,false
+all,2132,213,ضريبة أرباح الأعمال المستحقة,Business Profit Tax Payable,liability,false,credit,,owner,false
+all,2133,213,ضريبة الدخل المستقطعة من الرواتب,Payroll Tax Withheld,liability,false,credit,,owner,false
+all,2134,213,زكاة مستحقة,Zakat Payable,liability,false,credit,,approved-addition,false
+all,22,2,الخصوم طويلة الأجل,Long-term Liabilities,liability,true,credit,,owner,false
+all,221,22,القروض والتمويل,Loans & Financing,liability,true,credit,,owner,false
+all,2211,221,قروض بنكية طويلة الأجل,Long-term Bank Loans,liability,false,credit,,owner,false
+all,222,22,المخصصات,Provisions,liability,true,credit,,owner,false
+all,2221,222,مخصص مكافأة نهاية الخدمة,End-of-Service Provision,liability,false,credit,,owner,false
+all,3,,حقوق الملكية,Equity,equity,true,credit,,owner,false
+all,31,3,رأس المال,Capital,equity,true,credit,,owner,false
+all,311,31,رأس المال المدفوع,Paid-up Capital,equity,true,credit,,owner,false
+all,3111,311,رأس المال,Capital,equity,false,credit,,owner,false
+all,32,3,الاحتياطيات والأرباح,Reserves & Earnings,equity,true,credit,,owner,false
+all,321,32,الأرباح والاحتياطيات,Earnings & Reserves,equity,true,credit,,owner,false
+all,3211,321,الاحتياطي القانوني,Legal Reserve,equity,false,credit,,owner,false
+all,3212,321,الأرباح المحتجزة (المرحلة),Retained Earnings,equity,false,credit,retained_earnings,owner,false
+all,3213,321,أرباح وخسائر العام الجاري,Current Year Profit/Loss,equity,false,credit,current_year_earnings,owner,false
+all,3214,321,الأرصدة الافتتاحية,Opening Balances,equity,false,credit,opening_balance,approved-addition,false
+all,33,3,جاري الشركاء,Partners' Current Accounts,equity,true,debit,,owner,false
+all,331,33,المسحوبات,Drawings,equity,true,debit,,owner,false
+all,3311,331,مسحوبات الشركاء,Partners' Drawings,equity,false,debit,,owner,false
+all,4,,الإيرادات,Revenue,revenue,true,credit,,owner,false
+all,41,4,إيرادات النشاط,Operating Revenue,revenue,true,credit,,owner,false
+all,411,41,المبيعات,Sales,revenue,true,credit,,owner,false
+all,4111,411,مبيعات البضائع,Sales of Goods,revenue,false,credit,sales,owner,false
+all,4112,411,إيرادات الخدمات,Service Revenue,revenue,false,credit,,owner,false
+all,412,41,مردودات وخصومات المبيعات,Sales Returns & Discounts,revenue,true,debit,,owner,false
+all,4121,412,مردودات المبيعات,Sales Returns,revenue,false,debit,sales_returns,owner,false
+all,4122,412,الخصم المسموح به,Discounts Allowed,revenue,false,debit,sales_discount,owner,false
+wholesale,4123,412,خصم الكمية,Quantity Discounts,revenue,false,debit,,approved-addition,false
+all,42,4,إيرادات أخرى,Other Revenue,revenue,true,credit,,owner,false
+all,421,42,إيرادات متنوعة,Miscellaneous Revenue,revenue,true,credit,,owner,false
+all,4211,421,أرباح فروق العملة,Foreign Exchange Gains,revenue,false,credit,fx_gain,owner,false
+all,4212,421,أرباح بيع أصول ثابتة,Gain on Sale of Assets,revenue,false,credit,,owner,false
+all,4213,421,إيرادات أخرى متنوعة,Other Income,revenue,false,credit,,owner,false
+all,4214,421,خصم مكتسب,Discounts Received,revenue,false,credit,,approved-addition,false
+all,5,,المصروفات,Expenses,expense,true,debit,,owner,false
+all,51,5,تكلفة المبيعات,Cost of Sales,expense,true,debit,,owner,false
+all,511,51,تكلفة البضاعة,Cost of Goods,expense,true,debit,,owner,false
+all,5111,511,تكلفة البضاعة المباعة,Cost of Goods Sold,expense,false,debit,cogs,owner,false
+all,5112,511,مصاريف شحن المشتريات,Freight-in,expense,false,debit,,owner,false
+all,5113,511,تسويات المخزون (عجز وتلف),Inventory Adjustments,expense,false,debit,inventory_loss,owner,false
+all,5114,511,تسويات جرد المخزون,Stock Count Adjustments,expense,false,debit,inventory_adjust,approved-addition,false
+all,52,5,المصروفات العمومية والإدارية,General & Administrative Expenses,expense,true,debit,,owner,false
+all,521,52,الرواتب والأجور,Salaries & Wages,expense,true,debit,,owner,false
+all,5211,521,الرواتب والأجور,Salaries & Wages,expense,false,debit,salaries_expense,owner,false
+all,5212,521,البدلات والحوافز,Allowances & Bonuses,expense,false,debit,,owner,false
+all,5213,521,التأمينات الاجتماعية,Social Insurance,expense,false,debit,,owner,false
+all,5214,521,أجور نقدية,Cash Wages,expense,false,debit,,approved-addition,false
+all,522,52,مصروفات التشغيل,Operating Expenses,expense,true,debit,,owner,false
+all,5221,522,الإيجارات,Rent,expense,false,debit,,owner,false
+all,5222,522,الكهرباء والمياه,Electricity & Water,expense,false,debit,,owner,false
+all,5223,522,الاتصالات والإنترنت,Telecom & Internet,expense,false,debit,,owner,false
+all,5224,522,الوقود والمولدات,Fuel & Generators,expense,false,debit,,owner,false
+all,5225,522,الصيانة والإصلاح,Repairs & Maintenance,expense,false,debit,,owner,false
+all,5226,522,القرطاسية والمطبوعات,Stationery & Printing,expense,false,debit,,owner,false
+all,5227,522,الرسوم الحكومية والتراخيص,Government Fees & Licenses,expense,false,debit,,owner,false
+all,5228,522,العمولات والمصاريف البنكية,Bank Charges,expense,false,debit,,owner,false
+all,5229,522,الضيافة والنظافة,Hospitality & Cleaning,expense,false,debit,,owner,false
+all,53,5,مصروفات البيع والتسويق,Selling & Marketing Expenses,expense,true,debit,,owner,false
+all,531,53,مصروفات البيع,Selling Expenses,expense,true,debit,,owner,false
+all,5311,531,الدعاية والإعلان,Advertising,expense,false,debit,,owner,false
+all,5312,531,عمولات المبيعات,Sales Commissions,expense,false,debit,,owner,false
+all,5313,531,مصاريف التوصيل والنقل,Delivery & Transport,expense,false,debit,,owner,false
+all,54,5,الإهلاكات,Depreciation,expense,true,debit,,owner,false
+all,541,54,مصروف الإهلاك,Depreciation Expense,expense,true,debit,,owner,false
+all,5411,541,إهلاك الأصول الثابتة,Fixed Assets Depreciation,expense,false,debit,,owner,false
+all,55,5,مصروفات أخرى,Other Expenses,expense,true,debit,,owner,false
+all,551,55,مصروفات متنوعة,Miscellaneous Expenses,expense,true,debit,,owner,false
+all,5511,551,خسائر فروق العملة,Foreign Exchange Losses,expense,false,debit,fx_loss,owner,false
+all,5512,551,خسائر بيع أصول ثابتة,Loss on Sale of Assets,expense,false,debit,,owner,false
+all,5513,551,فوائد ومصاريف التمويل,Finance Costs,expense,false,debit,,owner,false
+all,5514,551,الديون المعدومة,Bad Debts,expense,false,debit,,owner,false
+all,5515,551,فروق التقريب,Rounding Differences,expense,false,debit,rounding,approved-addition,false
+all,5516,551,عجز وزيادة الصندوق,Cash Over & Short,expense,false,debit,cash_over_short,approved-addition,false
+all,5517,551,مصروف ضريبة أرباح الأعمال,Business Profit Tax Expense,expense,false,debit,,approved-addition,false
+all,5518,551,مصروف الزكاة,Zakat Expense,expense,false,debit,,approved-addition,false

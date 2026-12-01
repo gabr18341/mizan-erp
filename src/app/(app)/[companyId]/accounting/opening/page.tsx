@@ -36,13 +36,15 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
   const blockedCodes = accounts
     .filter((a) => a.systemKey !== null && OPENING_BLOCKED_KEYS.has(a.systemKey))
     .map((a) => a.code);
+  // control accounts (accounts.is_control) are refused as rows too (control_account); the screen says so before sending
+  const controlCodes = accounts.filter((a) => a.isControl).map((a) => a.code);
   return (
     <div className="mz-stack mz-stack--lg">
       <div>
         <Eyebrow>{t("eyebrow")}</Eyebrow>
         <h1 className="mz-h-page">{t("opening.title")}</h1>
       </div>
-      <OpeningBalances companyId={companyId} blockedCodes={blockedCodes} isOwner={isOwner} hasOpening={hasOpening}
+      <OpeningBalances companyId={companyId} blockedCodes={blockedCodes} controlCodes={controlCodes} isOwner={isOwner} hasOpening={hasOpening}
         previousIncomplete={previousIncomplete}
         batchSize={e2eBatchSize()} />
     </div>

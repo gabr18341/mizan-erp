@@ -54,11 +54,13 @@ export type OpeningPhase =
  * batch, in order, showing «الدفعة 2 من 5». An interrupted import resumes («تابع الاستيراد») with the same import id, so
  * nothing is posted twice. The owner can undo the whole opening of the year («تراجع عن الأرصدة الافتتاحية»).
  */
-export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false, hasOpening = false, previousIncomplete = null,
+export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [], isOwner = false, hasOpening = false, previousIncomplete = null,
   batchSize, preview }: {
   companyId: string;
   /** Codes the RPC refuses as opening rows (3213, 3214, 1155): flagged before sending; the RPC still decides. */
   blockedCodes?: string[];
+  /** Control accounts (accounts.is_control): refused as a row with their own message; the server stays the authority. */
+  controlCodes?: string[];
   isOwner?: boolean;
   /** The current year already has posted opening entries (the undo is offered to the owner). */
   hasOpening?: boolean;
@@ -140,7 +142,8 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
     const sent = sentRows();
     setSubmittedKeys(sentKeys(rows, isSent, (r) => r.key));
     // Row errors the browser can see without asking (system accounts); 1-based over the sent rows, like the RPC's.
-    const local = sent.flatMap((r, i) => (blockedCodes.includes(r.accountCode) ? [{ row: i + 1, field: "account", code: "not_allowed" }] : []));
+    const local = sent.flatMap((r, i) => (blockedCodes.includes(r.accountCode) ? [{ row: i + 1, field: "account", code: "not_allowed" }]
+      : controlCodes.includes(r.accountCode) ? [{ row: i + 1, field: "account", code: "control_account" }] : []));
     if (local.length) { setRowErrors(local); setPhase({ kind: "idle" }); return; }
     if (!sent.length) { setFailure({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "rows", code: "invalid" }] } }); return; }
     if (planOpeningImport(sent, { batchSize: batchSize ?? OPENING_BATCH_SIZE }).batchCount > OPENING_MAX_BATCHES) { setTooMany(true); return; }
@@ -214,7 +217,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
     if (out.applied > from - 1) router.refresh();
   }
 
-  const errText = (e: RowError) => (tf.has(e.code) ? tf(e.code) : tf("invalid"));
+  const errText = (e: RowError) => (e.code === "control_account" ? t("controlAccount") : tf.has(e.code) ? tf(e.code) : tf("invalid"));
   const update = (key: number, patch: Partial<Row>) => { edited(); setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r))); };
   const uiRow = (sentRow: number) => {
     const key = keyOfSent(submittedKeys, sentRow, 1);

@@ -42,6 +42,24 @@ describe("accountingRepo", () => {
     expect(calls).toEqual([["from", "journal_entries"], ["select", "number"], ["eq", "company_id", C], ["eq", "id", "e1"]]);
   });
 
+  it("reads accounts with the control flag (T003 Task CA)", async () => {
+    const reads: string[] = [];
+    const table = (name: string) => {
+      const b: Record<string, unknown> = {};
+      b.select = (cols: string) => { reads.push(`${name}:${cols}`); return b; };
+      b.eq = () => b;
+      b.order = async () => ({ data: [{ id: "a1", parent_id: null, code: "1141", name_ar: "المستودع", name_en: null, type: "asset", is_group: false,
+        currency: "SDG", normal_balance: "debit", system_key: "inventory", is_control: true, is_active: true }], error: null });
+      (b as { then?: unknown }).then = (res: (v: unknown) => void) => res({ data: [], error: null });
+      return b;
+    };
+    const server = await import("@/lib/supabase/server");
+    vi.spyOn(server, "createServerClient").mockResolvedValue({ from: table } as never);
+    const rows = await accountingRepo.listAccounts(C);
+    expect(rows[0]).toMatchObject({ code: "1141", isControl: true, systemKey: "inventory", isCashBox: false });
+    expect(reads.find((r) => r.startsWith("accounts:"))).toContain("is_control");
+  });
+
   it("calls opening_balances_undo with the reason", async () => {
     db.rpc.mockResolvedValue({ data: { reversed: 1, entry_ids: ["e"] }, error: null });
     expect(await accountingRepo.openingBalancesUndo(C, "سبب")).toMatchObject({ ok: true, data: { reversed: 1 } });

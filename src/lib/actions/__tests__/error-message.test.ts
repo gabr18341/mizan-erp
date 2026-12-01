@@ -38,6 +38,19 @@ describe("errorMessage", () => {
     }
   });
 
+  it("a manual journal line on a control account says so in accountant wording (T003 Task CA)", () => {
+    expect(translator(ar.errors).has("field.control_account")).toBe(true);
+    expect(ar.errors.field.control_account).toBe("حساب مراقبة: لا يقبل قيداً يدوياً، يتغذى من المستندات");
+    expect(en.errors.field.control_account).toMatch(/^Control account/);
+    expect(ar.accounting.opening.controlAccount).toBe("حساب مراقبة: رصيده الافتتاحي يدخل من شاشة العملاء/الموردين/المخزون");
+    expect(en.accounting.opening.controlAccount).toMatch(/^Control account/);
+    for (const m of [ar.accounting, en.accounting]) {
+      expect(m.accounts.control).toBeTruthy();
+      expect(m.accounts.controlHint).toBeTruthy();
+      expect(m.journals.controlTag).toBeTruthy();
+    }
+  });
+
   it("closing a year that holds an unfinished opening import says what to do (T002C, periods screen)", () => {
     const res = { ok: false as const, code: "VALIDATION_FAILED" as const,
       detail: { errors: [{ field: "opening", code: "incomplete_import", applied: 1, batch_count: 2 }] } };

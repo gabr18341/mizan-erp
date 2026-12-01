@@ -39,14 +39,14 @@ isOneToOne: false
                   ]
                 },"accounts": {
                   Row: {
-                    "code": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"id": string,"is_active": boolean,"is_group": boolean,"name_ar": string,"name_en": string | null,"normal_balance": string,"parent_id": string | null,"system_key": string | null,"type": string,"updated_at": string,"updated_by": string | null
+                    "code": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"id": string,"is_active": boolean,"is_control": boolean,"is_group": boolean,"name_ar": string,"name_en": string | null,"normal_balance": string,"parent_id": string | null,"system_key": string | null,"type": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_group"?: boolean,"name_ar": string,"name_en"?: string | null,"normal_balance": string,"parent_id"?: string | null,"system_key"?: string | null,"type": string,"updated_at"?: string,"updated_by"?: string | null
+                    "code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_control"?: boolean,"is_group"?: boolean,"name_ar": string,"name_en"?: string | null,"normal_balance": string,"parent_id"?: string | null,"system_key"?: string | null,"type": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_group"?: boolean,"name_ar"?: string,"name_en"?: string | null,"normal_balance"?: string,"parent_id"?: string | null,"system_key"?: string | null,"type"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_control"?: boolean,"is_group"?: boolean,"name_ar"?: string,"name_en"?: string | null,"normal_balance"?: string,"parent_id"?: string | null,"system_key"?: string | null,"type"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {

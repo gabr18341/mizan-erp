@@ -15,6 +15,8 @@ declare
   v_1111 uuid;
   v_today date;
   v_created timestamptz;
+  v_w uuid;
+  v_detail text;
   r record;
   j jsonb;
 begin
@@ -159,11 +161,51 @@ begin
     raise exception 'upgrade: the probe item was not rolled back';
   end if;
 
+  -- T003 Task CA: the backfill of 20261218000002 flagged the template's control accounts and nothing else. The 'other'
+  -- company (supermarket template): 1131 / 1141 / 2111 (the system accounts ar / inventory / ap), no 1133. The wholesale
+  -- company (request b2): the same three plus 1133 under 113.
+  if (select string_agg(a.code, ',' order by a.code) from public.accounts a where a.company_id = v_c and a.is_control)
+       is distinct from '1131,1141,2111'
+     or (select count(*) from public.accounts a where a.company_id = v_c and a.is_control and a.system_key in ('ar', 'inventory', 'ap')) <> 3 then
+    raise exception 'upgrade: control accounts of the other company are not exactly 1131, 1141, 2111';
+  end if;
+  v_w := (select company_id from private.onboarding_requests where request_id = '00000000-0000-4000-8000-0000000000b2');
+  if v_w is null or (select activity_type from public.companies where id = v_w) <> 'wholesale' then
+    raise exception 'upgrade: the seeded wholesale company is missing';
+  end if;
+  if (select string_agg(a.code, ',' order by a.code) from public.accounts a where a.company_id = v_w and a.is_control)
+       is distinct from '1131,1133,1141,2111'
+     or not exists (select 1 from public.accounts a join public.accounts p on p.company_id = a.company_id and p.id = a.parent_id
+                     where a.company_id = v_w and a.code = '1133' and a.is_control and p.code = '113' and not a.is_group) then
+    raise exception 'upgrade: control accounts of the wholesale company are not exactly 1131, 1133, 1141, 2111';
+  end if;
+  -- every flagged account is a template row with the template's flag; no unflagged template row carries the template's flag
+  if exists (select 1 from public.accounts a
+              join public.companies c on c.id = a.company_id and c.id in (v_c, v_w)
+              left join private.coa_templates t on t.activity_type = case when c.activity_type = 'wholesale' then 'wholesale' else 'supermarket' end
+                                               and t.code = a.code
+             where a.is_control is distinct from coalesce(t.is_control, false)) then
+    raise exception 'upgrade: an account differs from its template row in is_control';
+  end if;
+  -- the rule is live on the upgraded database: a manual line on 1141 is refused for the existing company
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_owner::text, 'role', 'authenticated')::text, true);
+  begin
+    perform public.journal_save_draft(v_c, jsonb_build_object('branch_id', v_main, 'entry_date', v_today::text, 'lines', jsonb_build_array(
+      jsonb_build_object('account_id', (select id from public.accounts where company_id = v_c and code = '1141'), 'debit', 1))));
+    raise exception 'upgrade: a manual line on 1141 was accepted';
+  exception when sqlstate 'P0001' then
+    get stacked diagnostics v_detail = pg_exception_detail;
+    if sqlerrm <> 'VALIDATION_FAILED' or v_detail is null or v_detail not like '%"control_account"%' then
+      raise exception 'upgrade: the manual line on 1141 was refused with % / %', sqlerrm, v_detail;
+    end if;
+  end;
+  perform set_config('request.jwt.claims', '', true);
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
 -- fingerprint of everything the backfill writes (compared by the job before and after a second run)
-select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::text, '') || name_ar, ',' order by id)
+select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::text, '') || name_ar || is_control::text, ',' order by id)
                        from public.accounts), '')
            || coalesce((select string_agg(id::text || coalesce(branch_id::text, '') || key || account_id::text, ',' order by id)
                           from public.account_mappings), '')

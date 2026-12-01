@@ -220,6 +220,7 @@ erDiagram
         text currency "SDG / USD"
         text normal_balance "debit / credit"
         text system_key UK "cash, ar, ap, inventory ..."
+        boolean is_control "حساب مراقبة: بلا قيد يدوي ولا رصيد افتتاحي مباشر"
         boolean is_active
     }
     account_mappings {
