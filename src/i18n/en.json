@@ -122,7 +122,7 @@
         "invalid": "Add at least two lines"
       },
       "rows": {
-        "too_many_lines": "More than 1000 lines — split them",
+        "too_many_lines": "This batch has more rows than one entry can take — reduce them",
         "invalid": "No valid lines"
       },
       "reason": {
@@ -145,6 +145,18 @@
       },
       "from": {
         "after_to": "The start date is after the end date — fix the period"
+      },
+      "import_id": {
+        "conflict": "This import changed or was undone — check the rows again, then apply"
+      },
+      "batch_count": {
+        "conflict": "The rows were split differently since the import started — check the rows again, then apply"
+      },
+      "batch_no": {
+        "out_of_order": "Batches are applied in order — continue the import from the next batch"
+      },
+      "opening": {
+        "nothing_to_undo": "No opening balances are applied for this year"
       }
     }
   },
@@ -712,7 +724,21 @@
       "applied": "Opening balances applied in entry {number}",
       "alreadyApplied": "Opening balances were already applied for this year",
       "rowError": "Row {n}: {message}",
-      "applyConfirm": "Apply the opening balances? One entry is posted and cannot be repeated for this year."
+      "applyConfirm": "Apply the opening balances? One entry is posted and cannot be repeated for this year.",
+      "applyConfirmBatches": "Apply the opening balances? There are many rows, so they go in {count} batches, one entry each, and cannot be repeated for this year.",
+      "appliedMany": "Opening balances applied in {count} entries, the last one {number}",
+      "checking": "Checking the rows…",
+      "progress": "Applying: batch {n} of {count}",
+      "progressHint": "keep this page open until it finishes",
+      "incomplete": "Applying stopped before the end: {applied} of {count} batches are in and will not be repeated. Continue from batch {next}.",
+      "resumeFound": "These same rows were being applied before and did not finish — continue from batch {next} of {count}.",
+      "resume": "Continue the import",
+      "tooManyRows": "More than {max} rows — they cannot be imported at once, contact us",
+      "undo": "Undo the opening balances",
+      "undoWarning": "Every opening-balance entry of this year is reversed by an entry on the same date, so balances return to what they were before the import. You can import them again afterwards.",
+      "undoReason": "Reason for the undo",
+      "undoHint": "The reason is kept in the activity log",
+      "undone": "Opening balances undone ({count} entries). You can import them again."
     },
     "openingWarning": "The opening balances account (3214) is not zero: {amount} {side} — review the opening balances",
     "openingWarningLink": "Opening balances",

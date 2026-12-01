@@ -207,6 +207,38 @@ test.describe("accounting flows (need the database)", () => {
     await expect(dialog.getByText(/المجموعة 551 ممتلئة/)).toBeVisible();
   });
 
+  test("owner imports opening balances in two batches (test batch size 2), then undoes them", async ({ page }) => {
+    // The e2e server sets MIZAN_E2E_OPENING_BATCH_SIZE=2 (playwright.config.ts), so three rows make two batches.
+    const companyUrl = await ownerWithCompany(page, "obb");
+    await page.goto(`${companyUrl}/accounting/opening`);
+    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2111\t\t\t300");
+    await page.getByRole("button", { name: "حوّل إلى سطور" }).click();
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(0);
+    await page.getByRole("button", { name: "طبّق", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "طبّق" });
+    await expect(confirm).toContainText("2 دفعات");
+    await confirm.getByRole("button", { name: "طبّق" }).click();
+    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية في 2 قيود/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("opening-warning")).toContainText("300.00");
+
+    // checking the same rows again: the year already has its opening balances
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByText("طُبّقت الأرصدة الافتتاحية لهذه السنة من قبل")).toBeVisible({ timeout: 20_000 });
+
+    await page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" }).click();
+    const undo = page.getByRole("dialog", { name: "تراجع عن الأرصدة الافتتاحية" });
+    await expect(undo).toContainText("سيُعكس كل قيد");
+    await undo.getByLabel("سبب التراجع").fill("الملف فيه خطأ");
+    await undo.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" }).click();
+    await expect(page.getByText(/تم التراجع عن الأرصدة الافتتاحية \(2 قيود\)/)).toBeVisible({ timeout: 20_000 });
+
+    // a fresh import is accepted again
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
+  });
+
   test("merchant «دفعت مصروف» shows «دفعت مصروف كهرباء» in latest activity, never «سند صرف»", async ({ page }) => {
     const companyUrl = await ownerWithCompany(page, "exp");
     await page.getByRole("link", { name: "دفعت مصروف" }).first().click();

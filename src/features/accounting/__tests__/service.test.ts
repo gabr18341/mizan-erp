@@ -231,3 +231,25 @@ describe("fix round 1", () => {
     expect(csv).toContain("'-5 note");
   });
 });
+
+describe("accountingService opening balances (batches)", () => {
+  const IMP = "66666666-6666-4666-8666-666666666666";
+  it("sends one batch in the RPC's batch form", async () => {
+    const repo = fakeRepo({ openingBalancesApply: vi.fn(async () => ok({ entry_id: D })) });
+    await makeAccountingService(repo).applyOpening({
+      companyId: C, importId: IMP, batchNo: 2, batchCount: 3,
+      rows: [{ accountCode: "1111", branch: "MAIN", debit: "100.5" }, { accountCode: "3111", credit: "100.5" }],
+    });
+    expect(repo.openingBalancesApply).toHaveBeenCalledWith(C, {
+      import_id: IMP, batch_no: 2, batch_count: 3,
+      rows: [{ account_code: "1111", branch: "MAIN", debit: 100.5 }, { account_code: "3111", credit: 100.5 }],
+    });
+  });
+
+  it("undo passes the reason through", async () => {
+    const repo = fakeRepo({ openingBalancesUndo: vi.fn(async () => ok({ reversed: 2, entry_ids: [] })) });
+    const res = await makeAccountingService(repo).undoOpening({ companyId: C, reason: "خطأ في الملف" });
+    expect(repo.openingBalancesUndo).toHaveBeenCalledWith(C, "خطأ في الملف");
+    expect(res.ok).toBe(true);
+  });
+});

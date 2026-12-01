@@ -188,11 +188,21 @@ export const openingRowSchema = z.object({
   credit: optionalAmount(4),
 });
 
+/**
+ * One batch of an opening-balances import (T002 follow-up B): the RPC takes {import_id, batch_no, batch_count, rows}.
+ * The screen splits the list into batches of at most 900 rows (opening-import.ts); 1000 is the engine's cap per entry.
+ */
 export const openingSchema = z.object({
   companyId: z.uuid(),
+  importId: z.uuid(),
+  batchNo: z.number().int().min(1).max(50),
+  batchCount: z.number().int().min(1).max(50),
   rows: z.array(openingRowSchema).min(1).max(1000),
-});
+}).refine((v) => v.batchNo <= v.batchCount, { path: ["batchNo"], message: "invalid" });
 export type OpeningInput = z.infer<typeof openingSchema>;
+
+export const undoOpeningSchema = z.object({ companyId: z.uuid(), reason: text(500) });
+export type UndoOpeningInput = z.infer<typeof undoOpeningSchema>;
 
 // ------------------------------------------------------------------ reports (query string)
 

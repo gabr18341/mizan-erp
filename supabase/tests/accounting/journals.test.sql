@@ -912,7 +912,7 @@ begin
     return next ok(not has_function_privilege('anon', v_fn, 'execute'), v_fn || ' not executable by anon');
   end loop;
   foreach v_fn in array array['private.post_journal(uuid, uuid, date, text, uuid, text, jsonb)',
-                              'private.reverse_journal(uuid, uuid, date, text)', 'private.ensure_fiscal_year(uuid, date)'] loop
+                              'private.reverse_journal(uuid, uuid, date, text, boolean)', 'private.ensure_fiscal_year(uuid, date)'] loop
     return next ok(not has_function_privilege('authenticated', v_fn, 'execute') and not has_function_privilege('anon', v_fn, 'execute'),
       v_fn || ' not executable by API roles');
   end loop;

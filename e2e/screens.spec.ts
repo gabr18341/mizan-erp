@@ -27,6 +27,10 @@ const PAGES = [
   // T002 Task 8b: branch reconciliation and a by-branch balance sheet with the reclassified 1155 and the warning.
   ["interbranch", "/design/interbranch"],
   ["branch-balance-sheet", "/design/branch-balance-sheet"],
+  // T002 follow-up B: opening balances in batches -- applying (batch 2 of 5), interrupted (resume), the owner's undo dialog.
+  ["opening-progress", "/design/opening?state=progress"],
+  ["opening-interrupted", "/design/opening?state=interrupted"],
+  ["opening-undo-dialog", "/design/opening?state=undo"],
 ] as const;
 
 for (const [size, viewport] of Object.entries(SIZES)) {

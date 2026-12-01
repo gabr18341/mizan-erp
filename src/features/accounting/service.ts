@@ -28,6 +28,7 @@ import type {
   ReverseJournalInput,
   SetExchangeRateInput,
   TaxInput,
+  UndoOpeningInput,
   VoucherInput,
 } from "./schemas";
 
@@ -98,6 +99,7 @@ export function makeAccountingService(repo: AccountingRepo) {
     recentExpenses: (companyId: string, limit = 10): Promise<VoucherRow[]> =>
       repo.listVouchers(companyId, { limit, types: ["expense"], statuses: ["posted", "cancelled"] }),
     listFiscalYears: (companyId: string) => repo.listFiscalYears(companyId),
+    hasOpeningEntries: (companyId: string, from: string, to: string) => repo.hasOpeningEntries(companyId, from, to),
     listTaxes: (companyId: string) => repo.listTaxes(companyId),
 
     async currentRate(companyId: string, now = Date.now()): Promise<RateInfo | null> {
@@ -235,6 +237,7 @@ export function makeAccountingService(repo: AccountingRepo) {
     // ---------------------------------------------------------------- opening balances
     validateOpening: (i: OpeningInput): Res => repo.openingBalancesValidate(i.companyId, openingRows(i)),
     applyOpening: (i: OpeningInput): Res => repo.openingBalancesApply(i.companyId, openingRows(i)),
+    undoOpening: (i: UndoOpeningInput): Res => repo.openingBalancesUndo(i.companyId, i.reason),
   };
 }
 
@@ -254,13 +257,19 @@ function journalPayload(i: JournalInput): Json {
   };
 }
 
+/** The batch form of opening_balances_validate / _apply (one batch of one import). */
 function openingRows(i: OpeningInput): Json {
-  return i.rows.map((r) => ({
-    account_code: r.accountCode,
-    ...(r.branch ? { branch: r.branch } : {}),
-    ...(n(r.debit) ? { debit: n(r.debit)! } : {}),
-    ...(n(r.credit) ? { credit: n(r.credit)! } : {}),
-  }));
+  return {
+    import_id: i.importId,
+    batch_no: i.batchNo,
+    batch_count: i.batchCount,
+    rows: i.rows.map((r) => ({
+      account_code: r.accountCode,
+      ...(r.branch ? { branch: r.branch } : {}),
+      ...(n(r.debit) ? { debit: n(r.debit)! } : {}),
+      ...(n(r.credit) ? { credit: n(r.credit)! } : {}),
+    })),
+  };
 }
 
 async function saveAndPostVoucher(repo: AccountingRepo, companyId: string, payload: Record<string, Json>): Res {

@@ -20,6 +20,7 @@ import {
   reverseJournalSchema,
   setExchangeRateSchema,
   taxSchema,
+  undoOpeningSchema,
   voucherSchema,
 } from "./schemas";
 
@@ -102,4 +103,8 @@ export async function validateOpeningAction(input: z.input<typeof openingSchema>
 
 export async function applyOpeningAction(input: z.input<typeof openingSchema>) {
   return run(openingSchema, input, accountingService.applyOpening);
+}
+
+export async function undoOpeningAction(input: z.input<typeof undoOpeningSchema>) {
+  return run(undoOpeningSchema, input, accountingService.undoOpening);
 }

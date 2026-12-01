@@ -381,6 +381,38 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     }
                   ]
+                },"opening_import_batches": {
+                  Row: {
+                    "batch_count": number,"batch_no": number,"company_id": string,"created_at": string,"created_by": string,"entry_id": string,"fiscal_year_id": string,"import_id": string,"result": Json,"row_count": number,"rows_md5": string,"undone_at": string | null,"undone_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "batch_count": number,"batch_no": number,"company_id": string,"created_at"?: string,"created_by": string,"entry_id": string,"fiscal_year_id": string,"import_id": string,"result": Json,"row_count": number,"rows_md5": string,"undone_at"?: string | null,"undone_by"?: string | null
+                  }
+                  Update: {
+                    "batch_count"?: number,"batch_no"?: number,"company_id"?: string,"created_at"?: string,"created_by"?: string,"entry_id"?: string,"fiscal_year_id"?: string,"import_id"?: string,"result"?: Json,"row_count"?: number,"rows_md5"?: string,"undone_at"?: string | null,"undone_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "opening_import_batches_company_id_entry_id_fkey"
+      columns: ["company_id","entry_id"]
+isOneToOne: true
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "opening_import_batches_company_id_fiscal_year_id_fkey"
+      columns: ["company_id","fiscal_year_id"]
+isOneToOne: false
+      referencedRelation: "fiscal_years"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "opening_import_batches_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"plans": {
                   Row: {
                     "code": string,"created_at": string,"currency": string,"is_active": boolean,"max_branches": number,"max_terminals": number | null,"max_users": number | null,"name": string,"price_monthly": number
@@ -744,6 +776,9 @@ isOneToOne: false
                            },
 "opening_balances_apply":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"opening_balances_undo":
+{ Args: { "p_company_id": string,"p_reason": string }; Returns: Json
                            },
 "opening_balances_validate":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json

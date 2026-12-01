@@ -161,3 +161,18 @@ describe("pickers follow the server rules (final review S2 / I3)", () => {
     expect(TAX_ACCOUNT_KEY).toEqual({ liability: "tax_output", asset: "tax_input" });
   });
 });
+
+describe("openingSchema (one batch)", () => {
+  it("takes an import id, batch numbers 1..50 with batch_no <= batch_count, 1..1000 rows", async () => {
+    const { openingSchema, undoOpeningSchema } = await import("../schemas");
+    const base = { companyId: "11111111-1111-4111-8111-111111111111", importId: "66666666-6666-4666-8666-666666666666",
+      batchNo: 1, batchCount: 2, rows: [{ accountCode: "1111", debit: "5" }] };
+    expect(openingSchema.safeParse(base).success).toBe(true);
+    expect(openingSchema.safeParse({ ...base, batchNo: 3 }).success).toBe(false);
+    expect(openingSchema.safeParse({ ...base, batchCount: 51 }).success).toBe(false);
+    expect(openingSchema.safeParse({ ...base, importId: "x" }).success).toBe(false);
+    expect(openingSchema.safeParse({ ...base, rows: [] }).success).toBe(false);
+    expect(undoOpeningSchema.safeParse({ companyId: base.companyId, reason: "" }).success).toBe(false);
+    expect(undoOpeningSchema.safeParse({ companyId: base.companyId, reason: "خطأ" }).success).toBe(true);
+  });
+});

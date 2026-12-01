@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
+import type { FormEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -10,24 +11,51 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
-import { applyOpeningAction, validateOpeningAction } from "../actions";
+import { applyOpeningAction, undoOpeningAction, validateOpeningAction } from "../actions";
 import { keyOfSent, sentKeys } from "./line-index";
 import { parseOpeningText } from "./opening-text";
 import { fmt } from "./format";
 import { OpeningWarning } from "./OpeningWarning";
+import {
+  OPENING_BATCH_SIZE,
+  OPENING_MAX_BATCHES,
+  applyOpeningBalances,
+  planFor,
+  saveImport,
+  validateOpeningPlan,
+} from "./opening-import";
+import type { BatchCall, BatchResult, OpeningPlan, RowError } from "./opening-import";
 
 type Row = { key: number; accountCode: string; branch: string; debit: string; credit: string };
+type SentRow = { accountCode: string; branch?: string; debit: string; credit: string };
 const blank = (key: number): Row => ({ key, accountCode: "", branch: "", debit: "", credit: "" });
-type RowError = { row: number; field: string; code: string };
+
+/** Where the import stands. `stopped` keeps the plan: «تابع الاستيراد» resumes from `nextBatch` with the same import id. */
+export type OpeningPhase =
+  | { kind: "idle" }
+  | { kind: "checking" }
+  | { kind: "checked"; difference: string; warnings: { code: string }[]; nextBatch: number }
+  | { kind: "applying"; batchNo: number; batchCount: number }
+  | { kind: "stopped"; nextBatch: number; batchCount: number; failure?: BatchResult }
+  | { kind: "done"; number: string; batchCount: number; warnings: { code: string }[] };
 
 /**
- * Opening balances (accountant): type or paste rows (account code, branch code, debit, credit); «افحص» runs
- * opening_balances_validate and lists row errors and the difference that goes to 3214; «طبّق» posts the one entry.
+ * Opening balances (accountant): type or paste rows (account code, branch code, debit, credit); «افحص» validates every
+ * batch (at most 900 rows each) and lists row errors and the difference that goes to 3214; «طبّق» posts one entry per
+ * batch, in order, showing «الدفعة 2 من 5». An interrupted import resumes («تابع الاستيراد») with the same import id, so
+ * nothing is posted twice. The owner can undo the whole opening of the year («تراجع عن الأرصدة الافتتاحية»).
  */
-export function OpeningBalances({ companyId, blockedCodes = [] }: {
+export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false, hasOpening = false, batchSize, preview }: {
   companyId: string;
   /** Codes the RPC refuses as opening rows (3213, 3214, 1155): flagged before sending; the RPC still decides. */
   blockedCodes?: string[];
+  isOwner?: boolean;
+  /** The current year already has posted opening entries (the undo is offered to the owner). */
+  hasOpening?: boolean;
+  /** Rows per batch; defaults to 900. Only the e2e server passes a smaller value. */
+  batchSize?: number;
+  /** Design preview only: render one of the import states with sample rows. */
+  preview?: { phase: OpeningPhase; rows?: SentRow[]; undoOpen?: boolean };
 }) {
   const t = useTranslations("accounting.opening");
   const tf = useTranslations("errors.field");
@@ -37,72 +65,153 @@ export function OpeningBalances({ companyId, blockedCodes = [] }: {
   const check = useActionForm(validateOpeningAction);
   const apply = useActionForm(applyOpeningAction);
   const { message } = useErrorMessages();
-  const [rows, setRows] = useState<Row[]>([blank(0), blank(1)]);
-  const [nextKey, setNextKey] = useState(2);
+  const initialRows = preview?.rows?.map((r, i) => ({ key: i, accountCode: r.accountCode, branch: r.branch ?? "", debit: r.debit, credit: r.credit }));
+  const [rows, setRows] = useState<Row[]>(initialRows ?? [blank(0), blank(1)]);
+  const [nextKey, setNextKey] = useState(initialRows?.length ?? 2);
   const [paste, setPaste] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const [localErrors, setLocalErrors] = useState<RowError[]>([]);
-
-  /** Row errors the browser can see without asking (system accounts); 1-based over the sent rows, like the RPC's. */
-  function precheck(): boolean {
-    const sent = rows.filter(isSent);
-    const errs = sent.flatMap((r, i) =>
-      blockedCodes.includes(r.accountCode.trim()) ? [{ row: i + 1, field: "account", code: "not_allowed" }] : []);
-    setSubmittedKeys(sentKeys(rows, isSent, (r) => r.key));
-    setLocalErrors(errs);
-    return errs.length === 0;
-  }
+  const [undoing, setUndoing] = useState(!!preview?.undoOpen);
+  const [undone, setUndone] = useState<number | null>(null);
+  const [rowErrors, setRowErrors] = useState<RowError[]>([]);
+  const [failure, setFailure] = useState<BatchResult | undefined>();
+  const [alreadyApplied, setAlreadyApplied] = useState(false);
+  const [tooMany, setTooMany] = useState(false);
+  const [phase, setPhase] = useState<OpeningPhase>(preview?.phase ?? { kind: "idle" });
+  const [plan, setPlan] = useState<OpeningPlan<SentRow> | null>(null);
+  const [resumed, setResumed] = useState(false);
+  // Which on-screen row each sent row is, frozen at check (server {row: n} counts over the sent list).
+  const [submittedKeys, setSubmittedKeys] = useState<number[]>([]);
 
   const isSent = (r: Row) => !!(r.accountCode || r.debit || r.credit);
-  // Which on-screen row each sent row is, frozen at submit (server {row: n} and zod "rows.i" refer to the sent list).
-  const [submittedKeys, setSubmittedKeys] = useState<number[]>([]);
-  const input = () => {
-    setSubmittedKeys(sentKeys(rows, isSent, (r) => r.key));
-    return inputRows();
-  };
-  const inputRows = () => ({
-    companyId,
-    rows: rows
-      .filter(isSent)
-      .map((r) => ({ accountCode: r.accountCode.trim(), branch: r.branch.trim() || undefined, debit: r.debit, credit: r.credit })),
-  });
+  const sentRows = (): SentRow[] => rows.filter(isSent)
+    .map((r) => ({ accountCode: r.accountCode.trim(), branch: r.branch.trim() || undefined, debit: r.debit, credit: r.credit }));
 
-  const checked = !localErrors.length && check.result?.ok ? (check.result.data as {
-    valid: boolean; errors: RowError[]; difference?: number; already_applied?: boolean; warnings?: { code: string }[];
-  }) : null;
-  const applied = apply.result?.ok ? (apply.result.data as { number: string; warnings?: { code: string }[] }) : null;
-  const rowErrors: RowError[] = localErrors.length ? localErrors : checked?.errors ?? ((apply.result && !apply.result.ok
-    ? (apply.result.detail as { errors?: RowError[] } | undefined)?.errors?.filter((e) => e.row !== undefined) : undefined) ?? []);
+  const validateBatch: BatchCall<SentRow> = (p) => check.submit({ companyId, ...p });
+  const applyBatch: BatchCall<SentRow> = (p) => apply.submit({ companyId, ...p });
+
+  function reset() {
+    setRowErrors([]); setFailure(undefined); setAlreadyApplied(false); setTooMany(false); setUndone(null); setResumed(false);
+  }
+
+  /** Any edit after a check invalidates it (the plan describes the rows that were checked). */
+  function edited() {
+    if (phase.kind === "checked" || phase.kind === "done") { setPhase({ kind: "idle" }); setPlan(null); }
+  }
+
+  async function onCheck() {
+    reset();
+    const sent = sentRows();
+    setSubmittedKeys(sentKeys(rows, isSent, (r) => r.key));
+    // Row errors the browser can see without asking (system accounts); 1-based over the sent rows, like the RPC's.
+    const local = sent.flatMap((r, i) => (blockedCodes.includes(r.accountCode) ? [{ row: i + 1, field: "account", code: "not_allowed" }] : []));
+    if (local.length) { setRowErrors(local); setPhase({ kind: "idle" }); return; }
+    if (!sent.length) { setFailure({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "rows", code: "invalid" }] } }); return; }
+    const { plan: p, resumed: saved } = planFor(companyId, sent, batchSize ?? OPENING_BATCH_SIZE);
+    if (p.batchCount > OPENING_MAX_BATCHES) { setTooMany(true); return; }
+    setPlan(p);
+    setPhase({ kind: "checking" });
+    const out = await validateOpeningPlan(p, validateBatch);
+    if (!out.ok) {
+      setRowErrors(out.rowErrors);
+      setAlreadyApplied(out.alreadyApplied);
+      setFailure(out.failure);
+      setPhase({ kind: "idle" });
+      return;
+    }
+    const next = Math.min(out.resumeFrom, p.batchCount);
+    if (saved || out.resumeFrom > 1) {
+      // the same rows were being imported in this browser and did not finish: resume with the same import id
+      setResumed(true);
+      setPhase({ kind: "stopped", nextBatch: next, batchCount: p.batchCount });
+      return;
+    }
+    setPhase({ kind: "checked", difference: out.difference, warnings: out.warnings, nextBatch: 1 });
+  }
+
+  async function run(from: number) {
+    if (!plan) return;
+    reset();
+    saveImport(companyId, { importId: plan.importId, fingerprint: plan.fingerprint, batchSize: plan.batchSize, batchCount: plan.batchCount, applied: from - 1 });
+    const out = await applyOpeningBalances(plan, applyBatch, {
+      from,
+      onProgress: (batchNo, batchCount) => setPhase({ kind: "applying", batchNo, batchCount }),
+      onApplied: (batchNo) => saveImport(companyId, { importId: plan.importId, fingerprint: plan.fingerprint, batchSize: plan.batchSize, batchCount: plan.batchCount, applied: batchNo }),
+    });
+    if (out.status === "done") {
+      saveImport(companyId, null);
+      const data = out.last.data as { number?: string; warnings?: { code: string }[] };
+      setPhase({ kind: "done", number: data.number ?? "", batchCount: plan.batchCount, warnings: data.warnings ?? [] });
+      router.refresh();
+      return;
+    }
+    setRowErrors(out.rowErrors);
+    if (isImportConflict(out.failure)) {
+      // the server no longer knows this import as ours (changed rows, undone): start over with a new check
+      saveImport(companyId, null);
+      setPlan(null);
+      setFailure(out.failure);
+      setPhase({ kind: "idle" });
+      return;
+    }
+    if (out.failure && !out.failure.ok && out.failure.code === "DUPLICATE") {
+      saveImport(companyId, null);
+      setAlreadyApplied(true);
+      setPhase({ kind: "idle" });
+      return;
+    }
+    setPhase({ kind: "stopped", nextBatch: out.nextBatch, batchCount: plan.batchCount, failure: out.failure });
+    if (out.applied > from - 1) router.refresh();
+  }
+
   const errText = (e: RowError) => (tf.has(e.code) ? tf(e.code) : tf("invalid"));
-  const update = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  // Client-side zod errors index sent rows from 0 ("rows.0.debit"); server errors from 1 ({row: 1}); both map to the UI row.
-  const clientErr = (key: number) => {
-    const r = apply.result && !apply.result.ok ? apply.result : check.result;
-    if (!r || r.ok) return undefined;
-    const errs = (r.detail as { errors?: { field: string }[] } | undefined)?.errors ?? [];
-    return errs.some((e) => {
-      const m = /^rows\.(\d+)\./.exec(e.field);
-      return m !== null && keyOfSent(submittedKeys, Number(m[1]), 0) === key;
-    }) ? tf("invalid") : undefined;
-  };
+  const update = (key: number, patch: Partial<Row>) => { edited(); setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r))); };
   const uiRow = (sentRow: number) => {
     const key = keyOfSent(submittedKeys, sentRow, 1);
     return key === undefined ? sentRow : rows.findIndex((r) => r.key === key) + 1;
   };
-
-  const serverError = check.pending || apply.pending ? null : message(apply.result ?? check.result);
+  const failText = (r: BatchResult | undefined): string | null => {
+    if (!r || r.ok) return null;
+    if (r.code === "NETWORK") return null;   // shown as the interrupted state
+    return message(r as never);
+  };
+  const busy = phase.kind === "checking" || phase.kind === "applying";
+  const serverError = phase.kind === "stopped" ? failText(phase.failure) : failText(failure)
+    ?? (failure && !failure.ok && failure.code === "NETWORK" ? message({ ok: false, code: "UNKNOWN" }) : null);
 
   return (
     <div className="mz-stack mz-stack--lg">
       <p className="mz-body">{t("intro")}</p>
       {serverError ? <Banner tone="error">{serverError}</Banner> : null}
-      {applied ? <Banner tone="info">{t("applied", { number: applied.number })}</Banner> : null}
-      {applied ? <OpeningWarning companyId={companyId} warnings={applied.warnings as never} /> : null}
-      {checked?.already_applied ? <Banner tone="warn">{t("alreadyApplied")}</Banner> : null}
-      {checked && checked.valid ? (
-        <Banner tone="info">{t("valid", { difference: `SDG ${fmt(String(checked.difference ?? 0))}` })}</Banner>
+      {tooMany ? <Banner tone="error">{t("tooManyRows", { max: OPENING_MAX_BATCHES * (batchSize ?? OPENING_BATCH_SIZE) })}</Banner> : null}
+      {undone !== null ? <Banner tone="info">{t("undone", { count: undone })}</Banner> : null}
+      {phase.kind === "done" ? (
+        <Banner tone="info">
+          {phase.batchCount > 1 ? t("appliedMany", { count: phase.batchCount, number: phase.number }) : t("applied", { number: phase.number })}
+        </Banner>
       ) : null}
-      {checked && checked.valid ? <OpeningWarning companyId={companyId} warnings={checked.warnings as never} /> : null}
+      {phase.kind === "done" ? <OpeningWarning companyId={companyId} warnings={phase.warnings as never} /> : null}
+      {alreadyApplied ? <Banner tone="warn">{t("alreadyApplied")}</Banner> : null}
+      {phase.kind === "checked" ? (
+        <Banner tone="info">{t("valid", { difference: `SDG ${fmt(phase.difference)}` })}</Banner>
+      ) : null}
+      {phase.kind === "checked" ? <OpeningWarning companyId={companyId} warnings={phase.warnings as never} /> : null}
+      {phase.kind === "checking" ? <Banner tone="info">{t("checking")}</Banner> : null}
+      {phase.kind === "applying" ? (
+        <Banner tone="info">
+          <span data-testid="opening-progress">{t("progress", { n: phase.batchNo, count: phase.batchCount })}</span>
+          {" — "}{t("progressHint")}
+        </Banner>
+      ) : null}
+      {phase.kind === "stopped" ? (
+        <Banner tone="warn" action={
+          <Button variant="primary" disabled={busy || !plan && !preview} onClick={() => run(phase.nextBatch)}>{t("resume")}</Button>
+        }>
+          <span data-testid="opening-interrupted">
+            {resumed ? t("resumeFound", { next: phase.nextBatch, count: phase.batchCount })
+              : t("incomplete", { applied: phase.nextBatch - 1, count: phase.batchCount, next: phase.nextBatch })}
+          </span>
+        </Banner>
+      ) : null}
       {rowErrors.length ? (
         <Banner tone="error">
           <ul className="mz-list" style={{ gap: 0 }}>
@@ -117,8 +226,9 @@ export function OpeningBalances({ companyId, blockedCodes = [] }: {
         <div className="mz-stack">
           <Field as="textarea" label={t("paste")} hint={t("pasteHint")} value={paste} dir="ltr" onChange={(e) => setPaste(e.target.value)} />
           <div className="mz-row">
-            <Button disabled={!paste.trim()} onClick={() => {
+            <Button disabled={!paste.trim() || busy} onClick={() => {
               const parsed = parseOpeningText(paste);
+              edited();
               setRows(parsed.map((r, i) => ({ key: nextKey + i, accountCode: r.accountCode, branch: r.branch ?? "", debit: r.debit ?? "", credit: r.credit ?? "" })));
               setNextKey((k) => k + parsed.length);
               setPaste("");
@@ -143,7 +253,7 @@ export function OpeningBalances({ companyId, blockedCodes = [] }: {
             <tbody>
               {rows.map((r, i) => {
                 const n = i + 1;
-                const bad = rowErrors.some((e) => keyOfSent(submittedKeys, e.row, 1) === r.key) || !!clientErr(r.key);
+                const bad = rowErrors.some((e) => keyOfSent(submittedKeys, e.row, 1) === r.key);
                 return (
                   <tr key={r.key} className={bad ? "is-selected" : undefined}>
                     <td><span className="mz-code">{n}</span></td>
@@ -154,12 +264,12 @@ export function OpeningBalances({ companyId, blockedCodes = [] }: {
                         </label>
                         <input id={`${ids}-${f}-${r.key}`} className="mz-field__input" dir="ltr" autoComplete="off"
                           inputMode={f === "debit" || f === "credit" || f === "accountCode" ? "decimal" : undefined}
-                          aria-invalid={bad ? true : undefined}
+                          aria-invalid={bad ? true : undefined} disabled={busy}
                           value={r[f]} onChange={(e) => update(r.key, { [f]: e.target.value })} style={{ minWidth: 110 }} />
                       </td>
                     ))}
                     <td>
-                      <Button variant="ghost" disabled={rows.length <= 1} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>
+                      <Button variant="ghost" disabled={rows.length <= 1 || busy} onClick={() => { edited(); setRows((rs) => rs.filter((x) => x.key !== r.key)); }}>
                         <span aria-hidden="true">×</span><span className="mz-sr">{t("removeRow", { n })}</span>
                       </Button>
                     </td>
@@ -170,31 +280,79 @@ export function OpeningBalances({ companyId, blockedCodes = [] }: {
           </table>
         </div>
         <div className="mz-row" style={{ marginBlockStart: "var(--space-4)" }}>
-          <Button onClick={() => { setRows((rs) => [...rs, blank(nextKey)]); setNextKey((k) => k + 1); }}>{t("addRow")}</Button>
+          <Button disabled={busy} onClick={() => { edited(); setRows((rs) => [...rs, blank(nextKey)]); setNextKey((k) => k + 1); }}>{t("addRow")}</Button>
         </div>
       </Card>
 
       <div className="mz-row">
-        <Button disabled={check.pending} onClick={() => { if (precheck()) check.submit(input()); }}>{t("check")}</Button>
-        <Button variant="primary" disabled={!checked?.valid || checked.already_applied || apply.pending}
-          onClick={() => setConfirming(true)}>
+        <Button disabled={busy} onClick={onCheck}>{t("check")}</Button>
+        <Button variant="primary" disabled={phase.kind !== "checked" || busy} onClick={() => setConfirming(true)}>
           {t("apply")}
         </Button>
+        {isOwner && (hasOpening || preview?.undoOpen) ? (
+          <Button variant="danger" disabled={busy} onClick={() => { setUndone(null); setUndoing(true); }}>{t("undo")}</Button>
+        ) : null}
       </div>
 
       <Dialog open={confirming} onClose={() => setConfirming(false)} title={t("apply")} closeLabel={c("back")}>
         <div className="mz-stack">
-          <p className="mz-body">{t("applyConfirm")}</p>
+          <p className="mz-body">
+            {plan && plan.batchCount > 1 ? t("applyConfirmBatches", { count: plan.batchCount }) : t("applyConfirm")}
+          </p>
           <div className="mz-row">
-            <Button variant="primary" disabled={apply.pending} onClick={async () => {
-              if (!precheck()) { setConfirming(false); return; }
-              const res = await apply.submit(input());
+            <Button variant="primary" disabled={busy} onClick={() => {
               setConfirming(false);
-              if (res?.ok) router.refresh();
+              void run(phase.kind === "checked" ? phase.nextBatch : 1);
             }}>{t("apply")}</Button>
           </div>
         </div>
       </Dialog>
+
+      <UndoDialog companyId={companyId} open={undoing} onClose={() => setUndoing(false)} onDone={(count) => {
+        setUndoing(false);
+        saveImport(companyId, null);
+        setPlan(null);
+        reset();
+        setPhase({ kind: "idle" });
+        setUndone(count);
+        router.refresh();
+      }} />
     </div>
+  );
+}
+
+const isImportConflict = (r: BatchResult | undefined) => !!r && !r.ok
+  && !!(r.detail as { errors?: { field: string; code: string }[] } | undefined)?.errors
+    ?.some((e) => (e.field === "import_id" || e.field === "batch_count") && e.code === "conflict");
+
+/** Owner only: reverses every opening entry of the year (the RPC checks the role and the reason). */
+function UndoDialog({ companyId, open, onClose, onDone }: {
+  companyId: string; open: boolean; onClose: () => void; onDone: (reversed: number) => void;
+}) {
+  const t = useTranslations("accounting.opening");
+  const c = useTranslations("common");
+  const undo = useActionForm(undoOpeningAction);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const reason = String(new FormData(e.currentTarget).get("reason") ?? "");
+    const res = await undo.submit({ companyId, reason });
+    if (res?.ok) onDone(Number((res.data as { reversed?: number } | null)?.reversed ?? 0));
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} title={t("undo")} closeLabel={c("back")}>
+      {open ? (
+        <form onSubmit={onSubmit} className="mz-stack">
+          {undo.error ? <Banner tone="error">{undo.error}</Banner> : null}
+          <Banner tone="warn">{t("undoWarning")}</Banner>
+          <Field as="textarea" label={t("undoReason")} name="reason" required maxLength={500} hint={t("undoHint")}
+            error={undo.fields.reason} />
+          <div className="mz-row">
+            <Button variant="danger" type="submit" disabled={undo.pending}>{t("undo")}</Button>
+          </div>
+        </form>
+      ) : null}
+    </Dialog>
   );
 }

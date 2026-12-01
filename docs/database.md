@@ -206,6 +206,8 @@ erDiagram
     cash_accounts ||--o{ vouchers : "سندات"
     vouchers ||--o{ voucher_allocations : "تخصيص لمستندات"
     accounts ||--o{ taxes : "حسابا الضريبة"
+    journal_entries ||--o| opening_import_batches : "قيد دفعة افتتاحية"
+    fiscal_years ||--o{ opening_import_batches : "سنة الاستيراد"
 
     accounts {
         uuid id PK
@@ -306,6 +308,19 @@ erDiagram
         boolean is_inclusive
         uuid account_out FK
         uuid account_in FK
+    }
+    opening_import_batches {
+        uuid company_id PK
+        uuid import_id PK
+        int batch_no PK
+        int batch_count
+        uuid fiscal_year_id FK
+        int row_count
+        text rows_md5 "لمقارنة إعادة الإرسال"
+        uuid entry_id FK
+        jsonb result "تُعاد عند التكرار"
+        uuid created_by
+        timestamptz undone_at "التراجع لا يحذف"
     }
 ```
 

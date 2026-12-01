@@ -31,6 +31,12 @@ describe("accountingRepo", () => {
     });
   });
 
+  it("calls opening_balances_undo with the reason", async () => {
+    db.rpc.mockResolvedValue({ data: { reversed: 1, entry_ids: ["e"] }, error: null });
+    expect(await accountingRepo.openingBalancesUndo(C, "سبب")).toMatchObject({ ok: true, data: { reversed: 1 } });
+    expect(db.rpc).toHaveBeenCalledWith("opening_balances_undo", { p_company_id: C, p_reason: "سبب" });
+  });
+
   it("calls the seven report RPCs with p_filters", async () => {
     db.rpc.mockResolvedValue({ data: { rows: [] }, error: null });
     await accountingRepo.reportBalanceSheet(C, { as_of: "2026-11-30" });
