@@ -205,8 +205,9 @@ begin
   perform tests.set_claims((x ->> 'user')::uuid);
   return next is((select count(*)::int from public.accounts where company_id = v_x and code = '1133'), 0, 'non-wholesale: no 1133');
   return next is(tests.ob_errs(tests.ob_validate(v_x, jsonb_build_array(tests.ob_row('1133', 'debit', 5)))), '1:account:not_found', 'its opening row is simply not found');
-  return next is(tests.acc_err(format($q$select public.account_upsert(%L, %L)$q$, v_x, '{"code":"1133","name_ar":"x","type":"asset","parent_id":null}'))
-                   -> 0 ->> 'field', 'code', 'the code stays reserved (no way to create a 1133 by hand)');
+  return next is(tests.acc_err(format($q$select public.account_upsert(%L, %L)$q$, v_x,
+      jsonb_build_object('code', '1133', 'name_ar', 'x', 'type', 'asset', 'parent_id', tests.ca_code(v_x, '113')))) @> '[{"field":"code","code":"reserved"}]',
+    true, 'account_upsert cannot create a 1133 in a non-wholesale company (code reserved for the wholesale template)');
 end $$;
 
 -- the pg_exception_detail of a failing statement (null when it succeeds)
@@ -341,4 +342,96 @@ begin
   return next is(tests.ca_flagged(v_w) || '|' || tests.ca_flagged(v_s) || '|' || tests.ca_flagged(v_e),
                  '1131,1133,1141,2111|1131,1141,2111|1131,1141,2111', 'flags unchanged');
   return next is((select is_control from public.accounts where id = tests.ca_code(v_w, '1132')), false, 'an edited ordinary account stays unflagged');
+end $$;
+
+-- ------------------------------------------------------------------ account_mapping_set: the rule follows the role (R11)
+create or replace function tests.test_ctl_09_mapping_follows_role()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.vc_new('ctl9@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid; v_box uuid := (r ->> 'box')::uuid;
+  v_k text; v_code text; v_par text; v_typ text; v_old uuid; v_new uuid; v_cust uuid := gen_random_uuid(); v_id uuid;
+  v_h uuid; v_dr uuid; v_b2 uuid; v_n bigint; v_w jsonb; v_wc uuid; v_1133 uuid;
+begin
+  -- ar / ap / inventory: a plain leaf without history is mapped AND flagged; the previous account stays flagged
+  foreach v_k in array array['ar', 'ap', 'inventory'] loop
+    v_code := case v_k when 'ar' then '1139' when 'ap' then '2113' else '1143' end;
+    v_par := case v_k when 'ar' then '113' when 'ap' then '211' else '114' end;
+    v_typ := case v_k when 'ap' then 'liability' else 'asset' end;
+    v_old := tests.acc_id(v_c, v_k);
+    v_new := (public.account_upsert(v_c, jsonb_build_object('code', v_code, 'name_ar', 'بديل ' || v_k, 'type', v_typ,
+                'parent_id', tests.ca_code(v_c, v_par))) ->> 'id')::uuid;
+    return next is((select is_control from public.accounts where id = v_new), false, v_k || ': the new account starts as an ordinary one');
+    perform public.account_mapping_set(v_c, v_k, v_new);
+    return next is((select account_id from public.account_mappings where company_id = v_c and key = v_k and branch_id is null), v_new, v_k || ': mapped');
+    return next is((select is_control from public.accounts where id = v_new), true, v_k || ': the target is now a control account');
+    return next is((select is_control from public.accounts where id = v_old), true, v_k || ': the previous account keeps its flag');
+    return next is((select count(*)::int from audit.log where company_id = v_c and action = 'control_flag_set' and record_id = v_new), 1,
+                   v_k || ': control_flag_set audited once');
+    return next is(tests.acc_err(format($q$select public.journal_save_draft(%L, %L)$q$, v_c,
+        tests.ca_entry(v_c, v_b, tests.jv_line(v_new, 'credit', 10)))), '[{"field":"account_id","code":"control_account","line":2}]'::jsonb,
+      v_k || ': a manual line on the new account is refused');
+    return next is(tests.ob_errs(tests.ob_validate(v_c, jsonb_build_array(tests.ob_row(v_code, 'debit', 5)))), '1:account:control_account',
+      v_k || ': an opening row on it is refused');
+    -- re-mapping to the account that is already control: fine, no second flag audit
+    perform public.account_mapping_set(v_c, v_k, v_old);
+    perform public.account_mapping_set(v_c, v_k, v_new);
+    return next is((select count(*)::int from audit.log where company_id = v_c and action = 'control_flag_set' and record_id = v_new), 1,
+                   v_k || ': re-mapping an already-control account adds no flag audit');
+  end loop;
+  -- a voucher with a party posts to the remapped ar account
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id', v_box, 'party_type', 'customer', 'party_id', v_cust, 'amount', 100));
+  return next is(tests.vc_lines(v_id), '1111:D:100 1139:C:100', 'a customer receipt posts to the new ar account');
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_box, 'party_type', 'supplier', 'party_id', gen_random_uuid(), 'amount', 10));
+  return next is(tests.vc_lines(v_id), '2113:D:10 1111:C:10', 'a supplier payment posts to the new ap account');
+
+  -- a target with history is refused: a posted line, a DRAFT line, a cash box
+  v_h := (public.account_upsert(v_c, jsonb_build_object('code', '1138', 'name_ar', 'له حركة', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '113'))) ->> 'id')::uuid;
+  perform tests.jv_post(v_c, jsonb_build_array(tests.jv_line(tests.acc_id(v_c, 'cash'), 'debit', 7), tests.jv_line(v_h, 'credit', 7)));
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, v_h)),
+    '[{"field":"account_id","code":"control_account_required"}]'::jsonb, 'a target with a posted line is refused');
+  v_dr := (public.account_upsert(v_c, jsonb_build_object('code', '1137', 'name_ar', 'مسودة', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '113'))) ->> 'id')::uuid;
+  perform public.journal_save_draft(v_c, tests.ca_entry(v_c, v_b, tests.jv_line(v_dr, 'credit', 10)));
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, v_dr)),
+    '[{"field":"account_id","code":"control_account_required"}]'::jsonb, 'a target with only a DRAFT line is refused too');
+  return next is((select count(*)::int from public.accounts where id in (v_h, v_dr) and is_control), 0, 'neither was flagged');
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'inventory', %L)$q$, v_c, tests.ca_code(v_c, '1121'))),
+    '[{"field":"account_id","code":"control_account_required"}]'::jsonb, 'a bank / cash account cannot become the inventory account');
+
+  -- any other key may not point at a control account
+  foreach v_k in array array['sales_discount', 'cash_over_short', 'goods_in_transit'] loop
+    return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, %L, %L)$q$, v_c, v_k, tests.ca_code(v_c, '1131'))),
+      '[{"field":"account_id","code":"control_account"}]'::jsonb, v_k || ' => 1131 is refused');
+  end loop;
+
+  -- branch level obeys both rules
+  v_b2 := tests.jv_branch(v_c, 'B2');
+  v_new := (public.account_upsert(v_c, jsonb_build_object('code', '1136', 'name_ar', 'عملاء الفرع', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '113'))) ->> 'id')::uuid;
+  perform public.account_mapping_set(v_c, 'ar', v_new, v_b2);
+  return next is((select is_control from public.accounts where id = v_new), true, 'branch-level ar mapping flags the target');
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'sales_discount', %L, %L)$q$, v_c, tests.ca_code(v_c, '1131'), v_b2)),
+    '[{"field":"account_id","code":"control_account"}]'::jsonb, 'branch-level non-party key => control account refused');
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L, %L)$q$, v_c, v_h, v_b2)),
+    '[{"field":"account_id","code":"control_account_required"}]'::jsonb, 'branch-level ar => account with history refused');
+
+  -- M3: tax accounts may not be control accounts (1133 has no system key)
+  v_w := tests.acc_new_company('ctl9w@x.test', 'wholesale'); v_wc := (v_w ->> 'company')::uuid; v_1133 := tests.ca_code(v_wc, '1133');
+  return next is(tests.acc_err(format($q$select public.tax_upsert(%L, %L)$q$, v_wc,
+      jsonb_build_object('name_ar', 'ض', 'rate', 15, 'is_inclusive', false, 'account_in', v_1133))) @> '[{"field":"account_in","code":"not_allowed"}]',
+    true, 'tax_upsert: a control account (1133) is not a tax account');
+end $$;
+
+-- ------------------------------------------------------------------ M6: a correction path stays open
+create or replace function tests.test_ctl_10_reverse_old_entry()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('ctl10@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid;
+  v_e uuid; v_rev jsonb;
+begin
+  -- posted while 1152 is an ordinary account, flagged later: the reversal (engine path) still works
+  v_e := (public.journal_save_draft(v_c, tests.ca_entry(v_c, v_b, tests.jv_line(tests.ca_code(v_c, '1152'), 'credit', 10))) ->> 'id')::uuid;
+  perform public.journal_post(v_c, v_e);
+  update public.accounts set is_control = true where id = tests.ca_code(v_c, '1152');
+  v_rev := public.journal_reverse(v_c, v_e, 'تصحيح');
+  return next is((select status from public.journal_entries where id = v_e), 'reversed', 'the old entry is reversed');
+  return next is((select status from public.journal_entries where id = (v_rev ->> 'id')::uuid), 'posted', 'the reversal is posted on the control account');
 end $$;

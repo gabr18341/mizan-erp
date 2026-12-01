@@ -159,7 +159,7 @@ test.describe("accounting screens (no database needed)", () => {
     await expect(page.getByRole("button", { name: "رحّل القيد" })).toBeEnabled();
   });
 
-  test("control accounts (T003 Task CA): the journal picker will not take 1141, the chart tags them «مراقبة», opening rows on them are flagged", async ({ page }) => {
+  test("control accounts (T003 Task CA): the journal picker will not take 1141, the chart tags them «مراقبة»", async ({ page }) => {
     await page.goto("/design/journal");
     const picker = page.getByLabel("الحساب — السطر 1", { exact: true });
     const inv = picker.locator("option", { hasText: "1141" });
@@ -167,7 +167,6 @@ test.describe("accounting screens (no database needed)", () => {
     await expect(inv).toBeDisabled();
     await expect(picker.locator("option", { hasText: "1131" })).toBeDisabled();
     await expect(picker.locator("option", { hasText: "5221" })).toBeEnabled();
-    // a browser that forces the value anyway still gets the server's refusal in accountant wording: the sentence exists
     await page.goto("/design/accounts");
     for (const code of ["1131", "1141", "2111"]) await expect(page.getByTestId(`control-tag-${code}`)).toHaveText("مراقبة");
     await expect(page.getByTestId("control-tag-1111")).toHaveCount(0);

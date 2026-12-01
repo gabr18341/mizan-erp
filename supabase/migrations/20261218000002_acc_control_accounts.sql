@@ -5,7 +5,8 @@
 -- Redefinitions are the latest bodies (source file named at each) with the changes marked "CA"; signatures, security definer,
 -- search_path, grants, authorization order, locks, rate-limit hooks and audit calls are unchanged. The engine
 -- (private.post_journal) is NOT touched: entries it posts from documents / vouchers with a party / later stock documents are
--- not affected. Redefined: account_upsert, account_deactivate, journal_save_draft, journal_post, voucher_save_draft,
+-- not affected. Redefined: account_upsert, account_deactivate, account_mapping_set (the rule follows the role: ar / ap / inventory
+-- go to control accounts, other keys never do), tax_upsert (no control tax account), journal_save_draft, journal_post, voucher_save_draft,
 -- voucher_post, private.opening_rows (the row validator shared by opening_balances_validate and opening_balances_apply, so
 -- both RPCs and both forms report / refuse a control account without touching their bodies), onboarding_create_company.
 set local lock_timeout = '5s';
@@ -363,6 +364,229 @@ begin
   update public.accounts a set is_active = false, updated_at = now(), updated_by = auth.uid()
    where a.id = p_account_id and a.company_id = p_company_id;
   return jsonb_build_object('id', p_account_id, 'is_active', false);
+end $$;
+
+-- ================================================================ account_mapping_set
+create or replace function public.account_mapping_set(
+  p_company_id uuid, p_key text, p_account_id uuid, p_branch_id uuid default null)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_acc public.accounts%rowtype;
+  v_id uuid;
+  v_party boolean;   -- CA
+begin
+  perform private.authorize(p_company_id, 'accounting.accounts.manage', p_branch_id);
+
+  -- the valid keys are the system keys, which every company has
+  if p_key is null
+     or not exists (select 1 from public.accounts a where a.company_id = p_company_id and a.system_key = p_key) then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'key', 'code', 'invalid')))::text;
+  end if;
+
+  -- CA: row lock (was share): the history check below and the flag must not race a concurrent account_deactivate
+  -- (row lock: it either finishes first or sees this mapping) or another mapping of the same account
+  select * into v_acc from public.accounts a where a.id = p_account_id and a.company_id = p_company_id for update;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  if v_acc.is_group or not v_acc.is_active then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'account_id', 'code', case when v_acc.is_group then 'group' else 'inactive' end)))::text;
+  end if;
+  -- Task 7b: the inter-branch account is the engine's own: key interbranch stays on it and it serves no other key
+  if (p_key = 'interbranch') <> (v_acc.system_key is not distinct from 'interbranch') then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'account_id', 'code', 'system_only')))::text;
+  end if;
+
+  -- CA (owner decision 2026-12-01, ruling R11): the control rule follows the ROLE. The keys that carry a party (ar, ap) or
+  -- stock (inventory) go to a control account: an existing one, or a plain leaf with no history at all, which becomes one
+  -- here; every other key stays off control accounts. The previously mapped account keeps its flag.
+  v_party := p_key in ('ar', 'ap', 'inventory');
+  if not v_party and v_acc.is_control then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'account_id', 'code', 'control_account')))::text;
+  end if;
+  if v_party and not v_acc.is_control then
+    -- history: any journal line (posted or reversed), any DRAFT line (kept in journal_entries.draft_lines; every opening
+    -- row is a journal line of an opening entry, so opening_import_batches adds nothing), a cash / bank box, or an account that already has another role (a system key)
+    if exists (select 1 from public.journal_lines l where l.company_id = p_company_id and l.account_id = p_account_id)
+       or exists (select 1 from public.journal_entries e, jsonb_array_elements(coalesce(e.draft_lines, '[]'::jsonb)) dl
+                   where e.company_id = p_company_id and jsonb_typeof(dl) = 'object'
+                     and jsonb_typeof(dl -> 'account_id') = 'string' and lower(dl ->> 'account_id') = p_account_id::text)
+       or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = p_account_id)
+       or v_acc.system_key is not null then   -- another role's own account (bank_default, goods_in_transit, ...) never turns control
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(
+          jsonb_build_object('field', 'account_id', 'code', 'control_account_required')))::text;
+    end if;
+    update public.accounts a set is_control = true, updated_at = now(), updated_by = auth.uid()
+     where a.id = p_account_id and a.company_id = p_company_id;
+    perform private.audit_event(p_company_id, 'control_flag_set', 'accounts', p_account_id, v_acc.code,
+      jsonb_build_object('key', p_key, 'account_id', p_account_id, 'branch_id', p_branch_id));
+  end if;
+
+  if p_branch_id is null then
+    insert into public.account_mappings (company_id, branch_id, key, account_id, created_by)
+    values (p_company_id, null, p_key, p_account_id, auth.uid())
+    on conflict (company_id, key) where branch_id is null
+    do update set account_id = excluded.account_id, updated_at = now(), updated_by = auth.uid()
+    returning id into v_id;
+  else
+    insert into public.account_mappings (company_id, branch_id, key, account_id, created_by)
+    values (p_company_id, p_branch_id, p_key, p_account_id, auth.uid())
+    on conflict (company_id, branch_id, key) where branch_id is not null
+    do update set account_id = excluded.account_id, updated_at = now(), updated_by = auth.uid()
+    returning id into v_id;
+  end if;
+
+  return jsonb_build_object('id', v_id, 'key', p_key, 'branch_id', p_branch_id, 'account_id', p_account_id);
+end $$;
+
+-- ================================================================ tax_upsert
+create or replace function public.tax_upsert(p_company_id uuid, p_tax jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_errors jsonb := '[]'::jsonb;
+  v_id uuid;
+  v_cur public.taxes%rowtype;
+  v_name text;
+  v_rate numeric;
+  v_incl boolean;
+  v_active boolean;
+  v_out uuid;
+  v_in uuid;
+  v_key text;
+  v_type text;
+  v_found boolean;
+  v_box boolean;
+  v_acc public.accounts%rowtype;
+begin
+  perform private.authorize(p_company_id, 'accounting.settings.manage');
+
+  if p_tax is null or jsonb_typeof(p_tax) <> 'object' then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'tax', 'code', 'invalid')))::text;
+  end if;
+
+  if coalesce(jsonb_typeof(p_tax -> 'id'), 'null') <> 'null' then
+    begin
+      if jsonb_typeof(p_tax -> 'id') <> 'string' then raise exception 'x'; end if;
+      v_id := (p_tax ->> 'id')::uuid;
+    exception when others then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(
+          jsonb_build_object('field', 'id', 'code', 'invalid')))::text;
+    end;
+    select * into v_cur from public.taxes t where t.company_id = p_company_id and t.id = v_id for update;
+    if not found then
+      raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+    end if;
+  end if;
+
+  -- name_ar
+  if v_id is null or coalesce(jsonb_typeof(p_tax -> 'name_ar'), 'null') <> 'null' then
+    if jsonb_typeof(p_tax -> 'name_ar') = 'string' then
+      v_name := btrim(p_tax ->> 'name_ar');
+    end if;
+    if v_name is null or v_name = '' or char_length(v_name) > 120 then
+      v_errors := v_errors || jsonb_build_object('field', 'name_ar', 'code', 'invalid');
+    end if;
+  end if;
+  -- rate: a JSON number, 0 <= rate <= 100, numeric(7,4)
+  if v_id is null or coalesce(jsonb_typeof(p_tax -> 'rate'), 'null') <> 'null' then
+    if jsonb_typeof(p_tax -> 'rate') = 'number' then
+      v_rate := (p_tax ->> 'rate')::numeric;
+    end if;
+    if v_rate is null or v_rate < 0 or v_rate > 100 or v_rate <> round(v_rate, 4) then
+      v_errors := v_errors || jsonb_build_object('field', 'rate', 'code', 'invalid');
+    end if;
+  end if;
+  -- flags
+  if coalesce(jsonb_typeof(p_tax -> 'is_inclusive'), 'null') <> 'null' then
+    if jsonb_typeof(p_tax -> 'is_inclusive') = 'boolean' then
+      v_incl := (p_tax ->> 'is_inclusive')::boolean;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'is_inclusive', 'code', 'invalid');
+    end if;
+  end if;
+  if coalesce(jsonb_typeof(p_tax -> 'is_active'), 'null') <> 'null' then
+    if jsonb_typeof(p_tax -> 'is_active') = 'boolean' then
+      v_active := (p_tax ->> 'is_active')::boolean;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'is_active', 'code', 'invalid');
+    end if;
+  end if;
+  -- accounts: an active leaf account of this company
+  foreach v_key in array array['account_out', 'account_in'] loop
+    if coalesce(jsonb_typeof(p_tax -> v_key), 'null') = 'null' then
+      continue;
+    end if;
+    begin
+      if jsonb_typeof(p_tax -> v_key) <> 'string' then raise exception 'x'; end if;
+      select * into v_acc from public.accounts a where a.company_id = p_company_id and a.id = (p_tax ->> v_key)::uuid;
+    exception when others then
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'invalid');
+      continue;
+    end;
+    v_found := found;
+    v_type := 'asset';
+    if v_key = 'account_out' then
+      v_type := 'liability';
+    end if;
+    v_box := v_found and exists (select 1 from public.cash_accounts c
+                                  where c.company_id = p_company_id and c.account_id = v_acc.id);
+    if not v_found then
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'not_found');
+    elsif v_acc.is_group then
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'group');
+    elsif not v_acc.is_active then
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'inactive');
+    elsif v_acc.currency <> 'SDG' or v_acc.type <> v_type or v_box or v_acc.is_control   -- CA
+          or (v_acc.system_key is not null
+              and v_acc.system_key <> case when v_key = 'account_out' then 'tax_output' else 'tax_input' end) then
+      -- final review I3: no control account (AR 1131, AP 2111, inter-branch 1155, ...): of the system accounts only the
+      -- default tax account of the same direction may be named
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'not_allowed');
+    elsif v_key = 'account_out' then
+      v_out := v_acc.id;
+    else
+      v_in := v_acc.id;
+    end if;
+  end loop;
+
+  if jsonb_array_length(v_errors) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  if v_id is null then
+    insert into public.taxes (company_id, name_ar, rate, is_inclusive, account_out, account_in, is_active, created_by, updated_by)
+    values (p_company_id, v_name, v_rate, coalesce(v_incl, false), v_out, v_in, coalesce(v_active, true), auth.uid(), auth.uid())
+    returning id into v_id;
+  else
+    update public.taxes t
+       set name_ar = coalesce(v_name, t.name_ar),
+           rate = coalesce(v_rate, t.rate),
+           is_inclusive = coalesce(v_incl, t.is_inclusive),
+           account_out = case when p_tax ? 'account_out' then v_out else t.account_out end,
+           account_in = case when p_tax ? 'account_in' then v_in else t.account_in end,
+           is_active = coalesce(v_active, t.is_active),
+           updated_at = now(), updated_by = auth.uid()
+     where t.company_id = p_company_id and t.id = v_id;
+  end if;
+
+  return jsonb_build_object('id', v_id);
 end $$;
 
 -- ================================================================ journal_save_draft
@@ -1757,8 +1981,10 @@ begin
 end $$;
 
 revoke execute on function public.account_upsert(uuid, jsonb), public.account_deactivate(uuid, uuid),
+  public.account_mapping_set(uuid, text, uuid, uuid), public.tax_upsert(uuid, jsonb),
   public.journal_save_draft(uuid, jsonb), public.journal_post(uuid, uuid), public.voucher_save_draft(uuid, jsonb),
   public.voucher_post(uuid, uuid), public.onboarding_create_company(jsonb) from public, anon;
 grant execute on function public.account_upsert(uuid, jsonb), public.account_deactivate(uuid, uuid),
+  public.account_mapping_set(uuid, text, uuid, uuid), public.tax_upsert(uuid, jsonb),
   public.journal_save_draft(uuid, jsonb), public.journal_post(uuid, uuid), public.voucher_save_draft(uuid, jsonb),
   public.voucher_post(uuid, uuid), public.onboarding_create_company(jsonb) to authenticated;

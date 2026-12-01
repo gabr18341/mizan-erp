@@ -42,6 +42,7 @@ describe("errorMessage", () => {
     expect(translator(ar.errors).has("field.control_account")).toBe(true);
     expect(ar.errors.field.control_account).toBe("حساب مراقبة: لا يقبل قيداً يدوياً، يتغذى من المستندات");
     expect(en.errors.field.control_account).toMatch(/^Control account/);
+    for (const m of [ar.errors, en.errors]) expect(m.field.control_account_required).toBeTruthy();
     expect(ar.accounting.opening.controlAccount).toBe("حساب مراقبة: رصيده الافتتاحي يدخل من شاشة العملاء/الموردين/المخزون");
     expect(en.accounting.opening.controlAccount).toMatch(/^Control account/);
     for (const m of [ar.accounting, en.accounting]) {

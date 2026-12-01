@@ -32,7 +32,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
   // accounts only the default tax account of that side (2131 / 1154).
   const allowed = (type: "liability" | "asset") =>
     accounts.filter((x) => !x.isGroup && x.isActive && x.currency === "SDG" && x.type === type && !x.isCashBox
-      && (x.systemKey === null || x.systemKey === TAX_ACCOUNT_KEY[type]));
+      && !x.isControl && (x.systemKey === null || x.systemKey === TAX_ACCOUNT_KEY[type]));
   const label = (x: AccountRow) => `${x.code} — ${locale === "en" && x.nameEn ? x.nameEn : x.nameAr}`;
   const byId = new Map(accounts.map((x) => [x.id, x]));
 
