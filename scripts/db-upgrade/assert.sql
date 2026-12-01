@@ -219,6 +219,40 @@ begin
   end;
   perform set_config('request.jwt.claims', '', true);
 
+  -- T003 Task 3: the stock engine works on the upgraded company (units from the T003-1 backfill, accounts from the T002 backfill,
+  -- control accounts from the CA migration). Receipt, issue below zero, receipt: the cost-difference entry must post to the
+  -- control account 1141 through the engine and leave the books equal to qty x average. Everything is rolled back at the end.
+  begin
+    declare
+      v_unit uuid := (select id from public.units where company_id = v_c order by created_at, id limit 1);
+      v_item uuid := gen_random_uuid();
+      v_wh uuid := (select id from public.warehouses where company_id = v_c and kind = 'normal' order by created_at, id limit 1);
+      v_br uuid := (select branch_id from public.warehouses where id = (select id from public.warehouses where company_id = v_c and kind = 'normal' order by created_at, id limit 1));
+      v_r jsonb;
+      v_inv uuid := (select id from public.accounts where company_id = v_c and system_key = 'inventory');
+    begin
+      insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_item, v_c, 'UPG-STOCK', 'اختبار ترقية', v_unit);
+      perform private.apply_stock_move(v_c, v_br, v_wh, v_item, null, 10, 100, 'purchase_receipt', 'upgrade_check', gen_random_uuid(), null, now());
+      perform private.apply_stock_move(v_c, v_br, v_wh, v_item, null, -15, null, 'sale', 'upgrade_check', gen_random_uuid(), null, now());
+      v_r := private.apply_stock_move(v_c, v_br, v_wh, v_item, null, 10, 130, 'purchase_receipt', 'upgrade_check', gen_random_uuid(), null, now());
+      if (select avg_cost_base from public.item_costs where item_id = v_item) <> 130
+         or (select sum(qty) from public.stock_balances where item_id = v_item) <> 5 then
+        raise exception 'upgrade: the stock engine produced a wrong average or balance';
+      end if;
+      if not exists (select 1 from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+                      where l.company_id = v_c and l.account_id = v_inv and e.source_type = 'stock_cost_diff'
+                        and e.source_id = (v_r ->> 'move_id')::uuid and l.credit = 150) then
+        raise exception 'upgrade: the cost-difference entry did not reach the inventory control account';
+      end if;
+      raise exception using errcode = 'P9998', message = 'rollback the stock check';
+    end;
+  exception when sqlstate 'P9998' then
+    null;
+  end;
+  if (select count(*) from public.stock_moves) <> 0 then
+    raise exception 'upgrade: the stock check left rows behind';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 

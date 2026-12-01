@@ -83,17 +83,24 @@ item_prices         company_id, price_list_id, item_id, item_unit_id, price nume
 branch_item_prices  company_id, branch_id, price_list_id, item_unit_id, price     -- سعر خاص للفرع
                     unique(company_id, branch_id, price_list_id, item_unit_id)
                     -- كل مفاتيح هذه الجداول مركّبة مع company_id (لا إشارة لصف شركة أخرى)
-item_costs          company_id, item_id primary, avg_cost_base numeric(20,6), last_cost_base,
-                    updated_at          -- محمي بإذن inventory.cost.view
-item_warehouse_settings  company_id, item_id, warehouse_id, min_stock
-batches             company_id, item_id, batch_no, expiry_date date null, production_date null
-                    unique(company_id, item_id, batch_no)
+item_costs          company_id, item_id primary, avg_cost_base numeric(30,10), last_cost_base numeric(30,10) null,
+                    updated_at          -- محمي: RLS بإذن inventory.cost.view؛ يُنشأ صفه عند أول حركة للصنف
+item_warehouse_settings  company_id, item_id, warehouse_id, min_stock numeric(20,6)   -- pk (company_id, item_id, warehouse_id)
+batches             company_id, item_id, batch_no, expiry_date date null, production_date date null
+                    unique(company_id, item_id, batch_no) · check(production_date <= expiry_date)
 stock_balances      company_id, warehouse_id, item_id, batch_id null, qty numeric(20,6)
                     unique nulls not distinct (warehouse_id, item_id, batch_id)
 stock_moves         company_id, branch_id, warehouse_id, item_id, batch_id null,
-                    move_date timestamptz, qty numeric(20,6),   -- + وارد، − صادر، بالوحدة الأساسية
-                    unit_cost_base numeric(20,6), move_type text, source_type, source_id, source_line_id
-                    index(company_id, item_id, move_date) · index(source_type, source_id)
+                    move_date timestamptz, qty numeric(20,6),   -- + وارد، − صادر، بالوحدة الأساسية، ≠ 0
+                    move_type ('purchase_receipt','purchase_return','sale','sale_return','transfer_out','transfer_in',
+                               'count_adjust','opening','write_off'), source_type, source_id, source_line_id
+                    index(company_id, item_id, move_date) · index(company_id, source_type, source_id)
+                    -- لا عمود تكلفة هنا (انظر stock_move_costs)؛ لا تعديل ولا حذف (trigger حارس STOCK_MOVE_IMMUTABLE)
+stock_move_costs    move_id primary → stock_moves, company_id, unit_cost_base numeric(30,10),
+                    cost_diff_amount numeric(20,2) default 0, journal_entry_id null → journal_entries
+                    -- T003 Task 3: تكلفة الحركة في جدول منفصل لأن RLS لا يخفي عموداً: السياسة تشترط inventory.cost.view
+                    -- ورؤية الحركة (نطاق الفرع). cost_diff_amount ≠ 0 ⇔ journal_entry_id ≠ null (قيد فرق التكلفة)
+v_stock_moves_costed  view (security_invoker): stock_moves + stock_move_costs، بشرط inventory.cost.view
 stock_transfers     company_id, number, from_warehouse_id, to_warehouse_id, status
                     ('draft','sent','received','cancelled'), sent_at, received_at, notes
 stock_transfer_lines transfer_id, item_id, item_unit_id, batch_id, qty_sent, qty_received, notes
@@ -106,6 +113,8 @@ stock_adjustment_lines adjustment_id, item_id, batch_id, qty, notes
 ```
 - «بضاعة في الطريق»: مخزن افتراضي نظامي واحد لكل شركة (`warehouses.kind = 'transit'`) **[قرار تقني]**؛ الإرسال يحوّل إليه والاستلام يحوّل منه، فيبقى منطق الحركات موحداً.
 - `stock_balances` يُحدّث فقط من `private.apply_stock_move()` داخل معاملة الترحيل.
+- **دقة التكلفة [قرار تقني، T003 Task 3]:** `numeric(30,10)` لا `(20,6)`: المتوسط `(Q×A + q×c)/(Q+q)` يُقرَّب مرة واحدة لكل حركة إلى 10 خانات، فخطأ الخطوة ≤ 5e-11 للوحدة، ومليون وحدة تنحرف ≤ 5e-5 جنيه، أقل بكثير من تقريب الدفاتر (0.01). الكميات تبقى `numeric(20,6)`.
+- **سرية التكلفة:** المتوسط وتكلفة الحركة وقيمة المخزون لا يراها إلا من يملك `inventory.cost.view`؛ لا يحمل أي جدول أو view أنشأته T003 عمود تكلفة لمن لا يملكه. `private.audit_strip` يحذف مفاتيح التكلفة الأربعة (`avg_cost_base, last_cost_base, unit_cost_base, cost_diff_amount`) من صفوف `audit.log` لأن `audit_log_list` لمن يملك `audit.view` فقط.
 
 ## 3. المبيعات ونقطة البيع (PRD 04)
 

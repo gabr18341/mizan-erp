@@ -83,7 +83,7 @@ revoke insert, update, delete on public.X from anon, authenticated;
 ```
 
 - `anon` لا يملك أي صلاحية على أي جدول.
-- **التكلفة**: أعمدة التكلفة لا تُعرض للكاشير. بما أن RLS لا يعمل على مستوى العمود، تُفصل التكلفة في جداول مستقلة (`item_costs`، وأعمدة التكلفة في `stock_moves` تُقرأ عبر view محمي) **[قرار تقني]**، أو يُستخدم `revoke select (cost_column)` مع views للأدوار المخوّلة. القرار: جدول `item_costs` منفصل + view `v_stock_moves_costed` بـ `security_invoker = on` وشرط `has_permission('inventory.cost.view')`.
+- **التكلفة**: أعمدة التكلفة لا تُعرض للكاشير. بما أن RLS لا يعمل على مستوى العمود، تُفصل التكلفة في جداول مستقلة (`item_costs`، وأعمدة التكلفة في `stock_moves` تُقرأ عبر view محمي) **[قرار تقني]**، أو يُستخدم `revoke select (cost_column)` مع views للأدوار المخوّلة. القرار: جدول `item_costs` منفصل + view `v_stock_moves_costed` بـ `security_invoker = on` وشرط `has_permission('inventory.cost.view')`. **التنفيذ (T003 Task 3):** `stock_moves` بلا عمود تكلفة؛ تكلفة الحركة في جدول `stock_move_costs` (سياسته: `inventory.cost.view` + رؤية الحركة) والـ view تضمّهما؛ و`private.audit_strip` يحذف مفاتيح التكلفة من `audit.log`.
 
 ## 6. نمط RPC [قرار تقني]
 

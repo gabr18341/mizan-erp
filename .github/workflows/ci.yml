@@ -77,6 +77,9 @@ jobs:
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/bundle.sql" | tee "$RUNNER_TEMP/pgtap.out"
           # Any `not ok`, and the final plan `1..N` must equal the number of ok + not ok result lines.
           node scripts/check-pgtap-output.mjs "$RUNNER_TEMP/pgtap.out"
+      - name: Stock engine under real concurrency (two sessions; T003 Task 3)
+        # Commits a fixture company, so it runs last, after the pgTAP bundle, on this throwaway database.
+        run: bash scripts/db-concurrency.sh
 
   # Final review C1: `db` only ever migrates an EMPTY database. Production already holds T001 companies, so this job
   # starts from the T001 migrations alone, seeds a company the way T001 leaves it, applies the remaining migrations

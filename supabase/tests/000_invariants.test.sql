@@ -235,7 +235,8 @@ declare
     'subscription_events', 'document_sequences', 'accounts', 'account_mappings',
     'fiscal_years', 'fiscal_periods', 'exchange_rates', 'journal_entries', 'journal_lines',
     'cash_accounts', 'vouchers', 'voucher_allocations', 'taxes', 'opening_import_batches',
-    'item_categories', 'units', 'price_lists', 'items', 'item_units', 'item_barcodes', 'item_prices', 'branch_item_prices'];
+    'item_categories', 'units', 'price_lists', 'items', 'item_units', 'item_barcodes', 'item_prices', 'branch_item_prices',
+    'batches', 'item_costs', 'item_warehouse_settings', 'stock_balances', 'stock_moves', 'stock_move_costs'];
   v_privs text[] := array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 begin
   if current_setting('server_version_num')::int >= 170000 then

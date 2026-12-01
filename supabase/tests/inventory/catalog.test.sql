@@ -380,9 +380,10 @@ begin
   perform public.item_upsert(c, jsonb_build_object('id', v_id, 'track_batches', false));
   return next pass('track_batches can change while the item has no moves');
 
-  -- Task 3 creates public.stock_moves; a stand-in with the columns the guard reads (dropped with the test's rollback)
-  create table public.stock_moves (company_id uuid not null, item_id uuid not null);
-  insert into public.stock_moves values (c, v_id);
+  -- a real stock move of M1 through the Task 3 engine (the guard reads public.stock_moves)
+  perform private.apply_stock_move(c, (r ->> 'branch')::uuid, (select id from public.warehouses where company_id = c and kind = 'normal'),
+            v_id, null, 5, 10, 'purchase_receipt', 'test_doc', gen_random_uuid(), null, now());
+  perform tests.set_claims(v_o);
 
   e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'track_batches', true))$q$, c, v_id));
   return next is(e ->> 'code', 'IN_USE', 'track_batches of an item with moves => IN_USE');
@@ -404,7 +405,6 @@ begin
   return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'units', jsonb_build_array(
         jsonb_build_object('unit_id', %L::uuid, 'factor', 1), jsonb_build_object('unit_id', %L::uuid, 'factor', 12))))$q$, c, v_id, v_piece, v_carton),
     'the same units and factors are fine');
-  insert into public.stock_moves values (c, gen_random_uuid());
   return next lives_ok(format($q$select public.item_upsert(%L, tests.inv_item('M2', %L::uuid))$q$, c, v_piece), 'another item is not blocked by moves of M1');
 end $$;
 
