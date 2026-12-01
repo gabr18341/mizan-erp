@@ -187,6 +187,7 @@ export function makeAccountingService(repo: AccountingRepo) {
     async postVoucher(i: VoucherInput): Res {
       return saveAndPostVoucher(repo, i.companyId, {
         ...(i.id ? { id: i.id } : {}),
+        ...(i.requestId ? { request_id: i.requestId } : {}),
         type: i.type,
         ...(i.voucherDate ? { voucher_date: i.voucherDate } : {}),
         cash_account_id: i.cashAccountId,
@@ -203,6 +204,7 @@ export function makeAccountingService(repo: AccountingRepo) {
     async postExpense(i: ExpenseInput): Res {
       return saveAndPostVoucher(repo, i.companyId, {
         ...(i.id ? { id: i.id } : {}),
+        ...(i.requestId ? { request_id: i.requestId } : {}),
         type: "expense",
         cash_account_id: i.cashAccountId,
         category_account_id: i.categoryAccountId,
@@ -265,6 +267,14 @@ async function saveAndPostVoucher(repo: AccountingRepo, companyId: string, paylo
   const saved = await repo.voucherSaveDraft(companyId, payload);
   if (!saved.ok) return payload.id ? withDraft(saved, String(payload.id)) : saved;
   const id = idOf(saved.data)!;
+  const replay = saved.data as { status?: string; replayed?: boolean } | null;
+  if (replay?.replayed) {
+    // A retry of an earlier save (its response was lost): the voucher may already be posted, or even cancelled since.
+    if (replay.status === "posted") {
+      return ok({ id, number: await repo.voucherNumber(companyId, id), status: "posted", replayed: true });
+    }
+    if (replay.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: replay.status });
+  }
   return withDraft(await repo.voucherPost(companyId, id), id);
 }
 

@@ -43,7 +43,8 @@ cash_accounts       company_id, branch_id, account_id→accounts, kind ('cash','
 vouchers            company_id, branch_id, type ('receipt','payment','transfer','expense'),
                     number, voucher_date, status, cash_account_id, counter_account_id null,
                     party_type, party_id, currency, exchange_rate, amount, amount_base,
-                    reference (رقم عملية بنكك), notes, attachment_path
+                    reference (رقم عملية بنكك), notes, attachment_path,
+                    client_request_id null (مفتاح idempotency من العميل؛ فريد مع company_id حين لا يكون null)
 voucher_allocations voucher_id, document_type, document_id, amount, amount_base, fx_diff_base
 taxes               company_id, name_ar, rate numeric(7,4), is_inclusive, account_out, account_in, is_active
 ```

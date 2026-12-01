@@ -288,6 +288,7 @@ erDiagram
         numeric amount_base
         text reference "رقم عملية بنكك"
         text attachment_path
+        uuid client_request_id "مفتاح إعادة المحاولة (فريد مع الشركة)"
     }
     voucher_allocations {
         uuid id PK

@@ -88,6 +88,9 @@
       "balance": "The box balance is not zero — transfer it first, then deactivate"
     },
     "form": {
+      "request_id": {
+        "conflict": "The previous attempt may already have been saved — check the vouchers list before saving again"
+      },
       "date": {
         "no_fiscal_period": "No fiscal year covers this date — choose a date inside the fiscal year"
       },
@@ -476,6 +479,7 @@
       "SDG": "SDG",
       "USD": "USD"
     },
+    "requestConflict": "This expense may have been recorded by your previous attempt — check the expenses list before recording it again",
     "periodClosed": "This month is closed in the books, so no expense can be recorded now — ask your accountant to reopen it"
   },
   "accounting": {

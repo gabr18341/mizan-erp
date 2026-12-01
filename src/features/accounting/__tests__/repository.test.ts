@@ -52,6 +52,20 @@ describe("accountingRepo.listVouchers", () => {
   });
 });
 
+describe("accountingRepo.voucherNumber", () => {
+  it("reads the number of one voucher of the company", async () => {
+    const calls: [string, ...unknown[]][] = [];
+    const b: Record<string, unknown> = {};
+    for (const m of ["select", "eq"]) b[m] = (...a: unknown[]) => { calls.push([m, ...a]); return b; };
+    b.maybeSingle = async () => ({ data: { number: "EXP-MAIN-000007" }, error: null });
+    const server = await import("@/lib/supabase/server");
+    vi.spyOn(server, "createServerClient").mockResolvedValue({ from: () => b } as never);
+    expect(await accountingRepo.voucherNumber(C, "v1")).toBe("EXP-MAIN-000007");
+    expect(calls).toContainEqual(["eq", "company_id", C]);
+    expect(calls).toContainEqual(["eq", "id", "v1"]);
+  });
+});
+
 describe("accountingRepo.listJournals (final review I2)", () => {
   it("sums the lines of the listed entries over every page (PostgREST max_rows = 1000)", async () => {
     const ranges: [number, number][] = [];

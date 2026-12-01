@@ -16,6 +16,7 @@ function fakeRepo(over: Record<string, unknown> = {}) {
     journalPost: vi.fn(async () => ok({ id: D, number: "JV-MAIN-000001", status: "posted" })),
     voucherSaveDraft: vi.fn(async () => ok({ id: D, status: "draft" })),
     voucherPost: vi.fn(async () => ok({ id: D, number: "EXP-MAIN-000001" })),
+    voucherNumber: vi.fn(async () => "EXP-MAIN-000001"),
     accountUpsert: vi.fn(async () => ok({ id: D })),
     latestRate: vi.fn(async () => ({ rate: "2650.00000000", effectiveAt: "2026-11-29T08:00:00Z" })),
     reportTrialBalance: vi.fn(async () => ok({ rows: [] })),
@@ -68,6 +69,56 @@ describe("accountingService", () => {
     await makeAccountingService(repo).postExpense({ companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "12500" });
     expect(repo.voucherSaveDraft).toHaveBeenCalledWith(C, {
       type: "expense", cash_account_id: A1, category_account_id: A2, amount: 12500, notes: null,
+    });
+  });
+
+  describe("request id (idempotent save and post)", () => {
+    const R = "66666666-6666-4666-8666-666666666666";
+
+    it("passes requestId to the draft payload as request_id (expense and voucher), and omits it when absent", async () => {
+      const repo = fakeRepo();
+      const svc = makeAccountingService(repo);
+      await svc.postExpense({ companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "5", requestId: R });
+      expect(vi.mocked(repo.voucherSaveDraft).mock.calls[0][1]).toMatchObject({ type: "expense", request_id: R });
+      await svc.postVoucher({ companyId: C, type: "receipt", cashAccountId: A1, counterAccountId: A2, amount: "5", requestId: R });
+      expect(vi.mocked(repo.voucherSaveDraft).mock.calls[1][1]).toMatchObject({ type: "receipt", request_id: R });
+      await svc.postExpense({ companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "5" });
+      expect(vi.mocked(repo.voucherSaveDraft).mock.calls[2][1]).not.toHaveProperty("request_id");
+    });
+
+    it("a replayed save that is already posted skips the post and returns the stored number", async () => {
+      const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => ok({ id: D, status: "posted", replayed: true })) });
+      const res = await makeAccountingService(repo).postExpense({ companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "5", requestId: R });
+      expect(repo.voucherPost).not.toHaveBeenCalled();
+      expect(repo.voucherNumber).toHaveBeenCalledWith(C, D);
+      expect(res).toEqual(ok({ id: D, number: "EXP-MAIN-000001", status: "posted", replayed: true }));
+    });
+
+    it("a replayed save that is still a draft continues to post", async () => {
+      const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => ok({ id: D, status: "draft", replayed: true })) });
+      const res = await makeAccountingService(repo).postVoucher({ companyId: C, type: "receipt", cashAccountId: A1, counterAccountId: A2, amount: "5", requestId: R });
+      expect(repo.voucherPost).toHaveBeenCalledWith(C, D);
+      expect(res).toEqual(ok({ id: D, number: "EXP-MAIN-000001" }));
+    });
+
+    it("a replayed post result is a normal success", async () => {
+      const repo = fakeRepo({ voucherPost: vi.fn(async () => ok({ id: D, number: "EXP-MAIN-000001", status: "posted", replayed: true })) });
+      const res = await makeAccountingService(repo).postExpense({ companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "5", requestId: R });
+      expect(res.ok).toBe(true);
+    });
+
+    it("a replayed save of a cancelled voucher is refused", async () => {
+      const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => ok({ id: D, status: "cancelled", replayed: true })) });
+      const res = await makeAccountingService(repo).postExpense({ companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "5", requestId: R });
+      expect(res).toEqual({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "cancelled" } });
+      expect(repo.voucherPost).not.toHaveBeenCalled();
+    });
+
+    it("a request_id conflict is passed through for the form", async () => {
+      const detail = { errors: [{ field: "request_id", code: "conflict" }] };
+      const repo = fakeRepo({ voucherSaveDraft: vi.fn(async () => fail("VALIDATION_FAILED", detail)) });
+      const res = await makeAccountingService(repo).postExpense({ companyId: C, cashAccountId: A1, categoryAccountId: A2, amount: "5", requestId: R });
+      expect(res).toEqual({ ok: false, code: "VALIDATION_FAILED", detail });
     });
   });
 

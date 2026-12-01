@@ -251,6 +251,14 @@ export const accountingRepo = {
     };
   },
 
+  /** The number of a voucher (null while it is a draft or when it is not visible to the caller). */
+  async voucherNumber(companyId: string, voucherId: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("vouchers").select("number").eq("company_id", companyId).eq("id", voucherId).maybeSingle();
+    if (error) readFailed("vouchers", error);
+    return data?.number ?? null;
+  },
+
   async listVouchers(
     companyId: string,
     opts: { limit: number; types?: VoucherType[]; statuses?: VoucherStatus[] },
