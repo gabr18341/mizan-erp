@@ -204,6 +204,12 @@
     "security_definer": true
   },
   {
+    "name": "opening_stock_undo",
+    "args": "p_company_id uuid, p_opening_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "opening_stock_validate",
     "args": "p_company_id uuid, p_rows jsonb",
     "returns": "jsonb",

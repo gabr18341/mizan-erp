@@ -349,3 +349,30 @@ wait $p1; r1=$?; wait $p2; r2=$?
 cat "$T/q1.err" "$T/q2.err" | grep -q already_opened || fail "8b: the refusal should be already_opened: $(cat "$T/q1.err" "$T/q2.err")"
 os_ties "8b" 2 4
 echo "ok - 8b: opening stock, same rows from two sessions without a request_id: one is refused (already_opened), nothing posted twice, the ledger ties"
+# 8c. undo of the first document against a new apply of the same keys: both take the opening lock first, so the apply waits, then finds the keys free
+DOC1=$("${P[@]}" -c "select id from public.stock_openings where company_id = '$SC' order by created_at limit 1")
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$DOC1', 'تصحيح')::text; select pg_sleep(1.5); commit;" >"$T/u1.out" 2>"$T/u1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_apply('$SC', $SROWS)::text; commit;" >"$T/u2.out" 2>"$T/u2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "8c: a session failed: $(cat "$T/u1.err" "$T/u2.err")"
+grep -q '"status": "undone"' "$T/u1.out" || fail "8c: the undo should report undone, got: $(cat "$T/u1.out")"
+[ "$("${P[@]}" -c "select status from public.stock_openings where id = '$DOC1'")" = "undone" ] || fail "8c: the first document should be undone"
+[ "$("${P[@]}" -c "select count(*) from public.stock_openings where company_id = '$SC' and status = 'posted'")" = "2" ] || fail "8c: expected 2 posted documents (the re-opened keys and 8b's)"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where company_id = '$SC' and move_type = 'opening_reversal'")" = "2" ] || fail "8c: expected 2 reversal moves"
+os_ties "8c" 3 6
+echo "ok - 8c: opening stock, undo and a re-apply of the same keys from two sessions: the apply waits for the undo, then opens the keys again, the ledger ties"
+# 8d. two undos of the same document at once: one succeeds, the other gets DOCUMENT_NOT_DRAFT, the reversal is posted once
+DOC3=$("${P[@]}" -c "select id from public.stock_openings where company_id = '$SC' and status = 'posted' order by created_at desc limit 1")
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$DOC3', 'a')::text; select pg_sleep(1.5); commit;" >"$T/d1.out" 2>"$T/d1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$DOC3', 'b')::text; commit;" >"$T/d2.out" 2>"$T/d2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "8d: the first undo failed: $(cat "$T/d1.err")"
+[ $r2 -ne 0 ] || fail "8d: the second undo must be refused"
+grep -q DOCUMENT_NOT_DRAFT "$T/d2.err" || fail "8d: the refusal should be DOCUMENT_NOT_DRAFT: $(cat "$T/d2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where company_id = '$SC' and move_type = 'opening_reversal'")" = "4" ] || fail "8d: expected 4 reversal moves in all, one set per undo"
+[ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$SC' and source_type = 'opening_stock' and status = 'reversed'")" = "2" ] || fail "8d: expected 2 reversed entries"
+[ "$("${P[@]}" -c "select undone_reason from public.stock_openings where id = '$DOC3'")" = "a" ] || fail "8d: the first session's reason should be stored"
+os_ties "8d" 3 6
+echo "ok - 8d: opening stock, two undos of one document at once: one wins, the other gets DOCUMENT_NOT_DRAFT, reversed once, the ledger ties"

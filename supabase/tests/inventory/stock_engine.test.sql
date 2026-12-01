@@ -89,6 +89,16 @@ begin
   return r;
 end $$;
 
+-- the exact undo of a receipt (Task 4): an 'opening_reversal' issue of the same quantity with the receipt's amount; the document posts
+-- Dr opening_balance / Cr inventory for it
+create or replace function tests.stk_undo(p_company uuid, p_branch uuid, p_wh uuid, p_item uuid, p_q numeric, p_amount numeric, p_batch uuid default null)
+returns jsonb language plpgsql as $$
+declare r jsonb := tests.stk_move(p_company, p_branch, p_wh, p_item, p_batch, - p_q, null, 'opening_reversal', null, p_amount);
+begin
+  perform tests.stk_post(p_company, p_branch, r, 'opening_balance');
+  return r;
+end $$;
+
 -- open transfers (R19): what is in transit and the amount the goods_in_transit account must still hold for it
 create table if not exists tests.stk_transfers (
   id uuid primary key default gen_random_uuid(), company_id uuid not null, item_id uuid not null,
@@ -542,7 +552,7 @@ declare
   v_w2 uuid;
   v_items uuid[] := array[tests.stk_item(c, u, p, 'S1'), tests.stk_item(c, u, p, 'S2'), tests.stk_item(c, u, p, 'S3')];
   n int; k int; v_item uuid; v_q numeric; v_moves int := 0; v_bad int := 0; v_first_bad int; v_emptied int := 0;
-  v_tid uuid; v_left numeric; v_sends int := 0; v_recvs int := 0; v_shorts int := 0; v_git_bad int := 0;
+  v_tid uuid; v_left numeric; v_rcpt jsonb; v_rev jsonb; v_undone int := 0; v_sends int := 0; v_recvs int := 0; v_shorts int := 0; v_git_bad int := 0;
 begin
   perform tests.as_postgres();
   insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values (c, b, 'W2', 'مخزن 2', 'normal') returning id into v_w2;
@@ -553,8 +563,13 @@ begin
     v_tid := null;
     select x.id, x.qty_left into v_tid, v_left from tests.stk_transfers x where x.company_id = c and x.item_id = v_item and x.qty_left > 0 order by x.id limit 1;
     if k < 6 then          -- receipt, an awkward quantity and cost
-      perform tests.stk_doc(c, b, w, v_item, ((n * 31) % 9 + 1) * 0.75, ((n * 53) % 97) / 8.0 + 0.17);
+      v_rcpt := tests.stk_doc(c, b, w, v_item, ((n * 31) % 9 + 1) * 0.75, ((n * 53) % 97) / 8.0 + 0.17);
       v_moves := v_moves + 1;
+      if n % 7 = 0 and v_q >= 0 then   -- Task 4: undo that receipt exactly (same quantity, the original amount)
+        v_rev := tests.stk_undo(c, b, w, v_item, ((n * 31) % 9 + 1) * 0.75, (v_rcpt ->> 'cost_amount')::numeric);
+        v_moves := v_moves + 1;
+        v_undone := v_undone + 1;
+      end if;
     elsif k < 9 then       -- issue of an awkward quantity (the stock may go negative)
       perform tests.stk_doc(c, b, w, v_item, - (((n * 17) % 6 + 1) * 0.5));
       v_moves := v_moves + 1;
@@ -588,6 +603,7 @@ begin
   end loop;
   return next ok(v_moves >= 240, 'the script made ' || v_moves || ' moves');
   return next is((select count(*)::int from public.stock_moves where company_id = c), v_moves, 'every scripted move is a stock move');
+  return next ok(v_undone > 3, 'the script undid ' || v_undone || ' receipts exactly');
   return next ok(v_emptied > 5, 'the script emptied a stock ' || v_emptied || ' times');
   return next ok(v_sends > 10 and v_recvs > 5 and v_shorts > 0, 'the script staged ' || v_sends || ' sends, ' || v_recvs || ' receipts and ' || v_shorts || ' shortages');
   return next is(v_bad, 0, 'the ledger equalled the stock value after EVERY step (first difference at step ' || coalesce(v_first_bad::text, 'none') || ')');
@@ -1263,8 +1279,8 @@ declare
   i uuid := tests.stk_item(c, u, p, 'CA1'); m jsonb;
 begin
   perform tests.stk_doc(c, b, w, i, 4, 5);
-  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, null, 'sale', null, 5)$q$, c, b, w, i)),
-                 '[{"field":"cost_amount","code":"not_inbound"}]'::jsonb, 'p_cost_amount on an issue is refused');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, 5, 'sale', null, 5)$q$, c, b, w, i)),
+                 '[{"field":"cost_amount","code":"conflict"}]'::jsonb, 'p_cost_amount on an issue together with a unit cost is refused');
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, null, null, -1)$q$, c, b, w, i)),
                  '[{"field":"cost_amount","code":"invalid"}]'::jsonb, 'a negative amount is refused');
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, null, null, 1.005)$q$, c, b, w, i)),
@@ -1358,4 +1374,53 @@ begin
   -- quantities are unaffected
   return next is((select count(*)::int from public.stock_balances), 1, 'quantities stay visible to both');
   perform tests.as_postgres();
+end $$;
+
+-- ------------------------------------------------------------------ 30 an exact issue: p_cost_amount on an outbound move (Task 4, opening_reversal)
+create or replace function tests.test_stk_30_exact_issue()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk30@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; t uuid := (r ->> 'transit')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  i uuid := tests.stk_item(c, u, p, 'EX1'); j uuid := tests.stk_item(c, u, p, 'EX2'); o jsonb; m jsonb; v_a0 numeric; v_v0 numeric;
+begin
+  -- on top of existing stock: 7.5 @ 4.1234 (value 30.93), then an opening-style receipt of 3.25 for 13.37
+  perform tests.stk_doc(c, b, w, i, 7.5, 4.1234);
+  v_a0 := tests.stk_avg(i); v_v0 := (select stock_value_base from public.item_costs where item_id = i);
+  o := tests.stk_doc(c, b, w, i, 3.25, null, null, 'opening', 13.37);
+  return next isnt(tests.stk_avg(i), v_a0, 'the receipt changed the average');
+  m := tests.stk_undo(c, b, w, i, 3.25, 13.37);
+  return next is((m ->> 'cost_amount')::numeric, -13.37::numeric, 'an exact issue returns -amount');
+  return next is((select stock_value_base from public.item_costs where item_id = i), v_v0, 'the value is back to what it was');
+  return next is(tests.stk_qty(c, i), 7.5::numeric, 'the quantity is back');
+  return next is(tests.stk_avg(i), v_a0, 'the average is back to the prior one (10 decimals)');
+  return next is((select unit_cost_base from public.stock_move_costs where move_id = (m ->> 'move_id')::uuid), round(13.37 / 3.25, 10), 'the move cost is amount / quantity');
+  return next is(tests.stk_codes(m), '', 'no warning');
+  return query select * from tests.stk_ties(c, 'exact issue on top: ');
+  -- into empty stock: value and quantity return to zero (the average stays as it was: Q = 0)
+  o := tests.stk_doc(c, b, w, j, 6.4, null, null, 'opening', 17.77);
+  m := tests.stk_undo(c, b, w, j, 6.4, 17.77);
+  return next is((select stock_value_base from public.item_costs where item_id = j), 0::numeric, 'empty stock: value 0');
+  return next is(tests.stk_qty(c, j), 0::numeric, '... quantity 0');
+  return query select * from tests.stk_ties(c, 'exact issue to empty: ');
+  -- refusals
+  perform tests.stk_doc(c, b, w, j, 2, 3);
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -2, null, 'opening_reversal', null, 5.99)$q$, c, b, w, j)),
+    '[{"field":"cost_amount","code":"invalid"}]'::jsonb, 'Q reaching 0 with a value left (6 - 5.99) is refused');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, null, 'opening_reversal', null, 6.01)$q$, c, b, w, j)),
+    '[{"field":"cost_amount","code":"invalid"}]'::jsonb, 'a value that would go negative is refused');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -3, null, 'opening_reversal', null, 1)$q$, c, b, w, j)),
+    '[{"field":"cost_amount","code":"invalid"}]'::jsonb, 'a quantity that would go negative is refused');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, 2, 'opening_reversal', null, 1)$q$, c, b, w, j)),
+    '[{"field":"cost_amount","code":"conflict"}]'::jsonb, 'with p_unit_cost_base: conflict');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, null, 'transfer_out', null, 1)$q$, c, b, t, j)),
+    '[{"field":"cost_amount","code":"transit"}]'::jsonb, 'on the transit warehouse: refused');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, 'opening_reversal', null, 1)$q$, c, b, w, j)),
+    '[{"field":"base_qty","code":"wrong_direction"}]'::jsonb, 'opening_reversal is an issue only');
+  -- a partial exact issue keeps V/Q consistent
+  m := tests.stk_move(c, b, w, j, null, -0.5, null, 'opening_reversal', null, 0.75);
+  perform tests.stk_post(c, b, m, 'opening_balance');
+  return next is((select stock_value_base from public.item_costs where item_id = j), 5.25::numeric, 'a partial exact issue: value 6 - 0.75');
+  return next is(tests.stk_avg(j), round(5.25 / 1.5, 10), '... average = V / Q');
+  return query select * from tests.stk_ties(c, 'exact issue partial: ');
 end $$;

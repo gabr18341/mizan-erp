@@ -352,6 +352,7 @@ erDiagram
     items ||--o{ stock_moves : ""
     batches ||--o{ stock_moves : ""
     stock_moves ||--|| stock_move_costs : "التكلفة (محمية)"
+    stock_openings ||--o{ stock_moves : "حركات الافتتاح (source_id)"
     stock_transfers ||--|{ stock_transfer_lines : ""
     warehouses ||--o{ stock_transfers : "من / إلى"
     stock_counts ||--|{ stock_count_lines : ""
@@ -470,6 +471,18 @@ erDiagram
         numeric cost_amount "ما يرحّله المستند إلى المخزون: + مدين / - دائن"
         numeric cost_diff_amount "قيد فرق التكلفة: + مدين cogs"
         uuid journal_entry_id FK
+    }
+    stock_openings {
+        uuid id PK
+        uuid company_id FK
+        text status "posted | undone"
+        date entry_date
+        int row_count
+        text rows_hash "بصمة الصفوف بتكلفتها"
+        uuid_array branch_ids
+        uuid journal_entry_id FK
+        uuid undo_entry_id FK
+        text undone_reason
     }
     stock_transfers {
         uuid id PK

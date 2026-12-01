@@ -55,6 +55,10 @@
 --     p_cost_amount (inbound only, >= 0 at money scale, excluding p_unit_cost_base, refused for the transit warehouse): the
 --     caller states the exact amount; cost_amount = it, c = round(p_cost_amount / q, 10) feeds the average and the negative-stock
 --     targets. It is how a transfer receipt takes its share of the amount sent and how a return takes back the original amount.
+--     EXACT ISSUE (Task 4): p_cost_amount is also accepted on an ISSUE (not on the transit warehouse, not with p_unit_cost_base):
+--     cost_amount = -p_cost_amount exactly, V -= it, A = round(V / Q, 10) when Q stays > 0, unchanged when Q reaches 0; refused with
+--     cost_amount/invalid when V would go negative, Q would go negative, or Q would reach exactly 0 with V <> 0. Move type
+--     'opening_reversal' (issue only) is the exact undo of an 'opening' receipt: same quantity, the original cost_amount.
 --     REVERSAL CONTRACT: moves never change. A document that cancels a move makes the opposite move. An inbound reversal of an
 --     issue (sale_return) passes p_cost_amount = the original issue's |cost_amount| (or its prorated part; for the last partial
 --     return the remaining amount, so the parts add up exactly): the value then goes back by exactly what was posted. An
@@ -158,7 +162,7 @@ create table public.stock_moves (
   move_date      timestamptz not null,
   qty            numeric(20, 6) not null check (qty <> 0),   -- + in, - out, base unit
   move_type      text not null check (move_type in ('purchase_receipt', 'purchase_return', 'sale', 'sale_return', 'transfer_out',
-                                                    'transfer_in', 'count_adjust', 'opening', 'write_off')),
+                                                    'transfer_in', 'count_adjust', 'opening', 'write_off', 'opening_reversal')),
   source_type    text not null check (source_type ~ '^[a-z][a-z_]{0,39}$'),
   source_id      uuid not null,
   source_line_id uuid,
@@ -302,7 +306,7 @@ end $$;
 -- Returns {move_id, cost_base, cost_amount, warnings: [{code, detail}]}. cost_base and cost_amount are cost data: a public RPC
 -- that passes them on must drop them for a caller without inventory.cost.view.
 -- Errors: VALIDATION_FAILED {errors:[{field, code}]} (fields: company_id, branch_id, warehouse_id, item_id, batch_id, base_qty,
--- unit_cost_base, cost_amount (invalid | conflict | not_inbound | transit | overflow), move_type, source_type, source_id, at),
+-- unit_cost_base, cost_amount (invalid | conflict | transit | overflow), move_type, source_type, source_id, at),
 -- EXPIRED_BATCH {batch_id, expiry_date}, and whatever post_journal raises (PERIOD_CLOSED ...): the whole move is then undone.
 create or replace function private.apply_stock_move(
   p_company uuid, p_branch uuid, p_warehouse uuid, p_item uuid, p_batch uuid, p_base_qty numeric,
@@ -347,10 +351,10 @@ begin
     v_errors := v_errors || jsonb_build_object('field', 'base_qty', 'code', 'invalid');
   end if;
   if p_move_type is null or p_move_type not in ('purchase_receipt', 'purchase_return', 'sale', 'sale_return', 'transfer_out',
-                                                'transfer_in', 'count_adjust', 'opening', 'write_off') then
+                                                'transfer_in', 'count_adjust', 'opening', 'write_off', 'opening_reversal') then
     v_errors := v_errors || jsonb_build_object('field', 'move_type', 'code', 'invalid');
   elsif p_base_qty is not null and p_base_qty <> 0
-        and ((p_move_type in ('sale', 'purchase_return', 'transfer_out', 'write_off') and p_base_qty > 0)
+        and ((p_move_type in ('sale', 'purchase_return', 'transfer_out', 'write_off', 'opening_reversal') and p_base_qty > 0)
              or (p_move_type in ('purchase_receipt', 'sale_return', 'transfer_in', 'opening') and p_base_qty < 0)) then
     v_errors := v_errors || jsonb_build_object('field', 'base_qty', 'code', 'wrong_direction');
   end if;
@@ -369,8 +373,6 @@ begin
   if p_cost_amount is not null then
     if p_unit_cost_base is not null then
       v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'conflict');
-    elsif p_base_qty is not null and p_base_qty < 0 then
-      v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'not_inbound');
     elsif p_cost_amount < 0 or p_cost_amount <> round(p_cost_amount, 2) or p_cost_amount >= 1000000000000000000 then
       v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'invalid');
     end if;
@@ -456,6 +458,18 @@ begin
     -- -------------------------------------------------------------- cost, amount and the new average and value (decision C)
     if not v_in then
       v_c := v_a;
+      if p_cost_amount is not null then
+        -- an EXACT issue (undoing a receipt, Task 4): the amount is the caller's. It must leave a consistent state: the value
+        -- stays >= 0, the quantity stays >= 0 and reaching exactly 0 leaves exactly 0 value; otherwise cost_amount/invalid
+        v_c := round(p_cost_amount / v_n, 10);
+        v_amt := p_cost_amount;
+        v_val_new := v_val - v_amt;
+        if v_val_new < 0 or v_q - v_n < 0 or (v_q - v_n = 0 and v_val_new <> 0) then
+          raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+            detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'cost_amount', 'code', 'invalid')))::text;
+        end if;
+        v_avg := case when v_q - v_n > 0 then greatest(round(v_val_new / (v_q - v_n), 10), 0) else v_a end;
+      else
       if v_a = 0 and v_cost.last_cost_base is null then
         v_warnings := v_warnings || jsonb_build_object('code', 'ZERO_COST', 'detail', jsonb_build_object('item_id', p_item));
       end if;
@@ -476,6 +490,7 @@ begin
         v_amt := v_val + v_neg;
         v_val_new := - v_neg;
         v_avg := v_a;
+      end if;
       end if;
       v_amt := - v_amt;
     else
@@ -527,9 +542,9 @@ begin
   returning sb.qty into v_bal;
 
   insert into public.stock_moves (id, company_id, branch_id, warehouse_id, item_id, batch_id, move_date, qty, move_type,
-                                  source_type, source_id, source_line_id, created_by)
+                                  source_type, source_id, source_line_id, created_by, created_at)
   values (v_move, p_company, p_branch, p_warehouse, p_item, p_batch, p_at, p_base_qty, p_move_type,
-          p_source_type, p_source_id, p_source_line_id, auth.uid());
+          p_source_type, p_source_id, p_source_line_id, auth.uid(), clock_timestamp());   -- clock time: ordered after the item lock (Task 4 undo)
 
   if not v_transit then
     update public.item_costs ic
