@@ -4,6 +4,7 @@ import {
   OPENING_BATCH_SIZE,
   applyOpeningBalances,
   checkOpeningImport,
+  conflictBlocksResume,
   isImportConflict,
   rowsLocked,
   fingerprintRows,
@@ -240,8 +241,9 @@ describe("checkOpeningImport (I1: a saved import the server no longer accepts)",
   it.each([
     ["the owner undid it (import_id conflict)", "import_id"],
     ["another user of this browser started it (import_id conflict)", "import_id"],
+    ["it began in an earlier fiscal year (import_id conflict)", "import_id"],
     ["the split changed (batch_count conflict)", "batch_count"],
-  ])("%s: forgets it, re-plans with a NEW id and checks again", async (_name, field) => {
+  ])("I1 %s: BLOCKED -- forgotten, never silently re-planned or reported valid", async (_name, field) => {
     const list = rows(3);
     const old = planOpeningImport(list, { batchSize: 2 });
     saveImport(C, { importId: old.importId, fingerprint: old.fingerprint, batchSize: 2, batchCount: 2, applied: 1 });
@@ -250,15 +252,15 @@ describe("checkOpeningImport (I1: a saved import the server no longer accepts)",
       seen.push(p.importId);
       return p.importId === old.importId ? conflict(field) : fresh;
     });
-    expect(out.plan.importId).not.toBe(old.importId);
-    expect(out.resumed).toBeNull();
-    expect(out.outcome).toMatchObject({ ok: true, resumeFrom: 1 });
+    expect(out.blocked).toBe(true);
+    expect(out.outcome.ok).toBe(false);                      // not «السطور سليمة»
+    expect(new Set(seen)).toEqual(new Set([old.importId]));  // no new import id was validated
     expect(loadSavedImport(C)).toBeNull();
-    expect(seen[0]).toBe(old.importId);
-    expect(seen.slice(1).every((id) => id === out.plan.importId)).toBe(true);
-    // a second «افحص» goes straight to the new import (nothing stale left)
+    // the NEXT «افحص» (after the user acknowledged) plans a new import
     const again = await checkOpeningImport(C, list, 2, async () => fresh);
+    expect(again.blocked).toBe(false);
     expect(again.outcome.ok).toBe(true);
+    expect(again.plan.importId).not.toBe(old.importId);
   });
 
   it("a saved import the server still knows is resumed (same id)", async () => {
@@ -272,10 +274,11 @@ describe("checkOpeningImport (I1: a saved import the server no longer accepts)",
     expect(out.outcome).toMatchObject({ ok: true, resumeFrom: 2 });
   });
 
-  it("a conflict without a saved import is reported, not retried", async () => {
+  it("a conflict on a FRESH check (no saved import) keeps the round-1 behaviour: reported, not retried, not blocked", async () => {
     const call = vi.fn(async () => conflict("import_id"));
     const out = await checkOpeningImport(C, rows(2), 900, call);
     expect(call).toHaveBeenCalledTimes(1);
+    expect(out.blocked).toBe(false);
     expect(out.outcome.ok).toBe(false);
     expect(isImportConflict((out.outcome as { failure?: BatchResult }).failure)).toBe(true);
   });
@@ -434,5 +437,14 @@ describe("settleStop (F2)", () => {
     saveImport(C, { importId: IMPORT, fingerprint: "f", batchSize: 2, batchCount: 2, applied: 1 });
     expect(settleStop(C, { nextBatch: 2, failure: { ok: false, code: "PERIOD_CLOSED" } })).toBe("stopped");
     expect(loadSavedImport(C)?.importId).toBe(IMPORT);
+  });
+});
+
+describe("conflictBlocksResume (I1)", () => {
+  it("blocks a conflict while continuing an import; a fresh batch-1 conflict is the plain conflict", () => {
+    expect(conflictBlocksResume({ resumed: true, from: 1, nextBatch: 1 })).toBe(true);
+    expect(conflictBlocksResume({ resumed: false, from: 2, nextBatch: 2 })).toBe(true);
+    expect(conflictBlocksResume({ resumed: false, from: 1, nextBatch: 2 })).toBe(true);
+    expect(conflictBlocksResume({ resumed: false, from: 1, nextBatch: 1 })).toBe(false);
   });
 });

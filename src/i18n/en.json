@@ -744,10 +744,12 @@
       "lockedHintFirst": "The rows are locked because the first batch may have been saved: press «Continue the import» first; it sends exactly the rows that were checked and repeats nothing. If you then need to change a row, ask the owner to undo the opening balances and import again.",
       "stoppedBecause": {
         "session": "Your session ended, so the import stopped — sign in again, then press «Continue the import»; after a reload, check the same rows and it continues where it stopped, repeating nothing.",
-        "rateLimited": "Too many attempts, so the import stopped — wait a minute, then press «Continue the import»; nothing saved is repeated.",
+        "rateLimited": "Too many attempts, so the import stopped — wait a while, then press «Continue the import»; nothing saved is repeated.",
         "permission": "You no longer have permission to continue this import — ask the owner to restore it, then press «Continue the import», or ask the owner to undo the opening balances.",
         "readOnly": "The company's subscription has ended, so you can only view and the import stopped — renew it, then press «Continue the import»."
-      }
+      },
+      "resumeBlocked": "An earlier import of these rows cannot be continued: it was undone by the owner, or it started in an earlier financial year, so some of its batches may be in that year's books. Review the opening-balance entries in the journal first so nothing is counted twice, then press «Check» again.",
+      "resumeBlockedAck": "Understood, I will review the entries"
     },
     "openingWarning": "The opening balances account (3214) is not zero: {amount} {side} — review the opening balances",
     "openingWarningLink": "Opening balances",

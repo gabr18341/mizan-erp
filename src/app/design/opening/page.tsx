@@ -25,12 +25,14 @@ const ROWS = [
   { accountCode: "3111", debit: "", credit: "1000000" },
 ];
 
-const STATES: Record<string, { phase: OpeningPhase; undoOpen?: boolean }> = {
+const STATES: Record<string, { phase: OpeningPhase; undoOpen?: boolean; blocked?: boolean }> = {
   progress: { phase: { kind: "applying", batchNo: 2, batchCount: 5 } },
   interrupted: { phase: { kind: "stopped", nextBatch: 3, batchCount: 5 } },
   // the answer to batch 1 was lost: it may or may not be saved
   "interrupted-first": { phase: { kind: "stopped", nextBatch: 1, batchCount: 5 } },
   undo: { phase: { kind: "idle" }, undoOpen: true },
+  // «افحص» found an earlier import of these rows that cannot be continued (undone, or another fiscal year)
+  "resume-blocked": { phase: { kind: "idle" }, blocked: true },
 };
 
 /**
@@ -56,7 +58,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <div className="mz-stack mz-stack--lg">
         <Heading />
         <OpeningBalances key={String(sp.state)} companyId={sampleShell.company.id} isOwner hasOpening
-          preview={{ phase: state.phase, rows: ROWS, undoOpen: state.undoOpen }} />
+          preview={{ phase: state.phase, rows: ROWS, undoOpen: state.undoOpen, blocked: state.blocked }} />
       </div>
     </AppShell>
   );

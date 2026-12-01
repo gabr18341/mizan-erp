@@ -112,6 +112,13 @@ test.describe("accounting screens (no database needed)", () => {
     await expect(page.getByLabel("دائن 3", { exact: true })).not.toBeEditable();
     await expect(page.getByLabel("لصق من جدول")).not.toBeEditable();
     await expect(page.getByRole("button", { name: "تابع الاستيراد" })).toBeEnabled();
+    // an earlier import of these rows that cannot be continued: blocked until acknowledged
+    await page.goto("/design/opening?state=resume-blocked");
+    await expect(page.getByTestId("opening-resume-blocked")).toContainText("سنة مالية سابقة");
+    await expect(page.getByRole("button", { name: "افحص" })).toBeDisabled();
+    await page.getByRole("button", { name: "فهمت، سأراجع القيود" }).click();
+    await expect(page.getByTestId("opening-resume-blocked")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "افحص" })).toBeEnabled();
     // while applying nothing is locked-with-hint (it is simply busy); the progress says which batch
     await page.goto("/design/opening?state=progress");
     await expect(page.getByTestId("opening-progress")).toHaveText("جارٍ التطبيق: الدفعة 2 من 5");
@@ -281,10 +288,17 @@ test.describe("accounting flows (need the database)", () => {
       key: `mizan:opening-import:${companyId}`,
       value: JSON.stringify({ importId: importIds[0], fingerprint: fingerprintRows(SENT), batchSize: 2, batchCount: 2, applied: 1 }),
     });
+    // I1 (round 5): the undone import is NOT silently re-planned: the check is blocked with the review message
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByTestId("opening-resume-blocked")).toContainText("راجع قيود الأرصدة الافتتاحية", { timeout: 20_000 });
+    await expect(page.getByText(/السطور سليمة/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "افحص" })).toBeDisabled();
+    expect(await page.evaluate((key) => localStorage.getItem(key), `mizan:opening-import:${companyId}`)).toBeNull();
+    expect(importIds.at(-1)).toBe(importIds[0]);
+    // after acknowledging, «افحص» checks the rows as a new import
+    await page.getByRole("button", { name: "فهمت، سأراجع القيود" }).click();
     await page.getByRole("button", { name: "افحص" }).click();
     await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("هذا الاستيراد تغيّر أو أُلغي")).toHaveCount(0);
-    expect(await page.evaluate((key) => localStorage.getItem(key), `mizan:opening-import:${companyId}`)).toBeNull();
     expect(importIds.at(-1)).not.toBe(importIds[0]);
   });
 
@@ -344,12 +358,18 @@ test.describe("accounting flows (need the database)", () => {
 
     await page.unroute("**/*");
     await page.getByRole("button", { name: "تابع الاستيراد" }).click();
-    // batch 1 is replayed (not posted twice), batch 2 is posted: two entries in all
-    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية في قيدين/)).toBeVisible({ timeout: 30_000 });
+    // the screen reports the end of the import (its count is the plan's, not server data)
+    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية/)).toBeVisible({ timeout: 30_000 });
+    // server data: batch 1 (1111, 3111) is in the books ONCE (replayed, not posted twice) and batch 2 (2111) once
     await page.goto(`${companyUrl}/accounting/reports/trial-balance`);
     await expect(page.getByText("الميزان متوازن")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole("row").filter({ hasText: "1111" }).first()).toContainText("1,000.00");
-    await expect(page.getByRole("row").filter({ hasText: "1111" }).first()).not.toContainText("2,000.00");
+    const tbRow = (code: string) => page.getByRole("row").filter({ hasText: new RegExp(`(^|\\D)${code}(\\D|$)`) }).first();
+    await expect(tbRow("1111")).toContainText("1,000.00");
+    await expect(tbRow("1111")).not.toContainText("2,000.00");
+    await expect(tbRow("3111")).toContainText("400.00");
+    await expect(tbRow("3111")).not.toContainText("800.00");
+    await expect(tbRow("2111")).toContainText("300.00");
+    await expect(tbRow("2111")).not.toContainText("600.00");
   });
 
   test("merchant «دفعت مصروف» shows «دفعت مصروف كهرباء» in latest activity, never «سند صرف»", async ({ page }) => {

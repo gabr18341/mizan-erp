@@ -21,6 +21,7 @@ import {
   OPENING_MAX_BATCHES,
   applyOpeningBalances,
   checkOpeningImport,
+  conflictBlocksResume,
   planOpeningImport,
   rowsLocked,
   saveImport,
@@ -58,7 +59,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
   /** Rows per batch; defaults to 900. Only the e2e server passes a smaller value. */
   batchSize?: number;
   /** Design preview only: render one of the import states with sample rows. */
-  preview?: { phase: OpeningPhase; rows?: SentRow[]; undoOpen?: boolean };
+  preview?: { phase: OpeningPhase; rows?: SentRow[]; undoOpen?: boolean; blocked?: boolean };
 }) {
   const t = useTranslations("accounting.opening");
   const tf = useTranslations("errors.field");
@@ -82,6 +83,10 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
   const [phase, setPhase] = useState<OpeningPhase>(preview?.phase ?? { kind: "idle" });
   const [plan, setPlan] = useState<OpeningPlan<SentRow> | null>(null);
   const [resumed, setResumed] = useState(false);
+  // the plan continues an import saved in this browser (its id was used before)
+  const [planResumed, setPlanResumed] = useState(false);
+  // an earlier import of these rows cannot be continued: review the opening entries before importing again
+  const [blockedResume, setBlockedResume] = useState(!!preview?.blocked);
   // Which on-screen row each sent row is, frozen at check (server {row: n} counts over the sent list).
   const [submittedKeys, setSubmittedKeys] = useState<number[]>([]);
 
@@ -94,6 +99,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
 
   function reset() {
     setRowErrors([]); setFailure(undefined); setAlreadyApplied(false); setTooMany(false); setUndone(null); setResumed(false);
+    setBlockedResume(false);
   }
 
   /** Any edit after a check invalidates it (the plan describes the rows that were checked). */
@@ -111,9 +117,16 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
     if (!sent.length) { setFailure({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "rows", code: "invalid" }] } }); return; }
     if (planOpeningImport(sent, { batchSize: batchSize ?? OPENING_BATCH_SIZE }).batchCount > OPENING_MAX_BATCHES) { setTooMany(true); return; }
     setPhase({ kind: "checking" });
-    // a saved import the server no longer accepts (undone by the owner, another user's) is forgotten and re-planned
-    const { plan: p, outcome: out } = await checkOpeningImport(companyId, sent, batchSize ?? OPENING_BATCH_SIZE, validateBatch);
+    // a saved import the server no longer accepts is forgotten and BLOCKS this check (never silently re-planned)
+    const { plan: p, outcome: out, resumed: saved, blocked } = await checkOpeningImport(companyId, sent, batchSize ?? OPENING_BATCH_SIZE, validateBatch);
+    if (blocked) {
+      setPlan(null);
+      setBlockedResume(true);
+      setPhase({ kind: "idle" });
+      return;
+    }
     setPlan(p);
+    setPlanResumed(!!saved);
     if (!out.ok) {
       setRowErrors(out.rowErrors);
       setAlreadyApplied(out.alreadyApplied);
@@ -150,6 +163,13 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
     setRowErrors(out.rowErrors);
     // settleStop decides and forgets the saved import for every case but "stopped" (opening-import.ts)
     const how = settleStop(companyId, out);
+    if (how === "conflict" && conflictBlocksResume({ resumed: planResumed, from, nextBatch: out.nextBatch })) {
+      setPlan(null);
+      setRowErrors([]);
+      setBlockedResume(true);
+      setPhase({ kind: "idle" });
+      return;
+    }
     if (how === "conflict" || how === "edit") {
       // conflict: the import is not ours any more; edit: batch 1 definitely refused, nothing of it in the books
       setPlan(null);
@@ -190,6 +210,11 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
     <div className="mz-stack mz-stack--lg">
       <p className="mz-body">{t("intro")}</p>
       {serverError ? <Banner tone="error">{serverError}</Banner> : null}
+      {blockedResume ? (
+        <Banner tone="error" action={<Button onClick={() => setBlockedResume(false)}>{t("resumeBlockedAck")}</Button>}>
+          <span data-testid="opening-resume-blocked">{t("resumeBlocked")}</span>
+        </Banner>
+      ) : null}
       {tooMany ? <Banner tone="error">{t("tooManyRows", { max: OPENING_MAX_BATCHES * (batchSize ?? OPENING_BATCH_SIZE) })}</Banner> : null}
       {undone !== null ? <Banner tone="info">{t("undone", { count: undone })}</Banner> : null}
       {phase.kind === "done" ? (
@@ -296,7 +321,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
       </Card>
 
       <div className="mz-row">
-        <Button disabled={frozen} onClick={onCheck}>{t("check")}</Button>
+        <Button disabled={frozen || blockedResume} onClick={onCheck}>{t("check")}</Button>
         <Button variant="primary" disabled={phase.kind !== "checked" || busy} onClick={() => setConfirming(true)}>
           {t("apply")}
         </Button>

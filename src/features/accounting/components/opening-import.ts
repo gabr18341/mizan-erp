@@ -153,20 +153,30 @@ export function isImportConflict(r: BatchResult | undefined): boolean {
 
 /**
  * «افحص»: plans the rows (resuming the import saved in this browser when the rows are the same) and validates every
- * batch. When the server answers `conflict` for a saved import id -- the owner undid it, or it belongs to another user
- * of this browser, or its split changed -- the saved import is forgotten and the rows are checked again as a NEW import.
+ * batch. When the server answers `conflict` for a SAVED import id, the import cannot be continued -- the owner undid it,
+ * another user of this browser started it, or it began in an earlier fiscal year (then its first batches are posted in
+ * that year, and a new import would post the whole opening again). It is never re-planned silently: the saved import is
+ * forgotten and `blocked` is returned, so the screen asks the user to review the opening entries; the NEXT «افحص» then
+ * plans a new import. A conflict without a saved import is reported as it is.
  */
 export async function checkOpeningImport<R>(companyId: string, rows: R[], batchSize: number, validate: BatchCall<R>):
-  Promise<{ plan: OpeningPlan<R>; resumed: SavedImport | null; outcome: ValidateOutcome }> {
+  Promise<{ plan: OpeningPlan<R>; resumed: SavedImport | null; outcome: ValidateOutcome; blocked: boolean }> {
   const first = planFor(companyId, rows, batchSize);
   const outcome = await validateOpeningPlan(first.plan, validate);
   if (first.resumed && !outcome.ok && isImportConflict(outcome.failure)) {
     saveImport(companyId, null);
-    const plan = planOpeningImport(rows, { batchSize });
-    return { plan, resumed: null, outcome: await validateOpeningPlan(plan, validate) };
+    return { ...first, outcome, blocked: true };
   }
-  return { ...first, outcome };
+  return { ...first, outcome, blocked: false };
 }
+
+/**
+ * A conflict while continuing an import (a resumed plan, a resume from a later batch, or a batch after the first) means
+ * part of it may be in the books under a state the server no longer accepts (undone, another user, an earlier fiscal
+ * year): the screen blocks and asks for a review instead of the generic conflict text.
+ */
+export const conflictBlocksResume = (o: { resumed: boolean; from: number; nextBatch: number }): boolean =>
+  o.resumed || o.from > 1 || o.nextBatch > 1;
 
 /**
  * Rows are locked whenever the import stopped: «تابع الاستيراد» sends the batches exactly as checked (same import id,
