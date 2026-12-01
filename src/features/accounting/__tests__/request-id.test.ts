@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 // The hook only keeps a ref; outside React a plain object stands in for it.
 vi.mock("react", () => ({ useRef: <T>(v: T) => ({ current: v }) }));
 
-import { attemptSignature, isRequestConflict, useRequestId } from "../components/request-id";
+import { attemptSignature, isRequestConflict, journalSignature, useRequestId } from "../components/request-id";
 
 const B = "22222222-2222-4222-8222-222222222222";
 const K = "33333333-3333-4333-8333-333333333333";
@@ -55,5 +55,25 @@ describe("isRequestConflict", () => {
     expect(isRequestConflict({ ok: false })).toBe(false);
     expect(isRequestConflict({ ok: true })).toBe(false);
     expect(isRequestConflict(undefined)).toBe(false);
+  });
+});
+
+describe("journalSignature (T002D)", () => {
+  const base = { branchId: B, entryDate: "2026-12-01", lines: [{ accountId: K, debit: "100" }, { accountId: B, credit: "100" }] };
+  it("compares date, branch and per line account, branch, side and amount -- amounts as numbers", () => {
+    const sig = journalSignature(base);
+    expect(journalSignature({ ...base, lines: [{ accountId: K, debit: "100.00" }, { accountId: B, credit: "١٠٠" }] })).toBe(sig);
+    expect(journalSignature({ ...base, entryDate: "2026-12-02" })).not.toBe(sig);
+    expect(journalSignature({ ...base, branchId: K })).not.toBe(sig);
+    expect(journalSignature({ ...base, lines: [{ accountId: K, debit: "101" }, { accountId: B, credit: "100" }] })).not.toBe(sig);
+    expect(journalSignature({ ...base, lines: [{ accountId: K, credit: "100" }, { accountId: B, debit: "100" }] })).not.toBe(sig);
+    expect(journalSignature({ ...base, lines: [...base.lines, { accountId: K, debit: "1" }] })).not.toBe(sig);
+  });
+  it("one key per content through useRequestId, back to it after a change and change back", () => {
+    const r = useRequestId();
+    const k1 = r.forAttempt(journalSignature(base));
+    const k2 = r.forAttempt(journalSignature({ ...base, entryDate: "2026-12-03" }));
+    expect(k2).not.toBe(k1);
+    expect(r.forAttempt(journalSignature(base))).toBe(k1);
   });
 });

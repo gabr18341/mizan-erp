@@ -11,7 +11,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
-import { applyOpeningAction, undoOpeningAction, validateOpeningAction } from "../actions";
+import { applyOpeningAction, openingStateAction, undoOpeningAction, validateOpeningAction } from "../actions";
 import { keyOfSent, sentKeys } from "./line-index";
 import { parseOpeningText } from "./opening-text";
 import { fmt, today } from "./format";
@@ -22,7 +22,9 @@ import {
   applyOpeningBalances,
   checkOpeningImport,
   incompletePreviousOf,
-  undoNotice,
+  findPreviousIncomplete,
+  undoAnnouncement,
+  undoOutcome,
   undoRefusal,
   conflictBlocksResume,
   planOpeningImport,
@@ -31,7 +33,7 @@ import {
   settleStop,
   stopCause,
 } from "./opening-import";
-import type { BatchCall, BatchResult, OpeningPlan, OpeningWarningData, PreviousIncomplete, RowError } from "./opening-import";
+import type { BatchCall, BatchResult, OpeningPlan, OpeningWarningData, PreviousIncomplete, RowError, UndoOutcome, UndoTarget } from "./opening-import";
 
 type Row = { key: number; accountCode: string; branch: string; debit: string; credit: string };
 type SentRow = { accountCode: string; branch?: string; debit: string; credit: string };
@@ -81,7 +83,10 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
   const [paste, setPaste] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [undoing, setUndoing] = useState(!!preview?.undoOpen);
-  const [undone, setUndone] = useState<{ kind: "previous" | "current"; year: string; count: number } | null>(null);
+  const [undone, setUndone] = useState<UndoOutcome | null>(null);
+  // T002D: the year the undo will reverse, from a fresh read when the dialog opens (a stale page could name another)
+  const [announced, setAnnounced] = useState<UndoTarget | null>(null);
+  const stateRead = useActionForm(openingStateAction);
   const [rowErrors, setRowErrors] = useState<RowError[]>([]);
   const [failure, setFailure] = useState<BatchResult | undefined>();
   const [alreadyApplied, setAlreadyApplied] = useState(false);
@@ -102,6 +107,23 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
 
   const validateBatch: BatchCall<SentRow> = (p) => check.submit({ companyId, ...p });
   const applyBatch: BatchCall<SentRow> = (p) => apply.submit({ companyId, ...p });
+
+  /** The import state as the server sees it now (null when it cannot be read: the dialog then names what the page knows). */
+  async function readPrevious(): Promise<PreviousIncomplete | null | undefined> {
+    const r = await stateRead.submit({ companyId });
+    if (!r?.ok) return undefined;
+    const d = r.data as { batches: { importId: string; fiscalYearId: string; batchCount: number }[];
+                          years: { id: string; startDate: string; endDate: string }[] };
+    return findPreviousIncomplete(d.batches, d.years, today());
+  }
+
+  async function openUndo() {
+    setUndone(null);
+    setAnnounced(undoAnnouncement(prevBlock ?? null, today()));   // what the page knows, until the fresh read answers
+    setUndoing(true);
+    const fresh = await readPrevious();
+    if (fresh !== undefined) setAnnounced(undoAnnouncement(fresh, today()));
+  }
 
   function reset() {
     setRowErrors([]); setFailure(undefined); setAlreadyApplied(false); setTooMany(false); setUndone(null); setResumed(false);
@@ -223,7 +245,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
       {serverError ? <Banner tone="error">{serverError}</Banner> : null}
       {prevBlock ? (
         <Banner tone="error" action={isOwner ? (
-          <Button variant="danger" disabled={busy} onClick={() => { setUndone(null); setUndoing(true); }}>{t("undo")}</Button>
+          <Button variant="danger" disabled={busy} onClick={() => void openUndo()}>{t("undo")}</Button>
         ) : undefined}>
           <span data-testid="opening-previous-incomplete">
             {t(isOwner ? "previousIncompleteOwner" : "previousIncompleteMember",
@@ -240,8 +262,12 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
       {undone !== null ? (
         <Banner tone="info">
           <span data-testid="opening-undone">
-            {undone.kind === "previous" ? t("undonePrevious", { year: undone.year, count: undone.count }) : t("undone", { count: undone.count })}
-            {undone.kind === "previous" && hasOpening ? <>{" "}{t("undoneSecondNeeded")}</> : null}
+            {undone.kind === "previous"
+              ? (undone.remainingYear ? t("undonePreviousOnly", { year: undone.year, count: undone.count }) : t("undonePrevious", { year: undone.year, count: undone.count }))
+              : t("undone", { count: undone.count })}
+            {undone.differs ? <>{" "}{t("undoneDiffers", { year: undone.year })}</> : null}
+            {undone.remainingYear ? <>{" "}{t("undoneAnotherRemains", { year: undone.remainingYear })}</> : null}
+            {undone.kind === "previous" && !undone.remainingYear && hasOpening ? <>{" "}{t("undoneSecondNeeded")}</> : null}
           </span>
         </Banner>
       ) : null}
@@ -354,7 +380,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
           {t("apply")}
         </Button>
         {isOwner && !prevBlock && (hasOpening || preview?.undoOpen) ? (
-          <Button variant="danger" disabled={busy} onClick={() => { setUndone(null); setUndoing(true); }}>{t("undo")}</Button>
+          <Button variant="danger" disabled={busy} onClick={() => void openUndo()}>{t("undo")}</Button>
         ) : null}
       </div>
 
@@ -372,15 +398,17 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
         </div>
       </Dialog>
 
-      <UndoDialog companyId={companyId} open={undoing} previousYear={prevBlock?.fiscalYear.slice(0, 4)}
-        onClose={() => setUndoing(false)} onDone={(data) => {
+      <UndoDialog companyId={companyId} open={undoing} previousYear={announced?.kind === "previous" ? announced.year : undefined}
+        onClose={() => setUndoing(false)} onDone={async (data) => {
         setUndoing(false);
         saveImport(companyId, null);
         setPlan(null);
         reset();
         setPhase({ kind: "idle" });
-        // the result names the year undone (an earlier one first); the page re-reads the state on refresh
-        setUndone(undoNotice(data, today()));
+        // the result names the year undone (an earlier one first); compare with what was announced and read again what
+        // remains (another incomplete earlier import blocks the next opening); the page re-reads its state on refresh
+        const remaining = await readPrevious();
+        setUndone(undoOutcome(announced, data, remaining ?? null, today()));
         router.refresh();
       }} />
     </div>
@@ -389,7 +417,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
 
 /** Owner only: reverses every opening entry of the year (the RPC checks the role and the reason). */
 function UndoDialog({ companyId, open, previousYear, onClose, onDone }: {
-  companyId: string; open: boolean; previousYear?: string; onClose: () => void; onDone: (result: unknown) => void;
+  companyId: string; open: boolean; previousYear?: string; onClose: () => void; onDone: (result: unknown) => void | Promise<void>;
 }) {
   const t = useTranslations("accounting.opening");
   const c = useTranslations("common");
@@ -401,7 +429,7 @@ function UndoDialog({ companyId, open, previousYear, onClose, onDone }: {
     e.preventDefault();
     const reason = String(new FormData(e.currentTarget).get("reason") ?? "");
     const res = await undo.submit({ companyId, reason });
-    if (res?.ok) onDone(res.data);
+    if (res?.ok) void onDone(res.data);
   }
 
   return (

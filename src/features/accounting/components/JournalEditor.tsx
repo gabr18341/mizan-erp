@@ -16,6 +16,7 @@ import { parseAmountInput, roundMoney } from "@/lib/money";
 import type { AccountRow, JournalDetail, RateInfo } from "@/types/accounting";
 import type { BranchRow } from "@/types/platform";
 import { postJournalAction, saveJournalAction } from "../actions";
+import { isRequestConflict, journalSignature, useRequestId } from "./request-id";
 import { fmt, today } from "./format";
 import { errorsByKey, sentKeys } from "./line-index";
 import { ENGINE_ONLY_KEYS } from "./system-keys";
@@ -58,6 +59,8 @@ export function JournalEditor({
   const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
 
   const [draftId, setDraftId] = useState<string | undefined>(initial?.id);
+  // T002D: one key per content for a NEW entry's save, kept across retries (a lost answer must not save it twice)
+  const requestId = useRequestId();
   const [entryDate, setEntryDate] = useState(initial?.entryDate ?? today());
   const [branchId, setBranchId] = useState(initial?.branchId ?? branches[0]?.id ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
@@ -97,7 +100,8 @@ export function JournalEditor({
 
   const readOnly = initial ? initial.status !== "draft" : false;
   const last = post.result ?? save.result;
-  const serverError = post.pending || save.pending ? null : message(last);
+  // T002D: a request id already used for other content: the earlier attempt may have been saved -- check the list
+  const serverError = post.pending || save.pending ? null : isRequestConflict(last) ? t("requestConflict") : message(last);
   const fields = fieldErrors(last);
 
   function update(key: number, patch: Partial<Line>) {
@@ -110,23 +114,28 @@ export function JournalEditor({
 
   function payload() {
     setSubmittedKeys(sentKeys(lines, isSent, (l) => l.key));
+    const sent = lines
+      .filter(isSent)
+      .map((l) => ({ accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo.trim() || undefined }));
     return {
       companyId,
       id: draftId,
+      // only a new entry carries the key (a saved draft is updated by its id)
+      requestId: draftId ? undefined : requestId.forAttempt(journalSignature({ branchId, entryDate, lines: sent })),
       branchId,
       entryDate,
       description: description.trim() || undefined,
-      lines: lines
-        .filter(isSent)
-        .map((l) => ({ accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo.trim() || undefined })),
+      lines: sent,
     };
   }
 
   async function onSave() {
     setNotice(null);
     const res = await save.submit(payload());
+    if (res && !res.ok && isRequestConflict(res)) requestId.reset();
     if (res?.ok) {
       const id = (res.data as { id: string }).id;
+      requestId.reset();
       setDraftId(id);
       setNotice(t("draftSaved"));
       if (!initial) router.replace(`/${companyId}/accounting/journals/${id}`);
@@ -138,12 +147,14 @@ export function JournalEditor({
     setNotice(null);
     const res = await post.submit(payload());
     if (res?.ok) {
+      requestId.reset();
       const data = res.data as { id: string; number: string };
       router.push(`/${companyId}/accounting/journals/${data.id}?posted=${encodeURIComponent(data.number)}`);
       router.refresh();
     } else if (res && !res.ok) {
       const d = (res.detail as { draftId?: string } | undefined)?.draftId;
       if (d) setDraftId(d);
+      if (isRequestConflict(res)) requestId.reset();
     }
   }
 

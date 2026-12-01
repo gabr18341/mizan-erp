@@ -405,3 +405,34 @@ export function undoRefusal(r: { ok: boolean; code?: string; detail?: unknown } 
   const d = (r.detail ?? {}) as { date?: string; reason?: string };
   return { kind: d.reason === "year_closed" ? "yearClosed" : "periodClosed", year: (d.date ?? "").slice(0, 4) };
 }
+
+// ------------------------------------------------------------------ what the owner's undo will reverse (T002D)
+
+export type UndoTarget = { kind: "previous" | "current"; year: string };
+
+/**
+ * The year the owner's undo will reverse, from a fresh read of the import state (the server rule: an incomplete import of
+ * an earlier year first, else this year's opening entries). Shown in the dialog before confirming.
+ */
+export function undoAnnouncement(previous: PreviousIncomplete | null, today: string): UndoTarget {
+  return previous ? { kind: "previous", year: previous.fiscalYear.slice(0, 4) } : { kind: "current", year: today.slice(0, 4) };
+}
+
+export type UndoOutcome = {
+  kind: "previous" | "current"; year: string; count: number;
+  /** the server reversed another year than the dialog announced (the state changed in between) */
+  differs: boolean;
+  /** another incomplete import of an earlier year still blocks (read again after the undo) */
+  remainingYear: string | null;
+};
+
+/** The notice after an undo: what the server says it reversed, against what was announced and what still remains. */
+export function undoOutcome(announced: UndoTarget | null, result: unknown, remaining: PreviousIncomplete | null, today: string): UndoOutcome {
+  const n = undoNotice(result, today);
+  const year = n.year || (n.kind === "current" ? today.slice(0, 4) : "");
+  return {
+    kind: n.kind, year, count: n.count,
+    differs: !!announced && (announced.kind !== n.kind || announced.year !== year),
+    remainingYear: remaining ? remaining.fiscalYear.slice(0, 4) : null,
+  };
+}

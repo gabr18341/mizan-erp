@@ -253,3 +253,32 @@ describe("accountingService opening balances (batches)", () => {
     expect(res.ok).toBe(true);
   });
 });
+
+describe("accountingService.postJournal with a request id (T002D)", () => {
+  const REQ = "77777777-7777-4777-8777-777777777777";
+  const input = { companyId: C, branchId: B, entryDate: "2026-12-01", requestId: REQ,
+    lines: [{ accountId: A1, debit: "100" }, { accountId: A2, credit: "100" }] };
+  it("sends request_id with the payload", async () => {
+    const repo = fakeRepo();
+    await makeAccountingService(repo).saveJournal(input);
+    expect(repo.journalSaveDraft).toHaveBeenCalledWith(C, expect.objectContaining({ request_id: REQ }));
+  });
+  it("a replayed save of an already posted entry returns that post without posting again", async () => {
+    const repo = fakeRepo({
+      journalSaveDraft: vi.fn(async () => ok({ id: D, status: "posted", replayed: true })),
+      journalNumber: vi.fn(async () => "JV-MAIN-000007"),
+    });
+    const res = await makeAccountingService(repo).postJournal(input);
+    expect(repo.journalPost).not.toHaveBeenCalled();
+    expect(res).toEqual(ok({ id: D, number: "JV-MAIN-000007", status: "posted", replayed: true }));
+  });
+  it("a replayed draft is posted", async () => {
+    const repo = fakeRepo({ journalSaveDraft: vi.fn(async () => ok({ id: D, status: "draft", replayed: true })) });
+    await makeAccountingService(repo).postJournal(input);
+    expect(repo.journalPost).toHaveBeenCalledWith(C, D);
+  });
+  it("any other replayed status is DOCUMENT_NOT_DRAFT", async () => {
+    const repo = fakeRepo({ journalSaveDraft: vi.fn(async () => ok({ id: D, status: "reversed", replayed: true })) });
+    expect(await makeAccountingService(repo).postJournal(input)).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "reversed" }));
+  });
+});

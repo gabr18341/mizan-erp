@@ -281,14 +281,14 @@ isOneToOne: false
                   ]
                 },"journal_entries": {
                   Row: {
-                    "branch_id": string,"company_id": string,"created_at": string,"created_by": string | null,"description": string | null,"draft_lines": Json | null,"entry_date": string,"id": string,"number": string | null,"posted_at": string | null,"posted_by": string | null,"reversal_of": string | null,"source_id": string,"source_type": string,"status": string,"updated_at": string,"updated_by": string | null
+                    "branch_id": string,"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"description": string | null,"draft_lines": Json | null,"entry_date": string,"id": string,"number": string | null,"posted_at": string | null,"posted_by": string | null,"reversal_of": string | null,"source_id": string,"source_type": string,"status": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "branch_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"draft_lines"?: Json | null,"entry_date": string,"id"?: string,"number"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reversal_of"?: string | null,"source_id": string,"source_type": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "branch_id": string,"client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"draft_lines"?: Json | null,"entry_date": string,"id"?: string,"number"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reversal_of"?: string | null,"source_id": string,"source_type": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "branch_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"draft_lines"?: Json | null,"entry_date"?: string,"id"?: string,"number"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reversal_of"?: string | null,"source_id"?: string,"source_type"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "branch_id"?: string,"client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"draft_lines"?: Json | null,"entry_date"?: string,"id"?: string,"number"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reversal_of"?: string | null,"source_id"?: string,"source_type"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {

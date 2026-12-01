@@ -7,6 +7,8 @@ import {
   findPreviousIncomplete,
   incompletePreviousOf,
   undoNotice,
+  undoAnnouncement,
+  undoOutcome,
   undoRefusal,
   conflictBlocksResume,
   isImportConflict,
@@ -529,5 +531,36 @@ describe("undoRefusal (T002C fix I2)", () => {
     expect(undoRefusal({ ok: false, code: "VALIDATION_FAILED" })).toBeNull();
     expect(undoRefusal({ ok: true })).toBeNull();
     expect(undoRefusal(undefined)).toBeNull();
+  });
+});
+
+describe("the year the owner's undo reverses (T002D)", () => {
+  const TODAY = "2026-01-03";
+  const prev25 = { fiscalYear: "2025-01-01", applied: 1, batchCount: 2 };
+  const prev24 = { fiscalYear: "2024-01-01", applied: 1, batchCount: 3 };
+
+  it("announces the earlier year when an incomplete import exists, else this year", () => {
+    expect(undoAnnouncement(prev25, TODAY)).toEqual({ kind: "previous", year: "2025" });
+    expect(undoAnnouncement(null, TODAY)).toEqual({ kind: "current", year: "2026" });
+  });
+
+  it("the server reversed what was announced: no difference, nothing remains", () => {
+    expect(undoOutcome({ kind: "previous", year: "2025" }, { reversed: 2, fiscal_year: "2025-01-01" }, null, TODAY))
+      .toEqual({ kind: "previous", year: "2025", count: 2, differs: false, remainingYear: null });
+  });
+
+  it("a stale announcement (this year) while the server undid an earlier year: said explicitly", () => {
+    expect(undoOutcome({ kind: "current", year: "2026" }, { reversed: 1, fiscal_year: "2025-01-01" }, null, TODAY).differs).toBe(true);
+    expect(undoOutcome({ kind: "previous", year: "2024" }, { reversed: 1, fiscal_year: "2025-01-01" }, null, TODAY).differs).toBe(true);
+  });
+
+  it("another incomplete earlier import remains after the undo (M9)", () => {
+    expect(undoOutcome({ kind: "previous", year: "2025" }, { reversed: 1, fiscal_year: "2025-01-01" }, prev24, TODAY))
+      .toMatchObject({ kind: "previous", year: "2025", remainingYear: "2024", differs: false });
+  });
+
+  it("an answer without fiscal_year counts as this year", () => {
+    expect(undoOutcome({ kind: "current", year: "2026" }, { reversed: 3 }, null, TODAY))
+      .toEqual({ kind: "current", year: "2026", count: 3, differs: false, remainingYear: null });
   });
 });

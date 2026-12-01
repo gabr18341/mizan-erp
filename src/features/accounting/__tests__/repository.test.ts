@@ -31,6 +31,17 @@ describe("accountingRepo", () => {
     });
   });
 
+  it("reads the number of one journal entry of the company (T002D)", async () => {
+    const calls: [string, ...unknown[]][] = [];
+    const b: Record<string, unknown> = {};
+    for (const m of ["select", "eq"]) b[m] = (...a: unknown[]) => { calls.push([m, ...a]); return b; };
+    b.maybeSingle = async () => ({ data: { number: "JV-MAIN-000003" }, error: null });
+    const server = await import("@/lib/supabase/server");
+    vi.spyOn(server, "createServerClient").mockResolvedValue({ from: (t: string) => { calls.push(["from", t]); return b; } } as never);
+    expect(await accountingRepo.journalNumber(C, "e1")).toBe("JV-MAIN-000003");
+    expect(calls).toEqual([["from", "journal_entries"], ["select", "number"], ["eq", "company_id", C], ["eq", "id", "e1"]]);
+  });
+
   it("calls opening_balances_undo with the reason", async () => {
     db.rpc.mockResolvedValue({ data: { reversed: 1, entry_ids: ["e"] }, error: null });
     expect(await accountingRepo.openingBalancesUndo(C, "سبب")).toMatchObject({ ok: true, data: { reversed: 1 } });

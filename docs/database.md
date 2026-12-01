@@ -248,6 +248,7 @@ erDiagram
         uuid source_id
         uuid reversal_of FK
         timestamptz posted_at
+        uuid client_request_id "مفتاح إعادة المحاولة للقيد اليدوي (فريد مع الشركة)"
     }
     journal_lines {
         uuid id PK
