@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
+import { Banner } from "@/components/ui/Banner";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { OpeningBalances } from "@/features/accounting/components/OpeningBalances";
 import { today } from "@/features/accounting/components/format";
@@ -22,9 +23,10 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
   const shell = await getShell(companyId);
   if (!shell?.can.opening) return <NoPermission />;
   const isOwner = shell.role === "owner";
-  const [t, accounts, years, batches] = await Promise.all([
+  const [t, accounts, years, batches, restricted, te] = await Promise.all([
     getTranslations("accounting"), accountingService.listAccounts(companyId),
     accountingService.listFiscalYears(companyId), accountingService.listOpeningImportBatches(companyId),
+    accountingService.openingToolsRestricted(companyId), getTranslations("errors"),
   ]);
   // the owner's undo is offered when the current fiscal year has posted opening entries
   const day = today();   // the company time zone, as the rest of the accounting UI
@@ -44,9 +46,14 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
         <Eyebrow>{t("eyebrow")}</Eyebrow>
         <h1 className="mz-h-page">{t("opening.title")}</h1>
       </div>
+      {restricted ? (
+        // Task CC: the company's opening data holds stock cost this caller may not see, so every opening tool is refused; said up front
+        <Banner tone="warn">{te("costRestricted")}</Banner>
+      ) : (
       <OpeningBalances companyId={companyId} blockedCodes={blockedCodes} controlCodes={controlCodes} isOwner={isOwner} hasOpening={hasOpening}
         previousIncomplete={previousIncomplete}
         batchSize={e2eBatchSize()} />
+      )}
     </div>
   );
 }

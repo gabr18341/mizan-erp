@@ -29,8 +29,9 @@
 --    on a cost-sensitive account and, while the company's opening data holds a restricted entry (private.opening_cost_restricted),
 --    gets cost_restricted from opening_balances_validate / apply / undo, sees no opening_import_batches row (policy) and no
 --    opening_apply event or batch row in audit_log_list: the 3214 balance and the batch results are built from restricted amounts.
---    R22 drafts: journal_post and journal_save_draft refuse (cost_restricted) a restricted draft that somebody else created, before any
---    content-dependent answer; the creator keeps his own draft and may READ it (journal_entries_select: draft and created_by = caller).
+--    R22 drafts: journal_post and journal_save_draft refuse (cost_restricted) a restricted draft that somebody else created or last saved, before any
+--    content-dependent answer; the creator keeps his own draft and may READ it while he saved it last (journal_entries_select: draft,
+--    created_by = caller and coalesce(updated_by, created_by) = caller).
 --    R23 mapping: a cost key is mapped only by a holder of the permission, to an account of the right type (cogs / loss / adjust:
 --    expense; goods_in_transit: asset), never a cash box nor an account with another system key (cost_account_type); the guard below
 --    aborts the migration on an existing mapping that breaks this.
@@ -55,8 +56,8 @@ update private.coa_templates set is_cost_sensitive = true
 -- account_mapping_set now refuses to map cogs / inventory_loss / inventory_adjust to anything but an expense account and
 -- goods_in_transit to anything but an asset account, and none of them to a cash box; the backfill below would flag whatever those
 -- keys point at, so a conflicting existing mapping (a cash box flagged cost-sensitive would hide every cash entry from restricted
--- callers) aborts the migration and names every company, account and key; nothing is applied. (inventory is covered by the Task CA
--- guard.) Clean data changes nothing and writes nothing. Relies on the file running as ONE transaction, like the Task CA guard.
+-- callers) aborts the migration and names every company, account and key; nothing is applied. The conditions are the RPC's: type, cash
+-- box, another system key, another key's mapping at any level. (inventory is covered by the Task CA guard.) Clean data changes nothing and writes nothing. Relies on the file running as ONE transaction, like the Task CA guard.
 -- ==== BEGIN GUARD T003-CC ====
 do $$
 declare
@@ -64,13 +65,19 @@ declare
 begin
   select string_agg(format('company %s, account %s, %s on %s', a.company_id, a.code, m.key,
                            case when exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id)
-                                then 'a cash box' else 'an account of type ' || a.type end), '; ' order by a.company_id, a.code, m.key)
+                                then 'a cash box'
+                                when a.type <> case when m.key = 'goods_in_transit' then 'asset' else 'expense' end
+                                then 'an account of type ' || a.type
+                                else 'an account that serves another role' end), '; ' order by a.company_id, a.code, m.key)
     into v_msg
     from public.account_mappings m
     join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
    where m.key in ('cogs', 'inventory_loss', 'inventory_adjust', 'goods_in_transit')
      and (a.type <> case when m.key = 'goods_in_transit' then 'asset' else 'expense' end
-          or exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id));
+          or exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id)
+          or (a.system_key is not null and a.system_key <> m.key)
+          or exists (select 1 from public.account_mappings m2
+                      where m2.company_id = m.company_id and m2.account_id = m.account_id and m2.key <> m.key));
   if v_msg is not null then
     raise exception 'cost account conflict: %', v_msg;
   end if;
@@ -146,16 +153,19 @@ create or replace function private.opening_cost_restricted(p_company uuid)
 returns boolean
 language sql stable security definer set search_path = ''
 as $$
+  -- driven from the opening balance account's lines (index journal_lines_account_date_idx: company_id, account_id) and from the
+  -- opening entries (unique index journal_entries_source_uq: company_id, source_type, ...), not from every entry of the company
   select private.is_member(p_company)
          and not private.has_permission(p_company, 'inventory.cost.view')
-         and exists (select 1
-                       from public.journal_entries e
-                      where e.company_id = p_company
-                        and (e.source_type = 'opening'
-                             or exists (select 1 from public.journal_lines o
-                                          join public.accounts oa on oa.company_id = o.company_id and oa.id = o.account_id
-                                         where o.company_id = e.company_id and o.entry_id = e.id and oa.system_key = 'opening_balance'))
-                        and private.entry_cost_restricted(e.company_id, e.id, null));
+         and (exists (select 1
+                        from public.journal_lines o
+                       where o.company_id = p_company
+                         and o.account_id = (select a.id from public.accounts a where a.company_id = p_company and a.system_key = 'opening_balance')
+                         and private.entry_cost_restricted(o.company_id, o.entry_id, null))
+              or exists (select 1
+                           from public.journal_entries e
+                          where e.company_id = p_company and e.source_type = 'opening'
+                            and private.entry_cost_restricted(e.company_id, e.id, null)));
 $$;
 
 -- ================================================================ private.report_scope_restricted
@@ -190,22 +200,28 @@ revoke execute on function private.entry_cost_restricted(uuid, uuid, jsonb), pri
 grant execute on function private.entry_cost_restricted(uuid, uuid, jsonb), private.opening_cost_restricted(uuid) to authenticated;
 
 -- ================================================================ the two select policies
--- Every existing condition stays; the cost rule is added. The permission checks are wrapped in (select ...) as in the other
--- policies; the restricted test is evaluated only for a caller without the permission (OR short-circuits), per row.
+-- Every existing condition stays; the cost rule is added. The caller's permission is read ONCE per statement: the company ids where he
+-- holds inventory.cost.view are an uncorrelated array sub-select (an InitPlan), so a permitted caller pays no per-row sub-query for it;
+-- the restricted test is evaluated only for the other rows (OR short-circuits), per row.
 -- journal_entries: a restricted DRAFT is also readable by its creator (R22: he keeps full use of it; once posted, the rule applies).
 -- journal_lines needs no such branch: a draft has no journal_lines (its lines are the JSON column).
 alter policy journal_entries_select on public.journal_entries using (
   ((select private.has_permission(company_id, 'reports.profit.view'))
    or (select private.has_permission(company_id, 'accounting.journal.post')))
   and (select private.can_access_branch(company_id, branch_id))
-  and ((select private.has_permission(company_id, 'inventory.cost.view'))
-       or (status = 'draft' and created_by = (select auth.uid()))
+  and (company_id = any (array(select m.company_id from public.company_members m
+                                    where m.user_id = (select auth.uid()) and m.status = 'active'
+                                      and private.has_permission(m.company_id, 'inventory.cost.view')))
+       -- the creator reads a restricted draft only while he saved it last (updated_by is null until somebody edits it)
+       or (status = 'draft' and created_by = (select auth.uid()) and coalesce(updated_by, created_by) = (select auth.uid()))
        or not private.entry_cost_restricted(company_id, id, draft_lines)));
 alter policy journal_lines_select on public.journal_lines using (
   ((select private.has_permission(company_id, 'reports.profit.view'))
    or (select private.has_permission(company_id, 'accounting.journal.post')))
   and (select private.can_access_branch(company_id, branch_id))
-  and ((select private.has_permission(company_id, 'inventory.cost.view'))
+  and (company_id = any (array(select m.company_id from public.company_members m
+                                    where m.user_id = (select auth.uid()) and m.status = 'active'
+                                      and private.has_permission(m.company_id, 'inventory.cost.view')))
        or not private.entry_cost_restricted(company_id, entry_id, null)));
 
 -- opening_import_batches: while the company's opening data holds a restricted entry, a caller without the permission reads no batch (the
@@ -330,12 +346,14 @@ begin
 
   -- CC (R23): a cost key's target must fit the role. The flag is sticky, so a slip (the cash box as the loss account) would hide every
   -- cash entry from restricted callers for good. inventory keeps the rules above (type, side, control, no cash box, no other system
-  -- key); the other four go to an expense account (goods_in_transit: an asset account), never to a cash box or to an account that
-  -- carries another system key.
+  -- key); the other four go to an expense account (goods_in_transit: an asset account), never to a cash box, to an account that
+  -- carries another system key or to one that another key is mapped to (company or branch level).
   if p_key in ('cogs', 'inventory_loss', 'inventory_adjust', 'goods_in_transit')
      and (v_acc.type is distinct from (case when p_key = 'goods_in_transit' then 'asset' else 'expense' end)
           or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = p_account_id)
-          or (v_acc.system_key is not null and v_acc.system_key <> p_key)) then
+          or (v_acc.system_key is not null and v_acc.system_key <> p_key)
+          or exists (select 1 from public.account_mappings m
+                      where m.company_id = p_company_id and m.account_id = p_account_id and m.key <> p_key)) then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(
         jsonb_build_object('field', 'account_id', 'code', 'cost_account_type')))::text;
@@ -1092,11 +1110,9 @@ declare
   v_field text := 'filters';
   v_rows jsonb; v_count int; v_next jsonb;
   v_cost boolean;   -- CC
-  v_open boolean;   -- CC (R21)
 begin
   perform private.authorize(p_company_id, 'audit.view', null, false);
   v_cost := private.has_permission(p_company_id, 'inventory.cost.view');
-  v_open := private.opening_cost_restricted(p_company_id);
 
   begin
     if jsonb_typeof(v_f) <> 'object' then raise exception 'x'; end if;
@@ -1149,7 +1165,9 @@ begin
                                     or private.entry_cost_restricted(l.company_id, null, l.old_data -> 'draft_lines') end))
              -- CC (R21): while the company's opening data holds a restricted entry, the opening import batches (their result carries the
              -- 3214 balance) and the opening_apply events (opening_balance, difference) are not listed to a caller without the permission
-             and (not v_open or (l.table_name <> 'opening_import_batches' and l.action <> 'opening_apply'))
+             -- (the opening test is evaluated inside this statement, in its snapshot, once: an uncorrelated sub-select)
+             and ((select not private.opening_cost_restricted(p_company_id))
+                  or (l.table_name <> 'opening_import_batches' and l.action <> 'opening_apply'))
            order by l.occurred_at desc, l.id desc
            limit v_limit + 1) t;
 
@@ -1204,9 +1222,9 @@ begin
     perform private.authorize(p_company_id, 'accounting.journal.post', v_b);
   end loop;
 
-  -- CC (R22): a restricted draft that somebody else created is not for a caller without inventory.cost.view: no posting, and no
+  -- CC (R22): a restricted draft that somebody else created or last saved is not for a caller without inventory.cost.view: no posting, and no
   -- content-dependent answer either (UNBALANCED_ENTRY would carry the totals). The creator keeps full use of his own draft.
-  if v_e.created_by is distinct from auth.uid()
+  if (v_e.created_by is distinct from auth.uid() or coalesce(v_e.updated_by, v_e.created_by) is distinct from auth.uid())
      and not private.has_permission(p_company_id, 'inventory.cost.view')
      and private.entry_cost_restricted(p_company_id, v_e.id, v_e.draft_lines) then
     raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
@@ -1421,7 +1439,8 @@ begin
 
   -- CC (R22): an existing restricted draft of somebody else is not overwritten by a caller without inventory.cost.view (and answers
   -- nothing about its content); the creator keeps full use of his own draft
-  if v_id is not null and v_cur.created_by is distinct from auth.uid()
+  if v_id is not null
+     and (v_cur.created_by is distinct from auth.uid() or coalesce(v_cur.updated_by, v_cur.created_by) is distinct from auth.uid())
      and not private.has_permission(p_company_id, 'inventory.cost.view')
      and private.entry_cost_restricted(p_company_id, v_cur.id, v_cur.draft_lines) then
     raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
@@ -1462,7 +1481,7 @@ begin
         perform private.authorize(p_company_id, 'accounting.journal.post', v_b);
       end loop;
       -- CC (R22): a replay never says anything about a restricted entry that somebody else created
-      if v_cur.created_by is distinct from auth.uid()
+      if (v_cur.created_by is distinct from auth.uid() or coalesce(v_cur.updated_by, v_cur.created_by) is distinct from auth.uid())
          and not private.has_permission(p_company_id, 'inventory.cost.view')
          and private.entry_cost_restricted(p_company_id, v_cur.id, v_cur.draft_lines) then
         raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
@@ -1979,6 +1998,14 @@ begin
     end if;
   end if;
 
+  -- CC (R21 b, re-review I-N1): the same guard again right before the answer. The first check and the reads above are separate
+  -- statements, each with its own snapshot (READ COMMITTED), so a restricted entry committed in between would otherwise reach the
+  -- 3214 figures; a restriction never goes away (flags are sticky, lines immutable), so a check AFTER the last read is sound. The
+  -- refusal aborts the call: nothing stored (apply: the entry, the batch result and the audit event roll back).
+  if private.opening_cost_restricted(p_company_id) then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
+      detail = jsonb_build_object('code', 'cost_restricted')::text;
+  end if;
   return jsonb_build_object(
     'valid', jsonb_array_length(v_errors) = 0,
     'errors', v_errors,
@@ -2082,6 +2109,9 @@ begin
     v_md5 := md5(v_rows::text);   -- jsonb text is canonical (key order, spacing)
   end if;
 
+  -- T002B: one opening import at a time per company (apply and undo)
+  perform pg_advisory_xact_lock(hashtextextended('opening:' || p_company_id::text, 0));
+
   -- CC (R21 b): the opening data of the company holds a restricted entry (an entry on a cost-sensitive account that is an opening
   -- entry or touches the opening balance): every figure these functions answer (opening_balance, difference, the OPENING_NOT_ZERO
   -- balance, a stored batch result) is built from the 3214 balance, so a caller without inventory.cost.view gets none of them
@@ -2089,9 +2119,6 @@ begin
     raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
       detail = jsonb_build_object('code', 'cost_restricted')::text;
   end if;
-
-  -- T002B: one opening import at a time per company (apply and undo)
-  perform pg_advisory_xact_lock(hashtextextended('opening:' || p_company_id::text, 0));
 
   if v_batch then
     -- T002B: the import so far (any batch, undone or not)
@@ -2224,6 +2251,14 @@ begin
     insert into public.opening_import_batches (company_id, fiscal_year_id, import_id, batch_no, batch_count, row_count,
                                                rows_md5, entry_id, result, created_by)
     values (p_company_id, v_fy, v_import, v_no, v_count, jsonb_array_length(v_rows), v_md5, v_entry, v_result, auth.uid());
+  end if;
+  -- CC (R21 b, re-review I-N1): the same guard again right before the answer. The first check and the reads above are separate
+  -- statements, each with its own snapshot (READ COMMITTED), so a restricted entry committed in between would otherwise reach the
+  -- 3214 figures; a restriction never goes away (flags are sticky, lines immutable), so a check AFTER the last read is sound. The
+  -- refusal aborts the call: nothing stored (apply: the entry, the batch result and the audit event roll back).
+  if private.opening_cost_restricted(p_company_id) then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
+      detail = jsonb_build_object('code', 'cost_restricted')::text;
   end if;
   return v_result;
 end $$;

@@ -164,3 +164,88 @@ wait $p1; r1=$?; wait $p2; r2=$?
 [ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "6b: same with lock_items: both must commit: $(cat "$T/e1.err" "$T/e2.err")"
 [ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$D2'")" = "2" ] || fail "6b: expected 2 moves"
 echo "ok - I-N1: two documents that insert a batch of the same item and then call the engine (with and without lock_items) both commit, no deadlock"
+
+# ---------------------------------------------------------------- 7. (re-review I-N1) cost confidentiality of the opening balances: check-then-read
+# A member whose inventory.cost.view was revoked must never get the 3214 balance once a restricted entry (cost line + 3214 line, the
+# shape of Task 4's opening stock) is committed. The R21 guard of opening_balances_validate / apply runs first and again right before
+# the amount-bearing answer; apply also takes the opening advisory lock before the first guard. Deterministic: a fixture hook makes
+# private.round_money (called per opening row, between the first guard and the 3214 reads) sleep when zz.pause_open = 1, and session
+# A commits the restricted entry inside that window (7a validate, 7c apply) or while holding the opening lock (7b apply).
+"${P[@]}" <<'SQL' || fail "7 fixture"
+do $$
+declare
+  v_tag text; v_o uuid; v_e uuid; r jsonb; v_c uuid; v_b uuid;
+begin
+  drop table if exists public.zz_open;
+  create table public.zz_open (tag text, company uuid, branch uuid, owner uuid, ext uuid);
+  foreach v_tag in array array['v', 'b', 'c'] loop
+    v_o := gen_random_uuid(); v_e := gen_random_uuid();
+    insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at) values
+      (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzo-' || v_tag || '@x.test', now(), now()),
+      (v_e, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zze-' || v_tag || '@x.test', now(), now());
+    insert into public.profiles (user_id, full_name) values (v_o, 'o'), (v_e, 'e') on conflict (user_id) do nothing;
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+    r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'Open ' || v_tag, 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+    v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
+    insert into public.company_members (company_id, user_id, role, all_branches, status) values (v_c, v_e, 'external_accountant', true, 'active');
+    perform public.role_override_set(v_c, 'external_accountant', 'inventory.cost.view', false);
+    perform set_config('request.jwt.claims', '', true);
+    insert into public.zz_open values (v_tag, v_c, v_b, v_o, v_e);
+  end loop;
+  -- the hook: one sleep per opening row while zz.pause_open = 1
+  create or replace function private.round_money(p_value numeric, p_scale int default 2) returns numeric
+  language plpgsql immutable set search_path = '' as $f$
+  begin
+    if current_setting('zz.pause_open', true) = '1' then perform pg_sleep(2); end if;
+    return round(p_value, p_scale);
+  end $f$;
+end $$;
+SQL
+open_vars() { read -r OC OB OO OE < <("${P[@]}" -F ' ' -c "select company, branch, owner, ext from public.zz_open where tag = '$1'"); }
+RESTRICTED_ENTRY() { # posts Dr 5111 / Cr 3214 (the shape of an opening stock entry) as a committed, restricted entry
+  echo "select private.post_journal('$OC', '$OB', (now() at time zone 'Africa/Khartoum')::date, 'opening_stock', gen_random_uuid(), 'x', jsonb_build_array(
+    jsonb_build_object('account_id', (select id from public.accounts where company_id = '$OC' and system_key = 'cogs'), 'debit', 515151),
+    jsonb_build_object('account_id', (select id from public.accounts where company_id = '$OC' and system_key = 'opening_balance'), 'credit', 515151)))::text;"
+}
+EXT_CLAIMS() { echo "select set_config('request.jwt.claims', '{\"sub\":\"$OE\",\"role\":\"authenticated\"}', true);"; }
+OWN_CLAIMS() { echo "select set_config('request.jwt.claims', '{\"sub\":\"$OO\",\"role\":\"authenticated\"}', true);"; }
+BATCH() { echo "'{\"import_id\":\"$1\",\"batch_no\":1,\"batch_count\":1,\"rows\":[{\"account_code\":\"1111\",\"debit\":5}]}'::jsonb"; }
+
+# 7a. validate: the restricted entry commits while opening_rows runs
+open_vars v
+"${P[@]}" -c "begin; $(OWN_CLAIMS) select pg_sleep(0.6); $(RESTRICTED_ENTRY) commit;" >"$T/f1.out" 2>"$T/f1.err" & p1=$!
+"${P[@]}" -c "select set_config('zz.pause_open', '1', false); $(EXT_CLAIMS) select public.opening_balances_validate('$OC', $(BATCH $(cat /proc/sys/kernel/random/uuid)))::text;" >"$T/f2.out" 2>"$T/f2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "7a: the owner's restricted entry failed: $(cat "$T/f1.err")"
+if [ $r2 -eq 0 ] || ! grep -q cost_restricted "$T/f2.err" || grep -q 515151 "$T/f2.out" "$T/f2.err"; then
+  fail "7a: validate must be refused with cost_restricted when the restricted entry commits during the call, got: $(cat "$T/f2.out" "$T/f2.err")"
+fi
+echo "ok - 7a: validate re-checks the guard before answering: a restricted opening entry that commits mid-call is refused, no figure returned"
+
+# 7b. apply: the restricted entry is committed by a session that holds the opening lock while apply waits for it
+open_vars b
+"${P[@]}" -c "begin; $(OWN_CLAIMS) select pg_advisory_xact_lock(hashtextextended('opening:$OC', 0)); $(RESTRICTED_ENTRY) select pg_sleep(1.5); commit;" >"$T/g1.out" 2>"$T/g1.err" & p1=$!
+sleep 0.5
+"${P[@]}" -c "$(EXT_CLAIMS) select public.opening_balances_apply('$OC', $(BATCH $(cat /proc/sys/kernel/random/uuid)))::text;" >"$T/g2.out" 2>"$T/g2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "7b: the owner's restricted entry failed: $(cat "$T/g1.err")"
+if [ $r2 -eq 0 ] || ! grep -q cost_restricted "$T/g2.err" || grep -q 515151 "$T/g2.out" "$T/g2.err"; then
+  fail "7b: apply must be refused with cost_restricted after waiting for the opening lock, got: $(cat "$T/g2.out" "$T/g2.err")"
+fi
+[ "$("${P[@]}" -c "select count(*) from public.opening_import_batches where company_id = '$OC'")" = "0" ] || fail "7b: a batch (and its result) was stored"
+[ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$OC' and source_type = 'opening'")" = "0" ] || fail "7b: an opening entry was posted"
+echo "ok - 7b: apply takes the opening lock before its guard: refused with cost_restricted, nothing stored"
+
+# 7c. apply: the entry commits while apply works (no lock involved): the last guard refuses and rolls everything back
+open_vars c
+"${P[@]}" -c "begin; $(OWN_CLAIMS) select pg_sleep(0.6); $(RESTRICTED_ENTRY) commit;" >"$T/h1.out" 2>"$T/h1.err" & p1=$!
+"${P[@]}" -c "select set_config('zz.pause_open', '1', false); $(EXT_CLAIMS) select public.opening_balances_apply('$OC', $(BATCH $(cat /proc/sys/kernel/random/uuid)))::text;" >"$T/h2.out" 2>"$T/h2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "7c: the owner's restricted entry failed: $(cat "$T/h1.err")"
+if [ $r2 -eq 0 ] || ! grep -q cost_restricted "$T/h2.err" || grep -q 515151 "$T/h2.out" "$T/h2.err"; then
+  fail "7c: apply must be refused with cost_restricted when the restricted entry commits during the call, got: $(cat "$T/h2.out" "$T/h2.err")"
+fi
+[ "$("${P[@]}" -c "select count(*) from public.opening_import_batches where company_id = '$OC'")" = "0" ] || fail "7c: a batch result was stored"
+[ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$OC' and source_type = 'opening'")" = "0" ] || fail "7c: an opening entry was left behind"
+[ "$("${P[@]}" -c "select count(*) from audit.log where company_id = '$OC' and action = 'opening_apply'")" = "0" ] || fail "7c: an opening_apply audit event was left behind"
+echo "ok - 7c: apply's last guard refuses and rolls back the posted entry, the stored batch result and the audit event"

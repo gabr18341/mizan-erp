@@ -25,6 +25,16 @@ function fakeRepo(over: Record<string, unknown> = {}) {
 }
 
 describe("accountingService", () => {
+  it("openingToolsRestricted is true only for the cost_restricted refusal of the empty validate (Task CC)", async () => {
+    const refused = fakeRepo({ openingBalancesValidate: vi.fn(async () => fail("INSUFFICIENT_PERMISSION", { code: "cost_restricted" })) });
+    expect(await makeAccountingService(refused).openingToolsRestricted(C)).toBe(true);
+    expect(refused.openingBalancesValidate).toHaveBeenCalledWith(C, []);
+    const plain = fakeRepo({ openingBalancesValidate: vi.fn(async () => fail("VALIDATION_FAILED", { errors: [{ field: "rows", code: "invalid" }] })) });
+    expect(await makeAccountingService(plain).openingToolsRestricted(C)).toBe(false);
+    const other = fakeRepo({ openingBalancesValidate: vi.fn(async () => fail("INSUFFICIENT_PERMISSION", { permission: "accounting.opening" })) });
+    expect(await makeAccountingService(other).openingToolsRestricted(C)).toBe(false);
+  });
+
   it("sends the parsed rate as a number", async () => {
     const repo = fakeRepo();
     await makeAccountingService(repo).setExchangeRate({ companyId: C, currency: "USD", rate: "2650" });

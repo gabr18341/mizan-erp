@@ -172,6 +172,8 @@ begin
   return next is(v_n, 1, 'mapping again writes no second event');
   return next is((select new_data ->> 'key' from audit.log where company_id = c and action = 'cost_flag_set' and record_id = v_a), 'cogs', 'the event names the key');
   -- a branch-level mapping of a cost key flags the target as well
+  v_b := (public.account_upsert(c, jsonb_build_object('code', '5116', 'name_ar', 'مصروف فرع', 'type', 'expense',
+            'parent_id', (select id from public.accounts where company_id = c and code = '511'))) ->> 'id')::uuid;
   perform public.account_mapping_set(c, 'inventory_loss', v_b, (f ->> 'b')::uuid);
   return next ok((select is_cost_sensitive from public.accounts where id = v_b), 'a branch-level mapping of a cost key flags the target');
   return next is((select new_data ->> 'key' from audit.log where company_id = c and action = 'cost_flag_set' and record_id = v_b), 'inventory_loss', 'the event names that key');
@@ -927,7 +929,7 @@ end $$;
 create or replace function tests.test_cc_22_mapping_guard()
 returns setof text language plpgsql as $t$
 declare
-  f jsonb := tests.cc_new(false); c uuid := (f ->> 'c')::uuid; v_sql text; v_n bigint;
+  f jsonb := tests.cc_new(false); c uuid := (f ->> 'c')::uuid; v_sql text; v_n bigint; v_x uuid;
 begin
   v_sql := $g$
   -- ==== BEGIN GUARD T003-CC ====
@@ -937,13 +939,19 @@ begin
   begin
     select string_agg(format('company %s, account %s, %s on %s', a.company_id, a.code, m.key,
                              case when exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id)
-                                  then 'a cash box' else 'an account of type ' || a.type end), '; ' order by a.company_id, a.code, m.key)
+                                  then 'a cash box'
+                                  when a.type <> case when m.key = 'goods_in_transit' then 'asset' else 'expense' end
+                                  then 'an account of type ' || a.type
+                                  else 'an account that serves another role' end), '; ' order by a.company_id, a.code, m.key)
       into v_msg
       from public.account_mappings m
       join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
      where m.key in ('cogs', 'inventory_loss', 'inventory_adjust', 'goods_in_transit')
        and (a.type <> case when m.key = 'goods_in_transit' then 'asset' else 'expense' end
-            or exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id));
+            or exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id)
+            or (a.system_key is not null and a.system_key <> m.key)
+            or exists (select 1 from public.account_mappings m2
+                        where m2.company_id = m.company_id and m2.account_id = m.account_id and m2.key <> m.key));
     if v_msg is not null then
       raise exception 'cost account conflict: %', v_msg;
     end if;
@@ -962,8 +970,80 @@ begin
   return next throws_ok(v_sql, 'P0001', format('cost account conflict: company %s, account 4111, cogs on an account of type revenue', c), 'cogs on a revenue account aborts');
   update public.account_mappings set account_id = tests.acc_id(c, 'cogs') where company_id = c and key = 'cogs' and branch_id is null;
   update public.account_mappings set account_id = tests.acc_id(c, 'cogs') where company_id = c and key = 'goods_in_transit' and branch_id is null;
-  return next throws_ok(v_sql, 'P0001', format('cost account conflict: company %s, account 5111, goods_in_transit on an account of type expense', c), 'goods_in_transit on an expense aborts');
+  return next throws_ok(v_sql, 'P0001', format('cost account conflict: company %s, account 5111, cogs on an account that serves another role; company %s, account 5111, goods_in_transit on an account of type expense', c, c), 'goods_in_transit on an expense aborts');
   update public.account_mappings set account_id = tests.acc_id(c, 'goods_in_transit') where company_id = c and key = 'goods_in_transit' and branch_id is null;
+  -- the RPC's other two conditions (round 2): an account that carries another system key, and one that serves another key's mapping
+  update public.account_mappings set account_id = tests.acc_id(c, 'salaries_expense') where company_id = c and key = 'cogs' and branch_id is null;
+  return next throws_ok(v_sql, 'P0001', format('cost account conflict: company %s, account 5211, cogs on an account that serves another role', c), 'cogs on the salaries account (another system key) aborts');
+  update public.account_mappings set account_id = tests.acc_id(c, 'cogs') where company_id = c and key = 'cogs' and branch_id is null;
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  v_x := (public.account_upsert(c, jsonb_build_object('code', '5119', 'name_ar', 'مصروف', 'type', 'expense',
+            'parent_id', (select id from public.accounts where company_id = c and code = '511'))) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  insert into public.account_mappings (company_id, branch_id, key, account_id) values (c, (f ->> 'b')::uuid, 'sales_discount', v_x);
+  insert into public.account_mappings (company_id, branch_id, key, account_id) values (c, (f ->> 'b')::uuid, 'inventory_adjust', v_x);
+  return next throws_ok(v_sql, 'P0001', format('cost account conflict: company %s, account 5119, inventory_adjust on an account that serves another role', c), 'a cost key on an account that another key is mapped to aborts');
+  delete from public.account_mappings where company_id = c and account_id = v_x;
   execute v_sql;
   return next pass('restored: the guard passes again');
 end $t$;
+
+
+-- ================================================================== fix round 2 (re-review 1)
+
+-- ------------------------------------------------------------------ 23 minor 1: the creator reads only a draft he saved last
+create or replace function tests.test_cc_23_creator_reads_only_what_he_saved()
+returns setof text language plpgsql as $$
+declare
+  f jsonb := tests.cc_new(false); c uuid := (f ->> 'c')::uuid; v_b uuid := (f ->> 'b')::uuid; v_d uuid; r jsonb;
+  v_cash uuid := (f ->> 'cash')::uuid; v_cogs uuid := (f ->> 'cogs')::uuid; v_sales uuid := (f ->> 'sales')::uuid;
+begin
+  perform tests.set_claims(tests.cc_u(f, 'ext'));
+  v_d := (public.journal_save_draft(c, jsonb_build_object('branch_id', v_b, 'entry_date', tests.cc_year('jan1')::text,
+            'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 10), tests.jv_line(v_cash, 'credit', 10)))) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format('select count(*) from public.journal_entries where id = %L', v_d)), 1::bigint, 'creator reads the draft he saved');
+  -- a holder of the permission re-saves it with other amounts
+  perform tests.set_claims(tests.cc_u(f, 'acc'));
+  perform public.journal_save_draft(c, jsonb_build_object('id', v_d, 'branch_id', v_b, 'entry_date', tests.cc_year('jan1')::text,
+            'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 61234.5), tests.jv_line(v_cash, 'credit', 61234.5))));
+  perform tests.as_postgres();
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format('select count(*) from public.journal_entries where id = %L', v_d)), 0::bigint,
+    'after another member re-saved it the creator no longer reads it (he would read the amount that member typed)');
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format($q$select count(*) from public.journal_entries where company_id = %L and draft_lines::text like '%%61234.5%%'$q$, c)), 0::bigint,
+    'and no draft text carries that amount for him');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format('select public.journal_post(%L, %L)', c, v_d)), tests.cc_restricted_err(), 'journal_post: cost_restricted (no totals)');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('id', v_d, 'branch_id', v_b,
+      'entry_date', tests.cc_year('jan1')::text, 'lines', jsonb_build_array(tests.jv_line(v_cash, 'debit', 1), tests.jv_line(v_sales, 'credit', 1))))), tests.cc_restricted_err(),
+    'journal_save_draft over it: cost_restricted');
+  r := tests.cc_rpc(tests.cc_u(f, 'acc'), format('select public.journal_post(%L, %L)', c, v_d));
+  return next is(r ->> 'status', 'posted', 'the holder of the permission posts it');
+end $$;
+
+-- ------------------------------------------------------------------ 24 minor 3: a cost key's target serves no other key
+create or replace function tests.test_cc_24_mapping_other_key_target()
+returns setof text language plpgsql as $$
+declare
+  f jsonb := tests.cc_new(false); c uuid := (f ->> 'c')::uuid; v_x uuid; v_y uuid; v_z uuid; v_e jsonb;
+begin
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  v_x := (public.account_upsert(c, jsonb_build_object('code', '5219', 'name_ar', 'رواتب مخصص', 'type', 'expense',
+            'parent_id', (select id from public.accounts where company_id = c and code = '521'))) ->> 'id')::uuid;
+  v_y := (public.account_upsert(c, jsonb_build_object('code', '1159', 'name_ar', 'سلف مخصص', 'type', 'asset',
+            'parent_id', (select id from public.accounts where company_id = c and code = '115'))) ->> 'id')::uuid;
+  v_z := (public.account_upsert(c, jsonb_build_object('code', '5218', 'name_ar', 'مصروف فرع', 'type', 'expense',
+            'parent_id', (select id from public.accounts where company_id = c and code = '521'))) ->> 'id')::uuid;
+  perform public.account_mapping_set(c, 'salaries_expense', v_x);
+  perform public.account_mapping_set(c, 'employee_advances', v_y);
+  perform public.account_mapping_set(c, 'sales_discount', v_z, (f ->> 'b')::uuid);   -- a branch-level mapping of another key
+  perform tests.as_postgres();
+  -- the reviewer's two reproductions, and the branch-level one
+  v_e := jsonb_build_object('message', 'VALIDATION_FAILED', 'detail', jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'account_id', 'code', 'cost_account_type'))));
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'cogs', v_x)), v_e, 'cogs onto the account salaries_expense is mapped to');
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'goods_in_transit', v_y)), v_e, 'goods_in_transit onto the employee_advances target');
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'inventory_loss', v_z)), v_e, 'inventory_loss onto a branch-level target of another key');
+  return next ok(not (select bool_or(is_cost_sensitive) from public.accounts where id in (v_x, v_y, v_z)), 'none of them was flagged');
+  -- the same key again, at company and branch level, is fine
+  return next ok(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L, %L)', c, 'cogs', tests.acc_id(c, 'cogs'), f ->> 'b')) is null,
+    'cogs onto its own account at branch level: ok');
+end $$;
