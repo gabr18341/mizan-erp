@@ -397,14 +397,14 @@ isOneToOne: false
                   ]
                 },"item_costs": {
                   Row: {
-                    "avg_cost_base": number,"company_id": string,"item_id": string,"last_cost_base": number | null,"updated_at": string
+                    "avg_cost_base": number,"company_id": string,"item_id": string,"last_cost_base": number | null,"stock_value_base": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "avg_cost_base"?: number,"company_id": string,"item_id": string,"last_cost_base"?: number | null,"updated_at"?: string
+                    "avg_cost_base"?: number,"company_id": string,"item_id": string,"last_cost_base"?: number | null,"stock_value_base"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "avg_cost_base"?: number,"company_id"?: string,"item_id"?: string,"last_cost_base"?: number | null,"updated_at"?: string
+                    "avg_cost_base"?: number,"company_id"?: string,"item_id"?: string,"last_cost_base"?: number | null,"stock_value_base"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -857,14 +857,14 @@ isOneToOne: false
                   ]
                 },"stock_move_costs": {
                   Row: {
-                    "company_id": string,"cost_diff_amount": number,"journal_entry_id": string | null,"move_id": string,"unit_cost_base": number
+                    "company_id": string,"cost_amount": number,"cost_diff_amount": number,"journal_entry_id": string | null,"move_id": string,"unit_cost_base": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "company_id": string,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"move_id": string,"unit_cost_base": number
+                    "company_id": string,"cost_amount"?: number,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"move_id": string,"unit_cost_base": number
                   }
                   Update: {
-                    "company_id"?: string,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"move_id"?: string,"unit_cost_base"?: number
+                    "company_id"?: string,"cost_amount"?: number,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"move_id"?: string,"unit_cost_base"?: number
                   }
                   Relationships: [
                     {
@@ -1134,7 +1134,7 @@ isOneToOne: false
           Views: {
             "v_stock_moves_costed": {
                   Row: {
-                    "batch_id": string | null,"branch_id": string,"company_id": string,"cost_diff_amount": number,"id": string,"item_id": string,"journal_entry_id": string | null,"move_date": string,"move_type": string,"qty": number,"source_id": string,"source_line_id": string | null,"source_type": string,"unit_cost_base": number,"warehouse_id": string
+                    "batch_id": string | null,"branch_id": string,"company_id": string,"cost_amount": number,"cost_diff_amount": number,"id": string,"item_id": string,"journal_entry_id": string | null,"move_date": string,"move_type": string,"qty": number,"source_id": string,"source_line_id": string | null,"source_type": string,"unit_cost_base": number,"warehouse_id": string
                   }
                   ComputedFields: never
                   Relationships: [
