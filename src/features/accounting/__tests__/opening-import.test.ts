@@ -4,6 +4,9 @@ import {
   OPENING_BATCH_SIZE,
   applyOpeningBalances,
   checkOpeningImport,
+  findPreviousIncomplete,
+  incompletePreviousOf,
+  undoNotice,
   conflictBlocksResume,
   isImportConflict,
   rowsLocked,
@@ -446,5 +449,48 @@ describe("conflictBlocksResume (I1)", () => {
     expect(conflictBlocksResume({ resumed: false, from: 2, nextBatch: 2 })).toBe(true);
     expect(conflictBlocksResume({ resumed: false, from: 1, nextBatch: 2 })).toBe(true);
     expect(conflictBlocksResume({ resumed: false, from: 1, nextBatch: 1 })).toBe(false);
+  });
+});
+
+describe("previous-year incomplete import (T002C)", () => {
+  const Y24 = { id: "y24", startDate: "2025-01-01", endDate: "2025-12-31" };
+  const Y25 = { id: "y25", startDate: "2026-01-01", endDate: "2026-12-31" };
+  const TODAY = "2026-01-03";
+
+  it("reads the refusal of validate / apply", () => {
+    const r: BatchResult = { ok: false, code: "VALIDATION_FAILED", detail: { errors: [
+      { field: "opening", code: "incomplete_previous_year", fiscal_year: "2025-01-01", applied: 2, batch_count: 5 }] } };
+    expect(incompletePreviousOf(r)).toEqual({ fiscalYear: "2025-01-01", applied: 2, batchCount: 5 });
+    expect(incompletePreviousOf({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "opening", code: "nothing_to_undo" }] } })).toBeNull();
+    expect(incompletePreviousOf({ ok: false, code: "UNKNOWN" })).toBeNull();
+    expect(incompletePreviousOf({ ok: true, data: {} })).toBeNull();
+    expect(incompletePreviousOf(undefined)).toBeNull();
+  });
+
+  it("finds it from the active import rows: earlier year, fewer applied batches than batch_count", () => {
+    const rows = [
+      { importId: "a", fiscalYearId: "y24", batchCount: 5 }, { importId: "a", fiscalYearId: "y24", batchCount: 5 },
+    ];
+    expect(findPreviousIncomplete(rows, [Y24, Y25], TODAY)).toEqual({ fiscalYear: "2025-01-01", applied: 2, batchCount: 5 });
+  });
+
+  it("ignores a complete earlier import, an import of the current year and unknown years", () => {
+    expect(findPreviousIncomplete([{ importId: "a", fiscalYearId: "y24", batchCount: 1 }], [Y24, Y25], TODAY)).toBeNull();
+    expect(findPreviousIncomplete([{ importId: "b", fiscalYearId: "y25", batchCount: 3 }], [Y24, Y25], TODAY)).toBeNull();
+    expect(findPreviousIncomplete([{ importId: "c", fiscalYearId: "zz", batchCount: 3 }], [Y24, Y25], TODAY)).toBeNull();
+    expect(findPreviousIncomplete([], [Y24, Y25], TODAY)).toBeNull();
+  });
+
+  it("the latest earlier year wins", () => {
+    const Y23 = { id: "y23", startDate: "2024-01-01", endDate: "2024-12-31" };
+    const rows = [{ importId: "old", fiscalYearId: "y23", batchCount: 4 }, { importId: "newer", fiscalYearId: "y24", batchCount: 3 }];
+    expect(findPreviousIncomplete(rows, [Y23, Y24, Y25], TODAY)?.fiscalYear).toBe("2025-01-01");
+  });
+
+  it("tells which year an undo reversed", () => {
+    expect(undoNotice({ reversed: 2, entry_ids: [], fiscal_year: "2025-01-01" }, TODAY)).toEqual({ kind: "previous", year: "2025", count: 2 });
+    expect(undoNotice({ reversed: 1, entry_ids: [], fiscal_year: "2026-01-01" }, TODAY)).toEqual({ kind: "current", year: "2026", count: 1 });
+    // an older server answer without fiscal_year: the current year, as before
+    expect(undoNotice({ reversed: 3 }, TODAY)).toEqual({ kind: "current", year: "", count: 3 });
   });
 });

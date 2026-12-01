@@ -339,3 +339,49 @@ export function planFor<R>(companyId: string, rows: R[], batchSize?: number): { 
   }
   return { plan: fresh, resumed: null };
 }
+
+// ------------------------------------------------------------------ an incomplete import of an earlier fiscal year (T002C)
+
+/** An import of an earlier fiscal year that stopped before its last batch: no new opening until the owner undoes it. */
+export type PreviousIncomplete = { fiscalYear: string; applied: number; batchCount: number };
+
+/** The `incomplete_previous_year` refusal of opening_balances_validate / _apply, if the result is one. */
+export function incompletePreviousOf(r: BatchResult | undefined): PreviousIncomplete | null {
+  if (!r || r.ok) return null;
+  const e = (r.detail as { errors?: { field: string; code: string; fiscal_year?: string; applied?: number; batch_count?: number }[] } | undefined)
+    ?.errors?.find((x) => x.field === "opening" && x.code === "incomplete_previous_year");
+  return e && e.fiscal_year ? { fiscalYear: e.fiscal_year, applied: Number(e.applied ?? 0), batchCount: Number(e.batch_count ?? 0) } : null;
+}
+
+/**
+ * The same state read from the import rows the user may see (opening_import_batches, active rows only) and the fiscal
+ * years: an import whose year ended before `today` with fewer applied batches than batch_count. The latest such year
+ * wins, as in the RPCs. Used to show the block when the page opens, before any check.
+ */
+export function findPreviousIncomplete(
+  batches: { importId: string; fiscalYearId: string; batchCount: number }[],
+  years: { id: string; startDate: string; endDate: string }[],
+  today: string,
+): PreviousIncomplete | null {
+  const byImport = new Map<string, { fiscalYearId: string; applied: number; batchCount: number }>();
+  for (const b of batches) {
+    const cur = byImport.get(b.importId) ?? { fiscalYearId: b.fiscalYearId, applied: 0, batchCount: b.batchCount };
+    cur.applied += 1;
+    cur.batchCount = Math.max(cur.batchCount, b.batchCount);
+    byImport.set(b.importId, cur);
+  }
+  let found: PreviousIncomplete | null = null;
+  for (const imp of byImport.values()) {
+    const y = years.find((x) => x.id === imp.fiscalYearId);
+    if (!y || y.endDate >= today || imp.applied >= imp.batchCount) continue;
+    if (!found || y.startDate > found.fiscalYear) found = { fiscalYear: y.startDate, applied: imp.applied, batchCount: imp.batchCount };
+  }
+  return found;
+}
+
+/** What the owner's undo did, from its result: which year (`previous` = an earlier fiscal year than today's) and how much. */
+export function undoNotice(data: unknown, today: string): { kind: "previous" | "current"; year: string; count: number } {
+  const d = (data ?? {}) as { fiscal_year?: string | null; reversed?: number };
+  const fy = d.fiscal_year ?? "";
+  return { kind: fy && fy.slice(0, 4) < today.slice(0, 4) ? "previous" : "current", year: fy.slice(0, 4), count: Number(d.reversed ?? 0) };
+}
