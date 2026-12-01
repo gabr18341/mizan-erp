@@ -6,8 +6,8 @@
 -- idempotent; CI job db-upgrade re-runs that block and asserts the result).
 -- Decisions:
 --  A. Every table has company_id, unique (company_id, id) and composite foreign keys (company_id, x) so a row can never point
---     at another company's row; every foreign key has an index leading with its columns; RLS = member of the company (no
---     branch dimension: the catalog is company-wide); audit trigger; no write grants (writes only through the RPCs below).
+--     at another company's row; every foreign key has an index leading with its columns; RLS = member of the company (the catalog is
+--     company-wide), except branch_item_prices = a member who can access the row's branch (can_access_branch); audit trigger; no write grants (writes only through the RPCs below).
 --  B. Item codes are unique per company ignoring case (unique index on lower(code)); a barcode is unique per company and
 --     case-sensitive; a scale code is unique per company. A violation => DUPLICATE {field: code | scale_code | barcode}.
 --  C. item_upsert: a key present in the payload changes the field (json null clears a nullable one); an absent key keeps it
@@ -17,9 +17,13 @@
 --     the item's list prices. Changing track_batches or base_unit_id of an item that has stock moves => IN_USE
 --     {field, reason:'has_moves'} (checked against public.stock_moves once Task 3 creates it); the factor of a non-base unit may
 --     change (quantities are stored in base units). A scale_code is stored canonical (digits, no leading zeros): '00123' = '123'.
---     Changing price_currency of an item that has prices is refused (IN_USE {field:'price_currency'}) unless the same payload
---     replaces ALL its list prices (`prices` present) and the item has no branch prices. Writing prices through item_upsert
---     (a new item with prices, or different values) also needs inventory.prices.manage.
+--     Changing price_currency of an item that has list prices needs inventory.prices.manage AND a `prices` set that replaces
+--     every stored price: a (price list, unit) pair re-sent with an equal value is refused (IN_USE {field:'price_currency',
+--     reason:'prices_unchanged'}), and the item must have no branch prices (reason 'has_branch_prices'); the change is also
+--     recorded as an audit event 'price_currency_change'. Writing prices through item_upsert (a new item with prices, or
+--     different values) and dropping a unit that has list or branch prices also need inventory.prices.manage.
+--     Lock order: item_upsert, barcode_generate and branch_price_set lock the items row (for update) before touching its
+--     units, barcodes or prices; price_list_upsert locks price_lists only.
 --  D. USD price: round_to_step(price_usd x current_rate, companies.settings.price_rounding_step) (no step => round_money).
 --     SDG price: round_money(price, 2). item_lookup computes it at one instant for the whole call.
 --  E. item_lookup is a read RPC (authorize with p_write = false, membership + the caller's branch scope for p_branch_id); the
@@ -682,6 +686,16 @@ begin
     end if;
   end if;
 
+  -- ---------------------------------------------------------------- dropping a unit that has prices needs inventory.prices.manage
+  if not v_new and v_has_units then
+    if exists (select 1 from public.item_units iu
+                where iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id <> all (v_unit_ids)
+                  and (exists (select 1 from public.item_prices ip where ip.company_id = p_company_id and ip.item_unit_id = iu.id)
+                       or exists (select 1 from public.branch_item_prices b where b.company_id = p_company_id and b.item_unit_id = iu.id))) then
+      perform private.authorize(p_company_id, 'inventory.prices.manage');
+    end if;
+  end if;
+
   -- ---------------------------------------------------------------- a currency change must not reinterpret stored prices
   if not v_new and v_currency is distinct from v_cur.price_currency then
     if exists (select 1 from public.branch_item_prices b join public.item_units iu on iu.company_id = b.company_id and iu.id = b.item_unit_id
@@ -689,9 +703,21 @@ begin
       raise exception using errcode = 'P0001', message = 'IN_USE',
         detail = jsonb_build_object('field', 'price_currency', 'reason', 'has_branch_prices')::text;
     end if;
-    if not v_has_prices and exists (select 1 from public.item_prices ip where ip.company_id = p_company_id and ip.item_id = v_id) then
-      raise exception using errcode = 'P0001', message = 'IN_USE',
-        detail = jsonb_build_object('field', 'price_currency', 'reason', 'has_prices')::text;
+    if exists (select 1 from public.item_prices ip where ip.company_id = p_company_id and ip.item_id = v_id) then
+      -- the stored prices are in the old currency: only a holder of prices.manage may replace them, and every one must change
+      perform private.authorize(p_company_id, 'inventory.prices.manage');
+      if not v_has_prices then
+        raise exception using errcode = 'P0001', message = 'IN_USE',
+          detail = jsonb_build_object('field', 'price_currency', 'reason', 'has_prices')::text;
+      end if;
+      if exists (select 1 from jsonb_to_recordset(v_pp) as x(price_list_id uuid, unit_id uuid, price numeric)
+                  join public.item_units iu on iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id = x.unit_id
+                  join public.item_prices ip on ip.company_id = p_company_id and ip.item_unit_id = iu.id
+                                            and ip.price_list_id = x.price_list_id
+                 where ip.price = x.price) then
+        raise exception using errcode = 'P0001', message = 'IN_USE',
+          detail = jsonb_build_object('field', 'price_currency', 'reason', 'prices_unchanged')::text;
+      end if;
     end if;
   end if;
 
@@ -729,6 +755,10 @@ begin
              is_weighed = v_weighed, scale_code = v_scale, expiry_alert_days = v_alert, min_stock = v_min,
              is_active = v_active, updated_at = now(), updated_by = auth.uid()
        where i.company_id = p_company_id and i.id = v_id;
+      if v_currency is distinct from v_cur.price_currency then
+        perform private.audit_event(p_company_id, 'price_currency_change', 'items', v_id, v_code,
+          jsonb_build_object('from', v_cur.price_currency, 'to', v_currency));
+      end if;
     end if;
 
     if v_has_units then
@@ -963,6 +993,11 @@ begin
       detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
+  -- lock the item (as item_upsert does) so a branch price cannot slip in after its currency guard has passed
+  perform 1 from public.items i
+    join public.item_units u on u.company_id = i.company_id and u.item_id = i.id
+   where u.company_id = p_company_id and u.id = p_item_unit_id for update of i;
+
   if p_price is null then
     delete from public.branch_item_prices b
      where b.company_id = p_company_id and b.branch_id = p_branch_id and b.price_list_id = p_price_list_id
@@ -1088,6 +1123,8 @@ begin
   if not found then
     raise exception using errcode = 'P0001', message = 'NOT_FOUND';
   end if;
+  -- serialise with item_upsert and other generators of the same item, then count under the lock
+  perform 1 from public.items i where i.company_id = p_company_id and i.id = v_iu.item_id for update;
 
   -- the same per-unit limit as item_upsert (20 barcodes)
   if (select count(*) from public.item_barcodes b where b.company_id = p_company_id and b.item_unit_id = v_iu.id) >= 20 then
@@ -1247,6 +1284,53 @@ revoke execute on function public.item_upsert(uuid, jsonb), public.price_list_up
 grant execute on function public.item_upsert(uuid, jsonb), public.price_list_upsert(uuid, jsonb),
   public.branch_price_set(uuid, uuid, uuid, uuid, numeric), public.item_prices_bulk_update(uuid, jsonb, numeric),
   public.barcode_generate(uuid, uuid), public.item_lookup(uuid, text, uuid, uuid) to authenticated;
+
+-- ================================================================ role_override_set (R8, same signature)
+-- Exact copy of its latest definition (20261126100921_platform_rpc_members_branches.sql) with the whitelist extended by
+-- inventory.items.manage and inventory.prices.manage, which can be granted to the role branch_manager only (the owner's
+-- decision): any other role => VALIDATION_FAILED {field: role, code: invalid}. Default stays not granted (seed: owner only);
+-- private.role_grants lets the override win, so private.authorize honours it. The write is audited by the table's trigger.
+create or replace function public.role_override_set(
+  p_company_id uuid, p_role text, p_permission text, p_granted boolean)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_caller uuid;
+  v_errors jsonb := '[]'::jsonb;
+begin
+  v_caller := private.authorize(p_company_id, 'settings.manage');
+  if not exists (select 1 from public.company_members m
+                  where m.id = v_caller and m.company_id = p_company_id and m.role = 'owner') then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
+      detail = jsonb_build_object('permission', 'owner')::text;
+  end if;
+
+  if p_permission is null
+     or p_permission not in ('pos.price.override', 'sales.discount.approve', 'inventory.cost.view',
+                             'inventory.items.manage', 'inventory.prices.manage') then
+    v_errors := v_errors || jsonb_build_object('field', 'permission', 'code', 'invalid');
+  end if;
+  if p_role is null or p_role = 'owner' or not exists (select 1 from public.roles r where r.code = p_role) then
+    v_errors := v_errors || jsonb_build_object('field', 'role', 'code', 'invalid');
+  elsif p_permission in ('inventory.items.manage', 'inventory.prices.manage') and p_role <> 'branch_manager' then
+    v_errors := v_errors || jsonb_build_object('field', 'role', 'code', 'invalid');
+  end if;
+  if p_granted is null then
+    v_errors := v_errors || jsonb_build_object('field', 'granted', 'code', 'invalid');
+  end if;
+  if jsonb_array_length(v_errors) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  insert into public.company_role_overrides (company_id, role_code, permission, granted, updated_by)
+  values (p_company_id, p_role, p_permission, p_granted, auth.uid())
+  on conflict (company_id, role_code, permission)
+  do update set granted = excluded.granted, updated_at = now(), updated_by = auth.uid();
+
+  return jsonb_build_object('role', p_role, 'permission', p_permission, 'granted', p_granted);
+end $$;
 
 -- ================================================================ onboarding_create_company (same signature)
 -- Exact copy of its latest definition (20261215000005_acc_cash_vouchers.sql) plus the block marked "T003 Task 1".

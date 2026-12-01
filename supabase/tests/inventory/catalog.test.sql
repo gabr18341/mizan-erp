@@ -999,3 +999,134 @@ begin
   return next is(e -> 'detail' ->> 'field', 'barcode', '... field barcode');
   return next is(e -> 'detail' ->> 'barcode', 'LMB1', '... and it names the barcode');
 end $$;
+
+-- ------------------------------------------------------------------ review round 2: I-A (currency flip with unchanged prices), I-B (dropping a priced unit)
+create or replace function tests.test_catalog_20_currency_flip_needs_changed_prices()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.inv_new('cat20@x.test'); c uuid := (r ->> 'company')::uuid; v_o uuid := (r ->> 'user')::uuid;
+  v_piece uuid := (r ->> 'piece')::uuid; v_carton uuid := (r ->> 'carton')::uuid; v_retail uuid := (r ->> 'retail')::uuid;
+  v_store uuid := tests.create_user('cat20s@x.test'); v_id uuid; e jsonb;
+  v_units jsonb := jsonb_build_array(jsonb_build_object('unit_id', v_piece, 'factor', 1),
+                                     jsonb_build_object('unit_id', v_carton, 'factor', 6));
+begin
+  perform tests.add_member(c, v_store, 'storekeeper');
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'storekeeper', 'inventory.items.manage', true);
+  perform tests.set_claims(v_o);
+  v_id := (public.item_upsert(c, tests.inv_item('FL1', v_piece, jsonb_build_object('units', v_units, 'prices', jsonb_build_array(
+            jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 1000),
+            jsonb_build_object('price_list_id', v_retail, 'unit_id', v_carton, 'price', 5500))))) ->> 'id')::uuid;
+  -- identical set: refused even for the owner
+  e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_currency', 'USD', 'prices', jsonb_build_array(
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 1000),
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 5500))))$q$, c, v_id, v_retail, v_piece, v_retail, v_carton));
+  return next is(e ->> 'code', 'IN_USE', 'a currency flip with the identical prices => IN_USE');
+  return next is(e -> 'detail' ->> 'reason', 'prices_unchanged', '... reason prices_unchanged');
+  -- half changed: the carton price survives unchanged
+  e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_currency', 'USD', 'prices', jsonb_build_array(
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 0.4),
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 5500))))$q$, c, v_id, v_retail, v_piece, v_retail, v_carton));
+  return next is(e -> 'detail' ->> 'reason', 'prices_unchanged', 'a half-changed set (carton unchanged) is refused too');
+  return next is((select price_currency from public.items where id = v_id), 'SDG', '... nothing changed');
+  -- items.manage only: needs prices.manage for the flip, even before the guard
+  perform tests.set_claims(v_store);
+  e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_currency', 'USD', 'prices', jsonb_build_array(
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 1000),
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 5500))))$q$, c, v_id, v_retail, v_piece, v_retail, v_carton));
+  return next is(e ->> 'code', 'INSUFFICIENT_PERMISSION', 'items.manage alone cannot flip the currency with identical prices');
+  return next is(e -> 'detail' ->> 'permission', 'inventory.prices.manage', '... the detail names prices.manage');
+  -- every price replaced: allowed for the owner, and audited
+  perform tests.set_claims(v_o);
+  perform public.item_upsert(c, jsonb_build_object('id', v_id, 'price_currency', 'USD', 'prices', jsonb_build_array(
+    jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 0.4),
+    jsonb_build_object('price_list_id', v_retail, 'unit_id', v_carton, 'price', 2.2))));
+  return next is((select price_currency from public.items where id = v_id), 'USD', 'every price replaced: the currency changes');
+  return next is((select count(*)::int from audit.log where company_id = c and action = 'price_currency_change' and record_id = v_id
+                     and new_data ->> 'from' = 'SDG' and new_data ->> 'to' = 'USD'), 1, '... and an audit event marks the currency change');
+end $$;
+
+create or replace function tests.test_catalog_21_dropping_a_priced_unit_needs_prices_permission()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.inv_new('cat21@x.test'); c uuid := (r ->> 'company')::uuid; v_o uuid := (r ->> 'user')::uuid;
+  v_b uuid := (r ->> 'branch')::uuid; v_piece uuid := (r ->> 'piece')::uuid; v_carton uuid := (r ->> 'carton')::uuid;
+  v_retail uuid := (r ->> 'retail')::uuid; v_store uuid := tests.create_user('cat21s@x.test'); v_id uuid; v_id2 uuid; e jsonb;
+  v_units jsonb := jsonb_build_array(jsonb_build_object('unit_id', v_piece, 'factor', 1),
+                                     jsonb_build_object('unit_id', v_carton, 'factor', 6));
+  v_base_only jsonb := jsonb_build_array(jsonb_build_object('unit_id', v_piece, 'factor', 1));
+begin
+  perform tests.add_member(c, v_store, 'storekeeper');
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'storekeeper', 'inventory.items.manage', true);
+  perform tests.set_claims(v_o);
+  v_id := (public.item_upsert(c, tests.inv_item('DU1', v_piece, jsonb_build_object('units', v_units, 'prices', jsonb_build_array(
+            jsonb_build_object('price_list_id', v_retail, 'unit_id', v_carton, 'price', 5500))))) ->> 'id')::uuid;
+  perform public.branch_price_set(c, v_b, v_retail, tests.inv_iu(c, v_id, v_carton), 5400);
+  v_id2 := (public.item_upsert(c, tests.inv_item('DU2', v_piece, jsonb_build_object('units', v_units))) ->> 'id')::uuid;
+
+  perform tests.set_claims(v_store);
+  e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'units', %L::jsonb))$q$, c, v_id, v_base_only));
+  return next is(e ->> 'code', 'INSUFFICIENT_PERMISSION', 'dropping a unit that has prices without prices.manage => INSUFFICIENT_PERMISSION');
+  return next is(e -> 'detail' ->> 'permission', 'inventory.prices.manage', '... names prices.manage');
+  return next is((select count(*)::int from public.item_prices where item_id = v_id), 1, '... the list price is still there');
+  return next is((select count(*)::int from public.branch_item_prices where company_id = c), 1, '... and so is the branch price');
+  return next is((select count(*)::int from public.item_units where item_id = v_id), 2, '... and the unit');
+  -- a priceless unit can be dropped with items.manage alone
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'units', %L::jsonb))$q$, c, v_id2, v_base_only),
+    'dropping a unit without prices needs no prices.manage');
+  -- the holder of prices.manage may
+  perform tests.set_claims(v_o);
+  perform public.item_upsert(c, jsonb_build_object('id', v_id, 'units', v_base_only));
+  return next is((select count(*)::int from public.item_prices where item_id = v_id), 0, 'with prices.manage the unit goes with its prices');
+  return next is((select count(*)::int from public.branch_item_prices where company_id = c), 0, '... and its branch prices');
+end $$;
+
+-- ------------------------------------------------------------------ review round 2 (R8): role_override_set for inventory.items.manage / prices.manage
+create or replace function tests.test_catalog_22_role_override_inventory_permissions()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.inv_new('cat22@x.test'); c uuid := (r ->> 'company')::uuid; v_o uuid := (r ->> 'user')::uuid;
+  v_piece uuid := (r ->> 'piece')::uuid; v_retail uuid := (r ->> 'retail')::uuid;
+  v_bm uuid := tests.create_user('cat22b@x.test'); v_id uuid; e jsonb; j jsonb;
+  v_price jsonb := jsonb_build_array(jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 10));
+begin
+  perform tests.add_member(c, v_bm, 'branch_manager');
+  perform tests.set_claims(v_o);
+  v_id := (public.item_upsert(c, tests.inv_item('RO0', v_piece)) ->> 'id')::uuid;
+  -- default: not granted
+  perform tests.set_claims(v_bm);
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('RO1', v_piece))) ->> 'code',
+    'INSUFFICIENT_PERMISSION', 'by default a branch manager cannot manage items');
+  -- the owner grants both
+  perform tests.set_claims(v_o);
+  j := public.role_override_set(c, 'branch_manager', 'inventory.items.manage', true);
+  return next is(j, jsonb_build_object('role', 'branch_manager', 'permission', 'inventory.items.manage', 'granted', true), 'the owner grants items.manage');
+  perform public.role_override_set(c, 'branch_manager', 'inventory.prices.manage', true);
+  return next is((select count(*)::int from audit.log where company_id = c and table_name = 'company_role_overrides'
+                     and action = 'insert' and new_data ->> 'permission' = 'inventory.prices.manage'), 1, 'the grant is audited (table trigger)');
+  perform tests.set_claims(v_bm);
+  return next lives_ok(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('RO2', v_piece, jsonb_build_object('prices', v_price))),
+    'the override is honoured: the branch manager creates an item with prices');
+  return next lives_ok(format($q$select public.branch_price_set(%L, %L, %L, %L, 5)$q$, c, (r ->> 'branch')::uuid, v_retail,
+    tests.inv_iu(c, (select id from public.items where company_id = c and code = 'RO2'), v_piece)), '... and sets a branch price');
+  -- revoked
+  perform tests.set_claims(v_o);
+  perform public.role_override_set(c, 'branch_manager', 'inventory.items.manage', false);
+  perform tests.set_claims(v_bm);
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('RO3', v_piece))) ->> 'code',
+    'INSUFFICIENT_PERMISSION', 'after the owner withdraws it the branch manager cannot');
+  -- limits: other roles and the owner
+  perform tests.set_claims(v_o);
+  e := tests.inv_err(format($q$select public.role_override_set(%L, 'cashier', 'inventory.prices.manage', true)$q$, c));
+  return next is(e ->> 'code', 'VALIDATION_FAILED', 'another role cannot be granted prices.manage');
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'role', 'code', 'invalid')), '... field role invalid');
+  return next is(tests.inv_err(format($q$select public.role_override_set(%L, 'accountant', 'inventory.items.manage', true)$q$, c)) ->> 'code',
+    'VALIDATION_FAILED', 'nor items.manage');
+  return next is(tests.inv_err(format($q$select public.role_override_set(%L, 'owner', 'inventory.items.manage', true)$q$, c)) ->> 'code',
+    'VALIDATION_FAILED', 'nor the owner role');
+  -- the existing whitelist is unchanged for other roles
+  return next lives_ok(format($q$select public.role_override_set(%L, 'cashier', 'pos.price.override', true)$q$, c), 'the three old permissions still work for any role');
+  -- a non-owner (even with an override) still cannot call it
+  perform tests.set_claims(v_bm);
+  return next is(tests.inv_err(format($q$select public.role_override_set(%L, 'branch_manager', 'inventory.items.manage', true)$q$, c)) ->> 'code',
+    'INSUFFICIENT_PERMISSION', 'a branch manager cannot grant himself');
+end $$;
