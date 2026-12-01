@@ -47,6 +47,12 @@ vouchers            company_id, branch_id, type ('receipt','payment','transfer',
                     client_request_id null (مفتاح idempotency من العميل؛ فريد مع company_id حين لا يكون null)
 voucher_allocations voucher_id, document_type, document_id, amount, amount_base, fx_diff_base
 taxes               company_id, name_ar, rate numeric(7,4), is_inclusive, account_out, account_in, is_active
+opening_import_batches company_id, fiscal_year_id, import_id, batch_no, batch_count, row_count, rows_md5,
+                    entry_id→journal_entries, result jsonb (نتيجة الدفعة تُعاد عند التكرار), created_by, created_at,
+                    undone_at null, undone_by null
+                    pk(company_id, import_id, batch_no) · unique(company_id, entry_id)
+                    -- حالة استيراد الأرصدة الافتتاحية على دفعات؛ تكتبها دوال opening_balances_* فقط (لا إذن كتابة)،
+                    -- وقراءة لمن له accounting.opening؛ التراجع يعلّم undone_at ولا يحذف
 ```
 
 ## 2. الأصناف والمخازن (PRD 03)

@@ -1,7 +1,15 @@
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 
+import { fingerprintRows } from "../src/features/accounting/components/opening-import";
 import { dbSkipReason, probeSupabase } from "./support";
+
+// The rows the opening flow below pastes, as the screen sends them (for the saved-import fingerprint).
+const SENT = [
+  { accountCode: "1111", debit: "1000", credit: "" },
+  { accountCode: "3111", debit: "", credit: "400" },
+  { accountCode: "2111", debit: "", credit: "300" },
+];
 
 // T002 Task 8: the accounting UI. DB-backed flows skip themselves (reason named) when Supabase is unreachable or would
 // send real emails (e2e/support.ts); CI runs them against the local stack with E2E_REQUIRE_SUPABASE=1, where they must run.
@@ -84,6 +92,37 @@ test.describe("accounting screens (no database needed)", () => {
     // 522 already has nine children: the dialog says the group is full.
     await dialog.getByLabel("الحساب الرئيسي").selectOption({ label: "522 — مصروفات التشغيل" });
     await expect(dialog.getByText(/المجموعة 522 ممتلئة/)).toBeVisible();
+  });
+
+  test("opening import stopped midway: «تابع الاستيراد» offered, rows and paste locked with the owner-undo hint (I2)", async ({ page }) => {
+    await page.goto("/design/opening?state=interrupted");
+    await expect(page.getByTestId("opening-interrupted")).toContainText("تابع من الدفعة 3");
+    await expect(page.getByRole("button", { name: "تابع الاستيراد" })).toBeVisible();
+    await expect(page.getByTestId("opening-locked")).toContainText("اطلب من المالك التراجع");
+    await expect(page.getByLabel("كود الحساب 1", { exact: true })).not.toBeEditable();
+    await expect(page.getByLabel("مدين 1", { exact: true })).not.toBeEditable();
+    await expect(page.getByLabel("لصق من جدول")).not.toBeEditable();
+    await expect(page.getByRole("button", { name: "أضف سطراً" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "افحص" })).toBeDisabled();
+    // stopped at batch 1 (its answer lost): still locked, and the message does not claim anything was or was not saved
+    await page.goto("/design/opening?state=interrupted-first");
+    await expect(page.getByTestId("opening-interrupted")).toContainText("ربما حُفظت الدفعة الأولى وربما لا");
+    await expect(page.getByTestId("opening-interrupted")).not.toContainText("0 دفعة");
+    await expect(page.getByTestId("opening-locked")).toContainText("اضغط «تابع الاستيراد» أولاً");
+    await expect(page.getByLabel("دائن 3", { exact: true })).not.toBeEditable();
+    await expect(page.getByLabel("لصق من جدول")).not.toBeEditable();
+    await expect(page.getByRole("button", { name: "تابع الاستيراد" })).toBeEnabled();
+    // an earlier import of these rows that cannot be continued: blocked until acknowledged
+    await page.goto("/design/opening?state=resume-blocked");
+    await expect(page.getByTestId("opening-resume-blocked")).toContainText("سنة مالية سابقة");
+    await expect(page.getByRole("button", { name: "افحص" })).toBeDisabled();
+    await page.getByRole("button", { name: "فهمت، سأراجع القيود" }).click();
+    await expect(page.getByTestId("opening-resume-blocked")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "افحص" })).toBeEnabled();
+    // while applying nothing is locked-with-hint (it is simply busy); the progress says which batch
+    await page.goto("/design/opening?state=progress");
+    await expect(page.getByTestId("opening-progress")).toHaveText("جارٍ التطبيق: الدفعة 2 من 5");
+    await expect(page.getByTestId("opening-locked")).toHaveCount(0);
   });
 
   test("journal editor: unbalanced => post disabled and the difference shown; balanced => post enabled", async ({ page }) => {
@@ -205,6 +244,132 @@ test.describe("accounting flows (need the database)", () => {
     // the suggestion is recomputed from the refreshed chart: 551 now holds 5511..5519
     await dialog.getByLabel("الحساب الرئيسي").selectOption({ label: "551 — مصروفات متنوعة" });
     await expect(dialog.getByText(/المجموعة 551 ممتلئة/)).toBeVisible();
+  });
+
+  test("owner imports opening balances in two batches (test batch size 2), then undoes them", async ({ page }) => {
+    // The e2e server sets MIZAN_E2E_OPENING_BATCH_SIZE=2 (playwright.config.ts), so three rows make two batches.
+    const companyUrl = await ownerWithCompany(page, "obb");
+    // the import ids the screen sends (server-action bodies), in order
+    const importIds: string[] = [];
+    page.on("request", (r) => {
+      const m = /"importId":"([0-9a-f-]{36})"/.exec(r.postData() ?? "");
+      if (m && importIds.at(-1) !== m[1]) importIds.push(m[1]);
+    });
+    await page.goto(`${companyUrl}/accounting/opening`);
+    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2111\t\t\t300");
+    await page.getByRole("button", { name: "حوّل إلى سطور" }).click();
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
+    // the check already shows what 3214 will hold once BOTH batches are in (1000 - 400 - 300)
+    await expect(page.getByTestId("opening-warning")).toContainText("300.00");
+    await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(0);
+    await page.getByRole("button", { name: "طبّق", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "طبّق" });
+    await expect(confirm).toContainText("على دفعتين");
+    await confirm.getByRole("button", { name: "طبّق" }).click();
+    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية في قيدين/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("opening-warning")).toContainText("300.00");
+
+    // checking the same rows again: the year already has its opening balances
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية لهذه السنة من قبل/)).toBeVisible({ timeout: 20_000 });
+
+    await page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" }).click();
+    const undo = page.getByRole("dialog", { name: "تراجع عن الأرصدة الافتتاحية" });
+    await expect(undo).toContainText("سيُعكس كل قيد");
+    await undo.getByLabel("سبب التراجع").fill("الملف فيه خطأ");
+    await undo.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" }).click();
+    await expect(page.getByText(/تم التراجع عن الأرصدة الافتتاحية \(قيدان\)/)).toBeVisible({ timeout: 20_000 });
+
+    // I1 (wiring of «افحص»): this browser still remembers the undone import for these rows (as after an interruption
+    // here and an undo on the owner's other device). The check must forget it and go on as a new import.
+    const companyId = new URL(companyUrl).pathname.split("/")[1];
+    await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+      key: `mizan:opening-import:${companyId}`,
+      value: JSON.stringify({ importId: importIds[0], fingerprint: fingerprintRows(SENT), batchSize: 2, batchCount: 2, applied: 1 }),
+    });
+    // I1 (round 5): the undone import is NOT silently re-planned: the check is blocked with the review message
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByTestId("opening-resume-blocked")).toContainText("راجع قيود الأرصدة الافتتاحية", { timeout: 20_000 });
+    await expect(page.getByText(/السطور سليمة/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "افحص" })).toBeDisabled();
+    expect(await page.evaluate((key) => localStorage.getItem(key), `mizan:opening-import:${companyId}`)).toBeNull();
+    expect(importIds.at(-1)).toBe(importIds[0]);
+    // after acknowledging, «افحص» checks the rows as a new import
+    await page.getByRole("button", { name: "فهمت، سأراجع القيود" }).click();
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
+    expect(importIds.at(-1)).not.toBe(importIds[0]);
+  });
+
+  test("a definite refusal of batch 1 (period closed) returns to editing the rows; nothing is kept to resume (F2/M5)", async ({ page }) => {
+    const companyUrl = await ownerWithCompany(page, "obr");
+    const companyId = new URL(companyUrl).pathname.split("/")[1];
+    // close January: the opening entry is dated 1 January, so apply refuses with PERIOD_CLOSED (validate does not look)
+    await page.goto(`${companyUrl}/accounting/periods`);
+    await page.getByRole("button", { name: /^أقفل/ }).first().click();
+    await page.getByRole("dialog", { name: "أقفل" }).getByRole("button", { name: "أقفل" }).click();
+    await expect(page.getByText("أُقفلت الفترة")).toBeVisible({ timeout: 20_000 });
+
+    await page.goto(`${companyUrl}/accounting/opening`);
+    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2111\t\t\t300");
+    await page.getByRole("button", { name: "حوّل إلى سطور" }).click();
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "طبّق", exact: true }).click();
+    await page.getByRole("dialog", { name: "طبّق" }).getByRole("button", { name: "طبّق" }).click();
+    await expect(page.getByText("الفترة مقفلة — اختر تاريخاً في فترة مفتوحة")).toBeVisible({ timeout: 30_000 });
+
+    // the edit branch of run(): not «stopped» (no resume, no lock), the rows can be corrected, nothing saved to resume
+    await expect(page.getByRole("button", { name: "تابع الاستيراد" })).toHaveCount(0);
+    await expect(page.getByTestId("opening-locked")).toHaveCount(0);
+    await expect(page.getByLabel("مدين 1", { exact: true })).toBeEditable();
+    await expect(page.getByLabel("لصق من جدول")).toBeEditable();
+    await expect(page.getByRole("button", { name: "افحص" })).toBeEnabled();
+    expect(await page.evaluate((key) => localStorage.getItem(key), `mizan:opening-import:${companyId}`)).toBeNull();
+    await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(0);
+  });
+
+  test("batch 1 saved but its answer lost: rows locked at batch 1, «تابع الاستيراد» replays it and finishes (F1/F3)", async ({ page }) => {
+    const companyUrl = await ownerWithCompany(page, "obl");
+    await page.goto(`${companyUrl}/accounting/opening`);
+    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2111\t\t\t300");
+    await page.getByRole("button", { name: "حوّل إلى سطور" }).click();
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
+    // every apply call of batch 1 reaches the server (and commits / replays) but its answer never reaches the browser
+    let lost = 0;
+    await page.route("**/*", async (route) => {
+      const r = route.request();
+      if (r.method() === "POST" && /"batchNo":1\b/.test(r.postData() ?? "")) {
+        await route.fetch();
+        lost++;
+        await route.abort("connectionreset");
+        return;
+      }
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "طبّق", exact: true }).click();
+    await page.getByRole("dialog", { name: "طبّق" }).getByRole("button", { name: "طبّق" }).click();
+    await expect(page.getByTestId("opening-interrupted")).toContainText("ربما حُفظت الدفعة الأولى وربما لا", { timeout: 30_000 });
+    expect(lost).toBeGreaterThanOrEqual(1);
+    await expect(page.getByLabel("مدين 1", { exact: true })).not.toBeEditable();
+    await expect(page.getByTestId("opening-locked")).toContainText("اضغط «تابع الاستيراد» أولاً");
+
+    await page.unroute("**/*");
+    await page.getByRole("button", { name: "تابع الاستيراد" }).click();
+    // the screen reports the end of the import (its count is the plan's, not server data)
+    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية/)).toBeVisible({ timeout: 30_000 });
+    // server data: batch 1 (1111, 3111) is in the books ONCE (replayed, not posted twice) and batch 2 (2111) once
+    await page.goto(`${companyUrl}/accounting/reports/trial-balance`);
+    await expect(page.getByText("الميزان متوازن")).toBeVisible({ timeout: 20_000 });
+    const tbRow = (code: string) => page.getByRole("row").filter({ hasText: new RegExp(`(^|\\D)${code}(\\D|$)`) }).first();
+    await expect(tbRow("1111")).toContainText("1,000.00");
+    await expect(tbRow("1111")).not.toContainText("2,000.00");
+    await expect(tbRow("3111")).toContainText("400.00");
+    await expect(tbRow("3111")).not.toContainText("800.00");
+    await expect(tbRow("2111")).toContainText("300.00");
+    await expect(tbRow("2111")).not.toContainText("600.00");
   });
 
   test("merchant «دفعت مصروف» shows «دفعت مصروف كهرباء» in latest activity, never «سند صرف»", async ({ page }) => {

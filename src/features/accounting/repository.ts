@@ -93,6 +93,8 @@ export const accountingRepo = {
     call((db) => db.rpc("opening_balances_validate", { p_company_id: companyId, p_rows: rows })),
   openingBalancesApply: (companyId: string, rows: Json) =>
     call((db) => db.rpc("opening_balances_apply", { p_company_id: companyId, p_rows: rows })),
+  openingBalancesUndo: (companyId: string, reason: string) =>
+    call((db) => db.rpc("opening_balances_undo", { p_company_id: companyId, p_reason: reason })),
 
   // ------------------------------------------------------------------ report RPCs (reads)
   reportTrialBalance: (companyId: string, filters: Json) =>
@@ -252,6 +254,16 @@ export const accountingRepo = {
   },
 
   /** The number of a voucher (null while it is a draft or when it is not visible to the caller). */
+  /** Whether posted opening entries exist dated from..to (the current fiscal year): the owner's undo is offered then. */
+  async hasOpeningEntries(companyId: string, from: string, to: string): Promise<boolean> {
+    const db = await createServerClient();
+    const { count, error } = await db.from("journal_entries").select("id", { count: "exact", head: true })
+      .eq("company_id", companyId).eq("source_type", "opening").eq("status", "posted")
+      .gte("entry_date", from).lte("entry_date", to);
+    if (error) readFailed("journal_entries", error);
+    return (count ?? 0) > 0;
+  },
+
   async voucherNumber(companyId: string, voucherId: string): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.from("vouchers").select("number").eq("company_id", companyId).eq("id", voucherId).maybeSingle();
