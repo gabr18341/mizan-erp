@@ -491,7 +491,7 @@
       "SDG": "SDG",
       "USD": "USD"
     },
-    "requestConflict": "This expense may have been recorded by your previous attempt — check the expenses list before recording it again",
+    "requestConflict": "This expense may have been recorded by your previous attempt — check «Latest activity» before recording it again",
     "periodClosed": "This month is closed in the books, so no expense can be recorded now — ask your accountant to reopen it"
   },
   "accounting": {

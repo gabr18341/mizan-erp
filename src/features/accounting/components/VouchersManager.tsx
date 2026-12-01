@@ -14,7 +14,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/types/accounting";
 import { cancelVoucherAction, postVoucherAction } from "../actions";
-import { isRequestConflict, useRequestId } from "./request-id";
+import { attemptSignature, isRequestConflict, useRequestId } from "./request-id";
 import { fmt, fmtDate, today } from "./format";
 
 const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as const;
@@ -141,7 +141,7 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
       companyId,
       id: draftId,
       // the same key for a retry of the same voucher (a lost response must not create it twice)
-      requestId: requestId.forAttempt([type, boxId, toCashAccountId, counterAccountId, amount, voucherDate].join("|")),
+      requestId: requestId.forAttempt(attemptSignature({ type, amount, ids: [boxId, toCashAccountId, counterAccountId], date: voucherDate })),
       type,
       voucherDate,
       cashAccountId: boxId,

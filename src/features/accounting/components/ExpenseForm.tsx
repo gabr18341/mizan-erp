@@ -12,7 +12,7 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { AccountRow, CashAccountRow } from "@/types/accounting";
 import { postExpenseAction } from "../actions";
 import { expenseLabel } from "./expense-kinds";
-import { isRequestConflict, useRequestId } from "./request-id";
+import { attemptSignature, isRequestConflict, useRequestId } from "./request-id";
 
 /**
  * «دفعت مصروف» for the merchant: amount, type and cash box. No accounting words; the expense voucher and its entry are
@@ -53,7 +53,7 @@ export function ExpenseForm({
       companyId,
       id: draftId,
       // the same key for a retry of the same expense (a lost response must not record it twice)
-      requestId: requestId.forAttempt([amount, categoryAccountId, cashAccountId].join("|")),
+      requestId: requestId.forAttempt(attemptSignature({ amount, ids: [categoryAccountId, cashAccountId] })),
       amount,
       categoryAccountId,
       cashAccountId,
