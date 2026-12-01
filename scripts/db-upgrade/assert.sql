@@ -114,6 +114,51 @@ begin
   end if;
   perform set_config('request.jwt.claims', '', true);
 
+  -- T003 Task 1: the backfill of 20261218000001 gave the company what onboarding gives a new one: «قطاعي» (the default) and
+  -- «جملة», and the five starting units; and the catalog RPCs work on it (the owner creates an item with a carton and a barcode)
+  select count(*) into v_n from public.price_lists where company_id = v_c;
+  if v_n <> 2 or (select count(*) from public.price_lists where company_id = v_c and is_default) <> 1
+     or (select name_ar from public.price_lists where company_id = v_c and is_default) <> 'قطاعي'
+     or not exists (select 1 from public.price_lists where company_id = v_c and name_ar = 'جملة' and not is_default and is_active) then
+    raise exception 'upgrade: % price lists (expected قطاعي as default and جملة)', v_n;
+  end if;
+  select count(*) into v_n from public.units where company_id = v_c;
+  if v_n <> 5
+     or (select string_agg(name_ar, ',' order by name_ar) from public.units where company_id = v_c)
+        is distinct from (select string_agg(x, ',' order by x) from unnest(array['حبة', 'كرتونة', 'كيلو', 'جرام', 'لتر']) x) then
+    raise exception 'upgrade: % units (expected حبة, كرتونة, كيلو, جرام, لتر)', v_n;
+  end if;
+  if (select count(*) from audit.log where company_id = v_c and table_name = 'price_lists' and action = 'insert') <> 2
+     or (select count(*) from audit.log where company_id = v_c and table_name = 'units' and action = 'insert') <> 5 then
+    raise exception 'upgrade: price list / unit inserts not audited exactly once';
+  end if;
+  -- the probe runs in a sub-transaction that is rolled back (a special exception), so the data the fingerprint covers does not change
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_owner::text, 'role', 'authenticated')::text, true);
+  begin
+    j := public.item_upsert(v_c, jsonb_build_object(
+      'code', 'UP-1', 'name_ar', 'صنف الترقية', 'kind', 'stock', 'price_currency', 'SDG',
+      'base_unit_id', (select id from public.units where company_id = v_c and name_ar = 'حبة'),
+      'units', jsonb_build_array(
+        jsonb_build_object('unit_id', (select id from public.units where company_id = v_c and name_ar = 'حبة'), 'factor', 1, 'barcodes', jsonb_build_array('UPBC1')),
+        jsonb_build_object('unit_id', (select id from public.units where company_id = v_c and name_ar = 'كرتونة'), 'factor', 24, 'barcodes', jsonb_build_array('UPBC24'))),
+      'prices', jsonb_build_array(jsonb_build_object(
+        'price_list_id', (select id from public.price_lists where company_id = v_c and is_default),
+        'unit_id', (select id from public.units where company_id = v_c and name_ar = 'كرتونة'), 'price', 1200))));
+    j := public.item_lookup(v_c, 'UPBC24', v_main);
+    if jsonb_array_length(j -> 'items') <> 1
+       or (select (u -> 'price' ->> 'amount')::numeric from jsonb_array_elements(j -> 'items' -> 0 -> 'units') u
+            where (u ->> 'factor')::numeric = 24) is distinct from 1200 then
+      raise exception 'upgrade: item_lookup did not find the carton price: %', j;
+    end if;
+    raise exception 'probe rolled back' using errcode = 'P0002';
+  exception when sqlstate 'P0002' then
+    null;
+  end;
+  perform set_config('request.jwt.claims', '', true);
+  if exists (select 1 from public.items where company_id = v_c) then
+    raise exception 'upgrade: the probe item was not rolled back';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
@@ -125,4 +170,7 @@ select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::t
            || coalesce((select string_agg(id::text || branch_id::text || account_id::text || name, ',' order by id)
                           from public.cash_accounts), '')
            || coalesce((select string_agg(id::text || rate::text, ',' order by id) from public.exchange_rates), '')
+           || coalesce((select string_agg(id::text || name_ar || is_default::text || is_active::text, ',' order by id)
+                          from public.price_lists), '')
+           || coalesce((select string_agg(id::text || name_ar || company_id::text, ',' order by id) from public.units), '')
            || (select count(*)::text from audit.log)) as fingerprint;

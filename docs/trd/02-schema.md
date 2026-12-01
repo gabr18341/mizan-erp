@@ -59,22 +59,29 @@ opening_import_batches company_id, fiscal_year_id, import_id, batch_no, batch_co
 ## 2. الأصناف والمخازن (PRD 03)
 
 ```text
-item_categories     company_id, parent_id, name_ar, name_en
-units               company_id, name_ar, name_en                         -- حبة، كرتونة، كيلو...
+item_categories     company_id, parent_id→item_categories, name_ar, name_en, is_active
+                    unique nulls not distinct (company_id, parent_id, name_ar)
+units               company_id, name_ar, name_en, is_active              -- حبة، كرتونة، كيلو...
+                    unique(company_id, name_ar)
 items               company_id, code, name_ar, name_en, category_id, kind ('stock','service'),
-                    base_unit_id→units, price_currency ('SDG','USD'), tax_id null,
-                    track_batches bool, is_weighed bool, scale_code text null,
+                    base_unit_id→units, price_currency ('SDG','USD'), tax_id null→taxes,
+                    track_batches bool, is_weighed bool, scale_code text null (أرقام فقط),
                     expiry_alert_days int default 30, min_stock numeric null, image_path, is_active
-                    unique(company_id, code) · unique(company_id, scale_code) where scale_code not null
+                    unique index (company_id, lower(code)) · unique(company_id, scale_code) where scale_code not null
+                    check(is_weighed = (scale_code is not null)) · check(kind = 'stock' or not track_batches)
+                    -- T003 Task 1: image_path لم يُنشأ بعد (لا RPC تضبطه)؛ فهرس GIN pg_trgm على name_ar
 item_units          company_id, item_id, unit_id, factor numeric(20,6)   -- عدد الوحدات الأساسية
-                    unique(item_id, unit_id) · check(factor > 0)
+                    unique(company_id, item_id, unit_id) · unique(company_id, item_id, id) · check(factor > 0)
 item_barcodes       company_id, item_id, item_unit_id, barcode text
-                    unique(company_id, barcode)
-price_lists         company_id, name_ar, is_default bool
+                    unique(company_id, barcode) · FK (company_id, item_id, item_unit_id)→item_units (الوحدة تتبع الصنف)
+price_lists         company_id, name_ar, name_en, is_default bool, is_active bool
+                    unique(company_id, name_ar) · قائمة افتراضية واحدة لكل شركة (فهرس فريد جزئي)
 item_prices         company_id, price_list_id, item_id, item_unit_id, price numeric(20,4)
                     -- price بعملة الصنف (items.price_currency)
-                    unique(price_list_id, item_unit_id)
+                    unique(company_id, price_list_id, item_unit_id) · FK (company_id, item_id, item_unit_id)→item_units
 branch_item_prices  company_id, branch_id, price_list_id, item_unit_id, price     -- سعر خاص للفرع
+                    unique(company_id, branch_id, price_list_id, item_unit_id)
+                    -- كل مفاتيح هذه الجداول مركّبة مع company_id (لا إشارة لصف شركة أخرى)
 item_costs          company_id, item_id primary, avg_cost_base numeric(20,6), last_cost_base,
                     updated_at          -- محمي بإذن inventory.cost.view
 item_warehouse_settings  company_id, item_id, warehouse_id, min_stock

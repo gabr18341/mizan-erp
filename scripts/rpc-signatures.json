@@ -54,6 +54,18 @@
     "security_definer": true
   },
   {
+    "name": "barcode_generate",
+    "args": "p_company_id uuid, p_item_unit_id uuid",
+    "returns": "text",
+    "security_definer": true
+  },
+  {
+    "name": "branch_price_set",
+    "args": "p_company_id uuid, p_branch_id uuid, p_price_list_id uuid, p_item_unit_id uuid, p_price numeric",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "branch_upsert",
     "args": "p_company_id uuid, p_branch jsonb",
     "returns": "jsonb",
@@ -92,6 +104,24 @@
   {
     "name": "fiscal_year_close",
     "args": "p_company_id uuid, p_year_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "item_lookup",
+    "args": "p_company_id uuid, p_query text, p_branch_id uuid, p_price_list_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "item_prices_bulk_update",
+    "args": "p_company_id uuid, p_scope jsonb, p_percent numeric",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "item_upsert",
+    "args": "p_company_id uuid, p_item jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -164,6 +194,12 @@
   {
     "name": "opening_balances_validate",
     "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "price_list_upsert",
+    "args": "p_company_id uuid, p_price_list jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

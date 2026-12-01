@@ -85,18 +85,28 @@
 
 | الدالة | الإذن |
 |---|---|
-| `item_upsert(p_payload)` — الصنف + الوحدات + الباركودات + الأسعار | `inventory.items.manage` |
-| `item_prices_bulk_update(p_scope, p_percent)` | `inventory.prices.manage` |
-| `price_list_upsert`, `branch_price_set` | `inventory.prices.manage` |
-| `barcode_generate(p_item_unit_id)` | `inventory.items.manage` |
+| `item_upsert(p_company_id, p_item jsonb)` — الصنف + الوحدات + الباركودات + الأسعار | `inventory.items.manage` |
+| `item_prices_bulk_update(p_company_id, p_scope jsonb, p_percent numeric)` | `inventory.prices.manage` |
+| `price_list_upsert(p_company_id, p_price_list jsonb)` | `inventory.prices.manage` |
+| `branch_price_set(p_company_id, p_branch_id, p_price_list_id, p_item_unit_id, p_price numeric)` (`p_price` null يحذف السعر الخاص) | `inventory.prices.manage` + نطاق الفرع |
+| `barcode_generate(p_company_id, p_item_unit_id) returns text` | `inventory.items.manage` |
 | `stock_transfer_save_draft`, `stock_transfer_send`, `stock_transfer_receive(p_lines)`, `stock_transfer_cancel` | `inventory.transfer` (+ نطاق الفرع لكل طرف) |
 | `stock_count_start`, `stock_count_record(p_lines)`, `stock_count_submit`, `stock_count_post` | `inventory.count` / `inventory.count.post` |
 | `stock_adjustment_post` | `inventory.adjust` |
 | `opening_stock_apply(p_rows)` | `inventory.opening` |
 
 القراءة المركّبة (بدل الاستعلامات المتعددة):
-- `item_lookup(p_query, p_branch_id)` — بحث بالاسم/الرمز/الباركود مع السعر المحسوب بالجنيه للفرع.
+- `item_lookup(p_company_id, p_query text, p_branch_id uuid, p_price_list_id uuid default null)` — بحث بالباركود (مطابقة تامة) أو الرمز (مطابقة تامة بلا اعتبار لحالة الأحرف) أو الاسم (`name_ar % p_query` أو احتواؤه)، مع السعر المحسوب بالجنيه للفرع. دالة قراءة (`private.authorize(..., p_write = false)`): عضوية فعّالة + نطاق الفرع `p_branch_id` (`BRANCH_OUT_OF_SCOPE`)؛ الكتالوج مقروء لكل أعضاء الشركة عبر RLS فلا إذن أضيق. لا تعيد التكلفة أبداً.
 - `scale_barcode_parse(p_barcode)` — نفس منطق الواجهة؛ للاختبار والتحقق الخادمي.
+
+### 5.1 تفاصيل الكتالوج والأسعار (T003 Task 1)
+
+- **`item_upsert`**: `p_item = {id?, code, name_ar, name_en?, category_id?, kind ('stock'|'service'), base_unit_id, price_currency ('SDG'|'USD'), tax_id?, track_batches, is_weighed, scale_code?, expiry_alert_days?, min_stock?, is_active?, units:[{unit_id, factor, barcodes:[text]}], prices:[{price_list_id, unit_id, price}]}`. الإنشاء يتطلب `code, name_ar, base_unit_id, units`. التعديل (`id`): المفتاح الموجود يغيّر الحقل (`null` يمسح الحقول الاختيارية)، والغائب يبقى. `units` الموجود = **المجموعة الكاملة** لوحدات الصنف: الوحدة الأساسية بمعامل 1 إلزامية (`units/base_unit_required`، `units[i].factor/base_factor`)، ووحدة غابت تُحذف مع باركوداتها وأسعارها (`IN_USE {field:'units', reason:'referenced'}` إن استُخدمت في مستند). `barcodes` لوحدة (إن وُجد المفتاح) = مجموعة باركودات تلك الوحدة الكاملة؛ و`prices` (إن وُجد) = المجموعة الكاملة لأسعار القوائم. الباركود فريد داخل الشركة: تكراره على وحدتين أو صنفين ⇒ `DUPLICATE {field:'barcode', barcode}`؛ والرمز فريد بلا اعتبار لحالة الأحرف ⇒ `DUPLICATE {field:'code'}`؛ ورمز الميزان ⇒ `DUPLICATE {field:'scale_code'}`. الصنف الموزون يتطلب `scale_code` (أرقام فقط) ولا يقبله غير الموزون؛ الخدمة لا تتتبع التشغيلات. تعديل `track_batches` أو الوحدة الأساسية أو معامل لصنف عليه حركات مخزون ⇒ `IN_USE {field, reason:'has_moves'}`. أخطاء التحقق `VALIDATION_FAILED {errors:[{field, code}]}` وأسماء الحقول المتداخلة `units[i].factor` و`units[i].barcodes[j]` و`prices[i].price` (الفهارس من 0). النتيجة `{id, code, created, units:[{item_unit_id, unit_id, factor, barcodes}], warnings}`.
+- **`price_list_upsert`**: `p_price_list = {id?, name_ar, name_en?, is_default?, is_active?}`؛ جعل قائمة افتراضية يُلغي الافتراضية السابقة؛ لا تُلغى الافتراضية مباشرة (`is_default/last_default`) ولا تُعطَّل (`is_active/default_list`)؛ الاسم فريد (`DUPLICATE {field:'name_ar'}`). النتيجة `{id, name_ar, is_default, is_active}`.
+- **`branch_price_set`**: سعر الوحدة في قائمة لفرع، يتقدم على سعر القائمة في `item_lookup`؛ `p_price = null` يحذفه؛ النتيجة `{branch_id, price_list_id, item_unit_id, price, deleted}`.
+- **`item_prices_bulk_update`**: `p_scope = {price_list_id (إلزامي), category_id?}` (التصنيف وتصنيفاته الفرعية)، `p_percent` من −90 إلى 500 (4 خانات عشرية). السعر الجديد `round_money(price × (1 + percent/100), 2)` بعملة الصنف؛ الأسعار الخاصة بالفروع لا تُمس (استثناء صريح يدوي). النتيجة `{updated, price_list_id, category_id, percent}`؛ حدث تدقيق `bulk_price_update`؛ حد الطلبات `rpc:item_prices_bulk_update` = 20 في الساعة للشركة.
+- **`barcode_generate`**: EAN-13 بالبادئة `04` وعشر خانات وخانة تحقق، فريد في الشركة، **يُخزَّن** على وحدة الصنف ويُعاد نصاً.
+- **`item_lookup`**: النتيجة `{price_list_id, items:[{id, code, name_ar, name_en, kind, base_unit_id, price_currency, tax_id, track_batches, is_weighed, scale_code, expiry_alert_days, match ('barcode'|'code'|'name'), matched_item_unit_id, units:[{item_unit_id, unit_id, name_ar, factor, barcodes, price:{amount, native, currency, source ('branch'|'list')}|null}]}], warnings}`؛ الأصناف الفعّالة فقط، الأفضل أولاً (باركود، رمز، اسم بالتشابه)، حتى 20. `amount` بالجنيه: سعر الفرع إن وُجد وإلا سعر القائمة (الافتراضية أو `p_price_list_id`)؛ صنف USD ⇒ `round_to_step(price_usd × current_rate, companies.settings.price_rounding_step)` (بلا خطوة ⇒ `round_money`)، صنف SDG ⇒ `round_money(price, 2)`؛ وحدة بلا سعر ⇒ `price: null`. التحذيرات: `RATE_MISSING` (صنف USD ولا سعر صرف: `amount` فارغ) و`RATE_STALE` (السعر أقدم من 24 ساعة).
 
 ## 6. المبيعات
 

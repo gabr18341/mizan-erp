@@ -359,7 +359,7 @@ erDiagram
     items {
         uuid id PK
         uuid company_id FK
-        text code UK
+        text code UK "فريد بلا اعتبار لحالة الأحرف"
         text name_ar "فهرس pg_trgm"
         text name_en
         uuid category_id FK
@@ -379,11 +379,15 @@ erDiagram
         uuid company_id FK
         uuid parent_id FK
         text name_ar
+        text name_en
+        boolean is_active
     }
     units {
         uuid id PK
         uuid company_id FK
         text name_ar "حبة، كرتونة، كيلو"
+        text name_en
+        boolean is_active
     }
     item_units {
         uuid id PK
@@ -401,7 +405,9 @@ erDiagram
         uuid id PK
         uuid company_id FK
         text name_ar "قطاعي، جملة، نصف جملة"
-        boolean is_default
+        text name_en
+        boolean is_default "واحدة لكل شركة"
+        boolean is_active
     }
     item_prices {
         uuid id PK

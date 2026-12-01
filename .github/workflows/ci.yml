@@ -109,7 +109,7 @@ jobs:
             echo "applying $(basename "$f")"
             psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$f"
           done
-      - name: Check the company's accounting setup
+      - name: Check the company's accounting setup (T002) and its price lists and units (T003 Task 1)
         run: |
           set -o pipefail
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp1.txt"
@@ -117,6 +117,12 @@ jobs:
         run: |
           set -o pipefail
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/later/20261215000008_acc_backfill_existing_companies.sql"
+          # T003 Task 1: the backfill of 20261218000001 lives inside that migration (same migration as the onboarding change);
+          # its block sits between two marker lines and is run again on its own
+          sed -n '/^-- ==== BEGIN BACKFILL T003-1 ====$/,/^-- ==== END BACKFILL T003-1 ====$/p' \
+            "$RUNNER_TEMP/later/20261218000001_inv_catalog.sql" > "$RUNNER_TEMP/backfill-t003-1.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t003-1.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t003-1.sql"
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp2.txt"
           if ! diff "$RUNNER_TEMP/fp1.txt" "$RUNNER_TEMP/fp2.txt"; then
             echo "::error::running the backfill a second time changed the data"

@@ -63,6 +63,44 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     }
                   ]
+                },"branch_item_prices": {
+                  Row: {
+                    "branch_id": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"item_unit_id": string,"price": number,"price_list_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_unit_id": string,"price": number,"price_list_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "branch_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_unit_id"?: string,"price"?: number,"price_list_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "branch_item_prices_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "branch_item_prices_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "branch_item_prices_company_id_item_unit_id_fkey"
+      columns: ["company_id","item_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "branch_item_prices_company_id_price_list_id_fkey"
+      columns: ["company_id","price_list_id"]
+isOneToOne: false
+      referencedRelation: "price_lists"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"branches": {
                   Row: {
                     "address": string | null,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"phone": string | null,"settings": NonNullable<Json>,"updated_at": string,"updated_by": string | null
@@ -279,6 +317,160 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"item_barcodes": {
+                  Row: {
+                    "barcode": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"item_id": string,"item_unit_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "barcode": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id": string,"item_unit_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "barcode"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id"?: string,"item_unit_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "item_barcodes_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "item_barcodes_company_id_item_id_item_unit_id_fkey"
+      columns: ["company_id","item_id","item_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","id"]
+    }
+                  ]
+                },"item_categories": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"parent_id": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"parent_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"parent_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "item_categories_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "item_categories_company_id_parent_id_fkey"
+      columns: ["company_id","parent_id"]
+isOneToOne: false
+      referencedRelation: "item_categories"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"item_prices": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"id": string,"item_id": string,"item_unit_id": string,"price": number,"price_list_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id": string,"item_unit_id": string,"price": number,"price_list_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id"?: string,"item_unit_id"?: string,"price"?: number,"price_list_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "item_prices_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "item_prices_company_id_item_id_item_unit_id_fkey"
+      columns: ["company_id","item_id","item_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "item_prices_company_id_price_list_id_fkey"
+      columns: ["company_id","price_list_id"]
+isOneToOne: false
+      referencedRelation: "price_lists"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"item_units": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"factor": number,"id": string,"item_id": string,"unit_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"factor": number,"id"?: string,"item_id": string,"unit_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"factor"?: number,"id"?: string,"item_id"?: string,"unit_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "item_units_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "item_units_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "item_units_company_id_unit_id_fkey"
+      columns: ["company_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"items": {
+                  Row: {
+                    "base_unit_id": string,"category_id": string | null,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"expiry_alert_days": number,"id": string,"is_active": boolean,"is_weighed": boolean,"kind": string,"min_stock": number | null,"name_ar": string,"name_en": string | null,"price_currency": string,"scale_code": string | null,"tax_id": string | null,"track_batches": boolean,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base_unit_id": string,"category_id"?: string | null,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"expiry_alert_days"?: number,"id"?: string,"is_active"?: boolean,"is_weighed"?: boolean,"kind"?: string,"min_stock"?: number | null,"name_ar": string,"name_en"?: string | null,"price_currency"?: string,"scale_code"?: string | null,"tax_id"?: string | null,"track_batches"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "base_unit_id"?: string,"category_id"?: string | null,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"expiry_alert_days"?: number,"id"?: string,"is_active"?: boolean,"is_weighed"?: boolean,"kind"?: string,"min_stock"?: number | null,"name_ar"?: string,"name_en"?: string | null,"price_currency"?: string,"scale_code"?: string | null,"tax_id"?: string | null,"track_batches"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "items_company_id_base_unit_id_fkey"
+      columns: ["company_id","base_unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "items_company_id_category_id_fkey"
+      columns: ["company_id","category_id"]
+isOneToOne: false
+      referencedRelation: "item_categories"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "items_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "items_company_id_tax_id_fkey"
+      columns: ["company_id","tax_id"]
+isOneToOne: false
+      referencedRelation: "taxes"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"journal_entries": {
                   Row: {
                     "branch_id": string,"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"description": string | null,"draft_lines": Json | null,"entry_date": string,"id": string,"number": string | null,"posted_at": string | null,"posted_by": string | null,"reversal_of": string | null,"source_id": string,"source_type": string,"status": string,"updated_at": string,"updated_by": string | null
@@ -467,6 +659,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"price_lists": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"is_default": boolean,"name_ar": string,"name_en": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_default"?: boolean,"name_ar": string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_default"?: boolean,"name_ar"?: string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "price_lists_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"profiles": {
                   Row: {
                     "created_at": string,"full_name": string | null,"last_company_id": string | null,"locale": string,"phone": string | null,"updated_at": string,"user_id": string
@@ -573,6 +785,26 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     },{
       foreignKeyName: "taxes_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"units": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "units_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
       referencedRelation: "companies"
@@ -726,6 +958,12 @@ isOneToOne: false
 "audit_log_list":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"barcode_generate":
+{ Args: { "p_company_id": string,"p_item_unit_id": string }; Returns: string
+                           },
+"branch_price_set":
+{ Args: { "p_branch_id": string,"p_company_id": string,"p_item_unit_id": string,"p_price": number,"p_price_list_id": string }; Returns: Json
+                           },
 "branch_upsert":
 { Args: { "p_branch": Json,"p_company_id": string }; Returns: Json
                            },
@@ -746,6 +984,15 @@ isOneToOne: false
                            },
 "fiscal_year_close":
 { Args: { "p_company_id": string,"p_year_id": string }; Returns: Json
+                           },
+"item_lookup":
+{ Args: { "p_branch_id": string,"p_company_id": string,"p_price_list_id"?: string,"p_query": string }; Returns: Json
+                           },
+"item_prices_bulk_update":
+{ Args: { "p_company_id": string,"p_percent": number,"p_scope": Json }; Returns: Json
+                           },
+"item_upsert":
+{ Args: { "p_company_id": string,"p_item": Json }; Returns: Json
                            },
 "journal_post":
 { Args: { "p_company_id": string,"p_entry_id": string }; Returns: Json
@@ -782,6 +1029,9 @@ isOneToOne: false
                            },
 "opening_balances_validate":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"price_list_upsert":
+{ Args: { "p_company_id": string,"p_price_list": Json }; Returns: Json
                            },
 "report_balance_sheet":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
