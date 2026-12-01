@@ -15,6 +15,7 @@ import {
   expenseSchema,
   journalSchema,
   openingSchema,
+  openingStateSchema,
   renameAccountSchema,
   reopenPeriodSchema,
   reverseJournalSchema,
@@ -107,4 +108,8 @@ export async function applyOpeningAction(input: z.input<typeof openingSchema>) {
 
 export async function undoOpeningAction(input: z.input<typeof undoOpeningSchema>) {
   return run(undoOpeningSchema, input, accountingService.undoOpening);
+}
+
+export async function openingStateAction(input: z.input<typeof openingStateSchema>) {
+  return run(openingStateSchema, input, accountingService.openingState);
 }

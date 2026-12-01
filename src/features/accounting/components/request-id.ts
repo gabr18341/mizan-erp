@@ -16,6 +16,20 @@ export function attemptSignature(p: { amount: string; ids?: (string | undefined)
 }
 
 /**
+ * T002D: the same for a manual journal entry: what journal_save_draft compares for a replay (date, branch, and per line the
+ * account, branch, side and amount), the amounts as numbers. Lines without an amount count as sent with none.
+ */
+export function journalSignature(p: { branchId: string; entryDate: string;
+  lines: { accountId: string; debit?: string; credit?: string; branchId?: string }[] }): string {
+  const num = (v: string | undefined) => {
+    const parsed = parseAmountInput(v ?? "");
+    return parsed === null ? (v ?? "").trim() : new Decimal(parsed).toString();
+  };
+  return JSON.stringify([p.branchId.trim(), p.entryDate.trim(),
+    p.lines.map((l) => [l.accountId.trim(), (l.branchId ?? "").trim(), num(l.debit), num(l.credit)])]);
+}
+
+/**
  * The idempotency key of a form's save-and-post (`request_id` of voucher_save_draft). One key is kept per content
  * (signature, see attemptSignature) until a success or a conflict: a retry of the same content -- also after the user
  * changed something and changed it back -- sends the key the first attempt used, so a lost response is found again

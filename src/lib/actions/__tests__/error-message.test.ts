@@ -7,10 +7,10 @@ import type { ErrorsTranslator } from "../error-message";
 /** A translator over the real "errors" namespace (what next-intl gives client and server code). */
 const translator = (messages: Record<string, unknown>): ErrorsTranslator => {
   const get = (key: string) => key.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], messages);
-  const t = ((key: string) => {
+  const t = ((key: string, values?: Record<string, string | number>) => {
     const v = get(key);
     if (typeof v !== "string") throw new Error(`missing ${key}`);
-    return v;
+    return v.replace(/\{(\w+)\}/g, (m, k: string) => (values && k in values ? String(values[k]) : m));
   }) as ErrorsTranslator;
   t.has = (key: string) => typeof get(key) === "string";
   return t;
@@ -41,8 +41,14 @@ describe("errorMessage", () => {
   it("closing a year that holds an unfinished opening import says what to do (T002C, periods screen)", () => {
     const res = { ok: false as const, code: "VALIDATION_FAILED" as const,
       detail: { errors: [{ field: "opening", code: "incomplete_import", applied: 1, batch_count: 2 }] } };
-    expect(errorMessage(translator(ar.errors), res)).toBe(ar.errors.form.opening.incomplete_import);
-    expect(errorMessage(translator(en.errors), res)).toBe(en.errors.form.opening.incomplete_import);
-    expect(ar.errors.form.opening.incomplete_import).toContain("أقفل السنة");
+    const ar1 = errorMessage(translator(ar.errors), res)!;
+    // T002D: no "finish the import" (a past year's import cannot be finished): the counts, the owner's undo, then close
+    expect(ar1).toContain("طُبّقت 1 من 2 دفعات");
+    expect(ar1).toContain("اطلب من المالك التراجع عنه من صفحة الأرصدة الافتتاحية");
+    expect(ar1).toContain("ثم أقفل السنة");
+    expect(ar1).not.toContain("أكمل");
+    const en1 = errorMessage(translator(en.errors), res)!;
+    expect(en1).toContain("1 of 2 batches applied");
+    expect(en1).not.toMatch(/finish the import/i);
   });
 });

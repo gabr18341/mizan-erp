@@ -97,6 +97,8 @@ export const journalSchema = z.object({
   entryDate: date,
   description: optionalText(500),
   lines: z.array(journalLineSchema).max(1000),
+  /** T002D: idempotency key of a NEW manual entry's save (ignored by the RPC together with id). */
+  requestId: z.uuid().optional(),
 });
 export type JournalInput = z.infer<typeof journalSchema>;
 
@@ -200,6 +202,10 @@ export const openingSchema = z.object({
   rows: z.array(openingRowSchema).min(1).max(1000),
 }).refine((v) => v.batchNo <= v.batchCount, { path: ["batchNo"], message: "invalid" });
 export type OpeningInput = z.infer<typeof openingSchema>;
+
+/** T002D: a fresh read of the opening-import state (the owner's undo dialog announces the year it will reverse). */
+export const openingStateSchema = z.object({ companyId: z.uuid() });
+export type OpeningStateInput = z.infer<typeof openingStateSchema>;
 
 export const undoOpeningSchema = z.object({ companyId: z.uuid(), reason: text(500) });
 export type UndoOpeningInput = z.infer<typeof undoOpeningSchema>;

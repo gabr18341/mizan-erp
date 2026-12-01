@@ -23,6 +23,7 @@ exchange_rates      company_id, currency, rate numeric(20,8), effective_at times
                     index(company_id, currency, effective_at desc)
 
 journal_entries     company_id, branch_id, entry_date date, number, status ('draft','posted','reversed'),
+                    client_request_id null (T002-D: مفتاح idempotency للقيد اليدوي؛ فريد مع company_id حين لا يكون null)
                     source_type text, source_id uuid, description, reversal_of→journal_entries,
                     posted_at, posted_by
                     unique(company_id, source_type, source_id) where status='posted'  -- قيد واحد لكل مستند

@@ -23,6 +23,7 @@ import type {
   ExpenseInput,
   JournalInput,
   OpeningInput,
+  OpeningStateInput,
   RenameAccountInput,
   ReopenPeriodInput,
   ReverseJournalInput,
@@ -101,6 +102,11 @@ export function makeAccountingService(repo: AccountingRepo) {
     listFiscalYears: (companyId: string) => repo.listFiscalYears(companyId),
     hasOpeningEntries: (companyId: string, from: string, to: string) => repo.hasOpeningEntries(companyId, from, to),
     listOpeningImportBatches: (companyId: string) => repo.listOpeningImportBatches(companyId),
+    /** T002D: the reads the opening page does on load (import rows the caller may see, fiscal years), for the undo dialog. */
+    async openingState(i: OpeningStateInput): Res {
+      const [batches, years] = await Promise.all([repo.listOpeningImportBatches(i.companyId), repo.listFiscalYears(i.companyId)]);
+      return ok({ batches, years: years.map((y) => ({ id: y.id, startDate: y.startDate, endDate: y.endDate })) } as unknown as Json);
+    },
     listTaxes: (companyId: string) => repo.listTaxes(companyId),
 
     async currentRate(companyId: string, now = Date.now()): Promise<RateInfo | null> {
@@ -168,11 +174,21 @@ export function makeAccountingService(repo: AccountingRepo) {
     saveJournal: (i: JournalInput): Res =>
       repo.journalSaveDraft(i.companyId, journalPayload(i)),
 
-    /** Saves the draft, then posts it. A failed post keeps the draft (its id is returned in detail.draftId). */
+    /**
+     * Saves the draft, then posts it. A failed post keeps the draft (its id is returned in detail.draftId). A replayed save
+     * (T002D: a retry after a lost answer) of an entry that is already posted returns that post; a replayed draft is posted.
+     */
     async postJournal(i: JournalInput): Res {
       const saved = await repo.journalSaveDraft(i.companyId, journalPayload(i));
       if (!saved.ok) return saved;
       const id = idOf(saved.data)!;
+      const replay = saved.data as { status?: string; replayed?: boolean } | null;
+      if (replay?.replayed) {
+        if (replay.status === "posted") {
+          return ok({ id, number: await repo.journalNumber(i.companyId, id), status: "posted", replayed: true });
+        }
+        if (replay.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: replay.status });
+      }
       return withDraft(await repo.journalPost(i.companyId, id), id);
     },
 
@@ -245,6 +261,7 @@ export function makeAccountingService(repo: AccountingRepo) {
 function journalPayload(i: JournalInput): Json {
   return {
     ...(i.id ? { id: i.id } : {}),
+    ...(i.requestId ? { request_id: i.requestId } : {}),
     branch_id: i.branchId,
     entry_date: i.entryDate,
     description: i.description || null,

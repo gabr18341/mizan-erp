@@ -272,6 +272,14 @@ export const accountingRepo = {
     return (count ?? 0) > 0;
   },
 
+  /** The number of a journal entry (null while it is a draft or when it is not visible to the caller). */
+  async journalNumber(companyId: string, entryId: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("journal_entries").select("number").eq("company_id", companyId).eq("id", entryId).maybeSingle();
+    if (error) readFailed("journal_entries", error);
+    return data?.number ?? null;
+  },
+
   /** The number of a voucher (null while it is a draft or when it is not visible to the caller). */
   async voucherNumber(companyId: string, voucherId: string): Promise<string | null> {
     const db = await createServerClient();

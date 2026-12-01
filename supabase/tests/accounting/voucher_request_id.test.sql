@@ -207,3 +207,30 @@ begin
   return next ok(has_function_privilege('authenticated', 'public.voucher_post(uuid,uuid)'::regprocedure, 'execute')
                  and not has_function_privilege('anon', 'public.voucher_post(uuid,uuid)'::regprocedure, 'execute'), 'post: grants kept');
 end $$;
+
+-- ------------------------------------------------------------------ T002 follow-up D4: replay before today's state; cancelled
+create or replace function tests.test_vreq_06_replay_before_state_cancelled()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.vc_new('vr6@x.test'); v_c uuid := (r ->> 'company')::uuid; v_box uuid := (r ->> 'box')::uuid;
+  v_elec uuid := tests.vc_acc(v_c, '5222'); v_req uuid := gen_random_uuid(); v_req2 uuid := gen_random_uuid(); v_id uuid; v_id2 uuid; b jsonb;
+begin
+  -- saved, then the box deactivated (a draft holds no balance): the retry still replays
+  v_id := tests.vc_save(v_c, tests.vc_expense(v_box, v_elec, 100, jsonb_build_object('request_id', v_req)));
+  update public.cash_accounts set is_active = false where id = v_box;
+  b := public.voucher_save_draft(v_c, tests.vc_expense(v_box, v_elec, 100, jsonb_build_object('request_id', v_req)));
+  return next is(b, jsonb_build_object('id', v_id, 'status', 'draft', 'replayed', true), 'box deactivated meanwhile: the retry replays');
+  return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
+      tests.vc_expense(v_box, v_elec, 100, jsonb_build_object('request_id', gen_random_uuid())))) @> '[{"field":"cash_account_id","code":"inactive"}]',
+    'a new voucher on that box is still refused');
+  return next ok(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
+      tests.vc_expense(v_box, v_elec, 0, jsonb_build_object('request_id', v_req)))) @> '[{"field":"amount","code":"invalid"}]',
+    'a shape error still refuses a known request id');
+  update public.cash_accounts set is_active = true where id = v_box;
+  -- a cancelled voucher with the same request id: conflict (the form takes a new key)
+  v_id2 := tests.vc_save(v_c, tests.vc_expense(v_box, v_elec, 7, jsonb_build_object('request_id', v_req2)));
+  perform public.voucher_cancel(v_c, v_id2, 'x');
+  return next is(tests.acc_err(format($q$select public.voucher_save_draft(%L, %L)$q$, v_c,
+      tests.vc_expense(v_box, v_elec, 7, jsonb_build_object('request_id', v_req2)))), '[{"field":"request_id","code":"conflict"}]'::jsonb,
+    'a cancelled voucher => request_id/conflict');
+end $$;

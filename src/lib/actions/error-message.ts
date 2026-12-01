@@ -1,9 +1,18 @@
 import type { ActionResult } from "./result";
 
 /** The part of a next-intl translator (namespace "errors") the mapping needs; client and server translators both fit. */
-export type ErrorsTranslator = { (key: string): string; has(key: string): boolean };
+export type ErrorsTranslator = { (key: string, values?: Record<string, string | number>): string; has(key: string): boolean };
 
-type Detail = { errors?: { field: string; code: string }[]; reason?: string } | undefined;
+type Detail = { errors?: ({ field: string; code: string } & Record<string, unknown>)[]; reason?: string } | undefined;
+
+/** The extra keys of an error (e.g. applied, batch_count) as message values: strings and numbers only. */
+function valuesOf(e: Record<string, unknown>): Record<string, string | number> {
+  const out: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(e)) {
+    if (k !== "field" && k !== "code" && (typeof v === "string" || typeof v === "number")) out[k] = v;
+  }
+  return out;
+}
 
 /**
  * Banner text for a failed result (design system voice: what happened, what to do); null when the result is ok.
@@ -18,6 +27,7 @@ export function errorMessage(t: ErrorsTranslator, result: ActionResult<unknown> 
   if (limit) return t(`limit.${limit.field}`);
   if (result.code === "IN_USE" && detail?.reason && t.has(`inUse.${detail.reason}`)) return t(`inUse.${detail.reason}`);
   const formLevel = detail?.errors?.find((e) => t.has(`form.${e.field}.${e.code}`));
-  if (formLevel) return t(`form.${formLevel.field}.${formLevel.code}`);
+  // the error's own details fill the sentence (e.g. «{applied} من {batch_count}»); a sentence without them ignores them
+  if (formLevel) return t(`form.${formLevel.field}.${formLevel.code}`, valuesOf(formLevel));
   return t(result.code);
 }
