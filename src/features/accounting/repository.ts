@@ -253,7 +253,15 @@ export const accountingRepo = {
     };
   },
 
-  /** The number of a voucher (null while it is a draft or when it is not visible to the caller). */
+  /** Active (not undone) rows of opening_import_batches (RLS: accounting.opening): one per applied batch. */
+  async listOpeningImportBatches(companyId: string): Promise<{ importId: string; fiscalYearId: string; batchCount: number }[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("opening_import_batches").select("import_id,fiscal_year_id,batch_count")
+      .eq("company_id", companyId).is("undone_at", null);
+    if (error) readFailed("opening_import_batches", error);
+    return (data ?? []).map((r) => ({ importId: r.import_id, fiscalYearId: r.fiscal_year_id, batchCount: r.batch_count }));
+  },
+
   /** Whether posted opening entries exist dated from..to (the current fiscal year): the owner's undo is offered then. */
   async hasOpeningEntries(companyId: string, from: string, to: string): Promise<boolean> {
     const db = await createServerClient();
@@ -264,6 +272,7 @@ export const accountingRepo = {
     return (count ?? 0) > 0;
   },
 
+  /** The number of a voucher (null while it is a draft or when it is not visible to the caller). */
   async voucherNumber(companyId: string, voucherId: string): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.from("vouchers").select("number").eq("company_id", companyId).eq("id", voucherId).maybeSingle();

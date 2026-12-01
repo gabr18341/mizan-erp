@@ -37,6 +37,8 @@ const OPENING_STATES = [
   ["opening-progress", "/design/opening?state=progress", (p: Page) => p.getByTestId("opening-progress")],
   ["opening-interrupted", "/design/opening?state=interrupted", (p: Page) => p.getByTestId("opening-interrupted")],
   ["opening-undo-dialog", "/design/opening?state=undo", (p: Page) => p.getByRole("dialog", { name: "تراجع عن الأرصدة الافتتاحية" })],
+  // T002C: an unfinished import of the previous fiscal year blocks the screen (owner view)
+  ["opening-previous-incomplete", "/design/opening?state=previous-incomplete", (p: Page) => p.getByTestId("opening-previous-incomplete")],
 ] as const;
 
 for (const [size, viewport] of Object.entries(SIZES)) {

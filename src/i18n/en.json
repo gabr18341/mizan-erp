@@ -156,7 +156,9 @@
         "out_of_order": "Batches are applied in order — continue the import from the next batch"
       },
       "opening": {
-        "nothing_to_undo": "No opening balances are applied for this year"
+        "nothing_to_undo": "No opening balances are applied for this year",
+        "incomplete_previous_year": "An opening import of an earlier year stopped before it finished — it must be undone first, and only the owner can undo it",
+        "incomplete_import": "This year has an unfinished opening-balance import — finish the import or ask the owner to undo it, then close the year"
       }
     }
   },
@@ -748,8 +750,15 @@
         "permission": "You no longer have permission to continue this import — ask the owner to restore it, then press «Continue the import», or ask the owner to undo the opening balances.",
         "readOnly": "The company's subscription has ended, so you can only view and the import stopped — renew it, then press «Continue the import»."
       },
-      "resumeBlocked": "An earlier import of these rows cannot be continued: it was undone by the owner, or it started in an earlier financial year, so some of its batches may be in that year's books. Review the opening-balance entries in the journal first so nothing is counted twice, then press «Check» again.",
-      "resumeBlockedAck": "Understood, I will review the entries"
+      "resumeBlocked": "An earlier import of these rows cannot be continued, and applying them now may enter the opening balances a second time if some of its batches are still in the books. One of two things happened: the owner undid that import (harmless, you can import again), or it started in an earlier financial year, so some of its batches may be in that year's books. Open the journals list and check the «opening balances» entries before you press «Check» again.",
+      "resumeBlockedAck": "Understood, I will review the entries",
+      "previousIncompleteOwner": "The opening-balance import of {year} stopped before it finished ({applied, plural, one {# batch} other {# batches}} of {count} applied), so new opening balances cannot be entered until you undo it. Undo it first, then import this year's balances.",
+      "undoWarningPrevious": "Every entry of the unfinished {year} opening-balance import is reversed by an entry on its own date in that year, so that year's balances return to what they were before the import. Nothing of this year is touched.",
+      "undonePrevious": "The unfinished {year} import was undone ({count, plural, one {# entry} other {# entries}}). You can now import this year's opening balances.",
+      "undoneSecondNeeded": "This year still has opening balances applied: if they are a duplicate, press «Undo the opening balances» once more for this year.",
+      "previousIncompleteMember": "The opening-balance import of {year} stopped before it finished ({applied, plural, one {# batch} other {# batches}} of {count} applied), so new opening balances cannot be entered until the owner undoes it. Ask the owner to undo it.",
+      "undoPeriodClosed": "January {year} is closed, so its opening entries cannot be reversed on their date — reopen January {year} on the fiscal periods page, then undo.",
+      "undoYearClosed": "The {year} financial year is closed for good, so its import cannot be undone here — contact support."
     },
     "openingWarning": "The opening balances account (3214) is not zero: {amount} {side} — review the opening balances",
     "openingWarningLink": "Opening balances",

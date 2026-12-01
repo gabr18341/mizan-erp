@@ -14,13 +14,16 @@ import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { applyOpeningAction, undoOpeningAction, validateOpeningAction } from "../actions";
 import { keyOfSent, sentKeys } from "./line-index";
 import { parseOpeningText } from "./opening-text";
-import { fmt } from "./format";
+import { fmt, today } from "./format";
 import { OpeningWarning } from "./OpeningWarning";
 import {
   OPENING_BATCH_SIZE,
   OPENING_MAX_BATCHES,
   applyOpeningBalances,
   checkOpeningImport,
+  incompletePreviousOf,
+  undoNotice,
+  undoRefusal,
   conflictBlocksResume,
   planOpeningImport,
   rowsLocked,
@@ -28,7 +31,7 @@ import {
   settleStop,
   stopCause,
 } from "./opening-import";
-import type { BatchCall, BatchResult, OpeningPlan, OpeningWarningData, RowError } from "./opening-import";
+import type { BatchCall, BatchResult, OpeningPlan, OpeningWarningData, PreviousIncomplete, RowError } from "./opening-import";
 
 type Row = { key: number; accountCode: string; branch: string; debit: string; credit: string };
 type SentRow = { accountCode: string; branch?: string; debit: string; credit: string };
@@ -49,13 +52,16 @@ export type OpeningPhase =
  * batch, in order, showing «الدفعة 2 من 5». An interrupted import resumes («تابع الاستيراد») with the same import id, so
  * nothing is posted twice. The owner can undo the whole opening of the year («تراجع عن الأرصدة الافتتاحية»).
  */
-export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false, hasOpening = false, batchSize, preview }: {
+export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false, hasOpening = false, previousIncomplete = null,
+  batchSize, preview }: {
   companyId: string;
   /** Codes the RPC refuses as opening rows (3213, 3214, 1155): flagged before sending; the RPC still decides. */
   blockedCodes?: string[];
   isOwner?: boolean;
   /** The current year already has posted opening entries (the undo is offered to the owner). */
   hasOpening?: boolean;
+  /** T002C: an import of an earlier fiscal year stopped before its last batch (read when the page opens). */
+  previousIncomplete?: PreviousIncomplete | null;
   /** Rows per batch; defaults to 900. Only the e2e server passes a smaller value. */
   batchSize?: number;
   /** Design preview only: render one of the import states with sample rows. */
@@ -75,7 +81,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
   const [paste, setPaste] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [undoing, setUndoing] = useState(!!preview?.undoOpen);
-  const [undone, setUndone] = useState<number | null>(null);
+  const [undone, setUndone] = useState<{ kind: "previous" | "current"; year: string; count: number } | null>(null);
   const [rowErrors, setRowErrors] = useState<RowError[]>([]);
   const [failure, setFailure] = useState<BatchResult | undefined>();
   const [alreadyApplied, setAlreadyApplied] = useState(false);
@@ -200,9 +206,14 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
   const busy = phase.kind === "checking" || phase.kind === "applying";
   // part of the import is in the books: the rest is applied as checked, so the rows cannot change here
   const locked = rowsLocked(phase);
-  const frozen = busy || locked;
+  // T002C: an incomplete import of an earlier fiscal year blocks every new opening until the owner undoes it
+  const prevFailure = incompletePreviousOf(phase.kind === "stopped" ? phase.failure : failure);
+  const prevBlock = prevFailure ?? previousIncomplete;
+  // rows, paste, check, apply and resume are all closed while the block shows
+  const frozen = busy || locked || !!prevBlock;
   const cause = phase.kind === "stopped" ? stopCause(phase.failure) : null;
-  const serverError = cause ? t(`stoppedBecause.${cause}`)
+  const serverError = prevFailure ? null
+    : cause ? t(`stoppedBecause.${cause}`)
     : phase.kind === "stopped" ? failText(phase.failure) : failText(failure)
     ?? (failure && !failure.ok && failure.code === "NETWORK" ? message({ ok: false, code: "UNKNOWN" }) : null);
 
@@ -210,13 +221,30 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
     <div className="mz-stack mz-stack--lg">
       <p className="mz-body">{t("intro")}</p>
       {serverError ? <Banner tone="error">{serverError}</Banner> : null}
+      {prevBlock ? (
+        <Banner tone="error" action={isOwner ? (
+          <Button variant="danger" disabled={busy} onClick={() => { setUndone(null); setUndoing(true); }}>{t("undo")}</Button>
+        ) : undefined}>
+          <span data-testid="opening-previous-incomplete">
+            {t(isOwner ? "previousIncompleteOwner" : "previousIncompleteMember",
+              { year: prevBlock.fiscalYear.slice(0, 4), applied: prevBlock.applied, count: prevBlock.batchCount })}
+          </span>
+        </Banner>
+      ) : null}
       {blockedResume ? (
         <Banner tone="error" action={<Button onClick={() => setBlockedResume(false)}>{t("resumeBlockedAck")}</Button>}>
           <span data-testid="opening-resume-blocked">{t("resumeBlocked")}</span>
         </Banner>
       ) : null}
       {tooMany ? <Banner tone="error">{t("tooManyRows", { max: OPENING_MAX_BATCHES * (batchSize ?? OPENING_BATCH_SIZE) })}</Banner> : null}
-      {undone !== null ? <Banner tone="info">{t("undone", { count: undone })}</Banner> : null}
+      {undone !== null ? (
+        <Banner tone="info">
+          <span data-testid="opening-undone">
+            {undone.kind === "previous" ? t("undonePrevious", { year: undone.year, count: undone.count }) : t("undone", { count: undone.count })}
+            {undone.kind === "previous" && hasOpening ? <>{" "}{t("undoneSecondNeeded")}</> : null}
+          </span>
+        </Banner>
+      ) : null}
       {phase.kind === "done" ? (
         <Banner tone="info">
           {phase.batchCount > 1 ? t("appliedMany", { count: phase.batchCount, number: phase.number }) : t("applied", { number: phase.number })}
@@ -237,7 +265,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
       ) : null}
       {phase.kind === "stopped" ? (
         <Banner tone="warn" action={
-          <Button variant="primary" disabled={busy || !plan && !preview} onClick={() => run(phase.nextBatch)}>{t("resume")}</Button>
+          <Button variant="primary" disabled={busy || !!prevBlock || (!plan && !preview)} onClick={() => run(phase.nextBatch)}>{t("resume")}</Button>
         }>
           <span data-testid="opening-interrupted">
             {resumed ? t("resumeFound", { next: phase.nextBatch, count: phase.batchCount })
@@ -321,11 +349,11 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
       </Card>
 
       <div className="mz-row">
-        <Button disabled={frozen || blockedResume} onClick={onCheck}>{t("check")}</Button>
-        <Button variant="primary" disabled={phase.kind !== "checked" || busy} onClick={() => setConfirming(true)}>
+        <Button disabled={frozen || blockedResume || !!prevBlock} onClick={onCheck}>{t("check")}</Button>
+        <Button variant="primary" disabled={phase.kind !== "checked" || busy || !!prevBlock} onClick={() => setConfirming(true)}>
           {t("apply")}
         </Button>
-        {isOwner && (hasOpening || preview?.undoOpen) ? (
+        {isOwner && !prevBlock && (hasOpening || preview?.undoOpen) ? (
           <Button variant="danger" disabled={busy} onClick={() => { setUndone(null); setUndoing(true); }}>{t("undo")}</Button>
         ) : null}
       </div>
@@ -344,13 +372,15 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
         </div>
       </Dialog>
 
-      <UndoDialog companyId={companyId} open={undoing} onClose={() => setUndoing(false)} onDone={(count) => {
+      <UndoDialog companyId={companyId} open={undoing} previousYear={prevBlock?.fiscalYear.slice(0, 4)}
+        onClose={() => setUndoing(false)} onDone={(data) => {
         setUndoing(false);
         saveImport(companyId, null);
         setPlan(null);
         reset();
         setPhase({ kind: "idle" });
-        setUndone(count);
+        // the result names the year undone (an earlier one first); the page re-reads the state on refresh
+        setUndone(undoNotice(data, today()));
         router.refresh();
       }} />
     </div>
@@ -358,26 +388,34 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
 }
 
 /** Owner only: reverses every opening entry of the year (the RPC checks the role and the reason). */
-function UndoDialog({ companyId, open, onClose, onDone }: {
-  companyId: string; open: boolean; onClose: () => void; onDone: (reversed: number) => void;
+function UndoDialog({ companyId, open, previousYear, onClose, onDone }: {
+  companyId: string; open: boolean; previousYear?: string; onClose: () => void; onDone: (result: unknown) => void;
 }) {
   const t = useTranslations("accounting.opening");
   const c = useTranslations("common");
   const undo = useActionForm(undoOpeningAction);
+  // a closed reversal date: say what to do (reopen the month, or the year is final) instead of "choose a date"
+  const refusal = undoRefusal(undo.result as never);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const reason = String(new FormData(e.currentTarget).get("reason") ?? "");
     const res = await undo.submit({ companyId, reason });
-    if (res?.ok) onDone(Number((res.data as { reversed?: number } | null)?.reversed ?? 0));
+    if (res?.ok) onDone(res.data);
   }
 
   return (
     <Dialog open={open} onClose={onClose} title={t("undo")} closeLabel={c("back")}>
       {open ? (
         <form onSubmit={onSubmit} className="mz-stack">
-          {undo.error ? <Banner tone="error">{undo.error}</Banner> : null}
-          <Banner tone="warn">{t("undoWarning")}</Banner>
+          {refusal ? (
+            <Banner tone="error">
+              <span data-testid="opening-undo-refused">
+                {refusal.kind === "yearClosed" ? t("undoYearClosed", { year: refusal.year }) : t("undoPeriodClosed", { year: refusal.year })}
+              </span>
+            </Banner>
+          ) : undo.error ? <Banner tone="error">{undo.error}</Banner> : null}
+          <Banner tone="warn">{previousYear ? t("undoWarningPrevious", { year: previousYear }) : t("undoWarning")}</Banner>
           <Field as="textarea" label={t("undoReason")} name="reason" required maxLength={500} hint={t("undoHint")}
             error={undo.fields.reason} />
           <div className="mz-row">

@@ -37,4 +37,12 @@ describe("errorMessage", () => {
       }
     }
   });
+
+  it("closing a year that holds an unfinished opening import says what to do (T002C, periods screen)", () => {
+    const res = { ok: false as const, code: "VALIDATION_FAILED" as const,
+      detail: { errors: [{ field: "opening", code: "incomplete_import", applied: 1, batch_count: 2 }] } };
+    expect(errorMessage(translator(ar.errors), res)).toBe(ar.errors.form.opening.incomplete_import);
+    expect(errorMessage(translator(en.errors), res)).toBe(en.errors.form.opening.incomplete_import);
+    expect(ar.errors.form.opening.incomplete_import).toContain("أقفل السنة");
+  });
 });

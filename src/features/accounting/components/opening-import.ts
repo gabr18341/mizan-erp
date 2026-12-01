@@ -65,18 +65,22 @@ const payloadOf = <R>(plan: OpeningPlan<R>, b: OpeningBatch<R>): BatchPayload<R>
 
 type Detail = { errors?: { row?: number; field: string; code: string; expected?: number }[] } | undefined;
 
+/** An error without a row, kept WHOLE: some carry details the screen needs (incomplete_previous_year: year, counts). */
+export type OtherError = { field: string; code: string; [detail: string]: unknown };
+
 /**
  * Row numbers of a batch (1-based inside the batch, as the RPC reports them) become numbers over the whole list.
- * Client-side zod paths ("rows.<i>.<field>", 0-based in the batch) are mapped the same way. Errors without a row stay.
+ * Client-side zod paths ("rows.<i>.<field>", 0-based in the batch) are mapped the same way. Errors without a row stay,
+ * with all their keys.
  */
-export function mapBatchErrors(offset: number, detail: unknown): { rowErrors: RowError[]; other: { field: string; code: string }[] } {
+export function mapBatchErrors(offset: number, detail: unknown): { rowErrors: RowError[]; other: OtherError[] } {
   const rowErrors: RowError[] = [];
-  const other: { field: string; code: string }[] = [];
+  const other: OtherError[] = [];
   for (const e of (detail as Detail)?.errors ?? []) {
     const zod = /^rows\.(\d+)\.(\w+)$/.exec(e.field);
     if (e.row !== undefined) rowErrors.push({ row: offset + e.row, field: e.field, code: e.code });
     else if (zod) rowErrors.push({ row: offset + Number(zod[1]) + 1, field: zod[2], code: e.code === "custom" ? "invalid" : e.code });
-    else other.push({ field: e.field, code: e.code });
+    else other.push({ ...e });
   }
   return { rowErrors, other };
 }
@@ -338,4 +342,66 @@ export function planFor<R>(companyId: string, rows: R[], batchSize?: number): { 
     if (plan.batchCount === saved.batchCount) return { plan, resumed: saved };
   }
   return { plan: fresh, resumed: null };
+}
+
+// ------------------------------------------------------------------ an incomplete import of an earlier fiscal year (T002C)
+
+/** An import of an earlier fiscal year that stopped before its last batch: no new opening until the owner undoes it. */
+export type PreviousIncomplete = { fiscalYear: string; applied: number; batchCount: number };
+
+/** The `incomplete_previous_year` refusal of opening_balances_validate / _apply, if the result is one. */
+export function incompletePreviousOf(r: BatchResult | undefined): PreviousIncomplete | null {
+  if (!r || r.ok) return null;
+  const e = (r.detail as { errors?: { field: string; code: string; fiscal_year?: string; applied?: number; batch_count?: number }[] } | undefined)
+    ?.errors?.find((x) => x.field === "opening" && x.code === "incomplete_previous_year");
+  return e && e.fiscal_year ? { fiscalYear: e.fiscal_year, applied: Number(e.applied ?? 0), batchCount: Number(e.batch_count ?? 0) } : null;
+}
+
+/**
+ * The same state read from the import rows the user may see (opening_import_batches, active rows only) and the fiscal
+ * years: an import whose year ended before `today` with fewer applied batches than batch_count. The latest such year
+ * wins, as in the RPCs. Used to show the block when the page opens, before any check.
+ */
+export function findPreviousIncomplete(
+  batches: { importId: string; fiscalYearId: string; batchCount: number }[],
+  years: { id: string; startDate: string; endDate: string }[],
+  today: string,
+): PreviousIncomplete | null {
+  const byImport = new Map<string, { fiscalYearId: string; applied: number; batchCount: number }>();
+  for (const b of batches) {
+    const cur = byImport.get(b.importId) ?? { fiscalYearId: b.fiscalYearId, applied: 0, batchCount: b.batchCount };
+    cur.applied += 1;
+    cur.batchCount = Math.max(cur.batchCount, b.batchCount);
+    byImport.set(b.importId, cur);
+  }
+  let found: PreviousIncomplete | null = null;
+  for (const imp of byImport.values()) {
+    const y = years.find((x) => x.id === imp.fiscalYearId);
+    if (!y || y.endDate >= today || imp.applied >= imp.batchCount) continue;
+    if (!found || y.startDate > found.fiscalYear) found = { fiscalYear: y.startDate, applied: imp.applied, batchCount: imp.batchCount };
+  }
+  return found;
+}
+
+/**
+ * What the owner's undo did, from its result: which year (`previous` = an earlier fiscal year than today's) and how much.
+ * Comparing calendar years is right because fiscal years are calendar years (onboarding, backfill, ensure_fiscal_year)
+ * and `today` is the company-zone date the accounting UI uses (format.today, Africa/Khartoum like the RPCs' companies).
+ */
+export function undoNotice(data: unknown, today: string): { kind: "previous" | "current"; year: string; count: number } {
+  const d = (data ?? {}) as { fiscal_year?: string | null; reversed?: number };
+  const fy = d.fiscal_year ?? "";
+  return { kind: fy && fy.slice(0, 4) < today.slice(0, 4) ? "previous" : "current", year: fy.slice(0, 4), count: Number(d.reversed ?? 0) };
+}
+
+/**
+ * The owner's undo refused because the reversal date is closed: `yearClosed` (the whole year is final: nothing can be
+ * done here) or `periodClosed` (the opening month of that year is closed: reopen it, then undo). The year comes from the
+ * refusal's date (the opening date of the import being undone). Null for any other answer.
+ */
+export function undoRefusal(r: { ok: boolean; code?: string; detail?: unknown } | undefined):
+  { kind: "yearClosed" | "periodClosed"; year: string } | null {
+  if (!r || r.ok || r.code !== "PERIOD_CLOSED") return null;
+  const d = (r.detail ?? {}) as { date?: string; reason?: string };
+  return { kind: d.reason === "year_closed" ? "yearClosed" : "periodClosed", year: (d.date ?? "").slice(0, 4) };
 }

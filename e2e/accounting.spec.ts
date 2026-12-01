@@ -119,6 +119,27 @@ test.describe("accounting screens (no database needed)", () => {
     await page.getByRole("button", { name: "فهمت، سأراجع القيود" }).click();
     await expect(page.getByTestId("opening-resume-blocked")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "افحص" })).toBeEnabled();
+    // T002C: an unfinished import of an earlier fiscal year blocks the screen; the owner is offered the undo of THAT year
+    await page.goto("/design/opening?state=previous-incomplete");
+    const prev = page.getByTestId("opening-previous-incomplete");
+    await expect(prev).toContainText("لسنة 2025 توقّف قبل أن يكتمل");
+    await expect(prev).toContainText("طُبّقت دفعتان من 5");
+    await expect(page.getByRole("button", { name: "افحص" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "طبّق", exact: true })).toBeDisabled();
+    await expect(prev).toContainText("حتى تتراجع عنه");
+    // rows and paste are closed too while the block shows
+    await expect(page.getByLabel("مدين 1", { exact: true })).not.toBeEditable();
+    await expect(page.getByLabel("لصق من جدول")).not.toBeEditable();
+    await expect(page.getByRole("button", { name: "أضف سطراً" })).toBeDisabled();
+    // the only undo button is the one in the block (the page's own undo is hidden while it shows)
+    await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(1);
+    await page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" }).click();
+    await expect(page.getByRole("dialog", { name: "تراجع عن الأرصدة الافتتاحية" })).toContainText("غير المكتمل لسنة 2025");
+    // the same block for a member who is not the owner: no undo, ask the owner
+    await page.goto("/design/opening?state=previous-incomplete-member");
+    await expect(page.getByTestId("opening-previous-incomplete")).toContainText("اطلب من المالك أن يتراجع عنه");
+    await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(0);
+
     // while applying nothing is locked-with-hint (it is simply busy); the progress says which batch
     await page.goto("/design/opening?state=progress");
     await expect(page.getByTestId("opening-progress")).toHaveText("جارٍ التطبيق: الدفعة 2 من 5");
@@ -290,7 +311,7 @@ test.describe("accounting flows (need the database)", () => {
     });
     // I1 (round 5): the undone import is NOT silently re-planned: the check is blocked with the review message
     await page.getByRole("button", { name: "افحص" }).click();
-    await expect(page.getByTestId("opening-resume-blocked")).toContainText("راجع قيود الأرصدة الافتتاحية", { timeout: 20_000 });
+    await expect(page.getByTestId("opening-resume-blocked")).toContainText("مرة ثانية", { timeout: 20_000 });
     await expect(page.getByText(/السطور سليمة/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "افحص" })).toBeDisabled();
     expect(await page.evaluate((key) => localStorage.getItem(key), `mizan:opening-import:${companyId}`)).toBeNull();

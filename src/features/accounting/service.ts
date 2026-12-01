@@ -100,6 +100,7 @@ export function makeAccountingService(repo: AccountingRepo) {
       repo.listVouchers(companyId, { limit, types: ["expense"], statuses: ["posted", "cancelled"] }),
     listFiscalYears: (companyId: string) => repo.listFiscalYears(companyId),
     hasOpeningEntries: (companyId: string, from: string, to: string) => repo.hasOpeningEntries(companyId, from, to),
+    listOpeningImportBatches: (companyId: string) => repo.listOpeningImportBatches(companyId),
     listTaxes: (companyId: string) => repo.listTaxes(companyId),
 
     async currentRate(companyId: string, now = Date.now()): Promise<RateInfo | null> {
