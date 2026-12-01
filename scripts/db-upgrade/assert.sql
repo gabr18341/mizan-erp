@@ -332,8 +332,26 @@ begin
           raise exception 'upgrade: the trial balance was refused with % / %', sqlerrm, v_detail;
         end if;
       end;
+      -- opening balances (R21): the restricted accountant is refused a row on a cost-sensitive account; goods in transit is no opening
+      -- row for the owner either
+      perform set_config('request.jwt.claims', jsonb_build_object('sub', v_u::text, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      begin
+        perform public.opening_balances_validate(v_c, jsonb_build_array(jsonb_build_object('account_code', '5111', 'debit', 5)));
+        raise exception 'upgrade: an opening row on 5111 was accepted for the restricted accountant';
+      exception when sqlstate 'P0001' then
+        get stacked diagnostics v_detail = pg_exception_detail;
+        if sqlerrm <> 'INSUFFICIENT_PERMISSION' or v_detail is distinct from '{"code": "cost_restricted"}' then
+          raise exception 'upgrade: the opening row was refused with % / %', sqlerrm, v_detail;
+        end if;
+      end;
+      reset role;
       perform set_config('request.jwt.claims', jsonb_build_object('sub', v_owner::text, 'role', 'authenticated')::text, true);
       set local role authenticated;
+      if (public.opening_balances_validate(v_c, jsonb_build_array(jsonb_build_object('account_code', '1142', 'debit', 5))) -> 'errors') is distinct from
+         '[{"row": 1, "field": "account", "code": "system_account"}]'::jsonb then
+        raise exception 'upgrade: an opening row on 1142 was not refused as system_account';
+      end if;
       if (select count(*) from public.journal_entries where company_id = v_c and source_type = 'upgrade_cc') <> 2 then
         raise exception 'upgrade: the owner does not read both probe entries';
       end if;

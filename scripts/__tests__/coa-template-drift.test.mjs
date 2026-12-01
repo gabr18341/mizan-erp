@@ -239,3 +239,16 @@ test('the pgTAP test runs the same backfill statement as the migration (between 
   const keys = [...mig[0].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
   assert.deepEqual([...new Set(keys)].sort(), ['cogs', 'goods_in_transit', 'inventory', 'inventory_adjust', 'inventory_loss']);
 });
+
+test('the pgTAP test runs the same guard statement as the migration (between the GUARD T003-CC markers)', () => {
+  const block = (text) => {
+    const m = /-- ==== BEGIN GUARD T003-CC ====\n([\s\S]*?)-- ==== END GUARD T003-CC ====/g;
+    return [...text.matchAll(m)].map((x) => x[1].split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+  };
+  const mig = block(read(COST_MIGRATION));
+  assert.equal(mig.length, 1);
+  assert.ok(mig[0].startsWith('do $$'));
+  const tap = block(read('supabase/tests/accounting/cost_confidentiality.test.sql'));
+  assert.equal(tap.length, 1);
+  assert.equal(tap[0], mig[0]);
+});

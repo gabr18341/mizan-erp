@@ -148,6 +148,11 @@ jobs:
             "$RUNNER_TEMP/later/20261218000005_acc_cost_confidentiality.sql" > "$RUNNER_TEMP/backfill-t003-cc.sql"
           grep -q '^update public.accounts a$' "$RUNNER_TEMP/backfill-t003-cc.sql"
           test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t003-cc.sql")" = "UPDATE 0"
+          # T003 Task CC: the guard on existing cost-key mappings (also between markers) finds nothing on the upgraded data
+          sed -n '/^-- ==== BEGIN GUARD T003-CC ====$/,/^-- ==== END GUARD T003-CC ====$/p' \
+            "$RUNNER_TEMP/later/20261218000005_acc_cost_confidentiality.sql" > "$RUNNER_TEMP/guard-t003-cc.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/guard-t003-cc.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/guard-t003-cc.sql"
           # no -q: the command tag is the proof that the second run updated no row
           test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t003-ca.sql")" = "UPDATE 0"
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp2.txt"

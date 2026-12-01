@@ -410,10 +410,12 @@ begin
   return next ok(not (ro ? 'restricted_lines_omitted'), 'cash movement, owner: no key');
   -- tax
   ro := tests.cc_rpc(tests.cc_u(f, 'owner'), format('select public.report_tax(%L, %s)', c, v_flt));
-  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format('select public.report_tax(%L, %s)', c, v_flt));
   return next is((ro -> 'totals' ->> 'output')::numeric, 18::numeric, 'tax, owner: 15 + 3');
-  return next is((r -> 'totals' ->> 'output')::numeric, 3::numeric, 'tax, ext: only the unrestricted entry''s 3');
-  return next is(r -> 'restricted_lines_omitted', 'true'::jsonb, 'tax, ext: flagged');
+  -- R24: a tax report is never silently incomplete: refused when a line of a restricted entry would be omitted
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format('select public.report_tax(%L, %s)', c, v_flt)), tests.cc_restricted_err(),
+    'tax, ext: refused with cost_restricted (a restricted entry holds a tax line)');
+  return next is(tests.cc_err(tests.cc_u(f, 'bm'), format('select public.report_tax(%L, %s)', c, v_flt)), tests.cc_restricted_err(), 'tax, bm: refused too');
+  return next ok(tests.cc_err(tests.cc_u(f, 'acc'), format('select public.report_tax(%L, %s)', c, v_flt)) is null, 'tax, accountant: served');
   -- fx
   ro := tests.cc_rpc(tests.cc_u(f, 'owner'), format('select public.report_fx_differences(%L, %s)', c, v_flt));
   r := tests.cc_rpc(tests.cc_u(f, 'ext'), format('select public.report_fx_differences(%L, %s)', c, v_flt));
@@ -435,6 +437,8 @@ begin
   return next ok(not (r ? 'restricted_lines_omitted'), 'cash movement without restricted entries: no key');
   r := tests.cc_rpc(tests.cc_u(f, 'ext'), format('select public.report_interbranch(%L, %s)', c, v_flt));
   return next ok(not (r ? 'restricted_lines_omitted'), 'interbranch without restricted entries: no key');
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format('select public.report_tax(%L, %s)', c, v_flt));
+  return next ok(r ? 'rows' and not (r ? 'restricted_lines_omitted'), 'tax without restricted entries: served, no key');
   -- the usual errors
   return next is(tests.cc_err(tests.cc_u(f, 'cashier'), format('select public.report_cash_movement(%L, %s)', c, v_flt)) -> 'detail' ->> 'permission', 'reports.profit.view', 'cashier: the usual error');
 end $$;
@@ -471,11 +475,12 @@ begin
             'lines', jsonb_build_array(tests.jv_line(tests.acc_id(c, 'cash'), 'debit', 4444), tests.jv_line(tests.acc_id(c, 'cogs'), 'credit', 4444)))) ->> 'id')::uuid;
   perform tests.as_postgres();
   return next ok(v_d is not null, 'the restricted caller saved a draft with a line on 5111');
-  -- ... but rules 3 / 4 apply uniformly: he cannot read his own draft
-  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format($q$select count(*) from public.journal_entries where id = %L$q$, v_d)), 0::bigint, 'he cannot open his own restricted draft');
+  -- R22: the creator reads his own restricted DRAFT (rule 4 applies once it is posted)
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format($q$select count(*) from public.journal_entries where id = %L$q$, v_d)), 1::bigint, 'he reads his own restricted draft');
+  return next is(tests.cc_count(tests.cc_u(f, 'bm'), format($q$select count(*) from public.journal_entries where id = %L$q$, v_d)), 0::bigint, 'another restricted reader does not');
   v_p := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.journal_post(%L, %L)$q$, c, v_d));
   return next is(v_p ->> 'status', 'posted', 'he can post it by id (what journal_save_draft returned)');
-  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format($q$select count(*) from public.journal_entries where id = %L$q$, v_d)), 0::bigint, 'and the posted entry is invisible to him');
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format($q$select count(*) from public.journal_entries where id = %L$q$, v_d)), 0::bigint, 'and once posted the entry is invisible to him');
   return next is(tests.cc_count(tests.cc_u(f, 'acc'), format($q$select count(*) from public.journal_entries where id = %L$q$, v_d)), 1::bigint, 'the accountant reads it');
   return next is((select array_agg(k order by k) from jsonb_object_keys(v_p) k), array['id', 'number', 'status', 'warnings'], 'journal_post returns no line and no amount');
 end $$;
@@ -548,6 +553,8 @@ begin
   return next ok(not has_function_privilege('anon', 'private.entry_cost_restricted(uuid, uuid, jsonb)', 'execute'), 'anon cannot');
   return next ok(not has_function_privilege('authenticated', 'private.report_scope_restricted(uuid, uuid[], date, date, uuid[], text[], boolean)', 'execute'),
     'authenticated cannot execute the report helper (only the policies need a grant)');
+  return next ok(has_function_privilege('authenticated', 'private.opening_cost_restricted(uuid)', 'execute'), 'authenticated can execute the opening-batches policy helper');
+  return next ok(not has_function_privilege('anon', 'private.opening_cost_restricted(uuid)', 'execute'), 'anon cannot');
   return next is((select count(*)::int from pg_policies where schemaname = 'public' and tablename in ('journal_entries', 'journal_lines')
                    and qual like '%has_permission%' and qual like '%can_access_branch%' and qual like '%inventory.cost.view%' and qual like '%entry_cost_restricted%'),
     2, 'both policies keep the branch scope and the permission and add the cost rule');
@@ -601,3 +608,362 @@ begin
   select count(*) into v_audit2 from audit.log where company_id = c;
   return next is(v_audit2, v_audit, 'and no audit row');
 end $$;
+
+-- ================================================================== fix round 1 (rulings R21, R22, R23, R24; review minors)
+
+-- the codes flagged for one company in one text, "row:field:code,..." of {errors:[...]} (see tests.ob_errs); a refusal as {message, detail}
+create or replace function tests.cc_opening_cast()   -- a restricted import: batch 1 holds a row on 5111 (cogs), batch 2 a plain cash row
+returns jsonb language plpgsql as $$
+declare
+  f jsonb := tests.cc_new(false); c uuid := (f ->> 'c')::uuid; v_imp uuid := gen_random_uuid();
+begin
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  perform public.opening_balances_apply(c, tests.obb(v_imp, 1, 2, jsonb_build_array(tests.ob_row('5111', 'debit', 98765))));
+  perform public.opening_balances_apply(c, tests.obb(v_imp, 2, 2, jsonb_build_array(tests.ob_row('1111', 'debit', 1000))));
+  perform tests.as_postgres();
+  return f || jsonb_build_object('imp', v_imp);
+end $$;
+
+-- ------------------------------------------------------------------ 15 opening balances: R21 (a) goods in transit, (b) restricted callers
+create or replace function tests.test_cc_15_opening_system_account_and_rows()
+returns setof text language plpgsql as $$
+declare
+  f jsonb := tests.cc_new(false); c uuid := (f ->> 'c')::uuid; v_git uuid; v_cust uuid; r jsonb; v_n bigint; k text;
+begin
+  -- (a) for everyone: goods_in_transit (1142, and any account the key is mapped to) is no opening row
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  return next is(tests.ob_errs(tests.ob_validate(c, jsonb_build_array(tests.ob_row('1142', 'debit', 50)))), '1:account:system_account',
+    'owner: a row on 1142 (system key goods_in_transit) is refused, array form');
+  return next is(tests.ob_errs(tests.ob_validate(c, tests.obb(gen_random_uuid(), 1, 1, jsonb_build_array(tests.ob_row('1142', 'debit', 50))))), '1:account:system_account',
+    'owner: and in the batch form');
+  v_cust := (public.account_upsert(c, jsonb_build_object('code', '1144', 'name_ar', 'بضاعة بالطريق 2', 'type', 'asset',
+              'parent_id', (select id from public.accounts where company_id = c and code = '114'))) ->> 'id')::uuid;
+  perform public.account_mapping_set(c, 'goods_in_transit', v_cust, (f ->> 'b')::uuid);
+  return next is(tests.ob_errs(tests.ob_validate(c, jsonb_build_array(tests.ob_row('1144', 'debit', 50)))), '1:account:system_account',
+    'owner: an account the key is mapped to (branch level) is refused as well');
+  return next is(tests.acc_err(format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, c, jsonb_build_array(tests.ob_row('1142', 'debit', 50)))),
+    '[{"row":1,"field":"account","code":"system_account"}]'::jsonb, 'apply refuses the same way');
+  perform tests.as_postgres();
+  select count(*) into v_n from public.journal_entries where company_id = c and source_type = 'opening';
+  return next is(v_n, 0::bigint, 'nothing was written');
+  -- cogs / loss / adjust stay allowed for a holder of the permission
+  perform tests.set_claims(tests.cc_u(f, 'acc'));
+  foreach k in array array['5111', '5113', '5114'] loop
+    return next is(tests.ob_errs(tests.ob_validate(c, jsonb_build_array(tests.ob_row(k, 'debit', 50)))), '', 'accountant: a row on ' || k || ' is valid');
+  end loop;
+  perform tests.as_postgres();
+  -- (b) a caller without the permission: any cost-sensitive row is a cost_restricted refusal, nothing written
+  foreach k in array array['5111', '5113', '5114', '1142'] loop
+    return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_validate(%L, %L::jsonb)$q$, c, jsonb_build_array(tests.ob_row(k, 'debit', 50)))),
+      tests.cc_restricted_err(), 'ext: validate with a row on ' || k || ' is refused (array)');
+  end loop;
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, c, jsonb_build_array(tests.ob_row('5111', 'debit', 50)))),
+    tests.cc_restricted_err(), 'ext: apply, array form');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, c,
+      tests.obb(gen_random_uuid(), 1, 1, jsonb_build_array(tests.ob_row('1111', 'debit', 5), tests.ob_row('5113', 'debit', 50))))),
+    tests.cc_restricted_err(), 'ext: apply, batch form, the cost row is the second row');
+  select count(*) into v_n from public.journal_entries where company_id = c and source_type = 'opening';
+  return next is(v_n, 0::bigint, 'ext: nothing was written');
+  select count(*) into v_n from public.opening_import_batches where company_id = c;
+  return next is(v_n, 0::bigint, 'and no batch');
+  -- and a plain row is valid for him
+  return next is(tests.ob_errs(tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_validate(%L, %L::jsonb)$q$, c, jsonb_build_array(tests.ob_row('1111', 'debit', 50))))), '',
+    'ext: a row on the cash box is valid');
+end $$;
+
+create or replace function tests.test_cc_16_opening_amounts_through_every_channel()
+returns setof text language plpgsql as $$
+declare
+  f jsonb := tests.cc_opening_cast(); c uuid := (f ->> 'c')::uuid; v_imp uuid := (f ->> 'imp')::uuid; r jsonb; w text; v_n bigint;
+  v_plain jsonb := jsonb_build_array(tests.ob_row('1111', 'debit', 7));
+begin
+  -- precondition: the owner and the accountant (hold the permission) see the batches and the figures
+  foreach w in array array['owner', 'acc'] loop
+    return next is(tests.cc_count(tests.cc_u(f, w), format('select count(*) from public.opening_import_batches where company_id = %L', c)), 2::bigint, w || ' reads both batches');
+  end loop;
+  r := tests.cc_rpc(tests.cc_u(f, 'owner'), format($q$select public.audit_log_list(%L, '{"limit":200}')$q$, c));
+  return next ok(position('98765' in r::text) > 0, 'the owner''s audit list carries the amount (precondition)');
+  -- channel 1: the table
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format('select count(*) from public.opening_import_batches where company_id = %L', c)), 0::bigint,
+    'ext: no batch row (the unrestricted batch 2 carries the company 3214 balance in its result)');
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format($q$select count(*) from public.opening_import_batches where company_id = %L and result::text ~ '9876|99765'$q$, c)), 0::bigint,
+    'ext: no result text with the amount');
+  -- channel 2: the audit list (batch table rows and the opening_apply events)
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.audit_log_list(%L, '{"limit":200}')$q$, c));
+  return next ok(position('98765' in r::text) = 0 and position('99765' in r::text) = 0 and position('-99765' in r::text) = 0, 'ext: the audit list has neither 98765 nor 99765');
+  return next is((select count(*)::int from jsonb_array_elements(r -> 'items') i where i ->> 'table_name' = 'opening_import_batches' or i ->> 'action' = 'opening_apply'), 0,
+    'ext: no opening_import_batches row and no opening_apply event');
+  -- channel 3: validate, array and batch forms
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_validate(%L, %L::jsonb)$q$, c, v_plain)), tests.cc_restricted_err(),
+    'ext: validate (array) is refused: the company''s opening data holds a restricted entry');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_validate(%L, %L::jsonb)$q$, c, tests.obb(gen_random_uuid(), 1, 1, v_plain))),
+    tests.cc_restricted_err(), 'ext: validate (batch) is refused: no opening_balance, no OPENING_NOT_ZERO balance');
+  -- channel 4: apply, including a replay of an applied batch
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, c, tests.obb(gen_random_uuid(), 1, 1, v_plain))),
+    tests.cc_restricted_err(), 'ext: apply is refused');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, c, tests.obb(v_imp, 2, 2, jsonb_build_array(tests.ob_row('1111', 'debit', 1000))))),
+    tests.cc_restricted_err(), 'ext: a replay of batch 2 is refused too');
+  -- undo is the owner's; the guard sits behind the owner check
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_undo(%L, 'x')$q$, c)) -> 'detail' ->> 'permission', 'owner',
+    'ext: undo is refused as before (owner only), nothing about amounts');
+  -- the owner and the accountant are unaffected
+  r := tests.cc_rpc(tests.cc_u(f, 'owner'), format($q$select public.opening_balances_validate(%L, %L::jsonb)$q$, c, tests.obb(gen_random_uuid(), 1, 1, v_plain)));
+  return next ok((r -> 'import' ->> 'opening_balance') is not null, 'owner: validate answers with opening_balance');
+  r := tests.cc_rpc(tests.cc_u(f, 'acc'), format($q$select public.opening_balances_validate(%L, %L::jsonb)$q$, c, tests.obb(gen_random_uuid(), 1, 1, v_plain)));
+  return next ok((r -> 'import' ->> 'opening_balance') is not null, 'accountant: the same');
+  -- the 3214 ledger and the statements for ext: omission and refusal as before
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L))$q$, c, tests.acc_id(c, 'opening_balance')));
+  return next ok(position('98765' in r::text) = 0 and position('99765' in r::text) = 0, 'ext: the 3214 ledger does not carry the amount');
+  -- a company with no restricted opening entry is unaffected
+  f := tests.cc_new(false); c := (f ->> 'c')::uuid;
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  perform public.opening_balances_apply(c, tests.obb(gen_random_uuid(), 1, 1, jsonb_build_array(tests.ob_row('1111', 'debit', 40))));
+  perform tests.as_postgres();
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format('select count(*) from public.opening_import_batches where company_id = %L', c)), 1::bigint, 'no restricted opening: ext reads the batch');
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_validate(%L, %L::jsonb)$q$, c, tests.obb(gen_random_uuid(), 1, 1, v_plain)));
+  return next ok(r ? 'valid', 'no restricted opening: ext validates as before');
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.audit_log_list(%L, '{"limit":200}')$q$, c));
+  return next ok((select count(*) from jsonb_array_elements(r -> 'items') i where i ->> 'action' = 'opening_apply') = 1, 'no restricted opening: the opening_apply event is listed');
+end $$;
+
+create or replace function tests.test_cc_17_opening_becomes_restricted_after_a_remap()
+returns setof text language plpgsql as $$
+declare
+  f jsonb := tests.cc_new(false); c uuid := (f ->> 'c')::uuid; v_imp uuid := gen_random_uuid(); v_5119 uuid; r jsonb;
+  v_plain jsonb := jsonb_build_array(tests.ob_row('1111', 'debit', 7));
+begin
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  v_5119 := (public.account_upsert(c, jsonb_build_object('code', '5119', 'name_ar', 'مصروف تشغيل', 'type', 'expense',
+              'parent_id', (select id from public.accounts where company_id = c and code = '511'))) ->> 'id')::uuid;
+  perform public.opening_balances_apply(c, tests.obb(v_imp, 1, 2, jsonb_build_array(tests.ob_row('5119', 'debit', 55555))));
+  perform public.opening_balances_apply(c, tests.obb(v_imp, 2, 2, jsonb_build_array(tests.ob_row('1111', 'debit', 1000))));
+  perform tests.as_postgres();
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format('select count(*) from public.opening_import_batches where company_id = %L', c)), 2::bigint,
+    'before the re-map 5119 is an ordinary account: ext reads both batches');
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_validate(%L, %L::jsonb)$q$, c, tests.obb(gen_random_uuid(), 1, 1, v_plain)));
+  return next ok(r ? 'valid', 'and validates');
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  perform public.account_mapping_set(c, 'cogs', v_5119);
+  perform tests.as_postgres();
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format('select count(*) from public.opening_import_batches where company_id = %L', c)), 0::bigint, 'after cogs is mapped to 5119: no batch');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_validate(%L, %L::jsonb)$q$, c, tests.obb(gen_random_uuid(), 1, 1, v_plain))), tests.cc_restricted_err(),
+    'validate is refused');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, c, v_plain)), tests.cc_restricted_err(), 'apply is refused');
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.audit_log_list(%L, '{"limit":200}')$q$, c));
+  return next ok(position('55555' in r::text) = 0 and position('56555' in r::text) = 0, 'the audit list no longer carries the amounts');
+  -- across the other RPCs the same re-map restricts: the opening entry's own lines, the 5119 ledger, the statements
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format($q$select count(*) from public.journal_lines where company_id = %L and (debit = 55555 or credit = 55555)$q$, c)), 0::bigint,
+    'journal_lines: the restricted opening line is hidden');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L))$q$, c, v_5119)), tests.cc_restricted_err(),
+    '5119 ledger refused');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.report_trial_balance(%L, '{}')$q$, c)), tests.cc_restricted_err(), 'trial balance refused');
+end $$;
+
+-- ------------------------------------------------------------------ 18 R22: drafts of other members, creators keep their own
+create or replace function tests.test_cc_18_restricted_drafts_of_others()
+returns setof text language plpgsql as $$
+declare
+  f jsonb := tests.cc_new(false); c uuid := (f ->> 'c')::uuid; v_b uuid := (f ->> 'b')::uuid; v_u uuid; v_bal uuid; v_own uuid; v_plain uuid; v_req uuid := gen_random_uuid();
+  v_lines text; r jsonb; v_cash uuid := (f ->> 'cash')::uuid; v_cogs uuid := (f ->> 'cogs')::uuid; v_sales uuid := (f ->> 'sales')::uuid;
+  v_dl jsonb;
+begin
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  -- an unbalanced restricted draft (Dr 5111 31337 / Cr cash 30000) and a balanced one, both by the owner
+  v_u := (public.journal_save_draft(c, jsonb_build_object('branch_id', v_b, 'entry_date', tests.cc_year('jan1')::text,
+           'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 31337), tests.jv_line(v_cash, 'credit', 30000)))) ->> 'id')::uuid;
+  v_bal := (public.journal_save_draft(c, jsonb_build_object('branch_id', v_b, 'entry_date', tests.cc_year('jan1')::text,
+           'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 4242), tests.jv_line(v_cash, 'credit', 4242)))) ->> 'id')::uuid;
+  v_plain := (public.journal_save_draft(c, jsonb_build_object('branch_id', v_b, 'entry_date', tests.cc_year('jan1')::text,
+           'lines', jsonb_build_array(tests.jv_line(v_cash, 'debit', 12), tests.jv_line(v_sales, 'credit', 12)))) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  -- journal_post: no UNBALANCED totals, no posting, for a restricted caller who is not the creator
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format('select public.journal_post(%L, %L)', c, v_u)), tests.cc_restricted_err(), 'ext: journal_post of the owner''s unbalanced restricted draft: cost_restricted, not UNBALANCED_ENTRY');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format('select public.journal_post(%L, %L)', c, v_bal)), tests.cc_restricted_err(), 'ext: journal_post of a balanced one: cost_restricted');
+  return next is((select status from public.journal_entries where id = v_bal), 'draft', 'it stays a draft');
+  -- journal_save_draft with an existing id: no overwrite
+  v_dl := (select draft_lines from public.journal_entries where id = v_bal);
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('id', v_bal, 'branch_id', v_b,
+      'entry_date', tests.cc_year('jan1')::text, 'lines', jsonb_build_array(tests.jv_line(v_cash, 'debit', 1), tests.jv_line(v_sales, 'credit', 1))))), tests.cc_restricted_err(),
+    'ext: journal_save_draft over the owner''s restricted draft: cost_restricted');
+  return next is((select draft_lines from public.journal_entries where id = v_bal), v_dl, 'the draft was not overwritten');
+  -- an unbalanced payload against it is refused the same way (no content-dependent validation first)
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('id', v_u, 'branch_id', v_b,
+      'entry_date', tests.cc_year('jan1')::text, 'lines', jsonb_build_array(tests.jv_line(v_cash, 'debit', 1))))), tests.cc_restricted_err(), 'and so is an unbalanced payload');
+  -- the other direction: a holder of the permission, and an unrestricted draft of someone else
+  r := tests.cc_rpc(tests.cc_u(f, 'acc'), format('select public.journal_post(%L, %L)', c, v_bal));
+  return next is(r ->> 'status', 'posted', 'accountant: posts the owner''s restricted draft');
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format('select public.journal_post(%L, %L)', c, v_plain));
+  return next is(r ->> 'status', 'posted', 'ext: posts the owner''s UNRESTRICTED draft as before');
+  -- the creator keeps full use of his own restricted draft
+  perform tests.set_claims(tests.cc_u(f, 'ext'));
+  v_own := (public.journal_save_draft(c, jsonb_build_object('branch_id', v_b, 'entry_date', tests.cc_year('jan1')::text, 'request_id', v_req,
+              'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 2222), tests.jv_line(v_cash, 'credit', 2222)))) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format('select count(*) from public.journal_entries where id = %L', v_own)), 1::bigint, 'creator reads his restricted draft');
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('id', v_own, 'branch_id', v_b,
+      'entry_date', tests.cc_year('jan1')::text, 'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 2223), tests.jv_line(v_cash, 'credit', 2223)))));
+  return next is(r ->> 'status', 'draft', 'creator re-saves it');
+  -- the request-id replay path: the creator's own replay works; someone else's request id never hands content over
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('branch_id', v_b, 'request_id', v_req,
+      'entry_date', tests.cc_year('jan1')::text, 'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 2223), tests.jv_line(v_cash, 'credit', 2223)))));
+  return next is(r ->> 'id', v_own::text, 'the creator''s own replay returns his draft');
+  -- the owner saves a restricted draft with a request id; ext sends the same request id (guessed or leaked)
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  perform public.journal_save_draft(c, jsonb_build_object('branch_id', v_b, 'request_id', 'bbbbbbbb-0000-4000-8000-000000000001', 'entry_date', tests.cc_year('jan1')::text,
+            'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 3131), tests.jv_line(v_cash, 'credit', 3131))));
+  perform tests.as_postgres();
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('branch_id', v_b,
+      'request_id', 'bbbbbbbb-0000-4000-8000-000000000001', 'entry_date', tests.cc_year('jan1')::text,
+      'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 3131), tests.jv_line(v_cash, 'credit', 3131))))), tests.cc_restricted_err(),
+    'ext: another member''s restricted request id: cost_restricted (never the entry, never a conflict naming it)');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('branch_id', v_b,
+      'request_id', 'bbbbbbbb-0000-4000-8000-000000000001', 'entry_date', tests.cc_year('jan1')::text,
+      'lines', jsonb_build_array(tests.jv_line(v_cash, 'debit', 1), tests.jv_line(v_sales, 'credit', 1))))), tests.cc_restricted_err(), 'also with different lines');
+  -- the creator posts his own; once posted rule 4 applies and a replay of the post still answers him
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format('select public.journal_post(%L, %L)', c, v_own));
+  return next is(r ->> 'status', 'posted', 'creator posts his own restricted draft');
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format('select count(*) from public.journal_entries where id = %L', v_own)), 0::bigint, 'after posting he no longer reads it (rule 4)');
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.journal_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('branch_id', v_b, 'request_id', v_req,
+      'entry_date', tests.cc_year('jan1')::text, 'lines', jsonb_build_array(tests.jv_line(v_cogs, 'debit', 2223), tests.jv_line(v_cash, 'credit', 2223)))));
+  return next ok(r ->> 'replayed' = 'true' and r ->> 'status' = 'posted', 'his replay of the posted entry still answers (id and status only)');
+end $$;
+
+-- ------------------------------------------------------------------ 19 R23: mapping a cost key
+create or replace function tests.test_cc_19_mapping_cost_keys()
+returns setof text language plpgsql as $$
+declare
+  f jsonb := tests.cc_new(false); c uuid := (f ->> 'c')::uuid; v_exp uuid; v_ast uuid; v_exp2 uuid; v_cashbox uuid := (f ->> 'cash')::uuid;
+  v_err jsonb; k text; v_before int;
+begin
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  v_exp := (public.account_upsert(c, jsonb_build_object('code', '5119', 'name_ar', 'مصروف', 'type', 'expense',
+              'parent_id', (select id from public.accounts where company_id = c and code = '511'))) ->> 'id')::uuid;
+  v_exp2 := (public.account_upsert(c, jsonb_build_object('code', '5118', 'name_ar', 'مصروف 2', 'type', 'expense',
+              'parent_id', (select id from public.accounts where company_id = c and code = '511'))) ->> 'id')::uuid;
+  v_ast := (public.account_upsert(c, jsonb_build_object('code', '1144', 'name_ar', 'بضاعة بالطريق 2', 'type', 'asset',
+              'parent_id', (select id from public.accounts where company_id = c and code = '114'))) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  -- the reviewer's reproduction: a restricted-by-nothing accountant maps inventory_loss onto the cash box
+  foreach k in array array['inventory_loss', 'cogs', 'inventory_adjust'] loop
+    return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, k, v_cashbox)),
+      jsonb_build_object('message', 'VALIDATION_FAILED', 'detail', jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'account_id', 'code', 'cost_account_type')))),
+      k || ' onto the cash box is refused');
+  end loop;
+  return next ok(not (select is_cost_sensitive from public.accounts where id = v_cashbox), 'the cash box was not flagged');
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'cogs', f ->> 'sales')) -> 'detail' -> 'errors' -> 0 ->> 'code', 'cost_account_type', 'cogs onto a revenue account');
+  return next ok(not (select is_cost_sensitive from public.accounts where id = (f ->> 'sales')::uuid), 'sales was not flagged');
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'cogs', v_ast)) -> 'detail' -> 'errors' -> 0 ->> 'code', 'cost_account_type', 'cogs onto an asset account');
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'goods_in_transit', v_exp)) -> 'detail' -> 'errors' -> 0 ->> 'code', 'cost_account_type', 'goods_in_transit onto an expense');
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'goods_in_transit', v_cashbox)) -> 'detail' -> 'errors' -> 0 ->> 'code', 'cost_account_type', 'goods_in_transit onto a cash box');
+  -- another system key
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'inventory_loss', tests.acc_id(c, 'inventory_adjust'))) -> 'detail' -> 'errors' -> 0 ->> 'code',
+    'cost_account_type', 'inventory_loss onto the account that carries inventory_adjust');
+  return next is(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'cogs', tests.acc_id(c, 'rounding'))) -> 'detail' -> 'errors' -> 0 ->> 'code',
+    'cost_account_type', 'cogs onto an account that carries another key (rounding)');
+  -- valid targets: flagged, audited; its own account again is fine
+  return next ok(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'cogs', v_exp)) is null, 'cogs onto an expense leaf: ok');
+  return next ok((select is_cost_sensitive from public.accounts where id = v_exp), 'and the target is flagged');
+  return next ok(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'cogs', tests.acc_id(c, 'cogs'))) is null, 'cogs back onto its own account: ok');
+  return next ok(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L, %L)', c, 'goods_in_transit', v_ast, f ->> 'b')) is null, 'goods_in_transit onto an asset leaf, branch level: ok');
+  return next ok((select is_cost_sensitive from public.accounts where id = v_ast), 'and it is flagged');
+  return next ok(tests.cc_err(tests.cc_u(f, 'owner'), format('select public.account_mapping_set(%L, %L, %L)', c, 'inventory_adjust', v_exp2)) is null, 'inventory_adjust onto an expense leaf: ok');
+  -- a caller without inventory.cost.view may not map a cost key at all; other keys are unaffected
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format('select public.account_mapping_set(%L, %L, %L)', c, 'cogs', v_exp)), tests.cc_restricted_err(), 'ext: mapping cogs: cost_restricted');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format('select public.account_mapping_set(%L, %L, %L)', c, 'inventory', tests.acc_id(c, 'inventory'))), tests.cc_restricted_err(), 'ext: mapping inventory: cost_restricted');
+  return next ok(tests.cc_err(tests.cc_u(f, 'ext'), format('select public.account_mapping_set(%L, %L, %L)', c, 'rounding', tests.acc_id(c, 'rounding'))) is null, 'ext: a non-cost key is as before');
+  return next is(tests.cc_err(tests.cc_u(f, 'cashier'), format('select public.account_mapping_set(%L, %L, %L)', c, 'cogs', v_exp)) -> 'detail' ->> 'permission', 'accounting.accounts.manage', 'cashier: the usual error comes first');
+  -- the three default charts pass the migration guard (no mapping of a cost key on a wrong-type account or a cash box)
+  select count(*) into v_before from (
+    select 1 from public.account_mappings m join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
+     where m.company_id = c and m.key in ('cogs', 'inventory_loss', 'inventory_adjust', 'goods_in_transit')
+       and (a.type is distinct from (case when m.key = 'goods_in_transit' then 'asset' else 'expense' end)
+            or exists (select 1 from public.cash_accounts ca where ca.company_id = m.company_id and ca.account_id = m.account_id))) x;
+  return next is(v_before, 0, 'the guard''s predicate finds nothing after valid mappings');
+end $$;
+
+create or replace function tests.test_cc_20_default_charts_pass_the_mapping_guard()
+returns setof text language plpgsql as $$
+declare v_act text; v_c uuid; v_n int;
+begin
+  foreach v_act in array array['supermarket', 'wholesale', 'other'] loop
+    v_c := (tests.acc_new_company('cc20' || v_act || '@x.test', v_act) ->> 'company')::uuid;
+    select count(*) into v_n
+      from public.account_mappings m join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
+     where m.company_id = v_c and m.key in ('cogs', 'inventory_loss', 'inventory_adjust', 'goods_in_transit')
+       and (a.type is distinct from (case when m.key = 'goods_in_transit' then 'asset' else 'expense' end)
+            or exists (select 1 from public.cash_accounts ca where ca.company_id = m.company_id and ca.account_id = m.account_id));
+    return next is(v_n, 0, v_act || ': the default mappings of the four keys satisfy the rule');
+  end loop;
+end $$;
+
+-- ------------------------------------------------------------------ 21 minors: the helper is no oracle; the re-map case across RPCs
+create or replace function tests.test_cc_21_helper_membership_and_remap_rpcs()
+returns setof text language plpgsql as $$
+declare
+  f jsonb := tests.cc_new(); c uuid := (f ->> 'c')::uuid; r jsonb; v_rev jsonb;
+begin
+  -- the policy helper answers only for members of the company (M1)
+  return next is(tests.cc_rpc(tests.cc_u(f, 'other'), format('select to_jsonb(private.entry_cost_restricted(%L, %L, null))', c, f ->> 'restr')), 'false'::jsonb,
+    'a member of another company gets false for a foreign restricted entry');
+  return next is(tests.cc_rpc(tests.cc_u(f, 'other'), format($q$select to_jsonb(private.entry_cost_restricted(%L, null, jsonb_build_array(jsonb_build_object('account_id', %L))))$q$, c, f ->> 'cogs')), 'false'::jsonb,
+    'nor for a foreign account id in the draft form');
+  return next is(tests.cc_rpc(tests.cc_u(f, 'ext'), format('select to_jsonb(private.entry_cost_restricted(%L, %L, null))', c, f ->> 'restr')), 'true'::jsonb, 'a member gets the answer');
+  -- (d) the 5119 entry becomes restricted at a re-map: the same entry through every RPC
+  perform tests.set_claims(tests.cc_u(f, 'owner'));
+  perform public.account_mapping_set(c, 'cogs', (f ->> 'a5119')::uuid);
+  perform tests.as_postgres();
+  r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L, 'from', %L, 'to', %L))$q$,
+         c, f ->> 'cash', tests.cc_year('jan1'), tests.cc_year('dec31')));
+  return next is(r -> 'closing_balance', '200'::jsonb, 'cash ledger: the 5119 entry''s cash line (-31) is omitted after the re-map');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L))$q$, c, f ->> 'a5119')), tests.cc_restricted_err(), 'the 5119 ledger is refused');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.report_balance_sheet(%L, '{}')$q$, c)), tests.cc_restricted_err(), 'balance sheet refused');
+  return next is(tests.cc_err(tests.cc_u(f, 'ext'), format($q$select public.journal_reverse(%L, %L, 'x')$q$, c, f ->> 'remap')) -> 'detail', tests.cc_restricted_err() -> 'detail',
+    'journal_reverse of the 5119 entry: cost_restricted');
+end $$;
+
+-- ------------------------------------------------------------------ 22 R23 guard: an existing cost-key mapping on a cash box / wrong-type account aborts the migration
+-- The statement below is a COPY that scripts/__tests__/coa-template-drift.test.mjs compares with the migration block (between the
+-- GUARD T003-CC markers); it does not run the migration file itself.
+create or replace function tests.test_cc_22_mapping_guard()
+returns setof text language plpgsql as $t$
+declare
+  f jsonb := tests.cc_new(false); c uuid := (f ->> 'c')::uuid; v_sql text; v_n bigint;
+begin
+  v_sql := $g$
+  -- ==== BEGIN GUARD T003-CC ====
+  do $$
+  declare
+    v_msg text;
+  begin
+    select string_agg(format('company %s, account %s, %s on %s', a.company_id, a.code, m.key,
+                             case when exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id)
+                                  then 'a cash box' else 'an account of type ' || a.type end), '; ' order by a.company_id, a.code, m.key)
+      into v_msg
+      from public.account_mappings m
+      join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
+     where m.key in ('cogs', 'inventory_loss', 'inventory_adjust', 'goods_in_transit')
+       and (a.type <> case when m.key = 'goods_in_transit' then 'asset' else 'expense' end
+            or exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id));
+    if v_msg is not null then
+      raise exception 'cost account conflict: %', v_msg;
+    end if;
+  end $$;
+  -- ==== END GUARD T003-CC ====
+  $g$;
+  perform tests.as_postgres();
+  select count(*) into v_n from audit.log where company_id = c;
+  execute v_sql;
+  return next is((select count(*) from audit.log where company_id = c), v_n, 'clean data: the guard passes and writes nothing');
+  -- a cost key on the cash box (the reviewer's reproduction, as old data)
+  update public.account_mappings set account_id = (f ->> 'cash')::uuid where company_id = c and key = 'inventory_loss' and branch_id is null;
+  return next throws_ok(v_sql, 'P0001', format('cost account conflict: company %s, account 1111, inventory_loss on a cash box', c), 'inventory_loss on the cash box aborts and names it');
+  update public.account_mappings set account_id = tests.acc_id(c, 'inventory_loss') where company_id = c and key = 'inventory_loss' and branch_id is null;
+  update public.account_mappings set account_id = (f ->> 'sales')::uuid where company_id = c and key = 'cogs' and branch_id is null;
+  return next throws_ok(v_sql, 'P0001', format('cost account conflict: company %s, account 4111, cogs on an account of type revenue', c), 'cogs on a revenue account aborts');
+  update public.account_mappings set account_id = tests.acc_id(c, 'cogs') where company_id = c and key = 'cogs' and branch_id is null;
+  update public.account_mappings set account_id = tests.acc_id(c, 'cogs') where company_id = c and key = 'goods_in_transit' and branch_id is null;
+  return next throws_ok(v_sql, 'P0001', format('cost account conflict: company %s, account 5111, goods_in_transit on an account of type expense', c), 'goods_in_transit on an expense aborts');
+  update public.account_mappings set account_id = tests.acc_id(c, 'goods_in_transit') where company_id = c and key = 'goods_in_transit' and branch_id is null;
+  execute v_sql;
+  return next pass('restored: the guard passes again');
+end $t$;

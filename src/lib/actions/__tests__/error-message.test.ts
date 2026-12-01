@@ -30,6 +30,13 @@ describe("errorMessage", () => {
     expect(errorMessage(translator(en.errors), { ok: false, code: "INSUFFICIENT_PERMISSION" })).toBe(en.errors.INSUFFICIENT_PERMISSION);
   });
 
+  it("system_account (opening rows) and cost_account_type (cost-key mapping) have messages in both languages (Task CC fix round 1)", () => {
+    for (const m of [ar.errors, en.errors]) {
+      expect(translator(m).has("field.system_account")).toBe(true);
+      expect(translator(m).has("field.cost_account_type")).toBe(true);
+    }
+  });
+
   it("falls back to the code's sentence, and is null for a success", () => {
     const t = translator(ar.errors);
     expect(errorMessage(t, { ok: false, code: "PERIOD_CLOSED" })).toBe(ar.errors.PERIOD_CLOSED);
