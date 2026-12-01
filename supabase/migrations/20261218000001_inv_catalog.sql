@@ -693,6 +693,14 @@ begin
                   and (exists (select 1 from public.item_prices ip where ip.company_id = p_company_id and ip.item_unit_id = iu.id)
                        or exists (select 1 from public.branch_item_prices b where b.company_id = p_company_id and b.item_unit_id = iu.id))) then
       perform private.authorize(p_company_id, 'inventory.prices.manage');
+      -- branch prices of the dropped units: every branch they sit in must be in the caller's scope (BRANCH_OUT_OF_SCOPE)
+      for r in select distinct b.branch_id
+                 from public.branch_item_prices b
+                 join public.item_units iu on iu.company_id = b.company_id and iu.id = b.item_unit_id
+                where b.company_id = p_company_id and iu.item_id = v_id and iu.unit_id <> all (v_unit_ids)
+                order by b.branch_id loop
+        perform private.authorize(p_company_id, 'inventory.prices.manage', r.branch_id);
+      end loop;
     end if;
   end if;
 
@@ -714,7 +722,7 @@ begin
                   join public.item_units iu on iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id = x.unit_id
                   join public.item_prices ip on ip.company_id = p_company_id and ip.item_unit_id = iu.id
                                             and ip.price_list_id = x.price_list_id
-                 where ip.price = x.price) then
+                 where ip.price = x.price and ip.price <> 0) then   -- 0 means the same in both currencies
         raise exception using errcode = 'P0001', message = 'IN_USE',
           detail = jsonb_build_object('field', 'price_currency', 'reason', 'prices_unchanged')::text;
       end if;
@@ -997,6 +1005,10 @@ begin
   perform 1 from public.items i
     join public.item_units u on u.company_id = i.company_id and u.item_id = i.id
    where u.company_id = p_company_id and u.id = p_item_unit_id for update of i;
+  -- the unit may have been dropped while we waited for the lock
+  if not exists (select 1 from public.item_units u where u.company_id = p_company_id and u.id = p_item_unit_id) then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
 
   if p_price is null then
     delete from public.branch_item_prices b
@@ -1125,6 +1137,10 @@ begin
   end if;
   -- serialise with item_upsert and other generators of the same item, then count under the lock
   perform 1 from public.items i where i.company_id = p_company_id and i.id = v_iu.item_id for update;
+  -- the unit may have been dropped while we waited for the lock
+  if not exists (select 1 from public.item_units u where u.company_id = p_company_id and u.id = p_item_unit_id) then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
 
   -- the same per-unit limit as item_upsert (20 barcodes)
   if (select count(*) from public.item_barcodes b where b.company_id = p_company_id and b.item_unit_id = v_iu.id) >= 20 then

@@ -1130,3 +1130,88 @@ begin
   return next is(tests.inv_err(format($q$select public.role_override_set(%L, 'branch_manager', 'inventory.items.manage', true)$q$, c)) ->> 'code',
     'INSUFFICIENT_PERMISSION', 'a branch manager cannot grant himself');
 end $$;
+
+-- ------------------------------------------------------------------ review round 3: I-C branch scope on unit drop, m-E, m-F, m-G
+create or replace function tests.test_catalog_23_branch_scope_and_edges()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.inv_new('cat23@x.test'); c uuid := (r ->> 'company')::uuid; v_o uuid := (r ->> 'user')::uuid;
+  v_b1 uuid := (r ->> 'branch')::uuid; v_piece uuid := (r ->> 'piece')::uuid; v_carton uuid := (r ->> 'carton')::uuid;
+  v_retail uuid := (r ->> 'retail')::uuid; v_b2 uuid; v_bm uuid := tests.create_user('cat23b@x.test');
+  v_sus uuid := tests.create_user('cat23s@x.test'); v_st uuid := tests.create_user('cat23t@x.test');
+  v_id uuid; v_id2 uuid; v_id3 uuid; e jsonb;
+  v_units jsonb := jsonb_build_array(jsonb_build_object('unit_id', v_piece, 'factor', 1), jsonb_build_object('unit_id', v_carton, 'factor', 6));
+  v_base_only jsonb := jsonb_build_array(jsonb_build_object('unit_id', v_piece, 'factor', 1));
+begin
+  perform tests.set_claims(v_o);
+  v_b2 := (public.branch_upsert(c, '{"code":"B2","name_ar":"فرع 2"}'::jsonb) ->> 'id')::uuid;
+  perform tests.add_member(c, v_bm, 'branch_manager', array['MAIN']);
+  perform tests.add_member(c, v_sus, 'branch_manager', null, 'suspended');
+  perform tests.add_member(c, v_st, 'storekeeper');
+  perform public.role_override_set(c, 'branch_manager', 'inventory.items.manage', true);
+  perform public.role_override_set(c, 'branch_manager', 'inventory.prices.manage', true);
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'storekeeper', 'inventory.items.manage', true);
+
+  v_id := (public.item_upsert(c, tests.inv_item('BS1', v_piece, jsonb_build_object('units', v_units))) ->> 'id')::uuid;
+  v_id2 := (public.item_upsert(c, tests.inv_item('BS2', v_piece, jsonb_build_object('units', v_units))) ->> 'id')::uuid;
+  perform public.branch_price_set(c, v_b1, v_retail, tests.inv_iu(c, v_id, v_carton), 5);
+  perform public.branch_price_set(c, v_b2, v_retail, tests.inv_iu(c, v_id, v_carton), 6);
+  perform public.branch_price_set(c, v_b1, v_retail, tests.inv_iu(c, v_id2, v_carton), 7);
+
+  v_id3 := (public.item_upsert(c, tests.inv_item('BS4', v_piece)) ->> 'id')::uuid;
+
+  -- I-C: a MAIN-only manager with both permissions
+  perform tests.set_claims(v_bm);
+  return next is(tests.inv_err(format($q$select public.branch_price_set(%L, %L, %L, %L, 1)$q$, c, v_b2, v_retail, tests.inv_iu(c, v_id, v_carton))) ->> 'code',
+    'BRANCH_OUT_OF_SCOPE', 'the branch manager cannot set a price in B2');
+  e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'units', %L::jsonb))$q$, c, v_id, v_base_only));
+  return next is(e ->> 'code', 'BRANCH_OUT_OF_SCOPE', 'dropping a unit with a B2 branch price => BRANCH_OUT_OF_SCOPE');
+  return next is((select count(*)::int from public.branch_item_prices where company_id = c and branch_id = v_b2), 1, '... the B2 price is still there');
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'units', %L::jsonb))$q$, c, v_id2, v_base_only),
+    'a unit whose branch prices are all in his branches can be dropped');
+  return next is((select count(*)::int from public.branch_item_prices where company_id = c and item_unit_id not in (select id from public.item_units)), 0, '... and its branch price went');
+
+  -- m-F: a suspended member with the override gets nothing
+  perform tests.set_claims(v_sus);
+  return next isnt(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('BS3', v_piece))), null, 'a suspended member holding the override cannot manage items');
+
+  -- m-F: revoking prices.manage
+  perform tests.set_claims(v_o);
+  perform public.role_override_set(c, 'branch_manager', 'inventory.prices.manage', false);
+  perform tests.set_claims(v_bm);
+  e := tests.inv_err(format($q$select public.branch_price_set(%L, %L, %L, %L, 1)$q$, c, v_b1, v_retail, tests.inv_iu(c, v_id, v_carton)));
+  return next is(e ->> 'code', 'INSUFFICIENT_PERMISSION', 'after prices.manage is withdrawn the manager cannot set prices');
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'prices', jsonb_build_array(
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 3))))$q$, c, v_id, v_retail, v_piece)) ->> 'code',
+    'INSUFFICIENT_PERMISSION', '... nor change prices through item_upsert');
+
+  -- m-F: a currency change on an item with no prices by an items.manage-only member
+  perform tests.set_claims(v_st);
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_currency', 'USD'))$q$, c, v_id3),
+    'items.manage alone may change the currency of an item with no list prices');
+
+  -- m-G: a price of 0 is the same in both currencies
+  perform tests.set_claims(v_o);
+  perform public.item_upsert(c, jsonb_build_object('id', v_id3, 'price_currency', 'SDG', 'prices', '[]'::jsonb));
+  perform public.item_upsert(c, jsonb_build_object('id', v_id3, 'prices', jsonb_build_array(
+    jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 0))));
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_currency', 'USD', 'prices', jsonb_build_array(
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 0))))$q$, c, v_id3, v_retail, v_piece), 'a price of 0 may be re-sent on a currency change');
+  -- ... but a non-zero price still may not (5 SDG -> 5 USD)
+  perform public.item_upsert(c, jsonb_build_object('id', v_id3, 'price_currency', 'SDG', 'prices', jsonb_build_array(
+    jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 5))));
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_currency', 'USD', 'prices', jsonb_build_array(
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 5))))$q$, c, v_id3, v_retail, v_piece)) -> 'detail' ->> 'reason',
+    'prices_unchanged', 'a non-zero price re-sent is still refused');
+  -- the documented two-step way
+  perform public.item_upsert(c, jsonb_build_object('id', v_id3, 'price_currency', 'USD', 'prices', '[]'::jsonb));
+  perform public.item_upsert(c, jsonb_build_object('id', v_id3, 'prices', jsonb_build_array(
+    jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 5))));
+  return next is((select price_currency || ':' || (select price::text from public.item_prices where item_id = v_id3 limit 1) from public.items where id = v_id3),
+    'USD:5.0000', 'two steps make 5 SDG into 5 USD');
+
+  -- m-E: an unknown unit is NOT_FOUND for both RPCs
+  return next is(tests.inv_err(format($q$select public.barcode_generate(%L, %L)$q$, c, gen_random_uuid())) ->> 'code', 'NOT_FOUND', 'barcode_generate on an unknown unit => NOT_FOUND');
+  return next is(tests.inv_err(format($q$select public.branch_price_set(%L, %L, %L, %L, 1)$q$, c, v_b1, v_retail, gen_random_uuid())) ->> 'code',
+    'VALIDATION_FAILED', 'branch_price_set on an unknown unit => VALIDATION_FAILED not_found (unchanged)');
+end $$;
