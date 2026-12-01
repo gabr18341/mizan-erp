@@ -65,18 +65,22 @@ const payloadOf = <R>(plan: OpeningPlan<R>, b: OpeningBatch<R>): BatchPayload<R>
 
 type Detail = { errors?: { row?: number; field: string; code: string; expected?: number }[] } | undefined;
 
+/** An error without a row, kept WHOLE: some carry details the screen needs (incomplete_previous_year: year, counts). */
+export type OtherError = { field: string; code: string; [detail: string]: unknown };
+
 /**
  * Row numbers of a batch (1-based inside the batch, as the RPC reports them) become numbers over the whole list.
- * Client-side zod paths ("rows.<i>.<field>", 0-based in the batch) are mapped the same way. Errors without a row stay.
+ * Client-side zod paths ("rows.<i>.<field>", 0-based in the batch) are mapped the same way. Errors without a row stay,
+ * with all their keys.
  */
-export function mapBatchErrors(offset: number, detail: unknown): { rowErrors: RowError[]; other: { field: string; code: string }[] } {
+export function mapBatchErrors(offset: number, detail: unknown): { rowErrors: RowError[]; other: OtherError[] } {
   const rowErrors: RowError[] = [];
-  const other: { field: string; code: string }[] = [];
+  const other: OtherError[] = [];
   for (const e of (detail as Detail)?.errors ?? []) {
     const zod = /^rows\.(\d+)\.(\w+)$/.exec(e.field);
     if (e.row !== undefined) rowErrors.push({ row: offset + e.row, field: e.field, code: e.code });
     else if (zod) rowErrors.push({ row: offset + Number(zod[1]) + 1, field: zod[2], code: e.code === "custom" ? "invalid" : e.code });
-    else other.push({ field: e.field, code: e.code });
+    else other.push({ ...e });
   }
   return { rowErrors, other };
 }
@@ -379,9 +383,25 @@ export function findPreviousIncomplete(
   return found;
 }
 
-/** What the owner's undo did, from its result: which year (`previous` = an earlier fiscal year than today's) and how much. */
+/**
+ * What the owner's undo did, from its result: which year (`previous` = an earlier fiscal year than today's) and how much.
+ * Comparing calendar years is right because fiscal years are calendar years (onboarding, backfill, ensure_fiscal_year)
+ * and `today` is the company-zone date the accounting UI uses (format.today, Africa/Khartoum like the RPCs' companies).
+ */
 export function undoNotice(data: unknown, today: string): { kind: "previous" | "current"; year: string; count: number } {
   const d = (data ?? {}) as { fiscal_year?: string | null; reversed?: number };
   const fy = d.fiscal_year ?? "";
   return { kind: fy && fy.slice(0, 4) < today.slice(0, 4) ? "previous" : "current", year: fy.slice(0, 4), count: Number(d.reversed ?? 0) };
+}
+
+/**
+ * The owner's undo refused because the reversal date is closed: `yearClosed` (the whole year is final: nothing can be
+ * done here) or `periodClosed` (the opening month of that year is closed: reopen it, then undo). The year comes from the
+ * refusal's date (the opening date of the import being undone). Null for any other answer.
+ */
+export function undoRefusal(r: { ok: boolean; code?: string; detail?: unknown } | undefined):
+  { kind: "yearClosed" | "periodClosed"; year: string } | null {
+  if (!r || r.ok || r.code !== "PERIOD_CLOSED") return null;
+  const d = (r.detail ?? {}) as { date?: string; reason?: string };
+  return { kind: d.reason === "year_closed" ? "yearClosed" : "periodClosed", year: (d.date ?? "").slice(0, 4) };
 }

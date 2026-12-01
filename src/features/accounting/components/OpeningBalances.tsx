@@ -23,6 +23,7 @@ import {
   checkOpeningImport,
   incompletePreviousOf,
   undoNotice,
+  undoRefusal,
   conflictBlocksResume,
   planOpeningImport,
   rowsLocked,
@@ -205,11 +206,13 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
   const busy = phase.kind === "checking" || phase.kind === "applying";
   // part of the import is in the books: the rest is applied as checked, so the rows cannot change here
   const locked = rowsLocked(phase);
-  const frozen = busy || locked;
-  const cause = phase.kind === "stopped" ? stopCause(phase.failure) : null;
   // T002C: an incomplete import of an earlier fiscal year blocks every new opening until the owner undoes it
-  const prevBlock = incompletePreviousOf(phase.kind === "stopped" ? phase.failure : failure) ?? previousIncomplete;
-  const serverError = prevBlock && incompletePreviousOf(phase.kind === "stopped" ? phase.failure : failure) ? null
+  const prevFailure = incompletePreviousOf(phase.kind === "stopped" ? phase.failure : failure);
+  const prevBlock = prevFailure ?? previousIncomplete;
+  // rows, paste, check, apply and resume are all closed while the block shows
+  const frozen = busy || locked || !!prevBlock;
+  const cause = phase.kind === "stopped" ? stopCause(phase.failure) : null;
+  const serverError = prevFailure ? null
     : cause ? t(`stoppedBecause.${cause}`)
     : phase.kind === "stopped" ? failText(phase.failure) : failText(failure)
     ?? (failure && !failure.ok && failure.code === "NETWORK" ? message({ ok: false, code: "UNKNOWN" }) : null);
@@ -223,8 +226,8 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
           <Button variant="danger" disabled={busy} onClick={() => { setUndone(null); setUndoing(true); }}>{t("undo")}</Button>
         ) : undefined}>
           <span data-testid="opening-previous-incomplete">
-            {t("previousIncomplete", { year: prevBlock.fiscalYear.slice(0, 4), applied: prevBlock.applied, count: prevBlock.batchCount })}
-            {" "}{isOwner ? t("previousIncompleteOwner") : t("previousIncompleteAsk")}
+            {t(isOwner ? "previousIncompleteOwner" : "previousIncompleteMember",
+              { year: prevBlock.fiscalYear.slice(0, 4), applied: prevBlock.applied, count: prevBlock.batchCount })}
           </span>
         </Banner>
       ) : null}
@@ -262,7 +265,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
       ) : null}
       {phase.kind === "stopped" ? (
         <Banner tone="warn" action={
-          <Button variant="primary" disabled={busy || !plan && !preview} onClick={() => run(phase.nextBatch)}>{t("resume")}</Button>
+          <Button variant="primary" disabled={busy || !!prevBlock || (!plan && !preview)} onClick={() => run(phase.nextBatch)}>{t("resume")}</Button>
         }>
           <span data-testid="opening-interrupted">
             {resumed ? t("resumeFound", { next: phase.nextBatch, count: phase.batchCount })
@@ -391,6 +394,8 @@ function UndoDialog({ companyId, open, previousYear, onClose, onDone }: {
   const t = useTranslations("accounting.opening");
   const c = useTranslations("common");
   const undo = useActionForm(undoOpeningAction);
+  // a closed reversal date: say what to do (reopen the month, or the year is final) instead of "choose a date"
+  const refusal = undoRefusal(undo.result as never);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -403,7 +408,13 @@ function UndoDialog({ companyId, open, previousYear, onClose, onDone }: {
     <Dialog open={open} onClose={onClose} title={t("undo")} closeLabel={c("back")}>
       {open ? (
         <form onSubmit={onSubmit} className="mz-stack">
-          {undo.error ? <Banner tone="error">{undo.error}</Banner> : null}
+          {refusal ? (
+            <Banner tone="error">
+              <span data-testid="opening-undo-refused">
+                {refusal.kind === "yearClosed" ? t("undoYearClosed", { year: refusal.year }) : t("undoPeriodClosed", { year: refusal.year })}
+              </span>
+            </Banner>
+          ) : undo.error ? <Banner tone="error">{undo.error}</Banner> : null}
           <Banner tone="warn">{previousYear ? t("undoWarningPrevious", { year: previousYear }) : t("undoWarning")}</Banner>
           <Field as="textarea" label={t("undoReason")} name="reason" required maxLength={500} hint={t("undoHint")}
             error={undo.fields.reason} />

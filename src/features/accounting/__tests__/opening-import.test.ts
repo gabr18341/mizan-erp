@@ -7,6 +7,7 @@ import {
   findPreviousIncomplete,
   incompletePreviousOf,
   undoNotice,
+  undoRefusal,
   conflictBlocksResume,
   isImportConflict,
   rowsLocked,
@@ -492,5 +493,41 @@ describe("previous-year incomplete import (T002C)", () => {
     expect(undoNotice({ reversed: 1, entry_ids: [], fiscal_year: "2026-01-01" }, TODAY)).toEqual({ kind: "current", year: "2026", count: 1 });
     // an older server answer without fiscal_year: the current year, as before
     expect(undoNotice({ reversed: 3 }, TODAY)).toEqual({ kind: "current", year: "", count: 3 });
+  });
+});
+
+describe("the check path keeps the details of incomplete_previous_year (T002C fix I1)", () => {
+  const ERR = { field: "opening", code: "incomplete_previous_year", fiscal_year: "2025-01-01", applied: 2, batch_count: 5 };
+
+  it("mapBatchErrors keeps every key of an error without a row", () => {
+    expect(mapBatchErrors(0, { errors: [ERR] }).other).toEqual([ERR]);
+  });
+
+  it("validateOpeningPlan: a validate answer with the code gives a failure the screen recognises", async () => {
+    const plan = planOpeningImport(rows(3), { batchSize: 2 });
+    const out = await validateOpeningPlan(plan, async () => okRes({ valid: false, errors: [ERR] }));
+    expect(out.ok).toBe(false);
+    expect(incompletePreviousOf((out as { failure?: BatchResult }).failure)).toEqual({ fiscalYear: "2025-01-01", applied: 2, batchCount: 5 });
+  });
+
+  it("checkOpeningImport on a fresh check: the same", async () => {
+    const out = await checkOpeningImport("11111111-1111-4111-8111-111111111111", rows(2), 900, async () => okRes({ valid: false, errors: [ERR] }));
+    expect(out.blocked).toBe(false);
+    expect(incompletePreviousOf((out.outcome as { failure?: BatchResult }).failure)?.fiscalYear).toBe("2025-01-01");
+  });
+});
+
+describe("undoRefusal (T002C fix I2)", () => {
+  it("a closed opening month of that year: reopen it, then undo", () => {
+    expect(undoRefusal({ ok: false, code: "PERIOD_CLOSED", detail: { date: "2025-01-01" } })).toEqual({ kind: "periodClosed", year: "2025" });
+  });
+  it("a closed year: final", () => {
+    expect(undoRefusal({ ok: false, code: "PERIOD_CLOSED", detail: { date: "2025-01-01", reason: "year_closed" } }))
+      .toEqual({ kind: "yearClosed", year: "2025" });
+  });
+  it("anything else is not an undo refusal of this kind", () => {
+    expect(undoRefusal({ ok: false, code: "VALIDATION_FAILED" })).toBeNull();
+    expect(undoRefusal({ ok: true })).toBeNull();
+    expect(undoRefusal(undefined)).toBeNull();
   });
 });

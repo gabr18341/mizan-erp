@@ -126,6 +126,11 @@ test.describe("accounting screens (no database needed)", () => {
     await expect(prev).toContainText("طُبّقت دفعتان من 5");
     await expect(page.getByRole("button", { name: "افحص" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "طبّق", exact: true })).toBeDisabled();
+    await expect(prev).toContainText("حتى تتراجع عنه");
+    // rows and paste are closed too while the block shows
+    await expect(page.getByLabel("مدين 1", { exact: true })).not.toBeEditable();
+    await expect(page.getByLabel("لصق من جدول")).not.toBeEditable();
+    await expect(page.getByRole("button", { name: "أضف سطراً" })).toBeDisabled();
     // the only undo button is the one in the block (the page's own undo is hidden while it shows)
     await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(1);
     await page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" }).click();

@@ -11,10 +11,10 @@
 
 -- ------------------------------------------------------------------ helpers (not test_-prefixed)
 -- the previous calendar year as a fiscal year (12 open months); returns its id
-create or replace function tests.obc_prev_year(p_company uuid)
+create or replace function tests.obc_prev_year(p_company uuid, p_back int default 1)
 returns uuid language plpgsql as $$
 declare
-  v_y int := extract(year from tests.ob_jan1(p_company))::int - 1; v_fy uuid;
+  v_y int := extract(year from tests.ob_jan1(p_company))::int - p_back; v_fy uuid;
 begin
   select f.id into v_fy from public.fiscal_years f where f.company_id = p_company and f.start_date = make_date(v_y, 1, 1);
   if v_fy is null then
@@ -29,10 +29,10 @@ begin
 end $$;
 
 -- batch 1 of an import of p_batch_count batches, posted in the previous fiscal year by p_user; returns the import id
-create or replace function tests.obc_old_import(p_company uuid, p_user uuid, p_rows jsonb, p_batch_count int)
+create or replace function tests.obc_old_import(p_company uuid, p_user uuid, p_rows jsonb, p_batch_count int, p_back int default 1)
 returns uuid language plpgsql as $$
 declare
-  v_imp uuid := gen_random_uuid(); v_fy uuid := tests.obc_prev_year(p_company); v_date date; v_res jsonb; v_entry uuid;
+  v_imp uuid := gen_random_uuid(); v_fy uuid := tests.obc_prev_year(p_company, p_back); v_date date; v_res jsonb; v_entry uuid;
 begin
   select f.start_date into v_date from public.fiscal_years f where f.id = v_fy;
   perform tests.set_claims(p_user);
@@ -206,15 +206,19 @@ begin
   return next throws_ok(format($q$select public.opening_balances_undo(%L, 'x')$q$, v_c), 'P0001', 'PERIOD_CLOSED',
     'the old opening date in a closed period => PERIOD_CLOSED');
   return next is((select count(*)::int from public.opening_import_batches where company_id = v_c and undone_at is null), 1, 'still active');
-  -- the whole previous year closed => PERIOD_CLOSED {reason: year_closed}; nothing is reopened
+  -- the whole previous year closed => PERIOD_CLOSED {reason: year_closed}; nothing is reopened. fiscal_year_close now
+  -- refuses such a year (test 09), so the state is the one a database may hold from before this migration: the year is
+  -- marked closed directly.
   v_fy := tests.obc_prev_year(v_c2);
   perform tests.obc_old_import(v_c2, v_u2, tests.obb_rows(1), 2);
   perform tests.set_claims(v_u2);
   for v_p in select p.id from public.fiscal_periods p where p.fiscal_year_id = v_fy loop
     perform public.fiscal_period_close(v_c2, v_p.id);
   end loop;
-  perform public.fiscal_year_close(v_c2, v_fy);
-  return next is((select status from public.fiscal_years where id = v_fy), 'closed', 'the previous year is closed');
+  return next is(tests.acc_err(format($q$select public.fiscal_year_close(%L, %L)$q$, v_c2, v_fy)),
+    '[{"field":"opening","code":"incomplete_import","applied":1,"batch_count":2}]'::jsonb, 'closing that year is refused (the guard)');
+  update public.fiscal_years set status = 'closed' where id = v_fy;
+  return next is((select status from public.fiscal_years where id = v_fy), 'closed', 'the previous year is closed (pre-guard state)');
   begin
     perform public.opening_balances_undo(v_c2, 'x');
     v_err := 'no error';
@@ -264,4 +268,101 @@ begin
   v_res := public.opening_balances_undo(v_c, 'x');
   return next is((v_res ->> 'reversed')::int, 1, 'undo of the current year as before');
   return next is(v_res ->> 'fiscal_year', tests.ob_jan1(v_c)::text, 'and names the current year');
+end $$;
+
+-- ------------------------------------------------------------------ 1 January: the current fiscal year not created yet
+create or replace function tests.test_opening_cross_year_09_new_year_pending()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('obc9@x.test'); v_c uuid := (r ->> 'company')::uuid; v_u uuid := (r ->> 'user')::uuid;
+  v_res jsonb;
+begin
+  -- the company's only year becomes LAST year (as taxes_opening test 12 does): today belongs to no year yet
+  update public.fiscal_periods set start_date = (start_date - interval '1 year')::date,
+         end_date = ((start_date - interval '1 year') + interval '1 month' - interval '1 day')::date where company_id = v_c;
+  update public.fiscal_years set start_date = (start_date - interval '1 year')::date, end_date = (end_date - interval '1 year')::date
+   where company_id = v_c;
+  perform tests.obc_old_import(v_c, v_u, tests.obb_rows(1), 2);     -- batch 1 of 2 posted on 1 January of last year
+  v_res := tests.ob_validate(v_c, tests.obb_rows(2));
+  return next is(v_res -> 'fiscal_year_pending', 'true'::jsonb, 'validate: the current year is pending');
+  return next ok(v_res -> 'errors' @> jsonb_build_array(tests.obc_err(v_c)), 'validate: incomplete_previous_year reported');
+  return next is(tests.acc_err(format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, v_c, tests.obb(gen_random_uuid(), 1, 1, tests.obb_rows(2)))),
+    jsonb_build_array(tests.obc_err(v_c)), 'apply refused before the year is created');
+  return next is((select count(*)::int from public.fiscal_years where company_id = v_c), 1, 'no fiscal year created by the refused apply');
+  v_res := public.opening_balances_undo(v_c, 'سنة جديدة');
+  return next is(v_res ->> 'fiscal_year', (tests.ob_jan1(v_c) - interval '1 year')::date::text, 'undo works without the current year');
+end $$;
+
+-- ------------------------------------------------------------------ two incomplete earlier imports; changed rows / another user
+create or replace function tests.test_opening_cross_year_10_two_imports_conflicts()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('obc10@x.test'); v_c uuid := (r ->> 'company')::uuid; v_u uuid := (r ->> 'user')::uuid;
+  v_acct uuid := tests.create_user('obc10a@x.test'); v_old2 uuid; v_old1 uuid; v_res jsonb;
+begin
+  perform tests.add_member(v_c, v_acct, 'accountant', null);
+  v_old2 := tests.obc_old_import(v_c, v_u, tests.obb_rows(1), 3, 2);   -- two years ago, 1 of 3
+  v_old1 := tests.obc_old_import(v_c, v_u, tests.obb_rows(2), 2, 1);   -- last year, 1 of 2
+  return next is(tests.acc_err(format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, v_c, tests.obb_rows(3))),
+    jsonb_build_array(tests.obc_err(v_c)), 'the latest earlier year is reported first');
+  -- the old batch 1 with changed rows, or by another user: conflicts, as in Task B (no replay)
+  return next is(tests.acc_err(format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, v_c, tests.obb(v_old1, 1, 2, tests.obb_rows(3)))),
+    '[{"field":"import_id","code":"conflict"}]'::jsonb, 'old batch 1 with changed rows => import_id/conflict');
+  v_res := tests.ob_validate(v_c, tests.obb(v_old1, 1, 2, tests.obb_rows(3)));
+  return next ok(v_res -> 'errors' @> '[{"field":"import_id","code":"conflict"}]'::jsonb, 'validate: the same conflict');
+  perform tests.set_claims(v_acct);
+  return next is(tests.acc_err(format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, v_c, tests.obb(v_old1, 1, 2, tests.obb_rows(2)))),
+    '[{"field":"import_id","code":"conflict"}]'::jsonb, 'old batch 1 resent by another user => import_id/conflict');
+  perform tests.set_claims(v_u);
+  v_res := public.opening_balances_undo(v_c, 'الأحدث');
+  return next is(v_res ->> 'fiscal_year', (tests.ob_jan1(v_c) - interval '1 year')::date::text, 'first undo: last year');
+  return next is(tests.acc_err(format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, v_c, tests.obb_rows(3))) -> 0 ->> 'fiscal_year',
+    (tests.ob_jan1(v_c) - interval '2 years')::date::text, 'then the older incomplete import blocks');
+  v_res := public.opening_balances_undo(v_c, 'الأقدم');
+  return next is(v_res ->> 'fiscal_year', (tests.ob_jan1(v_c) - interval '2 years')::date::text, 'second undo: two years ago');
+  return next lives_ok(format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, v_c, tests.obb_rows(3)), 'then a new opening goes through');
+end $$;
+
+-- ------------------------------------------------------------------ fiscal_year_close refuses a year with an incomplete import
+create or replace function tests.test_opening_cross_year_11_year_close_guard()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('obc11@x.test'); v_c uuid := (r ->> 'company')::uuid; v_u uuid := (r ->> 'user')::uuid;
+  r2 jsonb := tests.acc_new_company('obc11b@x.test'); v_c2 uuid := (r2 ->> 'company')::uuid; v_u2 uuid := (r2 ->> 'user')::uuid;
+  r3 jsonb := tests.acc_new_company('obc11c@x.test'); v_c3 uuid := (r3 ->> 'company')::uuid; v_u3 uuid := (r3 ->> 'user')::uuid;
+  r4 jsonb := tests.acc_new_company('obc11d@x.test'); v_c4 uuid := (r4 ->> 'company')::uuid; v_u4 uuid := (r4 ->> 'user')::uuid;
+  v_imp uuid := gen_random_uuid(); v_fy uuid; v_p record;
+begin
+  -- this year: batch 1 of 2 applied through the RPC
+  perform tests.set_claims(v_u);
+  perform tests.ob_apply(v_c, tests.obb(v_imp, 1, 2, tests.obb_rows(1)));
+  v_fy := (select f.id from public.fiscal_years f where f.company_id = v_c and f.start_date = tests.ob_jan1(v_c));
+  return next is(tests.acc_err(format($q$select public.fiscal_year_close(%L, %L)$q$, v_c, v_fy)),
+    '[{"field":"opening","code":"incomplete_import","applied":1,"batch_count":2}]'::jsonb, 'close refused while the import is incomplete');
+  return next is((select status from public.fiscal_years where id = v_fy), 'open', 'the year stays open');
+  -- the import completes: the guard no longer applies (then the usual rule: every period closed)
+  perform tests.ob_apply(v_c, tests.obb(v_imp, 2, 2, tests.obb_rows(2)));
+  return next is(tests.acc_err(format($q$select public.fiscal_year_close(%L, %L)$q$, v_c, v_fy)) -> 0 ->> 'code', 'open',
+    'after completion only the open-periods rule speaks');
+  for v_p in select p.id from public.fiscal_periods p where p.fiscal_year_id = v_fy loop perform public.fiscal_period_close(v_c, v_p.id); end loop;
+  return next lives_ok(format($q$select public.fiscal_year_close(%L, %L)$q$, v_c, v_fy), 'a year with a complete import closes');
+  -- the owner undoes the incomplete import: the year closes
+  perform tests.set_claims(v_u2);
+  perform tests.ob_apply(v_c2, tests.obb(gen_random_uuid(), 1, 2, tests.obb_rows(1)));
+  perform public.opening_balances_undo(v_c2, 'ناقص');
+  v_fy := (select f.id from public.fiscal_years f where f.company_id = v_c2 and f.start_date = tests.ob_jan1(v_c2));
+  for v_p in select p.id from public.fiscal_periods p where p.fiscal_year_id = v_fy loop perform public.fiscal_period_close(v_c2, v_p.id); end loop;
+  return next lives_ok(format($q$select public.fiscal_year_close(%L, %L)$q$, v_c2, v_fy), 'after the owner''s undo the year closes');
+  -- no import at all, and a complete single-batch import: unaffected
+  perform tests.set_claims(v_u3);
+  v_fy := (select f.id from public.fiscal_years f where f.company_id = v_c3);
+  for v_p in select p.id from public.fiscal_periods p where p.fiscal_year_id = v_fy loop perform public.fiscal_period_close(v_c3, v_p.id); end loop;
+  return next lives_ok(format($q$select public.fiscal_year_close(%L, %L)$q$, v_c3, v_fy), 'no import: closes as before');
+  perform tests.set_claims(v_u4);
+  perform tests.ob_apply(v_c4, tests.obb(gen_random_uuid(), 1, 1, tests.obb_rows(1)));
+  v_fy := (select f.id from public.fiscal_years f where f.company_id = v_c4 and f.start_date = tests.ob_jan1(v_c4));
+  for v_p in select p.id from public.fiscal_periods p where p.fiscal_year_id = v_fy loop perform public.fiscal_period_close(v_c4, v_p.id); end loop;
+  return next lives_ok(format($q$select public.fiscal_year_close(%L, %L)$q$, v_c4, v_fy), 'a complete single-batch import: closes');
+  return next ok(has_function_privilege('authenticated', 'public.fiscal_year_close(uuid, uuid)', 'execute')
+                 and not has_function_privilege('anon', 'public.fiscal_year_close(uuid, uuid)', 'execute'), 'grants unchanged');
 end $$;

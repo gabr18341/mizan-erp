@@ -253,7 +253,6 @@ export const accountingRepo = {
     };
   },
 
-  /** The number of a voucher (null while it is a draft or when it is not visible to the caller). */
   /** Active (not undone) rows of opening_import_batches (RLS: accounting.opening): one per applied batch. */
   async listOpeningImportBatches(companyId: string): Promise<{ importId: string; fiscalYearId: string; batchCount: number }[]> {
     const db = await createServerClient();
@@ -273,6 +272,7 @@ export const accountingRepo = {
     return (count ?? 0) > 0;
   },
 
+  /** The number of a voucher (null while it is a draft or when it is not visible to the caller). */
   async voucherNumber(companyId: string, voucherId: string): Promise<string | null> {
     const db = await createServerClient();
     const { data, error } = await db.from("vouchers").select("number").eq("company_id", companyId).eq("id", voucherId).maybeSingle();

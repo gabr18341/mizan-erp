@@ -17,6 +17,9 @@
 --    PERIOD_CLOSED; nothing is reopened); otherwise the current year as before. The result and the audit event carry
 --    `fiscal_year` (start date of the year undone), so the screen can tell the owner that a second undo is needed when
 --    the current year also holds opening entries. Complete imports of earlier years are never touched.
+--  * fiscal_year_close (owner decision 2026-12-01): refuses while the year holds an incomplete opening import
+--    (VALIDATION_FAILED {field:'opening', code:'incomplete_import', applied, batch_count}), so a year can no longer be
+--    closed in the state undo could not reverse. Undo's year_closed refusal stays as a defensive branch.
 
 -- ================================================================ opening_balances_validate
 -- Body of 20261216000002 (latest); T002C changes marked.
@@ -545,3 +548,125 @@ end $$;
 
 revoke execute on function public.opening_balances_undo(uuid, text) from public, anon;
 grant execute on function public.opening_balances_undo(uuid, text) to authenticated;
+
+-- ================================================================ fiscal_year_close
+-- Body of 20261215000004 (latest; nothing later redefines it); T002C change marked: an opening import of this year that
+-- stopped before its last batch => VALIDATION_FAILED {field:'opening', code:'incomplete_import', applied, batch_count}.
+-- Amendment D. All periods of the year must be closed. One entry (source year_close, source_id = the year), dated the
+-- year's last day, posted while the periods are closed, in two steps per branch:
+--   (1) every revenue/expense account balance of the branch -> current_year_earnings (3213) of that branch;
+--   (2) 3213 of the branch -> retained_earnings (3212) of that branch.
+-- Each branch balances on its own in both steps, so the entry gains no inter-branch (1155) line (Task 7b).
+-- A year without revenue/expense balances closes with no entry. Then the year is closed and the next year made to exist.
+create or replace function public.fiscal_year_close(p_company_id uuid, p_year_id uuid)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_y public.fiscal_years%rowtype;
+  v_open int;
+  v_cye uuid;
+  v_re uuid;
+  v_branch uuid;
+  v_lines jsonb;
+  v_entry uuid;
+  v_next uuid;
+  -- T002C
+  v_inc_applied int;
+  v_inc_count int;
+begin
+  perform private.authorize(p_company_id, 'accounting.period.close');
+  -- T002C: the opening functions' per-company lock, taken BEFORE the year/period row locks: an opening batch being
+  -- applied holds it until commit (and then takes the period FOR SHARE), so the check below sees its committed row, and
+  -- the order "opening lock, then periods" is the same as apply's (no deadlock).
+  perform pg_advisory_xact_lock(hashtextextended('opening:' || p_company_id::text, 0));
+
+  select * into v_y from public.fiscal_years f where f.company_id = p_company_id and f.id = p_year_id for update;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  if v_y.status = 'closed' then
+    raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', 'closed')::text;
+  end if;
+  -- lock order: year, then its periods by start_date (same order as any other closer)
+  perform 1 from public.fiscal_periods p
+   where p.company_id = p_company_id and p.fiscal_year_id = p_year_id order by p.start_date for update;
+  -- T002C: a year with an incomplete opening import is not closed (it could then never be undone): finish the import or
+  -- have the owner undo it first
+  select count(*)::int, max(b.batch_count) into v_inc_applied, v_inc_count
+    from public.opening_import_batches b
+   where b.company_id = p_company_id and b.fiscal_year_id = p_year_id and b.undone_at is null
+   group by b.import_id
+  having count(*) < max(b.batch_count)
+   order by b.import_id
+   limit 1;
+  if v_inc_count is not null then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'opening', 'code', 'incomplete_import', 'applied', v_inc_applied,
+                           'batch_count', v_inc_count)))::text;
+  end if;
+  select count(*)::int into v_open from public.fiscal_periods p
+   where p.company_id = p_company_id and p.fiscal_year_id = p_year_id and p.status = 'open';
+  if v_open > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'period', 'code', 'open', 'count', v_open)))::text;
+  end if;
+
+  select a.id into v_cye from public.accounts a where a.company_id = p_company_id and a.system_key = 'current_year_earnings';
+  select a.id into v_re from public.accounts a where a.company_id = p_company_id and a.system_key = 'retained_earnings';
+
+  -- b > 0: debit balance (expense side); nb > 0: the branch made a loss
+  with bal as (
+    select l.account_id, l.branch_id, sum(l.debit) - sum(l.credit) as b
+      from public.journal_lines l
+      join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
+     where l.company_id = p_company_id and l.entry_date between v_y.start_date and v_y.end_date
+       and a.type in ('revenue', 'expense')
+     group by l.account_id, l.branch_id
+    having sum(l.debit) - sum(l.credit) <> 0),
+  br as (
+    select bal.branch_id, sum(bal.b) as nb from bal group by bal.branch_id having sum(bal.b) <> 0),
+  x as (
+    select 1 as step, bal.branch_id, bal.account_id,
+           jsonb_build_object('account_id', bal.account_id, 'branch_id', bal.branch_id,
+                              case when bal.b > 0 then 'credit' else 'debit' end, abs(bal.b)) as l
+      from bal
+    union all
+    select 2, br.branch_id, v_cye,
+           jsonb_build_object('account_id', v_cye, 'branch_id', br.branch_id,
+                              case when br.nb > 0 then 'debit' else 'credit' end, abs(br.nb))
+      from br
+    union all
+    select 3, br.branch_id, v_cye,
+           jsonb_build_object('account_id', v_cye, 'branch_id', br.branch_id,
+                              case when br.nb > 0 then 'credit' else 'debit' end, abs(br.nb))
+      from br
+    union all
+    select 4, br.branch_id, v_re,
+           jsonb_build_object('account_id', v_re, 'branch_id', br.branch_id,
+                              case when br.nb > 0 then 'debit' else 'credit' end, abs(br.nb))
+      from br)
+  select jsonb_agg(x.l || jsonb_build_object('currency', 'SDG', 'exchange_rate', 1, 'memo', 'إقفال السنة')
+                   order by x.step, x.branch_id, x.account_id)
+    into v_lines from x;
+
+  if v_lines is not null then
+    select b.id into v_branch from public.branches b
+     where b.company_id = p_company_id order by b.is_active desc, b.created_at, b.id limit 1;
+    v_entry := private.post_journal(p_company_id, v_branch, v_y.end_date, 'year_close', p_year_id,
+                                    'إقفال السنة المالية ' || extract(year from v_y.start_date)::text, v_lines);
+  end if;
+
+  update public.fiscal_years f set status = 'closed', updated_at = now(), updated_by = auth.uid()
+   where f.company_id = p_company_id and f.id = p_year_id;
+  v_next := private.ensure_fiscal_year(p_company_id, v_y.end_date + 1);
+
+  perform private.audit_event(p_company_id, 'year_close', 'fiscal_years', p_year_id, null,
+    jsonb_build_object('entry_id', v_entry, 'next_year_id', v_next));
+  return jsonb_build_object('id', p_year_id, 'status', 'closed', 'entry_id', v_entry, 'next_year_id', v_next);
+end $$;
+
+revoke execute on function public.fiscal_year_close(uuid, uuid) from public, anon;
+grant execute on function public.fiscal_year_close(uuid, uuid) to authenticated;
