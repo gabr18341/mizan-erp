@@ -86,6 +86,22 @@ test.describe("accounting screens (no database needed)", () => {
     await expect(dialog.getByText(/المجموعة 522 ممتلئة/)).toBeVisible();
   });
 
+  test("opening import stopped midway: «تابع الاستيراد» offered, rows and paste locked with the owner-undo hint (I2)", async ({ page }) => {
+    await page.goto("/design/opening?state=interrupted");
+    await expect(page.getByTestId("opening-interrupted")).toContainText("تابع من الدفعة 3");
+    await expect(page.getByRole("button", { name: "تابع الاستيراد" })).toBeVisible();
+    await expect(page.getByTestId("opening-locked")).toContainText("اطلب من المالك التراجع");
+    await expect(page.getByLabel("كود الحساب 1", { exact: true })).not.toBeEditable();
+    await expect(page.getByLabel("مدين 1", { exact: true })).not.toBeEditable();
+    await expect(page.getByLabel("لصق من جدول")).not.toBeEditable();
+    await expect(page.getByRole("button", { name: "أضف سطراً" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "افحص" })).toBeDisabled();
+    // while applying nothing is locked-with-hint (it is simply busy); the progress says which batch
+    await page.goto("/design/opening?state=progress");
+    await expect(page.getByTestId("opening-progress")).toHaveText("جارٍ التطبيق: الدفعة 2 من 5");
+    await expect(page.getByTestId("opening-locked")).toHaveCount(0);
+  });
+
   test("journal editor: unbalanced => post disabled and the difference shown; balanced => post enabled", async ({ page }) => {
     await page.goto("/design/journal");
     // Every line control is reachable by its full name (the same locators the DB flow uses).
@@ -215,24 +231,26 @@ test.describe("accounting flows (need the database)", () => {
     await page.getByRole("button", { name: "حوّل إلى سطور" }).click();
     await page.getByRole("button", { name: "افحص" }).click();
     await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
+    // the check already shows what 3214 will hold once BOTH batches are in (1000 - 400 - 300)
+    await expect(page.getByTestId("opening-warning")).toContainText("300.00");
     await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(0);
     await page.getByRole("button", { name: "طبّق", exact: true }).click();
     const confirm = page.getByRole("dialog", { name: "طبّق" });
-    await expect(confirm).toContainText("2 دفعات");
+    await expect(confirm).toContainText("على دفعتين");
     await confirm.getByRole("button", { name: "طبّق" }).click();
-    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية في 2 قيود/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية في قيدين/)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("opening-warning")).toContainText("300.00");
 
     // checking the same rows again: the year already has its opening balances
     await page.getByRole("button", { name: "افحص" }).click();
-    await expect(page.getByText("طُبّقت الأرصدة الافتتاحية لهذه السنة من قبل")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية لهذه السنة من قبل/)).toBeVisible({ timeout: 20_000 });
 
     await page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" }).click();
     const undo = page.getByRole("dialog", { name: "تراجع عن الأرصدة الافتتاحية" });
     await expect(undo).toContainText("سيُعكس كل قيد");
     await undo.getByLabel("سبب التراجع").fill("الملف فيه خطأ");
     await undo.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" }).click();
-    await expect(page.getByText(/تم التراجع عن الأرصدة الافتتاحية \(2 قيود\)/)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/تم التراجع عن الأرصدة الافتتاحية \(قيدان\)/)).toBeVisible({ timeout: 20_000 });
 
     // a fresh import is accepted again
     await page.getByRole("button", { name: "افحص" }).click();

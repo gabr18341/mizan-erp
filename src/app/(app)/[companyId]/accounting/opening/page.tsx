@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { OpeningBalances } from "@/features/accounting/components/OpeningBalances";
+import { today } from "@/features/accounting/components/format";
 import { OPENING_BLOCKED_KEYS } from "@/features/accounting/components/system-keys";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../shell-data";
@@ -25,8 +26,8 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
     isOwner ? accountingService.listFiscalYears(companyId) : Promise.resolve([]),
   ]);
   // the owner's undo is offered when the current fiscal year has posted opening entries
-  const today = new Date().toISOString().slice(0, 10);
-  const year = years.find((y) => y.startDate <= today && y.endDate >= today);
+  const day = today();   // the company time zone, as the rest of the accounting UI
+  const year = years.find((y) => y.startDate <= day && y.endDate >= day);
   const hasOpening = isOwner && !!year && (await accountingService.hasOpeningEntries(companyId, year.startDate, year.endDate));
   // opening_balances_* refuse these as rows (row error account/not_allowed); the screen flags them before sending.
   const blockedCodes = accounts

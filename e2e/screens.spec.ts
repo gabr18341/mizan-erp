@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 // Screenshots for review, written to Playwright's output dir (never committed, never under .superpowers). Pages that need a session are captured
 // from the /design previews, which render the real components with fabricated sample data.
@@ -27,10 +28,15 @@ const PAGES = [
   // T002 Task 8b: branch reconciliation and a by-branch balance sheet with the reclassified 1155 and the warning.
   ["interbranch", "/design/interbranch"],
   ["branch-balance-sheet", "/design/branch-balance-sheet"],
-  // T002 follow-up B: opening balances in batches -- applying (batch 2 of 5), interrupted (resume), the owner's undo dialog.
-  ["opening-progress", "/design/opening?state=progress"],
-  ["opening-interrupted", "/design/opening?state=interrupted"],
-  ["opening-undo-dialog", "/design/opening?state=undo"],
+] as const;
+
+// T002 follow-up B: opening balances in batches -- applying (batch 2 of 5), interrupted (resume, rows locked), the owner's
+// undo dialog. Each capture waits for the state's own element. On a phone the viewport is captured (not the full page),
+// so the fixed bottom navigation stays at the bottom instead of being stamped across the middle of a long page.
+const OPENING_STATES = [
+  ["opening-progress", "/design/opening?state=progress", (p: Page) => p.getByTestId("opening-progress")],
+  ["opening-interrupted", "/design/opening?state=interrupted", (p: Page) => p.getByTestId("opening-interrupted")],
+  ["opening-undo-dialog", "/design/opening?state=undo", (p: Page) => p.getByRole("dialog", { name: "تراجع عن الأرصدة الافتتاحية" })],
 ] as const;
 
 for (const [size, viewport] of Object.entries(SIZES)) {
@@ -41,6 +47,19 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       await page.goto(path);
       await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: `${DIR}/${name}-${size}.png`, fullPage: true });
+    });
+  }
+}
+
+for (const [size, viewport] of Object.entries(SIZES)) {
+  for (const [name, path, ready] of OPENING_STATES) {
+    test(`screenshot ${name} ${size}`, async ({ page }) => {
+      mkdirSync(DIR, { recursive: true });
+      await page.setViewportSize(viewport);
+      await page.goto(path);
+      await expect(ready(page)).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ path: `${DIR}/${name}-${size}.png`, fullPage: size !== "mobile" && name !== "opening-undo-dialog" });
     });
   }
 }

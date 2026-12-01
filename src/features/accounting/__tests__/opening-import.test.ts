@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   OPENING_BATCH_SIZE,
   applyOpeningBalances,
+  checkOpeningImport,
+  isImportConflict,
+  rowsLocked,
   fingerprintRows,
   loadSavedImport,
   mapBatchErrors,
@@ -77,12 +80,29 @@ describe("validateOpeningPlan", () => {
       { row: 4, field: "account", code: "not_found" }, { row: 6, field: "account", code: "not_found" }] });
   });
 
-  it("sums the difference over the batches, keeps the last batch's warnings and the resume point", async () => {
+  it("sums the difference over the batches and keeps the last batch's warnings when no balance is given", async () => {
     const plan = planOpeningImport(rows(4), { batchSize: 2 });
     const out = await validateOpeningPlan(plan, async (p) => okRes({
       valid: true, errors: [], difference: p.batchNo === 1 ? "100.10" : -0.1,
       warnings: p.batchNo === 2 ? [{ code: "OPENING_NOT_ZERO" }] : [], import: { applied: 1 } }));
     expect(out).toEqual({ ok: true, difference: "100.00", alreadyApplied: false, warnings: [{ code: "OPENING_NOT_ZERO" }], resumeFrom: 2 });
+  });
+
+  it("the 3214 warning of a multi-batch import is computed over ALL batches (balance now - pending differences)", async () => {
+    const plan = planOpeningImport(rows(6), { batchSize: 2 });
+    const diffs = [1000, -400, -300];
+    // a new import: nothing applied, 3214 at zero => would-be -300 (credit)
+    let out = await validateOpeningPlan(plan, async (p) => okRes({
+      valid: true, errors: [], difference: diffs[p.batchNo - 1], warnings: [], import: { applied: 0, opening_balance: 0 } }));
+    expect(out).toMatchObject({ ok: true, difference: "300.00", warnings: [{ code: "OPENING_NOT_ZERO", balance: "-300.00", side: "credit" }] });
+    // resumed after batch 1: 3214 already holds -1000, only batches 2 and 3 are pending
+    out = await validateOpeningPlan(plan, async (p) => okRes({
+      valid: true, errors: [], difference: diffs[p.batchNo - 1], warnings: [], import: { applied: 1, opening_balance: -1000 } }));
+    expect(out).toMatchObject({ ok: true, resumeFrom: 2, warnings: [{ code: "OPENING_NOT_ZERO", balance: "-300.00" }] });
+    // balanced rows: no warning
+    out = await validateOpeningPlan(plan, async (p) => okRes({
+      valid: true, errors: [], difference: [500, -200, -300][p.batchNo - 1], warnings: [], import: { applied: 0, opening_balance: 0 } }));
+    expect(out).toMatchObject({ ok: true, warnings: [] });
   });
 
   it("stops on already_applied, on a non-row failure and on a lost call", async () => {
@@ -193,5 +213,74 @@ describe("saved import (localStorage)", () => {
     vi.stubGlobal("localStorage", { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("quota"); }, removeItem: () => {} });
     expect(loadSavedImport(C)).toBeNull();
     expect(() => saveImport(C, { importId: "x", fingerprint: "f", batchSize: 1, batchCount: 1, applied: 0 })).not.toThrow();
+  });
+});
+
+describe("checkOpeningImport (I1: a saved import the server no longer accepts)", () => {
+  const C = "11111111-1111-4111-8111-111111111111";
+  let store: Record<string, string>;
+  beforeEach(() => {
+    store = {};
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => { store[k] = v; },
+      removeItem: (k: string) => { delete store[k]; },
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const conflict = (field: string): BatchResult =>
+    okRes({ valid: false, errors: [{ field, code: "conflict" }], import: { applied: 1, state: "replay" } });
+  const fresh = okRes({ valid: true, errors: [], difference: 0, import: { applied: 0, opening_balance: 0 } });
+
+  it.each([
+    ["the owner undid it (import_id conflict)", "import_id"],
+    ["another user of this browser started it (import_id conflict)", "import_id"],
+    ["the split changed (batch_count conflict)", "batch_count"],
+  ])("%s: forgets it, re-plans with a NEW id and checks again", async (_name, field) => {
+    const list = rows(3);
+    const old = planOpeningImport(list, { batchSize: 2 });
+    saveImport(C, { importId: old.importId, fingerprint: old.fingerprint, batchSize: 2, batchCount: 2, applied: 1 });
+    const seen: string[] = [];
+    const out = await checkOpeningImport(C, list, 2, async (p) => {
+      seen.push(p.importId);
+      return p.importId === old.importId ? conflict(field) : fresh;
+    });
+    expect(out.plan.importId).not.toBe(old.importId);
+    expect(out.resumed).toBeNull();
+    expect(out.outcome).toMatchObject({ ok: true, resumeFrom: 1 });
+    expect(loadSavedImport(C)).toBeNull();
+    expect(seen[0]).toBe(old.importId);
+    expect(seen.slice(1).every((id) => id === out.plan.importId)).toBe(true);
+    // a second «افحص» goes straight to the new import (nothing stale left)
+    const again = await checkOpeningImport(C, list, 2, async () => fresh);
+    expect(again.outcome.ok).toBe(true);
+  });
+
+  it("a saved import the server still knows is resumed (same id)", async () => {
+    const list = rows(3);
+    const old = planOpeningImport(list, { batchSize: 2 });
+    saveImport(C, { importId: old.importId, fingerprint: old.fingerprint, batchSize: 2, batchCount: 2, applied: 1 });
+    const out = await checkOpeningImport(C, list, 900, async () =>
+      okRes({ valid: true, errors: [], difference: 0, import: { applied: 1, opening_balance: 0 } }));
+    expect(out.plan.importId).toBe(old.importId);
+    expect(out.plan.batchCount).toBe(2);
+    expect(out.outcome).toMatchObject({ ok: true, resumeFrom: 2 });
+  });
+
+  it("a conflict without a saved import is reported, not retried", async () => {
+    const call = vi.fn(async () => conflict("import_id"));
+    const out = await checkOpeningImport(C, rows(2), 900, call);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(out.outcome.ok).toBe(false);
+    expect(isImportConflict((out.outcome as { failure?: BatchResult }).failure)).toBe(true);
+  });
+});
+
+describe("rowsLocked (I2)", () => {
+  it("locks the rows only when the import stopped after some batches are in the books", () => {
+    expect(rowsLocked({ kind: "stopped", nextBatch: 3 })).toBe(true);
+    expect(rowsLocked({ kind: "stopped", nextBatch: 1 })).toBe(false);
+    for (const kind of ["idle", "checked", "done", "checking", "applying"]) expect(rowsLocked({ kind })).toBe(false);
   });
 });

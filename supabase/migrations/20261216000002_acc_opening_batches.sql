@@ -27,7 +27,8 @@
 --  * concurrency: apply and undo take the per-company transaction advisory lock 'opening:<company>' before reading the
 --    import state, so two simultaneous calls cannot both pass the "next batch" / "already applied" checks.
 -- opening_balances_validate takes the same object, validates that batch's rows without writing and adds
---  import {import_id, batch_no, batch_count, applied, expected, state: next | replay | out_of_order}. out_of_order is not
+--  import {import_id, batch_no, batch_count, applied, expected, state: next | replay | out_of_order, opening_balance (the
+--  company's 3214 balance now)}. out_of_order is not
 --  an error in validate: the app validates every batch before applying the first. Conflicts are errors as in apply;
 --  already_applied = posted opening entries of the year that are not this import's.
 -- New table public.opening_import_batches: the import state, written only by these definer functions; select for members
@@ -276,7 +277,13 @@ begin
     'warnings', v_warn)
     || case when v_batch then jsonb_build_object('import', jsonb_build_object(
          'import_id', v_import, 'batch_no', v_no, 'batch_count', v_count, 'applied', v_applied,
-         'expected', v_applied + 1, 'state', v_state)) else '{}'::jsonb end;
+         'expected', v_applied + 1, 'state', v_state,
+         -- the company's balance of 3214 now: the app adds up every batch's difference and shows the would-be
+         -- OPENING_NOT_ZERO before applying, as the single-entry check did
+         'opening_balance', (select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l
+                              where l.company_id = p_company_id
+                                and l.account_id = (v_res ->> 'opening_account_id')::uuid)))
+       else '{}'::jsonb end;
 end $$;
 
 revoke execute on function public.opening_balances_validate(uuid, jsonb) from public, anon;

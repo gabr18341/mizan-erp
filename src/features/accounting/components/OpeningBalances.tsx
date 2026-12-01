@@ -20,11 +20,13 @@ import {
   OPENING_BATCH_SIZE,
   OPENING_MAX_BATCHES,
   applyOpeningBalances,
-  planFor,
+  checkOpeningImport,
+  isImportConflict,
+  planOpeningImport,
+  rowsLocked,
   saveImport,
-  validateOpeningPlan,
 } from "./opening-import";
-import type { BatchCall, BatchResult, OpeningPlan, RowError } from "./opening-import";
+import type { BatchCall, BatchResult, OpeningPlan, OpeningWarningData, RowError } from "./opening-import";
 
 type Row = { key: number; accountCode: string; branch: string; debit: string; credit: string };
 type SentRow = { accountCode: string; branch?: string; debit: string; credit: string };
@@ -34,7 +36,7 @@ const blank = (key: number): Row => ({ key, accountCode: "", branch: "", debit: 
 export type OpeningPhase =
   | { kind: "idle" }
   | { kind: "checking" }
-  | { kind: "checked"; difference: string; warnings: { code: string }[]; nextBatch: number }
+  | { kind: "checked"; difference: string; warnings: OpeningWarningData[]; nextBatch: number }
   | { kind: "applying"; batchNo: number; batchCount: number }
   | { kind: "stopped"; nextBatch: number; batchCount: number; failure?: BatchResult }
   | { kind: "done"; number: string; batchCount: number; warnings: { code: string }[] };
@@ -106,11 +108,11 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
     const local = sent.flatMap((r, i) => (blockedCodes.includes(r.accountCode) ? [{ row: i + 1, field: "account", code: "not_allowed" }] : []));
     if (local.length) { setRowErrors(local); setPhase({ kind: "idle" }); return; }
     if (!sent.length) { setFailure({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "rows", code: "invalid" }] } }); return; }
-    const { plan: p, resumed: saved } = planFor(companyId, sent, batchSize ?? OPENING_BATCH_SIZE);
-    if (p.batchCount > OPENING_MAX_BATCHES) { setTooMany(true); return; }
-    setPlan(p);
+    if (planOpeningImport(sent, { batchSize: batchSize ?? OPENING_BATCH_SIZE }).batchCount > OPENING_MAX_BATCHES) { setTooMany(true); return; }
     setPhase({ kind: "checking" });
-    const out = await validateOpeningPlan(p, validateBatch);
+    // a saved import the server no longer accepts (undone by the owner, another user's) is forgotten and re-planned
+    const { plan: p, outcome: out } = await checkOpeningImport(companyId, sent, batchSize ?? OPENING_BATCH_SIZE, validateBatch);
+    setPlan(p);
     if (!out.ok) {
       setRowErrors(out.rowErrors);
       setAlreadyApplied(out.alreadyApplied);
@@ -119,7 +121,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
       return;
     }
     const next = Math.min(out.resumeFrom, p.batchCount);
-    if (saved || out.resumeFrom > 1) {
+    if (out.resumeFrom > 1) {
       // the same rows were being imported in this browser and did not finish: resume with the same import id
       setResumed(true);
       setPhase({ kind: "stopped", nextBatch: next, batchCount: p.batchCount });
@@ -175,6 +177,9 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
     return message(r as never);
   };
   const busy = phase.kind === "checking" || phase.kind === "applying";
+  // part of the import is in the books: the rest is applied as checked, so the rows cannot change here
+  const locked = rowsLocked(phase);
+  const frozen = busy || locked;
   const serverError = phase.kind === "stopped" ? failText(phase.failure) : failText(failure)
     ?? (failure && !failure.ok && failure.code === "NETWORK" ? message({ ok: false, code: "UNKNOWN" }) : null);
 
@@ -212,6 +217,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
           </span>
         </Banner>
       ) : null}
+      {locked ? <Banner tone="info"><span data-testid="opening-locked">{t("lockedHint")}</span></Banner> : null}
       {rowErrors.length ? (
         <Banner tone="error">
           <ul className="mz-list" style={{ gap: 0 }}>
@@ -224,9 +230,10 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
 
       <Card>
         <div className="mz-stack">
-          <Field as="textarea" label={t("paste")} hint={t("pasteHint")} value={paste} dir="ltr" onChange={(e) => setPaste(e.target.value)} />
+          <Field as="textarea" label={t("paste")} hint={t("pasteHint")} value={paste} dir="ltr" readOnly={locked} disabled={busy}
+            onChange={(e) => setPaste(e.target.value)} />
           <div className="mz-row">
-            <Button disabled={!paste.trim() || busy} onClick={() => {
+            <Button disabled={!paste.trim() || frozen} onClick={() => {
               const parsed = parseOpeningText(paste);
               edited();
               setRows(parsed.map((r, i) => ({ key: nextKey + i, accountCode: r.accountCode, branch: r.branch ?? "", debit: r.debit ?? "", credit: r.credit ?? "" })));
@@ -264,12 +271,12 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
                         </label>
                         <input id={`${ids}-${f}-${r.key}`} className="mz-field__input" dir="ltr" autoComplete="off"
                           inputMode={f === "debit" || f === "credit" || f === "accountCode" ? "decimal" : undefined}
-                          aria-invalid={bad ? true : undefined} disabled={busy}
+                          aria-invalid={bad ? true : undefined} disabled={busy} readOnly={locked}
                           value={r[f]} onChange={(e) => update(r.key, { [f]: e.target.value })} style={{ minWidth: 110 }} />
                       </td>
                     ))}
                     <td>
-                      <Button variant="ghost" disabled={rows.length <= 1 || busy} onClick={() => { edited(); setRows((rs) => rs.filter((x) => x.key !== r.key)); }}>
+                      <Button variant="ghost" disabled={rows.length <= 1 || frozen} onClick={() => { edited(); setRows((rs) => rs.filter((x) => x.key !== r.key)); }}>
                         <span aria-hidden="true">×</span><span className="mz-sr">{t("removeRow", { n })}</span>
                       </Button>
                     </td>
@@ -280,12 +287,12 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
           </table>
         </div>
         <div className="mz-row" style={{ marginBlockStart: "var(--space-4)" }}>
-          <Button disabled={busy} onClick={() => { edited(); setRows((rs) => [...rs, blank(nextKey)]); setNextKey((k) => k + 1); }}>{t("addRow")}</Button>
+          <Button disabled={frozen} onClick={() => { edited(); setRows((rs) => [...rs, blank(nextKey)]); setNextKey((k) => k + 1); }}>{t("addRow")}</Button>
         </div>
       </Card>
 
       <div className="mz-row">
-        <Button disabled={busy} onClick={onCheck}>{t("check")}</Button>
+        <Button disabled={frozen} onClick={onCheck}>{t("check")}</Button>
         <Button variant="primary" disabled={phase.kind !== "checked" || busy} onClick={() => setConfirming(true)}>
           {t("apply")}
         </Button>
@@ -320,10 +327,6 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
     </div>
   );
 }
-
-const isImportConflict = (r: BatchResult | undefined) => !!r && !r.ok
-  && !!(r.detail as { errors?: { field: string; code: string }[] } | undefined)?.errors
-    ?.some((e) => (e.field === "import_id" || e.field === "batch_count") && e.code === "conflict");
 
 /** Owner only: reverses every opening entry of the year (the RPC checks the role and the reason). */
 function UndoDialog({ companyId, open, onClose, onDone }: {

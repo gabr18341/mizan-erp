@@ -205,8 +205,9 @@ begin
   v_res := tests.ob_validate(v_c, tests.obb(v_imp, 2, 2, tests.obb_rows(2)));
   return next is(v_res -> 'valid', 'true'::jsonb, 'validate: the next batch is valid');
   return next is(v_res -> 'already_applied', 'false'::jsonb, 'validate: the import''s own entry does not count as already applied');
-  return next is(v_res -> 'import', jsonb_build_object('import_id', v_imp, 'batch_no', 2, 'batch_count', 2, 'applied', 1, 'expected', 2, 'state', 'next'),
-    'validate: resumable, this is the next batch');
+  return next is(v_res -> 'import', jsonb_build_object('import_id', v_imp, 'batch_no', 2, 'batch_count', 2, 'applied', 1, 'expected', 2, 'state', 'next',
+                                                      'opening_balance', -1000),
+    'validate: resumable, this is the next batch; the current 3214 balance (batch 1 credited 1000)');
   return next is(tests.ob_validate(v_c, tests.obb(v_imp, 1, 2, tests.obb_rows(1))) -> 'import' ->> 'state', 'replay', 'validate: an applied batch => replay');
   v_res := tests.ob_validate(v_c, tests.obb(v_imp, 1, 2, tests.obb_rows(2)));
   return next is(tests.ob_errs(v_res), '-:import_id:conflict', 'validate: an applied batch with other rows => conflict');

@@ -82,26 +82,32 @@ export function mapBatchErrors(offset: number, detail: unknown): { rowErrors: Ro
 }
 
 export type ValidateOutcome =
-  | { ok: true; difference: string; alreadyApplied: boolean; warnings: { code: string }[]; resumeFrom: number }
+  | { ok: true; difference: string; alreadyApplied: boolean; warnings: OpeningWarningData[]; resumeFrom: number }
   | { ok: false; rowErrors: RowError[]; failure?: BatchResult; alreadyApplied: boolean };
+
+export type OpeningWarningData = { code: string; balance?: string; side?: "debit" | "credit" };
 
 type ValidateData = {
   valid: boolean; errors: { row?: number; field: string; code: string }[]; difference?: number | string | null;
-  already_applied?: boolean; warnings?: { code: string }[];
-  import?: { applied?: number; state?: string };
+  already_applied?: boolean; warnings?: OpeningWarningData[];
+  import?: { applied?: number; state?: string; opening_balance?: number | string };
 };
 
 /**
  * Validates EVERY batch before anything is applied. Row errors come back numbered over the whole list. A failed call
  * (not a row error) stops at once with that result. resumeFrom = the first batch the server has not applied yet
- * (1 for a new import; later when the same import id was interrupted).
+ * (1 for a new import; later when the same import id was interrupted). The 3214 warning (OPENING_NOT_ZERO) is the one
+ * the import would leave once complete: the company's 3214 balance now minus the difference of every batch not yet
+ * applied (the RPC sees one batch at a time, so the sum is done here).
  */
 export async function validateOpeningPlan<R>(plan: OpeningPlan<R>, validate: BatchCall<R>): Promise<ValidateOutcome> {
   const rowErrors: RowError[] = [];
   let difference = new Decimal(0);
+  let pending = new Decimal(0);
   let alreadyApplied = false;
-  let warnings: { code: string }[] = [];
-  let resumeFrom = 1;
+  let lastWarnings: OpeningWarningData[] = [];
+  let balanceNow: Decimal | null = null;
+  let applied = 0;
   for (const b of plan.batches) {
     const res = await validate(payloadOf(plan, b));
     if (!res) return { ok: false, rowErrors, failure: { ok: false, code: "NETWORK" }, alreadyApplied };
@@ -123,13 +129,51 @@ export async function validateOpeningPlan<R>(plan: OpeningPlan<R>, validate: Bat
       }
       continue;
     }
-    difference = difference.plus(String(data.difference ?? 0));
-    if (b.batchNo === 1) resumeFrom = (data.import?.applied ?? 0) + 1;
-    if (b.batchNo === plan.batchCount) warnings = data.warnings ?? [];
+    if (b.batchNo === 1) applied = data.import?.applied ?? 0;
+    if (balanceNow === null && data.import?.opening_balance !== undefined) balanceNow = new Decimal(String(data.import.opening_balance));
+    const diff = new Decimal(String(data.difference ?? 0));
+    difference = difference.plus(diff);
+    if (b.batchNo > applied) pending = pending.plus(diff);
+    if (b.batchNo === plan.batchCount) lastWarnings = data.warnings ?? [];
   }
   if (rowErrors.length || alreadyApplied) return { ok: false, rowErrors, alreadyApplied };
-  return { ok: true, difference: difference.toFixed(2), alreadyApplied, warnings, resumeFrom: Math.min(resumeFrom, plan.batchCount + 1) };
+  let warnings = lastWarnings;
+  if (balanceNow !== null) {
+    const bal = balanceNow.minus(pending);
+    warnings = bal.isZero() ? [] : [{ code: "OPENING_NOT_ZERO", balance: bal.toFixed(2), side: bal.isPositive() ? "debit" : "credit" }];
+  }
+  return { ok: true, difference: difference.toFixed(2), alreadyApplied, warnings, resumeFrom: Math.min(applied + 1, plan.batchCount + 1) };
 }
+
+/** The server no longer accepts this import id as ours (changed rows or split, undone, another user's). */
+export function isImportConflict(r: BatchResult | undefined): boolean {
+  return !!r && !r.ok && !!(r.detail as Detail)?.errors
+    ?.some((e) => (e.field === "import_id" || e.field === "batch_count") && e.code === "conflict");
+}
+
+/**
+ * «افحص»: plans the rows (resuming the import saved in this browser when the rows are the same) and validates every
+ * batch. When the server answers `conflict` for a saved import id -- the owner undid it, or it belongs to another user
+ * of this browser, or its split changed -- the saved import is forgotten and the rows are checked again as a NEW import.
+ */
+export async function checkOpeningImport<R>(companyId: string, rows: R[], batchSize: number, validate: BatchCall<R>):
+  Promise<{ plan: OpeningPlan<R>; resumed: SavedImport | null; outcome: ValidateOutcome }> {
+  const first = planFor(companyId, rows, batchSize);
+  const outcome = await validateOpeningPlan(first.plan, validate);
+  if (first.resumed && !outcome.ok && isImportConflict(outcome.failure)) {
+    saveImport(companyId, null);
+    const plan = planOpeningImport(rows, { batchSize });
+    return { plan, resumed: null, outcome: await validateOpeningPlan(plan, validate) };
+  }
+  return { ...first, outcome };
+}
+
+/**
+ * Rows are locked once part of the import is in the books and it stopped: «تابع الاستيراد» applies the remaining
+ * batches exactly as checked, so an edit there would be silently ignored. Changing rows then needs the owner's undo.
+ */
+export const rowsLocked = (phase: { kind: string; nextBatch?: number }): boolean =>
+  phase.kind === "stopped" && (phase.nextBatch ?? 1) > 1;
 
 export type ApplyOutcome =
   | { status: "done"; last: BatchResult & { ok: true }; applied: number }
