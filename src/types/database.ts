@@ -937,6 +937,32 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     }
                   ]
+                },"stock_openings": {
+                  Row: {
+                    "client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"entry_date": string,"id": string,"journal_entry_id": string | null,"row_count": number,"rows_hash": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"entry_date": string,"id"?: string,"journal_entry_id"?: string | null,"row_count": number,"rows_hash": string
+                  }
+                  Update: {
+                    "client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"entry_date"?: string,"id"?: string,"journal_entry_id"?: string | null,"row_count"?: number,"rows_hash"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_openings_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_openings_company_id_journal_entry_id_fkey"
+      columns: ["company_id","journal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"subscription_events": {
                   Row: {
                     "amount": number | null,"company_id": string,"created_at": string,"created_by": string | null,"event": string,"id": string,"payment_note": string | null,"period_end": string | null,"period_start": string | null,"plan_code": string | null
@@ -1270,6 +1296,12 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_reason": string }; Returns: Json
                            },
 "opening_balances_validate":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"opening_stock_apply":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"opening_stock_validate":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
                            },
 "price_list_upsert":
