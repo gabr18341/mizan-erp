@@ -1060,6 +1060,9 @@ isOneToOne: false
 "role_override_set":
 { Args: { "p_company_id": string,"p_granted": boolean,"p_permission": string,"p_role": string }; Returns: Json
                            },
+"scale_barcode_parse":
+{ Args: { "p_barcode": string,"p_company_id": string }; Returns: Json
+                           },
 "tax_upsert":
 { Args: { "p_company_id": string,"p_tax": Json }; Returns: Json
                            },

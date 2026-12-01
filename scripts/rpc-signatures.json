@@ -258,6 +258,12 @@
     "security_definer": true
   },
   {
+    "name": "scale_barcode_parse",
+    "args": "p_company_id uuid, p_barcode text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "tax_upsert",
     "args": "p_company_id uuid, p_tax jsonb",
     "returns": "jsonb",

@@ -98,7 +98,7 @@
 
 القراءة المركّبة (بدل الاستعلامات المتعددة):
 - `item_lookup(p_company_id, p_query text, p_branch_id uuid, p_price_list_id uuid default null)` — بحث بالباركود (مطابقة تامة) أو الرمز (مطابقة تامة بلا اعتبار لحالة الأحرف) أو الاسم (`name_ar % p_query` أو احتواؤه)، مع السعر المحسوب بالجنيه للفرع. دالة قراءة (`private.authorize(..., p_write = false)`): عضوية فعّالة + نطاق الفرع `p_branch_id` (`BRANCH_OUT_OF_SCOPE`)؛ الكتالوج مقروء لكل أعضاء الشركة عبر RLS فلا إذن أضيق. لا تعيد التكلفة أبداً.
-- `scale_barcode_parse(p_barcode)` — نفس منطق الواجهة؛ للاختبار والتحقق الخادمي.
+- `scale_barcode_parse(p_company_id uuid, p_barcode text) returns jsonb` — نفس منطق الواجهة (`parseScaleBarcode` في `src/lib/pos/scale-barcode.ts`) ويشاركها ملف الحالات `src/lib/pos/scale-vectors.json`؛ للاختبار والتحقق الخادمي. دالة قراءة (`private.authorize(..., p_write = false)`): عضوية فعّالة فقط، بلا فرع وبلا إذن أضيق (`NOT_A_MEMBER` / `NOT_AUTHENTICATED`). الإعداد `companies.settings.scale_barcode = {prefixes, item_code_length, value_kind ('weight'|'price'), decimals}` وكل مفتاح اختياري (الافتراضي: البادئات `20`–`29`، 5 خانات، `weight`، خانات عشرية 3 للوزن و2 للسعر)؛ مفتاح موجود وغير صالح (بادئة ليست خانتين، طول خارج 1–9، نوع مجهول، خانات عشرية خارج 0..طول القيمة) ⇒ لا يُقرأ أي باركود. النتيجة `{scaleCode, kind, value}` أو `null` (SQL NULL) إن لم يكن الباركود ملصق ميزان صالحاً لهذه الشركة: ليس 13 رقماً لاتينياً، أو بادئة غير مهيأة، أو خانة تحقق EAN-13 خاطئة (لا يُفسَّر أبداً كصنف). `scaleCode` بالصيغة القانونية لـ `items.scale_code` (أصفار بادئة محذوفة، والأصفار وحدها `0`) ويُقارَن نصاً لا رقماً؛ و`value` نص عشري بعدد الخانات المهيأ (`1.250`، `15.00`) مبني من الخانات دون تقريب.
 
 ### 5.1 تفاصيل الكتالوج والأسعار (T003 Task 1)
 
