@@ -108,7 +108,7 @@ test.describe("accounting screens (no database needed)", () => {
     await page.goto("/design/opening?state=interrupted-first");
     await expect(page.getByTestId("opening-interrupted")).toContainText("ربما حُفظت الدفعة الأولى وربما لا");
     await expect(page.getByTestId("opening-interrupted")).not.toContainText("0 دفعة");
-    await expect(page.getByTestId("opening-locked")).toContainText("يرسل السطور نفسها التي فُحصت");
+    await expect(page.getByTestId("opening-locked")).toContainText("اضغط «تابع الاستيراد» أولاً");
     await expect(page.getByLabel("دائن 3", { exact: true })).not.toBeEditable();
     await expect(page.getByLabel("لصق من جدول")).not.toBeEditable();
     await expect(page.getByRole("button", { name: "تابع الاستيراد" })).toBeEnabled();
@@ -286,6 +286,34 @@ test.describe("accounting flows (need the database)", () => {
     await expect(page.getByText("هذا الاستيراد تغيّر أو أُلغي")).toHaveCount(0);
     expect(await page.evaluate((key) => localStorage.getItem(key), `mizan:opening-import:${companyId}`)).toBeNull();
     expect(importIds.at(-1)).not.toBe(importIds[0]);
+  });
+
+  test("a definite refusal of batch 1 (period closed) returns to editing the rows; nothing is kept to resume (F2/M5)", async ({ page }) => {
+    const companyUrl = await ownerWithCompany(page, "obr");
+    const companyId = new URL(companyUrl).pathname.split("/")[1];
+    // close January: the opening entry is dated 1 January, so apply refuses with PERIOD_CLOSED (validate does not look)
+    await page.goto(`${companyUrl}/accounting/periods`);
+    await page.getByRole("button", { name: /^أقفل/ }).first().click();
+    await page.getByRole("dialog", { name: "أقفل" }).getByRole("button", { name: "أقفل" }).click();
+    await expect(page.getByText("أُقفلت الفترة")).toBeVisible({ timeout: 20_000 });
+
+    await page.goto(`${companyUrl}/accounting/opening`);
+    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2111\t\t\t300");
+    await page.getByRole("button", { name: "حوّل إلى سطور" }).click();
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "طبّق", exact: true }).click();
+    await page.getByRole("dialog", { name: "طبّق" }).getByRole("button", { name: "طبّق" }).click();
+    await expect(page.getByText("الفترة مقفلة — اختر تاريخاً في فترة مفتوحة")).toBeVisible({ timeout: 30_000 });
+
+    // the edit branch of run(): not «stopped» (no resume, no lock), the rows can be corrected, nothing saved to resume
+    await expect(page.getByRole("button", { name: "تابع الاستيراد" })).toHaveCount(0);
+    await expect(page.getByTestId("opening-locked")).toHaveCount(0);
+    await expect(page.getByLabel("مدين 1", { exact: true })).toBeEditable();
+    await expect(page.getByLabel("لصق من جدول")).toBeEditable();
+    await expect(page.getByRole("button", { name: "افحص" })).toBeEnabled();
+    expect(await page.evaluate((key) => localStorage.getItem(key), `mizan:opening-import:${companyId}`)).toBeNull();
+    await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(0);
   });
 
   test("merchant «دفعت مصروف» shows «دفعت مصروف كهرباء» in latest activity, never «سند صرف»", async ({ page }) => {

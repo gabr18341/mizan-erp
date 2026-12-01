@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DEFINITE_REFUSALS,
   OPENING_BATCH_SIZE,
   applyOpeningBalances,
   checkOpeningImport,
@@ -11,6 +12,7 @@ import {
   planFor,
   planOpeningImport,
   saveImport,
+  settleStop,
   stopAfterFailure,
   validateOpeningPlan,
 } from "../components/opening-import";
@@ -301,11 +303,71 @@ describe("rowsLocked / stopAfterFailure (I2, F1)", () => {
     expect(sent.flatMap((p) => p.rows)).toEqual(list);
   });
 
-  it("an error ANSWER at batch 1 (nothing saved) goes back to editing; a stop after batch 1 never does", () => {
+  it("a DEFINITE refusal at batch 1 goes back to editing; no answer or a stop after batch 1 never does", () => {
     const err: BatchResult = { ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ row: 1, field: "account", code: "inactive" }] } };
     expect(stopAfterFailure({ nextBatch: 1, failure: err })).toBe("edit");
     expect(stopAfterFailure({ nextBatch: 1 })).toBe("stopped");
     expect(stopAfterFailure({ nextBatch: 2, failure: err })).toBe("stopped");
     expect(stopAfterFailure({ nextBatch: 2 })).toBe("stopped");
+  });
+
+  it.each([...DEFINITE_REFUSALS])("%s at batch 1 => edit (nothing of the import can be in the books)", (code) => {
+    expect(stopAfterFailure({ nextBatch: 1, failure: { ok: false, code } })).toBe("edit");
+    expect(stopAfterFailure({ nextBatch: 3, failure: { ok: false, code } })).toBe("stopped");
+  });
+
+  it("the allow-list is exactly the refusals the RPC raises before anything is committed", () => {
+    expect([...DEFINITE_REFUSALS].sort()).toEqual(["BRANCH_OUT_OF_SCOPE", "DUPLICATE", "INSUFFICIENT_PERMISSION",
+      "NOT_AUTHENTICATED", "NOT_A_MEMBER", "PERIOD_CLOSED", "RATE_LIMITED", "SUBSCRIPTION_READ_ONLY", "UNBALANCED_ENTRY",
+      "VALIDATION_FAILED"]);
+  });
+
+  it.each(["UNKNOWN", "NETWORK", "NOT_FOUND", "DOCUMENT_NOT_DRAFT", "SOMETHING_NEW"])(
+    "%s at batch 1 => stopped (Postgres may have committed): rows locked, plan kept", (code) => {
+      expect(stopAfterFailure({ nextBatch: 1, failure: { ok: false, code } })).toBe("stopped");
+    });
+});
+
+describe("settleStop (F2)", () => {
+  const C = "11111111-1111-4111-8111-111111111111";
+  let store: Record<string, string>;
+  beforeEach(() => {
+    store = {};
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => { store[k] = v; },
+      removeItem: (k: string) => { delete store[k]; },
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("UNKNOWN at batch 1 (committed, answer lost on the way back): stopped, the saved import kept, the resume replays", async () => {
+    const list = rows(3);
+    const plan = planOpeningImport(list, { batchSize: 2, importId: IMPORT });
+    saveImport(C, { importId: IMPORT, fingerprint: plan.fingerprint, batchSize: 2, batchCount: 2, applied: 0 });
+    const stopped = await applyOpeningBalances(plan, async () => ({ ok: false, code: "UNKNOWN" }), { wait: noWait });
+    if (stopped.status !== "stopped") throw new Error("expected a stop");
+    expect(settleStop(C, stopped)).toBe("stopped");
+    expect(loadSavedImport(C)?.importId).toBe(IMPORT);
+    expect(rowsLocked({ kind: "stopped" })).toBe(true);
+    // a reload with the same rows finds it again; «تابع الاستيراد» sends batch 1 again with the same id and rows
+    expect(planFor(C, list, 900).plan.importId).toBe(IMPORT);
+    const sent: BatchPayload<R>[] = [];
+    const out = await applyOpeningBalances(plan, async (p) => { sent.push(p); return okRes({ replayed: p.batchNo === 1 }); },
+      { from: stopped.nextBatch, wait: noWait });
+    expect(out.status).toBe("done");
+    expect(sent[0]).toEqual({ importId: IMPORT, batchNo: 1, batchCount: 2, rows: list.slice(0, 2) });
+  });
+
+  it.each([...DEFINITE_REFUSALS])("%s at batch 1: edit, the saved import forgotten", (code) => {
+    saveImport(C, { importId: IMPORT, fingerprint: "f", batchSize: 2, batchCount: 2, applied: 0 });
+    expect(settleStop(C, { nextBatch: 1, failure: { ok: false, code } })).toBe("edit");
+    expect(loadSavedImport(C)).toBeNull();
+  });
+
+  it("a definite refusal after batch 1 keeps the saved import (part is in the books)", () => {
+    saveImport(C, { importId: IMPORT, fingerprint: "f", batchSize: 2, batchCount: 2, applied: 1 });
+    expect(settleStop(C, { nextBatch: 2, failure: { ok: false, code: "PERIOD_CLOSED" } })).toBe("stopped");
+    expect(loadSavedImport(C)?.importId).toBe(IMPORT);
   });
 });

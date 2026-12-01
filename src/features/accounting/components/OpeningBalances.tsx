@@ -25,7 +25,7 @@ import {
   planOpeningImport,
   rowsLocked,
   saveImport,
-  stopAfterFailure,
+  settleStop,
 } from "./opening-import";
 import type { BatchCall, BatchResult, OpeningPlan, OpeningWarningData, RowError } from "./opening-import";
 
@@ -162,9 +162,9 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
       setPhase({ kind: "idle" });
       return;
     }
-    if (stopAfterFailure(out) === "edit") {
-      // the server answered batch 1 with an error: nothing of this import is in the books, the rows can be corrected
-      saveImport(companyId, null);
+    if (settleStop(companyId, out) === "edit") {
+      // batch 1 got a definite refusal (DEFINITE_REFUSALS): nothing of this import is in the books, the rows can be
+      // corrected. Any other stop (lost answer, UNKNOWN) keeps the plan and locks the rows for a safe resume.
       setPlan(null);
       setFailure(out.failure);
       setPhase({ kind: "idle" });

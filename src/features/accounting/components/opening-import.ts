@@ -177,12 +177,38 @@ export async function checkOpeningImport<R>(companyId: string, rows: R[], batchS
 export const rowsLocked = (phase: { kind: string }): boolean => phase.kind === "stopped";
 
 /**
- * How an apply that stopped is shown. `stopped` (rows locked, «تابع الاستيراد») unless the server ANSWERED with an error
- * at batch 1: a definite error rolls the batch back and a replay would have been answered with the first result, so
- * nothing of this import is in the books and the user goes back to editing the rows (`edit`).
+ * Error codes that opening_balances_apply only answers when Postgres raised (so the batch was rolled back) or the request
+ * was refused before reaching it: authorize (NOT_AUTHENTICATED incl. HTTP 401, NOT_A_MEMBER, INSUFFICIENT_PERMISSION,
+ * BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY), the rate limit (PT429 / HTTP 429), shape, order, conflict and row checks
+ * and the engine's validation (VALIDATION_FAILED, also the action's own zod check), "already applied" (DUPLICATE), the
+ * period check (PERIOD_CLOSED) and the balance check (UNBALANCED_ENTRY). Anything else -- above all UNKNOWN, which the
+ * repository also returns for a lost connection or a gateway 5xx AFTER Postgres may have committed -- is ambiguous.
+ */
+export const DEFINITE_REFUSALS: ReadonlySet<string> = new Set([
+  "VALIDATION_FAILED", "NOT_AUTHENTICATED", "NOT_A_MEMBER", "INSUFFICIENT_PERMISSION", "BRANCH_OUT_OF_SCOPE",
+  "SUBSCRIPTION_READ_ONLY", "RATE_LIMITED", "DUPLICATE", "PERIOD_CLOSED", "UNBALANCED_ENTRY",
+]);
+
+/**
+ * How an apply that stopped is shown. `edit` (rows editable again, plan and saved import dropped) ONLY when batch 1 got a
+ * definite refusal: nothing of this import can be in the books (a batch 1 saved earlier would have been replayed, not
+ * refused). Every other stop -- a lost answer, UNKNOWN, any code not in DEFINITE_REFUSALS, or a stop after batch 1 -- is
+ * `stopped`: the plan is kept, the rows locked, and «تابع الاستيراد» replays safely with the same import id and rows.
+ * Batches after the first have no `edit` branch (part of the import is in the books).
  */
 export function stopAfterFailure(out: { nextBatch: number; failure?: BatchResult }): "stopped" | "edit" {
-  return out.nextBatch === 1 && !!out.failure && !out.failure.ok ? "edit" : "stopped";
+  const f = out.failure;
+  return out.nextBatch === 1 && !!f && !f.ok && DEFINITE_REFUSALS.has(f.code) ? "edit" : "stopped";
+}
+
+/**
+ * Settles a stopped apply for the screen: `edit` forgets the saved import (nothing of it is in the books); `stopped` keeps
+ * it (and the caller keeps the plan) so «تابع الاستيراد», also after a reload, replays with the same import id.
+ */
+export function settleStop(companyId: string, out: { nextBatch: number; failure?: BatchResult }): "stopped" | "edit" {
+  const how = stopAfterFailure(out);
+  if (how === "edit") saveImport(companyId, null);
+  return how;
 }
 
 export type ApplyOutcome =
