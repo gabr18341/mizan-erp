@@ -16,6 +16,7 @@ declare
   v_today date;
   v_created timestamptz;
   v_w uuid;
+  v_s uuid;
   v_detail text;
   r record;
   j jsonb;
@@ -253,11 +254,107 @@ begin
     raise exception 'upgrade: the stock check left rows behind';
   end if;
 
+  -- T003 Task CC: the backfill of 20261218000005 flagged the accounts of the five cost keys (inventory, cogs, goods_in_transit,
+  -- inventory_loss, inventory_adjust) and every current mapping target of those keys, in all three seeded companies, one per
+  -- activity: 'other' (b1, nothing re-mapped), wholesale (b2: inventory -> 1143 at its main branch since remap-before-ca.sql, goods_in_transit -> 1144) and supermarket (b3: cogs -> 5119 and
+  -- inventory_adjust -> 5118 at its main branch; remap-before-cc.sql did the re-mapping before the migration), and nothing else.
+  v_s := (select company_id from private.onboarding_requests where request_id = '00000000-0000-4000-8000-0000000000b3');
+  if v_s is null or (select activity_type from public.companies where id = v_s) <> 'supermarket' then
+    raise exception 'upgrade: the seeded supermarket company is missing';
+  end if;
+  if (select string_agg(code, ',' order by code) from public.accounts where company_id = v_c and is_cost_sensitive)
+       is distinct from '1141,1142,5111,5113,5114'
+     or (select string_agg(code, ',' order by code) from public.accounts where company_id = v_w and is_cost_sensitive)
+       is distinct from '1141,1142,1143,1144,5111,5113,5114'
+     or (select string_agg(code, ',' order by code) from public.accounts where company_id = v_s and is_cost_sensitive)
+       is distinct from '1141,1142,5111,5113,5114,5118,5119' then
+    raise exception 'upgrade: cost-sensitive accounts are not the template rows of the five cost keys plus the re-mapped targets';
+  end if;
+  if exists (select 1 from public.accounts a
+              where a.is_cost_sensitive is distinct from (
+                      coalesce(a.system_key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust'), false)
+                      or exists (select 1 from public.account_mappings m where m.company_id = a.company_id and m.account_id = a.id
+                                  and m.key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust')))) then
+    raise exception 'upgrade: an account differs from its cost keys in is_cost_sensitive';
+  end if;
+  if (select count(*) from private.coa_templates where is_cost_sensitive) <> 10
+     or exists (select 1 from private.coa_templates t where t.is_cost_sensitive is distinct from
+                  coalesce(t.system_key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust'), false)) then
+    raise exception 'upgrade: the template flags are not the five keys of each chart';
+  end if;
+  -- the backfill is silent: no audit row of an update of accounts carries the new column, and no cost_flag_set event exists
+  if exists (select 1 from audit.log where table_name = 'accounts' and action = 'update' and new_data ? 'is_cost_sensitive')
+     or exists (select 1 from audit.log where action = 'cost_flag_set') then
+    raise exception 'upgrade: the cost backfill wrote audit rows';
+  end if;
+  -- the rule is live on the upgraded database: an accountant whose inventory.cost.view was revoked reads the plain entry only, is
+  -- refused the cogs ledger and the statements, and an unrestricted caller (the owner) reads both. Rolled back at the end.
+  begin
+    declare
+      v_u uuid := gen_random_uuid();
+      v_cogs uuid := (select id from public.accounts where company_id = v_c and system_key = 'cogs');
+      v_inv uuid := (select id from public.accounts where company_id = v_c and system_key = 'inventory');
+      v_cash uuid := (select id from public.accounts where company_id = v_c and system_key = 'cash');
+      v_sales uuid := (select id from public.accounts where company_id = v_c and system_key = 'sales');
+      v_n bigint;
+    begin
+      insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+      values (v_u, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'cc-probe@upgrade.test', now(), now());
+      insert into public.company_members (company_id, user_id, role, all_branches, status) values (v_c, v_u, 'accountant', true, 'active');
+      insert into public.company_role_overrides (company_id, role_code, permission, granted) values (v_c, 'accountant', 'inventory.cost.view', false);
+      perform private.post_journal(v_c, v_main, v_today, 'upgrade_cc', gen_random_uuid(), 'plain', jsonb_build_array(
+        jsonb_build_object('account_id', v_cash, 'debit', 10), jsonb_build_object('account_id', v_sales, 'credit', 10)));
+      perform private.post_journal(v_c, v_main, v_today, 'upgrade_cc', gen_random_uuid(), 'cost', jsonb_build_array(
+        jsonb_build_object('account_id', v_cogs, 'debit', 7), jsonb_build_object('account_id', v_inv, 'credit', 7)));
+      perform set_config('request.jwt.claims', jsonb_build_object('sub', v_u::text, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      select count(*) into v_n from public.journal_entries where company_id = v_c and source_type = 'upgrade_cc';
+      if v_n <> 1 or (select count(*) from public.journal_lines where company_id = v_c and entry_id in
+                        (select id from public.journal_entries where source_type = 'upgrade_cc')) <> 2 then
+        raise exception 'upgrade: the restricted accountant reads % entries of the probe (expected the plain one only)', v_n;
+      end if;
+      reset role;
+      begin
+        perform public.report_general_ledger(v_c, jsonb_build_object('account_id', v_cogs));
+        raise exception 'upgrade: the cogs ledger was served to the restricted accountant';
+      exception when sqlstate 'P0001' then
+        get stacked diagnostics v_detail = pg_exception_detail;
+        if sqlerrm <> 'INSUFFICIENT_PERMISSION' or v_detail is distinct from '{"code": "cost_restricted"}' then
+          raise exception 'upgrade: the cogs ledger was refused with % / %', sqlerrm, v_detail;
+        end if;
+      end;
+      begin
+        perform public.report_trial_balance(v_c, '{}'::jsonb);
+        raise exception 'upgrade: the trial balance was served to the restricted accountant';
+      exception when sqlstate 'P0001' then
+        get stacked diagnostics v_detail = pg_exception_detail;
+        if sqlerrm <> 'INSUFFICIENT_PERMISSION' or v_detail is distinct from '{"code": "cost_restricted"}' then
+          raise exception 'upgrade: the trial balance was refused with % / %', sqlerrm, v_detail;
+        end if;
+      end;
+      perform set_config('request.jwt.claims', jsonb_build_object('sub', v_owner::text, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+      if (select count(*) from public.journal_entries where company_id = v_c and source_type = 'upgrade_cc') <> 2 then
+        raise exception 'upgrade: the owner does not read both probe entries';
+      end if;
+      reset role;
+      j := public.report_trial_balance(v_c, '{}'::jsonb);
+      if j is null then raise exception 'upgrade: the owner''s trial balance failed'; end if;
+      raise exception using errcode = 'P9997', message = 'rollback the cost probe';
+    end;
+  exception when sqlstate 'P9997' then
+    null;
+  end;
+  perform set_config('request.jwt.claims', '', true);
+  if exists (select 1 from public.journal_entries where source_type = 'upgrade_cc') then
+    raise exception 'upgrade: the cost probe left rows behind';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
 -- fingerprint of everything the backfill writes (compared by the job before and after a second run)
-select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::text, '') || name_ar || is_control::text, ',' order by id)
+select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::text, '') || name_ar || is_control::text || is_cost_sensitive::text, ',' order by id)
                        from public.accounts), '')
            || coalesce((select string_agg(id::text || coalesce(branch_id::text, '') || key || account_id::text, ',' order by id)
                           from public.account_mappings), '')

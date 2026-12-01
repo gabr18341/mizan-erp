@@ -221,6 +221,7 @@ erDiagram
         text normal_balance "debit / credit"
         text system_key UK "cash, ar, ap, inventory ..."
         boolean is_control "حساب مراقبة: بلا قيد يدوي ولا رصيد افتتاحي مباشر"
+        boolean is_cost_sensitive "لاصق: حساب عليه مفتاح تكلفة؛ قيوده مقيّدة بإذن inventory.cost.view"
         boolean is_active
     }
     account_mappings {

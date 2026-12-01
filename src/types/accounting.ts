@@ -211,6 +211,8 @@ export type LedgerReport = {
   }[];
   next: { entry_date: string; number: string; line_no: number } | null;
   totals: { opening: number; debit: number; credit: number; closing: number };
+  /** True when lines of cost-restricted entries were left out for a caller without inventory.cost.view. */
+  restricted_lines_omitted?: boolean;
 };
 
 export type CashReport = {

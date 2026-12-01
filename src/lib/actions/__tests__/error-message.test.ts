@@ -23,6 +23,13 @@ describe("errorMessage", () => {
     expect(errorMessage(translator(en.errors), res)).toBe(en.errors.form.from.after_to);
   });
 
+  it("a cost-restricted refusal gets its own sentence, plain INSUFFICIENT_PERMISSION keeps the generic one (Task CC)", () => {
+    const res = { ok: false as const, code: "INSUFFICIENT_PERMISSION" as const, detail: { code: "cost_restricted" } };
+    expect(errorMessage(translator(ar.errors), res)).toBe(ar.errors.costRestricted);
+    expect(errorMessage(translator(en.errors), res)).toBe(en.errors.costRestricted);
+    expect(errorMessage(translator(en.errors), { ok: false, code: "INSUFFICIENT_PERMISSION" })).toBe(en.errors.INSUFFICIENT_PERMISSION);
+  });
+
   it("falls back to the code's sentence, and is null for a success", () => {
     const t = translator(ar.errors);
     expect(errorMessage(t, { ok: false, code: "PERIOD_CLOSED" })).toBe(ar.errors.PERIOD_CLOSED);

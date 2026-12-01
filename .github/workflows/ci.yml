@@ -114,9 +114,13 @@ jobs:
             if [[ "$(basename "$f")" == 20261218000002_* ]]; then
               psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f scripts/db-upgrade/remap-before-ca.sql
             fi
+            # T003 Task CC: before the cost-confidentiality migration, two companies re-map cost keys to custom accounts
+            if [[ "$(basename "$f")" == 20261218000005_* ]]; then
+              psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f scripts/db-upgrade/remap-before-cc.sql
+            fi
             psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$f"
           done
-      - name: Check the companies' accounting setup (T002), price lists and units (T003 Task 1) and control accounts (T003 Task CA)
+      - name: Check the companies' accounting setup (T002), price lists and units (T003 Task 1) and control accounts (T003 Task CA) and cost-sensitive accounts (T003 Task CC)
         run: |
           set -o pipefail
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp1.txt"
@@ -139,6 +143,11 @@ jobs:
             "$RUNNER_TEMP/later/20261218000002_acc_control_accounts.sql" > "$RUNNER_TEMP/guard-t003-ca.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/guard-t003-ca.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/guard-t003-ca.sql"
+          # T003 Task CC: the cost-flag backfill of 20261218000005 is one UPDATE between its own markers, run again alone
+          sed -n '/^-- ==== BEGIN BACKFILL T003-CC ====$/,/^-- ==== END BACKFILL T003-CC ====$/p' \
+            "$RUNNER_TEMP/later/20261218000005_acc_cost_confidentiality.sql" > "$RUNNER_TEMP/backfill-t003-cc.sql"
+          grep -q '^update public.accounts a$' "$RUNNER_TEMP/backfill-t003-cc.sql"
+          test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t003-cc.sql")" = "UPDATE 0"
           # no -q: the command tag is the proof that the second run updated no row
           test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t003-ca.sql")" = "UPDATE 0"
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp2.txt"

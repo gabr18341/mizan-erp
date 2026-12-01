@@ -37,6 +37,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/accounti
   const [locale, t] = await Promise.all([getLocale(), getTranslations("accounting.reports")]);
   const table = reportTable(report, res.data, locale);
   if (ledger?.ok && ledger.data.truncated) table.rows.push([t("truncated", { count: LEDGER_EXPORT_CAP.toLocaleString("en-US") })]);
+  if ((res.data as { restricted_lines_omitted?: boolean } | null)?.restricted_lines_omitted === true) table.rows.push([t("restrictedOmitted")]);
   const body = toCsv(table.columns.map((c) => t(`columns.${c}`)), table.rows);
   const stamp = (sp.get("to") ?? sp.get("as_of") ?? new Date().toISOString().slice(0, 10)).replace(/[^0-9-]/g, "");
   return new Response(body, {

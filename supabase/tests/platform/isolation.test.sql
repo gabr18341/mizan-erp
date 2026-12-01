@@ -245,14 +245,14 @@ begin
   return next is(
     (select count(*) from pg_policies where schemaname = 'public' and tablename = 'platform_admins'),
     0::bigint, 'platform_admins has no policy');
-  -- Task 6: private.check_request is deliberately executable by API roles; everything else is not.
+  -- Task 6: private.check_request is deliberately executable by API roles; everything else is not (T003 CC: the journal policies call entry_cost_restricted).
   return next is(
     (select coalesce(string_agg(p.proname, ', ' order by p.proname), '')
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'private' and p.proname <> 'check_request'
         and has_function_privilege('authenticated', p.oid, 'execute')),
-    'can_access_branch, has_permission, is_member',
-    'authenticated may execute exactly the three RLS helpers in private (besides check_request)');
+    'can_access_branch, entry_cost_restricted, has_permission, is_member',
+    'authenticated may execute exactly the four RLS helpers in private (besides check_request; T003 Task CC added entry_cost_restricted)');
   return next is(
     (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'private' and p.proname <> 'check_request'

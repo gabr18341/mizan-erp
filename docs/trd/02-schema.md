@@ -9,6 +9,7 @@
 accounts            company_id, parent_id→accounts, code, name_ar, name_en,
                     type ('asset','liability','equity','revenue','expense'),
                     is_group bool, currency ('SDG','USD'), normal_balance ('debit','credit'), system_key text null  -- مفتاح نظامي مثل 'cash','ar','inventory'
+                    is_cost_sensitive bool not null default false  -- [R20/T003-CC] لاصق: يُرفع عند ربط مفتاح تكلفة (inventory, cogs, goods_in_transit, inventory_loss, inventory_adjust) بالحساب ولا يُخفض؛ يُنسخ من قالب الدليل (العمود نفسه في private.coa_templates وفي chart-of-accounts.csv) ولا يُعدَّل من account_upsert. أي قيد فيه سطر على حساب كهذا «مقيّد»: لا يقرؤه من لا يملك inventory.cost.view
                     is_control bool not null default false  -- حساب مراقبة (1141/1131/2111، و1133 للجملة): بلا قيد يدوي ولا رصيد افتتاحي مباشر؛ يُنسخ من قالب الدليل ولا يُعدَّل من الواجهة
                     is_active · unique(company_id, code) · unique(company_id, system_key) where system_key not null
 
