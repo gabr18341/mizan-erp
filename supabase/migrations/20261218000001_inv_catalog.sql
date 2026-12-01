@@ -14,8 +14,12 @@
 --     on update. `units` (when present) is the COMPLETE set of the item's units: the base unit with factor 1 is mandatory;
 --     a unit left out is removed together with its barcodes and prices (IN_USE when a later document still references it).
 --     A unit's `barcodes` (when present) is that unit's complete barcode set. `prices` (when present) is the complete set of
---     the item's list prices. Changing track_batches, base_unit_id or a factor of an item that has stock moves => IN_USE
---     {field, reason:'has_moves'} (checked against public.stock_moves once Task 3 creates it).
+--     the item's list prices. Changing track_batches or base_unit_id of an item that has stock moves => IN_USE
+--     {field, reason:'has_moves'} (checked against public.stock_moves once Task 3 creates it); the factor of a non-base unit may
+--     change (quantities are stored in base units). A scale_code is stored canonical (digits, no leading zeros): '00123' = '123'.
+--     Changing price_currency of an item that has prices is refused (IN_USE {field:'price_currency'}) unless the same payload
+--     replaces ALL its list prices (`prices` present) and the item has no branch prices. Writing prices through item_upsert
+--     (a new item with prices, or different values) also needs inventory.prices.manage.
 --  D. USD price: round_to_step(price_usd x current_rate, companies.settings.price_rounding_step) (no step => round_money).
 --     SDG price: round_money(price, 2). item_lookup computes it at one instant for the whole call.
 --  E. item_lookup is a read RPC (authorize with p_write = false, membership + the caller's branch scope for p_branch_id); the
@@ -89,7 +93,7 @@ create table public.items (
   tax_id            uuid,
   track_batches     boolean not null default false,
   is_weighed        boolean not null default false,
-  scale_code        text check (scale_code is null or scale_code ~ '^[0-9]{1,12}$'),
+  scale_code        text check (scale_code is null or scale_code ~ '^(0|[1-9][0-9]{0,11})$'),   -- canonical: digits, no leading zeros
   expiry_alert_days int not null default 30 check (expiry_alert_days between 0 and 3650),
   min_stock         numeric(20, 6) check (min_stock is null or min_stock >= 0),
   is_active         boolean not null default true,
@@ -198,8 +202,10 @@ begin
     execute format('alter table public.%I force row level security', t);
     execute format('revoke all on public.%I from public, anon, authenticated', t);
     execute format('grant select on public.%I to authenticated', t);
-    execute format('create policy %I on public.%I for select to authenticated using ((select private.is_member(company_id)))',
-                   t || '_select', t);
+    -- a branch price is visible only to members who can access its branch (TRD 01 §5); the rest of the catalog is company-wide
+    execute format('create policy %I on public.%I for select to authenticated using (%s)', t || '_select', t,
+                   case when t = 'branch_item_prices' then '(select private.can_access_branch(company_id, branch_id))'
+                        else '(select private.is_member(company_id))' end);
     execute format('create trigger %I after insert or update or delete on public.%I '
                    'for each row execute function private.audit_trigger()', 'audit_' || t, t);
   end loop;
@@ -256,10 +262,11 @@ declare
   v_tmp uuid;
   v_num numeric;
   v_txt text;
-  v_changes_factor boolean := false;
   v_moves boolean := false;
+  v_prices_change boolean := false;
   v_dup text;
   v_cname text;
+  v_pgdetail text;
   r record;
   v_result jsonb;
 begin
@@ -366,6 +373,9 @@ begin
       if v_scale !~ '^[0-9]{1,12}$' then
         v_errors := v_errors || jsonb_build_object('field', 'scale_code', 'code', 'invalid');
         v_scale := null;
+      else
+        -- canonical form: '00123' and '123' are the same scale code (the scale's item-code field is compared as a number)
+        v_scale := regexp_replace(v_scale, '^0+(?=[0-9])', '');
       end if;
     elsif jsonb_typeof(p_item -> 'scale_code') <> 'null' then
       v_errors := v_errors || jsonb_build_object('field', 'scale_code', 'code', 'invalid');
@@ -650,15 +660,45 @@ begin
     end if;
   end if;
 
+  -- ---------------------------------------------------------------- prices through item_upsert need inventory.prices.manage
+  if v_has_prices then
+    if v_new then
+      v_prices_change := jsonb_array_length(v_pp) > 0;
+    else
+      v_prices_change :=
+        exists (select 1 from jsonb_to_recordset(v_pp) as x(price_list_id uuid, unit_id uuid, price numeric)
+                 where not exists (select 1 from public.item_prices ip
+                                     join public.item_units iu on iu.company_id = ip.company_id and iu.id = ip.item_unit_id
+                                    where ip.company_id = p_company_id and ip.item_id = v_id
+                                      and ip.price_list_id = x.price_list_id and iu.unit_id = x.unit_id and ip.price = x.price))
+        or exists (select 1 from public.item_prices ip
+                    join public.item_units iu on iu.company_id = ip.company_id and iu.id = ip.item_unit_id
+                   where ip.company_id = p_company_id and ip.item_id = v_id
+                     and not exists (select 1 from jsonb_to_recordset(v_pp) as x(price_list_id uuid, unit_id uuid, price numeric)
+                                      where x.price_list_id = ip.price_list_id and x.unit_id = iu.unit_id));
+    end if;
+    if v_prices_change then
+      perform private.authorize(p_company_id, 'inventory.prices.manage');
+    end if;
+  end if;
+
+  -- ---------------------------------------------------------------- a currency change must not reinterpret stored prices
+  if not v_new and v_currency is distinct from v_cur.price_currency then
+    if exists (select 1 from public.branch_item_prices b join public.item_units iu on iu.company_id = b.company_id and iu.id = b.item_unit_id
+                where b.company_id = p_company_id and iu.item_id = v_id) then
+      raise exception using errcode = 'P0001', message = 'IN_USE',
+        detail = jsonb_build_object('field', 'price_currency', 'reason', 'has_branch_prices')::text;
+    end if;
+    if not v_has_prices and exists (select 1 from public.item_prices ip where ip.company_id = p_company_id and ip.item_id = v_id) then
+      raise exception using errcode = 'P0001', message = 'IN_USE',
+        detail = jsonb_build_object('field', 'price_currency', 'reason', 'has_prices')::text;
+    end if;
+  end if;
+
   -- ---------------------------------------------------------------- items with stock moves keep their stock identity
   if not v_new then
-    if v_has_units then
-      select exists (select 1 from jsonb_to_recordset(v_pu) as x(unit_id uuid, factor numeric)
-                       join public.item_units iu on iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id = x.unit_id
-                      where iu.factor <> x.factor)
-        into v_changes_factor;
-    end if;
-    if v_track is distinct from v_cur.track_batches or v_base is distinct from v_cur.base_unit_id or v_changes_factor then
+    -- quantities are stored in base units, so the factor of a non-base unit may change; track_batches and the base unit may not
+    if v_track is distinct from v_cur.track_batches or v_base is distinct from v_cur.base_unit_id then
       -- public.stock_moves comes with Task 3; until then no item has moves
       if to_regclass('public.stock_moves') is not null then
         execute 'select exists (select 1 from public.stock_moves m where m.company_id = $1 and m.item_id = $2)'
@@ -667,8 +707,7 @@ begin
       if v_moves then
         raise exception using errcode = 'P0001', message = 'IN_USE',
           detail = jsonb_build_object('field',
-            case when v_track is distinct from v_cur.track_batches then 'track_batches'
-                 when v_base is distinct from v_cur.base_unit_id then 'base_unit_id' else 'units' end,
+            case when v_track is distinct from v_cur.track_batches then 'track_batches' else 'base_unit_id' end,
             'reason', 'has_moves')::text;
       end if;
     end if;
@@ -747,13 +786,16 @@ begin
         where public.item_prices.price is distinct from excluded.price;
     end if;
   exception when unique_violation then
-    get stacked diagnostics v_cname = constraint_name;
+    get stacked diagnostics v_cname = constraint_name, v_pgdetail = pg_exception_detail;
     raise exception using errcode = 'P0001', message = 'DUPLICATE',
-      detail = jsonb_build_object('field', case v_cname
-                                             when 'items_company_code_uq' then 'code'
-                                             when 'items_company_scale_code_uq' then 'scale_code'
-                                             when 'item_barcodes_company_id_barcode_key' then 'barcode'
-                                             else 'item' end)::text;
+      detail = (jsonb_build_object('field', case v_cname
+                                              when 'items_company_code_uq' then 'code'
+                                              when 'items_company_scale_code_uq' then 'scale_code'
+                                              when 'item_barcodes_company_id_barcode_key' then 'barcode'
+                                              else 'item' end)
+                || case when v_cname = 'item_barcodes_company_id_barcode_key'
+                        then jsonb_build_object('barcode', substring(v_pgdetail from '^Key \(company_id, barcode\)=\([^,]+, (.*)\) already exists\.$'))
+                        else '{}'::jsonb end)::text;
   end;
 
   select jsonb_build_object(
@@ -1000,6 +1042,7 @@ begin
       detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
+  begin
   with recursive cat as (
     select c.id from public.item_categories c where c.company_id = p_company_id and c.id = v_cat
     union
@@ -1011,6 +1054,12 @@ begin
      and i.company_id = p_company_id and i.id = ip.item_id
      and (v_cat is null or i.category_id in (select cat.id from cat));
   get diagnostics v_n = row_count;
+  exception when numeric_value_out_of_range then
+    -- a price that would not fit numeric(20,4): nothing was changed
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'percent', 'code', 'overflow')))::text;
+  end;
 
   perform private.audit_event(p_company_id, 'bulk_price_update', 'price_lists', v_list, null,
     jsonb_build_object('price_list_id', v_list, 'category_id', v_cat, 'percent', p_percent, 'updated', v_n));
@@ -1038,6 +1087,13 @@ begin
   select * into v_iu from public.item_units u where u.company_id = p_company_id and u.id = p_item_unit_id;
   if not found then
     raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+
+  -- the same per-unit limit as item_upsert (20 barcodes)
+  if (select count(*) from public.item_barcodes b where b.company_id = p_company_id and b.item_unit_id = v_iu.id) >= 20 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'item_unit_id', 'code', 'too_many_barcodes')))::text;
   end if;
 
   loop

@@ -65,7 +65,7 @@ units               company_id, name_ar, name_en, is_active              -- حب
                     unique(company_id, name_ar)
 items               company_id, code, name_ar, name_en, category_id, kind ('stock','service'),
                     base_unit_id→units, price_currency ('SDG','USD'), tax_id null→taxes,
-                    track_batches bool, is_weighed bool, scale_code text null (أرقام فقط),
+                    track_batches bool, is_weighed bool, scale_code text null (أرقام قانونية بلا أصفار بادئة),
                     expiry_alert_days int default 30, min_stock numeric null, image_path, is_active
                     unique index (company_id, lower(code)) · unique(company_id, scale_code) where scale_code not null
                     check(is_weighed = (scale_code is not null)) · check(kind = 'stock' or not track_batches)

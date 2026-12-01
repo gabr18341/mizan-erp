@@ -204,10 +204,16 @@ begin
 
   -- scale code
   perform public.item_upsert(c, tests.inv_item('W1', v_kg, jsonb_build_object('is_weighed', true, 'scale_code', '00123')));
+  return next is((select scale_code from public.items where company_id = c and code = 'W1'), '123', 'a scale code is stored canonical (no leading zeros)');
   e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c,
         tests.inv_item('W2', v_kg, jsonb_build_object('is_weighed', true, 'scale_code', '00123'))));
   return next is(e ->> 'code', 'DUPLICATE', 'the same scale code twice => DUPLICATE');
   return next is(e -> 'detail' ->> 'field', 'scale_code', '... field scale_code');
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c,
+        tests.inv_item('W3', v_kg, jsonb_build_object('is_weighed', true, 'scale_code', '123')))) -> 'detail' ->> 'field', 'scale_code',
+        '123 and 00123 cannot both exist');
+  perform public.item_upsert(c, tests.inv_item('W4', v_kg, jsonb_build_object('is_weighed', true, 'scale_code', '000')));
+  return next is((select scale_code from public.items where company_id = c and code = 'W4'), '0', 'zeros alone become 0');
 
   -- another company may use the same code, barcode and scale code
   declare
@@ -386,7 +392,13 @@ begin
   return next is(e ->> 'code', 'IN_USE', 'the base unit of an item with moves => IN_USE');
   e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'units', jsonb_build_array(
         jsonb_build_object('unit_id', %L::uuid, 'factor', 1), jsonb_build_object('unit_id', %L::uuid, 'factor', 24))))$q$, c, v_id, v_piece, v_carton));
-  return next is(e ->> 'code', 'IN_USE', 'a factor of an item with moves => IN_USE');
+  return next ok(e is null, 'the factor of a NON-base unit may change on an item with moves (quantities are in base units)');
+  return next is((select factor from public.item_units where item_id = v_id and unit_id = v_carton), 24::numeric, '... and it changed');
+  perform public.item_upsert(c, jsonb_build_object('id', v_id, 'units', jsonb_build_array(
+        jsonb_build_object('unit_id', v_piece, 'factor', 1), jsonb_build_object('unit_id', v_carton, 'factor', 12))));
+  e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'units', jsonb_build_array(
+        jsonb_build_object('unit_id', %L::uuid, 'factor', 2), jsonb_build_object('unit_id', %L::uuid, 'factor', 24))))$q$, c, v_id, v_piece, v_carton));
+  return next is(e -> 'detail' -> 'errors' -> 0 ->> 'code', 'base_factor', 'the base unit stays at factor 1');
   return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'name_ar', 'جديد', 'track_batches', false))$q$, c, v_id),
     'a name change and an unchanged track_batches are fine');
   return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'units', jsonb_build_array(
@@ -496,7 +508,16 @@ begin
   perform tests.set_claims(v_o);
   perform public.branch_price_set(c, v_b2, v_retail, v_iu, 70);
   perform tests.set_claims(v_mgr);
-  return next is(tests.inv_err(format($q$select public.item_lookup(%L, '9001', %L)$q$, c, v_b2)) ->> 'code', 'BRANCH_OUT_OF_SCOPE', 'and he never sees the price of that branch');
+  return next is(tests.inv_err(format($q$select public.item_lookup(%L, '9001', %L)$q$, c, v_b2)) ->> 'code', 'BRANCH_OUT_OF_SCOPE', 'the lookup refuses the other branch (the RPC check)');
+  -- RLS: a direct select shows a member only the branch prices of his own branches
+  perform tests.set_claims(v_o);
+  perform public.branch_price_set(c, v_b1, v_retail, v_iu, 60);
+  perform tests.as_user(v_mgr);
+  return next is((select count(*)::int from public.branch_item_prices where company_id = c and branch_id = v_b2), 0, 'a MAIN-only cashier reads no branch price of B2 by direct select');
+  return next is((select count(*)::int from public.branch_item_prices where company_id = c and branch_id = v_b1), 1, '... and reads that of his own branch');
+  perform tests.as_user(v_o);
+  return next is((select count(*)::int from public.branch_item_prices where company_id = c), 2, 'an all-branches owner reads both');
+  perform tests.as_postgres();
   -- no cost in the output: the text of a lookup carries no cost key
   perform tests.set_claims(v_o);
   return next ok((public.item_lookup(c, '9001', v_b1))::text !~* 'cost', 'the lookup output has no cost');
@@ -516,7 +537,7 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.inv_new('cat9@x.test'); c uuid := (r ->> 'company')::uuid; v_o uuid := (r ->> 'user')::uuid;
   v_b uuid := (r ->> 'branch')::uuid; v_piece uuid := (r ->> 'piece')::uuid; v_carton uuid := (r ->> 'carton')::uuid;
-  v_id uuid; v_iu uuid; v_ic uuid; v_bc text; v_bc2 text; v_n int := 0; i int; v_all text[] := '{}';
+  v_id uuid; v_iu uuid; v_ic uuid; v_bc text; v_bc2 text; v_n int := 0; i int; j int; v_x uuid; v_all text[] := '{}';
 begin
   perform tests.set_claims(v_o);
   v_id := (public.item_upsert(c, tests.inv_item('G1', v_piece, jsonb_build_object('units',
@@ -531,8 +552,11 @@ begin
   return next ok(v_bc2 <> v_bc and tests.inv_ean_ok(v_bc2), 'a second call gives another valid barcode');
   return next is((public.item_lookup(c, v_bc2, v_b) -> 'items' -> 0 ->> 'matched_item_unit_id')::uuid, v_ic, 'a generated barcode finds its unit');
   -- 200 barcodes: all valid, all distinct
-  for i in 1..200 loop
-    v_all := v_all || public.barcode_generate(c, v_iu);
+  for i in 1..10 loop    -- ten items, 20 barcodes each (the per-unit limit)
+    v_x := (public.item_upsert(c, tests.inv_item('GN' || i, v_piece)) ->> 'id')::uuid;
+    for j in 1..20 loop
+      v_all := v_all || public.barcode_generate(c, tests.inv_iu(c, v_x, v_piece));
+    end loop;
   end loop;
   return next is((select count(distinct x)::int from unnest(v_all) x), 200, '200 generated barcodes are all distinct');
   return next is((select count(*)::int from unnest(v_all) x where not tests.inv_ean_ok(x) or left(x, 2) <> '04'), 0, '... and all valid EAN-13 starting with 04');
@@ -849,4 +873,129 @@ begin
   select md5(string_agg(id::text || name_ar || is_default::text, ',' order by id)) into v_fp2 from public.price_lists;
   select v_fp2 || md5(string_agg(id::text || name_ar, ',' order by id)) into v_fp2 from public.units;
   return next is(v_fp2, v_fp, 'a second run changes nothing');
+end $$;
+
+-- ------------------------------------------------------------------ review round 1: currency change (I-2), prices need inventory.prices.manage (I-3), limits
+create or replace function tests.test_catalog_17_currency_change()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.inv_new('cat17@x.test'); c uuid := (r ->> 'company')::uuid; v_o uuid := (r ->> 'user')::uuid;
+  v_b uuid := (r ->> 'branch')::uuid; v_piece uuid := (r ->> 'piece')::uuid; v_retail uuid := (r ->> 'retail')::uuid;
+  v_id uuid; v_id2 uuid; e jsonb;
+begin
+  perform tests.set_claims(v_o);
+  v_id := (public.item_upsert(c, tests.inv_item('CC1', v_piece, jsonb_build_object('prices',
+            jsonb_build_array(jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 1000))))) ->> 'id')::uuid;
+  -- prices exist, no `prices` key: refused, nothing changes
+  e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_currency', 'USD'))$q$, c, v_id));
+  return next is(e ->> 'code', 'IN_USE', 'a currency change with stored prices and no prices key => IN_USE');
+  return next is(e -> 'detail' ->> 'field', 'price_currency', '... field price_currency');
+  return next is((select price_currency from public.items where id = v_id), 'SDG', '... nothing changed');
+  -- the same payload replaces all prices: allowed
+  perform public.item_upsert(c, jsonb_build_object('id', v_id, 'price_currency', 'USD', 'prices', jsonb_build_array(
+    jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 0.4))));
+  return next is((select price_currency from public.items where id = v_id), 'USD', 'with prices replaced in the same payload the currency changes');
+  return next is((select price from public.item_prices where item_id = v_id), 0.4::numeric, '... and the price is the new one');
+  -- an empty prices set also counts as replacing all
+  perform public.item_upsert(c, jsonb_build_object('id', v_id, 'price_currency', 'SDG', 'prices', '[]'::jsonb));
+  return next is((select count(*)::int from public.item_prices where item_id = v_id), 0, 'an empty prices set clears them and allows the change');
+  -- branch prices: refused even with prices present
+  perform public.item_upsert(c, jsonb_build_object('id', v_id, 'prices', jsonb_build_array(
+    jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 10))));
+  perform public.branch_price_set(c, v_b, v_retail, tests.inv_iu(c, v_id, v_piece), 9);
+  e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_currency', 'USD', 'prices', jsonb_build_array(
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 1))))$q$, c, v_id, v_retail, v_piece));
+  return next is(e ->> 'code', 'IN_USE', 'a currency change with branch prices => IN_USE even with prices');
+  return next is(e -> 'detail' ->> 'reason', 'has_branch_prices', '... reason has_branch_prices');
+  perform public.branch_price_set(c, v_b, v_retail, tests.inv_iu(c, v_id, v_piece), null);
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_currency', 'USD', 'prices', jsonb_build_array(
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 1))))$q$, c, v_id, v_retail, v_piece),
+    'after the branch price is removed the change goes through');
+  -- an item with no prices changes currency freely; same currency with prices is no change
+  v_id2 := (public.item_upsert(c, tests.inv_item('CC2', v_piece)) ->> 'id')::uuid;
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_currency', 'USD'))$q$, c, v_id2), 'no prices: the currency changes freely');
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_currency', 'USD', 'name_ar', 'x'))$q$, c, v_id),
+    'the same currency is not a change');
+end $$;
+
+create or replace function tests.test_catalog_18_prices_need_prices_permission()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.inv_new('cat18@x.test'); c uuid := (r ->> 'company')::uuid; v_o uuid := (r ->> 'user')::uuid;
+  v_piece uuid := (r ->> 'piece')::uuid; v_retail uuid := (r ->> 'retail')::uuid; v_wh uuid := (r ->> 'wholesale')::uuid;
+  v_store uuid := tests.create_user('cat18s@x.test'); v_id uuid; e jsonb;
+  v_price jsonb := jsonb_build_array(jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 10));
+begin
+  perform tests.add_member(c, v_store, 'storekeeper');
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'storekeeper', 'inventory.items.manage', true);
+  perform tests.set_claims(v_o);
+  v_id := (public.item_upsert(c, tests.inv_item('PP1', v_piece, jsonb_build_object('prices', v_price))) ->> 'id')::uuid;
+  perform tests.set_claims(v_store);
+  -- items.manage only
+  return next lives_ok(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('PP2', v_piece)), 'items.manage alone creates an item without prices');
+  return next lives_ok(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('PP3', v_piece, jsonb_build_object('prices', '[]'::jsonb))), 'an empty prices set is no price change');
+  e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('PP4', v_piece, jsonb_build_object('prices', v_price))));
+  return next is(e ->> 'code', 'INSUFFICIENT_PERMISSION', 'a new item with prices needs prices.manage too');
+  return next is(e -> 'detail' ->> 'permission', 'inventory.prices.manage', '... the detail names it');
+  return next is((select count(*)::int from public.items where company_id = c and code = 'PP4'), 0, '... and nothing was written');
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'prices', jsonb_build_array(
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 11))))$q$, c, v_id, v_retail, v_piece)) ->> 'code',
+        'INSUFFICIENT_PERMISSION', 'a different price value needs prices.manage');
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'prices', jsonb_build_array(
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 10),
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 9))))$q$, c, v_id, v_retail, v_piece, v_wh, v_piece)) ->> 'code',
+        'INSUFFICIENT_PERMISSION', 'an added price needs prices.manage');
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'prices', '[]'::jsonb))$q$, c, v_id)) ->> 'code',
+        'INSUFFICIENT_PERMISSION', 'removing the prices needs prices.manage');
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'name_ar', 'جديد', 'prices', %L::jsonb))$q$, c, v_id, v_price),
+    'sending the unchanged prices is not a price change');
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'name_ar', 'جديد 2'))$q$, c, v_id), 'a payload without prices needs no prices.manage');
+  -- with the second permission too
+  perform tests.set_claims(v_o);
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'storekeeper', 'inventory.prices.manage', true);
+  perform tests.set_claims(v_store);
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'prices', jsonb_build_array(
+        jsonb_build_object('price_list_id', %L::uuid, 'unit_id', %L::uuid, 'price', 12))))$q$, c, v_id, v_retail, v_piece), 'with both permissions the price changes');
+  return next is((select price from public.item_prices where item_id = v_id), 12::numeric, '... and is stored');
+end $$;
+
+create or replace function tests.test_catalog_19_limits_and_races()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.inv_new('cat19@x.test'); c uuid := (r ->> 'company')::uuid; v_o uuid := (r ->> 'user')::uuid;
+  v_piece uuid := (r ->> 'piece')::uuid; v_carton uuid := (r ->> 'carton')::uuid; v_retail uuid := (r ->> 'retail')::uuid;
+  v_id uuid; v_iu uuid; v_ic uuid; i int; e jsonb;
+begin
+  perform tests.set_claims(v_o);
+  v_id := (public.item_upsert(c, tests.inv_item('LM1', v_piece, jsonb_build_object('units', jsonb_build_array(
+            jsonb_build_object('unit_id', v_piece, 'factor', 1, 'barcodes', jsonb_build_array('LMB1')),
+            jsonb_build_object('unit_id', v_carton, 'factor', 6)),
+            'prices', jsonb_build_array(jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 9000000000000000))))) ->> 'id')::uuid;
+  v_iu := tests.inv_iu(c, v_id, v_piece); v_ic := tests.inv_iu(c, v_id, v_carton);
+  -- bulk update overflow
+  e := tests.inv_err(format($q$select public.item_prices_bulk_update(%L, jsonb_build_object('price_list_id', %L::uuid), 500)$q$, c, v_retail));
+  return next is(e ->> 'code', 'VALIDATION_FAILED', 'a bulk update that overflows numeric(20,4) is VALIDATION_FAILED, not a numeric error');
+  return next ok(e -> 'detail' -> 'errors' @> '[{"field":"percent","code":"overflow"}]'::jsonb, '... {field:percent, code:overflow}');
+  return next is((select price from public.item_prices where item_id = v_id), 9000000000000000::numeric, '... and nothing changed');
+  -- barcode_generate: 20 per unit, as item_upsert
+  for i in 1..19 loop
+    perform public.barcode_generate(c, v_iu);
+  end loop;
+  return next is((select count(*)::int from public.item_barcodes where item_unit_id = v_iu), 20, '19 generated + 1 = 20 barcodes on the unit');
+  e := tests.inv_err(format($q$select public.barcode_generate(%L, %L)$q$, c, v_iu));
+  return next ok(e ->> 'code' = 'VALIDATION_FAILED' and e -> 'detail' -> 'errors' @> '[{"field":"item_unit_id","code":"too_many_barcodes"}]'::jsonb,
+    'the 21st barcode on a unit is refused');
+  return next lives_ok(format($q$select public.barcode_generate(%L, %L)$q$, c, v_ic), 'another unit still generates');
+  -- an item_upsert that echoes the 20 barcodes is valid
+  return next lives_ok(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'units', jsonb_build_array(
+        jsonb_build_object('unit_id', %L::uuid, 'factor', 1, 'barcodes', %L::jsonb), jsonb_build_object('unit_id', %L::uuid, 'factor', 6))))$q$,
+        c, v_id, v_piece, (select jsonb_agg(barcode) from public.item_barcodes where item_unit_id = v_iu), v_carton),
+    'item_upsert accepts the 20 barcodes of a unit back');
+  -- the unique-violation path (a barcode moved onto a unit while the unit holding it is sent without the key) carries the value
+  e := tests.inv_err(format($q$select public.item_upsert(%L, jsonb_build_object('id', %L::uuid, 'units', jsonb_build_array(
+        jsonb_build_object('unit_id', %L::uuid, 'factor', 1),
+        jsonb_build_object('unit_id', %L::uuid, 'factor', 6, 'barcodes', jsonb_build_array('LMB1')))))$q$, c, v_id, v_piece, v_carton));
+  return next is(e ->> 'code', 'DUPLICATE', 'a barcode still held by a unit left without the key => DUPLICATE');
+  return next is(e -> 'detail' ->> 'field', 'barcode', '... field barcode');
+  return next is(e -> 'detail' ->> 'barcode', 'LMB1', '... and it names the barcode');
 end $$;
