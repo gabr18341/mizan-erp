@@ -16,40 +16,61 @@
 --     stock_balances (quantities) and gets zero rows from the cost tables and the view. The audit trigger would copy cost
 --     values into audit.log, which audit_log_list (audit.view) serves to people without inventory.cost.view, so
 --     private.audit_strip now also drops the six cost keys (same signature; it already dropped pin_hash and friends).
---  C. Weighted average over the WHOLE company, and the money value that makes the books tie (ruling R17). Per item the engine
---     keeps Q (the quantity in every balance, the transit warehouse included), A = item_costs.avg_cost_base (10 decimals) and
---     V = item_costs.stock_value_base (the item's exact ledger value, 2 decimals, company-wide). Every move returns cost_amount:
---     the amount the calling document MUST post to the `inventory` key for that move (positive = debit, a receipt; negative =
---     credit, an issue). If every document posts exactly its cost_amount, the balance of `inventory` in the posted journals
---     equals the sum of item_costs.stock_value_base to the cent; no tolerance is involved. n = |q|, c = the receipt cost.
---       receipt, Q >= 0:  cost_amount = round(q x c, 2); V += cost_amount; A = round(V / (Q + q), 10)
---       receipt, Q < 0:   the document still posts round(q x c, 2). Target value after the move: remainder r = Q + q > 0 =>
---                         round(r x c, 2) and A = c; r = 0 => 0 and A unchanged; r < 0 => round(r x A, 2) and A unchanged.
---                         The engine posts the BALANCING cost-difference entry target - (V + cost_amount) through
+--  C. Weighted average over the WHOLE company, and the money value that makes the books tie (rulings R17, R19). Per item the
+--     engine keeps Q (the quantity in the NORMAL warehouses; the transit warehouse is not part of it), A = item_costs.avg_cost_base
+--     (10 decimals) and V = item_costs.stock_value_base (the item's exact ledger value, 2 decimals, company-wide). Every move
+--     returns cost_amount: the amount the calling document MUST post to the `inventory` key for that move (positive = debit, a
+--     receipt; negative = credit, an issue). If every document posts exactly its cost_amount, the balance of `inventory` in the
+--     posted journals equals the sum of item_costs.stock_value_base to the cent; no tolerance is involved. n = |q|, c = the cost.
+--     TRANSIT (R19): goods in transit are NOT in V and NOT in Q. A move into or out of the transit warehouse is QUANTITY ONLY:
+--     cost_amount 0, V, A, Q and last cost untouched, no journal entry, and the document posts nothing to `inventory` for it
+--     (the cost row keeps the current average for information). A transfer is therefore two engine pairs, in separate
+--     transactions when send and receive are separate documents:
+--       SEND     transfer_out (source warehouse: a plain issue, amount X) + transfer_in (transit warehouse: quantity only);
+--                the document posts  Dr goods_in_transit / Cr inventory  X.
+--       RECEIVE  transfer_out (transit: quantity only) + transfer_in (destination: a plain receipt priced with p_cost_amount =
+--                the prorated part of X); the document posts  Dr inventory / Cr goods_in_transit  for exactly that amount. The
+--                LAST receipt, or the shortage write-off (a write_off out of the transit warehouse, Dr loss / Cr
+--                goods_in_transit), takes the remainder, so goods_in_transit nets to exactly 0 per transfer line.
+--     This holds whenever send and receive are separate transactions, same-branch transfers included.
+--       receipt, Q >= 0:  cost_amount = round(q x c, 2) (or p_cost_amount exactly); V += cost_amount; A = round(V / (Q + q), 10)
+--       receipt, Q < 0:   the document still posts round(q x c, 2) (or p_cost_amount). Target value after the move: remainder
+--                         r = Q + q > 0 => round(r x c, 2) and A = c; r = 0 => 0 and A unchanged; r < 0 => round(r x A, 2) and
+--                         A unchanged. The engine posts the BALANCING cost-difference entry target - (V + cost_amount) through
 --                         private.post_journal (source_type 'stock_cost_diff', source_id = the move, the branch of the move):
 --                         Dr cogs / Cr inventory when that is negative, the reverse when positive, none at 0. It absorbs
 --                         every cent of rounding accumulated while the stock was negative.
 --       issue, Q > 0 and Q - n > 0:  cost_amount = -round(n x A, 2); V += cost_amount; A = round(V / (Q - n), 10)
---                         (a transfer_out leaves A as it is: the paired transfer_in restores V and Q and recomputes A, so the
---                         pair returns equal and opposite cost_amounts)
+--                         (every issue, transfer_out included: there is no special case)
 --       issue, Q - n = 0: cost_amount = -V (the whole remaining value); V = 0; A unchanged
 --       issue across zero (Q > 0, Q - n < 0): the positive part takes the whole V, the negative part is round((n - Q) x A, 2),
 --                         cost_amount = -(V + that); V = -that; A unchanged
 --       issue, Q <= 0:    cost_amount = -round(n x A, 2); V += cost_amount; A unchanged
---     Invariants: (1) the inventory ledger = sum of stock_value_base exactly (documents post cost_amount); (2) Q >= 0 =>
---     |V - Q x A| <= 0.01; (3) Q = 0 => V = 0. An issue costs at A and ignores p_unit_cost_base. A receipt without a cost (null)
---     takes the current average (transfers, count gains); with no cost known it costs 0 and warns ZERO_COST, and so does an
---     issue of an item that never had a cost. A cost-less receipt does not change last_cost_base.
---     REVERSAL CONTRACT: moves never change. A document that cancels a move makes the opposite move. For an inbound reversal of an
---     issue (sale_return) pass p_unit_cost_base = |original cost_amount| / original quantity: cost_amount = round(q x c, 2) then
---     restores the value by the original amount (exactly for the whole quantity; pro rata, to the cent, for part of it). The
---     engine needs no extra parameter for that. An outbound reversal of a receipt (purchase_return, cancelling a receipt) is an
---     issue at the CURRENT average: the document posts the difference to the original amount to its variance account itself.
+--     Invariants: (1) the inventory ledger = sum of stock_value_base exactly (documents post cost_amount), in transit or not,
+--     and goods_in_transit = the sum of the open in-transit amounts; (2) Q >= 0 => |V - Q x A| <= 0.01 FOR |Q| < 1e8 (the
+--     supported range; beyond it the bound is 0.005 + Q x 5e-11 because A has 10 decimals, invariants 1 and 3 stay exact);
+--     (3) Q = 0 => V = 0. An issue costs at A and ignores p_unit_cost_base. A receipt without a cost (null) takes the current
+--     average (count gains); with no cost known it costs 0 and warns ZERO_COST, and so does an issue of an item that never had a
+--     cost. A receipt priced by p_cost_amount or without a cost does not change last_cost_base.
+--     p_cost_amount (inbound only, >= 0 at money scale, excluding p_unit_cost_base, refused for the transit warehouse): the
+--     caller states the exact amount; cost_amount = it, c = round(p_cost_amount / q, 10) feeds the average and the negative-stock
+--     targets. It is how a transfer receipt takes its share of the amount sent and how a return takes back the original amount.
+--     REVERSAL CONTRACT: moves never change. A document that cancels a move makes the opposite move. An inbound reversal of an
+--     issue (sale_return) passes p_cost_amount = the original issue's |cost_amount| (or its prorated part; for the last partial
+--     return the remaining amount, so the parts add up exactly): the value then goes back by exactly what was posted. An
+--     outbound reversal of a receipt (purchase_return, cancelling a receipt) is an issue at the CURRENT average: the document
+--     posts the difference to the original amount to its variance account itself.
+--     No error of the engine carries a cost figure: an amount, cost or average that cannot be stored is refused with
+--     VALIDATION_FAILED {field: cost_amount, code: overflow} and the average is clamped at 0 (never a CHECK violation).
 --  D. Lock order: documents lock their own header row first, then private.lock_items(items) in ascending id (select ... for
---     update on public.items), then the engine takes the item row itself (for update, re-entrant: a no-op after lock_items; ruling
---     R18, so a single-item document cannot race item_upsert), then the item_costs row (for update), the balance rows, the
---     period (for share) and the sequence row last (post_journal). No T002 RPC ever waits for an item or a stock row while
---     holding accounting locks, so no cycle exists.
+--     no key update on public.items), then the engine takes the item row itself (for no key update, re-entrant: a no-op after
+--     lock_items; ruling R18, so a single-item document cannot race item_upsert), then the item_costs row (for update), the
+--     balance rows, the period (for share) and the sequence row last (post_journal). FOR NO KEY UPDATE, not FOR UPDATE: a
+--     document that inserted a row referencing the item first (a batch, a line) holds FOR KEY SHARE on it, which FOR UPDATE would
+--     deadlock against another such document (ruling R18 follow-up I-N1); NO KEY UPDATE does not conflict with KEY SHARE, but it
+--     conflicts with itself and with the FOR UPDATE that item_upsert, barcode_generate and branch_price_set take on the item
+--     row, so the track_batches / base unit / kind guard of item_upsert is still serialised against the engine. No T002 RPC
+--     ever waits for an item or a stock row while holding accounting locks, so no cycle exists.
 --  E. Expired batches: an issue of type sale or transfer_out from a batch whose expiry_date is before the move's date (company
 --     timezone) warns EXPIRED_BATCH, or is refused with EXPIRED_BATCH when companies.settings.expired_batch_policy = 'block'
 --     (anything else = warn). Write-offs, count adjustments and returns are never blocked. allocate_fefo under 'block' skips
@@ -209,7 +230,7 @@ create policy item_warehouse_settings_select on public.item_warehouse_settings f
 create policy stock_balances_select on public.stock_balances for select to authenticated
   using (exists (select 1 from public.warehouses w
                   where w.company_id = stock_balances.company_id and w.id = stock_balances.warehouse_id
-                    and private.can_access_branch(w.company_id, w.branch_id)));
+                    and (select private.can_access_branch(w.company_id, w.branch_id))));
 create policy stock_moves_select on public.stock_moves for select to authenticated
   using ((select private.can_access_branch(company_id, branch_id)));
 -- costs: the permission, plus (for a move's cost) the right to see the move
@@ -229,7 +250,7 @@ select m.id, m.company_id, m.branch_id, m.warehouse_id, m.item_id, m.batch_id, m
        c.unit_cost_base, c.cost_amount, c.cost_diff_amount, c.journal_entry_id
   from public.stock_moves m
   join public.stock_move_costs c on c.company_id = m.company_id and c.move_id = m.id
- where private.has_permission(m.company_id, 'inventory.cost.view');
+ where (select private.has_permission(m.company_id, 'inventory.cost.view'));
 revoke all on public.v_stock_moves_costed from public, anon, authenticated;
 grant select on public.v_stock_moves_costed to authenticated;
 
@@ -249,7 +270,8 @@ $$;
 revoke execute on function private.audit_strip(jsonb) from public, anon, authenticated;
 
 -- ================================================================ private.lock_items
--- Locks the item rows in ascending id order. Every document that moves more than one item calls it before its first move, so two
+-- Locks the item rows (FOR NO KEY UPDATE: it does not conflict with the KEY SHARE that rows referencing the item take, see
+-- decision D) in ascending id order. Every document that moves more than one item calls it before its first move, so two
 -- documents with the items [A, B] and [B, A] queue instead of deadlocking.
 create or replace function private.lock_items(p_items uuid[])
 returns void
@@ -259,7 +281,7 @@ begin
   if p_items is null or cardinality(p_items) = 0 then
     return;
   end if;
-  perform 1 from public.items i where i.id = any (p_items) order by i.id for update;
+  perform 1 from public.items i where i.id = any (p_items) order by i.id for no key update;
 end $$;
 
 
@@ -268,17 +290,24 @@ end $$;
 -- cost-difference entry, in the caller's transaction. The caller has authorized the user and writes the document's own journal
 -- entry; it locks several items with private.lock_items first (the engine locks this item itself, re-entrantly).
 -- p_base_qty > 0 is a receipt, < 0 an issue (base unit, at most 6 decimals); p_unit_cost_base is the cost of a receipt (null = the
--- current average) and is ignored for an issue. Arithmetic: decision C above.
+-- current average) and is ignored for an issue; p_cost_amount (appended, default null) is the exact amount of a receipt: inbound
+-- only, >= 0 at money scale, mutually exclusive with p_unit_cost_base, refused for a transit-warehouse move. Arithmetic: decision C.
 -- CALLER CONTRACT: the document posts EXACTLY result.cost_amount to the `inventory` account key for this move (positive = Dr
 -- inventory, negative = Cr inventory) and the matching other side itself; the engine posts only the cost-difference entry.
+-- A move into or out of the TRANSIT warehouse is quantity only: cost_amount 0, nothing to post. Transfers (R19, Task 5): SEND =
+-- transfer_out of the source (issue, amount X) + transfer_in to transit, posting Dr goods_in_transit / Cr inventory X; RECEIVE =
+-- transfer_out of transit + transfer_in to the destination with p_cost_amount = the prorated part of X, posting Dr inventory /
+-- Cr goods_in_transit; the last receipt or the shortage write-off takes the remainder so goods_in_transit nets to exactly 0 per
+-- transfer line; this holds whenever send and receive are separate transactions, same-branch transfers included.
 -- Returns {move_id, cost_base, cost_amount, warnings: [{code, detail}]}. cost_base and cost_amount are cost data: a public RPC
 -- that passes them on must drop them for a caller without inventory.cost.view.
 -- Errors: VALIDATION_FAILED {errors:[{field, code}]} (fields: company_id, branch_id, warehouse_id, item_id, batch_id, base_qty,
--- unit_cost_base, move_type, source_type, source_id, at), EXPIRED_BATCH {batch_id, expiry_date}, and whatever post_journal raises
--- (PERIOD_CLOSED ...): the whole move is then undone.
+-- unit_cost_base, cost_amount (invalid | conflict | not_inbound | transit | overflow), move_type, source_type, source_id, at),
+-- EXPIRED_BATCH {batch_id, expiry_date}, and whatever post_journal raises (PERIOD_CLOSED ...): the whole move is then undone.
 create or replace function private.apply_stock_move(
   p_company uuid, p_branch uuid, p_warehouse uuid, p_item uuid, p_batch uuid, p_base_qty numeric,
-  p_unit_cost_base numeric, p_move_type text, p_source_type text, p_source_id uuid, p_source_line_id uuid, p_at timestamptz)
+  p_unit_cost_base numeric, p_move_type text, p_source_type text, p_source_id uuid, p_source_line_id uuid, p_at timestamptz,
+  p_cost_amount numeric default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -308,6 +337,7 @@ declare
   v_warnings jsonb := '[]'::jsonb;
   v_policy text;
   v_cost_null boolean := p_unit_cost_base is null;
+  v_transit boolean := false;   -- the move is into or out of the transit warehouse: quantity only
 begin
   -- ---------------------------------------------------------------- shape
   if p_company is null then
@@ -336,6 +366,15 @@ begin
   if p_unit_cost_base is not null and (p_unit_cost_base < 0 or p_unit_cost_base >= 1000000000000000000) then
     v_errors := v_errors || jsonb_build_object('field', 'unit_cost_base', 'code', 'invalid');
   end if;
+  if p_cost_amount is not null then
+    if p_unit_cost_base is not null then
+      v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'conflict');
+    elsif p_base_qty is not null and p_base_qty < 0 then
+      v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'not_inbound');
+    elsif p_cost_amount < 0 or p_cost_amount <> round(p_cost_amount, 2) or p_cost_amount >= 1000000000000000000 then
+      v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'invalid');
+    end if;
+  end if;
   if jsonb_array_length(v_errors) > 0 then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', v_errors)::text;
@@ -343,7 +382,7 @@ begin
 
   -- ---------------------------------------------------------------- the rows it refers to (all of this company)
   -- the item row is locked here (R18): what is checked below (kind, batch tracking) cannot change until this transaction ends
-  select * into v_item from public.items i where i.company_id = p_company and i.id = p_item for update;
+  select * into v_item from public.items i where i.company_id = p_company and i.id = p_item for no key update;
   if not found then
     v_errors := v_errors || jsonb_build_object('field', 'item_id', 'code', 'not_found');
   elsif v_item.kind <> 'stock' then
@@ -352,6 +391,11 @@ begin
   select * into v_wh from public.warehouses w where w.company_id = p_company and w.id = p_warehouse;
   if not found then
     v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'not_found');
+  else
+    v_transit := v_wh.kind = 'transit';
+    if v_transit and p_cost_amount is not null then
+      v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'transit');
+    end if;
   end if;
   if not exists (select 1 from public.branches b where b.company_id = p_company and b.id = p_branch) then
     v_errors := v_errors || jsonb_build_object('field', 'branch_id', 'code', 'not_found');
@@ -381,7 +425,7 @@ begin
   v_n := abs(p_base_qty);
 
   -- ---------------------------------------------------------------- expired batch (issues for sale or transfer only)
-  if not v_in and p_move_type in ('sale', 'transfer_out') and v_batch.id is not null
+  if not v_in and not v_transit and p_move_type in ('sale', 'transfer_out') and v_batch.id is not null
      and v_batch.expiry_date is not null and v_batch.expiry_date < v_date then
     select c.settings ->> 'expired_batch_policy' into v_policy from public.companies c where c.id = p_company;
     if v_policy = 'block' then
@@ -393,63 +437,85 @@ begin
   end if;
 
   -- ---------------------------------------------------------------- the cost row (lock) and the company quantity
-  insert into public.item_costs (company_id, item_id) values (p_company, p_item) on conflict (item_id) do nothing;
-  select * into v_cost from public.item_costs ic where ic.item_id = p_item and ic.company_id = p_company for update;
-  v_a := v_cost.avg_cost_base;
-  v_val := v_cost.stock_value_base;
-  select coalesce(sum(sb.qty), 0) into v_q from public.stock_balances sb where sb.company_id = p_company and sb.item_id = p_item;
-
-  -- ---------------------------------------------------------------- cost, amount and the new average and value (decision C)
-  if not v_in then
-    v_c := v_a;
-    if v_a = 0 and v_cost.last_cost_base is null then
-      v_warnings := v_warnings || jsonb_build_object('code', 'ZERO_COST', 'detail', jsonb_build_object('item_id', p_item));
-    end if;
-    if v_q <= 0 then
-      v_amt := round(v_n * v_a, 2);
-      v_val_new := v_val - v_amt;
-      v_avg := v_a;
-    elsif v_q - v_n > 0 then
-      v_amt := round(v_n * v_a, 2);
-      v_val_new := v_val - v_amt;
-      v_avg := case when p_move_type = 'transfer_out' then v_a else greatest(round(v_val_new / (v_q - v_n), 10), 0) end;
-    elsif v_q - v_n = 0 then
-      v_amt := v_val;
-      v_val_new := 0;
-      v_avg := v_a;
-    else
-      v_neg := round((v_n - v_q) * v_a, 2);
-      v_amt := v_val + v_neg;
-      v_val_new := - v_neg;
-      v_avg := v_a;
-    end if;
-    v_amt := - v_amt;
+  if v_transit then
+    -- quantity only (R19): no amount, and V, A, Q and the last cost are not touched; the cost row keeps the average for information
+    select ic.avg_cost_base into v_c from public.item_costs ic where ic.item_id = p_item and ic.company_id = p_company;
+    v_c := coalesce(v_c, 0);
+    v_amt := 0;
   else
-    v_c := p_unit_cost_base;
-    if v_c is null then
+    insert into public.item_costs (company_id, item_id) values (p_company, p_item) on conflict (item_id) do nothing;
+    select * into v_cost from public.item_costs ic where ic.item_id = p_item and ic.company_id = p_company for update;
+    v_a := v_cost.avg_cost_base;
+    v_val := v_cost.stock_value_base;
+    -- Q: the normal warehouses only; the stock in transit is not part of the cost quantity
+    select coalesce(sum(sb.qty), 0) into v_q
+      from public.stock_balances sb
+      join public.warehouses w on w.company_id = sb.company_id and w.id = sb.warehouse_id
+     where sb.company_id = p_company and sb.item_id = p_item and w.kind <> 'transit';
+
+    -- -------------------------------------------------------------- cost, amount and the new average and value (decision C)
+    if not v_in then
       v_c := v_a;
-      if v_c = 0 then
+      if v_a = 0 and v_cost.last_cost_base is null then
         v_warnings := v_warnings || jsonb_build_object('code', 'ZERO_COST', 'detail', jsonb_build_object('item_id', p_item));
       end if;
-    end if;
-    v_c := round(v_c, 10);
-    v_amt := round(p_base_qty * v_c, 2);
-    if v_q >= 0 then
-      v_val_new := v_val + v_amt;
-      v_avg := round(v_val_new / (v_q + p_base_qty), 10);
-    else
-      if v_q + p_base_qty > 0 then
-        v_target := round((v_q + p_base_qty) * v_c, 2);
-        v_avg := v_c;
-      elsif v_q + p_base_qty = 0 then
-        v_target := 0;
+      if v_q <= 0 then
+        v_amt := round(v_n * v_a, 2);
+        v_val_new := v_val - v_amt;
+        v_avg := v_a;
+      elsif v_q - v_n > 0 then
+        v_amt := round(v_n * v_a, 2);
+        v_val_new := v_val - v_amt;
+        v_avg := greatest(round(v_val_new / (v_q - v_n), 10), 0);
+      elsif v_q - v_n = 0 then
+        v_amt := v_val;
+        v_val_new := 0;
         v_avg := v_a;
       else
-        v_target := round((v_q + p_base_qty) * v_a, 2);
+        v_neg := round((v_n - v_q) * v_a, 2);
+        v_amt := v_val + v_neg;
+        v_val_new := - v_neg;
         v_avg := v_a;
       end if;
-      v_diff := v_target - (v_val + v_amt);
-      v_val_new := v_target;
+      v_amt := - v_amt;
+    else
+      if p_cost_amount is not null then
+        v_c := round(p_cost_amount / p_base_qty, 10);
+        v_amt := p_cost_amount;
+      else
+        v_c := p_unit_cost_base;
+        if v_c is null then
+          v_c := v_a;
+          if v_c = 0 then
+            v_warnings := v_warnings || jsonb_build_object('code', 'ZERO_COST', 'detail', jsonb_build_object('item_id', p_item));
+          end if;
+        end if;
+        v_c := round(v_c, 10);
+        v_amt := round(p_base_qty * v_c, 2);
+      end if;
+      if v_q >= 0 then
+        v_val_new := v_val + v_amt;
+        v_avg := greatest(round(v_val_new / (v_q + p_base_qty), 10), 0);
+      else
+        if v_q + p_base_qty > 0 then
+          v_target := round((v_q + p_base_qty) * v_c, 2);
+          v_avg := v_c;
+        elsif v_q + p_base_qty = 0 then
+          v_target := 0;
+          v_avg := v_a;
+        else
+          v_target := round((v_q + p_base_qty) * v_a, 2);
+          v_avg := v_a;
+        end if;
+        v_diff := v_target - (v_val + v_amt);
+        v_val_new := v_target;
+      end if;
+    end if;
+    -- nothing that cannot be stored reaches a column (a raw overflow or CHECK error would print cost figures)
+    if abs(v_amt) >= 1000000000000000000 or abs(v_val_new) >= 1000000000000000000 or abs(v_diff) >= 1000000000000000000
+       or abs(v_avg) >= 100000000000000000000 or abs(v_c) >= 100000000000000000000 then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'cost_amount', 'code', 'overflow')))::text;
     end if;
   end if;
 
@@ -465,12 +531,14 @@ begin
   values (v_move, p_company, p_branch, p_warehouse, p_item, p_batch, p_at, p_base_qty, p_move_type,
           p_source_type, p_source_id, p_source_line_id, auth.uid());
 
-  update public.item_costs ic
-     set avg_cost_base = v_avg,
-         stock_value_base = v_val_new,
-         last_cost_base = case when v_in and not v_cost_null then v_c else ic.last_cost_base end,
-         updated_at = now()
-   where ic.item_id = p_item and ic.company_id = p_company;
+  if not v_transit then
+    update public.item_costs ic
+       set avg_cost_base = v_avg,
+           stock_value_base = v_val_new,
+           last_cost_base = case when v_in and not v_cost_null then v_c else ic.last_cost_base end,
+           updated_at = now()
+     where ic.item_id = p_item and ic.company_id = p_company;
+  end if;
 
   -- ---------------------------------------------------------------- balancing cost-difference entry (receipt after a negative balance)
   if v_diff <> 0 then
@@ -606,5 +674,5 @@ begin
 end $$;
 
 revoke execute on function private.stock_ledger_guard(), private.lock_items(uuid[]),
-  private.apply_stock_move(uuid, uuid, uuid, uuid, uuid, numeric, numeric, text, text, uuid, uuid, timestamptz),
+  private.apply_stock_move(uuid, uuid, uuid, uuid, uuid, numeric, numeric, text, text, uuid, uuid, timestamptz, numeric),
   private.allocate_fefo(uuid, uuid, uuid, numeric, date) from public, anon, authenticated;

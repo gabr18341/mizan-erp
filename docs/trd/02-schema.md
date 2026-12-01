@@ -113,9 +113,9 @@ stock_adjustments   company_id, warehouse_id, number, reason ('expired','damaged
                     status, notes                      -- الإتلاف/الهالك
 stock_adjustment_lines adjustment_id, item_id, batch_id, qty, notes
 ```
-- «بضاعة في الطريق»: مخزن افتراضي نظامي واحد لكل شركة (`warehouses.kind = 'transit'`) **[قرار تقني]**؛ الإرسال يحوّل إليه والاستلام يحوّل منه، فيبقى منطق الحركات موحداً.
+- «بضاعة في الطريق»: مخزن افتراضي نظامي واحد لكل شركة (`warehouses.kind = 'transit'`) **[قرار تقني]**؛ الإرسال يحوّل إليه والاستلام يحوّل منه، فيبقى منطق الحركات موحداً. **[R19، T003 Task 3 جولة 2]** البضاعة في الطريق **كمية فقط**: ليست جزءاً من `stock_value_base` ولا من كمية التكلفة Q؛ كل حركة إلى المخزن الانتقالي أو منه `cost_amount = 0` ولا تلمس القيمة ولا المتوسط. الإرسال: مدين `goods_in_transit` / دائن `inventory` بمبلغ الصادر؛ الاستلام: مدين `inventory` / دائن `goods_in_transit` بالجزء المتناسب (`p_cost_amount`)، وآخر استلام أو شطب العجز يأخذ المتبقي (التفصيل في 03 §5).
 - `stock_balances` يُحدّث فقط من `private.apply_stock_move()` داخل معاملة الترحيل.
-- **دقة التكلفة [قرار تقني، T003 Task 3]:** المتوسط `numeric(30,10)` لا `(20,6)` ويُشتق من القيمة: `A = V / Q` (V = `stock_value_base` بخانتين)، فالدفاتر تتطابق مع القيمة بالسنت لا بالتقريب. الكميات تبقى `numeric(20,6)`. `record_id` في `audit.log` فارغ لجداول `item_costs` و`stock_move_costs` و`item_warehouse_settings` (لا عمود `id`).
+- **دقة التكلفة [قرار تقني، T003 Task 3]:** المتوسط `numeric(30,10)` لا `(20,6)` ويُشتق من القيمة: `A = V / Q` (V = `stock_value_base` بخانتين)، فالدفاتر تتطابق مع القيمة بالسنت لا بالتقريب. الكميات تبقى `numeric(20,6)`. المدى المدعوم لثابت الدقة (2): |Q| < 10⁸ بالوحدة الأساسية (خارجه الحد 0.005 + Q×5×10⁻¹¹). `record_id` في `audit.log` فارغ لجداول `item_costs` و`stock_move_costs` و`item_warehouse_settings` (لا عمود `id`).
 - **سرية التكلفة:** المتوسط وتكلفة الحركة وقيمة المخزون لا يراها إلا من يملك `inventory.cost.view`؛ لا يحمل أي جدول أو view أنشأته T003 عمود تكلفة لمن لا يملكه. `private.audit_strip` يحذف مفاتيح التكلفة الستة (`avg_cost_base, last_cost_base, unit_cost_base, cost_diff_amount, stock_value_base, cost_amount`) بالاسم لكل الجداول (أسماء محجوزة) من صفوف `audit.log` لأن `audit_log_list` لمن يملك `audit.view` فقط.
 
 ## 3. المبيعات ونقطة البيع (PRD 04)

@@ -370,7 +370,7 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.inv_new('cat6@x.test'); c uuid := (r ->> 'company')::uuid; v_o uuid := (r ->> 'user')::uuid;
   v_piece uuid := (r ->> 'piece')::uuid; v_carton uuid := (r ->> 'carton')::uuid; v_kg uuid := (r ->> 'kg')::uuid;
-  v_id uuid; e jsonb;
+  v_id uuid; e jsonb; v_svc uuid;
 begin
   perform tests.set_claims(v_o);
   v_id := (public.item_upsert(c, tests.inv_item('M1', v_piece, jsonb_build_object('units',
@@ -379,6 +379,10 @@ begin
   perform public.item_upsert(c, jsonb_build_object('id', v_id, 'track_batches', true));
   perform public.item_upsert(c, jsonb_build_object('id', v_id, 'track_batches', false));
   return next pass('track_batches can change while the item has no moves');
+  -- the kind guard only closes stock -> non-stock: a service may become a stock item (it has no stock moves)
+  v_svc := (public.item_upsert(c, tests.inv_item('M1S', v_piece, '{"kind":"service"}'::jsonb)) ->> 'id')::uuid;
+  perform public.item_upsert(c, jsonb_build_object('id', v_svc, 'kind', 'stock'));
+  return next is((select kind from public.items where id = v_svc), 'stock', 'service -> stock is allowed (review minor 3)');
 
   -- a real stock move of M1 through the Task 3 engine (the guard reads public.stock_moves)
   perform private.apply_stock_move(c, (r ->> 'branch')::uuid, (select id from public.warehouses where company_id = c and kind = 'normal'),

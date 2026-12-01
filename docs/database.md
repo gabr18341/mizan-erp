@@ -990,7 +990,7 @@ erDiagram
 
 1. لكل `journal_entries`: مجموع `debit` = مجموع `credit` في سطورها.
 2. لكل (مخزن، صنف، تشغيلة): `stock_balances.qty` = مجموع `stock_moves.qty`.
-3. رصيد حساب `inventory` في القيود المرحّلة = مجموع `item_costs.stock_value_base` **بالتمام** (حين يرحّل كل مستند `cost_amount` الذي أعاده المحرك)، و`stock_value_base` تساوي `qty × avg_cost_base` بفارق ≤ 0.01 لكل صنف رصيده ≥ 0، وتساوي 0 حين الكمية 0.
+3. رصيد حساب `inventory` في القيود المرحّلة = مجموع `item_costs.stock_value_base` **بالتمام** (حين يرحّل كل مستند `cost_amount` الذي أعاده المحرك، والبضاعة في الطريق بينها: إرسالها مدين `goods_in_transit` / دائن `inventory` والاستلام عكسه، ورصيد `goods_in_transit` = مجموع المبالغ المفتوحة ويعود صفراً تاماً)، و`stock_value_base` تساوي `Q × avg_cost_base` بفارق ≤ 0.01 لكل صنف Q ≥ 0 وحجمه < 10⁸ (Q = كمية المخازن العادية، لا الانتقالي)، وتساوي 0 حين Q = 0.
 4. رصيد كل عميل/مورد في `journal_lines` (حسب `party_id`) = كشف حسابه.
 5. لكل مستند مرحّل: قيد واحد فقط (`unique(company_id, source_type, source_id)` على القيود المرحّلة).
 6. لكل فاتورة جهاز: `client_uuid` لا يتكرر (`unique(company_id, client_uuid)`).
