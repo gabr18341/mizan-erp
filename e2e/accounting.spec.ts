@@ -316,6 +316,42 @@ test.describe("accounting flows (need the database)", () => {
     await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(0);
   });
 
+  test("batch 1 saved but its answer lost: rows locked at batch 1, «تابع الاستيراد» replays it and finishes (F1/F3)", async ({ page }) => {
+    const companyUrl = await ownerWithCompany(page, "obl");
+    await page.goto(`${companyUrl}/accounting/opening`);
+    await page.getByLabel("لصق من جدول").fill("1111\t\t1000\t\n3111\t\t\t400\n2111\t\t\t300");
+    await page.getByRole("button", { name: "حوّل إلى سطور" }).click();
+    await page.getByRole("button", { name: "افحص" }).click();
+    await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
+    // every apply call of batch 1 reaches the server (and commits / replays) but its answer never reaches the browser
+    let lost = 0;
+    await page.route("**/*", async (route) => {
+      const r = route.request();
+      if (r.method() === "POST" && /"batchNo":1\b/.test(r.postData() ?? "")) {
+        await route.fetch();
+        lost++;
+        await route.abort("connectionreset");
+        return;
+      }
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "طبّق", exact: true }).click();
+    await page.getByRole("dialog", { name: "طبّق" }).getByRole("button", { name: "طبّق" }).click();
+    await expect(page.getByTestId("opening-interrupted")).toContainText("ربما حُفظت الدفعة الأولى وربما لا", { timeout: 30_000 });
+    expect(lost).toBeGreaterThanOrEqual(1);
+    await expect(page.getByLabel("مدين 1", { exact: true })).not.toBeEditable();
+    await expect(page.getByTestId("opening-locked")).toContainText("اضغط «تابع الاستيراد» أولاً");
+
+    await page.unroute("**/*");
+    await page.getByRole("button", { name: "تابع الاستيراد" }).click();
+    // batch 1 is replayed (not posted twice), batch 2 is posted: two entries in all
+    await expect(page.getByText(/طُبّقت الأرصدة الافتتاحية في قيدين/)).toBeVisible({ timeout: 30_000 });
+    await page.goto(`${companyUrl}/accounting/reports/trial-balance`);
+    await expect(page.getByText("الميزان متوازن")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("row").filter({ hasText: "1111" }).first()).toContainText("1,000.00");
+    await expect(page.getByRole("row").filter({ hasText: "1111" }).first()).not.toContainText("2,000.00");
+  });
+
   test("merchant «دفعت مصروف» shows «دفعت مصروف كهرباء» in latest activity, never «سند صرف»", async ({ page }) => {
     const companyUrl = await ownerWithCompany(page, "exp");
     await page.getByRole("link", { name: "دفعت مصروف" }).first().click();

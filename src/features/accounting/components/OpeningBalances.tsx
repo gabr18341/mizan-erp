@@ -21,11 +21,11 @@ import {
   OPENING_MAX_BATCHES,
   applyOpeningBalances,
   checkOpeningImport,
-  isImportConflict,
   planOpeningImport,
   rowsLocked,
   saveImport,
   settleStop,
+  stopCause,
 } from "./opening-import";
 import type { BatchCall, BatchResult, OpeningPlan, OpeningWarningData, RowError } from "./opening-import";
 
@@ -148,25 +148,17 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
       return;
     }
     setRowErrors(out.rowErrors);
-    if (isImportConflict(out.failure)) {
-      // the server no longer knows this import as ours (changed rows, undone): start over with a new check
-      saveImport(companyId, null);
+    // settleStop decides and forgets the saved import for every case but "stopped" (opening-import.ts)
+    const how = settleStop(companyId, out);
+    if (how === "conflict" || how === "edit") {
+      // conflict: the import is not ours any more; edit: batch 1 definitely refused, nothing of it in the books
       setPlan(null);
       setFailure(out.failure);
       setPhase({ kind: "idle" });
       return;
     }
-    if (out.failure && !out.failure.ok && out.failure.code === "DUPLICATE") {
-      saveImport(companyId, null);
+    if (how === "duplicate") {
       setAlreadyApplied(true);
-      setPhase({ kind: "idle" });
-      return;
-    }
-    if (settleStop(companyId, out) === "edit") {
-      // batch 1 got a definite refusal (DEFINITE_REFUSALS): nothing of this import is in the books, the rows can be
-      // corrected. Any other stop (lost answer, UNKNOWN) keeps the plan and locks the rows for a safe resume.
-      setPlan(null);
-      setFailure(out.failure);
       setPhase({ kind: "idle" });
       return;
     }
@@ -189,7 +181,9 @@ export function OpeningBalances({ companyId, blockedCodes = [], isOwner = false,
   // part of the import is in the books: the rest is applied as checked, so the rows cannot change here
   const locked = rowsLocked(phase);
   const frozen = busy || locked;
-  const serverError = phase.kind === "stopped" ? failText(phase.failure) : failText(failure)
+  const cause = phase.kind === "stopped" ? stopCause(phase.failure) : null;
+  const serverError = cause ? t(`stoppedBecause.${cause}`)
+    : phase.kind === "stopped" ? failText(phase.failure) : failText(failure)
     ?? (failure && !failure.ok && failure.code === "NETWORK" ? message({ ok: false, code: "UNKNOWN" }) : null);
 
   return (

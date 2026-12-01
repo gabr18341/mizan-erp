@@ -171,44 +171,66 @@ export async function checkOpeningImport<R>(companyId: string, rows: R[], batchS
 /**
  * Rows are locked whenever the import stopped: «تابع الاستيراد» sends the batches exactly as checked (same import id,
  * same rows), so an edit there would be silently ignored. This holds at batch 1 too: after a lost answer the server may
- * have saved batch 1, and only the same rows replay it safely. Changing rows then needs the owner's undo (or, when the
- * server answered that nothing was saved, the screen goes back to editing on its own, see stopAfterFailure).
+ * have saved batch 1, and only the same rows replay it safely. The screen goes back to editing on its own only through
+ * settleStop: a conflict (the import is not ours any more), DUPLICATE (already applied), or a refusal of batch 1 in
+ * DEFINITE_REFUSALS; otherwise changing rows needs «تابع الاستيراد» to finish and then the owner's undo.
  */
 export const rowsLocked = (phase: { kind: string }): boolean => phase.kind === "stopped";
 
 /**
- * Error codes that opening_balances_apply only answers when Postgres raised (so the batch was rolled back) or the request
- * was refused before reaching it: authorize (NOT_AUTHENTICATED incl. HTTP 401, NOT_A_MEMBER, INSUFFICIENT_PERMISSION,
- * BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY), the rate limit (PT429 / HTTP 429), shape, order, conflict and row checks
- * and the engine's validation (VALIDATION_FAILED, also the action's own zod check), "already applied" (DUPLICATE), the
- * period check (PERIOD_CLOSED) and the balance check (UNBALANCED_ENTRY). Anything else -- above all UNKNOWN, which the
- * repository also returns for a lost connection or a gateway 5xx AFTER Postgres may have committed -- is ambiguous.
+ * Refusals that prove NOTHING of this import is in the books when they answer batch 1. opening_balances_apply checks a
+ * resend of an applied batch (replay: the stored result is returned) BEFORE these, so a batch 1 saved by an earlier,
+ * unanswered attempt would have been replayed, not refused:
+ *  - VALIDATION_FAILED (row, fiscal-year and engine checks; the action's zod check fails the same payload every time;
+ *    import_id/batch_count conflicts are handled before, see settleStop),
+ *  - PERIOD_CLOSED and UNBALANCED_ENTRY (raised in post_journal, or at commit by the deferred balance check, which aborts
+ *    the commit).
+ * NOT in the list on purpose: the codes raised before the replay lookup -- authorize (NOT_AUTHENTICATED, NOT_A_MEMBER,
+ * INSUFFICIENT_PERMISSION, BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY), the rate limit (RATE_LIMITED), also the action's
+ * session check and a gateway 401/429 -- can answer a resend of a batch 1 that is already committed; UNKNOWN (also a lost
+ * connection or a gateway 5xx after a possible commit) and any other code are ambiguous. DUPLICATE is handled by
+ * settleStop before this list.
  */
-export const DEFINITE_REFUSALS: ReadonlySet<string> = new Set([
-  "VALIDATION_FAILED", "NOT_AUTHENTICATED", "NOT_A_MEMBER", "INSUFFICIENT_PERMISSION", "BRANCH_OUT_OF_SCOPE",
-  "SUBSCRIPTION_READ_ONLY", "RATE_LIMITED", "DUPLICATE", "PERIOD_CLOSED", "UNBALANCED_ENTRY",
-]);
+export const DEFINITE_REFUSALS: ReadonlySet<string> = new Set(["VALIDATION_FAILED", "PERIOD_CLOSED", "UNBALANCED_ENTRY"]);
 
 /**
- * How an apply that stopped is shown. `edit` (rows editable again, plan and saved import dropped) ONLY when batch 1 got a
- * definite refusal: nothing of this import can be in the books (a batch 1 saved earlier would have been replayed, not
- * refused). Every other stop -- a lost answer, UNKNOWN, any code not in DEFINITE_REFUSALS, or a stop after batch 1 -- is
- * `stopped`: the plan is kept, the rows locked, and «تابع الاستيراد» replays safely with the same import id and rows.
- * Batches after the first have no `edit` branch (part of the import is in the books).
+ * `edit` (rows editable again, plan and saved import dropped) ONLY when batch 1 got a refusal in DEFINITE_REFUSALS that
+ * is not an import conflict. Every other stop -- a lost answer, UNKNOWN, an access/subscription/rate refusal, any other
+ * code, or a stop after batch 1 -- is `stopped`: plan kept, rows locked, «تابع الاستيراد» replays safely.
  */
 export function stopAfterFailure(out: { nextBatch: number; failure?: BatchResult }): "stopped" | "edit" {
   const f = out.failure;
-  return out.nextBatch === 1 && !!f && !f.ok && DEFINITE_REFUSALS.has(f.code) ? "edit" : "stopped";
+  return out.nextBatch === 1 && !!f && !f.ok && DEFINITE_REFUSALS.has(f.code) && !isImportConflict(f) ? "edit" : "stopped";
 }
 
+export type StopResolution = "conflict" | "duplicate" | "edit" | "stopped";
+
 /**
- * Settles a stopped apply for the screen: `edit` forgets the saved import (nothing of it is in the books); `stopped` keeps
- * it (and the caller keeps the plan) so «تابع الاستيراد», also after a reload, replays with the same import id.
+ * What the screen does with a stopped apply (OpeningBalances.run follows it verbatim):
+ *  - conflict: the server no longer accepts this import id as ours -> idle, plan and saved import dropped, check again;
+ *  - duplicate: the year already has its opening (another import) -> idle, «طُبّقت… من قبل», saved import dropped;
+ *  - edit: a definite refusal of batch 1 (stopAfterFailure) -> idle, plan and saved import dropped, rows editable;
+ *  - stopped: everything else -> plan and saved import KEPT, rows locked, «تابع الاستيراد».
  */
-export function settleStop(companyId: string, out: { nextBatch: number; failure?: BatchResult }): "stopped" | "edit" {
-  const how = stopAfterFailure(out);
-  if (how === "edit") saveImport(companyId, null);
+export function settleStop(companyId: string, out: { nextBatch: number; failure?: BatchResult }): StopResolution {
+  const f = out.failure;
+  const how: StopResolution = isImportConflict(f) ? "conflict"
+    : f && !f.ok && f.code === "DUPLICATE" ? "duplicate"
+    : stopAfterFailure(out);
+  if (how !== "stopped") saveImport(companyId, null);
   return how;
+}
+
+/** Why a stopped import could not go on, when the cause is on the user's side (shown with what to do next). */
+export function stopCause(failure: BatchResult | undefined): "session" | "rateLimited" | "permission" | "readOnly" | null {
+  if (!failure || failure.ok) return null;
+  switch (failure.code) {
+    case "NOT_AUTHENTICATED": return "session";
+    case "RATE_LIMITED": return "rateLimited";
+    case "INSUFFICIENT_PERMISSION": case "NOT_A_MEMBER": case "BRANCH_OUT_OF_SCOPE": return "permission";
+    case "SUBSCRIPTION_READ_ONLY": return "readOnly";
+    default: return null;
+  }
 }
 
 export type ApplyOutcome =

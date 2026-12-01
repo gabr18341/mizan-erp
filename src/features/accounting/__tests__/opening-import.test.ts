@@ -14,6 +14,7 @@ import {
   saveImport,
   settleStop,
   stopAfterFailure,
+  stopCause,
   validateOpeningPlan,
 } from "../components/opening-import";
 import type { BatchCall, BatchPayload, BatchResult } from "../components/opening-import";
@@ -316,13 +317,18 @@ describe("rowsLocked / stopAfterFailure (I2, F1)", () => {
     expect(stopAfterFailure({ nextBatch: 3, failure: { ok: false, code } })).toBe("stopped");
   });
 
-  it("the allow-list is exactly the refusals the RPC raises before anything is committed", () => {
-    expect([...DEFINITE_REFUSALS].sort()).toEqual(["BRANCH_OUT_OF_SCOPE", "DUPLICATE", "INSUFFICIENT_PERMISSION",
-      "NOT_AUTHENTICATED", "NOT_A_MEMBER", "PERIOD_CLOSED", "RATE_LIMITED", "SUBSCRIPTION_READ_ONLY", "UNBALANCED_ENTRY",
-      "VALIDATION_FAILED"]);
+  it("the allow-list is exactly the refusals raised AFTER the replay lookup (a saved batch 1 would be replayed)", () => {
+    expect([...DEFINITE_REFUSALS].sort()).toEqual(["PERIOD_CLOSED", "UNBALANCED_ENTRY", "VALIDATION_FAILED"]);
   });
 
-  it.each(["UNKNOWN", "NETWORK", "NOT_FOUND", "DOCUMENT_NOT_DRAFT", "SOMETHING_NEW"])(
+  it("an import conflict is never edit (it is its own resolution)", () => {
+    const conflict: BatchResult = { ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "import_id", code: "conflict" }] } };
+    expect(stopAfterFailure({ nextBatch: 1, failure: conflict })).toBe("stopped");
+  });
+
+  it.each(["UNKNOWN", "NETWORK", "NOT_FOUND", "DOCUMENT_NOT_DRAFT", "SOMETHING_NEW", "DUPLICATE",
+           "NOT_AUTHENTICATED", "NOT_A_MEMBER", "INSUFFICIENT_PERMISSION", "BRANCH_OUT_OF_SCOPE", "SUBSCRIPTION_READ_ONLY",
+           "RATE_LIMITED"])(
     "%s at batch 1 => stopped (Postgres may have committed): rows locked, plan kept", (code) => {
       expect(stopAfterFailure({ nextBatch: 1, failure: { ok: false, code } })).toBe("stopped");
     });
@@ -363,6 +369,65 @@ describe("settleStop (F2)", () => {
     saveImport(C, { importId: IMPORT, fingerprint: "f", batchSize: 2, batchCount: 2, applied: 0 });
     expect(settleStop(C, { nextBatch: 1, failure: { ok: false, code } })).toBe("edit");
     expect(loadSavedImport(C)).toBeNull();
+  });
+
+  it.each(["NOT_AUTHENTICATED", "NOT_A_MEMBER", "INSUFFICIENT_PERMISSION", "BRANCH_OUT_OF_SCOPE", "SUBSCRIPTION_READ_ONLY",
+           "RATE_LIMITED", "UNKNOWN"])("%s at batch 1: stopped, the saved import KEPT (raised before the replay lookup)", (code) => {
+    saveImport(C, { importId: IMPORT, fingerprint: "f", batchSize: 2, batchCount: 2, applied: 0 });
+    expect(settleStop(C, { nextBatch: 1, failure: { ok: false, code } })).toBe("stopped");
+    expect(loadSavedImport(C)?.importId).toBe(IMPORT);
+  });
+
+  it("conflict and DUPLICATE are their own resolutions and forget the saved import", () => {
+    saveImport(C, { importId: IMPORT, fingerprint: "f", batchSize: 2, batchCount: 2, applied: 1 });
+    expect(settleStop(C, { nextBatch: 2, failure: { ok: false, code: "VALIDATION_FAILED",
+      detail: { errors: [{ field: "batch_count", code: "conflict" }] } } })).toBe("conflict");
+    expect(loadSavedImport(C)).toBeNull();
+    saveImport(C, { importId: IMPORT, fingerprint: "f", batchSize: 2, batchCount: 2, applied: 0 });
+    expect(settleStop(C, { nextBatch: 1, failure: { ok: false, code: "DUPLICATE" } })).toBe("duplicate");
+    expect(loadSavedImport(C)).toBeNull();
+  });
+
+  it.each([["RATE_LIMITED", "rateLimited"], ["NOT_AUTHENTICATED", "session"]] as const)(
+    "F3: an unanswered attempt of batch 1 (committed, answer lost), then %s in the same run => stopped, plan and saved import kept",
+    async (code, cause) => {
+      const list = rows(3);
+      const plan = planOpeningImport(list, { batchSize: 2, importId: IMPORT });
+      saveImport(C, { importId: IMPORT, fingerprint: plan.fingerprint, batchSize: 2, batchCount: 2, applied: 0 });
+      let n = 0;
+      const out = await applyOpeningBalances(plan, async () => (++n === 1 ? undefined : { ok: false, code }), { wait: noWait });
+      expect(n).toBe(2);
+      if (out.status !== "stopped") throw new Error("expected a stop");
+      expect(out).toMatchObject({ nextBatch: 1, failure: { code } });
+      expect(settleStop(C, out)).toBe("stopped");
+      expect(loadSavedImport(C)?.importId).toBe(IMPORT);
+      expect(stopCause(out.failure)).toBe(cause);
+    });
+
+  it("F3: resume after a stop at batch 1 refused with NOT_AUTHENTICATED (session ended) => still stopped; the next resume replays", async () => {
+    const list = rows(3);
+    const plan = planOpeningImport(list, { batchSize: 2, importId: IMPORT });
+    saveImport(C, { importId: IMPORT, fingerprint: plan.fingerprint, batchSize: 2, batchCount: 2, applied: 0 });
+    const lost = await applyOpeningBalances(plan, async () => undefined, { retries: 0, wait: noWait });
+    if (lost.status !== "stopped") throw new Error("expected a stop");
+    expect(settleStop(C, lost)).toBe("stopped");
+    const refused = await applyOpeningBalances(plan, async () => ({ ok: false, code: "NOT_AUTHENTICATED" }), { from: lost.nextBatch, wait: noWait });
+    if (refused.status !== "stopped") throw new Error("expected a stop");
+    expect(settleStop(C, refused)).toBe("stopped");
+    expect(stopCause(refused.failure)).toBe("session");
+    expect(loadSavedImport(C)?.importId).toBe(IMPORT);
+    const sent: number[] = [];
+    const done = await applyOpeningBalances(plan, async (p) => { sent.push(p.batchNo); return okRes({ replayed: p.batchNo === 1 }); },
+      { from: refused.nextBatch, wait: noWait });
+    expect(done.status).toBe("done");
+    expect(sent).toEqual([1, 2]);
+  });
+
+  it("stopCause names the user-side causes only", () => {
+    expect(stopCause({ ok: false, code: "SUBSCRIPTION_READ_ONLY" })).toBe("readOnly");
+    for (const code of ["INSUFFICIENT_PERMISSION", "NOT_A_MEMBER", "BRANCH_OUT_OF_SCOPE"]) expect(stopCause({ ok: false, code })).toBe("permission");
+    for (const code of ["UNKNOWN", "PERIOD_CLOSED", "VALIDATION_FAILED"]) expect(stopCause({ ok: false, code })).toBeNull();
+    expect(stopCause(undefined)).toBeNull();
   });
 
   it("a definite refusal after batch 1 keeps the saved import (part is in the books)", () => {
