@@ -383,20 +383,20 @@ isOneToOne: false
                   ]
                 },"opening_import_batches": {
                   Row: {
-                    "batch_count": number,"batch_no": number,"company_id": string,"created_at": string,"created_by": string,"entry_id": string,"fiscal_year_id": string,"import_id": string,"result": Json,"row_count": number,"rows_md5": string,"undone_at": string | null,"undone_by": string | null
+                    "batch_count": number,"batch_no": number,"company_id": string,"created_at": string,"created_by": string,"entry_id": string,"fiscal_year_id": string,"import_id": string,"result": NonNullable<Json>,"row_count": number,"rows_md5": string,"undone_at": string | null,"undone_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "batch_count": number,"batch_no": number,"company_id": string,"created_at"?: string,"created_by": string,"entry_id": string,"fiscal_year_id": string,"import_id": string,"result": Json,"row_count": number,"rows_md5": string,"undone_at"?: string | null,"undone_by"?: string | null
+                    "batch_count": number,"batch_no": number,"company_id": string,"created_at"?: string,"created_by": string,"entry_id": string,"fiscal_year_id": string,"import_id": string,"result": NonNullable<Json>,"row_count": number,"rows_md5": string,"undone_at"?: string | null,"undone_by"?: string | null
                   }
                   Update: {
-                    "batch_count"?: number,"batch_no"?: number,"company_id"?: string,"created_at"?: string,"created_by"?: string,"entry_id"?: string,"fiscal_year_id"?: string,"import_id"?: string,"result"?: Json,"row_count"?: number,"rows_md5"?: string,"undone_at"?: string | null,"undone_by"?: string | null
+                    "batch_count"?: number,"batch_no"?: number,"company_id"?: string,"created_at"?: string,"created_by"?: string,"entry_id"?: string,"fiscal_year_id"?: string,"import_id"?: string,"result"?: NonNullable<Json>,"row_count"?: number,"rows_md5"?: string,"undone_at"?: string | null,"undone_by"?: string | null
                   }
                   Relationships: [
                     {
       foreignKeyName: "opening_import_batches_company_id_entry_id_fkey"
       columns: ["company_id","entry_id"]
-isOneToOne: true
+isOneToOne: false
       referencedRelation: "journal_entries"
       referencedColumns: ["company_id","id"]
     },{
