@@ -95,6 +95,7 @@ all,521,52,الرواتب والأجور,Salaries & Wages,expense,true,debit,,ow
 all,5211,521,الرواتب والأجور,Salaries & Wages,expense,false,debit,salaries_expense,owner
 all,5212,521,البدلات والحوافز,Allowances & Bonuses,expense,false,debit,,owner
 all,5213,521,التأمينات الاجتماعية,Social Insurance,expense,false,debit,,owner
+all,5214,521,أجور نقدية,Cash Wages,expense,false,debit,,approved-addition
 all,522,52,مصروفات التشغيل,Operating Expenses,expense,true,debit,,owner
 all,5221,522,الإيجارات,Rent,expense,false,debit,,owner
 all,5222,522,الكهرباء والمياه,Electricity & Water,expense,false,debit,,owner

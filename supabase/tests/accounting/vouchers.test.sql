@@ -117,7 +117,7 @@ begin
   return next is(ca.currency, 'SDG', 'currency SDG');
   return next is(ca.is_active, true, 'active');
   return next is(ca.name, (select name_ar from public.accounts where id = ca.account_id), 'named like the account');
-  return next is((select count(*)::int from public.accounts where company_id = v_c), 122, 'still 122 accounts (1111 reused)');
+  return next is((select count(*)::int from public.accounts where company_id = v_c), 123, 'still 123 accounts (1111 reused)');
   return next is((select count(*)::int from public.account_mappings where company_id = v_c), 25, 'still the 25 company-level mappings');
   return next is((select count(*)::int from public.exchange_rates where company_id = v_c), 0, 'no usd_rate in the payload => no rate row');
 
@@ -161,7 +161,7 @@ begin
     'a branch-level cash mapping to the box');
   return next is(private.mapped_account(v_c, v_b2, 'cash'), a.id, 'mapped_account(branch, cash) = the branch box');
   return next is(private.mapped_account(v_c, v_main, 'cash'), tests.acc_id(v_c, 'cash'), 'the main branch still maps to 1111');
-  return next is((select count(*)::int from public.accounts where company_id = v_c), 123, 'one new account');
+  return next is((select count(*)::int from public.accounts where company_id = v_c), 124, 'one new account');
 
   v_b3 := (public.branch_upsert(v_c, '{"code":"B3","name_ar":"فرع بحري"}'::jsonb) ->> 'id')::uuid;
   return next is((select a2.code from public.cash_accounts c2 join public.accounts a2 on a2.id = c2.account_id where c2.branch_id = v_b3), '1114',

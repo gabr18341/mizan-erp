@@ -113,10 +113,10 @@ function csvTemplates() {
 
 const byCode = (rows) => [...rows].sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 
-test('CSV has 124 rows: 122 shared + 2 wholesale-only', () => {
+test('CSV has 125 rows: 123 shared + 2 wholesale-only', () => {
   const rows = parseCsv(read('docs/accounting/chart-of-accounts.csv'));
-  assert.equal(rows.length, 124);
-  assert.equal(rows.filter((r) => r.activity === 'all').length, 122);
+  assert.equal(rows.length, 125);
+  assert.equal(rows.filter((r) => r.activity === 'all').length, 123);
   assert.deepEqual(rows.filter((r) => r.activity === 'wholesale').map((r) => r.code).sort(), ['1133', '4123']);
 });
 

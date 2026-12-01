@@ -142,14 +142,16 @@ describe("inter-branch fix round 1", () => {
 });
 
 describe("pickers follow the server rules (final review S2 / I3)", () => {
-  it("a merchant expense type is never a system account (not even salaries 5211)", async () => {
+  it("a merchant expense type is never a system account: 5214 cash wages is offered, payroll 5211 is not", async () => {
     const { merchantExpenseAccounts } = await import("../components/expense-kinds");
     const acc = (code: string, systemKey: string | null) => ({
       id: code, parentId: null, code, nameAr: code, nameEn: null, type: "expense" as const, isGroup: false,
       currency: "SDG" as const, normalBalance: "debit" as const, systemKey, isActive: true, isCashBox: false,
     });
-    const list = merchantExpenseAccounts([acc("5211", "salaries_expense"), acc("5212", null), acc("5511", "fx_loss"), acc("5222", null)]);
-    expect(list.map((a) => a.code)).toEqual(["5222", "5212"]);
+    const list = merchantExpenseAccounts([acc("5211", "salaries_expense"), acc("5212", null), acc("5511", "fx_loss"), acc("5222", null), acc("5214", null)]);
+    expect(list.map((a) => a.code)).toEqual(["5222", "5214", "5212"]);
+    expect(list.map((a) => a.code)).not.toContain("5211");
+    expect((await import("../components/expense-kinds")).EXPENSE_KIND_BY_CODE["5214"]).toBe("salaries");
   });
 
   it("one list of engine-only / opening-blocked keys", async () => {

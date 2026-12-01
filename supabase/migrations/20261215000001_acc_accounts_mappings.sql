@@ -197,6 +197,7 @@ insert into private.coa_templates (activity_type, code, parent_code, name_ar, na
   ('supermarket', '5211', '521', 'الرواتب والأجور', 'Salaries & Wages', 'expense', false, 'debit', 'salaries_expense'),
   ('supermarket', '5212', '521', 'البدلات والحوافز', 'Allowances & Bonuses', 'expense', false, 'debit', null),
   ('supermarket', '5213', '521', 'التأمينات الاجتماعية', 'Social Insurance', 'expense', false, 'debit', null),
+  ('supermarket', '5214', '521', 'أجور نقدية', 'Cash Wages', 'expense', false, 'debit', null),
   ('supermarket', '522', '52', 'مصروفات التشغيل', 'Operating Expenses', 'expense', true, 'debit', null),
   ('supermarket', '5221', '522', 'الإيجارات', 'Rent', 'expense', false, 'debit', null),
   ('supermarket', '5222', '522', 'الكهرباء والمياه', 'Electricity & Water', 'expense', false, 'debit', null),

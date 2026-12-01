@@ -43,8 +43,8 @@ begin
                      where company_id = v_c and system_key is not null and (is_group or not is_active)), 0,
       v_act || ': system accounts are active postable accounts');
     return next is((select count(*)::int from public.accounts where company_id = v_c),
-                   case when v_act = 'wholesale' then 124 else 122 end,
-                   v_act || ': account count (122 supermarket/other, 124 wholesale)');
+                   case when v_act = 'wholesale' then 125 else 123 end,
+                   v_act || ': account count (123 supermarket/other, 125 wholesale)');
   end loop;
 end $$;
 
