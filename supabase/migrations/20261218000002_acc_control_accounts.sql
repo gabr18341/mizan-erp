@@ -43,30 +43,40 @@ update public.accounts a
 -- ==== END BACKFILL T003-CA ====
 
 -- R12 guard: after the flags are set, no control account may ALSO serve another role (another key's mapping, or a tax account),
--- and no control account may serve two keys. A conflict aborts the whole migration (one transaction) and names company, account and
--- the conflicting key / tax; nothing is applied. Clean data changes nothing and writes nothing.
+-- no control account may serve two party keys, and an ar / ap / inventory target must be what account_mapping_set would accept
+-- (type and side of the key, not a cash box, no other system key). A conflict aborts the whole migration and names every
+-- conflicting company, account and key(s); nothing is applied. Clean data changes nothing and writes nothing.
+-- This guard relies on the file running as ONE transaction (supabase db push, apply_migration): the flags above must roll back with it.
 -- ==== BEGIN GUARD T003-CA ====
 do $$
 declare
-  r record;
+  v_msg text;
 begin
-  for r in
-    select a.company_id, a.code, m.key as what
-      from public.accounts a
-      join public.account_mappings m on m.company_id = a.company_id and m.account_id = a.id
-     where a.is_control and (m.key not in ('ar', 'ap', 'inventory')
-                             or exists (select 1 from public.account_mappings m2
-                                         where m2.company_id = a.company_id and m2.account_id = a.id and m2.key <> m.key))
-    union all
-    select a.company_id, a.code, 'tax ' || t.id::text
-      from public.accounts a
-      join public.taxes t on t.company_id = a.company_id and a.id in (t.account_in, t.account_out)
-     where a.is_control
-    order by 1, 2, 3
-    limit 1
-  loop
-    raise exception 'control account conflict: company %, account %, also used as %', r.company_id, r.code, r.what;
-  end loop;
+  select string_agg(format('company %s, account %s, also used as %s', x.company_id, x.code, x.what), '; ' order by x.company_id, x.code)
+    into v_msg
+    from (select y.company_id, y.code, string_agg(distinct y.item, ', ') as what
+            from (select a.company_id, a.code,
+                         case when m.key not in ('ar', 'ap', 'inventory') then m.key
+                              when (select count(distinct m2.key) from public.account_mappings m2
+                                     where m2.company_id = a.company_id and m2.account_id = a.id and m2.key in ('ar', 'ap', 'inventory')) > 1 then m.key
+                              when m.key = 'ap' and (a.type <> 'liability' or a.normal_balance <> 'credit') then m.key || ' on an account of the wrong type or side'
+                              when m.key <> 'ap' and (a.type <> 'asset' or a.normal_balance <> 'debit') then m.key || ' on an account of the wrong type or side'
+                              when exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id) then m.key || ' on a cash box'
+                              when a.system_key is not null and a.system_key <> m.key then m.key || ' on an account with system key ' || a.system_key
+                         end as item
+                    from public.accounts a
+                    join public.account_mappings m on m.company_id = a.company_id and m.account_id = a.id
+                   where a.is_control
+                  union all
+                  select a.company_id, a.code, 'tax ' || t.id::text
+                    from public.accounts a
+                    join public.taxes t on t.company_id = a.company_id and a.id in (t.account_in, t.account_out)
+                   where a.is_control) y
+           where y.item is not null
+           group by y.company_id, y.code) x;
+  if v_msg is not null then
+    raise exception 'control account conflict: %', v_msg;
+  end if;
 end $$;
 -- ==== END GUARD T003-CA ====
 
@@ -408,6 +418,7 @@ declare
   v_acc public.accounts%rowtype;
   v_id uuid;
   v_party boolean;   -- CA
+  v_w boolean;       -- CA: the wholesale template row 1133
 begin
   perform private.authorize(p_company_id, 'accounting.accounts.manage', p_branch_id);
 
@@ -441,6 +452,12 @@ begin
   -- or stock (inventory) go to a control account: an existing one, or a plain leaf with no history at all, which becomes one
   -- here; every other key stays off control accounts. The previously mapped account keeps its flag.
   v_party := p_key in ('ar', 'ap', 'inventory');
+  -- the wholesale template row 1133, identified exactly as the backfill does
+  v_w := not v_acc.is_group and exists (select 1
+                          from public.companies c
+                          join private.coa_templates t on t.activity_type = 'wholesale' and t.code = v_acc.code and t.is_control
+                          join public.accounts p on p.company_id = v_acc.company_id and p.id = v_acc.parent_id and p.code = t.parent_code
+                         where c.id = v_acc.company_id and c.activity_type = 'wholesale');
   if not v_party and v_acc.is_control then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(
@@ -454,6 +471,21 @@ begin
        -- one control account serves one role: no other key (company or any branch level) already points at it
        or exists (select 1 from public.account_mappings m
                    where m.company_id = p_company_id and m.account_id = p_account_id and m.key <> p_key)
+       -- R13: an account that is ALREADY control is accepted only for its own role: its system key, a mapping of this very key
+       -- (company or any branch), 1133 for ar, or an account that is still empty (no system key, no mapping, no lines)
+       or (v_acc.is_control and not (
+         v_acc.system_key is not distinct from p_key
+         or exists (select 1 from public.account_mappings m
+                     where m.company_id = p_company_id and m.account_id = p_account_id and m.key = p_key)
+         or (v_w and p_key = 'ar')
+         or (not v_w and v_acc.system_key is null
+             and not exists (select 1 from public.account_mappings m where m.company_id = p_company_id and m.account_id = p_account_id)
+             and not exists (select 1 from public.journal_lines l where l.company_id = p_company_id and l.account_id = p_account_id)
+             and not exists (select 1 from public.journal_entries e, jsonb_array_elements(coalesce(e.draft_lines, '[]'::jsonb)) dl
+                              where e.company_id = p_company_id and jsonb_typeof(dl) = 'object' and jsonb_typeof(dl -> 'account_id') = 'string'
+                                and replace(replace(replace(lower(dl ->> 'account_id'), '-', ''), '{', ''), '}', '')
+                                    = replace(p_account_id::text, '-', ''))
+             and not exists (select 1 from public.vouchers v where v.company_id = p_company_id and v.status = 'draft' and v.counter_account_id = p_account_id))))
        or (not v_acc.is_control and (
          -- a tax account
          exists (select 1 from public.taxes t where t.company_id = p_company_id and p_account_id in (t.account_in, t.account_out))

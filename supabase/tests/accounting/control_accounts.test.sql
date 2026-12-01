@@ -493,13 +493,23 @@ begin
   perform public.account_mapping_set(v_c, 'sales_discount', v_x);
   return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, v_x)), v_ctl, 'sales_discount first, then ar on it: refused');
   return next is((select is_control from public.accounts where id = v_x), false, 'not flagged');
-  -- also at branch level
+  -- also at branch level, on a leaf that has no company-level mapping at all (the branch row alone decides)
+  v_x := (public.account_upsert(v_c, jsonb_build_object('code', '1137', 'name_ar', 'ف', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '113'))) ->> 'id')::uuid;
   perform public.account_mapping_set(v_c, 'cash_over_short', v_x, v_b);
   return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'inventory', %L)$q$, v_c, v_x)), v_ctl, 'a branch-level mapping of another key counts too');
+  -- n3: a DRAFT voucher's counter account is history too
+  v_x := (public.account_upsert(v_c, jsonb_build_object('code', '1135', 'name_ar', 'ق', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '113'))) ->> 'id')::uuid;
+  perform public.voucher_save_draft(v_c, jsonb_build_object('type', 'receipt', 'cash_account_id',
+    (select id from public.cash_accounts where company_id = v_c and branch_id = v_b), 'counter_account_id', v_x, 'amount', 5, 'note', 'قبض'));
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, v_x)), v_ctl, 'a draft voucher counter account cannot become ar');
   -- a tax account
   v_t := (public.account_upsert(v_c, jsonb_build_object('code', '1138', 'name_ar', 'ض', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '113'))) ->> 'id')::uuid;
   perform public.tax_upsert(v_c, jsonb_build_object('name_ar', 'ضريبة', 'rate', 15, 'is_inclusive', false, 'account_in', v_t));
   return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'inventory', %L)$q$, v_c, v_t)), v_ctl, 'a tax account cannot become inventory');
+  -- n4: the output side of a tax names the account too
+  v_t := (public.account_upsert(v_c, jsonb_build_object('code', '2114', 'name_ar', 'ض2', 'type', 'liability', 'parent_id', tests.ca_code(v_c, '211'))) ->> 'id')::uuid;
+  perform public.tax_upsert(v_c, jsonb_build_object('name_ar', 'ضريبة2', 'rate', 5, 'is_inclusive', false, 'account_out', v_t));
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ap', %L)$q$, v_c, v_t)), v_ctl, 'an account_out tax account cannot become ap');
   -- a non-system cash box (separates the box rule from the system-key rule)
   v_box := (public.account_upsert(v_c, jsonb_build_object('code', '1123', 'name_ar', 'محفظة', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '112'))) ->> 'id')::uuid;
   insert into public.cash_accounts (company_id, branch_id, account_id, kind, name, currency) values (v_c, v_b, v_box, 'bank', 'محفظة', 'SDG');
@@ -517,35 +527,44 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ R12 guard (the statement between the GUARD markers of the migration)
+-- The statement below is a COPY that scripts/__tests__/coa-template-drift.test.mjs compares with the migration block, so this test
+-- cannot pass against a different guard; it does not run the migration file itself.
 create or replace function tests.test_ctl_14_backfill_guard_conflict()
 returns setof text language plpgsql as $t$
 declare
-  r jsonb := tests.acc_new_company('ctl14@x.test'); v_c uuid := (r ->> 'company')::uuid; v_sql text; v_n bigint;
+  r jsonb := tests.acc_new_company('ctl14@x.test'); v_c uuid := (r ->> 'company')::uuid; v_sql text; v_n bigint; v_x uuid; v_box uuid;
 begin
-  -- clean first; then 1131 (control) also serves sales_discount; then a tax names 1141; then ap joins ar on 1131
   v_sql := $g$
   -- ==== BEGIN GUARD T003-CA ====
   do $$
   declare
-    r record;
+    v_msg text;
   begin
-    for r in
-      select a.company_id, a.code, m.key as what
-        from public.accounts a
-        join public.account_mappings m on m.company_id = a.company_id and m.account_id = a.id
-       where a.is_control and (m.key not in ('ar', 'ap', 'inventory')
-                               or exists (select 1 from public.account_mappings m2
-                                           where m2.company_id = a.company_id and m2.account_id = a.id and m2.key <> m.key))
-      union all
-      select a.company_id, a.code, 'tax ' || t.id::text
-        from public.accounts a
-        join public.taxes t on t.company_id = a.company_id and a.id in (t.account_in, t.account_out)
-       where a.is_control
-      order by 1, 2, 3
-      limit 1
-    loop
-      raise exception 'control account conflict: company %, account %, also used as %', r.company_id, r.code, r.what;
-    end loop;
+    select string_agg(format('company %s, account %s, also used as %s', x.company_id, x.code, x.what), '; ' order by x.company_id, x.code)
+      into v_msg
+      from (select y.company_id, y.code, string_agg(distinct y.item, ', ') as what
+              from (select a.company_id, a.code,
+                           case when m.key not in ('ar', 'ap', 'inventory') then m.key
+                                when (select count(distinct m2.key) from public.account_mappings m2
+                                       where m2.company_id = a.company_id and m2.account_id = a.id and m2.key in ('ar', 'ap', 'inventory')) > 1 then m.key
+                                when m.key = 'ap' and (a.type <> 'liability' or a.normal_balance <> 'credit') then m.key || ' on an account of the wrong type or side'
+                                when m.key <> 'ap' and (a.type <> 'asset' or a.normal_balance <> 'debit') then m.key || ' on an account of the wrong type or side'
+                                when exists (select 1 from public.cash_accounts c where c.company_id = a.company_id and c.account_id = a.id) then m.key || ' on a cash box'
+                                when a.system_key is not null and a.system_key <> m.key then m.key || ' on an account with system key ' || a.system_key
+                           end as item
+                      from public.accounts a
+                      join public.account_mappings m on m.company_id = a.company_id and m.account_id = a.id
+                     where a.is_control
+                    union all
+                    select a.company_id, a.code, 'tax ' || t.id::text
+                      from public.accounts a
+                      join public.taxes t on t.company_id = a.company_id and a.id in (t.account_in, t.account_out)
+                     where a.is_control) y
+             where y.item is not null
+             group by y.company_id, y.code) x;
+    if v_msg is not null then
+      raise exception 'control account conflict: %', v_msg;
+    end if;
   end $$;
   -- ==== END GUARD T003-CA ====
   $g$;
@@ -553,12 +572,75 @@ begin
   select count(*) into v_n from audit.log where company_id = v_c;
   execute v_sql;
   return next is((select count(*) from audit.log where company_id = v_c), v_n, 'clean data: the guard passes and writes nothing');
+  -- n1: exact message, naming the intruding key and not the legitimate one
   insert into public.account_mappings (company_id, branch_id, key, account_id) values (v_c, null, 'sales_discount', tests.ca_code(v_c, '1131'));
-  return next throws_like(v_sql, format('control account conflict: company %s, account 1131, also used as %%', v_c), 'another key on a control account aborts');
+  return next throws_ok(v_sql, 'P0001', format('control account conflict: company %s, account 1131, also used as sales_discount', v_c),
+    'another key on a control account aborts and names that key');
   delete from public.account_mappings where company_id = v_c and key = 'sales_discount';
   insert into public.taxes (company_id, name_ar, rate, is_inclusive, account_in) values (v_c, 'ض', 15, false, tests.ca_code(v_c, '1141'));
   return next throws_like(v_sql, format('control account conflict: company %s, account 1141, also used as tax %%', v_c), 'a tax on a control account aborts');
   delete from public.taxes where company_id = v_c;
   update public.account_mappings set account_id = tests.ca_code(v_c, '1131') where company_id = v_c and key = 'ap';
-  return next throws_like(v_sql, format('control account conflict: company %s, account 1131, also used as a%%', v_c), 'two keys on one control account abort');
+  return next throws_ok(v_sql, 'P0001', format('control account conflict: company %s, account 1131, also used as ap, ar', v_c),
+    'two party keys on one control account abort and name both');
+  update public.account_mappings set account_id = tests.ca_code(v_c, '2111') where company_id = v_c and key = 'ap';
+  -- n2: what account_mapping_set would refuse. A flagged liability leaf as ar (wrong type / side)
+  v_x := (public.account_upsert(v_c, jsonb_build_object('code', '2115', 'name_ar', 'ل', 'type', 'liability', 'parent_id', tests.ca_code(v_c, '211'))) ->> 'id')::uuid;
+  update public.accounts set is_control = true where id = v_x;
+  update public.account_mappings set account_id = v_x where company_id = v_c and key = 'ar';
+  return next throws_ok(v_sql, 'P0001', format('control account conflict: company %s, account 2115, also used as ar on an account of the wrong type or side', v_c),
+    'ar on a liability account aborts');
+  update public.account_mappings set account_id = tests.ca_code(v_c, '1131') where company_id = v_c and key = 'ar';
+  -- a cash box as inventory
+  v_box := (public.account_upsert(v_c, jsonb_build_object('code', '1123', 'name_ar', 'محفظة', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '112'))) ->> 'id')::uuid;
+  insert into public.cash_accounts (company_id, branch_id, account_id, kind, name, currency) values (v_c, (r ->> 'branch')::uuid, v_box, 'bank', 'محفظة', 'SDG');
+  update public.accounts set is_control = true where id = v_box;
+  update public.account_mappings set account_id = v_box where company_id = v_c and key = 'inventory';
+  return next throws_ok(v_sql, 'P0001', format('control account conflict: company %s, account 1123, also used as inventory on a cash box', v_c),
+    'inventory on a cash box aborts');
+  update public.account_mappings set account_id = tests.ca_code(v_c, '1141') where company_id = v_c and key = 'inventory';
+  -- a different system key: ar on the inventory system account (inventory itself moved off it)
+  update public.account_mappings set account_id = tests.ca_code(v_c, '1132') where company_id = v_c and key = 'inventory';
+  update public.account_mappings set account_id = tests.ca_code(v_c, '1141') where company_id = v_c and key = 'ar';
+  return next throws_ok(v_sql, 'P0001', format('control account conflict: company %s, account 1141, also used as ar on an account with system key inventory', v_c),
+    'ar on the inventory system account aborts');
 end $t$;
+
+-- ------------------------------------------------------------------ R13: an already-control target serves only its own role
+create or replace function tests.test_ctl_15_own_role()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('ctl15@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid;
+  w jsonb := tests.acc_new_company('ctl15w@x.test', 'wholesale'); v_w uuid := (w ->> 'company')::uuid;
+  v_x uuid; v_y uuid; v_h uuid; v_ctl constant jsonb := '[{"field":"account_id","code":"control_account_required"}]';
+begin
+  perform tests.set_claims((r ->> 'user')::uuid);
+  -- the reviewer's reproduction: ar moves off 1131 (which keeps its flag and its ar history), then inventory (branch) onto it
+  v_x := (public.account_upsert(v_c, jsonb_build_object('code', '1139', 'name_ar', 'س', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '113'))) ->> 'id')::uuid;
+  perform public.account_mapping_set(v_c, 'ar', v_x);
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'inventory', %L, %L)$q$, v_c, tests.ca_code(v_c, '1131'), v_b)), v_ctl,
+    '1131 (system key ar) cannot become inventory at branch level once ar moved away');
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'inventory', %L)$q$, v_c, tests.ca_code(v_c, '1131'))), v_ctl, '... nor at company level');
+  -- a second branch mapping of ar to the account that already serves ar (a promoted leaf without a system key)
+  return next lives_ok(format($q$select public.account_mapping_set(%L, 'ar', %L, %L)$q$, v_c, v_x, v_b), 'ar at branch level onto the account that serves ar: accepted');
+  -- re-mapping ar back to its system account
+  return next lives_ok(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, tests.ca_code(v_c, '1131')), 'ar back to 1131 (system key ar): accepted');
+  -- the mirror: inventory moves off 1141, then ar onto 1141
+  v_y := (public.account_upsert(v_c, jsonb_build_object('code', '1143', 'name_ar', 'م', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '114'))) ->> 'id')::uuid;
+  perform public.account_mapping_set(v_c, 'inventory', v_y);
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, tests.ca_code(v_c, '1141'))), v_ctl,
+    '1141 (system key inventory) cannot become ar once inventory moved away');
+  -- a control leaf that is still empty (flagged, no system key, no mapping, no history) may take a role; one with history may not
+  v_x := (public.account_upsert(v_c, jsonb_build_object('code', '1145', 'name_ar', 'فارغ', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '114'))) ->> 'id')::uuid;
+  update public.accounts set is_control = true where id = v_x;
+  return next lives_ok(format($q$select public.account_mapping_set(%L, 'inventory', %L)$q$, v_c, v_x), 'an empty control leaf takes inventory');
+  v_h := (public.account_upsert(v_c, jsonb_build_object('code', '1146', 'name_ar', 'له تاريخ', 'type', 'asset', 'parent_id', tests.ca_code(v_c, '114'))) ->> 'id')::uuid;
+  perform public.journal_save_draft(v_c, tests.ca_entry(v_c, v_b, tests.jv_line(v_h, 'credit', 10)));
+  update public.accounts set is_control = true where id = v_h;
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, v_h)), v_ctl, 'a flagged leaf with a draft line cannot take a role');
+  -- wholesale: 1133 serves ar only
+  perform tests.set_claims((w ->> 'user')::uuid);
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'inventory', %L)$q$, v_w, tests.ca_code(v_w, '1133'))), v_ctl, 'wholesale: 1133 cannot be inventory');
+  return next lives_ok(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_w, tests.ca_code(v_w, '1133')), 'wholesale: ar onto 1133 accepted');
+  return next lives_ok(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_w, tests.ca_code(v_w, '1131')), 'wholesale: ar back onto 1131 accepted');
+end $$;
