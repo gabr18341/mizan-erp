@@ -939,14 +939,14 @@ isOneToOne: false
                   ]
                 },"stock_openings": {
                   Row: {
-                    "client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"entry_date": string,"id": string,"journal_entry_id": string | null,"row_count": number,"rows_hash": string
+                    "branch_ids": (string)[],"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"entry_date": string,"id": string,"journal_entry_id": string | null,"row_count": number,"rows_hash": string,"status": string,"undo_entry_id": string | null,"undone_at": string | null,"undone_by": string | null,"undone_reason": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"entry_date": string,"id"?: string,"journal_entry_id"?: string | null,"row_count": number,"rows_hash": string
+                    "branch_ids": (string)[],"client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"entry_date": string,"id"?: string,"journal_entry_id"?: string | null,"row_count": number,"rows_hash": string,"status"?: string,"undo_entry_id"?: string | null,"undone_at"?: string | null,"undone_by"?: string | null,"undone_reason"?: string | null
                   }
                   Update: {
-                    "client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"entry_date"?: string,"id"?: string,"journal_entry_id"?: string | null,"row_count"?: number,"rows_hash"?: string
+                    "branch_ids"?: (string)[],"client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"entry_date"?: string,"id"?: string,"journal_entry_id"?: string | null,"row_count"?: number,"rows_hash"?: string,"status"?: string,"undo_entry_id"?: string | null,"undone_at"?: string | null,"undone_by"?: string | null,"undone_reason"?: string | null
                   }
                   Relationships: [
                     {
@@ -958,6 +958,12 @@ isOneToOne: false
     },{
       foreignKeyName: "stock_openings_company_id_journal_entry_id_fkey"
       columns: ["company_id","journal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_openings_company_id_undo_entry_id_fkey"
+      columns: ["company_id","undo_entry_id"]
 isOneToOne: false
       referencedRelation: "journal_entries"
       referencedColumns: ["company_id","id"]
@@ -1300,6 +1306,9 @@ isOneToOne: false
                            },
 "opening_stock_apply":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"opening_stock_undo":
+{ Args: { "p_company_id": string,"p_opening_id": string,"p_reason": string }; Returns: Json
                            },
 "opening_stock_validate":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
