@@ -29,6 +29,8 @@
 
 التحذيرات غير المانعة تُعاد في `warnings: [{code, detail}]` (مثل `NEGATIVE_STOCK`, `RATE_STALE`, `EXPIRED_BATCH`).
 
+رموز `detail.errors[].code` الخاصة بالمحاسبة (T002) تُذكر مع حقلها، ومنها: `no_fiscal_period` (`{field:'date'}` من `assert_period_open` حين لا توجد فترة للتاريخ، و`{field:'fiscal_year'}` من الأرصدة الافتتاحية حين لا توجد سنة حالية)، `system_only`، `cash_box_branch` (`{field:'branch_id', line}` أو `{row, field:'branch'}`: حساب خزينة على غير فرعها)، `parent_mismatch` و`system` (شكل الدليل في `account_upsert`)، `too_many_lines` (`{field:'lines'|'rows', max}`).
+
 ## 2. الموافقات
 موافقة المدير تتم على خطوتين (قرار 2026-11-25، لأن رفض الطلب يلغي عدّاد محاولات PIN معه):
 1. `approval_request(p_company_id, p_approver_member_id, p_pin, p_permission) returns jsonb` — لأي عضو نشط؛ لا ترفض أبداً عند PIN خاطئ أو مقفل بل تعيد `{ok:false, code:'INVALID_APPROVER', locked_until?}` فيُحفظ العدّاد (5 أخطاء ⇒ قفل 5 دقائق). عند النجاح تعيد `{ok:true, approval_token, expires_at}`: رمز لمرة واحدة صالح 120 ثانية، مربوط بالشركة والمعتمِد والإذن والمستخدم الطالب.
@@ -63,8 +65,13 @@
 | `voucher_save_draft`, `voucher_post`, `voucher_cancel` | `cash.vouchers.post` (نوع expense ⇒ `cash.expense.post` متاح للمالك ومدير الفرع) |
 | `fiscal_period_close`, `fiscal_period_reopen` | `accounting.period.close` / owner |
 | `fiscal_year_close` | `accounting.period.close` |
+| `opening_balances_validate(p_rows)` (قراءة فقط، `p_write = false`: نفس فحص الصفوف بلا كتابة) | `accounting.opening` |
 | `opening_balances_apply(p_rows)` | `accounting.opening` |
+| `cash_account_upsert(p_cash_account jsonb)` (خزينة/حساب بنكي: إنشاء مع حسابه الفرعي تحت 111/112، إعادة تسمية، إيقاف برصيد صفر فقط) | `accounting.accounts.manage` (وعلى فرع الخزينة) |
 | `tax_upsert` | `accounting.settings.manage` (المالك والمحاسب والمحاسب الخارجي) |
+
+- `account_mapping_set` يرفض ربط المفتاح `interbranch` بغير حسابه (1155) وربط 1155 بأي مفتاح آخر: `{field:'account_id', code:'system_only'}`.
+- `account_upsert`: نوع الحساب الفرعي = نوع أبيه (`type/parent_mismatch`)؛ كود الحساب النظامي ومكانه ثابتان (`code/system`)، وكذلك مجموعات القالب (1، 11، 111، 112، 115، 2، 21، 5، 51، …) ولا تُوقف؛ حسابات الإيرادات والمصروفات بالجنيه فقط (`currency/not_allowed`).
 
 ## 5. الأصناف والمخازن
 
@@ -130,10 +137,11 @@
 
 ## 10. التقارير (قراءة فقط، `p_write = false`)
 
-`report_owner_dashboard`, `report_sales_summary`, `report_item_profitability`, `report_shift_z`, `report_ar_aging`, `report_ap_aging`, `report_stock_balances`, `report_stock_valuation`, `report_item_card`, `report_low_stock`, `report_expiry`, `report_slow_moving`, `report_trial_balance`, `report_income_statement`, `report_balance_sheet`, `report_general_ledger`, `report_cash_movement`, `report_tax`, `report_fx_differences`, `report_payroll_summary`.
+`report_owner_dashboard`, `report_sales_summary`, `report_item_profitability`, `report_shift_z`, `report_ar_aging`, `report_ap_aging`, `report_stock_balances`, `report_stock_valuation`, `report_item_card`, `report_low_stock`, `report_expiry`, `report_slow_moving`, `report_trial_balance`, `report_income_statement`, `report_balance_sheet`, `report_general_ledger`, `report_cash_movement`, `report_tax`, `report_fx_differences`, `report_interbranch`, `report_payroll_summary`.
 
 - كل دالة تقرير تقبل `p_filters jsonb` (الفترة، الفروع، …) وتُرشّح الفروع بتقاطع المطلوب مع نطاق المستخدم.
 - التقارير المالية/التكلفة تتحقق من `reports.profit.view` أو `inventory.cost.view`.
+- تقارير المحاسبة الثمانية (`report_trial_balance`, `report_income_statement`, `report_balance_sheet`, `report_general_ledger`, `report_cash_movement`, `report_tax`, `report_fx_differences`, `report_interbranch`) توقيعها كلها `(p_company_id uuid, p_filters jsonb)` وتشترط جميعها `reports.profit.view`. `report_interbranch` (`p_filters {as_of?, branch_ids?}`) يعرض رصيد جاري الفروع (1155) لكل فرع مقابل كل فرع، ومطابقة كل زوج فروع، ومجموع الشركة.
 
 ## 11. الدوال الداخلية المشتركة (`private`)
 
@@ -142,8 +150,14 @@
 | `authorize` (`p_perm = null` ⇒ عضوية ونطاق واشتراك فقط), `is_member`, `can_access_branch`, `has_permission`, `role_grants`, `company_write_allowed`, `check_approval` (فحص PIN بلا رمي، يستخدمه `approval_request` فقط), `verify_approval` (يستهلك رمز الموافقة) | التفويض |
 | `next_number` | الترقيم |
 | `assert_period_open`, `first_open_date` | الفترات |
-| `current_rate(company, currency, at)` | سعر الصرف الساري |
-| `post_journal(company, branch, date, source_type, source_id, lines jsonb)` | إنشاء قيد متوازن من أي وحدة |
+| `ensure_fiscal_year(company, date) returns uuid` | السنة المالية التي تحوي التاريخ؛ تُنشأ السنة التالية لآخر سنة عند الحاجة (12 فترة مفتوحة)، وإلا null |
+| `current_rate(company, currency, at)` (`at` إلزامي بلا قيمة افتراضية)، `rate_age_minutes(company, currency, at)` | سعر الصرف الساري وعمره |
+| `post_journal(p_company uuid, p_branch uuid, p_date date, p_source_type text, p_source_id uuid, p_description text, p_lines jsonb) returns uuid` | إنشاء قيد متوازن من أي وحدة؛ حد 1000 سطر للقيد يشمل كل سطر (سطر التقريب وسطور جاري الفروع التي يضيفها المحرّك): `lines/too_many_lines` |
+| `reverse_journal(company, entry, date, reason) returns uuid` | قيد عكسي لقيد مرحّل (لا يُعكس قيد إقفال السنة ولا الافتتاحي) |
+| `mapped_account(company, branch, key) returns uuid` | حساب مفتاح نظامي: ربط الفرع أولاً ثم الشركة؛ غيابه `account_mapping/missing` |
+| `allocate_settlement(company, voucher, allocations jsonb, at) returns numeric` | تسوية مستندات بسند قبض/صرف مع فرق العملة `round(المبلغ × سعر الدفع) − round(المبلغ × سعر المستند)` |
+| `document_allocated(company, document_type, document_id) returns numeric` | ما سوّته السندات المرحّلة من مستند |
+| `compute_tax(amount, rate, inclusive) returns table(net, tax)` | حساب الضريبة شاملة/غير شاملة |
 | `apply_stock_move(...)` | حركة + رصيد + تكلفة متوسطة |
 | `allocate_fefo(company, warehouse, item, base_qty)` | توزيع التشغيلات |
 | `round_money`, `round_to_step` | التقريب |

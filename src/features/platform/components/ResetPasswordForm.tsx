@@ -19,8 +19,8 @@ export function ResetPasswordForm() {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     const res = await form.submit({ password: String(data.get("password")), confirm: String(data.get("confirm")) });
-    // The password changed: the action closes the recovery window and redirects to "/" (the success message shows
-    // meanwhile). Nothing here navigates, so the gated page is never re-rendered without its cookie.
+    // The password changed: the action closes the recovery window and redirects to the visitor's home (the success message
+    // stays until that page renders). Nothing here navigates, so the gated page is never re-rendered without its cookie.
     if (res?.ok) await clearRecoveryAction();
   }
 

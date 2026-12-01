@@ -12,9 +12,9 @@ const wf = parse(text) as {
 };
 
 describe(".github/workflows/ci.yml", () => {
-  it("has exactly the jobs of TRD 06 §4 / brief Task 12, plus the marketing site", () => {
+  it("has exactly the jobs of TRD 06 §4 / brief Task 12, plus the marketing site and the T002 upgrade check", () => {
     expect(Object.keys(wf.jobs).sort()).toEqual(
-      ["bundle-size", "db", "e2e", "landing", "lint-typecheck", "rpc-signatures", "types-drift", "unit"],
+      ["bundle-size", "db", "db-upgrade", "e2e", "landing", "lint-typecheck", "rpc-signatures", "types-drift", "unit"],
     );
     for (const [id, job] of Object.entries(wf.jobs)) expect(job.name).toBe(id);
   });
@@ -43,6 +43,17 @@ describe(".github/workflows/ci.yml", () => {
     expect(runs).toMatch(/db-test-bundle\.mjs --assume-applied/);
     expect(runs).toMatch(/ON_ERROR_STOP=1/);
     expect(runs).toMatch(/check-pgtap-output\.mjs/);
+  });
+
+  it("db-upgrade starts from the T001 migrations only, seeds, applies the rest, checks, re-runs the backfill", () => {
+    const runs = wf.jobs["db-upgrade"].steps.map((s) => s.run ?? "").join("\n");
+    const at = (re: RegExp) => runs.search(re);
+    expect(at(/20261215/)).toBeGreaterThanOrEqual(0);
+    expect(at(/supabase start/)).toBeGreaterThan(at(/mv "\$f"/));
+    expect(at(/seed-t001\.sql/)).toBeGreaterThan(at(/supabase start/));
+    expect(at(/assert\.sql/)).toBeGreaterThan(at(/seed-t001\.sql/));
+    expect(runs).toMatch(/20261215000008_acc_backfill_existing_companies\.sql/);
+    expect(runs).toMatch(/ON_ERROR_STOP=1/);
   });
 
   it("e2e job feeds the app only the URL and publishable key and requires Supabase", () => {

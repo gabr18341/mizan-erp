@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/AppShell";
 import { NoPermission } from "@/components/NoPermission";
+import { accountingService } from "@/features/accounting/service";
 import { getShell } from "./shell-data";
 
 export async function CompanyShell({
@@ -12,6 +13,8 @@ export async function CompanyShell({
 }) {
   const { companyId } = await params;
   const data = await getShell(companyId);
+  // The rate is read only for a member (getShell is null otherwise); RLS decides visibility either way.
+  const rate = data ? await accountingService.currentRate(companyId) : null;
   if (!data) {
     return (
       <main className="mz-auth">
@@ -22,7 +25,7 @@ export async function CompanyShell({
     );
   }
   return (
-    <AppShell data={data}>
+    <AppShell data={data} rate={rate}>
       {children}
     </AppShell>
   );

@@ -47,12 +47,102 @@
       "too_small": "This value is too short",
       "too_big": "This value is too long",
       "revoked": "This device is revoked",
-      "mismatch": "The two passwords do not match"
+      "mismatch": "The two passwords do not match",
+      "level_mismatch": "The code must start with the parent's code plus one digit",
+      "reserved": "This code is reserved for another activity — choose another",
+      "has_children": "This account has accounts under it, so its code and place cannot change",
+      "not_group": "Choose a group (parent) account",
+      "cycle": "An account cannot sit under itself",
+      "immutable": "This value cannot change after creation",
+      "in_use": "The account is in use, so it cannot become a group",
+      "not_found": "Not found — refresh and pick from the list",
+      "system_only": "Only the system posts to this account",
+      "group": "Choose a posting account, not a group",
+      "inactive": "This item is inactive — choose another",
+      "not_expense": "Choose an expense type",
+      "not_allowed": "This account is not allowed here",
+      "same_account": "Choose a box other than the source box",
+      "currency_mismatch": "The two boxes have different currencies",
+      "both_sides": "Enter the amount on one side only",
+      "account_currency": "The line currency does not match the account currency",
+      "conflict": "A different exchange rate from the rest of the document",
+      "missing": "No dollar rate yet — enter it first",
+      "base_currency": "SDG is the base currency and has no rate",
+      "out_of_range": "The amount is out of range",
+      "custom": "Invalid value — please correct it",
+      "too_many_lines": "Too many lines",
+      "parent_mismatch": "The account type must match the parent account's type",
+      "system": "This is a core chart account the system relies on, so its code and place cannot change — you can rename it",
+      "cash_box_branch": "This is another branch's cash box account — post it on the box's own branch"
     },
     "limit": {
       "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade",
       "max_users": "You have reached the user limit of your plan — suspend a member or contact Mizan to upgrade",
       "max_terminals": "You have reached the POS terminal limit of your plan — revoke a device or contact Mizan to upgrade"
+    },
+    "inUse": {
+      "system": "This is a system account the engine uses, so it cannot be deactivated — you can only rename it",
+      "has_entries": "This account has entries, so it cannot be deactivated",
+      "mapped": "This account is mapped to an automatic posting — change the mapping first",
+      "has_children": "Active accounts sit under this one — deactivate them first",
+      "balance": "The box balance is not zero — transfer it first, then deactivate"
+    },
+    "form": {
+      "date": {
+        "no_fiscal_period": "No fiscal year covers this date — choose a date inside the fiscal year"
+      },
+      "entry_date": {
+        "invalid": "Invalid date — choose a valid date"
+      },
+      "fiscal_year": {
+        "no_fiscal_period": "There is no current fiscal year — check the periods page"
+      },
+      "period": {
+        "year_closed": "This period's fiscal year is closed for good, so the period cannot reopen",
+        "open": "Close every period of the year first, then close the year"
+      },
+      "chart": {
+        "no_free_code": "No free code in this group — open a new group next to it",
+        "missing_group": "The cash group is missing from the chart",
+        "missing_account": "The opening balances account is missing from the chart"
+      },
+      "account_mapping": {
+        "missing": "This posting has no mapped account — ask the accountant to map it"
+      },
+      "exchange_rate": {
+        "missing": "No dollar rate — enter today's rate first"
+      },
+      "source_type": {
+        "not_reversible": "This is an automatic entry — cancel the document that created it instead"
+      },
+      "lines": {
+        "invalid": "Add at least two lines"
+      },
+      "rows": {
+        "too_many_lines": "More than 1000 lines — split them",
+        "invalid": "No valid lines"
+      },
+      "reason": {
+        "invalid": "Enter the reason"
+      },
+      "counterparty_branch_id": {
+        "not_allowed": "Only the system sets the counterparty branch",
+        "required": "Only the system sets the counterparty branch"
+      },
+      "type": {
+        "parent_mismatch": "The account type must match its parent's (an asset under assets, an expense under expenses...)",
+        "has_children": "This group has accounts under it, so its type cannot change",
+        "system": "This is a core group of the chart, so its type cannot change"
+      },
+      "is_group": {
+        "system": "This is a core group of the chart and stays a group"
+      },
+      "currency": {
+        "not_allowed": "Revenue and expense accounts are in SDG only"
+      },
+      "from": {
+        "after_to": "The start date is after the end date — fix the period"
+      }
     }
   },
   "fields": {
@@ -177,7 +267,9 @@
   "nav": {
     "home": "Home",
     "settings": "Settings",
-    "admin": "Platform admin"
+    "admin": "Platform admin",
+    "accounting": "Accounting",
+    "expense": "I paid an expense"
   },
   "banner": {
     "trial": "Free trial — {days, plural, =0 {ends today} one {ends in # day} other {ends in # days}}",
@@ -332,5 +424,401 @@
   "meta": {
     "title": "Mizan",
     "description": "Cloud business management and accounting"
+  },
+  "rate": {
+    "label": "Today's dollar rate",
+    "short": "Dollar",
+    "none": "No rate",
+    "update": "Update the dollar rate",
+    "field": "Dollar rate in SDG",
+    "hint": "e.g. 2650 or ٢٬٦٥٠",
+    "submit": "Save rate",
+    "saved": "Dollar rate saved",
+    "close": "Close",
+    "updatedAt": "Last updated {when}",
+    "stale": "The dollar rate has not been updated for more than 24 hours — update it now",
+    "missing": "You have not entered the dollar rate yet — enter it now",
+    "updateNow": "Update now"
+  },
+  "expense": {
+    "eyebrow": "Expenses",
+    "title": "I paid an expense",
+    "intro": "Record any amount you paid from the cash box; it counts in your profit.",
+    "amount": "Amount",
+    "kind": "Expense type",
+    "box": "From which cash box?",
+    "notes": "Note",
+    "submit": "Record expense",
+    "saved": "Expense recorded",
+    "recent": "Latest activity",
+    "recentEmpty": "No expenses recorded yet",
+    "line": "Paid {kind} expense",
+    "cancelled": "Cancelled",
+    "noBox": "No cash box yet — ask your accountant to add one",
+    "noKinds": "No expense types in the chart — ask your accountant to add them",
+    "kinds": {
+      "rent": "Rent",
+      "electricity": "Electricity",
+      "telecom": "Phone & internet",
+      "fuel": "Fuel & generator",
+      "maintenance": "Maintenance",
+      "stationery": "Stationery",
+      "fees": "Government fees",
+      "bank": "Bank charges",
+      "cleaning": "Hospitality & cleaning",
+      "advertising": "Advertising",
+      "transport": "Delivery & transport",
+      "salaries": "Workers' wages",
+      "allowances": "Bonuses",
+      "commissions": "Commissions"
+    },
+    "currency": {
+      "SDG": "SDG",
+      "USD": "USD"
+    },
+    "periodClosed": "This month is closed in the books, so no expense can be recorded now — ask your accountant to reopen it"
+  },
+  "accounting": {
+    "eyebrow": "Accounting",
+    "title": "Accounting",
+    "intro": "Chart of accounts, journal entries, vouchers, periods and reports.",
+    "sections": {
+      "accounts": "Chart of accounts",
+      "accountsDesc": "The account tree and adding accounts",
+      "journals": "Journal entries",
+      "journalsDesc": "Manual and automatic entries",
+      "vouchers": "Vouchers",
+      "vouchersDesc": "Receipts, payments and transfers between boxes",
+      "cash": "Cash & bank",
+      "cashDesc": "Cash boxes and bank accounts",
+      "periods": "Fiscal periods",
+      "periodsDesc": "Closing periods and the year",
+      "taxes": "Taxes",
+      "taxesDesc": "Tax rates and their accounts",
+      "opening": "Opening balances",
+      "openingDesc": "Balances at the start of the year",
+      "reports": "Reports",
+      "reportsDesc": "Trial balance and financial statements"
+    },
+    "type": {
+      "asset": "Assets",
+      "liability": "Liabilities",
+      "equity": "Equity",
+      "revenue": "Revenue",
+      "expense": "Expenses"
+    },
+    "side": {
+      "debit": "Debit",
+      "credit": "Credit"
+    },
+    "status": {
+      "draft": "Draft",
+      "posted": "Posted",
+      "reversed": "Reversed",
+      "cancelled": "Cancelled",
+      "open": "Open",
+      "closed": "Closed",
+      "active": "Active",
+      "inactive": "Inactive"
+    },
+    "accounts": {
+      "title": "Chart of accounts",
+      "add": "Add account",
+      "addTitle": "New account",
+      "kind": "Account kind",
+      "kindGroup": "Group",
+      "kindLeaf": "Posting",
+      "kindGroupHint": "Groups accounts under it; takes no entries",
+      "kindLeafHint": "Takes entries",
+      "parent": "Parent account",
+      "parentChoose": "Choose the parent account",
+      "code": "Code",
+      "codeHint": "We suggested the first free code under {parent}; code length = level",
+      "codeMismatch": "The code must start with {parent} plus one digit",
+      "nameAr": "Arabic name",
+      "nameEn": "English name",
+      "nature": "Normal balance",
+      "natureHint": "Defaults to the parent's",
+      "full": "Group {parent} is full (nine accounts). Open a new group next to it under {grand}, then add the account there.",
+      "fullRoot": "Group {parent} is full (nine accounts). Choose another group.",
+      "saved": "Account saved",
+      "rename": "Rename",
+      "renameTitle": "Rename account {code}",
+      "deactivate": "Deactivate",
+      "deactivateConfirm": "Deactivate account {code} {name}? It will no longer appear in new lists.",
+      "deactivated": "Account deactivated",
+      "system": "System account",
+      "systemHint": "System account: only the name can change",
+      "inactive": "Inactive",
+      "group": "Group",
+      "search": "Search by code or name",
+      "showInactive": "Show inactive",
+      "columns": {
+        "code": "Code",
+        "name": "Account",
+        "type": "Type",
+        "nature": "Normal balance",
+        "actions": "Actions"
+      },
+      "empty": "No accounts"
+    },
+    "journals": {
+      "title": "Journal entries",
+      "new": "New entry",
+      "editTitle": "Journal entry",
+      "empty": "No entries yet",
+      "date": "Date",
+      "branch": "Branch",
+      "description": "Description",
+      "number": "Number",
+      "source": "Source",
+      "total": "Amount",
+      "account": "Account",
+      "accountChoose": "Choose the account",
+      "debit": "Debit",
+      "credit": "Credit",
+      "memo": "Line memo",
+      "line": "Line {n}",
+      "addLine": "Add line",
+      "removeLine": "Remove line {n}",
+      "totals": "Totals",
+      "difference": "Difference",
+      "balanced": "The entry balances",
+      "unbalanced": "The entry does not balance: difference {amount}",
+      "saveDraft": "Save draft",
+      "post": "Post entry",
+      "postDisabledHint": "Posting is enabled when debits equal credits",
+      "posted": "Entry {number} posted",
+      "draftSaved": "Draft saved",
+      "reverse": "Reverse entry",
+      "reverseReason": "Reason for reversal",
+      "reversed": "Entry reversed",
+      "view": "Open",
+      "sourceTypes": {
+        "manual": "Manual",
+        "voucher": "Voucher",
+        "reversal": "Reversal",
+        "opening": "Opening balances",
+        "year_close": "Year close"
+      },
+      "readOnly": "This entry is posted and cannot change; you can reverse it.",
+      "automatic": "Automatic",
+      "automaticHint": "Inter-branch line added by the system",
+      "counterparty": "Counterparty: {branch}"
+    },
+    "vouchers": {
+      "title": "Vouchers",
+      "new": "New voucher",
+      "type": "Voucher type",
+      "types": {
+        "receipt": "Receipt",
+        "payment": "Payment",
+        "transfer": "Transfer between boxes",
+        "expense": "Expense"
+      },
+      "date": "Date",
+      "box": "Cash box",
+      "fromBox": "From box",
+      "toBox": "To box",
+      "counter": "Counter account",
+      "counterChoose": "Choose the counter account",
+      "counterHint": "Posting accounts that are neither system accounts nor linked to a box",
+      "amount": "Amount",
+      "reference": "Reference",
+      "notes": "Description",
+      "post": "Post voucher",
+      "posted": "Voucher {number} posted",
+      "cancel": "Cancel voucher",
+      "cancelReason": "Reason for cancelling",
+      "cancelled": "Voucher cancelled",
+      "empty": "No vouchers yet",
+      "number": "Number",
+      "status": "Status",
+      "noBoxes": "No cash boxes — add one first"
+    },
+    "cash": {
+      "title": "Cash & bank",
+      "add": "Add cash box / bank account",
+      "kind": "Kind",
+      "kinds": {
+        "cash": "Cash box",
+        "bank": "Bank account"
+      },
+      "branch": "Branch",
+      "currency": "Currency",
+      "name": "Name",
+      "nameEn": "English name",
+      "code": "Account",
+      "saved": "Cash box saved",
+      "deactivate": "Deactivate",
+      "activate": "Activate",
+      "empty": "No cash boxes yet"
+    },
+    "periods": {
+      "title": "Fiscal periods",
+      "year": "Fiscal year {start} – {end}",
+      "period": "Period",
+      "from": "From",
+      "to": "To",
+      "status": "Status",
+      "close": "Close",
+      "closeConfirm": "Close the period {from} – {to}? Nothing can be posted with a date inside it.",
+      "closed": "Period closed",
+      "reopen": "Reopen",
+      "reopenReason": "Reason for reopening",
+      "reopenHint": "Only the owner can reopen a closed period; it is recorded in the audit log",
+      "reopened": "Period reopened",
+      "closeYear": "Close the year",
+      "closeYearConfirm": "Close the fiscal year? The profit moves to retained earnings and this cannot be undone.",
+      "yearClosed": "Fiscal year closed",
+      "closeYearHint": "Close every period first",
+      "empty": "No fiscal years"
+    },
+    "taxes": {
+      "title": "Taxes",
+      "add": "New tax",
+      "edit": "Edit tax",
+      "name": "Name",
+      "rate": "Rate %",
+      "inclusive": "Prices include the tax",
+      "accountOut": "Sales tax account",
+      "accountIn": "Purchase tax account",
+      "defaultAccount": "Default from the account mapping",
+      "active": "Active",
+      "saved": "Tax saved",
+      "empty": "No taxes defined",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "opening": {
+      "title": "Opening balances",
+      "intro": "One row per account: account code, branch code (optional), debit, credit. You can paste from a spreadsheet.",
+      "paste": "Paste from a spreadsheet",
+      "pasteHint": "One column per cell, tab-separated: code, branch, debit, credit",
+      "parse": "Turn into rows",
+      "account": "Account code",
+      "branch": "Branch code",
+      "debit": "Debit",
+      "credit": "Credit",
+      "addRow": "Add row",
+      "removeRow": "Remove row {n}",
+      "check": "Check",
+      "apply": "Apply",
+      "valid": "The rows are valid — the difference {difference} goes to the opening balances account",
+      "applied": "Opening balances applied in entry {number}",
+      "alreadyApplied": "Opening balances were already applied for this year",
+      "rowError": "Row {n}: {message}",
+      "applyConfirm": "Apply the opening balances? One entry is posted and cannot be repeated for this year."
+    },
+    "openingWarning": "The opening balances account (3214) is not zero: {amount} {side} — review the opening balances",
+    "openingWarningLink": "Opening balances",
+    "rateStale": "The dollar rate used is older than 24 hours",
+    "reports": {
+      "title": "Reports",
+      "kinds": {
+        "trial-balance": "Trial balance",
+        "income-statement": "Income statement",
+        "balance-sheet": "Balance sheet",
+        "general-ledger": "General ledger",
+        "cash-movement": "Cash movement",
+        "tax": "Tax report",
+        "fx": "Exchange differences",
+        "interbranch": "Branch reconciliation"
+      },
+      "from": "From",
+      "to": "To",
+      "asOf": "As of",
+      "branch": "Branch",
+      "allBranches": "All branches",
+      "byBranch": "By branch",
+      "level": "Level",
+      "allLevels": "All levels",
+      "account": "Account",
+      "show": "Show",
+      "exportCsv": "Export Excel (CSV)",
+      "print": "Print",
+      "empty": "No movements in this period",
+      "chooseAccount": "Choose an account to see its ledger",
+      "nextPage": "Next page",
+      "columns": {
+        "code": "Code",
+        "account": "Account",
+        "opening": "Opening",
+        "debit": "Debit",
+        "credit": "Credit",
+        "balance": "Balance",
+        "closingDebit": "Closing debit",
+        "closingCredit": "Closing credit",
+        "date": "Date",
+        "number": "Number",
+        "description": "Description",
+        "box": "Cash box",
+        "branch": "Branch",
+        "in": "In",
+        "out": "Out",
+        "closing": "Closing",
+        "net": "Net",
+        "amount": "Amount",
+        "kind": "Kind",
+        "currency": "In currency",
+        "counterparty": "Counterparty branch",
+        "owedBy": "Owed to it (debit)",
+        "owedTo": "It owes (credit)",
+        "branchA": "Branch A",
+        "branchB": "Branch B",
+        "aTowardB": "A toward B",
+        "bTowardA": "B toward A",
+        "matched": "Matched?"
+      },
+      "totals": {
+        "total": "Total",
+        "balanced": "The trial balance balances",
+        "unbalanced": "The trial balance does not balance",
+        "revenue": "Revenue",
+        "cost_of_sales": "Cost of sales",
+        "gross_profit": "Gross profit",
+        "expense": "Expenses",
+        "net_income": "Net income",
+        "assets": "Assets",
+        "liabilities": "Liabilities",
+        "equity": "Equity",
+        "liabilities_and_equity": "Liabilities and equity",
+        "current_year_earnings": "Current year earnings",
+        "difference": "Difference",
+        "output": "Output tax",
+        "input": "Input tax",
+        "net_payable": "Net payable",
+        "fx_gain": "Exchange gains",
+        "fx_loss": "Exchange losses",
+        "net": "Net",
+        "opening": "Opening",
+        "in": "In",
+        "out": "Out",
+        "closing": "Closing"
+      },
+      "taxKinds": {
+        "output": "Sales",
+        "input": "Purchases"
+      },
+      "computed": "Computed",
+      "consolidated": "Consolidated",
+      "inSdg": "Amounts in Sudanese pounds (SDG)",
+      "truncated": "Only the first {count} lines were exported — narrow the dates or branch to export the rest",
+      "reclassified": "Reclassified",
+      "reclassifiedHint": "A credit inter-branch balance: shown under this branch's current liabilities",
+      "interbranch": {
+        "rows": "Branch balances",
+        "pairs": "Reconciliation of every two branches",
+        "matched": "Matched",
+        "mismatch": "Not matched — difference {amount}",
+        "visibleTotal": "Total of the visible branches",
+        "companyTotal": "Company balance (must be zero)",
+        "noPairs": "No two visible branches have movements between them",
+        "intro": "What each branch is owed by, or owes to, the other branches, and the reconciliation of every two branches.",
+        "pairsLegend": "Positive = owed to it by the other branch; negative = it owes the other branch"
+      }
+    },
+    "interbranchWarning": "The inter-branch account (1155) is not zero for the company: {amount} {side} — review the branch reconciliation",
+    "interbranchWarningLink": "Branch reconciliation"
   }
 }

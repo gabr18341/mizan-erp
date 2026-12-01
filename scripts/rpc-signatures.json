@@ -1,5 +1,23 @@
 [
   {
+    "name": "account_deactivate",
+    "args": "p_company_id uuid, p_account_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "account_mapping_set",
+    "args": "p_company_id uuid, p_key text, p_account_id uuid, p_branch_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "account_upsert",
+    "args": "p_company_id uuid, p_account jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "admin_company_list",
     "args": "p_filters jsonb",
     "returns": "jsonb",
@@ -42,8 +60,56 @@
     "security_definer": true
   },
   {
+    "name": "cash_account_upsert",
+    "args": "p_company_id uuid, p_cash_account jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "company_update_settings",
     "args": "p_company_id uuid, p_settings jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "exchange_rate_set",
+    "args": "p_company_id uuid, p_currency text, p_rate numeric",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "fiscal_period_close",
+    "args": "p_company_id uuid, p_period_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "fiscal_period_reopen",
+    "args": "p_company_id uuid, p_period_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "fiscal_year_close",
+    "args": "p_company_id uuid, p_year_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "journal_post",
+    "args": "p_company_id uuid, p_entry_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "journal_reverse",
+    "args": "p_company_id uuid, p_entry_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "journal_save_draft",
+    "args": "p_company_id uuid, p_entry jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -84,8 +150,74 @@
     "security_definer": true
   },
   {
+    "name": "opening_balances_apply",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "opening_balances_validate",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_balance_sheet",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_cash_movement",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_fx_differences",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_general_ledger",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_income_statement",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_interbranch",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_tax",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_trial_balance",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "role_override_set",
     "args": "p_company_id uuid, p_role text, p_permission text, p_granted boolean",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "tax_upsert",
+    "args": "p_company_id uuid, p_tax jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -104,6 +236,24 @@
   {
     "name": "terminal_revoke",
     "args": "p_company_id uuid, p_terminal_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "voucher_cancel",
+    "args": "p_company_id uuid, p_voucher_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "voucher_post",
+    "args": "p_company_id uuid, p_voucher_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "voucher_save_draft",
+    "args": "p_company_id uuid, p_voucher jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

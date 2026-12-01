@@ -17,6 +17,19 @@ function fakeRepo() {
 }
 
 describe("platformService", () => {
+  it("homePath: signed out -> /login, no company -> /onboarding, otherwise the first company", async () => {
+    const currentUserId = vi.fn<() => Promise<string | null>>(async () => null);
+    const myCompanies = vi.fn<PlatformRepo["myCompanies"]>(async () => []);
+    const repo = { ...fakeRepo(), currentUserId, myCompanies } as unknown as PlatformRepo;
+    const svc = makePlatformService(repo);
+    expect(await svc.homePath()).toBe("/login");
+    expect(myCompanies).not.toHaveBeenCalled();
+    currentUserId.mockResolvedValue(B);
+    expect(await svc.homePath()).toBe("/onboarding");
+    myCompanies.mockResolvedValue([{ id: C, name: "Acme", status: "trial" }, { id: B, name: "Other", status: "trial" }]);
+    expect(await svc.homePath()).toBe(`/${C}`);
+  });
+
   it("createCompany maps form fields to the RPC payload", async () => {
     const repo = fakeRepo();
     const res = await makePlatformService(repo).createCompany({

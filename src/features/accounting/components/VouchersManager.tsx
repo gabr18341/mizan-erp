@@ -1,0 +1,235 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import { Amount } from "@/components/ui/Amount";
+import { Banner } from "@/components/ui/Banner";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Dialog } from "@/components/ui/Dialog";
+import { Field } from "@/components/ui/Field";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useActionForm } from "@/lib/hooks/useActionForm";
+import type { AccountRow, CashAccountRow, VoucherRow, VoucherType } from "@/types/accounting";
+import { cancelVoucherAction, postVoucherAction } from "../actions";
+import { fmt, fmtDate, today } from "./format";
+
+const TONE = { draft: "draft", posted: "posted", cancelled: "cancelled" } as const;
+
+/**
+ * Vouchers (accountant): list with cancel, and a form for receipt / payment / transfer. Allocations to party documents
+ * are not offered yet (no settleable document type exists before T004 / T005).
+ */
+export function VouchersManager({ companyId, vouchers, boxes, accounts, canPost, initialOpen }: {
+  companyId: string;
+  vouchers: VoucherRow[];
+  boxes: CashAccountRow[];
+  accounts: AccountRow[];
+  canPost: boolean;
+  /** Design preview only. */
+  initialOpen?: boolean;
+}) {
+  const t = useTranslations("accounting.vouchers");
+  const a = useTranslations("accounting");
+  const locale = useLocale();
+  const [open, setOpen] = useState(!!initialOpen);
+  const [cancelling, setCancelling] = useState<VoucherRow | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const boxById = useMemo(() => new Map(boxes.map((b) => [b.id, b])), [boxes]);
+  const accById = useMemo(() => new Map(accounts.map((x) => [x.id, x])), [accounts]);
+
+  const counterpart = (v: VoucherRow) => {
+    if (v.toCashAccountId) return boxById.get(v.toCashAccountId)?.name ?? "—";
+    const acc = v.counterAccountId ? accById.get(v.counterAccountId) : undefined;
+    return acc ? `${acc.code} ${locale === "en" && acc.nameEn ? acc.nameEn : acc.nameAr}` : "—";
+  };
+
+  return (
+    <div className="mz-stack mz-stack--lg">
+      {notice ? <Banner tone="info">{notice}</Banner> : null}
+      {canPost ? (
+        <div className="mz-row">
+          <Button variant="primary" onClick={() => { setNotice(null); setOpen(true); }} disabled={boxes.length === 0}>{t("new")}</Button>
+          {boxes.length === 0 ? <span className="mz-meta">{t("noBoxes")}</span> : null}
+        </div>
+      ) : null}
+      <Card>
+        {vouchers.length === 0 ? (
+          <p className="mz-body">{t("empty")}</p>
+        ) : (
+          <div className="mz-table-wrap">
+            <table className="mz-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t("number")}</th>
+                  <th scope="col">{t("date")}</th>
+                  <th scope="col">{t("type")}</th>
+                  <th scope="col" className="mz-hide-sm">{t("box")}</th>
+                  <th scope="col" className="mz-hide-sm">{t("counter")}</th>
+                  <th scope="col" className="mz-num">{t("amount")}</th>
+                  <th scope="col">{t("status")}</th>
+                  <th scope="col"><span className="mz-sr">{t("cancel")}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {vouchers.map((v) => (
+                  <tr key={v.id}>
+                    <td><span className="mz-code">{v.number ?? "—"}</span></td>
+                    <td><bdi dir="ltr">{fmtDate(v.voucherDate)}</bdi></td>
+                    <td>{t(`types.${v.type}`)}</td>
+                    <td className="mz-hide-sm">{boxById.get(v.cashAccountId)?.name ?? "—"}</td>
+                    <td className="mz-hide-sm">{counterpart(v)}</td>
+                    <td className="mz-num">
+                      <Amount value={fmt(v.amount, "accountant", v.currency)} currency={v.currency}
+                        tone={v.type === "receipt" ? "in" : v.type === "transfer" ? undefined : "out"} />
+                    </td>
+                    <td><StatusBadge tone={TONE[v.status]}>{a(`status.${v.status}`)}</StatusBadge></td>
+                    <td>
+                      {v.status !== "cancelled" ? (
+                        <Button variant="ghost" onClick={() => { setNotice(null); setCancelling(v); }}>
+                          {t("cancel")}<span className="mz-sr"> {v.number ?? ""}</span>
+                        </Button>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+      {canPost ? (
+        <VoucherDialog companyId={companyId} open={open} boxes={boxes} accounts={accounts} onClose={() => setOpen(false)}
+          onPosted={(number) => { setOpen(false); setNotice(t("posted", { number })); }} />
+      ) : null}
+      <CancelDialog key={`c-${cancelling?.id ?? ""}`} companyId={companyId} voucher={cancelling} onClose={() => setCancelling(null)}
+        onDone={() => { setCancelling(null); setNotice(t("cancelled")); }} />
+    </div>
+  );
+}
+
+function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: {
+  companyId: string; open: boolean; boxes: CashAccountRow[]; accounts: AccountRow[];
+  onClose: () => void; onPosted: (number: string) => void;
+}) {
+  const t = useTranslations("accounting.vouchers");
+  const c = useTranslations("common");
+  const locale = useLocale();
+  const router = useRouter();
+  const form = useActionForm(postVoucherAction);
+  const [type, setType] = useState<Exclude<VoucherType, "expense">>("receipt");
+  const [boxId, setBoxId] = useState(boxes.find((b) => b.isActive)?.id ?? "");
+  const [draftId, setDraftId] = useState<string | undefined>();
+  const active = boxes.filter((b) => b.isActive);
+  const box = boxes.find((b) => b.id === boxId);
+  // Counter accounts: posting accounts that are neither system accounts nor linked to a box (voucher_save_draft rule).
+  const counters = accounts.filter((x) => !x.isGroup && x.isActive && x.systemKey === null && !x.isCashBox);
+  const destinations = active.filter((b) => b.id !== boxId && b.currency === box?.currency);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const d = new FormData(e.currentTarget);
+    const res = await form.submit({
+      companyId,
+      id: draftId,
+      type,
+      voucherDate: String(d.get("date") ?? "") || undefined,
+      cashAccountId: boxId,
+      toCashAccountId: type === "transfer" ? String(d.get("to") ?? "") || undefined : undefined,
+      counterAccountId: type !== "transfer" ? String(d.get("counter") ?? "") || undefined : undefined,
+      amount: String(d.get("amount") ?? ""),
+      reference: String(d.get("reference") ?? "").trim() || undefined,
+      notes: String(d.get("notes") ?? "").trim() || undefined,
+    });
+    if (res?.ok) {
+      setDraftId(undefined);
+      router.refresh();
+      onPosted(String((res.data as { number?: string }).number ?? ""));
+    } else if (res && !res.ok) {
+      const id = (res.detail as { draftId?: string } | undefined)?.draftId;
+      if (id) setDraftId(id);
+    }
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} title={t("new")} closeLabel={c("cancel")}>
+      <form onSubmit={onSubmit} className="mz-stack" noValidate>
+        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!draftId}>
+          <legend className="mz-field__label">{t("type")}</legend>
+          <div className="mz-seg">
+            {(["receipt", "payment", "transfer"] as const).map((k) => (
+              <label key={k}>
+                <input type="radio" name="type" checked={type === k} onChange={() => setType(k)} />
+                {t(`types.${k}`)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="mz-grid-2">
+          <Field as="select" label={type === "transfer" ? t("fromBox") : t("box")} value={boxId} onChange={(e) => setBoxId(e.target.value)}
+            required error={form.fields.cashAccountId}>
+            {active.map((b) => (
+              <option key={b.id} value={b.id}>{b.name}{b.currency !== "SDG" ? ` (${b.currency})` : ""}</option>
+            ))}
+          </Field>
+          {type === "transfer" ? (
+            <Field as="select" label={t("toBox")} name="to" required error={form.fields.toCashAccountId}>
+              {destinations.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </Field>
+          ) : (
+            <Field as="select" label={t("counter")} name="counter" required hint={t("counterHint")} error={form.fields.counterAccountId}>
+              <option value="">{t("counterChoose")}</option>
+              {counters.map((x) => (
+                <option key={x.id} value={x.id}>{x.code} — {locale === "en" && x.nameEn ? x.nameEn : x.nameAr}</option>
+              ))}
+            </Field>
+          )}
+          <Field label={`${t("amount")}${box ? ` (${box.currency})` : ""}`} name="amount" inputMode="decimal" dir="ltr" autoComplete="off"
+            required error={form.fields.amount} />
+          <Field label={t("date")} name="date" type="date" dir="ltr" defaultValue={today()} error={form.fields.voucherDate} />
+          <Field label={`${t("reference")} (${c("optional")})`} name="reference" maxLength={120} dir="ltr" error={form.fields.reference} />
+        </div>
+        <Field label={`${t("notes")} (${c("optional")})`} name="notes" maxLength={500} error={form.fields.notes} />
+        <div className="mz-row">
+          <Button variant="primary" type="submit" disabled={form.pending}>{t("post")}</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function CancelDialog({ companyId, voucher, onClose, onDone }: {
+  companyId: string; voucher: VoucherRow | null; onClose: () => void; onDone: () => void;
+}) {
+  const t = useTranslations("accounting.vouchers");
+  const c = useTranslations("common");
+  const router = useRouter();
+  const form = useActionForm(cancelVoucherAction);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!voucher) return;
+    const res = await form.submit({ companyId, voucherId: voucher.id, reason: String(new FormData(e.currentTarget).get("reason") ?? "") });
+    if (res?.ok) {
+      router.refresh();
+      onDone();
+    }
+  }
+
+  return (
+    <Dialog open={!!voucher} onClose={onClose} title={`${t("cancel")} ${voucher?.number ?? ""}`} closeLabel={c("back")}>
+      <form onSubmit={onSubmit} className="mz-stack">
+        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        <Field as="textarea" label={t("cancelReason")} name="reason" required maxLength={400} error={form.fields.reason} />
+        <div className="mz-row">
+          <Button variant="danger" type="submit" disabled={form.pending}>{t("cancel")}</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

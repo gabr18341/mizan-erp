@@ -16,7 +16,10 @@ export const sampleShell: ShellData = {
     { id: B1, code: "MAIN", nameAr: "الفرع الرئيسي", nameEn: "Main branch", isActive: true },
     { id: B2, code: "KH", nameAr: "فرع الخرطوم", nameEn: "Khartoum branch", isActive: true },
   ],
-  can: { settings: true, members: true, terminals: true },
+  can: {
+    settings: true, members: true, terminals: true, accounts: true, journal: true, periods: true,
+    accountingSettings: true, opening: true, vouchers: true, expense: true, rates: true, reports: true,
+  },
 };
 
 export const sampleBranches: Pick<BranchRow, "id" | "nameAr" | "nameEn">[] = sampleShell.branches;

@@ -38,6 +38,12 @@ export function makePlatformService(repo: PlatformRepo) {
 
     // Reads for Server Components (TRD 08 section 1). Plain pass-through: the database decides what is visible.
     myCompanies: () => repo.myCompanies(),
+    /** Where "/" leads: signed out -> /login, no company yet -> /onboarding, otherwise the first company. */
+    homePath: async (): Promise<string> => {
+      if (!(await repo.currentUserId())) return "/login";
+      const [first] = await repo.myCompanies();
+      return first ? `/${first.id}` : "/onboarding";
+    },
     shellData: async (companyId: string): Promise<ShellData | null> => {
       const data = await repo.shellData(companyId);
       if (!data) return null;

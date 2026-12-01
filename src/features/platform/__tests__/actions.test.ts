@@ -6,6 +6,7 @@ vi.mock("next/navigation", () => ({ redirect: next.redirect }));
 
 const repo = vi.hoisted(() => ({
   currentUserId: vi.fn<() => Promise<string | null>>(),
+  myCompanies: vi.fn<() => Promise<{ id: string; name: string; status: string }[]>>(),
   onboardingCreateCompany: vi.fn(),
   memberSetPin: vi.fn(),
   terminalApprove: vi.fn(),
@@ -81,9 +82,21 @@ describe("platform actions", () => {
     expect(repo.adminSubscriptionExtend).toHaveBeenCalledWith(ID, 3, "cash");
   });
 
-  it("clearRecoveryAction deletes the recovery cookie at Path=/reset-password and redirects to /", async () => {
-    await expect(clearRecoveryAction()).rejects.toThrow("NEXT_REDIRECT:/");
+  // Not via "/": its prerendered shell is empty, so the "password changed" message would be swapped for a blank page
+  // (and hidden by the router) after one round trip, long before the destination renders (e2e/mailbox.spec.ts).
+  it("clearRecoveryAction deletes the recovery cookie at Path=/reset-password and redirects straight to onboarding", async () => {
+    repo.currentUserId.mockResolvedValue(ID);
+    repo.myCompanies.mockResolvedValue([]);
+    await expect(clearRecoveryAction()).rejects.toThrow("NEXT_REDIRECT:/onboarding");
     expect(next.del).toHaveBeenCalledWith({ name: "mz_recovery", path: "/reset-password" });
-    expect(next.redirect).toHaveBeenCalledWith("/");
+    expect(next.redirect).toHaveBeenCalledTimes(1);
+    expect(next.redirect).toHaveBeenCalledWith("/onboarding");
+  });
+
+  it("clearRecoveryAction sends a member straight to their first company", async () => {
+    repo.currentUserId.mockResolvedValue(ID);
+    repo.myCompanies.mockResolvedValue([{ id: "c1", name: "Acme", status: "trial" }]);
+    await expect(clearRecoveryAction()).rejects.toThrow("NEXT_REDIRECT:/c1");
+    expect(next.redirect).toHaveBeenCalledWith("/c1");
   });
 });

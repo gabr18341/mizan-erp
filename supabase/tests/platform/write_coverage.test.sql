@@ -11,6 +11,7 @@ declare
   v_cases text[][];
 begin
   v_c := tests.create_company_fixture(v_o); v_b1 := tests.branch_id(v_c, 'B1');
+  perform tests.give_chart(v_c);                        -- T002: branch_upsert gives every new branch a cash box
   v_m2 := tests.add_member(v_c, v_m2u, 'storekeeper', null);
   perform tests.set_claims(v_o);
   v_t := (public.terminal_register(v_c, v_b1, 'wc01-setup', 'Setup') ->> 'id')::uuid;

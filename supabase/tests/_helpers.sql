@@ -119,3 +119,25 @@ create or replace function tests.branch_id(p_company uuid, p_code text)
 returns uuid
 language sql stable
 as $$ select id from public.branches where company_id = p_company and code = p_code $$;
+
+-- T002 (final review C1): branch_upsert refuses a company without a chart, so a fixture company that creates branches
+-- gets the setup the backfill (20261215000008) gives a T001 company: the supermarket chart, the 25 company-level
+-- mappings and the B1 box on 1111 (as postgres; no other branch gets a box here).
+create or replace function tests.give_chart(p_company uuid)
+returns void
+language plpgsql
+as $$
+begin
+  with t as (
+    select tc.code, tc.parent_code, tc.name_ar, tc.name_en, tc.type, tc.is_group, tc.normal_balance, tc.system_key,
+           gen_random_uuid() as id
+      from private.coa_templates tc where tc.activity_type = 'supermarket')
+  insert into public.accounts (id, company_id, parent_id, code, name_ar, name_en, type, is_group, normal_balance, system_key)
+  select t.id, p_company, p.id, t.code, t.name_ar, t.name_en, t.type, t.is_group, t.normal_balance, t.system_key
+    from t left join t p on p.code = t.parent_code;
+  insert into public.account_mappings (company_id, branch_id, key, account_id)
+  select p_company, null, a.system_key, a.id from public.accounts a where a.company_id = p_company and a.system_key is not null;
+  insert into public.cash_accounts (company_id, branch_id, account_id, kind, name, currency)
+  select p_company, tests.branch_id(p_company, 'B1'), a.id, 'cash', a.name_ar, 'SDG'
+    from public.accounts a where a.company_id = p_company and a.system_key = 'cash';
+end $$;

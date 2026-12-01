@@ -15,7 +15,8 @@
 - كل ما في T001 Global Constraints.
 - المبالغ `numeric(20,4)`، أسعار الصرف `numeric(20,8)`؛ التقريب half-up لخانتين في `private.round_money` و`src/lib/money` بنفس حالات الاختبار.
 - فرق التقريب في القيد ≤ 1 جنيه يذهب لحساب `rounding`، وأكبر منه ⇒ `UNBALANCED_ENTRY`.
-- الحسابات النظامية (`system_key`): `cash, bank_default, ar, ap, inventory, cogs, sales, sales_returns, sales_discount, tax_output, tax_input, fx_diff, rounding, cash_over_short, inventory_loss, inventory_adjust, goods_in_transit, salaries_expense, salaries_payable, employee_advances, opening_balance, retained_earnings` — لا تُحذف ولا تُعطّل.
+- الحسابات النظامية (`system_key`): `cash, bank_default, ar, ap, inventory, cogs, sales, sales_returns, sales_discount, tax_output, tax_input, fx_gain, fx_loss, rounding, cash_over_short, inventory_loss, inventory_adjust, goods_in_transit, salaries_expense, salaries_payable, employee_advances, opening_balance, retained_earnings, current_year_earnings, interbranch` (25 مفتاحاً، شجرة المالك المعتمدة في `docs/accounting/chart-of-accounts.csv`؛ أرباح فروق العملة إلى `fx_gain` والخسائر إلى `fx_loss`) — لا تُحذف ولا تُعطّل.
+- جاري الفروع (`1155`، المفتاح `interbranch`، قرار المالك 2026-11-30): حساب نظامي لا يقبل سطراً يدوياً (`system_only`) ولا رصيداً افتتاحياً؛ يضيف `private.post_journal` تلقائياً سطري موازنة على `1155` لكل زوج فروع حتى يصفر صافي كل فرع داخل كل قيد، ويحمل كل سطر الفرع المقابل في `journal_lines.counterparty_branch_id`. التقارير الموحدة تستبعده (تحذير `INTERBRANCH_NOT_ZERO` إن لم يصفر)، وتقارير الفرع تعرضه أصلاً مديناً أو التزاماً دائناً؛ المطابقة في `report_interbranch`.
 - سعر صرف أقدم من 24 ساعة ⇒ تحذير `RATE_STALE` لا خطأ.
 - المستند المرحّل لا يُعدّل؛ الإلغاء بقيد عكسي مرتبط بـ `reversal_of`.
 
@@ -80,7 +81,7 @@ e2e/accounting.spec.ts
 **Files:** `…000003_acc_exchange_rates_money.sql`، `tests/accounting/rates.test.sql`، `src/lib/money/{index.ts,vectors.json,__tests__/money.test.ts}`
 
 **Interfaces:**
-- Produces: `exchange_rates`؛ `exchange_rate_set(p_company_id uuid, p_currency text, p_rate numeric)` (`rates.manage`، حد `private.hit` 60/ساعة، `p_rate > 0`)؛ `private.current_rate(p_company uuid, p_currency text, p_at timestamptz default now()) returns numeric` (SDG ⇒ 1؛ لا سعر ⇒ `VALIDATION_FAILED {field:'exchange_rate'}`)؛ `private.rate_age_minutes(...)`.
+- Produces: `exchange_rates`؛ `exchange_rate_set(p_company_id uuid, p_currency text, p_rate numeric)` (`rates.manage`، حد `private.hit` 60/ساعة، `p_rate > 0`)؛ `private.current_rate(p_company uuid, p_currency text, p_at timestamptz) returns numeric` (`p_at` إلزامي بلا قيمة افتراضية: المستند يقرأ لحظة واحدة ويمررها لكل السطور) (SDG ⇒ 1؛ لا سعر ⇒ `VALIDATION_FAILED {field:'exchange_rate'}`)؛ `private.rate_age_minutes(...)`.
 - Produces: `private.round_money(p_value numeric, p_scale int default 2) returns numeric` (half-up)، `private.round_to_step(p_value numeric, p_step numeric) returns numeric` (لأقرب مضاعف، half-up؛ step 0 أو null ⇒ round_money).
 - Produces TS: `roundMoney(v: Decimal | string, scale = 2): Decimal`، `roundToStep(v, step): Decimal`، `formatMoney(v, currency: 'SDG'|'USD', opts: {audience: 'merchant'|'accountant'}): string` (التاجر: بلا كسور صفرية بالجنيه)، `parseAmountInput(s: string): string | null` (يقبل الأرقام العربية `٠-٩` والفواصل).
 - `vectors.json`: 20 حالة مشتركة `{in, scale|step, out}` يختبرها pgTAP وVitest معاً، منها `2.005→2.01`، `-2.005→-2.01`، `13249.5 step 50→13250`، `13224.99 step 50→13200`.
@@ -108,7 +109,7 @@ e2e/accounting.spec.ts
 **Interfaces:**
 - Produces: `cash_accounts`, `vouchers`, `voucher_allocations`؛ onboarding ينشئ صندوق `SDG` للفرع الرئيسي، و`branch_upsert` ينشئ صندوقاً لكل فرع جديد (نفس التوقيعات).
 - Produces RPC: `voucher_save_draft(p_company_id, p_voucher jsonb)`, `voucher_post(p_company_id, p_voucher_id)`, `voucher_cancel(p_company_id, p_voucher_id, p_reason)` — `cash.vouchers.post`؛ النوع `expense` بإذن `cash.expense.post` (المالك ومدير الفرع) ويقبل `{category_account_id, amount, cash_account_id, note, attachment_path?}`؛ النوع `transfer` بين صندوقين/بنكين.
-- Produces: `private.allocate_settlement(p_company uuid, p_voucher uuid, p_allocations jsonb) returns numeric` — لكل تخصيص `{document_type, document_id, amount}` يحسب `fx_diff_base = round_money(amount × (rate_pay − rate_doc))` ويعيد المجموع لسطر `fx_diff` في القيد. يُستخدم في T004 (تحصيل) وT005 (سداد)؛ هنا يُختبر بمستند وهمي من مخطط `tests`.
+- Produces: `private.allocate_settlement(p_company uuid, p_voucher uuid, p_allocations jsonb) returns numeric` — لكل تخصيص `{document_type, document_id, amount}` يحسب `fx_diff_base = round_money(amount × (rate_pay − rate_doc))` ويعيد المجموع لسطر `fx_gain`/`fx_loss` في القيد. يُستخدم في T004 (تحصيل) وT005 (سداد)؛ هنا يُختبر بمستند وهمي من مخطط `tests`.
 
 - [ ] **Step 1: اختبارات:** مصروف كهرباء 50,000 من صندوق الفرع ⇒ قيد (مصروف مدين / صندوق دائن)؛ مدير فرع يصرف من صندوق فرع آخر ⇒ `BRANCH_OUT_OF_SCOPE`؛ تخصيص USD 100 بسعر مستند 2500 ودفع بسعر 2700 ⇒ `fx_diff_base = 20000` وسطر `fx_diff` دائن (خسارة للدائن/ربح للمدين حسب الطرف)؛ إلغاء سند ⇒ قيد عكسي؛ مرفق بمسار شركة أخرى ⇒ `VALIDATION_FAILED`.
 - [ ] **Step 2:** FAIL → **Step 3:** نفّذ → **Step 4:** PASS → **Step 5:** Commit `feat(accounting): cash accounts, vouchers, expenses and fx settlement`.
@@ -119,7 +120,7 @@ e2e/accounting.spec.ts
 
 **Interfaces:**
 - Produces: `taxes`؛ `tax_upsert(p_company_id, p_tax jsonb)` (`accounting.settings.manage`، يُضاف في T001 Task 2؛ `0 ≤ rate ≤ 100`)؛ `private.compute_tax(p_amount numeric, p_rate numeric, p_inclusive bool) returns table(net numeric, tax numeric)`.
-- Produces: `opening_balances_validate(p_company_id, p_rows jsonb) returns jsonb` (أخطاء لكل صف `{row, field, code}`)، `opening_balances_apply(p_company_id, p_rows jsonb)` (`accounting.opening`؛ ≤5000 صف؛ قيد واحد `source_type='opening'` بتاريخ أول يوم في السنة؛ الفرق إلى `opening_balance`)؛ حد `import_*_apply`.
+- Produces: `opening_balances_validate(p_company_id, p_rows jsonb) returns jsonb` (أخطاء لكل صف `{row, field, code}`)، `opening_balances_apply(p_company_id, p_rows jsonb)` (`accounting.opening`؛ ≤1000 سطر (الصفوف + سطر 3214 لكل فرع)؛ قيد واحد `source_type='opening'` بتاريخ أول يوم في السنة؛ الفرق إلى `opening_balance`)؛ حد `import_*_apply`.
 
 - [ ] **Step 1: اختبارات:** `compute_tax(1150, 15, true)` ⇒ `(1000, 150)`؛ `compute_tax(1000, 15, false)` ⇒ `(1000, 150)`؛ صفوف افتتاحية برمز حساب غير موجود ⇒ خطأ للصف فقط في validate ولا شيء يُكتب في apply؛ صفوف سليمة غير متوازنة ⇒ الفرق في `opening_balance` والقيد متوازن.
 - [ ] **Step 2:** FAIL → **Step 3:** نفّذ → **Step 4:** PASS → **Step 5:** Commit `feat(accounting): taxes and opening balances`.
@@ -129,7 +130,7 @@ e2e/accounting.spec.ts
 **Files:** `…000007_acc_reports.sql`، `tests/accounting/reports.test.sql`
 
 **Interfaces:**
-- Produces (قراءة، `p_write=false`، `p_filters jsonb {from, to, branch_ids?, level?}`، تقاطع الفروع مع نطاق المستخدم): `report_trial_balance`, `report_general_ledger(+account_id)`, `report_income_statement`, `report_balance_sheet(+as_of)`, `report_cash_movement`, `report_tax`, `report_fx_differences` — إذن `reports.profit.view` للدخل والميزانية؛ تعيد `jsonb {rows, totals}`؛ `statement_timeout` محلي 15s.
+- Produces (قراءة، `p_write=false`، `p_filters jsonb {from, to, branch_ids?, level?}`، تقاطع الفروع مع نطاق المستخدم): `report_trial_balance`, `report_general_ledger(+account_id)`, `report_income_statement`, `report_balance_sheet(+as_of)`, `report_cash_movement`, `report_tax`, `report_fx_differences` — إذن `reports.profit.view` لكل تقارير المحاسبة (ومعها `report_interbranch`، Task 7b)؛ تعيد `jsonb {rows, totals}`؛ `statement_timeout` محلي 15s.
 
 - [ ] **Step 1: اختبارات (fixture بقيود معروفة):** مجموع مدين ميزان المراجعة = مجموع دائنه؛ صافي الدخل من قائمة الدخل = الفرق في الميزانية العمومية لحقوق الملكية؛ الميزانية متوازنة؛ مستخدم بنطاق فرع واحد يطلب فرعين ⇒ يرى فرعه فقط؛ كاشير ⇒ `INSUFFICIENT_PERMISSION`.
 - [ ] **Step 2:** FAIL → **Step 3:** نفّذ → **Step 4:** PASS → **Step 5:** Commit `feat(accounting): accounting reports`.

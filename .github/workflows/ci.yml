@@ -78,6 +78,52 @@ jobs:
           # Any `not ok`, and the final plan `1..N` must equal the number of ok + not ok result lines.
           node scripts/check-pgtap-output.mjs "$RUNNER_TEMP/pgtap.out"
 
+  # Final review C1: `db` only ever migrates an EMPTY database. Production already holds T001 companies, so this job
+  # starts from the T001 migrations alone, seeds a company the way T001 leaves it, applies the remaining migrations
+  # (T002 and later) and checks that the company got its full accounting setup, then runs the backfill again and checks
+  # that nothing changed.
+  db-upgrade:
+    name: db-upgrade
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - name: Hold back every migration from T002 on (20261215... and later)
+        run: |
+          mkdir -p "$RUNNER_TEMP/later"
+          for f in supabase/migrations/*.sql; do
+            if [[ "$(basename "$f")" > "20261215" ]]; then mv "$f" "$RUNNER_TEMP/later/"; fi
+          done
+          echo "held back:"; ls "$RUNNER_TEMP/later"
+          test -n "$(ls "$RUNNER_TEMP/later")"
+      # Applies only the T001 migrations left in supabase/migrations.
+      - run: supabase start
+      - name: Seed a T001 company (T001 onboarding and branch_upsert)
+        run: psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f scripts/db-upgrade/seed-t001.sql
+      - name: Apply the held-back migrations in order (one transaction each)
+        run: |
+          for f in $(ls "$RUNNER_TEMP/later"/*.sql | sort); do
+            echo "applying $(basename "$f")"
+            psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$f"
+          done
+      - name: Check the company's accounting setup
+        run: |
+          set -o pipefail
+          psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp1.txt"
+      - name: Run the backfill again; nothing changes
+        run: |
+          set -o pipefail
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/later/20261215000008_acc_backfill_existing_companies.sql"
+          psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp2.txt"
+          if ! diff "$RUNNER_TEMP/fp1.txt" "$RUNNER_TEMP/fp2.txt"; then
+            echo "::error::running the backfill a second time changed the data"
+            exit 1
+          fi
+          echo "backfill re-run: no change"
+
   types-drift:
     name: types-drift
     runs-on: ubuntu-latest

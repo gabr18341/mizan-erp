@@ -9,6 +9,8 @@ import { logoutAction } from "@/features/platform/actions";
 import { AudienceProvider } from "@/lib/hooks/useAudience";
 import { useActionMutation } from "@/lib/hooks/useActionMutation";
 import type { ShellData } from "@/types/platform";
+import type { RateInfo } from "@/types/accounting";
+import { RateWidget } from "@/features/accounting/components/RateWidget";
 import { LocaleToggle } from "./LocaleToggle";
 import { Banner } from "./ui/Banner";
 import { BottomNav } from "./ui/BottomNav";
@@ -23,20 +25,31 @@ import { BrandLogo } from "@/components/brand/BrandLogo";
  */
 export function AppShell({
   data,
+  rate = null,
   children,
 }: {
   data: ShellData;
+  /** Latest USD rate (null: none entered yet). */
+  rate?: RateInfo | null;
   children: ReactNode;
 }) {
   const t = useTranslations();
   const locale = useLocale();
   const router = useRouter();
   const logout = useActionMutation(logoutAction);
+  const [rateOpen, setRateOpen] = useState(false);
   const [branchId, setBranchId] = useState(data.allBranches ? "all" : (data.branches[0]?.id ?? "all"));
   const { company } = data;
 
   // Only modules that exist and are enabled appear (D5). Sales, inventory and debts join in later tasks.
   const items: NavItem[] = [{ id: "home", href: `/${company.id}`, label: t("nav.home"), icon: "home" }];
+  // The merchant's «دفعت مصروف» needs no accounting vocabulary; the accounting area is for whoever holds its permissions.
+  if (data.can.expense) {
+    items.push({ id: "expense", href: `/${company.id}/expense`, label: t("nav.expense"), icon: "wallet" });
+  }
+  if (data.can.accounts || data.can.journal || data.can.reports || data.can.vouchers || data.can.periods) {
+    items.push({ id: "accounting", href: `/${company.id}/accounting`, label: t("nav.accounting"), icon: "ledger" });
+  }
   if (data.can.settings || data.can.members || data.can.terminals) {
     items.push({ id: "settings", href: `/${company.id}/settings`, label: t("nav.settings"), icon: "settings" });
   }
@@ -80,6 +93,7 @@ export function AppShell({
             ))}
           </select>
           <span className="mz-top__spacer" />
+          <RateWidget companyId={company.id} rate={rate} canEdit={data.can.rates} open={rateOpen} onOpenChange={setRateOpen} />
           <LocaleToggle />
           <button
             type="button"
@@ -103,6 +117,20 @@ export function AppShell({
             {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
             {banner ? (
               <Banner tone={banner.tone}>{t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}</Banner>
+            ) : null}
+            {rate?.stale ? (
+              <Banner
+                tone="warn"
+                action={
+                  data.can.rates ? (
+                    <button type="button" className="mz-btn" onClick={() => setRateOpen(true)}>
+                      {t("rate.updateNow")}
+                    </button>
+                  ) : null
+                }
+              >
+                {t("rate.stale")}
+              </Banner>
             ) : null}
             {children}
           </div>
