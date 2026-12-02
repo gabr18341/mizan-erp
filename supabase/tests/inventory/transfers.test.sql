@@ -528,6 +528,48 @@ begin
   return next is(e ->> 'code', 'APPROVAL_REQUIRED', 'receiving 0 of a line is a shortage that needs approval');
 end $$;
 
+-- ------------------------------------------------------------------ 04b the owner exception (round 2 of Task 7): the role owner may approve his own shortage
+create or replace function tests.test_tr_04b_shortage_owner_exception()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('tr04b@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); a uuid := tests.tr_k(r, 'a');
+  x uuid; e jsonb; res jsonb; v_before text; v_ev jsonb;
+begin
+  perform tests.tr_stock_a(r);
+  x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 10)));
+  perform public.stock_transfer_send(c, x);
+  -- the owner receives a shortage: still a note per short line, but no other approver
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_before := tests.tr_written(c);
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb)$q$, c, x, jsonb_build_array(tests.tr_rl(x, 1, 8))));
+  return next is(e ->> 'code', 'VALIDATION_FAILED', 'the owner still has to write a note on a short line');
+  return next is(tests.tr_written(c), v_before, '... nothing written');
+  res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')));
+  return next is(res ->> 'status', 'received', 'the owner receives a shortage with no approval');
+  return next is((res ->> 'shortage')::boolean, true, '... with a shortage');
+  perform tests.as_postgres();
+  return next is((select shortage_approved_by from public.stock_transfers where id = x), null, '... shortage_approved_by stays null (no approver)');
+  return next is(tests.tr_git_line(c, x, 1), 0::numeric, '... goods_in_transit is exactly 0 for the line');
+  select new_data into v_ev from audit.log where company_id = c and action = 'stock_transfer_receive' and record_id = x order by occurred_at desc, id desc limit 1;
+  return next is(v_ev ->> 'self_approved', 'true', '... the audit event records self_approved: true');
+  return query select * from tests.tr_ties(c, 'owner shortage: ');
+  -- a branch manager receiving his own shortage still needs another approver
+  perform tests.tr_stock(r, 'w', 'a', 5, 15);
+  x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 2)));
+  perform public.stock_transfer_send(c, x);
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb)$q$, c, x, jsonb_build_array(tests.tr_rl(x, 1, 1, 'تلف'))));
+  return next is(e, jsonb_build_object('code', 'APPROVAL_REQUIRED', 'detail', jsonb_build_object('reason', 'transfer_shortage')), 'a branch manager receiving a shortage: APPROVAL_REQUIRED (not the owner)');
+  -- a full receipt by the owner is not self approved
+  x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 1)));
+  perform public.stock_transfer_send(c, x);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 1)));
+  perform tests.as_postgres();
+  select new_data into v_ev from audit.log where company_id = c and action = 'stock_transfer_receive' and record_id = x order by occurred_at desc, id desc limit 1;
+  return next is(v_ev ->> 'self_approved', 'false', 'a full receipt by the owner: self_approved false');
+end $$;
+
 -- ------------------------------------------------------------------ 05 branch scope of each step
 create or replace function tests.test_tr_05_scope()
 returns setof text language plpgsql as $$
