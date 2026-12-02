@@ -2042,11 +2042,11 @@ begin
   return next is((m ->> 'cost_amount')::numeric, 39.42::numeric, 'write_off_reversal is an inbound type taking the exact original amount');
   return next is((select stock_value_base from public.item_costs where item_id = i), v_va + 39.42, '... the value grows by exactly that amount');
   return next is((select move_type from public.stock_moves where id = (m ->> 'move_id')::uuid), 'write_off_reversal', '... stored as write_off_reversal');
-  return next ok(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, null, 'write_off_reversal')$q$, c, b, w, i))
-                   @> '[{"field":"base_qty","code":"wrong_direction"}]'::jsonb, 'an outbound write_off_reversal is refused (base_qty/wrong_direction)');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, null, 'write_off_reversal')$q$, c, b, w, i)),
+                 '[{"field":"base_qty","code":"wrong_direction"},{"field":"cost_amount","code":"required"}]'::jsonb, 'an outbound write_off_reversal is refused (base_qty/wrong_direction; with no amount also cost_amount/required)');
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, 'write_off_reversal')$q$, c, b, w, i)),
                  '[{"field":"cost_amount","code":"required"}]'::jsonb, 'a write_off_reversal WITHOUT p_cost_amount is refused (cost_amount/required): the exact amount is the contract');
-  return next ok(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, 'write_off_reversal', null, 1.00)$q$, c, b, t, i))
-                   @> '[{"field":"move_type","code":"transit"}]'::jsonb, 'into the transit warehouse it is refused like the other non-transfer types (move_type/transit)');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, 'write_off_reversal', null, 1.00)$q$, c, b, t, i)),
+                 '[{"field":"cost_amount","code":"transit"},{"field":"move_type","code":"transit"}]'::jsonb, 'into the transit warehouse it is refused like the other non-transfer types (move_type/transit; a given amount is refused there too: cost_amount/transit)');
   return query select * from tests.stk_ties(c, 'write_off_reversal: ');
 end $$;

@@ -83,19 +83,19 @@ begin
   return tests.ad_postd(r, p_poster, v_id);
 end $$;
 
--- a token bound to a write-off: requested by a user, issued by an approver member with his PIN (reason 'post' or 'reverse')
-create or replace function tests.ad_token(p_company uuid, p_requester uuid, p_approver_member uuid, p_pin text, p_doc uuid, p_reason text default 'post')
+-- a token bound to a write-off: requested by a user, issued by an approver member with his PIN. Reason 'post' (the default) is the token a PIN
+-- dialog requests for the version it DISPLAYS: context reason 'post-v<n>', n = p_version or the draft's current version (R38); 'post-legacy' is the old
+-- unversioned reason 'post'; any other reason ('reverse') goes in as it is
+create or replace function tests.ad_token(p_company uuid, p_requester uuid, p_approver_member uuid, p_pin text, p_doc uuid, p_reason text default 'post', p_version int default null)
 returns text language plpgsql as $$
-declare v_t text;
+declare v_t text; v_r text := p_reason;
 begin
+  if p_reason = 'post' then v_r := 'post-v' || coalesce(p_version, tests.ad_ver(p_doc));
+  elsif p_reason = 'post-legacy' then v_r := 'post';
+  end if;
   perform tests.as_user(p_requester);
   v_t := public.approval_request_v2(p_company, p_approver_member, p_pin, 'inventory.adjust',
-           jsonb_build_object('type', 'stock_write_off', 'id', p_doc, 'reason', p_reason)) ->> 'approval_token';
-  -- one pgTAP test is ONE transaction, so now() is the same for everything in it: stamp the token with the statement clock, as a real
-  -- request (its own transaction) would be stamped, so that "issued before / after an edit" is decided by the order of the calls
-  perform tests.as_postgres();
-  update private.approval_tokens set created_at = clock_timestamp() where token_hash = encode(extensions.digest(v_t, 'sha256'), 'hex');
-  perform tests.as_user(p_requester);
+           jsonb_build_object('type', 'stock_write_off', 'id', p_doc, 'reason', v_r)) ->> 'approval_token';
   return v_t;
 end $$;
 
@@ -1045,7 +1045,7 @@ create or replace function tests.test_adj_15_content_bound_approval()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.tr_new('adj15@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); w uuid := tests.tr_k(r, 'w');
-  p uuid := tests.tr_k(r, 'piece'); x uuid; y uuid; z uuid; e jsonb; res jsonb; tok text; tok2 text; v_w text; v_v int; v_n bigint; v_ts timestamptz; v_ev jsonb;
+  p uuid := tests.tr_k(r, 'piece'); x uuid; y uuid; z uuid; e jsonb; res jsonb; tok text; tok2 text; v_w text; v_v int; v_n bigint; v_ev jsonb;
 begin
   perform tests.tr_stock_a(r);
   -- the draft read: the save result and the post result expose the version
@@ -1092,13 +1092,12 @@ begin
   -- an identical save changes nothing: no version, no new maker, no audit noise
   z := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
   perform tests.as_postgres();
-  select version, content_changed_at into v_v, v_ts from public.stock_adjustments where id = z;
+  select version into v_v from public.stock_adjustments where id = z;
   select count(*) into v_n from audit.log where company_id = c and record_id = z;
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   res := public.stock_adjustment_save_draft(c, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1)), jsonb_build_object('id', z)));
   perform tests.as_postgres();
   return next is((res ->> 'version')::int, v_v, 'an identical save keeps the version');
-  return next is((select content_changed_at from public.stock_adjustments where id = z), v_ts, '... and the time of the last content change');
   return next is((select makers from public.stock_adjustments where id = z), array[tests.tr_k(r, 'km_u')], '... and adds no maker (the manager who re-saved is not one)');
   return next is((select count(*) from audit.log where company_id = c and record_id = z), v_n, '... and writes no audit row');
   res := tests.ad_postd(r, 'mgr_u', z);
@@ -1209,4 +1208,56 @@ begin
   return next is(tests.ad_audit(c, 'stock_adjustment_reverse', (res ->> 'id')::uuid) ->> 'approved_by_member', tests.tr_k(r, 'mgr2_m')::text, 'an owner passing a manager''s token: the manager is the approver');
   return next is(tests.ad_audit(c, 'stock_adjustment_reverse', (res ->> 'id')::uuid) ->> 'self_approved', 'false', '... self_approved: false');
   return query select * from tests.stk_ties(c, 'owner reversal: ');
+end $$;
+
+-- ------------------------------------------------------------------ 18 the token carries the version the approver saw (I-2, R38)
+create or replace function tests.test_adj_18_token_bound_to_the_version()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('adj18@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); w uuid := tests.tr_k(r, 'w');
+  p uuid := tests.tr_k(r, 'piece'); x uuid; e jsonb; res jsonb; tok text; v_w text;
+begin
+  perform tests.tr_stock_a(r);
+  -- X1: tab A shows version 1; tab B saves a new quantity (version 2) BEFORE the PIN is entered; the PIN is entered for the version tab A displays (1)
+  x := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  perform public.stock_adjustment_save_draft(c, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 4.5)), jsonb_build_object('id', x)));
+  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr2_m'), '8765', x, 'post', 1);
+  perform tests.as_postgres();
+  v_w := tests.tr_written(c);
+  e := tests.ad_perr(r, 'km_u', x, jsonb_build_object('token', tok));
+  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER', 'detail', 'null'::jsonb), 'X1: a token issued AFTER the edit for the version shown (1): INVALID_APPROVER (bare)');
+  e := tests.ad_perr(r, 'km_u', x, jsonb_build_object('token', tok, 'version', 2));
+  return next is(e ->> 'code', 'INVALID_APPROVER', '... the caller cannot choose the version: naming 2 next to the token changes nothing');
+  return next is(tests.tr_written(c), v_w, '... nothing written');
+  perform tests.as_postgres();
+  return next is((select used_at is null from private.approval_tokens where token_hash = encode(extensions.digest(tok, 'sha256'), 'hex')), true, '... and the token is NOT consumed');
+  -- the token for the CURRENT version posts the content it saw
+  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr2_m'), '8765', x);
+  res := tests.ad_postd(r, 'km_u', x, jsonb_build_object('token', tok));
+  return next is(res ->> 'status', 'posted', 'a token for the current version posts');
+  return next is(tests.tr_bal(c, w, a), 8::numeric, '... exactly the 4.5 the approver saw: 12.5 - 4.5');
+  -- a token with the old unversioned reason 'post' no longer matches
+  x := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
+  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr2_m'), '8765', x, 'post-legacy');
+  e := tests.ad_perr(r, 'km_u', x, jsonb_build_object('token', tok));
+  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER', 'detail', 'null'::jsonb), 'a token with the reason post (no version): INVALID_APPROVER');
+  -- a token for a LATER version (the draft has not reached it) does not match either
+  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr2_m'), '8765', x, 'post', 2);
+  e := tests.ad_perr(r, 'km_u', x, jsonb_build_object('token', tok));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'a token for version 2 on a version 1 draft: INVALID_APPROVER');
+  -- the own session names the version as a JSON number only
+  e := tests.ad_perr(r, 'mgr2_u', x, jsonb_build_object('version', '1'));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"version","code":"stale"}]'::jsonb, 'own session: the version as the string "1": version/stale');
+  e := tests.ad_perr(r, 'mgr2_u', x, '{"version":"01"}'::jsonb);
+  return next is(e -> 'detail' -> 'errors', '[{"field":"version","code":"stale"}]'::jsonb, '... "01": version/stale');
+  e := tests.ad_perr(r, 'mgr2_u', x, '{"version":1.0}'::jsonb);
+  return next is(e -> 'detail' -> 'errors', '[{"field":"version","code":"stale"}]'::jsonb, '... 1.0: version/stale');
+  res := tests.ad_postd(r, 'mgr2_u', x, '{"version":1}'::jsonb);
+  return next is(res ->> 'status', 'posted', '... the number 1 posts');
+  -- a reversal keeps its context (a posted document is immutable): reason reverse, no version
+  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr2_m'), '8765', x, 'reverse');
+  res := tests.ad_rev(r, 'km_u', x, 'تراجع', jsonb_build_object('token', tok));
+  return next is(res ->> 'status', 'posted', 'a reversal token needs no version');
+  return query select * from tests.stk_ties(c, 'token version: ');
 end $$;

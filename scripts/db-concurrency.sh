@@ -1034,8 +1034,9 @@ aj_sdraft() { # item qty -> a draft saved by the storekeeper
 aj_edit() { echo "public.stock_adjustment_save_draft('$TC', jsonb_build_object('id','$1','warehouse_id','$TW','reason','lost','lines',jsonb_build_array($(aj_line $2 $3))))"; }   # draft item qty
 aj_ver() { "${P[@]}" -c "select version from public.stock_adjustments where company_id = '$TC' and id = '$1'"; }
 aj_qty() { "${P[@]}" -c "select qty from public.stock_adjustment_lines where company_id = '$TC' and adjustment_id = '$1'"; }
-aj_token() { # draft -> a bound post token issued by M for S (its own committed transaction, so its created_at is real)
-  "${P[@]}" -c "$(aj_call "$SU" "(public.approval_request_v2('$TC', '$MM', '4321', 'inventory.adjust', jsonb_build_object('type','stock_write_off','id','$1','reason','post')) ->> 'approval_token')")" | grep -E '^[A-Za-z0-9_-]{43}$'
+aj_token() { # draft [version] -> a bound post token issued by M for S, for the version the PIN dialog DISPLAYS (default: the current one): reason post-v<n> (R38)
+  local v="${2:-$(aj_ver $1)}"
+  "${P[@]}" -c "$(aj_call "$SU" "(public.approval_request_v2('$TC', '$MM', '4321', 'inventory.adjust', jsonb_build_object('type','stock_write_off','id','$1','reason','post-v$v')) ->> 'approval_token')")" | grep -E '^[A-Za-z0-9_-]{43}$'
 }
 aj_two() { # session 1 (sleeps 1.5 s holding its locks), then session 2 0.4 s later: $1 = user1, $2 = expr1, $3 = user2, $4 = expr2
   rm -f "$T"/t*.err "$T"/t*.out
@@ -1065,14 +1066,41 @@ aj_two "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('toke
 tr_one_wins DOCUMENT_NOT_DRAFT "12i-A"
 [ $r1 -eq 0 ] && [ "$(aj_status $D)" = "posted" ] && [ "$(aj_qty $D)" = "1.000000" ] || fail "12i-A: the token post won with the content the approver saw (qty 1)"
 [ "$(aj_bal 6)" = "$(echo "$B6" | awk '{printf "%.6f", $1 - 1}')" ] || fail "12i-A: exactly 1 left the stock"
-# 12i-B: the edit goes first, the post with the token issued BEFORE it is refused (bare INVALID_APPROVER) and the token stays unused
+# 12i-B: the edit goes first, the post with the token issued for the version BEFORE it is refused (bare INVALID_APPROVER) and the token stays unused
 D=$(aj_sdraft 6 1) || fail "12i draft B"; TK=$(aj_token $D) || fail "12i token B"; B6=$(aj_bal 6)
 aj_two "$SU" "$(aj_edit $D 6 2)" "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TK'))"
 tr_one_wins INVALID_APPROVER "12i-B"
 [ $r1 -eq 0 ] && [ "$(aj_status $D)" = "draft" ] && [ "$(aj_ver $D)" = "2" ] || fail "12i-B: the edit won (draft, version 2)"
 [ "$(aj_bal 6)" = "$B6" ] && [ "$(aj_entries $D)" = "0" ] || fail "12i-B: nothing was written by the refused post"
 [ "$("${P[@]}" -c "select count(*) from private.approval_tokens where company_id = '$TC' and context ->> 'id' = '$D' and used_at is not null")" = "0" ] || fail "12i-B: the stale token must stay unused"
-# and a fresh token issued after the edit posts the edited content
+# 12i-X1: tab A shows version 1, tab B saved version 2, the PIN is entered for the version shown (1) AFTER the edit committed: refused, token unused
+D=$(aj_sdraft 6 1) || fail "12i draft X1"; B6=$(aj_bal 6)
+"${P[@]}" -c "$(aj_call "$SU" "$(aj_edit $D 6 4.5)")" >/dev/null 2>"$T/t3.err" || fail "12i-X1 edit: $(cat "$T/t3.err")"
+TKX=$(aj_token $D 1) || fail "12i token X1"
+"${P[@]}" -c "$(aj_call "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TKX', 'version', 1))")" >/dev/null 2>"$T/t3.err" && fail "12i-X1: a token for version 1 must not post version 2"
+grep -q INVALID_APPROVER "$T/t3.err" || fail "12i-X1: INVALID_APPROVER expected: $(cat "$T/t3.err")"
+[ "$(aj_status $D)" = "draft" ] && [ "$(aj_bal 6)" = "$B6" ] || fail "12i-X1: nothing written"
+[ "$("${P[@]}" -c "select count(*) from private.approval_tokens where company_id = '$TC' and context ->> 'id' = '$D' and used_at is not null")" = "0" ] || fail "12i-X1: the token stays unused"
+# 12i-X2: an edit takes its timestamp and COMMITS LATE; the approver looks at the old content (version 1) and his token is issued in between: after the commit the post is refused
+D=$(aj_sdraft 6 1) || fail "12i draft X2"; B6=$(aj_bal 6)
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(aj_call "$SU" "$(aj_edit $D 6 3.25)" 2.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.8
+TKX2=$(aj_token $D 1) || fail "12i token X2"     # issued while the edit is uncommitted: the approver still sees version 1
+wait $p1 || fail "12i-X2 edit: $(cat "$T/t1.err")"
+[ "$(aj_ver $D)" = "2" ] || fail "12i-X2: the edit committed (version 2)"
+"${P[@]}" -c "$(aj_call "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TKX2'))")" >/dev/null 2>"$T/t3.err" && fail "12i-X2: the token issued for version 1 must not post version 2"
+grep -q INVALID_APPROVER "$T/t3.err" || fail "12i-X2: INVALID_APPROVER expected: $(cat "$T/t3.err")"
+[ "$(aj_status $D)" = "draft" ] && [ "$(aj_bal 6)" = "$B6" ] || fail "12i-X2: nothing written"
+# a token with the old reason post (no version) does not match either
+TKL=$("${P[@]}" -c "$(aj_call "$SU" "(public.approval_request_v2('$TC', '$MM', '4321', 'inventory.adjust', jsonb_build_object('type','stock_write_off','id','$D','reason','post')) ->> 'approval_token')")" | grep -E '^[A-Za-z0-9_-]{43}$') || fail "12i token legacy"
+"${P[@]}" -c "$(aj_call "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TKL'))")" >/dev/null 2>"$T/t3.err" && fail "12i: a token with reason post (no version) must not post"
+grep -q INVALID_APPROVER "$T/t3.err" || fail "12i: INVALID_APPROVER expected for the unversioned token"
+B6=$(aj_bal 6)
+# and a fresh token (the current version) posts the edited content
+D=$(aj_sdraft 6 1) || fail "12i draft B3"
+"${P[@]}" -c "$(aj_call "$SU" "$(aj_edit $D 6 2)")" >/dev/null 2>&1 || fail "12i edit B3"
+B6=$(aj_bal 6)
 TK=$(aj_token $D) || fail "12i token B2"
 "${P[@]}" -c "$(aj_call "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TK'))")" >/dev/null 2>"$T/t3.err" || fail "12i-B: the new token posts: $(cat "$T/t3.err")"
 [ "$(aj_status $D)" = "posted" ] && [ "$(aj_bal 6)" = "$(echo "$B6" | awk '{printf "%.6f", $1 - 2}')" ] || fail "12i-B: the edited content (2) left the stock"
