@@ -30,9 +30,10 @@
 #      that holds the item: the difference is computed AFTER the item lock (counted - (book + the sale)), the balance ends at the counted
 #      quantity, (d) two starts of one warehouse on the same item: one wins, the other item_in_open_count, and (g) on disjoint items: both win, (e) a start waiting on an in-flight sale: the snapshot
 #      holds the committed balance, (f) one record request_id from two sessions: recorded once, the other replays.
-#  12. (T003 Task 7) stock write-offs: (a) one request_id from two sessions: one document, the other replays, (b) the last unit written off from
-#      two sessions with allow_negative_stock = false: one wins, the other INSUFFICIENT_STOCK, (c) a write-off vs a sale of the last unit, (d) two
-#      write-offs of the same two items in opposite line orders: no deadlock.
+#  12. (T003 Task 7, round 2) stock write-offs: (a) two posts of one draft, (b) one post request_id from two sessions, (c) the last unit
+#      posted from two drafts (allow_negative_stock = false), (d) post vs cancel in both orders, (e) two reversals of one posted write-off,
+#      (f) a reversal restoring the last unit vs a sale of it, (g) two write-offs of the same two items in opposite line orders with every
+#      move paused by a fixture trigger (a real interleaving: it deadlocks without the item locks and the item ordering).
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -856,13 +857,14 @@ grep -q '"replayed": true' "$T/t2.out" || grep -q 'replayed' "$T/t2.out" || fail
 "${P[@]}" -c "begin; $TCLAIMS select public.stock_count_cancel('$TC', '$X')::text; commit;" >/dev/null || fail "11f cancel"
 echo "ok - 11f: one record request_id from two sessions: recorded once, the other replays, one request row"
 
-# ---------------------------------------------------------------- 12. (T003 Task 7) stock write-offs from two sessions
+# ---------------------------------------------------------------- 12. (T003 Task 7, round 2) stock write-offs: draft / post / cancel / reverse from two sessions
+# The fixture owner drafts, posts and reverses (the owner exception, so no second member is needed); a write-off is a draft that is posted.
 "${P[@]}" <<'SQL' || fail "12 fixture"
 do $$
 declare v_c uuid; v_b uuid; v_w uuid; v_u uuid; i int; v_i uuid;
 begin
   select company, b, w, u into v_c, v_b, v_w, v_u from public.zz_tr;
-  for i in 1..5 loop
+  for i in 1..6 loop
     v_i := gen_random_uuid();
     insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'AJ' || i, 'AJ' || i, v_u);
     insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
@@ -872,66 +874,133 @@ end $$;
 SQL
 aj_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'AJ$1'"; }
 aj_line() { echo "jsonb_build_object('item_id','$(aj_item $1)','unit_id','$TU','qty',$2)"; }
-aj_post() { # [request_id|-] item qty [item qty]: the call expression
-  local rq="$1"; shift
+aj_draft() { # item qty [item qty] -> the draft's id (saved by the owner)
   local lines="$(aj_line $1 $2)"
   [ -n "${3:-}" ] && lines="$lines, $(aj_line $3 $4)"
-  echo "public.stock_adjustment_post('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array($lines))$([ "$rq" != - ] && echo " || jsonb_build_object('request_id','$rq')"))"
+  "${P[@]}" -c "begin; $TCLAIMS select (public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array($lines))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
 }
+aj_rq() { if [ -n "${1:-}" ]; then echo "'$1'::uuid"; else echo "null::uuid"; fi; }
+aj_post() { echo "public.stock_adjustment_post('$TC', '$1', null, $(aj_rq "${2:-}"))"; }                       # draft id [request id]
+aj_rev() { echo "public.stock_adjustment_reverse('$TC', '$1', 'تراجع', null, $(aj_rq "${2:-}"))"; }            # posted id [request id]
+aj_cancel() { echo "public.stock_adjustment_cancel('$TC', '$1')"; }
 aj_bal() { "${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(aj_item $1)'"; }
-aj_docs() { "${P[@]}" -c "select count(*) from public.stock_adjustments a join public.stock_adjustment_lines l on l.adjustment_id = a.id where a.company_id = '$TC' and l.item_id = '$(aj_item $1)'"; }
-aj_entries() { "${P[@]}" -c "select count(*) from public.journal_entries e join public.stock_adjustment_lines l on l.adjustment_id = e.source_id where e.company_id = '$TC' and e.source_type = 'stock_adjustment' and l.item_id = '$(aj_item $1)'"; }
+aj_status() { "${P[@]}" -c "select status from public.stock_adjustments where company_id = '$TC' and id = '$1'"; }
+aj_entries() { "${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'stock_adjustment' and source_id = '$1'"; }
+aj_reversals() { "${P[@]}" -c "select count(*) from public.stock_adjustments where company_id = '$TC' and reverses_id = '$1'"; }
+aj_rentries() { "${P[@]}" -c "select count(*) from public.journal_entries e join public.stock_adjustments r on r.id = e.source_id where e.company_id = '$TC' and e.source_type = 'stock_adjustment_reversal' and r.reverses_id = '$1'"; }
 TGAP2=$(tr_gap)
-aj_ties() { # the gap between stock value and ledger(inventory) did not move (a write-off posts exactly the engine's amounts), balance = sum(moves)
+aj_ties() { # the gap between stock value and ledger(inventory) did not move (write-offs and reversals post exactly the engine's amounts), balance = sum(moves)
   [ "$(tr_gap)" = "$TGAP2" ] || fail "$1: the gap between stock value and ledger(inventory) moved: $TGAP2 -> $(tr_gap)"
   bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
                        except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
   [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
 }
-# 12a. one request_id from two sessions at once: one document, the other replays
-RQ12=$(cat /proc/sys/kernel/random/uuid)
+# 12a. two posts of one draft: one wins, the other DOCUMENT_NOT_DRAFT; one entry, the stock left once
+D=$(aj_draft 1 3) || fail "12a draft"
 rm -f "$T"/t*.err "$T"/t*.out
-"${P[@]}" -c "$(tr_call "$(aj_post $RQ12 1 3)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+"${P[@]}" -c "$(tr_call "$(aj_post $D)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
 sleep 0.4
-"${P[@]}" -c "$(tr_call "$(aj_post $RQ12 1 3)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+"${P[@]}" -c "$(tr_call "$(aj_post $D)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
 wait $p1; r1=$?; wait $p2; r2=$?
-[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "12a: both sessions should succeed (one posts, one replays): $(cat "$T"/t*.err)"
-grep -q 'replayed' "$T/t2.out" || fail "12a: the second session should replay: $(cat "$T/t2.out")"
-[ "$(aj_docs 1)" = "1" ] && [ "$(aj_entries 1)" = "1" ] || fail "12a: exactly one document and one entry"
+tr_one_wins DOCUMENT_NOT_DRAFT "12a"
+[ "$(aj_status $D)" = "posted" ] && [ "$(aj_entries $D)" = "1" ] || fail "12a: posted once, one entry"
 [ "$(aj_bal 1)" = "7.000000" ] || fail "12a: the stock left once (10 - 3 = 7), is $(aj_bal 1)"
 aj_ties "12a"
-echo "ok - 12a: one write-off request_id from two sessions: one document, one entry, the other session replays, the stock left once, the ledger ties"
-# 12b. allow_negative_stock = false: the last unit written off from two sessions: one wins, the other INSUFFICIENT_STOCK, nothing written for it
-"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "12b setting"
+echo "ok - 12a: two posts of one draft from two sessions: one wins, the other DOCUMENT_NOT_DRAFT, one entry, the stock left once, the ledger ties"
+# 12b. one post request_id from two sessions: one posts, the other replays
+D=$(aj_draft 1 2) || fail "12b draft"
+RQ12=$(cat /proc/sys/kernel/random/uuid)
 rm -f "$T"/t*.err "$T"/t*.out
-"${P[@]}" -c "$(tr_call "$(aj_post - 2 1)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+"${P[@]}" -c "$(tr_call "$(aj_post $D $RQ12)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
 sleep 0.4
-"${P[@]}" -c "$(tr_call "$(aj_post - 2 1)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+"${P[@]}" -c "$(tr_call "$(aj_post $D $RQ12)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
 wait $p1; r1=$?; wait $p2; r2=$?
-tr_one_wins INSUFFICIENT_STOCK "12b"
-[ "$(aj_docs 2)" = "1" ] && [ "$(aj_entries 2)" = "1" ] || fail "12b: exactly one document and one entry (the refused call left none)"
-[ "$(aj_bal 2)" = "0.000000" ] || fail "12b: the balance ends at 0, is $(aj_bal 2)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "12b: both sessions should succeed (one posts, one replays): $(cat "$T"/t*.err)"
+grep -q 'replayed' "$T/t2.out" || fail "12b: the second session should replay: $(cat "$T/t2.out")"
+[ "$(aj_entries $D)" = "1" ] && [ "$(aj_bal 1)" = "5.000000" ] || fail "12b: one entry, the stock left once (7 - 2 = 5), is $(aj_bal 1)"
 aj_ties "12b"
-echo "ok - 12b: allow_negative_stock = false, the last unit written off from two sessions: one wins, the other INSUFFICIENT_STOCK, balance 0, nothing written for the refused one"
-# 12c. a write-off vs a sale of the last unit (strict), in both orders: one wins
+echo "ok - 12b: one post request_id from two sessions: one posts, the other replays, one entry, the stock left once, the ledger ties"
+# 12c. allow_negative_stock = false: two drafts of the last unit posted from two sessions: one wins, the other INSUFFICIENT_STOCK, nothing written for it
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "12c setting"
+D1=$(aj_draft 2 1) || fail "12c draft 1"; D2=$(aj_draft 2 1) || fail "12c draft 2"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_post $D1)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$(aj_post $D2)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins INSUFFICIENT_STOCK "12c"
+[ "$(aj_status $D1)" = "posted" ] && [ "$(aj_status $D2)" = "draft" ] || fail "12c: the first posted, the second is still a draft"
+[ "$(aj_bal 2)" = "0.000000" ] && [ "$(aj_entries $D1)$(aj_entries $D2)" = "10" ] || fail "12c: balance 0, one entry (the refused post left none)"
+aj_ties "12c"
+echo "ok - 12c: allow_negative_stock = false, two drafts of the last unit posted from two sessions: one wins, the other INSUFFICIENT_STOCK, it stays a draft, balance 0"
+# 12d. post vs cancel of one draft, in both orders: one wins, the other DOCUMENT_NOT_DRAFT
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "12d setting off"
+D=$(aj_draft 3 1) || fail "12d draft"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_post $D)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$(aj_cancel $D)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "12d post first"
+[ "$(aj_status $D)" = "posted" ] && [ "$(aj_bal 3)" = "9.000000" ] || fail "12d: the post won (balance 9), status $(aj_status $D)"
+D=$(aj_draft 3 1) || fail "12d draft 2"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_cancel $D)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$(aj_post $D)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "12d cancel first"
+[ "$(aj_status $D)" = "cancelled" ] && [ "$(aj_bal 3)" = "9.000000" ] && [ "$(aj_entries $D)" = "0" ] || fail "12d: the cancel won, no stock effect"
+aj_ties "12d"
+echo "ok - 12d: post vs cancel of one draft in both orders: one wins, the other DOCUMENT_NOT_DRAFT, a cancelled draft moves nothing"
+# 12e. two reversals of one posted write-off: one wins, the other DOCUMENT_NOT_DRAFT; one reversal document, one mirror entry, the stock restored once
+D=$(aj_draft 4 2) || fail "12e draft"
+"${P[@]}" -c "begin; $TCLAIMS select $(aj_post $D)::text; commit;" >/dev/null || fail "12e post"
+[ "$(aj_bal 4)" = "8.000000" ] || fail "12e: balance 8 after the write-off"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_rev $D)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$(aj_rev $D)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "12e"
+[ "$(aj_status $D)" = "reversed" ] && [ "$(aj_reversals $D)" = "1" ] && [ "$(aj_rentries $D)" = "1" ] || fail "12e: reversed once, one reversal document, one mirror entry"
+[ "$(aj_bal 4)" = "10.000000" ] || fail "12e: the stock is restored once (10), is $(aj_bal 4)"
+aj_ties "12e"
+echo "ok - 12e: two reversals of one posted write-off from two sessions: one wins, the other DOCUMENT_NOT_DRAFT, one reversal, the stock restored once, the ledger ties"
+# 12f. allow_negative_stock = false: a reversal restoring the last unit vs a sale of it: the sale WAITS for the item lock and then succeeds on the restored stock
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "12f setting"
+D=$(aj_draft 5 1) || fail "12f draft"
+"${P[@]}" -c "begin; $TCLAIMS select $(aj_post $D)::text; commit;" >/dev/null || fail "12f post"
+[ "$(aj_bal 5)" = "0.000000" ] || fail "12f: balance 0 after the write-off"
 SALE5="private.apply_stock_move('$TC', '$TB', '$TW', '$(aj_item 5)', null, -1, null, 'sale', 'conc', gen_random_uuid(), null, now())"
 rm -f "$T"/t*.err "$T"/t*.out
-"${P[@]}" -c "$(tr_call "$(aj_post - 5 1)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+"${P[@]}" -c "$(tr_call "$(aj_rev $D)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
 sleep 0.4
 "${P[@]}" -c "begin; select $SALE5::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
 wait $p1; r1=$?; wait $p2; r2=$?
-tr_one_wins INSUFFICIENT_STOCK "12c"
-[ "$(aj_bal 5)" = "0.000000" ] || fail "12c: balance 0, is $(aj_bal 5)"
-[ "$(aj_docs 5)" = "1" ] || fail "12c: the write-off won (it started first)"
-"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "12c setting off"
-echo "ok - 12c: a write-off holding the last unit and a sale waiting: the sale is refused (INSUFFICIENT_STOCK), balance 0"
-# 12d. two write-offs of the same two items in opposite line orders: no deadlock (lock_items ascending)
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "12f: the reversal and the sale should both succeed (the sale waits for the restored stock): $(cat "$T"/t*.err)"
+[ "$(aj_bal 5)" = "0.000000" ] && [ "$(aj_status $D)" = "reversed" ] || fail "12f: balance 0 (1 restored, 1 sold), reversed"
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "12f setting off"
+TGAP2=$(tr_gap)    # the fixture sale posts no entry: take the gap again
+echo "ok - 12f: a reversal restoring the last unit vs a sale of it (strict stock): the sale waits for the item lock, then succeeds, balance 0"
+# 12g. two write-offs of the same two items with their lines in OPPOSITE order, each move paused (fixture trigger): both commit, no deadlock.
+# The race is real: a writer that processed its lines in line order without locking the items first would take item A then B while the
+# other takes B then A, and one session would die with 40P01 (shown red by removing lock_items and the item ordering of the post).
+"${P[@]}" <<SQL || fail "12g trigger"
+create or replace function public.zz_slow_move() returns trigger language plpgsql as \$f\$ begin perform pg_sleep(1.2); return new; end \$f\$;
+create trigger zz_slow_move before insert on public.stock_moves for each row
+  when (new.source_type = 'stock_adjustment' and new.item_id in ('$(aj_item 3)', '$(aj_item 4)')) execute function public.zz_slow_move();
+SQL
+D1=$(aj_draft 3 1 4 1) || fail "12g draft 1"; D2=$(aj_draft 4 1 3 1) || fail "12g draft 2"
+B3=$(aj_bal 3); B4=$(aj_bal 4)
 rm -f "$T"/t*.err "$T"/t*.out
-"${P[@]}" -c "$(tr_call "$(aj_post - 3 1 4 1)" 1.2)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+"${P[@]}" -c "$(tr_call "$(aj_post $D1)")" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
 sleep 0.4
-"${P[@]}" -c "$(tr_call "$(aj_post - 4 2 3 2)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+"${P[@]}" -c "$(tr_call "$(aj_post $D2)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
 wait $p1; r1=$?; wait $p2; r2=$?
-[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "12d: both write-offs should succeed, no deadlock: $(cat "$T"/t*.err)"
-[ "$(aj_bal 3)" = "7.000000" ] && [ "$(aj_bal 4)" = "7.000000" ] || fail "12d: balances 7 and 7 expected, are $(aj_bal 3) / $(aj_bal 4)"
-aj_ties "12d"
-echo "ok - 12d: two write-offs of the same two items in opposite line orders: both commit, no deadlock, the ledger ties"
+"${P[@]}" -c "drop trigger zz_slow_move on public.stock_moves; drop function public.zz_slow_move()" >/dev/null || fail "12g trigger cleanup"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "12g: both write-offs should succeed, no deadlock: $(cat "$T"/t*.err)"
+[ "$(aj_status $D1)$(aj_status $D2)" = "postedposted" ] || fail "12g: both posted"
+[ "$(aj_bal 3)" = "$(echo "$B3" | awk '{printf "%.6f", $1 - 2}')" ] && [ "$(aj_bal 4)" = "$(echo "$B4" | awk '{printf "%.6f", $1 - 2}')" ] || fail "12g: each item lost 2, are $(aj_bal 3) / $(aj_bal 4)"
+aj_ties "12g"
+echo "ok - 12g: two write-offs of the same two items in opposite line orders, every move paused: both commit, no deadlock, the ledger ties"

@@ -361,6 +361,8 @@ erDiagram
     stock_counts ||--o{ stock_count_open_items : "أصناف الجرد المفتوح"
     warehouses ||--o{ stock_counts : ""
     stock_adjustments ||--|{ stock_adjustment_lines : ""
+    stock_adjustment_lines ||--o| stock_adjustment_line_costs : "تكلفة السطر"
+    stock_adjustments ||--o| stock_adjustments : "العكس"
     warehouses ||--o{ stock_adjustments : ""
 
     items {
@@ -550,9 +552,19 @@ erDiagram
         uuid id PK
         uuid warehouse_id FK
         uuid branch_id FK
+        uuid reverses_id FK "للعكس"
+        uuid reversed_by_id FK
         text number
+        text kind "write_off / reversal"
         text reason "expired / damaged / lost / other"
-        text status "posted"
+        text status "draft / posted / cancelled / reversed"
+        uuid_array makers
+    }
+    stock_adjustment_line_costs {
+        uuid id PK
+        uuid adjustment_id FK
+        uuid line_id FK
+        numeric cost_amount "inventory.cost.view"
     }
     stock_adjustment_lines {
         uuid id PK
@@ -993,7 +1005,7 @@ erDiagram
     purchase_invoices }o..|| journal_entries : "قيد الشراء"
     vouchers }o..|| journal_entries : "قيد السند"
     payroll_runs }o..|| journal_entries : "قيد الرواتب"
-    stock_adjustments }o..|| journal_entries : "قيد الإتلاف والجرد"
+    stock_adjustments }o..|| journal_entries : "قيد الإتلاف"
 
     sales_invoices ||..o{ stock_moves : "صادر"
     sales_returns ||..o{ stock_moves : "وارد"

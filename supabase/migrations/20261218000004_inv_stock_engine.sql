@@ -74,6 +74,10 @@
 --     moved the item in between, which is the caller's rule (opening_stock_undo): so after the pair, (V, Q, A, last cost) are what
 --     they were before the receipt, whether or not A was V / Q. Every non-transit move records avg_cost_before and
 --     last_cost_before on its cost row (cost data, stripped from audit rows with the other cost keys).
+--     WRITE_OFF_REVERSAL (Task 7 round 2, owner decision O15): an INBOUND type, the exact undo of a 'write_off' made by a stock write-off
+--     document. Like sale_return it is a receipt priced with p_cost_amount = the written-off line's exact original cost_amount; it
+--     is refused for the transit warehouse (move_type/transit) and in the wrong direction (base_qty/wrong_direction). The batch may be expired:
+--     inbound moves never check expiry.
 --     REVERSAL CONTRACT: moves never change. A document that cancels a move makes the opposite move. An inbound reversal of an
 --     issue (sale_return) passes p_cost_amount = the original issue's |cost_amount| (or its prorated part; for the last partial
 --     return the remaining amount, so the parts add up exactly): the value then goes back by exactly what was posted. An
@@ -197,7 +201,7 @@ create table public.stock_moves (
   move_date      timestamptz not null,
   qty            numeric(20, 6) not null check (qty <> 0),   -- + in, - out, base unit
   move_type      text not null check (move_type in ('purchase_receipt', 'purchase_return', 'sale', 'sale_return', 'transfer_out',
-                                                    'transfer_in', 'count_adjust', 'opening', 'write_off', 'opening_reversal')),
+                                                    'transfer_in', 'count_adjust', 'opening', 'write_off', 'opening_reversal', 'write_off_reversal')),
   source_type    text not null check (source_type ~ '^[a-z][a-z_]{0,39}$'),
   source_id      uuid not null,
   source_line_id uuid,
@@ -409,11 +413,11 @@ begin
     v_errors := v_errors || jsonb_build_object('field', 'base_qty', 'code', 'invalid');
   end if;
   if p_move_type is null or p_move_type not in ('purchase_receipt', 'purchase_return', 'sale', 'sale_return', 'transfer_out',
-                                                'transfer_in', 'count_adjust', 'opening', 'write_off', 'opening_reversal') then
+                                                'transfer_in', 'count_adjust', 'opening', 'write_off', 'opening_reversal', 'write_off_reversal') then
     v_errors := v_errors || jsonb_build_object('field', 'move_type', 'code', 'invalid');
   elsif p_base_qty is not null and p_base_qty <> 0
         and ((p_move_type in ('sale', 'purchase_return', 'transfer_out', 'write_off', 'opening_reversal') and p_base_qty > 0)
-             or (p_move_type in ('purchase_receipt', 'sale_return', 'transfer_in', 'opening') and p_base_qty < 0)) then
+             or (p_move_type in ('purchase_receipt', 'sale_return', 'transfer_in', 'opening', 'write_off_reversal') and p_base_qty < 0)) then
     v_errors := v_errors || jsonb_build_object('field', 'base_qty', 'code', 'wrong_direction');
   end if;
   if p_source_type is null or p_source_type !~ '^[a-z][a-z_]{0,39}$' then
@@ -468,7 +472,7 @@ begin
     end if;
     -- Task 5 carry: the transit warehouse holds goods in transit, quantity only. It takes transfer_in, transfer_out and write_off (the
     -- shortage of a transfer) and nothing else, and no unit cost at all (the engine would ignore it; a caller that passes one is wrong)
-    if v_transit and p_move_type in ('purchase_receipt', 'purchase_return', 'sale', 'sale_return', 'count_adjust', 'opening', 'opening_reversal') then
+    if v_transit and p_move_type in ('purchase_receipt', 'purchase_return', 'sale', 'sale_return', 'count_adjust', 'opening', 'opening_reversal', 'write_off_reversal') then
       v_errors := v_errors || jsonb_build_object('field', 'move_type', 'code', 'transit');
     end if;
     if v_transit and p_unit_cost_base is not null then

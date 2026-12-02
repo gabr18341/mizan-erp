@@ -816,6 +816,38 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"stock_adjustment_line_costs": {
+                  Row: {
+                    "adjustment_id": string,"company_id": string,"cost_amount": number,"id": string,"line_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adjustment_id": string,"company_id": string,"cost_amount": number,"id"?: string,"line_id": string
+                  }
+                  Update: {
+                    "adjustment_id"?: string,"company_id"?: string,"cost_amount"?: number,"id"?: string,"line_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_adjustment_line_costs_company_id_adjustment_id_fkey"
+      columns: ["company_id","adjustment_id"]
+isOneToOne: false
+      referencedRelation: "stock_adjustments"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_adjustment_line_costs_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_adjustment_line_costs_company_id_line_id_fkey"
+      columns: ["company_id","line_id"]
+isOneToOne: true
+      referencedRelation: "stock_adjustment_lines"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"stock_adjustment_lines": {
                   Row: {
                     "adjustment_id": string,"base_qty": number,"batch_id": string | null,"company_id": string,"factor": number,"id": string,"item_id": string,"line_no": number,"note": string | null,"qty": number,"reason": string,"unit_id": string
@@ -862,14 +894,14 @@ isOneToOne: false
                   ]
                 },"stock_adjustments": {
                   Row: {
-                    "branch_id": string,"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"note": string | null,"number": string,"posted_at": string,"reason": string,"request_hash": string | null,"status": string,"warehouse_id": string
+                    "approved_by": string | null,"branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"kind": string,"makers": (string)[],"note": string | null,"number": string,"post_request_id": string | null,"posted_at": string | null,"posted_by": string | null,"reason": string,"request_hash": string | null,"reverse_request_id": string | null,"reversed_by_id": string | null,"reverses_id": string | null,"self_approved": boolean,"status": string,"updated_at": string,"updated_by": string | null,"warehouse_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "branch_id": string,"client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"note"?: string | null,"number": string,"posted_at"?: string,"reason": string,"request_hash"?: string | null,"status"?: string,"warehouse_id": string
+                    "approved_by"?: string | null,"branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"kind"?: string,"makers"?: (string)[],"note"?: string | null,"number": string,"post_request_id"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reason": string,"request_hash"?: string | null,"reverse_request_id"?: string | null,"reversed_by_id"?: string | null,"reverses_id"?: string | null,"self_approved"?: boolean,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id": string
                   }
                   Update: {
-                    "branch_id"?: string,"client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"note"?: string | null,"number"?: string,"posted_at"?: string,"reason"?: string,"request_hash"?: string | null,"status"?: string,"warehouse_id"?: string
+                    "approved_by"?: string | null,"branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"kind"?: string,"makers"?: (string)[],"note"?: string | null,"number"?: string,"post_request_id"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reason"?: string,"request_hash"?: string | null,"reverse_request_id"?: string | null,"reversed_by_id"?: string | null,"reverses_id"?: string | null,"self_approved"?: boolean,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id"?: string
                   }
                   Relationships: [
                     {
@@ -884,6 +916,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "companies"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_adjustments_company_id_reversed_by_id_fkey"
+      columns: ["company_id","reversed_by_id"]
+isOneToOne: false
+      referencedRelation: "stock_adjustments"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_adjustments_company_id_reverses_id_fkey"
+      columns: ["company_id","reverses_id"]
+isOneToOne: false
+      referencedRelation: "stock_adjustments"
+      referencedColumns: ["company_id","id"]
     },{
       foreignKeyName: "stock_adjustments_company_id_warehouse_id_fkey"
       columns: ["company_id","warehouse_id"]
@@ -1684,7 +1728,16 @@ isOneToOne: false
 "scale_barcode_parse":
 { Args: { "p_barcode": string,"p_company_id": string }; Returns: Json
                            },
+"stock_adjustment_cancel":
+{ Args: { "p_adjustment_id": string,"p_company_id": string,"p_reason"?: string }; Returns: Json
+                           },
 "stock_adjustment_post":
+{ Args: { "p_adjustment_id": string,"p_approval"?: Json,"p_company_id": string,"p_request_id"?: string }; Returns: Json
+                           },
+"stock_adjustment_reverse":
+{ Args: { "p_adjustment_id": string,"p_approval"?: Json,"p_company_id": string,"p_reason": string,"p_request_id"?: string }; Returns: Json
+                           },
+"stock_adjustment_save_draft":
 { Args: { "p_adjustment": Json,"p_company_id": string }; Returns: Json
                            },
 "stock_count_cancel":

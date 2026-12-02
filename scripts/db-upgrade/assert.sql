@@ -452,16 +452,17 @@ begin
     raise exception 'upgrade: the count tables should be empty after an upgrade (nothing is backfilled)';
   end if;
 
-  -- T003 Task 7: write-offs need inventory.adjust, granted since T001 (owner and branch_manager, NOT the storekeeper); the migration creates
-  -- nothing for old data (no BACKFILL)
-  if exists (select 1 from (values ('owner', 'inventory.adjust'), ('branch_manager', 'inventory.adjust')) v(r, p)
+  -- T003 Task 7 (owner redesign): a write-off is drafted with inventory.transfer (owner, branch_manager and storekeeper hold it, granted since T001 /
+  -- Task 5) and approved with inventory.adjust (owner and branch_manager, NOT the storekeeper); the migration creates nothing for old data (no BACKFILL)
+  if exists (select 1 from (values ('owner', 'inventory.adjust'), ('branch_manager', 'inventory.adjust'), ('owner', 'inventory.transfer'),
+                                   ('branch_manager', 'inventory.transfer'), ('storekeeper', 'inventory.transfer')) v(r, p)
               where not exists (select 1 from public.role_permissions rp where rp.role_code = v.r and rp.permission = v.p)) then
-    raise exception 'upgrade: inventory.adjust is missing from the role matrix';
+    raise exception 'upgrade: inventory.adjust / inventory.transfer is missing from the role matrix';
   end if;
   if exists (select 1 from public.role_permissions rp where rp.role_code = 'storekeeper' and rp.permission = 'inventory.adjust') then
     raise exception 'upgrade: a storekeeper must not hold inventory.adjust';
   end if;
-  if (select count(*) from public.stock_adjustments) + (select count(*) from public.stock_adjustment_lines) <> 0 then
+  if (select count(*) from public.stock_adjustments) + (select count(*) from public.stock_adjustment_lines) + (select count(*) from public.stock_adjustment_line_costs) <> 0 then
     raise exception 'upgrade: the write-off tables should be empty after an upgrade (nothing is backfilled)';
   end if;
 

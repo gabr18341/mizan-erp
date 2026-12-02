@@ -2038,13 +2038,13 @@ begin
   return next is((o ->> 'cost_amount')::numeric, -39.42::numeric, 'setup: a write-off of 2.5 costs 39.42');
   perform tests.stk_doc(c, b, w, i, -5);
   v_va := (select stock_value_base from public.item_costs where item_id = i);
-  m := tests.stk_move(c, b, w, i, null, 2.5, null, 'write_off_reversal', null, 39.42);
+  m := tests.stk_doc(c, b, w, i, 2.5, null, null, 'write_off_reversal', 39.42);
   return next is((m ->> 'cost_amount')::numeric, 39.42::numeric, 'write_off_reversal is an inbound type taking the exact original amount');
   return next is((select stock_value_base from public.item_costs where item_id = i), v_va + 39.42, '... the value grows by exactly that amount');
   return next is((select move_type from public.stock_moves where id = (m ->> 'move_id')::uuid), 'write_off_reversal', '... stored as write_off_reversal');
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, null, 'write_off_reversal')$q$, c, b, w, i)),
                  '[{"field":"base_qty","code":"wrong_direction"}]'::jsonb, 'an outbound write_off_reversal is refused (base_qty/wrong_direction)');
-  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, 1, 'write_off_reversal')$q$, c, b, t, i)),
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, 'write_off_reversal')$q$, c, b, t, i)),
                  '[{"field":"move_type","code":"transit"}]'::jsonb, 'into the transit warehouse it is refused like the other non-transfer types');
   return query select * from tests.stk_ties(c, 'write_off_reversal: ');
 end $$;

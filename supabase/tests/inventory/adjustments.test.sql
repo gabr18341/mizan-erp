@@ -695,19 +695,19 @@ begin
   e := tests.ad_perr(r, 'km_u', x);
   return next is(e, jsonb_build_object('code', 'APPROVAL_REQUIRED', 'detail', jsonb_build_object('reason', 'write_off')), 'the storekeeper posting without an approval: APPROVAL_REQUIRED {reason: write_off}');
   e := tests.ad_perr(r, 'km_u', x, '{"token":"garbage"}'::jsonb);
-  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER'), 'a token that is not valid: INVALID_APPROVER (no detail)');
+  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER', 'detail', 'null'::jsonb), 'a token that is not valid: INVALID_APPROVER (no detail)');
   -- a token for ANOTHER document, a legacy context-less token, a token bound to the reversal: all INVALID_APPROVER
   x2 := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
   tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr_m'), '4321', x2);
   e := tests.ad_perr(r, 'km_u', x, jsonb_build_object('token', tok));
-  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER'), 'a token bound to another write-off: INVALID_APPROVER');
+  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER', 'detail', 'null'::jsonb), 'a token bound to another write-off: INVALID_APPROVER');
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   tok := public.approval_request(c, tests.tr_k(r, 'mgr_m'), '4321', 'inventory.adjust') ->> 'approval_token';
   e := tests.ad_perr(r, 'km_u', x, jsonb_build_object('token', tok));
-  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER'), 'a legacy context-less token: INVALID_APPROVER');
+  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER', 'detail', 'null'::jsonb), 'a legacy context-less token: INVALID_APPROVER');
   tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr_m'), '4321', x, 'reverse');
   e := tests.ad_perr(r, 'km_u', x, jsonb_build_object('token', tok));
-  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER'), 'a token bound to the reason reverse: INVALID_APPROVER');
+  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER', 'detail', 'null'::jsonb), 'a token bound to the reason reverse: INVALID_APPROVER');
   -- an approver of an unrelated branch
   tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), v_ac_m, '1111', x);
   v_w := tests.tr_written(c);
@@ -873,7 +873,7 @@ begin
   perform tests.tr_stock(r, 'w', 'a', 4, 30.1234);              -- the average moves: later receipt
   perform tests.stk_doc(c, tests.tr_k(r, 'main'), w, a, -3);     -- and a sale
   perform tests.ad_rev(r, 'mgr2_u', x, 'تراجع');
-  return next is(tests.tr_bal(c, w, a), 13::numeric, 'allowed regardless of later moves: 12.5 - 2.5 + 4 - 3 + 2.5 = 13');
+  return next is(tests.tr_bal(c, w, a), 13.5::numeric, 'allowed regardless of later moves: 12.5 - 2.5 + 4 - 3 + 2.5 = 13.5');
   return next is(tests.stk_key_balance(c, 'inventory_loss'), 0::numeric, 'the pair nets to zero in 5113');
   return query select * from tests.stk_ties(c, 'reversal after moves: ');
 end $$;

@@ -288,7 +288,25 @@
     "security_definer": true
   },
   {
+    "name": "stock_adjustment_cancel",
+    "args": "p_company_id uuid, p_adjustment_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "stock_adjustment_post",
+    "args": "p_company_id uuid, p_adjustment_id uuid, p_approval jsonb, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_adjustment_reverse",
+    "args": "p_company_id uuid, p_adjustment_id uuid, p_reason text, p_approval jsonb, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_adjustment_save_draft",
     "args": "p_company_id uuid, p_adjustment jsonb",
     "returns": "jsonb",
     "security_definer": true

@@ -95,7 +95,7 @@ stock_balances      company_id, warehouse_id, item_id, batch_id null, qty numeri
 stock_moves         company_id, branch_id, warehouse_id, item_id, batch_id null,
                     move_date timestamptz, qty numeric(20,6),   -- + وارد، − صادر، بالوحدة الأساسية، ≠ 0
                     move_type ('purchase_receipt','purchase_return','sale','sale_return','transfer_out','transfer_in',
-                               'count_adjust','opening','opening_reversal','write_off'), source_type, source_id, source_line_id
+                               'count_adjust','opening','opening_reversal','write_off','write_off_reversal'), source_type, source_id, source_line_id
                     index(company_id, item_id, move_date) · index(company_id, source_type, source_id)
                     -- لا عمود تكلفة هنا (انظر stock_move_costs)؛ لا تعديل ولا حذف (trigger حارس STOCK_MOVE_IMMUTABLE)
 stock_move_costs    move_id primary → stock_moves, company_id, unit_cost_base numeric(30,10),
@@ -126,10 +126,12 @@ stock_count_lines   company_id, count_id, line_no, item_id, batch_id, book_qty_a
 stock_count_record_requests company_id, count_id, request_id (فريد في الشركة)، request_hash, recorded, created_at/by   -- سجل إعادة التنفيذ لـstock_count_record (T002-D)
 stock_count_open_items company_id, warehouse_id, item_id, count_id   -- مفتاحه الأساسي (company_id, warehouse_id, item_id): صنف المخزن على جرد مفتوح واحد على الأكثر (R35)؛
                     -- يملؤه البدء (أصناف الورقة) والتسجيل (سطر منشأ في الحال) ويفرغه الترحيل والإلغاء؛ لا كتابة لأي دور API
-stock_adjustments   company_id, warehouse_id, branch_id, number, reason ('expired','damaged','lost','other'),
-                    status (فقط 'posted': يُرحَّل فوراً، بلا مسودة ولا إلغاء), note, client_request_id, request_hash, posted_at, created_at/by   -- الإتلاف/الهالك (T003 Task 7)
+stock_adjustments   company_id, number, kind ('write_off','reversal'), status ('draft','posted','cancelled','reversed'), warehouse_id, branch_id, reason ('expired','damaged','lost','other'), note,
+                    makers uuid[] (من أنشأ المسودة أو عدّلها)، client_request_id, request_hash, post_request_id, reverse_request_id, posted_at/by, approved_by (member), self_approved,
+                    cancelled_at/by, cancel_reason, reverses_id, reversed_by_id (فريد جزئي: عكس واحد لكل مستند), created_at/by, updated_at/by   -- الإتلاف/الهالك (T003 Task 7، O15)
 stock_adjustment_lines company_id, adjustment_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, reason (الفعلي للسطر), note
-                    -- كميات فقط؛ التكلفة في stock_move_costs (inventory.cost.view)
+                    -- كميات فقط؛ التكلفة في stock_move_costs وstock_adjustment_line_costs
+stock_adjustment_line_costs company_id, adjustment_id, line_id (فريد), cost_amount   -- ما أخرجه إتلاف السطر من المخزون بالضبط (مبلغ المحرك)؛ قراءته تشترط inventory.cost.view؛ يُجرَّد من التدقيق
 ```
 - «بضاعة في الطريق»: مخزن افتراضي نظامي واحد لكل شركة (`warehouses.kind = 'transit'`) **[قرار تقني]**؛ الإرسال يحوّل إليه والاستلام يحوّل منه، فيبقى منطق الحركات موحداً. **[R19، T003 Task 3 جولة 2]** البضاعة في الطريق **كمية فقط**: ليست جزءاً من `stock_value_base` ولا من كمية التكلفة Q؛ كل حركة إلى المخزن الانتقالي أو منه `cost_amount = 0` ولا تلمس القيمة ولا المتوسط. الإرسال: مدين `goods_in_transit` / دائن `inventory` بمبلغ الصادر؛ الاستلام: مدين `inventory` / دائن `goods_in_transit` بالجزء المتناسب (`p_cost_amount`)، وآخر استلام أو شطب العجز يأخذ المتبقي (التفصيل في 03 §5).
 - `stock_balances` يُحدّث فقط من `private.apply_stock_move()` داخل معاملة الترحيل.
