@@ -515,6 +515,31 @@ begin
   return next is(public.import_items_validate(c, jsonb_build_array(tests.ii_row('RL11'))) ->> 'valid', 'true', 'validate is not limited');
 end $$;
 
+-- ------------------------------------------------------------------ 11b the size of the work, not only the number of rows
+-- a row may carry 20 barcodes and 20 units: the cap on rows alone would let 2000 such rows through (about 60 000 audited writes, 6 s)
+create or replace function tests.test_ii_12_entry_cap()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ii_new('ii12@x.test'); c uuid := (r ->> 'company')::uuid; u uuid := (r ->> 'user')::uuid;
+  v_big jsonb; v_ok jsonb; e jsonb; v jsonb; v_before text;
+begin
+  perform tests.set_claims(u);
+  v_before := tests.ii_cat_written(c);
+  -- 22 entries a row (the item, its base unit, 20 barcodes)
+  v_big := (select jsonb_agg(tests.ii_row('E' || g, 'حبة', jsonb_build_object('barcodes', (select string_agg('8' || g || '-' || k, ';') from generate_series(1, 20) k))))
+              from generate_series(1, 1600) g);
+  v_ok := (select jsonb_agg(tests.ii_row('F' || g, 'حبة', jsonb_build_object('barcodes', (select string_agg('9' || g || '-' || k, ';') from generate_series(1, 20) k))))
+              from generate_series(1, 1300) g);
+  e := tests.inv_err(format($q$select public.import_items_apply(%L, %L::jsonb)$q$, c, v_big));
+  return next is((e -> 'detail' -> 'errors' -> 0) - 'max', '{"field":"rows","code":"too_many_entries"}'::jsonb, 'items + units + barcodes + prices over the cap: {field rows, code too_many_entries, max}');
+  return next is((e -> 'detail' -> 'errors' -> 0 ->> 'max')::int, 30000, '... the cap is 30000 entries');
+  e := tests.inv_err(format($q$select public.import_items_validate(%L, %L::jsonb)$q$, c, v_big));
+  return next is(e -> 'detail' -> 'errors' -> 0 ->> 'code', 'too_many_entries', 'validate has the same cap');
+  return next is(tests.ii_cat_written(c), v_before, 'nothing was written');
+  v := public.import_items_validate(c, v_ok);
+  return next is(jsonb_build_array(v ->> 'valid', (v ->> 'items')::int, (v ->> 'barcodes')::int), jsonb_build_array('true', 1300, 26000), '1300 rows of 22 entries (28 600) are within the cap');
+end $$;
+
 -- ================================================================== CATEGORIES AND UNITS
 -- ------------------------------------------------------------------ 12 item_category_upsert: create, rename, move, clear
 create or replace function tests.test_cu_01_category_upsert()
