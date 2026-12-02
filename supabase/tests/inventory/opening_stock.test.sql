@@ -899,7 +899,7 @@ begin
   perform tests.set_claims(u);
   v := tests.os_apply(c, jsonb_build_array(
     tests.os_row(wc, 'T1', 'حبة', 4.5, 6.789, jsonb_build_object('batch_no', 'A-1', 'expiry_date', '2027-03-01')),
-    tests.os_row('W-B2', 'T1', 'حبة', 2.25, 6.789, jsonb_build_object('batch_no', 'A-1')),
+    tests.os_row('W-B2', 'T1', 'حبة', 2.25, 6.789, jsonb_build_object('batch_no', 'A-1', 'expiry_date', '2027-03-01')),   -- m-1: rows of a new batch agree on its date
     tests.os_row('W-B2', 'T1', 'حبة', 1, 7.01, jsonb_build_object('batch_no', 'A-2'))));
   perform public.opening_stock_undo(c, (v ->> 'id')::uuid, 'two branches');
   perform tests.as_postgres();
@@ -994,7 +994,7 @@ begin
     tests.os_row(wc, 'A1', 'حبة', 2.5, 8.41),
     tests.os_row('W-2', 'A1', 'حبة', 4.125, 4.3171),
     tests.os_row(wc, 'T1', 'حبة', 4.5, 6.789, jsonb_build_object('batch_no', 'M-1', 'expiry_date', '2027-03-01')),
-    tests.os_row('W-2', 'T1', 'حبة', 2.25, 6.789, jsonb_build_object('batch_no', 'M-1')),
+    tests.os_row('W-2', 'T1', 'حبة', 2.25, 6.789, jsonb_build_object('batch_no', 'M-1', 'expiry_date', '2027-03-01')),   -- m-1: rows of a new batch agree on its date
     tests.os_row('W-2', 'T1', 'حبة', 1, 7.01, jsonb_build_object('batch_no', 'M-2')),
     tests.os_row(wc, 'B1', 'كرتونة', 2, 31.17)));
   perform tests.as_postgres();
@@ -1149,40 +1149,99 @@ begin
   return query select * from tests.stk_ties(c, 'replay of an undone document: ');
 end $$;
 
--- ------------------------------------------------------------------ 31 P1: the undo and re-open paths are index-backed (a regression guard; 300k moves are too slow to seed in CI)
+-- ------------------------------------------------------------------ 31 P1: the undo and re-open paths are index-backed (a regression guard; 2.5M moves are too slow to seed in CI)
+-- The plans are taken on a small populated, ANALYZEd history (32 items x 200 moves), so that the planner's choice follows the
+-- conditions and not the creation order of equivalent indexes (m-2); the checks name conditions, not indexes, where two indexes fit.
 create or replace function tests.test_os_31_index_guards()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.os_new('os31@x.test'); c uuid := (r ->> 'company')::uuid; a uuid := (r ->> 'a')::uuid;
-  v_plan text; v_dup boolean := false; v_m uuid; v_src text;
+  r jsonb := tests.os_new('os31@x.test'); c uuid := (r ->> 'company')::uuid; a uuid := (r ->> 'a')::uuid; t uuid := (r ->> 't')::uuid;
+  b uuid := (r ->> 'branch')::uuid; w uuid := (r ->> 'wh')::uuid;
+  v_plan text; v_dup boolean := false; v_m uuid; v_src text; v_bt uuid; v_doc jsonb; v_last timestamptz; v_probe text; v_nodes jsonb;
 begin
   perform tests.as_postgres();
   return next ok((select count(*) = 1 from pg_indexes where schemaname = 'public' and tablename = 'stock_moves'
                      and indexname = 'stock_moves_reversal_line_uidx' and indexdef ~ 'UNIQUE' and indexdef ~ '\(company_id, source_line_id\)'
                      and indexdef ~ 'opening_reversal'), 'unique partial index stock_moves (company_id, source_line_id) where move_type = opening_reversal');
-  -- the planner can serve the engine's "already reversed" probe from it (seq scans switched off so that a tiny test table cannot hide the answer)
+  -- a history older than the document: 200 moves of each of 30 other items, of A1 and of T1 (batch HB)
+  insert into public.items (company_id, code, name_ar, base_unit_id) select c, 'H' || g, 'H' || g, (r ->> 'piece')::uuid from generate_series(1, 30) g;
+  v_bt := tests.stk_batch(c, t, 'HB');
+  insert into public.stock_moves (company_id, branch_id, warehouse_id, item_id, batch_id, qty, move_type, source_type, source_id, move_date, created_at)
+    select c, b, w, i.id, case when i.id = t then v_bt end, 1, 'purchase_receipt', 'x_test', gen_random_uuid(),
+           now() - interval '1 day' - g * interval '1 minute', now() - interval '1 day' - g * interval '1 minute'
+      from public.items i, generate_series(1, 200) g where i.company_id = c and (i.code like 'H%' or i.id in (a, t));
+  insert into public.stock_balances (company_id, warehouse_id, item_id, batch_id, qty)
+    select c, w, m.item_id, m.batch_id, sum(m.qty) from public.stock_moves m where m.company_id = c group by m.item_id, m.batch_id;
+  perform tests.set_claims((r ->> 'user')::uuid);
+  v_doc := tests.os_apply(c, jsonb_build_array(tests.os_row(r ->> 'whcode', 'A1', 'حبة', 3, 2.5),
+                                               tests.os_row(r ->> 'whcode', 'T1', 'حبة', 2, 1.25, jsonb_build_object('batch_no', 'HB'))));
+  perform tests.as_postgres();
+  select max(m.created_at) into v_last from public.stock_moves m where m.company_id = c and m.source_id = (v_doc ->> 'id')::uuid;
+  analyze public.stock_moves;
+  -- the planner can serve the engine's "already reversed" probe from the unique index (seq scans off: a small table cannot hide the answer)
   perform set_config('enable_seqscan', 'off', true);
   v_plan := tests.os_explain(format($q$select 1 from public.stock_moves m where m.company_id = %L and m.move_type = 'opening_reversal' and m.source_line_id = %L$q$, c, gen_random_uuid()));
   return next ok(v_plan like '%stock_moves_reversal_line_uidx%', 'the reversed-once probe uses the partial unique index');
-  v_plan := tests.os_explain(format($q$select 1 from public.stock_moves m where m.company_id = %L and m.item_id = %L and m.batch_id = %L$q$, c, a, gen_random_uuid()));
-  return next ok(v_plan like '%stock_moves_item_batch_idx%', 'the expiry probe (company, item, batch) uses stock_moves_item_batch_idx');
+  -- m-2: the expiry probe (company, item, batch) is an index scan on the item, whichever index the planner picks
+  v_nodes := tests.os_sm_nodes(format($q$select 1 from public.stock_moves m where m.company_id = %L and m.item_id = %L and m.batch_id = %L$q$, c, t, v_bt), false);
+  return next ok(jsonb_array_length(v_nodes) > 0 and not jsonb_path_exists(v_nodes, '$[*] ? (@."Node Type" == "Seq Scan")')
+                 and jsonb_path_exists(v_nodes, '$[*] ? (@."Index Cond" like_regex "item_id")'),
+    'the expiry probe (company, item, batch) is an index scan with the item in its index condition');
+  -- I-1: the undo's later-move probe (one per item, in a loop) reads only the moves of that item created after the document: item and
+  -- created_at are both in ONE index condition, for the custom and the generic plan (plpgsql may cache either), nothing of the
+  -- history passes through a filter, and there is no join that could walk the company's index range instead
+  v_probe := $q$(select 1 from public.stock_moves m
+                where m.company_id = $2 and m.item_id = $1 and m.created_at > $3
+                  and m.move_type <> 'opening_reversal'
+                  and not (m.source_type = 'opening_stock'
+                           and exists (select 1 from public.stock_openings o where o.company_id = $2 and o.id = m.source_id and o.status = 'undone')))$q$;
   perform set_config('enable_seqscan', 'on', true);
-  -- the functions' probes carry the item (without it the planner has nothing better than a scan of the company's moves)
+  foreach v_m in array array[a, t] loop
+    v_nodes := tests.os_sm_nodes('select exists ' || replace(replace(replace(v_probe, '$1', quote_literal(v_m) || '::uuid'), '$2', quote_literal(c) || '::uuid'),
+                                         '$3', quote_literal(v_last) || '::timestamptz'), true);
+    return next ok(jsonb_array_length(v_nodes) = 1 and jsonb_path_exists(v_nodes, '$[*] ? (@."Index Cond" like_regex "item_id" && @."Index Cond" like_regex "created_at")')
+                   and coalesce((v_nodes -> 0 ->> 'Rows Removed by Filter')::numeric, 0) = 0,
+      'the later-move probe (custom plan) is one index range on (item, created_at) and reads none of the item''s 200 older moves');
+  end loop;
+  execute 'prepare os31_probe(uuid, uuid, timestamptz) as select exists ' || v_probe;
+  perform set_config('plan_cache_mode', 'force_generic_plan', true);
+  v_nodes := tests.os_sm_nodes(format('execute os31_probe(%L, %L, %L)', t, c, v_last), true);
+  perform set_config('plan_cache_mode', 'auto', true);
+  deallocate os31_probe;
+  return next ok(jsonb_array_length(v_nodes) = 1 and jsonb_path_exists(v_nodes, '$[*] ? (@."Index Cond" like_regex "item_id" && @."Index Cond" like_regex "created_at")')
+                 and coalesce((v_nodes -> 0 ->> 'Rows Removed by Filter')::numeric, 0) = 0,
+    'the later-move probe (generic plan) is the same index range');
+  -- the functions run these probes: the item filter in both expiry probes, and the later-move probe is the one planned above
   select prosrc into v_src from pg_proc where pronamespace = 'private'::regnamespace and proname = 'opening_stock_rows';
   return next ok((select count(*) from regexp_matches(v_src, 'm\.item_id = v_item\.id', 'g')) >= 2, 'both expiry-correction probes filter on the item');
+  select prosrc into v_src from pg_proc where pronamespace = 'public'::regnamespace and proname = 'opening_stock_undo';
+  return next ok(position(regexp_replace('if exists ' || replace(replace(replace(v_probe, '$1', 'v_it'), '$2', 'p_company_id'), '$3', 'v_last'), '\s+', ' ', 'g')
+                          in regexp_replace(v_src, '\s+', ' ', 'g')) > 0
+                 and v_src ~ 'foreach v_it in array \(select array_agg\(x\.i order by x\.i\) from unnest\(v_items\) x\(i\)\) loop',
+    'opening_stock_undo runs exactly the later-move probe planned above, item by item in id order');
   -- the database refuses a second reversal of one opening move
   perform tests.set_claims((r ->> 'user')::uuid);
-  declare v jsonb := tests.os_apply(c, jsonb_build_array(tests.os_row(r ->> 'whcode', 'A1', 'حبة', 3, 2.5))); begin
+  declare v jsonb := tests.os_apply(c, jsonb_build_array(tests.os_row(r ->> 'whcode', 'B1', 'حبة', 3, 2.5))); begin
     perform tests.as_postgres();
     select m.id into v_m from public.stock_moves m where m.source_id = (v ->> 'id')::uuid and m.move_type = 'opening';
-    perform tests.stk_undo(c, (r ->> 'branch')::uuid, (r ->> 'wh')::uuid, a, 3, jsonb_build_object('move_id', v_m, 'cost_amount', 7.5));
+    perform tests.stk_undo(c, b, w, (r ->> 'b')::uuid, 3, jsonb_build_object('move_id', v_m, 'cost_amount', 7.5));
     begin
       insert into public.stock_moves (company_id, branch_id, warehouse_id, item_id, qty, move_type, source_type, source_id, source_line_id, move_date)
-      values (c, (r ->> 'branch')::uuid, (r ->> 'wh')::uuid, a, -1, 'opening_reversal', 'x_test', gen_random_uuid(), v_m, now());
+      values (c, b, w, (r ->> 'b')::uuid, -1, 'opening_reversal', 'x_test', gen_random_uuid(), v_m, now());
     exception when unique_violation then v_dup := true;
     end;
   end;
   return next ok(v_dup, 'a second opening_reversal of one move is a unique violation');
+end $$;
+
+-- every plan node on public.stock_moves of a statement (EXPLAIN, with ANALYZE when p_analyze), as a jsonb array (the helper of test 31)
+create or replace function tests.os_sm_nodes(p_sql text, p_analyze boolean)
+returns jsonb language plpgsql as $$
+declare v jsonb;
+begin
+  execute 'explain (format json' || case when p_analyze then ', analyze' else '' end || ') ' || p_sql into v;
+  return coalesce((select jsonb_agg(n) from jsonb_path_query(v, 'strict $.** ? (exists (@."Node Type"))') n
+                    where n ->> 'Relation Name' = 'stock_moves'), '[]'::jsonb);
 end $$;
 
 -- a plan as jsonb (the helper of test 31)
@@ -1247,6 +1306,22 @@ begin
       tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'N-1', 'expiry_date', '2027-01-01')),
       tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'N-2')))) -> 'errors', '[]'::jsonb,
     'the same date twice, and another batch without a date: fine');
+  -- m-1: an undated row and a dated row of the same NEW batch disagree too, in either order (no batch created without the declared date)
+  return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, %L::jsonb)$q$, c, jsonb_build_array(
+      tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'NB-1')),
+      tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'NB-1', 'expiry_date', '2031-05-05'))))),
+    jsonb_build_array(jsonb_build_object('row', 2, 'field', 'expiry_date', 'code', 'conflict')), 'a new batch, undated then dated: the later row is expiry_date/conflict');
+  return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, %L::jsonb)$q$, c, jsonb_build_array(
+      tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'NB-1', 'expiry_date', '2031-05-05')),
+      tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', ' NB-1 '))))),
+    jsonb_build_array(jsonb_build_object('row', 2, 'field', 'expiry_date', 'code', 'conflict')), 'a new batch, dated then undated: the later row is expiry_date/conflict');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.batches where item_id = t and batch_no = 'NB-1'), 0, '... and no batch was created');
+  perform tests.set_claims(u);
+  return next is(public.opening_stock_validate(c, jsonb_build_array(
+      tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'NB-2')),
+      tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'NB-2')))) -> 'errors', '[]'::jsonb,
+    'a new batch undated in every row: fine');
   -- an undone-only batch, corrected by two rows with the same new date: one batch, counted once
   v := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'F-1', 'expiry_date', '2207-06-30'))));
   perform public.opening_stock_undo(c, (v ->> 'id')::uuid, 'x');
@@ -1268,4 +1343,150 @@ begin
     1, 'expiry_corrected counts batches (1), not rows (2)');
   return next is((select count(*)::int from audit.log where company_id = c and table_name = 'batches' and action = 'update'), 1, 'one audited batch update');
   return query select * from tests.stk_ties(c, 'one expiry per batch: ');
+end $$;
+
+-- ------------------------------------------------------------------ helpers for R30
+-- an opening document of the PREVIOUS fiscal year, written the way opening_stock_apply writes it (now() cannot be moved inside a test,
+-- see opening_cross_year.test.sql): that year with 12 open months, one engine 'opening' move per item at 1 January of it (company time),
+-- one entry Dr inventory / Cr opening_balance on that date with source 'opening_stock', and the header; returns the document id
+create or replace function tests.os_prev_doc(p_company uuid, p_user uuid, p_branch uuid, p_wh uuid, p_items uuid[], p_qty numeric[], p_cost numeric[])
+returns uuid language plpgsql as $$
+declare
+  v_fy uuid := tests.obc_prev_year(p_company); v_date date; v_tz text; v_doc uuid := gen_random_uuid(); v_tot numeric := 0; v_entry uuid; k int;
+begin
+  select f.start_date into v_date from public.fiscal_years f where f.id = v_fy;
+  select co.timezone into v_tz from public.companies co where co.id = p_company;
+  perform tests.set_claims(p_user);
+  for k in 1 .. cardinality(p_items) loop
+    v_tot := v_tot + (private.apply_stock_move(p_company, p_branch, p_wh, p_items[k], null, p_qty[k], p_cost[k], 'opening', 'opening_stock',
+                        v_doc, null, v_date::timestamp at time zone v_tz) ->> 'cost_amount')::numeric;
+  end loop;
+  v_entry := private.post_journal(p_company, p_branch, v_date, 'opening_stock', v_doc, 'المخزون الافتتاحي', jsonb_build_array(
+      jsonb_build_object('account_key', 'inventory', 'branch_id', p_branch, 'debit', v_tot),
+      jsonb_build_object('account_key', 'opening_balance', 'branch_id', p_branch, 'credit', v_tot)));
+  perform tests.as_postgres();
+  insert into public.stock_openings (id, company_id, entry_date, row_count, rows_hash, branch_ids, journal_entry_id, created_by)
+  values (v_doc, p_company, v_date, cardinality(p_items), md5(v_doc::text), array[p_branch], v_entry, p_user);
+  return v_doc;
+end $$;
+
+-- the balance of an account (by system key) in the posted journals up to a date
+create or replace function tests.os_bal(p_company uuid, p_key text, p_upto date)
+returns numeric language sql stable as $$
+  select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
+   where l.company_id = p_company and a.system_key = p_key and l.entry_date <= p_upto $$;
+
+-- ------------------------------------------------------------------ 34 R30: the undo reverses on the document's entry date, not today
+create or replace function tests.test_os_34_undo_on_the_entry_date()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.os_new('os34@x.test'); c uuid := (r ->> 'company')::uuid; u uuid := (r ->> 'user')::uuid;
+  b uuid := (r ->> 'branch')::uuid; w uuid := (r ->> 'wh')::uuid; wc text := r ->> 'whcode'; p uuid := (r ->> 'piece')::uuid;
+  v_x uuid := tests.stk_item(c, u, p, 'X1'); v_doc uuid; v_doc2 uuid; v_date date; v_end date; v_tz text; v jsonb; e jsonb; v_w text;
+  v_cur jsonb; v_jan date;
+begin
+  -- an opening of year N (the previous year) undone now, in year N+1
+  v_doc := tests.os_prev_doc(c, u, b, w, array[(r ->> 'a')::uuid, (r ->> 'b')::uuid], array[3, 2.5], array[2.5, 4.1234]);
+  select o.entry_date into v_date from public.stock_openings o where o.id = v_doc;
+  v_end := (v_date + interval '1 year')::date - 1;
+  select co.timezone into v_tz from public.companies co where co.id = c;
+  return next ok(v_end < tests.jv_today(), 'setup: the document belongs to the previous fiscal year');
+  return next isnt(tests.os_bal(c, 'inventory', v_end), 0::numeric, 'setup: year N holds the opening on inventory');
+  perform tests.set_claims(u);
+  v := public.opening_stock_undo(c, v_doc, 'سنة سابقة');
+  perform tests.as_postgres();
+  return next is(v ->> 'status', 'undone', 'the opening of year N is undone in year N+1');
+  return next is((select e2.entry_date from public.journal_entries e2 where e2.id = (v ->> 'undo_entry_id')::uuid), v_date,
+    'the reversal entry carries the document''s entry date, not today');
+  return next is((select count(*)::int from public.stock_moves m where m.company_id = c and m.move_type = 'opening_reversal'
+                    and m.move_date = v_date::timestamp at time zone v_tz), 2, 'both reversal moves carry the document''s entry date');
+  return next is(tests.os_bal(c, 'inventory', v_end), 0::numeric, 'year N as of its end: inventory is 0 for the document');
+  return next is(tests.os_bal(c, 'opening_balance', v_end), 0::numeric, 'year N as of its end: opening_balance is 0 for the document');
+  return next is((select coalesce(sum(m.qty), 0) from public.stock_moves m where m.company_id = c and m.move_date < (v_end + 1)::timestamp at time zone v_tz),
+    0::numeric, 'year N as of its end: the stock nets to 0 by move date');
+  return query select * from tests.stk_ties(c, 'undone on the entry date: ');
+
+  -- the period of the entry date is closed: PERIOD_CLOSED (the engine's code) and nothing is written
+  v_doc2 := tests.os_prev_doc(c, u, b, w, array[v_x], array[4], array[1.75]);
+  update public.fiscal_periods set status = 'closed', closed_at = now() where company_id = c and start_date = v_date;
+  v_w := tests.os_written(c) || tests.os_snap(c) || (select count(*) from audit.log where company_id = c)::text;
+  perform tests.set_claims(u);
+  e := tests.inv_err(format($q$select public.opening_stock_undo(%L, %L, 'x')$q$, c, v_doc2));
+  return next is(e, jsonb_build_object('code', 'PERIOD_CLOSED', 'detail', jsonb_build_object('date', v_date)),
+    'the period of the entry date is closed: PERIOD_CLOSED for that date');
+  perform tests.as_postgres();
+  return next is(tests.os_written(c) || tests.os_snap(c) || (select count(*) from audit.log where company_id = c)::text, v_w, '... nothing was written');
+  return next is((select status from public.stock_openings where id = v_doc2), 'posted', '... the document is still posted');
+
+  -- a document without an entry (every cost 0) needs the period of its entry date open as well
+  perform tests.set_claims(u);
+  v_cur := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'T1', 'حبة', 2, 0, jsonb_build_object('batch_no', 'Z-1'))));
+  perform tests.as_postgres();
+  v_jan := (v_cur ->> 'entry_date')::date;
+  update public.fiscal_periods set status = 'closed', closed_at = now() where company_id = c and start_date = v_jan;
+  perform tests.set_claims(u);
+  e := tests.inv_err(format($q$select public.opening_stock_undo(%L, %L, 'x')$q$, c, v_cur ->> 'id'));
+  return next is(e, jsonb_build_object('code', 'PERIOD_CLOSED', 'detail', jsonb_build_object('date', v_jan)),
+    'no entry, the period of the entry date closed (today''s is open): PERIOD_CLOSED');
+  perform tests.as_postgres();
+  update public.fiscal_periods set status = 'open', closed_at = null where company_id = c and start_date = v_jan;
+  perform tests.set_claims(u);
+  return next is(public.opening_stock_undo(c, (v_cur ->> 'id')::uuid, 'x') ->> 'status', 'undone', '... and works once it is open');
+  return query select * from tests.stk_ties(c, 'R30: ');
+end $$;
+
+-- ------------------------------------------------------------------ 35 I-1: the later-move rule, kind by kind (the probe was rewritten; its meaning is unchanged)
+-- One document of ten items and a tracked one; later moves are added item by item in DESCENDING id order, so each new blocking item is
+-- the smallest id that blocks and must be the one reported (the first offending item is deterministic).
+create or replace function tests.test_os_35_every_real_later_move_blocks()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.os_new('os35@x.test'); c uuid := (r ->> 'company')::uuid; u uuid := (r ->> 'user')::uuid;
+  b uuid := (r ->> 'branch')::uuid; w uuid := (r ->> 'wh')::uuid; wc text := r ->> 'whcode'; p uuid := (r ->> 'piece')::uuid;
+  t uuid := (r ->> 't')::uuid; w2 uuid; v_doc jsonb; v_rows jsonb := '[]'::jsonb; v_kinds text[] := array['sale', 'transfer_in', 'transit_only',
+  'count_up', 'count_down', 'write_off', 'purchase_receipt', 'other_warehouse', 'created_later_dated_earlier', 'posted_opening_of_another_document'];
+  k int := 0; v_kind text; v_it record; v jsonb;
+begin
+  perform tests.as_postgres();
+  insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values (c, b, 'W-2', 'مخزن 2', 'normal') returning id into w2;
+  for k in 1 .. 10 loop
+    perform tests.stk_item(c, u, p, 'K' || k);
+    v_rows := v_rows || tests.os_row(wc, 'K' || k, 'حبة', 5, 2.5);
+  end loop;
+  v_rows := v_rows || tests.os_row(wc, 'T1', 'حبة', 5, 2.5, jsonb_build_object('batch_no', 'L-1'));
+  perform tests.set_claims(u);
+  v_doc := tests.os_apply(c, v_rows);
+  k := 0;
+  for v_it in select i.id, i.code from public.items i where i.company_id = c and (i.code like 'K%' or i.id = t) order by i.id desc loop
+    perform tests.as_postgres();
+    if v_it.id = t then
+      v_kind := 'another_batch';
+      perform tests.stk_doc(c, b, w, t, 1, 2, tests.stk_batch(c, t, 'L-2'));
+    else
+      k := k + 1; v_kind := v_kinds[k];
+      case v_kind
+        when 'sale' then perform tests.stk_doc(c, b, w, v_it.id, -1);
+        when 'transfer_in' then perform tests.stk_doc(c, b, w2, v_it.id, 1, null, null, 'transfer_in', 2.5);
+        when 'transit_only' then perform tests.stk_move(c, b, (r ->> 'transit')::uuid, v_it.id, null, 1, null, 'transfer_in');
+        when 'count_up' then perform tests.stk_doc(c, b, w, v_it.id, 1, null, null, 'count_adjust');
+        when 'count_down' then perform tests.stk_doc(c, b, w, v_it.id, -1, null, null, 'count_adjust');
+        when 'write_off' then perform tests.stk_doc(c, b, w, v_it.id, -1, null, null, 'write_off');
+        when 'purchase_receipt' then perform tests.stk_doc(c, b, w, v_it.id, 1, 2.75);
+        when 'other_warehouse' then perform tests.stk_doc(c, b, w2, v_it.id, 2, 2.5);
+        when 'created_later_dated_earlier' then
+          v := tests.stk_move(c, b, w, v_it.id, null, -1, null, 'sale', now() - interval '400 days');
+          perform tests.stk_post(c, b, v, 'cogs');
+        else
+          perform tests.set_claims(u);
+          perform tests.os_apply(c, jsonb_build_array(tests.os_row('W-2', v_it.code, 'حبة', 1, 2)));
+      end case;
+    end if;
+    perform tests.set_claims(u);
+    return next is(tests.inv_err(format($q$select public.opening_stock_undo(%L, %L, 'x')$q$, c, v_doc ->> 'id')) -> 'detail' -> 'errors',
+      jsonb_build_array(jsonb_build_object('field', 'opening_id', 'code', 'not_reversible', 'reason', 'later_move', 'item_id', v_it.id)),
+      format('a later %s blocks, and the smallest blocking item id is reported', v_kind));
+  end loop;
+  perform tests.as_postgres();
+  return next is((select status from public.stock_openings where id = (v_doc ->> 'id')::uuid), 'posted', 'the document is still posted');
+  return query select * from tests.stk_ties(c, 'every later move blocks: ');
 end $$;

@@ -463,8 +463,13 @@ YA=$("${P[@]}" -c "select f.id from public.fiscal_years f join public.stock_open
 YB=$("${P[@]}" -c "select f.id from public.fiscal_years f join public.stock_openings o on o.id = '$GB' and o.entry_date between f.start_date and f.end_date where f.company_id = '$SC'")
 [ -n "$YA" ] && [ -n "$YB" ] && [ "$YA" != "$YB" ] || fail "8g: the two years were not found"
 G0=$(item_state OS7)
-# order A: the undo holds the opening lock first; the year close waits, then closes the year (the undo had checked an open year)
-"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$GA', 'a')::text; select pg_sleep(1.2); commit;" >"$T/g1.out" 2>"$T/g1.err" & p1=$!
+# order A: the undo holds the opening lock first; the year close waits, then closes the year (the undo had checked an open year).
+# R30: the undo posts on the document's entry date, so that period is open for it; the same transaction closes it after the undo
+# (what an owner does before closing the year), so the waiting year close finds every period closed
+PA=$("${P[@]}" -c "update public.fiscal_periods p set status = 'open', closed_at = null from public.stock_openings o
+                   where o.id = '$GA' and p.company_id = '$SC' and o.entry_date between p.start_date and p.end_date returning p.id")
+[ -n "$PA" ] || fail "8g: the period of the entry date was not found"
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$GA', 'a')::text; select public.fiscal_period_close('$SC', '$PA')::text; select pg_sleep(1.2); commit;" >"$T/g1.out" 2>"$T/g1.err" & p1=$!
 sleep 0.4
 "${P[@]}" -c "begin; $SCLAIMS select public.fiscal_year_close('$SC', '$YA')::text; commit;" >"$T/g2.out" 2>"$T/g2.err" & p2=$!
 wait $p1; r1=$?; wait $p2; r2=$?

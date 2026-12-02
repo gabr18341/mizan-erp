@@ -1514,5 +1514,8 @@ begin
   perform tests.stk_undo(c, b, w, j, 4, o);
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -4, null, 'opening_reversal', null, 8, %L)$q$, c, b, w, j, o ->> 'move_id')),
     '[{"field":"source_line_id","code":"conflict"}]'::jsonb, 'a second reversal of the same move: conflict');
+  -- m-3: that answer comes from the check under the item lock; the insert opens no subtransaction per reversal (no exception block)
+  return next ok((select prosrc from pg_proc where pronamespace = 'private'::regnamespace and proname = 'apply_stock_move') !~* 'unique_violation',
+    'the engine has no per-reversal exception block (the unique index stays the database guarantee)');
   return query select * from tests.stk_ties(c, 'exact issue refusals: ');
 end $$;
