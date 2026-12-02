@@ -314,7 +314,7 @@ begin
   return next is((select count(*)::int from public.stock_moves where company_id = c and item_id = i), 2, 'two moves');
   return next is((select unit_cost_base from public.stock_move_costs where move_id = (m2 ->> 'move_id')::uuid), 200::numeric, 'the move cost row keeps its cost');
   -- the transit warehouse is quantity only (R19): no amount, no value, the average, last cost and Q are untouched
-  m2 := tests.stk_move(c, b, t, i, null, 20, 150);
+  m2 := tests.stk_move(c, b, t, i, null, 20, null, 'transfer_in');   -- Task 5 carry: transfer_in without a cost (a cost is refused there)
   return next is((m2 ->> 'cost_amount')::numeric, 0::numeric, 'a receipt into the transit warehouse has cost_amount 0 (quantity only)');
   return next is(tests.stk_avg(i), 150::numeric, '... the average is unchanged');
   return next is((select stock_value_base from public.item_costs where item_id = i), 3000::numeric, '... so is the value');
@@ -693,9 +693,11 @@ begin
   return next is(tests.stk_avg(i), 150::numeric, '... the average is untouched');
   return next is((select last_cost_base from public.item_costs where item_id = i), 200::numeric, 'a transfer leg does not change the last purchase cost');
   return next is((select count(*) from public.journal_entries where company_id = c), v_entries, 'the engine posts no entry for it');
-  -- the cost passed with a transit move is ignored (like an issue); the amount is refused
-  m := tests.stk_move(c, b, t, i, null, 1, 999);
-  return next is((m ->> 'cost_amount')::numeric, 0::numeric, 'a cost given for a transit receipt is ignored: cost_amount 0');
+  -- Task 5 carry: the transit warehouse takes only transfer_in, transfer_out and write_off, and refuses a unit cost
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, 999, 'transfer_in')$q$, c, b, t, i)),
+                 '[{"field":"unit_cost_base","code":"transit"}]'::jsonb, 'a cost given for a transit receipt is refused (unit_cost_base/transit)');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, 'purchase_receipt')$q$, c, b, t, i)),
+                 '[{"field":"move_type","code":"transit"}]'::jsonb, 'a purchase receipt into the transit warehouse is refused (move_type/transit)');
   return next is((select stock_value_base from public.item_costs where item_id = i), 1800::numeric, '... the value is still 1800');
   m := tests.stk_move(c, b, t, i, null, -1, null, 'transfer_out');
   return next is((m ->> 'cost_amount')::numeric, 0::numeric, 'an issue out of the transit warehouse has cost_amount 0 as well');
@@ -861,7 +863,7 @@ begin
                  'another company''s item, warehouse and branch are not found');
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, 5)$q$, c, b, v_w2, i)),
                  '[{"field":"warehouse_id","code":"branch_mismatch"}]'::jsonb, 'a normal warehouse belongs to the branch of the move');
-  return next is(tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, 5)$q$, c, v_b2, t, i2)), null::jsonb,
+  return next is(tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, 'transfer_in')$q$, c, v_b2, t, i2)), null::jsonb,
                  'the transit warehouse takes a move of any branch');
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, 5)$q$, c, gen_random_uuid(), t, i)),
                  '[{"field":"branch_id","code":"not_found"}]'::jsonb, 'an unknown branch');
@@ -1971,4 +1973,53 @@ begin
   return next is(v_rnd_bad, 0, 'the rounding entries equalled the residuals after every cycle');
   return next ok(v_nonzero > 10, 'the run produced ' || v_nonzero || ' residuals (' || v_pos || ' positive, ' || v_neg || ' negative)');
   return query select * from tests.stk_ties(c, 'run: ');
+end $$;
+
+-- ------------------------------------------------------------------ 37 (Task 5 carry) the transit warehouse: three move types, no unit cost
+-- The transit warehouse holds goods that are in transit, quantity only. It accepts transfer_in, transfer_out and write_off (the
+-- shortage of a transfer) and nothing else; a non-null p_unit_cost_base is refused (unit_cost_base/transit, like p_cost_amount
+-- is refused with cost_amount/transit). Nothing is written by a refused move.
+create or replace function tests.test_stk_37_transit_accepts_three_move_types_and_no_cost()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk37@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; t uuid := (r ->> 'transit')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  i uuid := tests.stk_item(c, u, p, 'TR37'); v_type text; m jsonb; v_moves int;
+begin
+  perform tests.stk_doc(c, b, w, i, 10, 7.77);
+  v_moves := (select count(*)::int from public.stock_moves where company_id = c);
+  -- the inbound types other than transfer_in, and count_adjust either way
+  foreach v_type in array array['purchase_receipt', 'sale_return', 'opening'] loop
+    return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, %L)$q$, c, b, t, i, v_type)),
+                   '[{"field":"move_type","code":"transit"}]'::jsonb, v_type || ' into the transit warehouse is refused (move_type/transit)');
+  end loop;
+  foreach v_type in array array['sale', 'purchase_return'] loop
+    return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, null, %L)$q$, c, b, t, i, v_type)),
+                   '[{"field":"move_type","code":"transit"}]'::jsonb, v_type || ' out of the transit warehouse is refused (move_type/transit)');
+  end loop;
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, 'count_adjust')$q$, c, b, t, i)),
+                 '[{"field":"move_type","code":"transit"}]'::jsonb, 'count_adjust into the transit warehouse is refused');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, null, 'count_adjust')$q$, c, b, t, i)),
+                 '[{"field":"move_type","code":"transit"}]'::jsonb, '... and out of it');
+  -- a unit cost, zero included, on the three accepted types
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, 0, 'transfer_in')$q$, c, b, t, i)),
+                 '[{"field":"unit_cost_base","code":"transit"}]'::jsonb, 'an explicit zero cost into the transit warehouse is refused as well');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, 3, 'transfer_out')$q$, c, b, t, i)),
+                 '[{"field":"unit_cost_base","code":"transit"}]'::jsonb, 'a cost with a transfer_out of the transit warehouse is refused');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, 3, 'write_off')$q$, c, b, t, i)),
+                 '[{"field":"unit_cost_base","code":"transit"}]'::jsonb, 'a cost with a write_off of the transit warehouse is refused');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, 1, null, 'transfer_in', null, 5)$q$, c, b, t, i)),
+                 '[{"field":"cost_amount","code":"transit"}]'::jsonb, 'the exact amount is still refused (cost_amount/transit)');
+  return next is((select count(*)::int from public.stock_moves where company_id = c), v_moves, 'the refused moves wrote nothing');
+  -- the three accepted types, no cost: quantity only
+  m := tests.stk_move(c, b, t, i, null, 4, null, 'transfer_in');
+  return next is((m ->> 'cost_amount')::numeric, 0::numeric, 'transfer_in into transit: accepted, cost_amount 0');
+  m := tests.stk_move(c, b, t, i, null, -3, null, 'transfer_out');
+  return next is((m ->> 'cost_amount')::numeric, 0::numeric, 'transfer_out of transit: accepted, cost_amount 0');
+  m := tests.stk_move(c, b, t, i, null, -1, null, 'write_off');
+  return next is((m ->> 'cost_amount')::numeric, 0::numeric, 'write_off of transit (the shortage of a transfer): accepted, cost_amount 0');
+  return next is((select stock_value_base from public.item_costs where item_id = i), 77.7::numeric, 'the item value is untouched by the transit moves');
+  -- a normal warehouse still takes every type and a unit cost
+  m := tests.stk_move(c, b, w, i, null, 1, 7.77, 'purchase_receipt');
+  return next is((m ->> 'cost_amount')::numeric, 7.77::numeric, 'a normal warehouse still takes a purchase receipt with a cost');
 end $$;
