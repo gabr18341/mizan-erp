@@ -133,13 +133,15 @@ end $$;
 -- everything the RPCs write: moves, balances, entries, audit events
 create or replace function tests.tr_written(p_company uuid)
 returns text language plpgsql as $$
-declare v text;
+declare v text; v_role text := current_setting('role'); v_claims text := current_setting('request.jwt.claims', true);
 begin
   perform tests.as_postgres();
   select (select count(*) from public.stock_moves where company_id = p_company)::text || '/'
       || (select count(*) from public.stock_balances where company_id = p_company)::text || '/'
       || (select count(*) from public.journal_entries where company_id = p_company)::text || '/'
       || (select count(*) from audit.log where company_id = p_company)::text into v;
+  perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
+  perform set_config('role', v_role, true);
   return v;
 end $$;
 
@@ -311,6 +313,7 @@ begin
     '{"line":7,"field":"qty","code":"invalid"},{"line":8,"field":"qty","code":"invalid"},{"line":9,"field":"batch_id","code":"BATCH_REQUIRED"}]'::jsonb,
     'line errors: not_stock, inactive, not_found, unit of another item, quantity zero / negative / 7 decimals / base quantity beyond 6 decimals, batch required');
   v_tb := tests.stk_batch(c, v_other, 'X-1');
+  perform tests.as_user(tests.tr_k(r, 'user'));
   e := tests.inv_err(format($q$select public.stock_transfer_save_draft(%L, %L::jsonb)$q$, c,
          tests.tr_pl(r, 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 1, jsonb_build_object('batch_id', v_tb)), tests.tr_line(v_t, p, 1, jsonb_build_object('batch_id', v_tb))))));
   return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"batch_id","code":"not_tracked"},{"line":2,"field":"batch_id","code":"not_found"}]'::jsonb,
@@ -393,10 +396,11 @@ begin
   return next is(tests.tr_bal(c, wb, a), 9::numeric, 'the destination holds 9');
   return next is(tests.tr_bal(c, w, a), 2.5::numeric, 'the source is as after the send');
   perform tests.as_postgres();
-  return next is((select string_agg(m.move_type || ':' || w2.code || ':' || m.qty::text, ' ' order by m.created_at, m.id)
+  return next is((select string_agg(m.move_type || ':' || w2.code || ':' || m.qty::text, ' ' order by w2.code, m.move_type)
                     from public.stock_moves m join public.warehouses w2 on w2.id = m.warehouse_id
-                   where m.source_type = 'stock_transfer' and m.source_id = x and m.created_at > (select sent_at from public.stock_transfers where id = x)),
-                 'transfer_out:TRANSIT:-9.000000 transfer_in:WB:9.000000 write_off:TRANSIT:-1.000000', 'the receive moves: out of transit, in to WB, the shortage written off from transit');
+                   where m.source_type = 'stock_transfer' and m.source_id = x),
+                 'transfer_out:MAIN:-10.000000 transfer_in:TRANSIT:10.000000 transfer_out:TRANSIT:-9.000000 write_off:TRANSIT:-1.000000 transfer_in:WB:9.000000',
+                 'the moves: out of the source and into transit (send); out of transit, in to WB, the shortage written off from transit (receive)');
   v_e := tests.tr_entry(c, 'stock_transfer_receive', x);
   return next is(tests.ib_lines(v_e), '1141:D:141.91:B 1142:C:141.91:MAIN 1155:C:141.91:B>MAIN 1155:D:141.91:MAIN>B',
                  'receive: Dr inventory on the DESTINATION branch / Cr goods_in_transit on the SOURCE branch (+ the engine''s 1155 lines), the prorated part 141.91');
@@ -419,6 +423,7 @@ begin
   return next is(e ->> 'code', 'DOCUMENT_NOT_DRAFT', 'a second receive: DOCUMENT_NOT_DRAFT');
   return next is(e -> 'detail' ->> 'status', 'received', '... status received');
   return next is(tests.tr_bal(c, wb, a), 9::numeric, '... nothing moved');
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
   e := tests.inv_err(format($q$select public.stock_transfer_cancel(%L, %L)$q$, c, x));
   return next is(e ->> 'code', 'BRANCH_OUT_OF_SCOPE', 'the receiving branch''s storekeeper cannot cancel (the source branch cancels)');
 end $$;
@@ -549,6 +554,7 @@ begin
   res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 10)));
   return next is(res ->> 'status', 'received', 'the storekeeper of the destination branch receives');
   -- another company's member
+  perform tests.as_postgres();
   perform tests.as_user(tests.tr_k(tests.tr_new('tr05b@x.test'), 'user'));
   e := tests.inv_err(format($q$select public.stock_transfer_send(%L, %L)$q$, c, x));
   return next is(e ->> 'code', 'NOT_A_MEMBER', 'a member of another company is refused');
@@ -559,7 +565,7 @@ create or replace function tests.test_tr_06_same_branch()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.tr_new('tr06@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); a uuid := tests.tr_k(r, 'a');
-  w uuid := tests.tr_k(r, 'w'); w2 uuid := tests.tr_k(r, 'w2'); t uuid := tests.tr_k(r, 't'); x uuid; res jsonb; v_entries int; v_v numeric;
+  w uuid := tests.tr_k(r, 'w'); w2 uuid := tests.tr_k(r, 'w2'); t uuid := tests.tr_k(r, 'transit'); x uuid; res jsonb; v_entries int; v_v numeric;
 begin
   perform tests.tr_stock_a(r);
   v_entries := (select count(*)::int from public.journal_entries where company_id = c);
@@ -650,6 +656,7 @@ begin
   return next is(tests.stk_git_ledger(c), 0::numeric, 'goods_in_transit 0');
   return next is(tests.tr_git_line(c, x, 1), 0::numeric, '... for the line');
   return query select * from tests.tr_ties(c, 'cancel sent: ');
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
   e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb)$q$, c, x, jsonb_build_array(tests.tr_rl(x, 1, 10))));
   return next is(e ->> 'code', 'DOCUMENT_NOT_DRAFT', 'a cancelled transfer cannot be received');
   perform tests.as_user(tests.tr_k(r, 'km_u'));
@@ -659,6 +666,7 @@ begin
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   perform public.stock_transfer_send(c, x);
   perform tests.stk_doc(c, tests.tr_k(r, 'main'), w, a, -5);
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
   res := public.stock_transfer_cancel(c, x);
   return next is(tests.tr_bal(c, w, a), 7.5::numeric, 'cancel into a sold-down source: 2.5 - 5 + 10');
   return next is(tests.stk_git_ledger(c), 0::numeric, 'goods_in_transit 0');
@@ -870,10 +878,10 @@ begin
 
   -- no direct writes for an API role
   perform tests.as_user(tests.tr_k(r, 'user'));
-  return next is((tests.inv_err(format($q$insert into public.stock_transfer_line_costs (company_id, line_id, transfer_id, cost_amount) values (%L, %L, %L, 1)$q$, c, gen_random_uuid(), x))) ->> 'code',
-                 '42501', 'an API role cannot insert into the cost table');
-  return next is((tests.inv_err(format($q$update public.stock_transfers set status = 'received' where id = %L$q$, x))) ->> 'code', '42501', '... nor update a transfer');
-  return next is((tests.inv_err(format($q$delete from public.stock_transfer_lines where transfer_id = %L$q$, x))) ->> 'code', '42501', '... nor delete a line');
+  return next ok((tests.inv_err(format($q$insert into public.stock_transfer_line_costs (company_id, line_id, transfer_id, cost_amount) values (%L, %L, %L, 1)$q$, c, gen_random_uuid(), x))) ->> 'code' ~ '^permission denied',
+                 'an API role cannot insert into the cost table');
+  return next ok((tests.inv_err(format($q$update public.stock_transfers set status = 'received' where id = %L$q$, x))) ->> 'code' ~ '^permission denied', '... nor update a transfer');
+  return next ok((tests.inv_err(format($q$delete from public.stock_transfer_lines where transfer_id = %L$q$, x))) ->> 'code' ~ '^permission denied', '... nor delete a line');
 end $$;
 
 -- ------------------------------------------------------------------ 11 negative stock: source, destination, allow_negative_stock = false
@@ -913,8 +921,8 @@ begin
   perform public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 11, 'نقص')),
             jsonb_build_object('token', tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'))));
   return next is(tests.tr_git_line(c, x, 1), 0::numeric, 'a shortage into negative stock: goods_in_transit exactly 0 for the line');
-  return next is((select string_agg(l.debit::text, ',' order by l.line_no) from public.journal_entries e join public.journal_lines l on l.entry_id = e.id
-                    where e.source_type = 'stock_transfer_receive' and e.source_id = x and l.debit > 0 and l.memo = 'سطر 1'), '173.45',
+  return next is((select sum(l.debit) from public.journal_entries e join public.journal_lines l on l.entry_id = e.id
+                    where e.source_type = 'stock_transfer_receive' and e.source_id = x and l.debit > 0 and l.memo = 'سطر 1' and l.account_id = (select id from public.accounts where company_id = c and code = '1141')), 173.45::numeric,
                  'the receipt carries the prorated part round(197.10 x 11 / 12.5, 2) = 173.45');
   return query select * from tests.tr_ties(c, 'receipt into a sold-down item: ');
 
@@ -959,6 +967,7 @@ begin
   x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 10), tests.tr_line(ci, p, 3), tests.tr_line(bi, v_carton, 2)));
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   perform public.stock_transfer_send(c, x);
+  perform tests.as_postgres();
   return next is((select string_agg(k.cost_amount::text, ',' order by l.line_no) from public.stock_transfer_line_costs k join public.stock_transfer_lines l on l.id = k.line_id
                    where k.transfer_id = x), '157.68,10.00,55.62', 'X per line: 157.68, 10.00 (the emptied item), 55.62');
   return next is(tests.stk_git_ledger(c), 223.30::numeric, 'goods_in_transit holds 223.30');

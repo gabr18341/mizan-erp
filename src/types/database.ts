@@ -968,6 +968,132 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     }
                   ]
+                },"stock_transfer_line_costs": {
+                  Row: {
+                    "company_id": string,"cost_amount": number,"id": string,"line_id": string,"transfer_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"cost_amount": number,"id"?: string,"line_id": string,"transfer_id": string
+                  }
+                  Update: {
+                    "company_id"?: string,"cost_amount"?: number,"id"?: string,"line_id"?: string,"transfer_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_transfer_line_costs_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_transfer_line_costs_company_id_line_id_fkey"
+      columns: ["company_id","line_id"]
+isOneToOne: false
+      referencedRelation: "stock_transfer_lines"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfer_line_costs_company_id_transfer_id_fkey"
+      columns: ["company_id","transfer_id"]
+isOneToOne: false
+      referencedRelation: "stock_transfers"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_transfer_lines": {
+                  Row: {
+                    "base_qty": number,"batch_id": string | null,"company_id": string,"factor": number,"id": string,"item_id": string,"line_no": number,"note": string | null,"qty": number,"qty_received": number | null,"receive_note": string | null,"received_base_qty": number | null,"transfer_id": string,"unit_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base_qty": number,"batch_id"?: string | null,"company_id": string,"factor": number,"id"?: string,"item_id": string,"line_no": number,"note"?: string | null,"qty": number,"qty_received"?: number | null,"receive_note"?: string | null,"received_base_qty"?: number | null,"transfer_id": string,"unit_id": string
+                  }
+                  Update: {
+                    "base_qty"?: number,"batch_id"?: string | null,"company_id"?: string,"factor"?: number,"id"?: string,"item_id"?: string,"line_no"?: number,"note"?: string | null,"qty"?: number,"qty_received"?: number | null,"receive_note"?: string | null,"received_base_qty"?: number | null,"transfer_id"?: string,"unit_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_transfer_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_transfer_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfer_lines_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "stock_transfer_lines_company_id_item_id_unit_id_fkey"
+      columns: ["company_id","item_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","unit_id"]
+    },{
+      foreignKeyName: "stock_transfer_lines_company_id_transfer_id_fkey"
+      columns: ["company_id","transfer_id"]
+isOneToOne: false
+      referencedRelation: "stock_transfers"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_transfers": {
+                  Row: {
+                    "auto_receive": boolean,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"dest_branch_id": string,"dest_warehouse_id": string,"id": string,"note": string | null,"number": string,"receive_hash": string | null,"receive_request_id": string | null,"received_at": string | null,"received_by": string | null,"request_hash": string | null,"sent_at": string | null,"sent_by": string | null,"shortage_approved_by": string | null,"source_branch_id": string,"source_warehouse_id": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auto_receive": boolean,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"dest_branch_id": string,"dest_warehouse_id": string,"id"?: string,"note"?: string | null,"number": string,"receive_hash"?: string | null,"receive_request_id"?: string | null,"received_at"?: string | null,"received_by"?: string | null,"request_hash"?: string | null,"sent_at"?: string | null,"sent_by"?: string | null,"shortage_approved_by"?: string | null,"source_branch_id": string,"source_warehouse_id": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "auto_receive"?: boolean,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"dest_branch_id"?: string,"dest_warehouse_id"?: string,"id"?: string,"note"?: string | null,"number"?: string,"receive_hash"?: string | null,"receive_request_id"?: string | null,"received_at"?: string | null,"received_by"?: string | null,"request_hash"?: string | null,"sent_at"?: string | null,"sent_by"?: string | null,"shortage_approved_by"?: string | null,"source_branch_id"?: string,"source_warehouse_id"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_transfers_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_transfers_company_id_dest_branch_id_fkey"
+      columns: ["company_id","dest_branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfers_company_id_dest_warehouse_id_fkey"
+      columns: ["company_id","dest_warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfers_company_id_shortage_approved_by_fkey"
+      columns: ["company_id","shortage_approved_by"]
+isOneToOne: false
+      referencedRelation: "company_members"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfers_company_id_source_branch_id_fkey"
+      columns: ["company_id","source_branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfers_company_id_source_warehouse_id_fkey"
+      columns: ["company_id","source_warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"subscription_events": {
                   Row: {
                     "amount": number | null,"company_id": string,"created_at": string,"created_by": string | null,"event": string,"id": string,"payment_note": string | null,"period_end": string | null,"period_start": string | null,"plan_code": string | null
@@ -1344,6 +1470,18 @@ isOneToOne: false
                            },
 "scale_barcode_parse":
 { Args: { "p_barcode": string,"p_company_id": string }; Returns: Json
+                           },
+"stock_transfer_cancel":
+{ Args: { "p_company_id": string,"p_reason"?: string,"p_transfer_id": string }; Returns: Json
+                           },
+"stock_transfer_receive":
+{ Args: { "p_approval"?: Json,"p_company_id": string,"p_lines": Json,"p_transfer_id": string }; Returns: Json
+                           },
+"stock_transfer_save_draft":
+{ Args: { "p_company_id": string,"p_transfer": Json }; Returns: Json
+                           },
+"stock_transfer_send":
+{ Args: { "p_company_id": string,"p_transfer_id": string }; Returns: Json
                            },
 "tax_upsert":
 { Args: { "p_company_id": string,"p_tax": Json }; Returns: Json

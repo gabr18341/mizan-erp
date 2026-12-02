@@ -282,6 +282,30 @@
     "security_definer": true
   },
   {
+    "name": "stock_transfer_cancel",
+    "args": "p_company_id uuid, p_transfer_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_transfer_receive",
+    "args": "p_company_id uuid, p_transfer_id uuid, p_lines jsonb, p_approval jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_transfer_save_draft",
+    "args": "p_company_id uuid, p_transfer jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_transfer_send",
+    "args": "p_company_id uuid, p_transfer_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "tax_upsert",
     "args": "p_company_id uuid, p_tax jsonb",
     "returns": "jsonb",

@@ -110,9 +110,13 @@ stock_openings      id, company_id, status ('posted'|'undone'), entry_date, row_
                     client_request_id, created_at, created_by, undone_at, undone_by, undone_reason, undo_entry_id → journal_entries
                     -- رأس مستند المخزون الافتتاحي (T003 Task 4): بلا أي عمود تكلفة؛ rows_hash بصمة الصفوف بتكلفتها (اسمها *_hash فيُسقطها audit_strip)
                     -- قراءة لمن يملك inventory.opening و inventory.cost.view معاً ويصل إلى كل فروع branch_ids؛ لا كتابة؛ فريد (company_id, client_request_id) حين لا يكون null
-stock_transfers     company_id, number, from_warehouse_id, to_warehouse_id, status
-                    ('draft','sent','received','cancelled'), sent_at, received_at, notes
-stock_transfer_lines transfer_id, item_id, item_unit_id, batch_id, qty_sent, qty_received, notes
+stock_transfers     company_id, number (فريد)، status ('draft','sent','received','cancelled'), source_warehouse_id, dest_warehouse_id,
+                    source_branch_id, dest_branch_id, note, auto_receive, client_request_id/request_hash (T002-D), receive_request_id/receive_hash,
+                    shortage_approved_by → company_members, sent_at/by, received_at/by, cancelled_at/by/cancel_reason, created_*/updated_*
+                    -- T003 Task 5 (migration 20261218000007): كميات فقط؛ القراءة: فرع المصدر دائماً وفرع الوجهة بعد الإرسال؛ لا كتابة لأي دور API
+stock_transfer_lines company_id, transfer_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, note, qty_received, received_base_qty, receive_note
+                    -- فريد (transfer_id, line_no) و(transfer_id, item_id, batch_id) nulls not distinct؛ كميات فقط؛ تتبع رؤية الرأس
+stock_transfer_line_costs company_id, transfer_id, line_id (فريد)، cost_amount numeric(20,2)  -- X: بيانات تكلفة، القراءة بـ inventory.cost.view، تُسقطها audit_strip
 stock_counts        company_id, warehouse_id, number, scope jsonb, status
                     ('in_progress','review','posted','cancelled'), started_at
 stock_count_lines   count_id, item_id, batch_id, book_qty_at_start, counted_qty, counted_by, counted_at

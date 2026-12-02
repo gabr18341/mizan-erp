@@ -20,6 +20,9 @@
 #      one move, and the inventory ledger equals the stock value.
 #   9. (T003 Task EN) allow_negative_stock = false: the last unit sold from two sessions: exactly one sale, the other refused with
 #      INSUFFICIENT_STOCK, balance 0 (the check runs under the item lock the engine takes itself).
+#  10. (T003 Task 5) stock transfers: (a) two sends of one draft, (b) two receives of one sent transfer, (c) receive vs cancel in both
+#      orders, (d) a send vs a sale of the same item with allow_negative_stock = false: one wins, the other is refused
+#      (DOCUMENT_NOT_DRAFT / INSUFFICIENT_STOCK), nothing is posted twice, goods_in_transit and the stock ledger tie.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -552,3 +555,130 @@ wait $p1; r1=$?; wait $p2; r2=$?
 [ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "9c: with the setting absent both sales are allowed: $(cat "$T"/en*.err)"
 [ "$("${P[@]}" -c "select sum(qty) from public.stock_balances where item_id = '$E3'")" = "-1.000000" ] || fail "9c: the balance should end at -1"
 echo "ok - 9: allow_negative_stock = false, the last unit from two sessions (with and without lock_items): exactly one sale, the other INSUFFICIENT_STOCK, balance 0, nothing written; setting absent: both go through (-1)"
+
+# ---------------------------------------------------------------- 10. (T003 Task 5) stock transfers from two sessions
+"${P[@]}" <<'SQL' || fail "10 fixture"
+do $$
+declare
+  v_o uuid := gen_random_uuid(); r jsonb; v_c uuid; v_b uuid; v_b2 uuid; v_w uuid; v_w2 uuid; v_u uuid; i int; v_i uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zztr@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_o, 'tr') on conflict (user_id) do nothing;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'TR', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
+  v_b2 := (public.branch_upsert(v_c, '{"code":"B2","name_ar":"فرع 2"}'::jsonb) ->> 'id')::uuid;
+  v_w2 := (public.warehouse_upsert(v_c, jsonb_build_object('branch_id', v_b2, 'code', 'WB2', 'name_ar', 'مخزن 2')) ->> 'id')::uuid;
+  perform set_config('request.jwt.claims', '', true);
+  select id into v_w from public.warehouses where company_id = v_c and kind = 'normal' and branch_id = v_b;
+  select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
+  for i in 1..6 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'TR' || i, 'TR' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, 10, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  end loop;
+  drop table if exists public.zz_tr;
+  create table public.zz_tr (company uuid, owner uuid, w uuid, w2 uuid, b uuid, u uuid);
+  insert into public.zz_tr values (v_c, v_o, v_w, v_w2, v_b, v_u);
+end $$;
+SQL
+read -r TC TO TW TW2 TB TU < <("${P[@]}" -F ' ' -c "select company, owner, w, w2, b, u from public.zz_tr")
+TCLAIMS="select set_config('request.jwt.claims', '{\"sub\":\"$TO\",\"role\":\"authenticated\"}', true);"
+tr_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'TR$1'"; }
+tr_draft() { # item no, qty -> transfer id (source W of the first branch, destination WB2 of the second)
+  "${P[@]}" -c "begin; $TCLAIMS select (public.stock_transfer_save_draft('$TC', jsonb_build_object('source_warehouse_id','$TW','dest_warehouse_id','$TW2','lines',jsonb_build_array(jsonb_build_object('item_id','$(tr_item $1)','unit_id','$TU','qty',$2)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+tr_call() { echo "begin; $TCLAIMS select $1::text; ${2:+select pg_sleep($2);} commit;"; }
+tr_git() { "${P[@]}" -c "select round(coalesce(sum(l.debit - l.credit), 0), 2) from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'goods_in_transit'"; }
+tr_gap() { "${P[@]}" -c "select round((select coalesce(sum(stock_value_base), 0) from public.item_costs where company_id = '$TC') - (select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'inventory'), 2)"; }
+TGAP0=$(tr_gap)   # the fixture receipts post no entries: the gap between the stock value and the ledger must not move
+tr_ties() { # goods_in_transit = $1 (what is open), the gap stock value - ledger(inventory) unchanged, balance = sum(moves)
+  [ "$(tr_gap)" = "$TGAP0" ] || fail "$2: the gap between stock value and ledger(inventory) moved: $TGAP0 -> $(tr_gap)"
+  [ "$(tr_git)" = "$(echo "$1" | awk '{printf "%.2f", $1}')" ] || fail "$2: goods_in_transit should be $1, is $(tr_git)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$2: balance != sum(moves)"
+}
+tr_entries() { "${P[@]}" -c "select count(*) from public.journal_entries e join public.stock_transfers t on t.id = e.source_id where e.company_id = '$TC' and e.source_type = '$1' and t.id = '$2'"; }
+tr_one_wins() { # label: exactly one of the two sessions succeeded, the other says $1
+  { [ $r1 -eq 0 ] && [ $r2 -ne 0 ]; } || { [ $r1 -ne 0 ] && [ $r2 -eq 0 ]; } || fail "$2: exactly one session must succeed (exit $r1/$r2): $(cat "$T"/t*.err)"
+  cat "$T"/t*.err | grep -q "$1" || fail "$2: the refused session should say $1: $(cat "$T"/t*.err)"
+}
+# 10a. two sends of one draft
+X=$(tr_draft 1 4) || fail "10a draft"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$X')" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$X')")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "10a"
+[ "$(tr_entries stock_transfer_send $X)" = "1" ] || fail "10a: exactly one send entry"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where source_id = '$X'")" = "2" ] || fail "10a: exactly two moves (out of the source, into transit)"
+[ "$("${P[@]}" -c "select status from public.stock_transfers where id = '$X'")" = "sent" ] || fail "10a: status sent"
+tr_ties "$("${P[@]}" -c "select cost_amount from public.stock_transfer_line_costs where transfer_id = '$X'")" "10a"
+echo "ok - 10a: two sends of one draft from two sessions: one wins, the other DOCUMENT_NOT_DRAFT, two moves and one entry, the ledger ties"
+# 10b. two receives of the sent transfer (full receipt: no approval needed)
+LID=$("${P[@]}" -c "select id from public.stock_transfer_lines where transfer_id = '$X'")
+RL="jsonb_build_array(jsonb_build_object('line_id','$LID','qty_received',4))"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "public.stock_transfer_receive('$TC', '$X', $RL)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_transfer_receive('$TC', '$X', $RL)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "10b"
+[ "$(tr_entries stock_transfer_receive $X)" = "1" ] || fail "10b: exactly one receive entry"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where source_id = '$X'")" = "4" ] || fail "10b: four moves in all"
+tr_ties 0.00 "10b"
+echo "ok - 10b: two receives from two sessions: one wins, the other DOCUMENT_NOT_DRAFT, received once, goods_in_transit exactly 0, the ledger ties"
+# 10c. receive vs cancel of a sent transfer, in both orders
+for order in rc cr; do
+  idx=2; [ $order = cr ] && idx=3
+  X=$(tr_draft $idx 4) || fail "10c draft"
+  "${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$X')")" >/dev/null 2>"$T/tsend.err" || fail "10c send: $(cat "$T/tsend.err")"
+  LID=$("${P[@]}" -c "select id from public.stock_transfer_lines where transfer_id = '$X'")
+  RL="jsonb_build_array(jsonb_build_object('line_id','$LID','qty_received',4))"
+  RC="public.stock_transfer_receive('$TC', '$X', $RL)"; CC="public.stock_transfer_cancel('$TC', '$X')"
+  [ $order = rc ] && { A=$RC; Bq=$CC; } || { A=$CC; Bq=$RC; }
+  rm -f "$T"/t*.err "$T"/t*.out
+  "${P[@]}" -c "$(tr_call "$A" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  sleep 0.4
+  "${P[@]}" -c "$(tr_call "$Bq")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+  tr_one_wins DOCUMENT_NOT_DRAFT "10c-$order"
+  st=$("${P[@]}" -c "select status from public.stock_transfers where id = '$X'")
+  { [ $order = rc ] && [ "$st" = received ]; } || { [ $order = cr ] && [ "$st" = cancelled ]; } || fail "10c-$order: the first session should win, status is $st"
+  tr_ties 0.00 "10c-$order"
+done
+echo "ok - 10c: receive vs cancel of a sent transfer in both orders: the first wins, the other DOCUMENT_NOT_DRAFT, goods_in_transit exactly 0, the ledger ties"
+# 10d. a send vs a sale of the same item with allow_negative_stock = false: the whole stock is sent, so the sale is refused
+# (or the sale goes first and the send is refused): exactly one of them, never a negative balance
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "10d setting"
+TSALE() { echo "begin; select private.apply_stock_move('$TC', '$TB', '$TW', '$(tr_item 4)', null, -1, null, 'sale', 'conc', gen_random_uuid(), null, now())::text; ${1:+select pg_sleep($1);} commit;"; }
+X=$(tr_draft 4 10) || fail "10d draft"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$X')" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(TSALE)" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "10d: the send should win and the sale be refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q INSUFFICIENT_STOCK "$T/t2.err" || fail "10d: the sale should say INSUFFICIENT_STOCK: $(cat "$T/t2.err")"
+[ "$("${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where item_id = '$(tr_item 4)' and warehouse_id = '$TW'")" = "0.000000" ] || fail "10d: the source ends at 0"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$(tr_item 4)' and move_type = 'sale' and source_type = 'conc'")" = "0" ] || fail "10d: the refused sale left a move"
+# the other order: the sale holds the item first, the send (waiting on the item lock) finds 9 and is refused with INSUFFICIENT_STOCK
+X2=$(tr_draft 5 10) || fail "10d draft 2"
+TSALE5() { echo "begin; select private.apply_stock_move('$TC', '$TB', '$TW', '$(tr_item 5)', null, -1, null, 'sale', 'conc', gen_random_uuid(), null, now())::text; select pg_sleep(1.5); commit;"; }
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(TSALE5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$X2')")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "10d: the sale should win and the send be refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q INSUFFICIENT_STOCK "$T/t2.err" || fail "10d: the send should say INSUFFICIENT_STOCK: $(cat "$T/t2.err")"
+[ "$("${P[@]}" -c "select status from public.stock_transfers where id = '$X2'")" = "draft" ] || fail "10d: the refused send leaves the draft a draft"
+[ "$(tr_entries stock_transfer_send $X2)" = "0" ] || fail "10d: the refused send posted an entry"
+# (the fixture sale posts no journal entry, so only goods_in_transit and balance = sum(moves) are checked here)
+[ "$(tr_git)" = "$("${P[@]}" -c "select round(coalesce(sum(cost_amount), 0), 2) from public.stock_transfer_line_costs where transfer_id = '$X'")" ] || fail "10d: goods_in_transit should hold exactly the open transfer, is $(tr_git)"
+[ "$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3 except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")" = "0" ] || fail "10d: balance != sum(moves)"
+echo "ok - 10d: a send vs a sale with allow_negative_stock = false, in both orders: one wins, the other INSUFFICIENT_STOCK, the refused send leaves a draft, nothing negative, the ledger ties"

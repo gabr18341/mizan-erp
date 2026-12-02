@@ -24,7 +24,8 @@
 --     returns cost_amount: the amount the calling document MUST post to the `inventory` key for that move (positive = debit, a
 --     receipt; negative = credit, an issue). If every document posts exactly its cost_amount, the balance of `inventory` in the
 --     posted journals equals the sum of item_costs.stock_value_base to the cent; no tolerance is involved. n = |q|, c = the cost.
---     TRANSIT (R19): goods in transit are NOT in V and NOT in Q. A move into or out of the transit warehouse is QUANTITY ONLY:
+--     TRANSIT (R19; Task 5 carry: the transit warehouse accepts ONLY transfer_in, transfer_out and write_off, and refuses any
+--     non-null p_unit_cost_base with unit_cost_base/transit, any other type with move_type/transit): goods in transit are NOT in V and NOT in Q. A move into or out of the transit warehouse is QUANTITY ONLY:
 --     cost_amount 0, V, A, Q and last cost untouched, no journal entry, and the document posts nothing to `inventory` for it
 --     (the cost row keeps the current average for information). A transfer is therefore two engine pairs, in separate
 --     transactions when send and receive are separate documents:
@@ -340,7 +341,7 @@ end $$;
 -- cost-difference entry, in the caller's transaction. The caller has authorized the user and writes the document's own journal
 -- entry; it locks several items with private.lock_items first (the engine locks this item itself, re-entrantly).
 -- p_base_qty > 0 is a receipt, < 0 an issue (base unit, at most 6 decimals); p_unit_cost_base is the cost of a receipt (null = the
--- current average) and is ignored for an issue; p_cost_amount (appended, default null) is the exact amount of a receipt (>= 0 at money
+-- current average) and is ignored for an issue (a NON-NULL one for the transit warehouse is refused: unit_cost_base/transit); p_cost_amount (appended, default null) is the exact amount of a receipt (>= 0 at money
 -- scale, mutually exclusive with p_unit_cost_base, refused for a transit-warehouse move) or, for 'opening_reversal' ONLY, of the
 -- issue that undoes an 'opening' receipt (then p_source_line_id = that receipt's move; see EXACT ISSUE). Arithmetic: decision C.
 -- CALLER CONTRACT: the document posts EXACTLY result.cost_amount to the `inventory` account key for this move (positive = Dr
@@ -355,7 +356,7 @@ end $$;
 -- (the residual the engine itself posted to `rounding`, 0 when none; decision G) are cost data: a public RPC that passes them on must
 -- drop them for a caller without inventory.cost.view.
 -- Errors: VALIDATION_FAILED {errors:[{field, code}]} (fields: company_id, branch_id, warehouse_id, item_id, batch_id, base_qty,
--- unit_cost_base, cost_amount (invalid | conflict | not_inbound | required | transit | overflow), source_line_id (invalid | not_found |
+-- unit_cost_base (invalid | transit), move_type (also transit), cost_amount (invalid | conflict | not_inbound | required | transit | overflow), source_line_id (invalid | not_found |
 -- conflict | not_newest: opening_reversal only), base_qty also conflict (opening_reversal), move_type, source_type, source_id, at),
 -- INSUFFICIENT_STOCK {item_id, warehouse_id, batch_id?, available, requested} (allow_negative_stock = false, decision H),
 -- EXPIRED_BATCH {batch_id, expiry_date}, and whatever post_journal raises (PERIOD_CLOSED ...): the whole move is then undone.
@@ -464,6 +465,14 @@ begin
     v_transit := v_wh.kind = 'transit';
     if v_transit and p_cost_amount is not null then
       v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'transit');
+    end if;
+    -- Task 5 carry: the transit warehouse holds goods in transit, quantity only. It takes transfer_in, transfer_out and write_off (the
+    -- shortage of a transfer) and nothing else, and no unit cost at all (the engine would ignore it; a caller that passes one is wrong)
+    if v_transit and p_move_type in ('purchase_receipt', 'purchase_return', 'sale', 'sale_return', 'count_adjust', 'opening', 'opening_reversal') then
+      v_errors := v_errors || jsonb_build_object('field', 'move_type', 'code', 'transit');
+    end if;
+    if v_transit and p_unit_cost_base is not null then
+      v_errors := v_errors || jsonb_build_object('field', 'unit_cost_base', 'code', 'transit');
     end if;
   end if;
   if not exists (select 1 from public.branches b where b.company_id = p_company and b.id = p_branch) then

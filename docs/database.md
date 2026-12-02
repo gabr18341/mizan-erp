@@ -354,6 +354,7 @@ erDiagram
     stock_moves ||--|| stock_move_costs : "التكلفة (محمية)"
     stock_openings ||--o{ stock_moves : "حركات الافتتاح (source_id)"
     stock_transfers ||--|{ stock_transfer_lines : ""
+    stock_transfer_lines ||--o| stock_transfer_line_costs : "X"
     warehouses ||--o{ stock_transfers : "من / إلى"
     stock_counts ||--|{ stock_count_lines : ""
     warehouses ||--o{ stock_counts : ""
@@ -490,18 +491,29 @@ erDiagram
     stock_transfers {
         uuid id PK
         text number
-        uuid from_warehouse_id FK
-        uuid to_warehouse_id FK
+        uuid source_warehouse_id FK
+        uuid dest_warehouse_id FK
+        uuid source_branch_id FK
+        uuid dest_branch_id FK
         text status "draft / sent / received / cancelled"
+        boolean auto_receive "نفس الفرع: الإرسال يستلم فوراً"
+        uuid shortage_approved_by FK
     }
     stock_transfer_lines {
         uuid id PK
         uuid transfer_id FK
+        int line_no
         uuid item_id FK
-        uuid item_unit_id FK
+        uuid unit_id FK
         uuid batch_id FK
-        numeric qty_sent
+        numeric qty
+        numeric base_qty
         numeric qty_received
+    }
+    stock_transfer_line_costs {
+        uuid id PK
+        uuid line_id FK
+        numeric cost_amount "X محمي"
     }
     stock_counts {
         uuid id PK

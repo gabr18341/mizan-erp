@@ -404,6 +404,14 @@ begin
     raise exception 'upgrade: the cost probe left rows behind';
   end if;
 
+  -- T003 Task 5: stock transfers need the company's transit warehouse (one per company since T001); the migration creates nothing for old data
+  if exists (select 1 from public.companies c where not exists (select 1 from public.warehouses w where w.company_id = c.id and w.kind = 'transit')) then
+    raise exception 'upgrade: a company has no transit warehouse';
+  end if;
+  if (select count(*) from public.stock_transfers) <> 0 then
+    raise exception 'upgrade: stock_transfers should be empty after an upgrade (nothing is backfilled)';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
