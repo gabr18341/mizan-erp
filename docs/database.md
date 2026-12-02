@@ -358,6 +358,7 @@ erDiagram
     warehouses ||--o{ stock_transfers : "من / إلى"
     stock_counts ||--|{ stock_count_lines : ""
     stock_counts ||--o{ stock_count_record_requests : "سجل التكرار"
+    stock_counts ||--o{ stock_count_open_items : "أصناف الجرد المفتوح"
     warehouses ||--o{ stock_counts : ""
     stock_adjustments ||--|{ stock_adjustment_lines : ""
     warehouses ||--o{ stock_adjustments : ""
@@ -539,6 +540,11 @@ erDiagram
         uuid id PK
         uuid count_id FK
         uuid request_id
+    }
+    stock_count_open_items {
+        uuid warehouse_id PK
+        uuid item_id PK
+        uuid count_id FK
     }
     stock_adjustments {
         uuid id PK
