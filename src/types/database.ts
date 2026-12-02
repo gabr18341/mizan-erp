@@ -892,6 +892,44 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     }
                   ]
+                },"stock_count_open_items": {
+                  Row: {
+                    "company_id": string,"count_id": string,"item_id": string,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"count_id": string,"item_id": string,"warehouse_id": string
+                  }
+                  Update: {
+                    "company_id"?: string,"count_id"?: string,"item_id"?: string,"warehouse_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_count_open_items_company_id_count_id_fkey"
+      columns: ["company_id","count_id"]
+isOneToOne: false
+      referencedRelation: "stock_counts"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_count_open_items_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_count_open_items_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_count_open_items_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"stock_count_record_requests": {
                   Row: {
                     "company_id": string,"count_id": string,"created_at": string,"created_by": string | null,"id": string,"recorded": number,"request_hash": string,"request_id": string

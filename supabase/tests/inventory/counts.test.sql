@@ -517,8 +517,8 @@ begin
   return next ok(v_e is not null, 'one entry for the count');
   return next is((select count(*)::int from public.journal_entries where company_id = c and source_type = 'stock_count' and source_id = x), 1, '... exactly one');
   return next is((res ->> 'entry_id')::uuid, v_e, '... named in the result');
-  return next is(tests.cn_entry_lines(v_e), '1141:D:4.44 1141:D:5.21 1141:D:8.89 1141:D:16.67 1141:C:19.71 5114:D:19.71 5114:C:4.44 5114:C:5.21 5114:C:8.89 5114:C:16.67',
-                 'the entry: a pair per line with a value; loss Dr 5114 / Cr 1141, gain Dr 1141 / Cr 5114; Z1 (cost 0) posts nothing');
+  return next is(tests.cn_entry_lines(v_e), '1141:D:35.21 1141:C:19.71 5114:D:19.71 5114:C:35.21',
+                 'the entry (aggregated, R35): one pair for the losses (Dr 5114 / Cr 1141 19.71) and one for the gains (4.44 + 5.21 + 8.89 + 16.67 = 35.21, Dr 1141 / Cr 5114); Z1 (cost 0) posts nothing');
   return next is((select stock_value_base from public.item_costs where item_id = z), 0::numeric, 'Z1 stays at value 0');
   return next is((select stock_value_base from public.item_costs where item_id = n), 0::numeric, 'N1: value 0 at quantity 0');
   return next is(tests.cn_line(x, t, l2) ->> 'diff_qty', null, 'the line not counted has no difference');
@@ -995,12 +995,14 @@ begin
   return query select * from tests.stk_ties(c, 'two branches: ');
 end $$;
 
+-- (named test_zz_ so it runs after the time-window tests of the platform suite: test_rate_limit_03 compares now() of the one suite
+-- transaction with clock times, and 8 s more of earlier tests would push it past its 60 s window)
 -- ------------------------------------------------------------------ 13 C-1 and I-1 at the cap: 2000 valued differences; the cap before any lock; two counts of one warehouse in parallel
-create or replace function tests.test_cn_13_cap_2000_and_parallel_counts()
+create or replace function tests.test_zz_cn_13_cap_2000_and_parallel_counts()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.tr_new('cn13@x.test'); c uuid := tests.tr_k(r, 'company'); w uuid := tests.tr_k(r, 'w');
-  v_ids uuid[]; v_first uuid[]; v_last uuid; x uuid; x2 uuid; res jsonb; m jsonb; e jsonb; v_t0 timestamptz; v_w text; v_lo uuid;
+  v_ids uuid[]; v_first uuid[]; v_last uuid; x uuid; x2 uuid; res jsonb; m jsonb; e jsonb; v_t0 timestamptz; v_w text;
 begin
   v_ids := tests.cn_bulk(r, 'w', 'BK', 2001);
   v_first := v_ids[1:2000]; v_last := v_ids[2001];
@@ -1017,7 +1019,7 @@ begin
   res := public.stock_count_start(c, w, jsonb_build_object('item_ids', jsonb_build_array(v_last)));
   x2 := (res ->> 'id')::uuid;
   return next is(tests.cn_status(x2), 'in_progress', 'a second open count of the same warehouse with other items: allowed');
-  select i into v_lo from unnest(v_ids) i order by i limit 1;
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
   e := tests.inv_err(format($q$select public.stock_count_start(%L, %L, %L::jsonb)$q$, c, w, jsonb_build_object('item_ids', jsonb_build_array(v_last, v_ids[5]))));
   return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'scope', 'code', 'item_in_open_count', 'item_id', (select i from unnest(array[v_last, v_ids[5]]) i order by i limit 1))),
                  'an overlap with either open count is refused, naming the lowest offending item');
@@ -1042,6 +1044,7 @@ begin
   return next is(tests.cn_status(x2), 'submitted', 'the other count is still submitted');
   return next ok((tests.cn_line(x2, v_last) ->> 'diff_qty') is null and (tests.cn_line(x2, v_last) ->> 'moves_after_qty') is null, '... its line is untouched (no difference stored yet)');
   return next is(tests.tr_bal(c, w, v_last), 7::numeric, '... and its item still has the sold balance 7');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   res := public.stock_count_post(c, x2);
   return next is(res -> 'lines' -> 0 ->> 'diff_qty', '2.000000', 'the second count: 9 - (10 - 3) = +2 (the first post did not disturb it)');
   return next is(tests.tr_bal(c, w, v_last), 9::numeric, '... balance = counted 9');

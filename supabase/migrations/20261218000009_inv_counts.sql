@@ -1,20 +1,23 @@
 -- T003 Task 6: stock counts (physical inventory): PRD 03 §11, TRD 03 §5, rulings R17 / R19, owner decisions of the Task 6 brief.
--- New: tables stock_counts, stock_count_lines, stock_count_record_requests; RPCs stock_count_start, stock_count_record, stock_count_submit,
--- stock_count_post, stock_count_cancel (the brief lists the first four; cancel is needed because a cancelled count must free its warehouse).
+-- New: tables stock_counts, stock_count_lines, stock_count_record_requests, stock_count_open_items; RPCs stock_count_start, stock_count_record, stock_count_submit,
+-- stock_count_post, stock_count_cancel (the brief lists the first four; cancel is needed because a cancelled count must free its items).
 -- No earlier function is redefined and no onboarding data changes: the permissions inventory.count and inventory.count.post exist since
 -- T001 (owner, branch_manager: both; storekeeper: inventory.count), so there is no BACKFILL block; the db-upgrade job asserts the grants
 -- and that no count exists after an upgrade.
 -- Decisions:
 --  A. States: in_progress -> submitted -> posted, and cancelled (from in_progress or submitted). EVERY transition is ONE status-conditional
 --     UPDATE (update ... where status = <expected> returning); zero rows => DOCUMENT_NOT_DRAFT {status}. The update locks the document row
---     first (lock order: document row -> lock_items ascending -> engine (item_costs, balances) -> fiscal period -> journal). A double post
---     never posts twice. The count's quantities are base-unit quantities (the item's base unit: no unit key is accepted).
+--     first. The lock order of every function here: document row -> (start and record only: the warehouse's claim advisory lock) ->
+--     lock_items ascending -> (post) the fiscal period, FOR SHARE, taken by assert_period_open BEFORE the engine -> engine (item_costs,
+--     balances) -> journal. No other function locks a count row and nothing that holds a period lock waits for an item lock, so no cycle
+--     exists with sales, transfers or the opening-stock undo. A double post never posts twice. The count's quantities are base-unit quantities (the item's base unit: no unit key is accepted).
 --  B. "Moves after started_at" = the stock_moves of the SAME warehouse, item and batch whose created_at (the engine's clock_timestamp,
 --     taken under the item lock) is after the count's started_at: creation order, NOT the move date (a back-dated document created after the
 --     start still counts, a document dated after but created before does not), transit moves and moves of other warehouses are another
 --     key and never count. started_at is read AFTER the start has locked the items it snapshots (private.lock_items), so every move is
 --     either committed before the snapshot (inside book_qty_at_start) or created after started_at (inside "moves after"); nothing falls
---     between. Difference = counted - (book_qty_at_start + moves after), computed INSIDE the posting transaction after lock_items
+--     between. The snapshot reads ONLY the items it locked (an item that got its first balance row between the candidate read and the lock
+--     is not on the sheet: the lazy line of stock_count_record, computed under the item lock, handles it; M-1 of the review). Difference = counted - (book_qty_at_start + moves after), computed INSIDE the posting transaction after lock_items
 --     (never from a value read before the lock); the result is that the balance after the post is exactly the counted quantity.
 --  C. The snapshot (start): one line per (item, batch) with a NON-ZERO balance in the warehouse within the scope: all stock items (kind
 --     'all'), the items of a category and its sub-categories ('category'), or named items ('items': a named untracked item with no
@@ -24,16 +27,26 @@
 --     so a receipt that was in flight when the count started is inside the book, one after it is inside the moves after. An item outside
 --     the scope is refused (item_id/out_of_scope). Batch-tracked items are counted per batch; a batch not in the book is a found stock
 --     (a gain); expired batches are counted like any other (the expiry rule is for sales and transfers, the engine does not warn here).
---  D. One OPEN count per warehouse (in_progress or submitted): a second start => VALIDATION_FAILED {warehouse_id, count_open}; a partial
---     unique index is the database guarantee and an advisory lock per warehouse makes the answer race-free. (Overlapping counts of one
---     warehouse would double-count moves and confuse the sheets; partial counts of different categories take turns.)
+--  D. (ruling R35) No (warehouse, item) may be on two OPEN counts (in_progress or submitted): a start whose sheet would hold an item that
+--     is already on another open count of the warehouse is refused with VALIDATION_FAILED {field:'scope', code:'item_in_open_count',
+--     item_id} (the lowest offending item id, so the answer is deterministic); stock_count_record refuses the same for a line created on
+--     the fly ({line, field:'item_id', code:'item_in_open_count', item_id}). The database guarantee is the primary key of
+--     stock_count_open_items (company_id, warehouse_id, item_id), which a count fills at start (its sheet's items) and at record (the
+--     items of lines created on the fly) and empties at post and cancel; an advisory lock per warehouse makes the answer race-free (two
+--     starts on overlapping scopes: exactly one wins, the other waits and is refused). Counts of one warehouse with disjoint items run in
+--     parallel (a large warehouse is counted by several scoped counts); the formula stays correct because every line's difference is
+--     computed against ITS OWN (warehouse, item, batch) key under the item lock, and no other count can move that key.
+--     A sheet is at most 2000 lines: a start that would exceed it is refused first (too_many_lines {max: 2000}), before any lock or write.
 --  E. A line left unrecorded means NOT COUNTED: no difference, no move. The counted quantity 0 is a count of zero. submit refuses a sheet with
 --     nothing counted (lines/nothing_counted); post says how many lines were skipped (not_counted) and how many were unchanged / adjusted.
 --  F. Money (R17 / R19). The engine's count_adjust move carries a NULL cost: a gain enters at the current average (at 0 with the ZERO_COST
 --     warning when the item has no cost; the warning goes to the result), a loss leaves at the average. The document posts EXACTLY the
 --     cost_amount the engine returns for each move: Dr inventory / Cr inventory_adjust for a gain, Dr inventory_adjust / Cr inventory for
---     a loss, ONE entry per count (source_type 'stock_count', memo 'سطر <line_no>'), on the warehouse's branch; a count with no value
---     posts no entry (entry_id null). The engine posts its own stock_cost_diff / stock_rounding entries where its rules require them.
+--     a loss, ONE entry per count (source_type 'stock_count'), on the warehouse's branch, AGGREGATED (ruling R35): at most one Dr/Cr pair
+--     for the total of the gains and one for the total of the losses, each amount the exact sum of the engine's cost_amounts of those
+--     moves (so a count of 2000 valued differences posts: post_journal accepts 1000 lines); the per-item detail stays in the stock
+--     moves (source_line_id) and the count lines. A count is on ONE warehouse and a warehouse belongs to ONE branch, so a count never
+--     spans branches (two branches = two counts = two entries). A count with no value posts no entry (entry_id null). The engine posts its own stock_cost_diff / stock_rounding entries where its rules require them.
 --     count_adjust is exempt from allow_negative_stock = false (engine rule, Task EN) because the difference is computed under the item
 --     lock. A closed fiscal period refuses the post (PERIOD_CLOSED, the engine's code, checked before any write, also for a count
 --     without differences); a cancel posts nothing and is allowed in a closed period.
@@ -52,6 +65,7 @@
 --  J. Cancel: nothing was posted before the post, so a cancel moves nothing and posts nothing; the lines stay as a record; the reason
 --     (optional, <= 400) is kept; a posted count cannot be cancelled (a mistaken post is corrected by a new count).
 --  K. Limits: 2000 lines per sheet, 500 lines per record call, 2000 named items.
+--  L. Cancel (M-4): in_progress needs inventory.count; a SUBMITTED count (waiting for the poster's review) needs inventory.count.post.
 
 -- ================================================================ stock_counts
 create table public.stock_counts (
@@ -89,8 +103,6 @@ create table public.stock_counts (
 );
 create index stock_counts_warehouse_idx on public.stock_counts (company_id, warehouse_id, status);
 create index stock_counts_branch_idx on public.stock_counts (company_id, branch_id, status);
--- one open count per warehouse (decision D): the database guarantee
-create unique index stock_counts_one_open_uq on public.stock_counts (company_id, warehouse_id) where status in ('in_progress', 'submitted');
 create unique index stock_counts_request_uq on public.stock_counts (company_id, client_request_id) where client_request_id is not null;
 
 -- ================================================================ stock_count_lines (quantities only)
@@ -132,11 +144,27 @@ create table public.stock_count_record_requests (
 );
 create index stock_count_record_requests_count_idx on public.stock_count_record_requests (company_id, count_id);
 
+-- ================================================================ stock_count_open_items (decision D: the database guarantee)
+-- The items an OPEN count holds, one row per (warehouse, item): the primary key makes "an item on two open counts" impossible. Filled by
+-- stock_count_start (the sheet's items) and stock_count_record (lines created on the fly), emptied by stock_count_post and stock_count_cancel.
+create table public.stock_count_open_items (
+  company_id   uuid not null references public.companies (id) on delete restrict,
+  warehouse_id uuid not null,
+  item_id      uuid not null,
+  count_id     uuid not null,
+  primary key (company_id, warehouse_id, item_id),
+  foreign key (company_id, warehouse_id) references public.warehouses (company_id, id) on delete restrict,
+  foreign key (company_id, item_id) references public.items (company_id, id) on delete restrict,
+  foreign key (company_id, count_id) references public.stock_counts (company_id, id) on delete restrict
+);
+create index stock_count_open_items_count_idx on public.stock_count_open_items (company_id, count_id);
+create index stock_count_open_items_item_idx on public.stock_count_open_items (company_id, item_id);
+
 -- ================================================================ RLS, grants, audit
 do $$
 declare t text;
 begin
-  foreach t in array array['stock_counts', 'stock_count_lines', 'stock_count_record_requests'] loop
+  foreach t in array array['stock_counts', 'stock_count_lines', 'stock_count_record_requests', 'stock_count_open_items'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('alter table public.%I force row level security', t);
     execute format('revoke all on public.%I from public, anon, authenticated', t);
@@ -151,6 +179,8 @@ create policy stock_counts_select on public.stock_counts for select to authentic
 -- lines and the request log follow the parent's visibility (the subquery runs under the caller's own RLS)
 create policy stock_count_lines_select on public.stock_count_lines for select to authenticated
   using (exists (select 1 from public.stock_counts k where k.company_id = stock_count_lines.company_id and k.id = stock_count_lines.count_id));
+create policy stock_count_open_items_select on public.stock_count_open_items for select to authenticated
+  using (exists (select 1 from public.stock_counts k where k.company_id = stock_count_open_items.company_id and k.id = stock_count_open_items.count_id));
 create policy stock_count_record_requests_select on public.stock_count_record_requests for select to authenticated
   using (exists (select 1 from public.stock_counts k where k.company_id = stock_count_record_requests.company_id and k.id = stock_count_record_requests.count_id));
 
@@ -160,7 +190,8 @@ create policy stock_count_record_requests_select on public.stock_count_record_re
 -- Errors: INSUFFICIENT_PERMISSION, BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND (warehouse), DUPLICATE {field:'request_id'},
 -- VALIDATION_FAILED {errors:[{field, code}]}: scope (invalid | conflict), scope.<key> (unknown), request_id (invalid | conflict), note,
 -- category_id (invalid | not_found), item_ids (invalid | too_many_lines {max}), item_ids[i] (invalid | not_found | not_stock),
--- warehouse_id (transit | inactive | count_open), scope (too_many_lines {max}: the sheet would have more than 2000 lines).
+-- warehouse_id (transit | inactive), scope (too_many_lines {max}: the sheet would have more than 2000 lines, refused before any lock;
+-- item_in_open_count {item_id}: the sheet holds an item that is on another open count of the warehouse, the lowest such item).
 create or replace function public.stock_count_start(p_company_id uuid, p_warehouse_id uuid, p_scope jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -187,6 +218,7 @@ declare
   v_id uuid := gen_random_uuid();
   v_number text;
   v_started timestamptz;
+  v_busy uuid;
 begin
   perform private.authorize(p_company_id, 'inventory.count');
 
@@ -309,13 +341,7 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
-  perform pg_advisory_xact_lock(hashtextextended('stock_count_open:' || p_company_id::text || ':' || p_warehouse_id::text, 0));
-  if exists (select 1 from public.stock_counts k where k.company_id = p_company_id and k.warehouse_id = p_warehouse_id and k.status in ('in_progress', 'submitted')) then
-    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
-      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'warehouse_id', 'code', 'count_open')))::text;
-  end if;
-
-  -- ---------------------------------------------------------------- the snapshot: lock the candidate items (ascending), THEN read the clock and the balances
+  -- ---------------------------------------------------------------- the size of the sheet, refused before any lock or write (an unlocked estimate)
   if v_kind = 'category' then
     with recursive cat as (
       select c.id from public.item_categories c where c.company_id = p_company_id and c.id = v_cat
@@ -323,9 +349,28 @@ begin
       select c.id from public.item_categories c join cat on c.parent_id = cat.id where c.company_id = p_company_id)
     select array_agg(cat.id) into v_cats from cat;
   end if;
+  select count(*) into v_n from (
+    select 1 from public.stock_balances sb join public.items i on i.company_id = sb.company_id and i.id = sb.item_id
+     where sb.company_id = p_company_id and sb.warehouse_id = p_warehouse_id and sb.qty <> 0
+       and (v_kind = 'all' or (v_kind = 'category' and i.category_id = any (v_cats)) or (v_kind = 'items' and i.id = any (v_ids)))
+    union all
+    select 1 from public.items i
+     where v_kind = 'items' and i.company_id = p_company_id and i.id = any (v_ids) and not i.track_batches
+       and not exists (select 1 from public.stock_balances sb where sb.company_id = p_company_id and sb.warehouse_id = p_warehouse_id
+                                                                and sb.item_id = i.id and sb.qty <> 0)) q;
+  if v_n > 2000 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'scope', 'code', 'too_many_lines', 'max', 2000)))::text;
+  end if;
+
+  -- ---------------------------------------------------------------- the warehouse's claim lock (starts and lines created on the fly queue on it)
+  perform pg_advisory_xact_lock(hashtextextended('stock_count_open:' || p_company_id::text || ':' || p_warehouse_id::text, 0));
+
+  -- ---------------------------------------------------------------- the snapshot: lock the candidate items (ascending), THEN read the clock and the balances
+  -- of those items only (an item that is not in v_cand, e.g. one that got its first balance row meanwhile, is not on the sheet)
   select array_agg(distinct x.item_id) into v_cand from (
     select sb.item_id from public.stock_balances sb join public.items i on i.company_id = sb.company_id and i.id = sb.item_id
-     where sb.company_id = p_company_id and sb.warehouse_id = p_warehouse_id
+     where sb.company_id = p_company_id and sb.warehouse_id = p_warehouse_id and sb.qty <> 0
        and (v_kind = 'all' or (v_kind = 'category' and i.category_id = any (v_cats)) or (v_kind = 'items' and i.id = any (v_ids)))
     union all
     select u from unnest(case when v_kind = 'items' then v_ids else '{}'::uuid[] end) u) x;
@@ -334,7 +379,7 @@ begin
 
   select coalesce(jsonb_agg(jsonb_build_object('item_id', q.item_id, 'batch_id', q.batch_id, 'qty', q.qty) order by q.item_id, q.batch_id nulls first), '[]'::jsonb) into v_rows from (
     select sb.item_id, sb.batch_id, sb.qty from public.stock_balances sb join public.items i on i.company_id = sb.company_id and i.id = sb.item_id
-     where sb.company_id = p_company_id and sb.warehouse_id = p_warehouse_id and sb.qty <> 0
+     where sb.company_id = p_company_id and sb.warehouse_id = p_warehouse_id and sb.qty <> 0 and sb.item_id = any (v_cand)
        and (v_kind = 'all' or (v_kind = 'category' and i.category_id = any (v_cats)) or (v_kind = 'items' and i.id = any (v_ids)))
     union all
     select i.id, null::uuid, 0::numeric from public.items i
@@ -347,6 +392,16 @@ begin
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'scope', 'code', 'too_many_lines', 'max', 2000)))::text;
   end if;
 
+  -- ---------------------------------------------------------------- no item of the sheet may be on another open count (the lowest offending item)
+  select o.item_id into v_busy from public.stock_count_open_items o
+   where o.company_id = p_company_id and o.warehouse_id = p_warehouse_id
+     and o.item_id in (select (x ->> 'item_id')::uuid from jsonb_array_elements(v_rows) x)
+   order by o.item_id limit 1;
+  if v_busy is not null then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'scope', 'code', 'item_in_open_count', 'item_id', v_busy)))::text;
+  end if;
+
   v_number := private.next_number(p_company_id, v_wh.branch_id, 'cnt');
   insert into public.stock_counts (id, company_id, number, warehouse_id, branch_id, scope, status, note, started_at, started_by, client_request_id,
                                    request_hash, created_by, updated_by)
@@ -355,6 +410,8 @@ begin
   insert into public.stock_count_lines (company_id, count_id, line_no, item_id, batch_id, book_qty_at_start)
   select p_company_id, v_id, row_number() over (order by ord)::int, (x ->> 'item_id')::uuid, (x ->> 'batch_id')::uuid, (x ->> 'qty')::numeric
     from jsonb_array_elements(v_rows) with ordinality t(x, ord);
+  insert into public.stock_count_open_items (company_id, warehouse_id, item_id, count_id)
+  select distinct p_company_id, p_warehouse_id, (x ->> 'item_id')::uuid, v_id from jsonb_array_elements(v_rows) x;
   perform private.audit_event(p_company_id, 'stock_count_start', 'stock_counts', v_id, v_number,
     jsonb_build_object('warehouse_id', p_warehouse_id, 'scope', v_scope, 'lines', v_n));
 
@@ -371,7 +428,8 @@ grant execute on function public.stock_count_start(uuid, uuid, jsonb) to authent
 -- (+ replayed:true). Errors: INSUFFICIENT_PERMISSION, BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND, DOCUMENT_NOT_DRAFT {status},
 -- DUPLICATE {field:'request_id'}, VALIDATION_FAILED {errors:[{field, code, line?}]}: lines (invalid | too_many_lines {max}), request_id
 -- (invalid | conflict), count (too_many_lines {max}), unknown keys, and per line {line, field}: item_id (required | invalid | not_found |
--- not_stock | out_of_scope), batch_id (BATCH_REQUIRED | not_tracked | not_found | invalid), counted_qty (required | invalid).
+-- not_stock | out_of_scope | item_in_open_count {item_id}: another open count of the warehouse holds the item), batch_id (BATCH_REQUIRED |
+-- not_tracked | not_found | invalid), counted_qty (required | invalid).
 create or replace function public.stock_count_record(p_company_id uuid, p_count_id uuid, p_lines jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -555,7 +613,7 @@ begin
       if jsonb_array_length(v_errors) = v_n0 then
         -- the last value wins, also inside one call
         v_final := v_final || jsonb_build_object(v_item.id::text || ':' || coalesce(v_batch::text, ''),
-                     jsonb_build_object('item_id', v_item.id, 'batch_id', v_batch, 'qty', (v_el ->> 'counted_qty')::numeric));
+                     jsonb_build_object('item_id', v_item.id, 'batch_id', v_batch, 'qty', (v_el ->> 'counted_qty')::numeric, 'line', v_i));
       end if;
     end loop;
     if jsonb_array_length(v_errors) > 0 then
@@ -568,6 +626,22 @@ begin
                         where l.company_id = p_company_id and l.count_id = p_count_id and l.item_id = (f.value ->> 'item_id')::uuid
                           and l.batch_id is not distinct from (f.value ->> 'batch_id')::uuid);
     if v_new is not null then
+      -- (decision D) an item that gets its first line here is held by this count: the warehouse's claim lock, refuse the items another open
+      -- count holds (each on its line), then hold them; only then the item locks
+      perform pg_advisory_xact_lock(hashtextextended('stock_count_open:' || p_company_id::text || ':' || v_cur.warehouse_id::text, 0));
+      for v_e in select f.value from jsonb_each(v_final) f
+                  where exists (select 1 from public.stock_count_open_items o
+                                 where o.company_id = p_company_id and o.warehouse_id = v_cur.warehouse_id
+                                   and o.item_id = (f.value ->> 'item_id')::uuid and o.count_id <> p_count_id)
+                  order by (f.value ->> 'line')::int loop
+        v_errors := v_errors || jsonb_build_object('line', (v_e ->> 'line')::int, 'field', 'item_id', 'code', 'item_in_open_count', 'item_id', v_e ->> 'item_id');
+      end loop;
+      if jsonb_array_length(v_errors) > 0 then
+        raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
+      end if;
+      insert into public.stock_count_open_items (company_id, warehouse_id, item_id, count_id)
+      select p_company_id, v_cur.warehouse_id, u, p_count_id from unnest(v_new) u
+      on conflict (company_id, warehouse_id, item_id) do nothing;
       perform private.lock_items(v_new);
     end if;
     select coalesce(max(l.line_no), 0) into v_next from public.stock_count_lines l where l.company_id = p_company_id and l.count_id = p_count_id;
@@ -668,7 +742,8 @@ grant execute on function public.stock_count_submit(uuid, uuid) to authenticated
 -- ================================================================ stock_count_post
 -- submitted -> posted (inventory.count.post). Per counted line, under the item locks: difference = counted - (book + moves after started_at)
 -- (decision B); a non-zero difference is a count_adjust move (null cost: the engine's average) and the document posts EXACTLY the engine's
--- cost_amount: Dr inventory / Cr inventory_adjust for a gain, the reverse for a loss, one entry for the count (decision F). A line not counted
+-- cost_amount, aggregated: ONE entry for the count with at most one Dr inventory / Cr inventory_adjust pair for the gains' total and one
+-- Dr inventory_adjust / Cr inventory pair for the losses' total (decision F, ruling R35). A line not counted
 -- is skipped. Result {id, number, status:'posted', entry_id, lines_total, counted, not_counted, unchanged, adjusted,
 -- lines:[{line_id, line_no, item_id, batch_id, book_qty, moves_after_qty, counted_qty, diff_qty}] (adjusted lines only), warnings:[{code, line, detail}]};
 -- quantities only, no cost figure. Errors: INSUFFICIENT_PERMISSION, BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND,
@@ -692,9 +767,10 @@ declare
   v_w jsonb;
   v_warn jsonb := '[]'::jsonb;
   v_out jsonb := '[]'::jsonb;
-  v_amts jsonb := '{}'::jsonb;
   v_lines jsonb := '[]'::jsonb;
   v_amt numeric;
+  v_gain numeric := 0;
+  v_loss numeric := 0;
   v_total int := 0;
   v_counted int := 0;
   v_unchanged int := 0;
@@ -752,24 +828,33 @@ begin
     for v_w in select w from jsonb_array_elements(v_mv -> 'warnings') w loop
       v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
     end loop;
-    v_amts := v_amts || jsonb_build_object(r.line_no::text, (v_mv ->> 'cost_amount')::numeric);
-    v_out := v_out || jsonb_build_object('line_id', r.id, 'line_no', r.line_no, 'item_id', r.item_id, 'batch_id', r.batch_id, 'book_qty', r.book_qty_at_start,
-                                         'moves_after_qty', v_after, 'counted_qty', r.counted_qty, 'diff_qty', v_diff);
-  end loop;
-
-  -- one entry, a pair per line with a value, in line order: exactly the engine's amounts
-  for r in select l.line_no from public.stock_count_lines l where l.company_id = p_company_id and l.count_id = v_doc.id order by l.line_no loop
-    v_amt := (v_amts ->> r.line_no::text)::numeric;
-    if v_amt is null or v_amt = 0 then
-      continue;
+    v_amt := (v_mv ->> 'cost_amount')::numeric;
+    if v_amt > 0 then
+      v_gain := v_gain + v_amt;
+    elsif v_amt < 0 then
+      v_loss := v_loss - v_amt;
     end if;
-    v_lines := v_lines || case when v_amt > 0 then jsonb_build_array(
-        jsonb_build_object('account_key', 'inventory', 'branch_id', v_doc.branch_id, 'debit', v_amt, 'memo', 'سطر ' || r.line_no),
-        jsonb_build_object('account_key', 'inventory_adjust', 'branch_id', v_doc.branch_id, 'credit', v_amt, 'memo', 'سطر ' || r.line_no))
-      else jsonb_build_array(
-        jsonb_build_object('account_key', 'inventory_adjust', 'branch_id', v_doc.branch_id, 'debit', - v_amt, 'memo', 'سطر ' || r.line_no),
-        jsonb_build_object('account_key', 'inventory', 'branch_id', v_doc.branch_id, 'credit', - v_amt, 'memo', 'سطر ' || r.line_no)) end;
   end loop;
+  -- the adjusted lines of the result (quantities only), in line order
+  select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'item_id', l.item_id, 'batch_id', l.batch_id, 'book_qty', l.book_qty_at_start,
+                                               'moves_after_qty', l.moves_after_qty, 'counted_qty', l.counted_qty, 'diff_qty', l.diff_qty) order by l.line_no), '[]'::jsonb)
+    into v_out from public.stock_count_lines l
+   where l.company_id = p_company_id and l.count_id = v_doc.id and l.diff_qty is not null and l.diff_qty <> 0;
+  -- the count no longer holds its items
+  delete from public.stock_count_open_items o where o.company_id = p_company_id and o.count_id = v_doc.id;
+
+  -- ONE entry, aggregated (ruling R35): a pair for the total of the gains and a pair for the total of the losses (the exact sums of the
+  -- engine's cost_amounts); the per-item detail is in the stock moves and the count lines. At most four lines, whatever the number of differences.
+  if v_gain > 0 then
+    v_lines := v_lines || jsonb_build_array(
+      jsonb_build_object('account_key', 'inventory', 'branch_id', v_doc.branch_id, 'debit', v_gain, 'memo', 'إجمالي زيادات الجرد'),
+      jsonb_build_object('account_key', 'inventory_adjust', 'branch_id', v_doc.branch_id, 'credit', v_gain, 'memo', 'إجمالي زيادات الجرد'));
+  end if;
+  if v_loss > 0 then
+    v_lines := v_lines || jsonb_build_array(
+      jsonb_build_object('account_key', 'inventory_adjust', 'branch_id', v_doc.branch_id, 'debit', v_loss, 'memo', 'إجمالي نقص الجرد'),
+      jsonb_build_object('account_key', 'inventory', 'branch_id', v_doc.branch_id, 'credit', v_loss, 'memo', 'إجمالي نقص الجرد'));
+  end if;
   if jsonb_array_length(v_lines) > 0 then
     v_entry := private.post_journal(p_company_id, v_doc.branch_id, v_date, 'stock_count', v_doc.id, 'تسوية جرد ' || v_doc.number, v_lines);
   end if;
@@ -785,8 +870,9 @@ revoke execute on function public.stock_count_post(uuid, uuid) from public, anon
 grant execute on function public.stock_count_post(uuid, uuid) to authenticated;
 
 -- ================================================================ stock_count_cancel
--- in_progress or submitted -> cancelled; moves and posts nothing (decision J). p_reason optional, at most 400 characters.
--- Result {id, number, status:'cancelled'}. Errors: INSUFFICIENT_PERMISSION, BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND,
+-- in_progress or submitted -> cancelled; moves and posts nothing (decision J); releases the count's items. In_progress needs inventory.count,
+-- a submitted count inventory.count.post (decision L). p_reason optional, at most 400 characters.
+-- Result {id, number, status:'cancelled'}. Errors: INSUFFICIENT_PERMISSION (also a submitted count without inventory.count.post), BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND,
 -- DOCUMENT_NOT_DRAFT {status}, VALIDATION_FAILED {field:'reason', code:'invalid'}.
 create or replace function public.stock_count_cancel(p_company_id uuid, p_count_id uuid, p_reason text default null)
 returns jsonb
@@ -821,6 +907,11 @@ begin
   if v_doc.branch_id <> v_pre.branch_id then
     perform private.authorize(p_company_id, 'inventory.count', v_doc.branch_id);
   end if;
+  -- (decision L) a count that was submitted (waiting for the poster's review) is cancelled by a poster only; refused => the update is undone
+  if v_doc.submitted_at is not null then
+    perform private.authorize(p_company_id, 'inventory.count.post', v_doc.branch_id);
+  end if;
+  delete from public.stock_count_open_items o where o.company_id = p_company_id and o.count_id = v_doc.id;
   perform private.audit_event(p_company_id, 'stock_count_cancel', 'stock_counts', v_doc.id, v_doc.number,
     jsonb_build_object('was_submitted', v_doc.submitted_at is not null, 'reason', v_reason));
   return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', 'cancelled');

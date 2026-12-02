@@ -448,7 +448,7 @@ begin
   if exists (select 1 from public.role_permissions rp where rp.role_code = 'storekeeper' and rp.permission = 'inventory.count.post') then
     raise exception 'upgrade: a storekeeper must not hold inventory.count.post';
   end if;
-  if (select count(*) from public.stock_counts) + (select count(*) from public.stock_count_lines) + (select count(*) from public.stock_count_record_requests) <> 0 then
+  if (select count(*) from public.stock_counts) + (select count(*) from public.stock_count_lines) + (select count(*) from public.stock_count_record_requests) + (select count(*) from public.stock_count_open_items) <> 0 then
     raise exception 'upgrade: the count tables should be empty after an upgrade (nothing is backfilled)';
   end if;
 
