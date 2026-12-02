@@ -50,10 +50,15 @@
 --     already undone and every opening_reversal move: documents that share an item are undone newest first, and an undone
 --     document never blocks an older one; a real move (sale, transfer, count, receipt) still blocks. The entry is reversed with private.reverse_journal
 --     (unchanged: it refuses only year_close and, without its flag, opening; journal_reverse still refuses every non-manual entry),
---     dated today, so opening_balance nets to zero for the document. O12: refused when the fiscal year of the document's entry date
---     is closed (VALIDATION_FAILED period/year_closed, the code the period-reopen RPC already uses), checked under the opening lock.
---     Speed (P1, fix round 3): every query of the undo and re-open paths is index-backed (see the audit in the report): the engine's
---     'reversed already?' probe uses the partial unique index stock_moves_reversal_line_uidx, the batch probes carry the item. The undo
+--     dated the document's entry date, and so are the reversal moves (R30, as opening_balances_undo reverses on the original dates), so
+--     inventory and opening_balance net to zero for the document in its own year; PERIOD_CLOSED when that period is closed, nothing
+--     written. The later-move rule keeps using creation order (created_at), not dates. O12: refused when the fiscal year of the
+--     document's entry date is closed (VALIDATION_FAILED period/year_closed, the code the period-reopen RPC already uses), checked
+--     under the opening lock. Speed (P1, fix rounds 3 and 4): no query of the undo or re-open path reads the company's stock history:
+--     the later-move probe reads per item only the moves created after the document (stock_moves_item_created_idx), the engine's
+--     'reversed already?' probe uses the partial unique index stock_moves_reversal_line_uidx, the newest-opening probe and
+--     already_opened read the item's opening moves (stock_moves_opening_item_idx), the batch probes carry the item, and the
+--     document's own moves come from stock_moves_source_idx (timings in the report). The undo
 --     rate limit (10 per hour per company) bounds how many stacked files can be undone in a row. The document stays as history (status 'undone'); already_opened
 --     ignores undone documents; batches the document created stay.
 --  J. Speed: the row checker is linear (arrays, no per-row jsonb rebuilds; duplicates and already_opened are one set-based pass
@@ -340,14 +345,15 @@ begin
    where x.code is not null;
 
   -- one batch, one expiry date per payload: a later row with another date than the first dated row of the same (item, batch_no) conflicts
-  -- (no silent last-row-wins, for new batches and corrected ones alike)
+  -- (no silent last-row-wins, for new batches and corrected ones alike). For a NEW batch an undated row takes part too (fix round 4,
+  -- m-1): its rows must agree, undated included, in any order, so the batch is never created without a date another row declares.
   v_post := v_post || coalesce((
     select array_agg(jsonb_build_object('row', y.rw, 'field', 'expiry_date', 'code', 'conflict') order by y.rw)
       from (select o.rw, o.ex, first_value(o.ex) over (partition by o.it, o.bno order by o.rw) as fe
               from (select (e ->> 'row')::int as rw, (e ->> 'item_id')::uuid as it, e ->> 'batch_no' as bno, (e ->> 'expiry_date')::date as ex
                       from unnest(v_outs) e
-                     where e ->> 'batch_no' is not null and e ->> 'expiry_date' is not null) o) y
-     where y.ex <> y.fe), '{}');
+                     where e ->> 'batch_no' is not null and (e ->> 'expiry_date' is not null or e ->> 'batch_id' is null)) o) y
+     where y.ex is distinct from y.fe), '{}');
 
   select coalesce(jsonb_agg(t.e order by (t.e ->> 'row')::int, t.n), '[]'::jsonb) into v_all
     from unnest(v_errs || v_post) with ordinality t(e, n);
@@ -645,7 +651,7 @@ grant execute on function public.opening_stock_apply(uuid, jsonb) to authenticat
 -- The correction path (decision I). Owner only; reason 1..400 characters. Result {id, status:'undone', undo_entry_id, moves, items}.
 -- Errors: INSUFFICIENT_PERMISSION {permission: owner | inventory.opening | inventory.cost.view}, BRANCH_OUT_OF_SCOPE, NOT_FOUND,
 -- DOCUMENT_NOT_DRAFT {status} (already undone), VALIDATION_FAILED {period/year_closed (O12) | reason/invalid | opening_id/invalid | opening_id/not_reversible
--- {reason: later_move | cost_difference | negative_before, item_id}}, PERIOD_CLOSED (today's period), RATE_LIMITED.
+-- {reason: later_move | cost_difference | negative_before, item_id}}, PERIOD_CLOSED (the period of the entry date), RATE_LIMITED.
 create or replace function public.opening_stock_undo(p_company_id uuid, p_opening_id uuid, p_reason text)
 returns jsonb
 language plpgsql security definer set search_path = '' set statement_timeout = '15s'
@@ -656,10 +662,11 @@ declare
   v_doc public.stock_openings%rowtype;
   v_bid uuid;
   v_tz text;
-  v_today date;
+  v_at timestamptz;
   v_items uuid[];
   v_last timestamptz;
   v_bad uuid;
+  v_it uuid;
   v_why text;
   v_mv record;
   v_res jsonb;
@@ -717,12 +724,20 @@ begin
   -- reversible only while nothing came after the document (any warehouse, any batch of its items). R29: the moves of documents that
   -- are already undone (their openings) and every opening_reversal do not count: each such pair nets quantity, value, average and
   -- last cost to exactly nothing, so an older document is undone after the newer ones.
-  select m.item_id into v_bad from public.stock_moves m
-   where m.company_id = p_company_id and m.item_id = any (v_items) and m.created_at > v_last
-     and m.move_type <> 'opening_reversal'
-     and not (m.source_type = 'opening_stock'
-              and exists (select 1 from public.stock_openings o where o.company_id = p_company_id and o.id = m.source_id and o.status = 'undone'))
-   order by m.item_id limit 1;
+  -- One probe per item, in item id order (the first blocking item is reported), each an index range on stock_moves_item_created_idx
+  -- (company, item, created_at > v_last): it reads only the moves created after the document, so its cost does not grow with the
+  -- company's history (fix round 4, I-1). A loop, not one set-based statement: with ORDER BY .. LIMIT 1 (or a semi join) the planner
+  -- may walk the whole company's index range in item order instead.
+  foreach v_it in array (select array_agg(x.i order by x.i) from unnest(v_items) x(i)) loop
+    if exists (select 1 from public.stock_moves m
+                where m.company_id = p_company_id and m.item_id = v_it and m.created_at > v_last
+                  and m.move_type <> 'opening_reversal'
+                  and not (m.source_type = 'opening_stock'
+                           and exists (select 1 from public.stock_openings o where o.company_id = p_company_id and o.id = m.source_id and o.status = 'undone'))) then
+      v_bad := v_it;
+      exit;
+    end if;
+  end loop;
   v_why := 'later_move';
   if v_bad is null then
     select m.item_id into v_bad from public.stock_moves m
@@ -748,9 +763,9 @@ begin
         jsonb_build_object('field', 'opening_id', 'code', 'not_reversible', 'reason', v_why, 'item_id', v_bad)))::text;
   end if;
 
-  -- the stock: every opening move reversed with its own quantity and cost_amount (exact issue)
+  -- the stock: every opening move reversed with its own quantity and cost_amount (exact issue), on the document's entry date (R30)
   select c.timezone into v_tz from public.companies c where c.id = p_company_id;
-  v_today := (now() at time zone v_tz)::date;
+  v_at := v_doc.entry_date::timestamp at time zone v_tz;
   for v_mv in
     select m.id as move_id, m.branch_id, m.warehouse_id, m.item_id, m.batch_id, m.qty, c.cost_amount
       from public.stock_moves m join public.stock_move_costs c on c.company_id = m.company_id and c.move_id = m.id
@@ -758,7 +773,7 @@ begin
      order by m.created_at desc, m.id desc
   loop
     v_res := private.apply_stock_move(p_company_id, v_mv.branch_id, v_mv.warehouse_id, v_mv.item_id, v_mv.batch_id, - v_mv.qty, null,
-               'opening_reversal', 'opening_stock_undo', v_doc.id, v_mv.move_id, now(), v_mv.cost_amount);
+               'opening_reversal', 'opening_stock_undo', v_doc.id, v_mv.move_id, v_at, v_mv.cost_amount);
     v_orig := v_orig + v_mv.cost_amount;
     v_rev := v_rev + (v_res ->> 'cost_amount')::numeric;
     v_n := v_n + 1;
@@ -767,11 +782,13 @@ begin
     raise exception using errcode = 'P0001', message = 'INTERNAL_ERROR', detail = jsonb_build_object('where', 'opening_stock_undo')::text;
   end if;
 
-  -- the books: the document's entry reversed (opening_balance nets to zero); a document without an entry still needs an open period
+  -- the books: the document's entry reversed on its own date (R30, as opening_balances_undo does), so opening_balance and inventory net
+  -- to zero for the document in its own year; a closed period of that date => PERIOD_CLOSED and everything above is rolled back. A
+  -- document without an entry still needs that period open.
   if v_doc.journal_entry_id is not null then
-    v_entry := private.reverse_journal(p_company_id, v_doc.journal_entry_id, v_today, v_reason);
+    v_entry := private.reverse_journal(p_company_id, v_doc.journal_entry_id, v_doc.entry_date, v_reason);
   else
-    perform private.assert_period_open(p_company_id, v_today);
+    perform private.assert_period_open(p_company_id, v_doc.entry_date);
   end if;
 
   update public.stock_openings o

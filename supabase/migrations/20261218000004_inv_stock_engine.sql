@@ -195,6 +195,9 @@ create index stock_moves_source_idx on public.stock_moves (company_id, source_ty
 -- serves "is there a newer live opening move of this item?" (openings only, so it stays tiny).
 create unique index stock_moves_reversal_line_uidx on public.stock_moves (company_id, source_line_id) where move_type = 'opening_reversal';
 create index stock_moves_opening_item_idx on public.stock_moves (company_id, item_id, created_at) where move_type = 'opening';
+-- Task 4 (fix round 4, I-1): "did anything move these items after the document?" (opening_stock_undo) reads by creation order, so it
+-- needs created_at in the index: with it the probe reads only the moves created after the document, never the item's history.
+create index stock_moves_item_created_idx on public.stock_moves (company_id, item_id, created_at);
 
 -- ================================================================ stock_move_costs (the cost of a move, protected)
 create table public.stock_move_costs (
@@ -610,22 +613,12 @@ begin
   do update set qty = sb.qty + excluded.qty, updated_at = now()
   returning sb.qty into v_bal;
 
-  if v_restore then
-    begin
-        insert into public.stock_moves (id, company_id, branch_id, warehouse_id, item_id, batch_id, move_date, qty, move_type,
-                                        source_type, source_id, source_line_id, created_by, created_at)
-        values (v_move, p_company, p_branch, p_warehouse, p_item, p_batch, p_at, p_base_qty, p_move_type,
-                p_source_type, p_source_id, p_source_line_id, auth.uid(), clock_timestamp());   -- clock time: ordered after the item lock (Task 4 undo)
-    exception when unique_violation then    -- the partial unique index: this move was reversed meanwhile
-      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
-        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'source_line_id', 'code', 'conflict')))::text;
-    end;
-  else
-      insert into public.stock_moves (id, company_id, branch_id, warehouse_id, item_id, batch_id, move_date, qty, move_type,
-                                      source_type, source_id, source_line_id, created_by, created_at)
-      values (v_move, p_company, p_branch, p_warehouse, p_item, p_batch, p_at, p_base_qty, p_move_type,
-              p_source_type, p_source_id, p_source_line_id, auth.uid(), clock_timestamp());   -- clock time: ordered after the item lock (Task 4 undo)
-  end if;
+  -- an opening_reversal needs no exception block: "reversed already?" was answered above under the item lock, which every writer of
+  -- a reversal holds; the partial unique index stays the database guarantee (fix round 4, m-3: no subtransaction per reversal)
+  insert into public.stock_moves (id, company_id, branch_id, warehouse_id, item_id, batch_id, move_date, qty, move_type,
+                                  source_type, source_id, source_line_id, created_by, created_at)
+  values (v_move, p_company, p_branch, p_warehouse, p_item, p_batch, p_at, p_base_qty, p_move_type,
+          p_source_type, p_source_id, p_source_line_id, auth.uid(), clock_timestamp());   -- clock time: ordered after the item lock (Task 4 undo)
 
   if not v_transit then
     update public.item_costs ic
