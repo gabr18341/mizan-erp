@@ -412,6 +412,29 @@ begin
     raise exception 'upgrade: stock_transfers should be empty after an upgrade (nothing is backfilled)';
   end if;
 
+  -- T003 Task AP: the approval functions after the upgrade of a production-shaped database: exactly these, no stale overload
+  if (select string_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ' | ' order by p.proname)
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname in ('public', 'private') and p.proname in ('approval_request', 'approval_request_v2', 'verify_approval'))
+     is distinct from 'approval_request(p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text) | approval_request_v2(p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text, p_context jsonb) | verify_approval(p_company uuid, p_approval jsonb, p_perm text, p_context jsonb DEFAULT NULL::jsonb)' then
+    raise exception 'upgrade: the approval functions are not exactly approval_request (4 args), approval_request_v2 (5 args), verify_approval (4 args): %',
+      (select string_agg(n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ' | ')
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.proname in ('approval_request', 'approval_request_v2', 'verify_approval'));
+  end if;
+  if (select md5(p.prosrc) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'approval_request')
+     <> '295c46577c5932c477e51d9ae1635318' then
+    raise exception 'upgrade: public.approval_request changed (the live function must stay as T001 shipped it)';
+  end if;
+  if not has_function_privilege('authenticated', 'public.approval_request(uuid, uuid, text, text)', 'execute')
+     or not has_function_privilege('authenticated', 'public.approval_request_v2(uuid, uuid, text, text, jsonb)', 'execute')
+     or has_function_privilege('anon', 'public.approval_request_v2(uuid, uuid, text, text, jsonb)', 'execute')
+     or has_function_privilege('authenticated', 'private.verify_approval(uuid, jsonb, text, jsonb)', 'execute') then
+    raise exception 'upgrade: approval function grants are wrong';
+  end if;
+  if not exists (select 1 from information_schema.columns where table_schema = 'private' and table_name = 'approval_tokens' and column_name = 'context') then
+    raise exception 'upgrade: approval_tokens has no context column';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 

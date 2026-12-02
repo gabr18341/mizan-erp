@@ -102,12 +102,19 @@ begin
          || case when p_note is null then '{}'::jsonb else jsonb_build_object('note', p_note) end;
 end $$;
 
--- an approval token for inventory.adjust: requested by p_requester (a user), issued by an approver member with his PIN
-create or replace function tests.tr_token(p_company uuid, p_requester uuid, p_approver_member uuid, p_pin text default '4321')
+-- an approval token for inventory.adjust: requested by p_requester (a user), issued by an approver member with his PIN.
+-- With p_transfer it is BOUND to that transfer (approval_request_v2, Task AP): {"type":"stock_transfer","id":p_transfer,"reason":p_reason};
+-- without it, the legacy context-less token (approval_request).
+create or replace function tests.tr_token(p_company uuid, p_requester uuid, p_approver_member uuid, p_pin text default '4321',
+                                          p_transfer uuid default null, p_reason text default 'transfer_shortage')
 returns text language plpgsql as $$
 begin
   perform tests.as_user(p_requester);
-  return public.approval_request(p_company, p_approver_member, p_pin, 'inventory.adjust') ->> 'approval_token';
+  if p_transfer is null then
+    return public.approval_request(p_company, p_approver_member, p_pin, 'inventory.adjust') ->> 'approval_token';
+  end if;
+  return public.approval_request_v2(p_company, p_approver_member, p_pin, 'inventory.adjust',
+           jsonb_build_object('type', 'stock_transfer', 'id', p_transfer, 'reason', p_reason)) ->> 'approval_token';
 end $$;
 
 -- the id of the journal entry of a source
@@ -385,7 +392,7 @@ begin
          '{"token":"garbage"}'));
   return next is(e ->> 'code', 'INVALID_APPROVER', 'a token that is not valid: INVALID_APPROVER');
 
-  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'));
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'), p_transfer => x);
   return next ok(tok is not null, 'the manager''s approval token (inventory.adjust) is issued to the receiver');
   res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 9, 'نقص واحدة')), jsonb_build_object('token', tok));
   return next is(res ->> 'status', 'received', 'received');
@@ -480,7 +487,7 @@ begin
   perform public.stock_transfer_send(c, x);
 
   -- the receiver holds inventory.adjust (a branch manager of all branches) and asks his OWN approval: refused
-  tok := tests.tr_token(c, tests.tr_k(r, 'mgr_u'), tests.tr_k(r, 'mgr_m'));
+  tok := tests.tr_token(c, tests.tr_k(r, 'mgr_u'), tests.tr_k(r, 'mgr_m'), p_transfer => x);
   return next ok(tok is not null, 'a manager can obtain a token from himself');
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   v_before := tests.tr_written(c);
@@ -491,7 +498,7 @@ begin
   return next is(tests.tr_written(c), v_before, '... nothing was written');
   return next is(tests.tr_status(x), 'sent', '... still sent');
   -- the same receiver with another manager's approval
-  tok := tests.tr_token(c, tests.tr_k(r, 'mgr_u'), tests.tr_k(r, 'mgr2_m'), '8765');
+  tok := tests.tr_token(c, tests.tr_k(r, 'mgr_u'), tests.tr_k(r, 'mgr2_m'), '8765', p_transfer => x);
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')), jsonb_build_object('token', tok));
   return next is(res ->> 'status', 'received', 'another manager''s approval is accepted');
@@ -798,7 +805,7 @@ begin
   perform public.stock_transfer_send(c, x);
   perform tests.as_user(tests.tr_k(r, 'kb_u'));
   res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 1.5, 'تالف')),
-           jsonb_build_object('token', tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'))));
+           jsonb_build_object('token', tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'), p_transfer => x)));
   return next is(tests.tr_bal(c, tr, t, b1), 0::numeric, 'a shortage leaves no batch quantity in transit');
   return next is(tests.tr_bal(c, wb, t, b1), 5.5::numeric, 'L-1 at the destination: 4 + 1.5');
   return query select * from tests.tr_ties(c, 'batch shortage: ');
@@ -832,7 +839,7 @@ begin
   res_s := public.stock_transfer_send(c, x);
   perform tests.as_user(tests.tr_k(r, 'kb_u'));
   res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 9, 'نقص')),
-           jsonb_build_object('token', tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'))));
+           jsonb_build_object('token', tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'), p_transfer => x)));
   return next ok(res ->> 'status' = 'received', 'a storekeeper without inventory.cost.view drafts, sends and receives (quantities only)');
   v_all := res_s::text || res::text;
   return next ok(v_all !~ '157\.68|141\.91|15\.77|15\.768|39\.42|197\.1', 'no cost figure in either result');
@@ -919,7 +926,7 @@ begin
   perform tests.stk_doc(c, v_main, w, tests.tr_k(r, 'ci'), -4);
   perform tests.as_user(tests.tr_k(r, 'kb_u'));
   perform public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 11, 'نقص')),
-            jsonb_build_object('token', tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'))));
+            jsonb_build_object('token', tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'), p_transfer => x)));
   return next is(tests.tr_git_line(c, x, 1), 0::numeric, 'a shortage into negative stock: goods_in_transit exactly 0 for the line');
   return next is((select sum(l.debit) from public.journal_entries e join public.journal_lines l on l.entry_id = e.id
                     where e.source_type = 'stock_transfer_receive' and e.source_id = x and l.debit > 0 and l.memo = 'سطر 1' and l.account_id = (select id from public.accounts where company_id = c and code = '1141')), 173.45::numeric,
@@ -977,7 +984,7 @@ begin
   -- line 1 whole, line 2: 1 of 3 (3.33 received, 6.67 shortage), line 3: nothing (the whole 55.62 is the shortage)
   perform tests.as_user(tests.tr_k(r, 'kb_u'));
   res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 10), tests.tr_rl(x, 2, 1, 'تلف'), tests.tr_rl(x, 3, 0, 'لم تصل')),
-           jsonb_build_object('token', tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'))));
+           jsonb_build_object('token', tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'), p_transfer => x)));
   return next is(tests.ib_lines(tests.tr_entry(c, 'stock_transfer_receive', x), false) like '1141:D:157.68:B 1142:C:157.68:MAIN 1141:D:3.33:B 1142:C:3.33:MAIN 1155:%', true,
                  'receive: lines 1 and 2 only (line 3 received nothing)');
   return next is(tests.ib_lines(tests.tr_entry(c, 'stock_transfer_shortage', x)), '5113:D:6.67:MAIN 1142:C:6.67:MAIN 5113:D:55.62:MAIN 1142:C:55.62:MAIN',
@@ -1093,29 +1100,32 @@ begin
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   perform public.stock_transfer_send(c, x);
   -- an approver confined to an unrelated branch
-  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), v_ac_m, '1111');
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), v_ac_m, '1111', p_transfer => x);
   perform tests.as_user(tests.tr_k(r, 'kb_u'));
   v_before := tests.tr_written(c);
   e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')),
          jsonb_build_object('token', tok)));
   return next is(e ->> 'code', 'INVALID_APPROVER', 'an approver of an unrelated branch is refused');
+  return next is(e -> 'detail' ->> 'reason', 'approver_branch', '... with the detail {reason: approver_branch} (n-1: the PIN was right, the branch is not covered)');
   return next is(tests.tr_written(c), v_before, '... nothing was written');
   return next is(tests.tr_status(x), 'sent', '... still sent');
   -- an approver of the destination branch only
-  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), v_ab_m, '1111');
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), v_ab_m, '1111', p_transfer => x);
   perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  v_before := tests.tr_written(c);       -- the issue of a bound token is audited: take the snapshot after it
   e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')),
          jsonb_build_object('token', tok)));
   return next is(e ->> 'code', 'INVALID_APPROVER', 'an approver of the destination branch only is refused (the source bears the loss)');
+  return next is(e -> 'detail' ->> 'reason', 'approver_branch', '... with the detail {reason: approver_branch}');
   return next is(tests.tr_written(c), v_before, '... nothing was written');
   -- the receiver himself (all branches, holds inventory.adjust) is still APPROVAL_REQUIRED (O6)
-  tok := tests.tr_token(c, tests.tr_k(r, 'mgr_u'), tests.tr_k(r, 'mgr_m'));
+  tok := tests.tr_token(c, tests.tr_k(r, 'mgr_u'), tests.tr_k(r, 'mgr_m'), p_transfer => x);
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')),
          jsonb_build_object('token', tok)));
   return next is(e ->> 'code', 'APPROVAL_REQUIRED', 'the receiver''s own token is still APPROVAL_REQUIRED');
   -- an approver covering the source branch
-  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), v_am_m, '1111');
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), v_am_m, '1111', p_transfer => x);
   perform tests.as_user(tests.tr_k(r, 'kb_u'));
   res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')), jsonb_build_object('token', tok));
   return next is(res ->> 'status', 'received', 'an approver covering the source branch is accepted');
@@ -1126,7 +1136,7 @@ begin
   x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 3)));
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   perform public.stock_transfer_send(c, x);
-  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr2_m'), '8765');
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr2_m'), '8765', p_transfer => x);
   perform tests.as_user(tests.tr_k(r, 'kb_u'));
   res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 2, 'تلف')), jsonb_build_object('token', tok));
   return next is(res ->> 'status', 'received', 'an all-branches approver is accepted');
@@ -1143,7 +1153,7 @@ begin
   x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 10)));
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   perform public.stock_transfer_send(c, x);
-  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'));
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'), p_transfer => x);
   perform tests.as_user(tests.tr_k(r, 'kb_u'));
   perform public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')), jsonb_build_object('token', tok));
   perform tests.as_postgres();
@@ -1154,4 +1164,74 @@ begin
                  'transit nets to 0 within the source branch');
   return next is((select branch_id from public.stock_moves where source_id = x and move_type = 'transfer_in' and warehouse_id = tests.tr_k(r, 'wb')),
                  tests.tr_k(r, 'b'), 'the destination in-move stays on the destination branch');
+end $$;
+
+-- ------------------------------------------------------------------ 17 Task AP: a shortage approval token is bound to the transfer it approves
+create or replace function tests.test_tr_17_approval_bound_to_the_transfer()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('tr17@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); a uuid := tests.tr_k(r, 'a');
+  xa uuid; xb uuid; e jsonb; tok text; tok_a text; tok_b text; res jsonb; v_before text; v_h text;
+begin
+  perform tests.tr_stock_a(r);
+  perform tests.tr_stock(r, 'w', 'a', 20, 15);
+  xa := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 4)));
+  perform public.stock_transfer_send(c, xa);
+  xb := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 4)));
+  perform public.stock_transfer_send(c, xb);
+
+  -- a token bound to A is refused on B, exactly like an unknown token (no detail), and is not consumed
+  tok_a := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'), p_transfer => xa);
+  return next ok(tok_a is not null, 'a token bound to transfer A is issued');
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  v_before := tests.tr_written(c);
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, xb, jsonb_build_array(tests.tr_rl(xb, 1, 3, 'تلف')),
+         jsonb_build_object('token', tok_a)));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'the token of transfer A is refused on transfer B: INVALID_APPROVER');
+  return next is(e -> 'detail', 'null'::jsonb, '... with no detail (no oracle on which part mismatched)');
+  return next is(tests.tr_written(c), v_before, '... nothing was written');
+  return next is((select used_at is null from private.approval_tokens where token_hash = encode(extensions.digest(tok_a, 'sha256'), 'hex')), true,
+                 '... and the refused attempt did not consume the token');
+
+  -- a legacy token with no context is refused by the transfer
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'));
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  v_before := tests.tr_written(c);
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, xa, jsonb_build_array(tests.tr_rl(xa, 1, 3, 'تلف')),
+         jsonb_build_object('token', tok)));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'a token with no context is refused by the transfer');
+  return next is(e -> 'detail', 'null'::jsonb, '... with no detail');
+  return next is(tests.tr_written(c), v_before, '... nothing was written');
+
+  -- the right transfer and type but another reason; another type with the same id
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'), p_transfer => xa, p_reason => 'price_override');
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, xa, jsonb_build_array(tests.tr_rl(xa, 1, 3, 'تلف')),
+         jsonb_build_object('token', tok)));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'a wrong reason is refused');
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  tok := public.approval_request_v2(c, tests.tr_k(r, 'mgr_m'), '4321', 'inventory.adjust', jsonb_build_object('type', 'journal_entry', 'id', xa, 'reason', 'transfer_shortage')) ->> 'approval_token';
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, xa, jsonb_build_array(tests.tr_rl(xa, 1, 3, 'تلف')),
+         jsonb_build_object('token', tok)));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'a wrong type is refused');
+  tok := public.approval_request_v2(c, tests.tr_k(r, 'mgr_m'), '4321', 'inventory.adjust', jsonb_build_object('type', 'stock_transfer', 'id', xa)) ->> 'approval_token';
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, xa, jsonb_build_array(tests.tr_rl(xa, 1, 3, 'تلف')),
+         jsonb_build_object('token', tok)));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'a context with no reason is refused');
+
+  -- the right token is accepted once; the second use is refused
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  res := public.stock_transfer_receive(c, xa, jsonb_build_array(tests.tr_rl(xa, 1, 3, 'تلف')), jsonb_build_object('token', tok_a));
+  return next is(res ->> 'status', 'received', 'the token bound to A is accepted on A');
+  return next is((select shortage_approved_by from public.stock_transfers where id = xa), tests.tr_k(r, 'mgr_m'), '... the approver is recorded');
+  perform tests.as_postgres();
+  return next is((select used_at is not null from private.approval_tokens where token_hash = encode(extensions.digest(tok_a, 'sha256'), 'hex')), true, '... and the token is consumed');
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, xb, jsonb_build_array(tests.tr_rl(xb, 1, 3, 'تلف')),
+         jsonb_build_object('token', tok_a)));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'a second use of the spent token is refused');
+  tok_b := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'), p_transfer => xb);
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  res := public.stock_transfer_receive(c, xb, jsonb_build_array(tests.tr_rl(xb, 1, 3, 'تلف')), jsonb_build_object('token', tok_b));
+  return next is(res ->> 'status', 'received', 'B is received with its own bound token');
 end $$;

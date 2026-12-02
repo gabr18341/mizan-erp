@@ -22,7 +22,10 @@
 #      INSUFFICIENT_STOCK, balance 0 (the check runs under the item lock the engine takes itself).
 #  10. (T003 Task 5) stock transfers: (a) two sends of one draft, (b) two receives of one sent transfer, (c) receive vs cancel in both
 #      orders, (d) a send vs a sale of the same item with allow_negative_stock = false: one wins, the other is refused
-#      (DOCUMENT_NOT_DRAFT / INSUFFICIENT_STOCK), nothing is posted twice, goods_in_transit and the stock ledger tie.
+#      (DOCUMENT_NOT_DRAFT / INSUFFICIENT_STOCK), nothing is posted twice, goods_in_transit and the stock ledger tie; (e) one receive
+#      request_id used on two different transfers at once: the first receives, the second gets request_id/conflict (never a raw unique
+#      violation); (f) (T003 Task AP) one bound approval token spent from two sessions at once: exactly one verify_approval succeeds,
+#      the token is consumed and audited once.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -700,3 +703,19 @@ grep -q "23505\|duplicate key" "$T/t2.err" && fail "10e: a raw unique violation 
 grep -q "VALIDATION_FAILED" "$T/t2.err" && grep -q "conflict" "$T/t2.err" || fail "10e: the second session should say request_id/conflict: $(cat "$T/t2.err")"
 [ "$("${P[@]}" -c "select status from public.stock_transfers where id = '$XB'")" = "sent" ] || fail "10e: the refused transfer stays sent"
 echo "ok - 10e: one receive request_id on two transfers at once: the first receives, the second gets request_id/conflict (no raw unique violation), nothing written for it"
+# 10f. (T003 Task AP) one BOUND approval token spent from two sessions at the same moment: the token row is locked (FOR UPDATE), so
+# exactly one verify_approval succeeds and the other is INVALID_APPROVER; the token is consumed once and the use is audited once
+"${P[@]}" -c "update public.company_members set pin_hash = extensions.crypt('4321', extensions.gen_salt('bf')) where company_id = '$TC' and user_id = '$TO'" >/dev/null || fail "10f pin"
+APM=$("${P[@]}" -c "select id from public.company_members where company_id = '$TC' and user_id = '$TO'")
+APDOC=$(cat /proc/sys/kernel/random/uuid)
+APCTX="jsonb_build_object('type','stock_transfer','id','$APDOC','reason','transfer_shortage')"
+APTOK=$("${P[@]}" -c "begin; $TCLAIMS select (public.approval_request_v2('$TC', '$APM', '4321', 'inventory.adjust', $APCTX)) ->> 'approval_token'; commit;" | grep -E '^[A-Za-z0-9_-]{43}$') || fail "10f token"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "private.verify_approval('$TC', jsonb_build_object('token','$APTOK'), 'inventory.adjust', $APCTX)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "private.verify_approval('$TC', jsonb_build_object('token','$APTOK'), 'inventory.adjust', $APCTX)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins INVALID_APPROVER "10f"
+[ "$("${P[@]}" -c "select count(*) from private.approval_tokens where company_id = '$TC' and used_at is not null and context ->> 'id' = '$APDOC'")" = "1" ] || fail "10f: the token is consumed exactly once"
+[ "$("${P[@]}" -c "select count(*) from audit.log where company_id = '$TC' and action = 'approval_used' and new_data -> 'context' ->> 'id' = '$APDOC'")" = "1" ] || fail "10f: exactly one approval_used event"
+echo "ok - 10f: one bound approval token spent from two sessions at once: one wins, the other INVALID_APPROVER, consumed and audited once"
