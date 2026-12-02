@@ -402,7 +402,7 @@ begin
   v_before := tests.ii_cat_written(c);
   e := tests.inv_err(format($q$select public.import_items_apply(%L, %L::jsonb)$q$, c, tests.ii_rows(2001)));
   v_max := (e -> 'detail' -> 'errors' -> 0 ->> 'max')::int;
-  return next is(e -> 'detail' -> 'errors' -> 0 - 'max', '{"field":"rows","code":"too_many_rows"}'::jsonb, 'too many rows: {field rows, code too_many_rows, max}');
+  return next is((e -> 'detail' -> 'errors' -> 0) - 'max', '{"field":"rows","code":"too_many_rows"}'::jsonb, 'too many rows: {field rows, code too_many_rows, max}');
   return next is(v_max, 2000, '... the cap is 2000');
   e := tests.inv_err(format($q$select public.import_items_validate(%L, %L::jsonb)$q$, c, tests.ii_rows(2001)));
   return next is(e -> 'detail' -> 'errors' -> 0 ->> 'code', 'too_many_rows', 'validate has the same cap');
@@ -650,10 +650,12 @@ begin
   e := tests.inv_err(format($q$select public.unit_upsert(%L, '{"name_ar":"x"}'::jsonb)$q$, c));
   return next is(e ->> 'code', 'NOT_A_MEMBER', 'a member of another company cannot write into this one');
   -- audit
-  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform tests.as_postgres();
   select coalesce(max(id), 0) into v_before from audit.log;
+  perform tests.as_user(tests.tr_k(r, 'user'));
   perform public.item_category_upsert(c, jsonb_build_object('id', v_cat, 'name_ar', 'A2'));
   perform public.unit_upsert(c, jsonb_build_object('id', v_unit, 'name_ar', 'U2'));
+  perform tests.as_postgres();
   return next is((select count(*)::int from audit.log where id > v_before and company_id = c and table_name = 'item_categories' and action = 'update'), 1, 'a category change is audited (trigger)');
   return next is((select count(*)::int from audit.log where id > v_before and company_id = c and table_name = 'units' and action = 'update'), 1, 'a unit change is audited');
   -- a read-only company
@@ -720,12 +722,12 @@ declare
 begin
   v := tests.ir_call(u, c, 'report_stock_balances');
   return next is(tests.ir_rows(v, array['code', 'warehouse_code', 'batch_no', 'qty']),
-    'A1|W|~|12.500000,A1|WB|~|4.000000,B1|W|~|48.500000,T1|W|L1|5.000000,T1|W|L2|6.000000,T1|W|L3|2.000000',
+    'A1|MAIN|~|12.500000,A1|WB|~|4.000000,B1|MAIN|~|48.500000,T1|MAIN|L1|5.000000,T1|MAIN|L2|6.000000,T1|MAIN|L3|2.000000',
     'the balances of every warehouse, by item code, warehouse code, batch');
   return next is(v ->> 'truncated', 'false', 'not truncated');
   return next is((select (e ->> 'display_unit') || ':' || (e ->> 'display_qty') from jsonb_array_elements(v -> 'rows') e where e ->> 'code' = 'B1'), 'كرتونة:4.041667',
     'B1: 48.5 base units shown as 4.041667 cartons (the largest unit not above the quantity)');
-  return next is((select (e ->> 'display_unit') || ':' || (e ->> 'display_qty') || ':' || (e ->> 'base_unit') from jsonb_array_elements(v -> 'rows') e where e ->> 'code' = 'A1' and e ->> 'warehouse_code' = 'W'),
+  return next is((select (e ->> 'display_unit') || ':' || (e ->> 'display_qty') || ':' || (e ->> 'base_unit') from jsonb_array_elements(v -> 'rows') e where e ->> 'code' = 'A1' and e ->> 'warehouse_code' = 'MAIN'),
     'حبة:12.5:حبة', 'A1: the base unit only');
   return next is((select (e ->> 'expiry_date')::date from jsonb_array_elements(v -> 'rows') e where e ->> 'batch_no' = 'L1'), tests.jv_today() + 20, 'a batch row carries its expiry');
   return next ok(not tests.ir_has_cost_key(v), 'no cost key anywhere in the result');
@@ -743,7 +745,7 @@ begin
   perform public.item_upsert(c, jsonb_build_object('id', r ->> 'a', 'category_id', (public.item_category_upsert(c, jsonb_build_object('name_ar', 'ابن',
             'parent_id', (select id from public.item_categories where company_id = c and name_ar = 'أب'))) ->> 'id')));
   v1 := tests.ir_call(u, c, 'report_stock_balances', jsonb_build_object('category_id', (select id from public.item_categories where company_id = c and name_ar = 'أب')));
-  return next is(tests.ir_rows(v1, array['code', 'warehouse_code']), 'A1|W,A1|WB,B1|W', 'filter category_id: the category and its sub-categories');
+  return next is(tests.ir_rows(v1, array['code', 'warehouse_code']), 'A1|MAIN,A1|WB,B1|MAIN', 'filter category_id: the category and its sub-categories');
   v1 := tests.ir_call(u, c, 'report_stock_balances', jsonb_build_object('category_id', (select id from public.item_categories where company_id = c and name_ar = 'ابن')));
   return next is(tests.ir_rows(v1, array['code']), 'A1,A1', '... a leaf category');
 
@@ -775,7 +777,7 @@ declare
   r jsonb := tests.ir_new('rep02@x.test'); c uuid := tests.tr_k(r, 'company'); v jsonb;
 begin
   v := tests.ir_call(tests.tr_k(r, 'km_u'), c, 'report_stock_balances');
-  return next is(tests.ir_rows(v, array['code', 'warehouse_code']), 'A1|W,B1|W,T1|W,T1|W,T1|W', 'a storekeeper of MAIN sees the MAIN warehouses only');
+  return next is(tests.ir_rows(v, array['code', 'warehouse_code']), 'A1|MAIN,B1|MAIN,T1|MAIN,T1|MAIN,T1|MAIN', 'a storekeeper of MAIN sees the MAIN warehouses only');
   v := tests.ir_call(tests.tr_k(r, 'km_u'), c, 'report_stock_balances', jsonb_build_object('branch_ids', jsonb_build_array(r ->> 'b')));
   return next is(v -> 'rows', '[]'::jsonb, 'asking for another branch returns nothing (silently dropped, as in the accounting reports)');
   v := tests.ir_call(tests.tr_k(r, 'km_u'), c, 'report_stock_balances', jsonb_build_object('warehouse_ids', jsonb_build_array(r ->> 'wb')));
@@ -829,7 +831,8 @@ begin
   v := tests.ir_call(u, c, 'report_stock_valuation', jsonb_build_object('warehouse_ids', jsonb_build_array(r ->> 'wb')));
   return next is(v ->> 'exact', 'false', 'a warehouse filter: not exact');
   return next is(tests.ir_rows(v, array['code', 'qty', 'value']),
-    'A1|4.000000|' || round(4 * (select avg_cost_base from public.item_costs where item_id = tests.tr_k(r, 'a')), 2)::text, '... the value is quantity x the average cost');
+    'A1|9.000000|' || round(9 * (select avg_cost_base from public.item_costs where item_id = tests.tr_k(r, 'a')), 2)::text,
+    '... WB holds 4 + the 5 received: the value is quantity x the average cost');
   return next ok(not (v -> 'totals' ? 'in_transit_value'), '... and no in-transit figure (a company figure)');
   -- paging
   v := tests.ir_call(u, c, 'report_stock_valuation', '{"limit":2}'::jsonb);
@@ -998,8 +1001,9 @@ begin
     'below the minimum: the company minimum of an item against its stock in every warehouse, and a warehouse minimum against that warehouse');
   return next ok(not tests.ir_has_cost_key(v), 'no cost key');
   -- the company minimum is a company figure: only a caller who sees the whole company gets it
-  v := tests.ir_call(u, c, 'report_low_stock', jsonb_build_object('warehouse_ids', jsonb_build_array(r ->> 'w', r ->> 'w2', r ->> 'wb')));
-  return next is(tests.ir_rows(v, array['code', 'level']), 'A1|item,A1|warehouse,C1|item', 'every warehouse named = the whole company: the same');
+  v := tests.ir_call(u, c, 'report_low_stock', jsonb_build_object('warehouse_ids',
+            (select jsonb_agg(w.id) from public.warehouses w where w.company_id = c and w.kind = 'normal')));   -- W, W2, WB and the default warehouse of branch B
+  return next is(tests.ir_rows(v, array['code', 'level']), 'A1|item,A1|warehouse,C1|item', 'every normal warehouse named = the whole company: the same');
   v := tests.ir_call(u, c, 'report_low_stock', jsonb_build_object('warehouse_ids', jsonb_build_array(r ->> 'wb')));
   return next is(tests.ir_rows(v, array['code', 'level', 'warehouse_code']), 'A1|warehouse|WB', 'a narrowed view: only warehouse minimums (a company minimum cannot be judged by part of the stock)');
   v := tests.ir_call(tests.tr_k(r, 'lim_u'), c, 'report_low_stock');
@@ -1039,11 +1043,11 @@ begin
   return next is(tests.ir_rows(v, array['batch_no']), 'L3,L1,L2', '... with the alert period 50: the batch in 45 days is in');
   return next is(v -> 'days', 'null'::jsonb, '... and no single horizon is echoed');
   return next is((select (e ->> 'warehouse_code') || ':' || (e ->> 'code') || ':' || (e ->> 'expiry_date') from jsonb_array_elements(v -> 'rows') e where e ->> 'batch_no' = 'L1'),
-    'W:T1:' || (d + 20)::text, 'a row names the warehouse, the item and the date');
+    'MAIN:T1:' || (d + 20)::text, 'a row names the warehouse, the item and the date');
   -- a batch in two warehouses is two rows; scope follows the warehouses
   perform tests.tr_stock(r, 'wb', 't', 3, 3, tests.tr_k(r, 'b1'));
   v := tests.ir_call(u, c, 'report_expiry', '{"days":30}'::jsonb);
-  return next is(tests.ir_rows(v, array['batch_no', 'warehouse_code', 'qty']), 'L3|W|2.000000,L1|W|5.000000,L1|WB|3.000000', 'L1 in W and in WB');
+  return next is(tests.ir_rows(v, array['batch_no', 'warehouse_code', 'qty']), 'L3|MAIN|2.000000,L1|MAIN|5.000000,L1|WB|3.000000', 'L1 in MAIN and in WB');
   v := tests.ir_call(tests.tr_k(r, 'kb_u'), c, 'report_expiry', '{"days":30}'::jsonb);
   return next is(tests.ir_rows(v, array['batch_no', 'warehouse_code', 'qty']), 'L1|WB|3.000000', 'a storekeeper of B sees only B''s share');
   v := tests.ir_call(u, c, 'report_expiry', jsonb_build_object('days', 30, 'warehouse_ids', jsonb_build_array(r ->> 'wb')));
@@ -1095,7 +1099,7 @@ begin
   perform public.stock_transfer_send(c, v_tr);
   v := tests.ir_call(u, c, 'report_goods_in_transit');
   return next is(jsonb_array_length(v -> 'transfers'), 1, 'one sent transfer (the draft is not in transit)');
-  return next is(tests.ir_rows(v, array['number', 'source_warehouse_code', 'dest_warehouse_code'], 'transfers'), 'TRF-MAIN-000001|W|WB', 'its number and its two warehouses');
+  return next is(tests.ir_rows(v, array['number', 'source_warehouse_code', 'dest_warehouse_code'], 'transfers'), 'TRF-MAIN-000001|MAIN|WB', 'its number and its two warehouses');
   return next is(tests.ir_rows(v -> 'transfers' -> 0, array['code', 'base_qty'], 'lines'), 'A1|5.000000', 'the line: item and base quantity');
   return next is(tests.ir_rows(v, array['code', 'qty'], 'items'), 'A1|5.000000', 'the by-item summary');
   return next ok(not tests.ir_has_cost_key(v), 'quantities only: no cost key');
@@ -1126,7 +1130,7 @@ declare
   r jsonb := tests.ir_new('rep12@x.test'); c uuid := tests.tr_k(r, 'company'); u uuid := tests.tr_k(r, 'user'); n text; e jsonb; v jsonb;
   v_all text[] := array['report_stock_balances', 'report_stock_valuation', 'report_low_stock', 'report_expiry', 'report_negative_stock', 'report_goods_in_transit'];
 begin
-  foreach n in array v_all || 'report_item_card' loop
+  foreach n in array v_all || 'report_item_card'::text loop
     perform tests.set_claims(null);
     e := tests.inv_err(format('select public.%I(%L, %L::jsonb)', n, c, jsonb_build_object('item_id', r ->> 'a')));
     return next is(e ->> 'code', 'NOT_AUTHENTICATED', n || ': no session');
