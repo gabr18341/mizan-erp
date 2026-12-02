@@ -1170,3 +1170,43 @@ begin
   return next is(res ->> 'status', 'posted', 'the owner can');
   return query select * from tests.stk_ties(c, 'independence: ');
 end $$;
+
+-- ------------------------------------------------------------------ 17 the owner approves a reversal whatever his involvement (R37 m-2, fix round 1b)
+create or replace function tests.test_adj_17_owner_reversal_any_involvement()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('adj17@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); w uuid := tests.tr_k(r, 'w');
+  p uuid := tests.tr_k(r, 'piece'); x uuid; res jsonb; tok text; v_om uuid;
+begin
+  perform tests.tr_stock_a(r);
+  perform tests.as_postgres();
+  select id into v_om from public.company_members where company_id = c and user_id = tests.tr_k(r, 'user');
+  update public.company_members set pin_hash = extensions.crypt('2222', extensions.gen_salt('bf')) where id = v_om;
+  -- the owner is a MAKER only: he drafts, a manager posts; nobody else can approve the reversal but the owner
+  x := tests.ad_draft(r, 'user', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
+  res := tests.ad_postd(r, 'mgr_u', x);
+  return next is(res ->> 'status', 'posted', 'setup: the owner drafts, a manager posts');
+  res := tests.ad_rev(r, 'user', x, 'تراجع');
+  return next is(res ->> 'status', 'posted', 'the owner (a maker of the original) approves its reversal');
+  return next is(tests.ad_audit(c, 'stock_adjustment_reverse', (res ->> 'id')::uuid) ->> 'self_approved', 'true', '... self_approved: true (he was involved)');
+  -- the owner approved the original through a token: the storekeeper posts with the owner's token
+  x := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
+  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), v_om, '2222', x);
+  res := tests.ad_postd(r, 'km_u', x, jsonb_build_object('token', tok));
+  return next is(res ->> 'status', 'posted', 'setup: the storekeeper posts with the owner''s token');
+  res := tests.ad_rev(r, 'user', x, 'تراجع');
+  return next is(res ->> 'status', 'posted', 'the owner (the approver of the original) approves its reversal');
+  return next is(tests.ad_audit(c, 'stock_adjustment_reverse', (res ->> 'id')::uuid) ->> 'self_approved', 'true', '... self_approved: true');
+  -- the owner not involved: an ordinary approval
+  x := (tests.ad_do(r, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))), 'km_u', 'mgr_u') ->> 'id')::uuid;
+  res := tests.ad_rev(r, 'user', x, 'تراجع');
+  return next is(res ->> 'status', 'posted', 'the owner not involved approves it');
+  return next is(tests.ad_audit(c, 'stock_adjustment_reverse', (res ->> 'id')::uuid) ->> 'self_approved', 'false', '... an ordinary approval (self_approved: false)');
+  -- m-3 still holds: an owner who supplies a token: the token's approver is recorded
+  x := (tests.ad_do(r, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))), 'user', 'user') ->> 'id')::uuid;
+  tok := tests.ad_token(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'mgr2_m'), '8765', x, 'reverse');
+  res := tests.ad_rev(r, 'user', x, 'تراجع', jsonb_build_object('token', tok));
+  return next is(tests.ad_audit(c, 'stock_adjustment_reverse', (res ->> 'id')::uuid) ->> 'approved_by_member', tests.tr_k(r, 'mgr2_m')::text, 'an owner passing a manager''s token: the manager is the approver');
+  return next is(tests.ad_audit(c, 'stock_adjustment_reverse', (res ->> 'id')::uuid) ->> 'self_approved', 'false', '... self_approved: false');
+  return query select * from tests.stk_ties(c, 'owner reversal: ');
+end $$;
