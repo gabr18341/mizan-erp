@@ -63,7 +63,7 @@
       "incomplete": "List every line of the transfer",
       "transit": "The transit warehouse is managed by transfers only — choose another warehouse",
       "unknown": "This field is not recognised",
-      "duplicate": "This item (and batch) is already on another line",
+      "duplicate": "Duplicated — it already appears on another line",
       "same": "The two warehouses must be different",
       "not_tracked": "This item does not track batches",
       "not_stock": "This is not a stock item",

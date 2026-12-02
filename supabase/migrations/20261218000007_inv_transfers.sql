@@ -38,6 +38,11 @@
 --     receiver, verified with private.verify_approval; none => APPROVAL_REQUIRED {reason:'transfer_shortage'}; the receiver's own token
 --     => the same (a token the receiver obtained from himself is refused); an unknown / expired / used / unauthorised token =>
 --     INVALID_APPROVER. The approver is kept on the transfer (shortage_approved_by) and on the audit event (approved_by).
+--  H2. (R32) The approver must also cover the SOURCE branch (the one that bears the loss): all_branches or a member_branches row for
+--     it; otherwise INVALID_APPROVER, nothing written. The token itself is not bound to a document (the T001 approval flow carries no
+--     context); see the report.
+--  C2. Transit legs are logged under the SOURCE branch for the whole in-transit life (send in, receive out, shortage write-off), so
+--     the transit warehouse nets to zero within the source branch; the destination in-move stays on the destination branch.
 --  I. Cost confidentiality: X lives only in stock_transfer_line_costs (RLS: inventory.cost.view and the parent transfer visible, no
 --     write grant; its column cost_amount is stripped from audit rows by audit_strip). stock_transfers and stock_transfer_lines carry
 --     quantities only. The RPCs read X internally under definer rights, so a storekeeper without the permission drafts, sends and
@@ -765,6 +770,11 @@ begin
 
   -- ---------------------------------------------------------------- the replay, then the one atomic transition (a second pass finds the
   -- winner of a race that carried the same request_id)
+  -- one request_id is serialised per company: a second transfer using it waits, then finds the first and answers request_id/conflict
+  -- (never a raw unique violation of stock_transfers_receive_request_uq)
+  if v_req is not null then
+    perform pg_advisory_xact_lock(hashtextextended('stock_transfer_receive:' || p_company_id::text || ':' || v_req::text, 0));
+  end if;
   for v_pass in 1..2 loop
     if v_req is not null then
       select * into v_prev from public.stock_transfers t where t.company_id = p_company_id and t.receive_request_id = v_req;
@@ -845,6 +855,13 @@ begin
       if exists (select 1 from public.company_members m where m.company_id = p_company_id and m.id = v_approver and m.user_id = auth.uid()) then
         raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'transfer_shortage')::text;
       end if;
+      -- R32: the loss is charged to the SOURCE branch, so the approver must cover it (all_branches or a member_branches row)
+      if not exists (select 1 from public.company_members m
+                      where m.company_id = p_company_id and m.id = v_approver
+                        and (m.all_branches or exists (select 1 from public.member_branches mb
+                                                        where mb.company_id = p_company_id and mb.member_id = m.id and mb.branch_id = v_doc.source_branch_id))) then
+        raise exception using errcode = 'P0001', message = 'INVALID_APPROVER';
+      end if;
       update public.stock_transfers t set shortage_approved_by = v_approver where t.company_id = p_company_id and t.id = v_doc.id;
     end if;
 
@@ -863,7 +880,7 @@ begin
       select (e ->> 'base')::numeric, e ->> 'note' into v_qbase, v_note from jsonb_array_elements(v_plan) e where (e ->> 'line_id')::uuid = r.id;
       v_part := case when v_qbase = r.base_qty then v_x when v_qbase = 0 then 0 else round(v_x * v_qbase / r.base_qty, 2) end;
       if v_qbase > 0 then
-        v_out := private.apply_stock_move(p_company_id, v_doc.dest_branch_id, v_transit, r.item_id, r.batch_id, - v_qbase, null,
+        v_out := private.apply_stock_move(p_company_id, v_doc.source_branch_id, v_transit, r.item_id, r.batch_id, - v_qbase, null,
                    'transfer_out', 'stock_transfer', v_doc.id, r.id, v_at);
         v_in := private.apply_stock_move(p_company_id, v_doc.dest_branch_id, v_doc.dest_warehouse_id, r.item_id, r.batch_id, v_qbase, null,
                   'transfer_in', 'stock_transfer', v_doc.id, r.id, v_at, v_part);
@@ -873,7 +890,7 @@ begin
         end loop;
       end if;
       if r.base_qty - v_qbase > 0 then
-        v_out := private.apply_stock_move(p_company_id, v_doc.dest_branch_id, v_transit, r.item_id, r.batch_id, - (r.base_qty - v_qbase), null,
+        v_out := private.apply_stock_move(p_company_id, v_doc.source_branch_id, v_transit, r.item_id, r.batch_id, - (r.base_qty - v_qbase), null,
                    'write_off', 'stock_transfer', v_doc.id, r.id, v_at);
       end if;
       v_res := v_res || jsonb_build_object(r.line_no::text, jsonb_build_object('part', v_part, 'loss', v_x - v_part));
@@ -931,7 +948,8 @@ grant execute on function public.stock_transfer_receive(uuid, uuid, jsonb, jsonb
 
 -- ================================================================ stock_transfer_cancel
 -- A draft, or a sent transfer before its receipt (a received transfer is final: DOCUMENT_NOT_DRAFT). A sent transfer's goods come back
--- from transit to the SOURCE warehouse with the exact amount X, and the entry is reversed (Dr inventory / Cr goods_in_transit X).
+-- from transit to the SOURCE warehouse with the exact amount X, and an opposite entry is posted (Dr inventory / Cr goods_in_transit X,
+-- source_type stock_transfer_cancel, dated the day of the cancel; the entry of the send stays).
 -- p_reason is optional, at most 400 characters. Result {id, number, status:'cancelled', was_sent, entry_id, warnings}; no cost figure.
 -- Errors: INSUFFICIENT_PERMISSION, BRANCH_OUT_OF_SCOPE (source branch), SUBSCRIPTION_READ_ONLY, NOT_FOUND, DOCUMENT_NOT_DRAFT {status},
 -- VALIDATION_FAILED {field:'reason', code:'invalid'}, PERIOD_CLOSED.
