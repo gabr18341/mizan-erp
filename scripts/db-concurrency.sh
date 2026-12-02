@@ -39,6 +39,10 @@
 #      (i) the same with a TOKEN: the post wins with the content the approver saw, or the edit wins and the older token is refused
 #      (bare INVALID_APPROVER) and stays unused; (R38) a token carries the version the approver saw (reason post-v<n>): issued for version 1 after the edit
 #      (X1) or while the edit is uncommitted (X2, an edit that commits late) it is refused on version 2, and so is a token with the unversioned reason post.
+#  13. (T003 Task 8) the item import and the catalog writers from two sessions: (a) one import request_id from two sessions: one job, the
+#      other session replays it, (b) the same codes without a request_id: the second is refused row by row (duplicate), nothing doubles,
+#      (c) an import racing item_upsert for one code (the unique index decides): exactly one item, the loser gets DUPLICATE {field:'code'},
+#      (d) two category moves racing into a cycle (A under B, B under A): one wins, the other is refused parent_id/cycle.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1107,3 +1111,71 @@ TK=$(aj_token $D) || fail "12i token B2"
 [ "$(aj_status $D)" = "posted" ] && [ "$(aj_bal 6)" = "$(echo "$B6" | awk '{printf "%.6f", $1 - 2}')" ] || fail "12i-B: the edited content (2) left the stock"
 aj_ties "12i"
 echo "ok - 12i: an edit vs a post with a TOKEN (non-owner members) in both orders: the token post makes the content the approver saw, or the older token is refused INVALID_APPROVER and unused; a new token posts the edit"
+
+# ---------------------------------------------------------------- 13. (T003 Task 8) item import and category moves from two sessions
+"${P[@]}" <<'SQL' || fail "13 fixture"
+do $$
+declare
+  v_o uuid := gen_random_uuid(); r jsonb; v_c uuid; v_u uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzimp@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_o, 'imp') on conflict (user_id) do nothing;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'IMP', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  perform set_config('request.jwt.claims', '', true);
+  v_c := (r ->> 'company_id')::uuid;
+  select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
+  drop table if exists public.zz_imp;
+  create table public.zz_imp (company uuid, owner uuid, unit uuid);
+  insert into public.zz_imp values (v_c, v_o, v_u);
+end $$;
+SQL
+read -r IC IO IU < <("${P[@]}" -F ' ' -c "select company, owner, unit from public.zz_imp")
+ICLAIMS="select set_config('request.jwt.claims', '{\"sub\":\"$IO\",\"role\":\"authenticated\"}', true);"
+IROWS1="jsonb_build_array(jsonb_build_object('code','IM1','name_ar','صنف 1','base_unit','حبة'), jsonb_build_object('code','IM2','name_ar','صنف 2','base_unit','حبة','barcodes','7000001'))"
+IROWS2="jsonb_build_array(jsonb_build_object('code','IM3','name_ar','صنف 3','base_unit','حبة'), jsonb_build_object('code','IM4','name_ar','صنف 4','base_unit','حبة'))"
+imp_items() { "${P[@]}" -c "select count(*) from public.items where company_id = '$IC'"; }
+imp_jobs() { "${P[@]}" -c "select count(*) from public.import_jobs where company_id = '$IC'"; }
+# 13a. one request_id from two sessions: the first holds the import lock (a sleep after the call), the second replays its result
+REQ=$(cat /proc/sys/kernel/random/uuid)
+"${P[@]}" -c "begin; $ICLAIMS select public.import_items_apply('$IC', jsonb_build_object('request_id','$REQ','rows',$IROWS1))::text; select pg_sleep(1.5); commit;" >"$T/i1.out" 2>"$T/i1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $ICLAIMS select public.import_items_apply('$IC', jsonb_build_object('request_id','$REQ','rows',$IROWS1))::text; commit;" >"$T/i2.out" 2>"$T/i2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "13a: a session failed: $(cat "$T/i1.err" "$T/i2.err")"
+grep -q '"replayed": true' "$T/i2.out" || fail "13a: the second session should replay the first, got: $(cat "$T/i2.out")"
+grep -q replayed "$T/i1.out" && fail "13a: the first session must not be a replay"
+[ "$(imp_items)" = "2" ] && [ "$(imp_jobs)" = "1" ] || fail "13a: expected 2 items and 1 job, got $(imp_items) / $(imp_jobs)"
+echo "ok - 13a: item import, same request_id from two sessions: one job, the other session replays it"
+# 13b. the same rows without a request_id: the second waits for the lock, then finds the codes taken (duplicate, row by row)
+"${P[@]}" -c "begin; $ICLAIMS select public.import_items_apply('$IC', $IROWS2)::text; select pg_sleep(1.5); commit;" >"$T/j1.out" 2>"$T/j1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $ICLAIMS select public.import_items_apply('$IC', $IROWS2)::text; commit;" >"$T/j2.out" 2>"$T/j2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "13b: the first must apply and the second be refused (exit $r1/$r2): $(cat "$T/j1.err" "$T/j2.err")"
+grep -q VALIDATION_FAILED "$T/j2.err" && grep -q duplicate "$T/j2.err" || fail "13b: the refusal should be VALIDATION_FAILED with duplicate rows: $(cat "$T/j2.err")"
+[ "$(imp_items)" = "4" ] && [ "$(imp_jobs)" = "2" ] || fail "13b: expected 4 items and 2 jobs, got $(imp_items) / $(imp_jobs)"
+echo "ok - 13b: item import, same rows from two sessions without a request_id: one applies, the other is refused (duplicate), nothing doubles"
+# 13c. an import racing item_upsert for one code: the unique index decides, exactly one item, the loser is DUPLICATE
+IUPS="public.item_upsert('$IC', jsonb_build_object('code','IM5','name_ar','x','base_unit_id','$IU','units',jsonb_build_array(jsonb_build_object('unit_id','$IU','factor',1))))"
+"${P[@]}" -c "begin; $ICLAIMS select public.import_items_apply('$IC', jsonb_build_array(jsonb_build_object('code','IM5','name_ar','y','base_unit','حبة')))::text; select pg_sleep(1.5); commit;" >"$T/k1.out" 2>"$T/k1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $ICLAIMS select $IUPS::text; commit;" >"$T/k2.out" 2>"$T/k2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "13c: the import (first) must win and item_upsert lose (exit $r1/$r2): $(cat "$T/k1.err" "$T/k2.err")"
+grep -q DUPLICATE "$T/k2.err" || fail "13c: the loser should be DUPLICATE: $(cat "$T/k2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.items where company_id = '$IC' and lower(code) = 'im5'")" = "1" ] || fail "13c: exactly one item IM5"
+echo "ok - 13c: item import vs item_upsert of one code: exactly one item, the loser gets DUPLICATE"
+# 13d. two category moves racing into a cycle: one wins, the other is refused parent_id/cycle (the writers take one lock)
+CA=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', '{\"name_ar\":\"CA\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+CB=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', '{\"name_ar\":\"CB\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$CA" ] && [ -n "$CB" ] || fail "13d: categories"
+"${P[@]}" -c "begin; $ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('id','$CA','parent_id','$CB'))::text; select pg_sleep(1.5); commit;" >"$T/c1.out" 2>"$T/c1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('id','$CB','parent_id','$CA'))::text; commit;" >"$T/c2.out" 2>"$T/c2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "13d: the first move must win and the second be refused (exit $r1/$r2): $(cat "$T/c1.err" "$T/c2.err")"
+grep -q cycle "$T/c2.err" || fail "13d: the loser should be parent_id/cycle: $(cat "$T/c2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.item_categories where company_id = '$IC' and parent_id is not null")" = "1" ] || fail "13d: exactly one of the two has a parent"
+echo "ok - 13d: two category moves into a cycle: one wins, the other is refused (cycle)"
