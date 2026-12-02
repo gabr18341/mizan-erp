@@ -1072,3 +1072,86 @@ begin
   return next is((select user_id from audit.log where company_id = c and action = 'stock_transfer_receive' limit 1), tests.tr_k(r, 'kb_u'), '... and the user');
   return next ok((select count(*) from audit.log where company_id = c and table_name = 'stock_transfers' and action = 'update') >= 3, 'the status changes are audited by the table trigger');
 end $$;
+
+-- ------------------------------------------------------------------ 15 fix round 1 (R32): the shortage approver covers the SOURCE branch
+create or replace function tests.test_tr_15_approver_covers_source_branch()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('tr15@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); a uuid := tests.tr_k(r, 'a');
+  v_main_code text; v_c_id uuid; v_ac_m uuid; v_ab_m uuid; v_am_m uuid; x uuid; e jsonb; tok text; res jsonb; v_before text;
+begin
+  perform tests.tr_stock_a(r);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_c_id := (public.branch_upsert(c, '{"code":"C3","name_ar":"فرع ج"}'::jsonb) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  select code into v_main_code from public.branches where id = tests.tr_k(r, 'main');
+  v_ac_m := tests.add_member(c, tests.create_user('ac.tr15@x.test'), 'branch_manager', array['C3']);
+  v_ab_m := tests.add_member(c, tests.create_user('ab.tr15@x.test'), 'branch_manager', array['B']);
+  v_am_m := tests.add_member(c, tests.create_user('am.tr15@x.test'), 'branch_manager', array[v_main_code]);
+  update public.company_members set pin_hash = extensions.crypt('1111', extensions.gen_salt('bf')) where id in (v_ac_m, v_ab_m, v_am_m);
+  x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 10)));
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  perform public.stock_transfer_send(c, x);
+  -- an approver confined to an unrelated branch
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), v_ac_m, '1111');
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  v_before := tests.tr_written(c);
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')),
+         jsonb_build_object('token', tok)));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'an approver of an unrelated branch is refused');
+  return next is(tests.tr_written(c), v_before, '... nothing was written');
+  return next is(tests.tr_status(x), 'sent', '... still sent');
+  -- an approver of the destination branch only
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), v_ab_m, '1111');
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')),
+         jsonb_build_object('token', tok)));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'an approver of the destination branch only is refused (the source bears the loss)');
+  return next is(tests.tr_written(c), v_before, '... nothing was written');
+  -- the receiver himself (all branches, holds inventory.adjust) is still APPROVAL_REQUIRED (O6)
+  tok := tests.tr_token(c, tests.tr_k(r, 'mgr_u'), tests.tr_k(r, 'mgr_m'));
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, %L::jsonb)$q$, c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')),
+         jsonb_build_object('token', tok)));
+  return next is(e ->> 'code', 'APPROVAL_REQUIRED', 'the receiver''s own token is still APPROVAL_REQUIRED');
+  -- an approver covering the source branch
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), v_am_m, '1111');
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')), jsonb_build_object('token', tok));
+  return next is(res ->> 'status', 'received', 'an approver covering the source branch is accepted');
+  return next is((select shortage_approved_by from public.stock_transfers where id = x), v_am_m, '... and recorded');
+  -- the token of an all-branches approver (the other manager) still works for another transfer
+  perform tests.as_postgres();
+  perform tests.tr_stock(r, 'w', 'a', 10, 15);
+  x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 3)));
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  perform public.stock_transfer_send(c, x);
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr2_m'), '8765');
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 2, 'تلف')), jsonb_build_object('token', tok));
+  return next is(res ->> 'status', 'received', 'an all-branches approver is accepted');
+end $$;
+
+-- ------------------------------------------------------------------ 16 fix round 1 (m-2): the source branch for the whole transit life
+create or replace function tests.test_tr_16_transit_legs_under_the_source_branch()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('tr16@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); a uuid := tests.tr_k(r, 'a');
+  t uuid := tests.tr_k(r, 'transit'); x uuid; tok text;
+begin
+  perform tests.tr_stock_a(r);
+  x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 10)));
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  perform public.stock_transfer_send(c, x);
+  tok := tests.tr_token(c, tests.tr_k(r, 'kb_u'), tests.tr_k(r, 'mgr_m'));
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  perform public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 8, 'تلف')), jsonb_build_object('token', tok));
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.stock_moves where source_id = x and warehouse_id = t), 3, 'three transit legs (in, out, write-off)');
+  return next is((select count(*)::int from public.stock_moves where source_id = x and warehouse_id = t and branch_id <> tests.tr_k(r, 'main')), 0,
+                 'every transit leg is logged under the SOURCE branch');
+  return next is((select sum(qty) from public.stock_moves where source_id = x and warehouse_id = t and branch_id = tests.tr_k(r, 'main')), 0::numeric,
+                 'transit nets to 0 within the source branch');
+  return next is((select branch_id from public.stock_moves where source_id = x and move_type = 'transfer_in' and warehouse_id = tests.tr_k(r, 'wb')),
+                 tests.tr_k(r, 'b'), 'the destination in-move stays on the destination branch');
+end $$;

@@ -682,3 +682,21 @@ grep -q INSUFFICIENT_STOCK "$T/t2.err" || fail "10d: the send should say INSUFFI
 [ "$(tr_git)" = "$("${P[@]}" -c "select round(coalesce(sum(cost_amount), 0), 2) from public.stock_transfer_line_costs where transfer_id = '$X'")" ] || fail "10d: goods_in_transit should hold exactly the open transfer, is $(tr_git)"
 [ "$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3 except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")" = "0" ] || fail "10d: balance != sum(moves)"
 echo "ok - 10d: a send vs a sale with allow_negative_stock = false, in both orders: one wins, the other INSUFFICIENT_STOCK, the refused send leaves a draft, nothing negative, the ledger ties"
+# 10e. (fix round 1, m-3) one receive request_id used on two DIFFERENT transfers at the same moment: the project's answer
+# (request_id/conflict), never a raw unique violation
+XA=$(tr_draft 6 2) || fail "10e draft A"
+XB=$(tr_draft 6 3) || fail "10e draft B"
+for q in $XA $XB; do "${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$q')")" >/dev/null 2>"$T/tsend.err" || fail "10e send: $(cat "$T/tsend.err")"; done
+RQ=$(cat /proc/sys/kernel/random/uuid)
+rl_of() { "${P[@]}" -c "select id from public.stock_transfer_lines where transfer_id = '$1'"; }
+LA=$(rl_of $XA); LB=$(rl_of $XB)
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "public.stock_transfer_receive('$TC', '$XA', jsonb_build_object('request_id','$RQ','lines',jsonb_build_array(jsonb_build_object('line_id','$LA','qty_received',2))))" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_transfer_receive('$TC', '$XB', jsonb_build_object('request_id','$RQ','lines',jsonb_build_array(jsonb_build_object('line_id','$LB','qty_received',3))))")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "10e: the first session wins, the second is refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q "23505\|duplicate key" "$T/t2.err" && fail "10e: a raw unique violation reached the caller: $(cat "$T/t2.err")"
+grep -q "VALIDATION_FAILED" "$T/t2.err" && grep -q "conflict" "$T/t2.err" || fail "10e: the second session should say request_id/conflict: $(cat "$T/t2.err")"
+[ "$("${P[@]}" -c "select status from public.stock_transfers where id = '$XB'")" = "sent" ] || fail "10e: the refused transfer stays sent"
+echo "ok - 10e: one receive request_id on two transfers at once: the first receives, the second gets request_id/conflict (no raw unique violation), nothing written for it"
