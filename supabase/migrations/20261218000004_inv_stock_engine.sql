@@ -15,7 +15,8 @@
 --     security_invoker = on and also tests the permission itself. A member without the permission still reads stock_moves and
 --     stock_balances (quantities) and gets zero rows from the cost tables and the view. The audit trigger would copy cost
 --     values into audit.log, which audit_log_list (audit.view) serves to people without inventory.cost.view, so
---     private.audit_strip now also drops the six cost keys (same signature; it already dropped pin_hash and friends).
+--     private.audit_strip now also drops the eight cost keys (same signature; it already dropped pin_hash and friends): avg_cost_base,
+--     last_cost_base, unit_cost_base, cost_diff_amount, stock_value_base, cost_amount, avg_cost_before, last_cost_before.
 --  C. Weighted average over the WHOLE company, and the money value that makes the books tie (rulings R17, R19). Per item the
 --     engine keeps Q (the quantity in the NORMAL warehouses; the transit warehouse is not part of it), A = item_costs.avg_cost_base
 --     (10 decimals) and V = item_costs.stock_value_base (the item's exact ledger value, 2 decimals, company-wide). Every move
@@ -58,8 +59,11 @@
 --     EXACT ISSUE (Task 4, R29): the exact amount on an ISSUE belongs to ONE move type, 'opening_reversal' (issue only), the exact
 --     undo of an 'opening' receipt; every other issue type refuses p_cost_amount (cost_amount/not_inbound), and opening_reversal
 --     requires it (cost_amount/required, and source_line_id/invalid without the reference). The reference p_source_line_id is the
---     'opening' move being undone: same company, item, warehouse, batch, the opposite quantity, not reversed before
---     (source_line_id/not_found | conflict). cost_amount = -p_cost_amount exactly, V -= it; refused with cost_amount/invalid when V
+--     'opening' move being undone: same company, item, warehouse and batch (source_line_id/not_found), not reversed before
+--     (source_line_id/conflict; a partial unique index makes that a database rule too). THE ENGINE OWNS THE REVERSAL (fix round 3):
+--     the quantity must be the reversed move's (base_qty/conflict) and p_cost_amount its cost_amount (cost_amount/conflict), and the
+--     move must be the NEWEST live opening move of the item, live = not yet reversed (source_line_id/not_newest), so no caller can
+--     break (V, Q, A) by amount or by order. cost_amount = -p_cost_amount exactly, V -= it; refused with cost_amount/invalid when V
 --     would go negative, Q would go negative, or Q would reach exactly 0 with V <> 0. The average and the last cost are NOT
 --     recomputed: they are RESTORED to what stock_move_costs.avg_cost_before / last_cost_before recorded for the reversed move,
 --     i.e. the state of the item just before that receipt. That is exact when the reversals run newest first and nothing else
@@ -186,6 +190,11 @@ create index stock_moves_item_batch_idx on public.stock_moves (company_id, item_
 create index stock_moves_warehouse_idx on public.stock_moves (company_id, warehouse_id, item_id, move_date);
 create index stock_moves_branch_idx on public.stock_moves (company_id, branch_id, move_date);
 create index stock_moves_source_idx on public.stock_moves (company_id, source_type, source_id);
+-- Task 4 (fix round 3, P1): an opening move is reversed at most once, and the engine asks "is this move reversed?" for every reversal:
+-- a partial UNIQUE index makes the answer an index probe at any history size and the rule a database guarantee. The second index
+-- serves "is there a newer live opening move of this item?" (openings only, so it stays tiny).
+create unique index stock_moves_reversal_line_uidx on public.stock_moves (company_id, source_line_id) where move_type = 'opening_reversal';
+create index stock_moves_opening_item_idx on public.stock_moves (company_id, item_id, created_at) where move_type = 'opening';
 
 -- ================================================================ stock_move_costs (the cost of a move, protected)
 create table public.stock_move_costs (
@@ -317,7 +326,7 @@ end $$;
 -- that passes them on must drop them for a caller without inventory.cost.view.
 -- Errors: VALIDATION_FAILED {errors:[{field, code}]} (fields: company_id, branch_id, warehouse_id, item_id, batch_id, base_qty,
 -- unit_cost_base, cost_amount (invalid | conflict | not_inbound | required | transit | overflow), source_line_id (invalid | not_found |
--- conflict: opening_reversal only), move_type, source_type, source_id, at),
+-- conflict | not_newest: opening_reversal only), base_qty also conflict (opening_reversal), move_type, source_type, source_id, at),
 -- EXPIRED_BATCH {batch_id, expiry_date}, and whatever post_journal raises (PERIOD_CLOSED ...): the whole move is then undone.
 create or replace function private.apply_stock_move(
   p_company uuid, p_branch uuid, p_warehouse uuid, p_item uuid, p_batch uuid, p_base_qty numeric,
@@ -353,6 +362,7 @@ declare
   v_policy text;
   v_cost_null boolean := p_unit_cost_base is null;
   v_transit boolean := false;   -- the move is into or out of the transit warehouse: quantity only
+  v_line public.stock_moves%rowtype;              -- opening_reversal: the move being reversed
   v_line_costs public.stock_move_costs%rowtype;   -- opening_reversal: the cost row of the move being reversed
   v_restore boolean := false;   -- opening_reversal: restore the average and the last cost of before that move
 begin
@@ -444,19 +454,38 @@ begin
       detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
-  -- the reversed move (opening_reversal): an 'opening' move of this item, warehouse and batch with the opposite quantity, not reversed yet
+  -- the reversed move (opening_reversal): an 'opening' move of this item, warehouse and batch, not reversed yet, with the move's own quantity and
+  -- amount, and the newest live opening move of the item (the engine owns the reversal: R29 and fix round 3)
   if p_move_type = 'opening_reversal' then
-    select c.* into v_line_costs
-      from public.stock_moves m join public.stock_move_costs c on c.company_id = m.company_id and c.move_id = m.id
+    select m.* into v_line from public.stock_moves m
      where m.company_id = p_company and m.id = p_source_line_id and m.move_type = 'opening' and m.item_id = p_item
-       and m.warehouse_id = p_warehouse and m.batch_id is not distinct from p_batch and m.qty = - p_base_qty;
+       and m.warehouse_id = p_warehouse and m.batch_id is not distinct from p_batch;
     if not found then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
         detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'source_line_id', 'code', 'not_found')))::text;
     end if;
-    if exists (select 1 from public.stock_moves m where m.company_id = p_company and m.move_type = 'opening_reversal' and m.source_line_id = p_source_line_id) then
+    select c.* into v_line_costs from public.stock_move_costs c where c.company_id = p_company and c.move_id = v_line.id;
+    if exists (select 1 from public.stock_moves m where m.company_id = p_company and m.move_type = 'opening_reversal' and m.source_line_id = v_line.id) then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
         detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'source_line_id', 'code', 'conflict')))::text;
+    end if;
+    if v_line.qty <> - p_base_qty then
+      v_errors := v_errors || jsonb_build_object('field', 'base_qty', 'code', 'conflict');
+    end if;
+    if p_cost_amount is distinct from v_line_costs.cost_amount then
+      v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'conflict');
+    end if;
+    if jsonb_array_length(v_errors) > 0 then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', v_errors)::text;
+    end if;
+    if exists (select 1 from public.stock_moves m2
+                where m2.company_id = p_company and m2.item_id = p_item and m2.move_type = 'opening'
+                  and (m2.created_at, m2.id) > (v_line.created_at, v_line.id)
+                  and not exists (select 1 from public.stock_moves r
+                                   where r.company_id = p_company and r.move_type = 'opening_reversal' and r.source_line_id = m2.id)) then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'source_line_id', 'code', 'not_newest')))::text;
     end if;
     v_restore := true;
   end if;
@@ -581,10 +610,22 @@ begin
   do update set qty = sb.qty + excluded.qty, updated_at = now()
   returning sb.qty into v_bal;
 
-  insert into public.stock_moves (id, company_id, branch_id, warehouse_id, item_id, batch_id, move_date, qty, move_type,
-                                  source_type, source_id, source_line_id, created_by, created_at)
-  values (v_move, p_company, p_branch, p_warehouse, p_item, p_batch, p_at, p_base_qty, p_move_type,
-          p_source_type, p_source_id, p_source_line_id, auth.uid(), clock_timestamp());   -- clock time: ordered after the item lock (Task 4 undo)
+  if v_restore then
+    begin
+        insert into public.stock_moves (id, company_id, branch_id, warehouse_id, item_id, batch_id, move_date, qty, move_type,
+                                        source_type, source_id, source_line_id, created_by, created_at)
+        values (v_move, p_company, p_branch, p_warehouse, p_item, p_batch, p_at, p_base_qty, p_move_type,
+                p_source_type, p_source_id, p_source_line_id, auth.uid(), clock_timestamp());   -- clock time: ordered after the item lock (Task 4 undo)
+    exception when unique_violation then    -- the partial unique index: this move was reversed meanwhile
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'source_line_id', 'code', 'conflict')))::text;
+    end;
+  else
+      insert into public.stock_moves (id, company_id, branch_id, warehouse_id, item_id, batch_id, move_date, qty, move_type,
+                                      source_type, source_id, source_line_id, created_by, created_at)
+      values (v_move, p_company, p_branch, p_warehouse, p_item, p_batch, p_at, p_base_qty, p_move_type,
+              p_source_type, p_source_id, p_source_line_id, auth.uid(), clock_timestamp());   -- clock time: ordered after the item lock (Task 4 undo)
+  end if;
 
   if not v_transit then
     update public.item_costs ic

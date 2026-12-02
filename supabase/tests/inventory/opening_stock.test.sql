@@ -1245,8 +1245,8 @@ begin
   return next is(public.opening_stock_validate(c, jsonb_build_array(
       tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'N-1', 'expiry_date', '2027-01-01')),
       tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'N-1', 'expiry_date', '2027-01-01')),
-      tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'N-1')))) -> 'errors', '[]'::jsonb,
-    'the same date twice (or none) is fine');
+      tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'N-2')))) -> 'errors', '[]'::jsonb,
+    'the same date twice, and another batch without a date: fine');
   -- an undone-only batch, corrected by two rows with the same new date: one batch, counted once
   v := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'F-1', 'expiry_date', '2207-06-30'))));
   perform public.opening_stock_undo(c, (v ->> 'id')::uuid, 'x');

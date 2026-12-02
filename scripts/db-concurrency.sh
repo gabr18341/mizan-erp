@@ -395,14 +395,19 @@ os_ledger() { # $1 label
 }
 item_state() { "${P[@]}" -c "select coalesce(ic.avg_cost_base, 0)::numeric(30,10)::text || '/' || coalesce(ic.last_cost_base::numeric(30,10)::text, '-') || '/' || coalesce(ic.stock_value_base, 0)::numeric(20,2)::text || '/' || coalesce((select sum(qty) from public.stock_balances sb where sb.item_id = i.id), 0)::numeric(20,6)::text from public.items i left join public.item_costs ic on ic.item_id = i.id where i.company_id = '$SC' and i.code = '$1'"; }
 open_rows() { echo "jsonb_build_array(jsonb_build_object('warehouse_code','$1','item_code','$2','unit','حبة','qty',$3,'unit_cost',$4))"; }
-# 8e. OS5: D1 in SW, D2 in W-E2. undo(D1) first while D2 is posted: refused (later_move); the undo of D2 from the other session succeeds either way
+# 8e. OS5: D1 in SW, D2 in W-E2. Both undos start together (barrier): if D1 wins the lock it is refused (later_move) and the undo of D2 succeeds; if D2 wins, D1 then succeeds
 E0=$(item_state OS5)
 E1=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows "$SW" OS5 4.5 7.77)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
 E2=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows W-E2 OS5 2.25 3.4567)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
 [ -n "$E1" ] && [ -n "$E2" ] || fail "8e: the two documents were not created"
-"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$E1', 'a')::text; select pg_sleep(1.2); commit;" >"$T/e1.out" 2>"$T/e1.err" & p1=$!
-sleep 0.3
-"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$E2', 'b')::text; commit;" >"$T/e2.out" 2>"$T/e2.err" & p2=$!
+# a barrier makes it a real race: a third session holds an advisory lock, both undo sessions queue behind it (shared lock inside their
+# transaction), and when it is released they start together and compete for the opening lock
+BAR=7101
+"${P[@]}" -c "select pg_advisory_lock($BAR); select pg_sleep(1.0); select pg_advisory_unlock($BAR);" >/dev/null 2>&1 & pb=$!
+sleep 0.4
+"${P[@]}" -c "begin; select pg_advisory_xact_lock_shared($BAR); $SCLAIMS select public.opening_stock_undo('$SC', '$E1', 'a')::text; commit;" >"$T/e1.out" 2>"$T/e1.err" & p1=$!
+"${P[@]}" -c "begin; select pg_advisory_xact_lock_shared($BAR); $SCLAIMS select public.opening_stock_undo('$SC', '$E2', 'b')::text; commit;" >"$T/e2.out" 2>"$T/e2.err" & p2=$!
+wait $pb
 wait $p1; r1=$?; wait $p2; r2=$?
 # whichever got the opening lock first: if the undo of D1 went first it was refused (D2 posted); the undo of D2 then succeeded.
 # if the undo of D2 went first, the undo of D1 succeeded after it. Both end states are consistent: check which one happened.
@@ -430,3 +435,52 @@ wait $p1; r1=$?; wait $p2; r2=$?
 [ "$("${P[@]}" -c "select count(*) from public.stock_openings where id in ('$F1', '$F2') and status = 'undone'")" = "2" ] || fail "8f: both documents should be undone"
 os_ledger "8f"
 echo "ok - 8f: opening stock, undo of the newer document holding the lock and the older one waiting: both succeed, no deadlock, the item is exactly as before, the ledger ties"
+# 8g. O12: undo of an opening racing fiscal_year_close of its year, both orders (the year close takes the same opening lock)
+"${P[@]}" <<SQL || fail "8g fixture"
+do \$\$
+declare v_s date; v_u uuid; v_y uuid; k int;
+begin
+  select id into v_u from public.units where company_id = '$SC' and name_ar = 'حبة';
+  select min(start_date) into v_s from public.fiscal_years where company_id = '$SC';
+  for k in 1..2 loop
+    insert into public.fiscal_years (company_id, start_date, end_date) values ('$SC', (v_s - make_interval(years => k))::date, (v_s - make_interval(years => k - 1))::date - 1) returning id into v_y;
+    insert into public.fiscal_periods (company_id, fiscal_year_id, start_date, end_date, status, closed_at)
+      select '$SC', v_y, ((v_s - make_interval(years => k))::date + make_interval(months => m))::date,
+             ((v_s - make_interval(years => k))::date + make_interval(months => m + 1))::date - 1, 'closed', now() from generate_series(0, 11) m;
+  end loop;
+  insert into public.items (company_id, code, name_ar, base_unit_id) values ('$SC', 'OS7', 'OS7', v_u), ('$SC', 'OS8', 'OS8', v_u);
+  insert into public.item_units (company_id, item_id, unit_id, factor)
+    select '$SC', i.id, v_u, 1 from public.items i where i.company_id = '$SC' and i.code in ('OS7', 'OS8');
+end \$\$;
+SQL
+GA=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows "$SW" OS7 3.5 2.25)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+GB=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows "$SW" OS8 2.5 4.75)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$GA" ] && [ -n "$GB" ] || fail "8g: the documents were not created"
+# the fixture moves the documents' dates into the two closed past years (the periods of both years are closed, so the years can be closed)
+"${P[@]}" -c "update public.stock_openings o set entry_date = (select (min(start_date) + interval '1 day')::date from public.fiscal_years where company_id = '$SC' and start_date = (select min(start_date) from public.fiscal_years where company_id = '$SC') + interval '1 year') where id = '$GA';
+              update public.stock_openings o set entry_date = (select (min(start_date) + interval '1 day')::date from public.fiscal_years where company_id = '$SC') where id = '$GB'" >/dev/null || fail "8g date fixture"
+YA=$("${P[@]}" -c "select f.id from public.fiscal_years f join public.stock_openings o on o.id = '$GA' and o.entry_date between f.start_date and f.end_date where f.company_id = '$SC'")
+YB=$("${P[@]}" -c "select f.id from public.fiscal_years f join public.stock_openings o on o.id = '$GB' and o.entry_date between f.start_date and f.end_date where f.company_id = '$SC'")
+[ -n "$YA" ] && [ -n "$YB" ] && [ "$YA" != "$YB" ] || fail "8g: the two years were not found"
+G0=$(item_state OS7)
+# order A: the undo holds the opening lock first; the year close waits, then closes the year (the undo had checked an open year)
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$GA', 'a')::text; select pg_sleep(1.2); commit;" >"$T/g1.out" 2>"$T/g1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.fiscal_year_close('$SC', '$YA')::text; commit;" >"$T/g2.out" 2>"$T/g2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "8g order A: a session failed: $(cat "$T/g1.err" "$T/g2.err")"
+[ "$("${P[@]}" -c "select status from public.stock_openings where id = '$GA'")" = "undone" ] || fail "8g order A: the document should be undone"
+[ "$("${P[@]}" -c "select status from public.fiscal_years where id = '$YA'")" = "closed" ] || fail "8g order A: the year should be closed"
+# order B: the year close holds the lock first; the undo waits, then finds the year closed and is refused before any write
+H0=$(item_state OS8)
+"${P[@]}" -c "begin; $SCLAIMS select public.fiscal_year_close('$SC', '$YB')::text; select pg_sleep(1.2); commit;" >"$T/h1.out" 2>"$T/h1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$GB', 'b')::text; commit;" >"$T/h2.out" 2>"$T/h2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "8g order B: the year close failed: $(cat "$T/h1.err")"
+[ $r2 -ne 0 ] || fail "8g order B: the undo must be refused in a closed year"
+grep -q year_closed "$T/h2.err" || fail "8g order B: the refusal should be year_closed: $(cat "$T/h2.err")"
+[ "$("${P[@]}" -c "select status from public.stock_openings where id = '$GB'")" = "posted" ] || fail "8g order B: the document should still be posted"
+[ "$(item_state OS8)" = "$H0" ] || fail "8g order B: OS8 must be unchanged"
+os_ledger "8g"
+echo "ok - 8g: opening stock, undo vs fiscal_year_close of the document's year in both orders: the undo before the close succeeds, after it is refused (year_closed) with nothing written, the ledger ties"

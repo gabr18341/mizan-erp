@@ -50,7 +50,11 @@
 --     already undone and every opening_reversal move: documents that share an item are undone newest first, and an undone
 --     document never blocks an older one; a real move (sale, transfer, count, receipt) still blocks. The entry is reversed with private.reverse_journal
 --     (unchanged: it refuses only year_close and, without its flag, opening; journal_reverse still refuses every non-manual entry),
---     dated today, so opening_balance nets to zero for the document. The document stays as history (status 'undone'); already_opened
+--     dated today, so opening_balance nets to zero for the document. O12: refused when the fiscal year of the document's entry date
+--     is closed (VALIDATION_FAILED period/year_closed, the code the period-reopen RPC already uses), checked under the opening lock.
+--     Speed (P1, fix round 3): every query of the undo and re-open paths is index-backed (see the audit in the report): the engine's
+--     'reversed already?' probe uses the partial unique index stock_moves_reversal_line_uidx, the batch probes carry the item. The undo
+--     rate limit (10 per hour per company) bounds how many stacked files can be undone in a row. The document stays as history (status 'undone'); already_opened
 --     ignores undone documents; batches the document created stay.
 --  J. Speed: the row checker is linear (arrays, no per-row jsonb rebuilds; duplicates and already_opened are one set-based pass
 --     after the loop). Each RPC carries `set statement_timeout = '15s'`. That setting takes effect ONLY through PostgREST, which hoists a
@@ -263,9 +267,9 @@ begin
           v_btfound := found;
           if v_btfound and v_exp is not null and v_bt.expiry_date is distinct from v_exp then
             -- a batch only the undone documents touched (their openings and reversals) takes the corrected date (R29)
-            if exists (select 1 from public.stock_moves m where m.company_id = p_company and m.batch_id = v_bt.id)
+            if exists (select 1 from public.stock_moves m where m.company_id = p_company and m.item_id = v_item.id and m.batch_id = v_bt.id)
                and not exists (select 1 from public.stock_moves m
-                                where m.company_id = p_company and m.batch_id = v_bt.id
+                                where m.company_id = p_company and m.item_id = v_item.id and m.batch_id = v_bt.id
                                   and not (m.source_type in ('opening_stock', 'opening_stock_undo')
                                            and exists (select 1 from public.stock_openings o
                                                         where o.company_id = p_company and o.id = m.source_id and o.status = 'undone'))) then
@@ -334,6 +338,16 @@ begin
                                             order by (e ->> 'row')::int) as rn
                     from unnest(v_outs) e) o) x
    where x.code is not null;
+
+  -- one batch, one expiry date per payload: a later row with another date than the first dated row of the same (item, batch_no) conflicts
+  -- (no silent last-row-wins, for new batches and corrected ones alike)
+  v_post := v_post || coalesce((
+    select array_agg(jsonb_build_object('row', y.rw, 'field', 'expiry_date', 'code', 'conflict') order by y.rw)
+      from (select o.rw, o.ex, first_value(o.ex) over (partition by o.it, o.bno order by o.rw) as fe
+              from (select (e ->> 'row')::int as rw, (e ->> 'item_id')::uuid as it, e ->> 'batch_no' as bno, (e ->> 'expiry_date')::date as ex
+                      from unnest(v_outs) e
+                     where e ->> 'batch_no' is not null and e ->> 'expiry_date' is not null) o) y
+     where y.ex <> y.fe), '{}');
 
   select coalesce(jsonb_agg(t.e order by (t.e ->> 'row')::int, t.n), '[]'::jsonb) into v_all
     from unnest(v_errs || v_post) with ordinality t(e, n);
@@ -573,13 +587,13 @@ begin
 
   -- ---------------------------------------------------------------- batches, moves
   select array_agg(distinct (r ->> 'item_id')::uuid) into v_items from jsonb_array_elements(v_res -> 'rows') r;
+  select count(distinct r ->> 'batch_id')::int into v_fixed from jsonb_array_elements(v_res -> 'rows') r where (r ->> 'fix_expiry')::boolean;
 
   for v_row in select e from jsonb_array_elements(v_res -> 'rows') e order by (e ->> 'row')::int loop
     v_bt := (v_row ->> 'batch_id')::uuid;
     if v_bt is not null and (v_row ->> 'fix_expiry')::boolean then
       update public.batches b set expiry_date = (v_row ->> 'expiry_date')::date, updated_by = auth.uid()
-       where b.company_id = p_company_id and b.id = v_bt;
-      v_fixed := v_fixed + 1;
+       where b.company_id = p_company_id and b.id = v_bt and b.expiry_date is distinct from (v_row ->> 'expiry_date')::date;
     end if;
     if v_bt is null and v_row ->> 'batch_no' is not null then
       insert into public.batches (company_id, item_id, batch_no, expiry_date, created_by, updated_by)
@@ -630,7 +644,7 @@ grant execute on function public.opening_stock_apply(uuid, jsonb) to authenticat
 -- ================================================================ opening_stock_undo
 -- The correction path (decision I). Owner only; reason 1..400 characters. Result {id, status:'undone', undo_entry_id, moves, items}.
 -- Errors: INSUFFICIENT_PERMISSION {permission: owner | inventory.opening | inventory.cost.view}, BRANCH_OUT_OF_SCOPE, NOT_FOUND,
--- DOCUMENT_NOT_DRAFT {status} (already undone), VALIDATION_FAILED {reason/invalid | opening_id/invalid | opening_id/not_reversible
+-- DOCUMENT_NOT_DRAFT {status} (already undone), VALIDATION_FAILED {period/year_closed (O12) | reason/invalid | opening_id/invalid | opening_id/not_reversible
 -- {reason: later_move | cost_difference | negative_before, item_id}}, PERIOD_CLOSED (today's period), RATE_LIMITED.
 create or replace function public.opening_stock_undo(p_company_id uuid, p_opening_id uuid, p_reason text)
 returns jsonb
@@ -687,6 +701,13 @@ begin
   for v_bid in select distinct b from unnest(v_doc.branch_ids) b loop
     perform private.authorize(p_company_id, 'inventory.opening', v_bid);
   end loop;
+  -- O12: a closed fiscal year is final. Checked under the opening lock (fiscal_year_close takes the same lock, so a closing cannot race
+  -- this check) and before anything is written. The project's code for it is VALIDATION_FAILED {field:'period', code:'year_closed'}.
+  if exists (select 1 from public.fiscal_years f
+              where f.company_id = p_company_id and f.status = 'closed' and v_doc.entry_date between f.start_date and f.end_date) then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'period', 'code', 'year_closed')))::text;
+  end if;
 
   select array_agg(distinct m.item_id), max(m.created_at) into v_items, v_last
     from public.stock_moves m
@@ -734,7 +755,7 @@ begin
     select m.id as move_id, m.branch_id, m.warehouse_id, m.item_id, m.batch_id, m.qty, c.cost_amount
       from public.stock_moves m join public.stock_move_costs c on c.company_id = m.company_id and c.move_id = m.id
      where m.company_id = p_company_id and m.source_type = 'opening_stock' and m.source_id = v_doc.id and m.move_type = 'opening'
-     order by m.created_at desc, m.id
+     order by m.created_at desc, m.id desc
   loop
     v_res := private.apply_stock_move(p_company_id, v_mv.branch_id, v_mv.warehouse_id, v_mv.item_id, v_mv.batch_id, - v_mv.qty, null,
                'opening_reversal', 'opening_stock_undo', v_doc.id, v_mv.move_id, now(), v_mv.cost_amount);
