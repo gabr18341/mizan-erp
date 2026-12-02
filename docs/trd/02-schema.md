@@ -100,11 +100,12 @@ stock_moves         company_id, branch_id, warehouse_id, item_id, batch_id null,
                     -- لا عمود تكلفة هنا (انظر stock_move_costs)؛ لا تعديل ولا حذف (trigger حارس STOCK_MOVE_IMMUTABLE)
 stock_move_costs    move_id primary → stock_moves, company_id, unit_cost_base numeric(30,10),
                     cost_amount numeric(20,2) default 0,   -- ما يرحّله المستند إلى inventory لهذه الحركة: + مدين، − دائن
+                    avg_cost_before, last_cost_before numeric(30,10) null,   -- متوسط الصنف وآخر تكلفته قبل الحركة (R29): يستعيدهما opening_reversal؛ تُسقطهما audit_strip
                     cost_diff_amount numeric(20,2) default 0, journal_entry_id null → journal_entries
                     -- T003 Task 3: تكلفة الحركة في جدول منفصل لأن RLS لا يخفي عموداً: السياسة تشترط inventory.cost.view
                     -- ورؤية الحركة (نطاق الفرع). cost_diff_amount ≠ 0 ⇔ journal_entry_id ≠ null (قيد فرق التكلفة)
 v_stock_moves_costed  view (security_invoker): stock_moves + stock_move_costs، بشرط inventory.cost.view
-stock_openings      id, company_id, status ('posted'|'undone'), entry_date, row_count (1..2000), rows_hash, branch_ids uuid[], journal_entry_id → journal_entries,
+stock_openings      id, company_id, status ('posted'|'undone'), entry_date, row_count (1..1000), rows_hash, branch_ids uuid[], journal_entry_id → journal_entries,
                     client_request_id, created_at, created_by, undone_at, undone_by, undone_reason, undo_entry_id → journal_entries
                     -- رأس مستند المخزون الافتتاحي (T003 Task 4): بلا أي عمود تكلفة؛ rows_hash بصمة الصفوف بتكلفتها (اسمها *_hash فيُسقطها audit_strip)
                     -- قراءة لمن يملك inventory.opening و inventory.cost.view معاً ويصل إلى كل فروع branch_ids؛ لا كتابة؛ فريد (company_id, client_request_id) حين لا يكون null

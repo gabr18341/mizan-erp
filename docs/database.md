@@ -470,6 +470,8 @@ erDiagram
         numeric unit_cost_base "محمي: inventory.cost.view"
         numeric cost_amount "ما يرحّله المستند إلى المخزون: + مدين / - دائن"
         numeric cost_diff_amount "قيد فرق التكلفة: + مدين cogs"
+        numeric avg_cost_before "متوسط الصنف قبل الحركة (محمي)"
+        numeric last_cost_before "آخر تكلفة قبل الحركة (محمي)"
         uuid journal_entry_id FK
     }
     stock_openings {

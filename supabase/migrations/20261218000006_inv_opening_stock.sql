@@ -4,7 +4,7 @@
 -- No earlier function is redefined. No onboarding change, nothing is created for existing companies: no BACKFILL block.
 -- Decisions:
 --  A. Payload: p_rows is the array of rows {warehouse_code, item_code, unit, qty, unit_cost, batch_no?, expiry_date?}, or the object
---     {request_id?, rows:[...]} (the T002 voucher/journal request_id pattern; other keys => {field:<key>, code:'unknown'}). 1..2000 rows (fix round 1: the largest of 5000 / 2000 / 1000 whose apply finishes in 4 s locally; 5000 took 4.0-4.3 s).
+--     {request_id?, rows:[...]} (the T002 voucher/journal request_id pattern; other keys => {field:<key>, code:'unknown'}). 1..1000 rows (fix round 2, R29: 2000 rows took 8.2 s on CI-class hardware, which is the default 8 s limit of the authenticated role; 1000 rows take about 4 s there, so the cap stays safe even where the function's own setting is not applied).
 --     warehouse_code: exact code of a normal, active warehouse (the transit warehouse => 'transit'); item_code: case-insensitive, a
 --     stock, active item; unit: the name_ar (or name_en, case-insensitive) of one of the item's units; qty > 0, at most 6 decimals,
 --     and qty x factor must fit 6 decimals; unit_cost >= 0 (explicit zero allowed), at most 6 decimals, per ROW unit. A batch-tracked
@@ -43,13 +43,22 @@
 --     VALIDATION_FAILED {field:'opening_id', code:'not_reversible', reason, item_id} (first item by id; no cost figure). The stock is
 --     reversed move by move with move_type 'opening_reversal' (a new issue-only type: none of sale / purchase_return / transfer_out /
 --     write_off means "undo a receipt") using the engine's exact issue (p_cost_amount = the original cost_amount, the same quantity),
---     so value and quantity return exactly and the average is V / Q again; the entry is reversed with private.reverse_journal
+--     so value and quantity return exactly, and the average and the last cost are RESTORED to what the item had before each
+--     opening move (the engine records them on the move's cost row and puts them back; R29, so the typo cost of an undone opening
+--     into empty stock is gone and the next cost-less receipt is ZERO_COST again). Each reversal names the move it undoes
+--     (source_line_id); the reversals run newest move first. The later-move rule (R29) ignores every move of documents that are
+--     already undone and every opening_reversal move: documents that share an item are undone newest first, and an undone
+--     document never blocks an older one; a real move (sale, transfer, count, receipt) still blocks. The entry is reversed with private.reverse_journal
 --     (unchanged: it refuses only year_close and, without its flag, opening; journal_reverse still refuses every non-manual entry),
 --     dated today, so opening_balance nets to zero for the document. The document stays as history (status 'undone'); already_opened
 --     ignores undone documents; batches the document created stay.
 --  J. Speed: the row checker is linear (arrays, no per-row jsonb rebuilds; duplicates and already_opened are one set-based pass
---     after the loop). Each RPC carries `set statement_timeout = '15s'` (PostgREST hoists it, as for the report RPCs). Cap: see
---     v_max in the RPCs. Rows are checked after the items are locked (apply), so kind / active / batch tracking / unit factor cannot
+--     after the loop). Each RPC carries `set statement_timeout = '15s'`. That setting takes effect ONLY through PostgREST, which hoists a
+--     function's settings into the request transaction (as for the report RPCs); PostgreSQL itself arms the statement timer before
+--     the function's SET applies, so a direct connection is bound by its role's 8 s. That is why the cap is 1000, not more.
+--     Expiry correction (R29): a re-opened batch whose every move belongs to undone documents (their openings and reversals) takes
+--     the new row's expiry date (audited by the batches trigger); any other existing batch with a different date: expiry_date/conflict.
+--     Cap: see v_max in the RPCs. Rows are checked after the items are locked (apply), so kind / active / batch tracking / unit factor cannot
 --     change under the check.
 --  H. The document has no draft stage: apply validates and posts in one transaction, so there is no status to transition; the
 --     advisory lock + the request_id unique index + already_opened make a double click safe. (Undo adds the 'undone' status.)
@@ -60,7 +69,7 @@ create table public.stock_openings (
   company_id        uuid not null references public.companies (id) on delete restrict,
   status            text not null default 'posted' check (status in ('posted', 'undone')),
   entry_date        date not null,
-  row_count         int not null check (row_count between 1 and 2000),
+  row_count         int not null check (row_count between 1 and 1000),
   rows_hash         text not null check (rows_hash ~ '^[0-9a-f]{32}$'),
   branch_ids        uuid[] not null check (cardinality(branch_ids) >= 1),   -- the branches of the document's warehouses (read scope)
   journal_entry_id  uuid,
@@ -135,6 +144,7 @@ declare
   v_exp date;
   v_bt public.batches%rowtype;
   v_btfound boolean;
+  v_fixexp boolean;
   v_amount numeric;
   v_all jsonb;
 begin
@@ -148,7 +158,7 @@ begin
     -- every per-row variable starts empty: nothing of an earlier row may leak into this one (fix round 1, I1)
     v_wh := null; v_wfound := false; v_item := null; v_ifound := false; v_unit := null; v_factor := null; v_txt := null;
     v_qty := null; v_cost := null; v_base := null; v_cbase := null; v_bno := null; v_exp := null; v_bt := null; v_btfound := false;
-    v_amount := null;
+    v_fixexp := false; v_amount := null;
 
     if jsonb_typeof(v_row) <> 'object' then
       v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'row', 'code', 'invalid'));
@@ -252,7 +262,17 @@ begin
           select * into v_bt from public.batches b where b.company_id = p_company and b.item_id = v_item.id and b.batch_no = v_bno;
           v_btfound := found;
           if v_btfound and v_exp is not null and v_bt.expiry_date is distinct from v_exp then
-            v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'expiry_date', 'code', 'conflict'));
+            -- a batch only the undone documents touched (their openings and reversals) takes the corrected date (R29)
+            if exists (select 1 from public.stock_moves m where m.company_id = p_company and m.batch_id = v_bt.id)
+               and not exists (select 1 from public.stock_moves m
+                                where m.company_id = p_company and m.batch_id = v_bt.id
+                                  and not (m.source_type in ('opening_stock', 'opening_stock_undo')
+                                           and exists (select 1 from public.stock_openings o
+                                                        where o.company_id = p_company and o.id = m.source_id and o.status = 'undone'))) then
+              v_fixexp := true;
+            else
+              v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'expiry_date', 'code', 'conflict'));
+            end if;
           end if;
         end if;
       end if;
@@ -293,7 +313,7 @@ begin
       v_value := v_value + v_amount;
       v_outs := array_append(v_outs, jsonb_build_object('row', v_i, 'warehouse_id', v_wh.id, 'branch_id', v_wh.branch_id,
                  'item_id', v_item.id, 'track', v_item.track_batches, 'batch_no', v_bno, 'expiry_date', v_exp,
-                 'batch_id', case when v_btfound then v_bt.id end, 'base_qty', v_base, 'unit_cost_base', v_cbase));
+                 'batch_id', case when v_btfound then v_bt.id end, 'fix_expiry', v_fixexp, 'base_qty', v_base, 'unit_cost_base', v_cbase));
     end if;
   end loop;
 
@@ -333,7 +353,7 @@ returns jsonb
 language plpgsql security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
-  v_max constant int := 2000;
+  v_max constant int := 1000;
   v_rows jsonb;
   v_res jsonb;
   v_errors jsonb := '[]'::jsonb;
@@ -423,7 +443,7 @@ returns jsonb
 language plpgsql security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
-  v_max constant int := 2000;
+  v_max constant int := 1000;
   v_rows jsonb;
   v_errors jsonb := '[]'::jsonb;
   v_req uuid;
@@ -441,6 +461,7 @@ declare
   v_bt uuid;
   v_move jsonb;
   v_amt numeric;
+  v_fixed int := 0;                  -- batches whose expiry date was corrected (re-open after an undo)
   v_bt_tot jsonb := '{}'::jsonb;     -- branch id -> sum of cost_amount
   v_value numeric := 0;
   v_warn jsonb := '[]'::jsonb;
@@ -555,6 +576,11 @@ begin
 
   for v_row in select e from jsonb_array_elements(v_res -> 'rows') e order by (e ->> 'row')::int loop
     v_bt := (v_row ->> 'batch_id')::uuid;
+    if v_bt is not null and (v_row ->> 'fix_expiry')::boolean then
+      update public.batches b set expiry_date = (v_row ->> 'expiry_date')::date, updated_by = auth.uid()
+       where b.company_id = p_company_id and b.id = v_bt;
+      v_fixed := v_fixed + 1;
+    end if;
     if v_bt is null and v_row ->> 'batch_no' is not null then
       insert into public.batches (company_id, item_id, batch_no, expiry_date, created_by, updated_by)
       values (p_company_id, (v_row ->> 'item_id')::uuid, v_row ->> 'batch_no', (v_row ->> 'expiry_date')::date, auth.uid(), auth.uid())
@@ -592,7 +618,8 @@ begin
                                      client_request_id, created_by)
   values (v_doc, p_company_id, v_date, jsonb_array_length(v_rows), v_md5, v_br, v_entry, v_req, auth.uid());
   perform private.audit_event(p_company_id, 'opening_stock_apply', 'stock_openings', v_doc, null,
-    jsonb_build_object('rows', jsonb_array_length(v_rows), 'items', cardinality(v_items), 'entry_id', v_entry, 'entry_date', v_date));
+    jsonb_build_object('rows', jsonb_array_length(v_rows), 'items', cardinality(v_items), 'entry_id', v_entry, 'entry_date', v_date,
+                       'expiry_corrected', v_fixed));
 
   return jsonb_build_object('id', v_doc, 'status', 'posted', 'entry_id', v_entry, 'entry_date', v_date,
                             'rows', jsonb_array_length(v_rows), 'items', cardinality(v_items), 'value', v_value, 'warnings', v_warn);
@@ -666,9 +693,14 @@ begin
    where m.company_id = p_company_id and m.source_type = 'opening_stock' and m.source_id = v_doc.id and m.move_type = 'opening';
   perform private.lock_items(v_items);
 
-  -- reversible only while nothing came after the document (any warehouse, any batch of its items)
+  -- reversible only while nothing came after the document (any warehouse, any batch of its items). R29: the moves of documents that
+  -- are already undone (their openings) and every opening_reversal do not count: each such pair nets quantity, value, average and
+  -- last cost to exactly nothing, so an older document is undone after the newer ones.
   select m.item_id into v_bad from public.stock_moves m
    where m.company_id = p_company_id and m.item_id = any (v_items) and m.created_at > v_last
+     and m.move_type <> 'opening_reversal'
+     and not (m.source_type = 'opening_stock'
+              and exists (select 1 from public.stock_openings o where o.company_id = p_company_id and o.id = m.source_id and o.status = 'undone'))
    order by m.item_id limit 1;
   v_why := 'later_move';
   if v_bad is null then
@@ -699,13 +731,13 @@ begin
   select c.timezone into v_tz from public.companies c where c.id = p_company_id;
   v_today := (now() at time zone v_tz)::date;
   for v_mv in
-    select m.branch_id, m.warehouse_id, m.item_id, m.batch_id, m.qty, c.cost_amount
+    select m.id as move_id, m.branch_id, m.warehouse_id, m.item_id, m.batch_id, m.qty, c.cost_amount
       from public.stock_moves m join public.stock_move_costs c on c.company_id = m.company_id and c.move_id = m.id
      where m.company_id = p_company_id and m.source_type = 'opening_stock' and m.source_id = v_doc.id and m.move_type = 'opening'
      order by m.created_at desc, m.id
   loop
     v_res := private.apply_stock_move(p_company_id, v_mv.branch_id, v_mv.warehouse_id, v_mv.item_id, v_mv.batch_id, - v_mv.qty, null,
-               'opening_reversal', 'opening_stock_undo', v_doc.id, null, now(), v_mv.cost_amount);
+               'opening_reversal', 'opening_stock_undo', v_doc.id, v_mv.move_id, now(), v_mv.cost_amount);
     v_orig := v_orig + v_mv.cost_amount;
     v_rev := v_rev + (v_res ->> 'cost_amount')::numeric;
     v_n := v_n + 1;

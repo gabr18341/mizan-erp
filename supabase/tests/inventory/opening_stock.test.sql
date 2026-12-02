@@ -918,7 +918,7 @@ end $$;
 -- the cost state and the balances of every item of a company, as text (an item that was never moved counts as average 0, no last cost, value 0)
 create or replace function tests.os_snap(p_company uuid)
 returns text language sql stable as $$
-  select coalesce((select string_agg(i.code || ':' || coalesce(ic.avg_cost_base, 0)::text || ':' || coalesce(ic.last_cost_base::text, '-') || ':' || coalesce(ic.stock_value_base, 0)::text, ',' order by i.code)
+  select coalesce((select string_agg(i.code || ':' || coalesce(ic.avg_cost_base, 0::numeric)::numeric(30,10)::text || ':' || coalesce(ic.last_cost_base::text, '-') || ':' || coalesce(ic.stock_value_base, 0::numeric)::numeric(20,2)::text, ',' order by i.code)
                      from public.items i left join public.item_costs ic on ic.item_id = i.id where i.company_id = p_company and i.kind = 'stock'), '')
          || '|' ||
          coalesce((select string_agg(w.code || ':' || i.code || ':' || coalesce(b.batch_no, '-') || ':' || sb.qty::text, ',' order by w.code, i.code, b.batch_no)
@@ -1079,8 +1079,7 @@ begin
 
   d3 := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'X2', 'حبة', 3, 2.5)));
   perform tests.as_postgres();
-  v_late := tests.stk_move(c, b, w, v_x2, null, -1, null, 'transfer_out');
-  perform tests.stk_post(c, b, v_late, 'goods_in_transit');
+  perform tests.stk_send(c, b, w, (r ->> 'transit')::uuid, v_x2, 1);
   perform tests.set_claims(u);
   e := tests.inv_err(format($q$select public.opening_stock_undo(%L, %L, 'x')$q$, c, d3 ->> 'id'));
   return next is(e -> 'detail' -> 'errors' -> 0 ->> 'reason', 'later_move', 'a later transfer_out blocks');
@@ -1121,10 +1120,8 @@ begin
   -- a batch of a POSTED document keeps it too (the key is taken, and the date would be a conflict if it were free)
   v := public.opening_stock_validate(c, jsonb_build_array(
       tests.os_row(wc, 'T1', 'حبة', 1, 2, jsonb_build_object('batch_no', 'E-1', 'expiry_date', '2031-01-01'))));
-  return next ok(jsonb_array_length(v -> 'errors') = 2
-                 and (v -> 'errors') @> '[{"row":1,"field":"item","code":"already_opened"}]'::jsonb
-                 and (v -> 'errors') @> '[{"row":1,"field":"expiry_date","code":"conflict"}]'::jsonb,
-    'a batch of a posted document: already_opened and the date conflict');
+  return next is(v -> 'errors', jsonb_build_array(jsonb_build_object('row', 1, 'field', 'expiry_date', 'code', 'conflict')),
+    'a batch of a posted document keeps the date conflict (and its key is taken anyway)');
 end $$;
 
 -- ------------------------------------------------------------------ 30 m4: replaying the request_id of an undone document opens nothing

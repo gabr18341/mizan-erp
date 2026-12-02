@@ -55,14 +55,21 @@
 --     p_cost_amount (inbound only, >= 0 at money scale, excluding p_unit_cost_base, refused for the transit warehouse): the
 --     caller states the exact amount; cost_amount = it, c = round(p_cost_amount / q, 10) feeds the average and the negative-stock
 --     targets. It is how a transfer receipt takes its share of the amount sent and how a return takes back the original amount.
---     EXACT ISSUE (Task 4): p_cost_amount is also accepted on an ISSUE (not on the transit warehouse, not with p_unit_cost_base):
---     cost_amount = -p_cost_amount exactly, V -= it, A = round(V / Q, 10) when Q stays > 0, unchanged when Q reaches 0; refused with
---     cost_amount/invalid when V would go negative, Q would go negative, or Q would reach exactly 0 with V <> 0. Move type
---     'opening_reversal' (issue only) is the exact undo of an 'opening' receipt: same quantity, the original cost_amount.
+--     EXACT ISSUE (Task 4, R29): the exact amount on an ISSUE belongs to ONE move type, 'opening_reversal' (issue only), the exact
+--     undo of an 'opening' receipt; every other issue type refuses p_cost_amount (cost_amount/not_inbound), and opening_reversal
+--     requires it (cost_amount/required, and source_line_id/invalid without the reference). The reference p_source_line_id is the
+--     'opening' move being undone: same company, item, warehouse, batch, the opposite quantity, not reversed before
+--     (source_line_id/not_found | conflict). cost_amount = -p_cost_amount exactly, V -= it; refused with cost_amount/invalid when V
+--     would go negative, Q would go negative, or Q would reach exactly 0 with V <> 0. The average and the last cost are NOT
+--     recomputed: they are RESTORED to what stock_move_costs.avg_cost_before / last_cost_before recorded for the reversed move,
+--     i.e. the state of the item just before that receipt. That is exact when the reversals run newest first and nothing else
+--     moved the item in between, which is the caller's rule (opening_stock_undo): so after the pair, (V, Q, A, last cost) are what
+--     they were before the receipt, whether or not A was V / Q. Every non-transit move records avg_cost_before and
+--     last_cost_before on its cost row (cost data, stripped from audit rows with the other cost keys).
 --     REVERSAL CONTRACT: moves never change. A document that cancels a move makes the opposite move. An inbound reversal of an
 --     issue (sale_return) passes p_cost_amount = the original issue's |cost_amount| (or its prorated part; for the last partial
 --     return the remaining amount, so the parts add up exactly): the value then goes back by exactly what was posted. An
---     outbound reversal of a receipt (purchase_return, cancelling a receipt) is an issue at the CURRENT average: the document
+--     outbound reversal of a receipt (purchase_return, cancelling a receipt; not the opening_reversal above) is an issue at the CURRENT average: the document
 --     posts the difference to the original amount to its variance account itself.
 --     No error of the engine carries a cost figure: an amount, cost or average that cannot be stored is refused with
 --     VALIDATION_FAILED {field: cost_amount, code: overflow} and the average is clamped at 0 (never a CHECK violation).
@@ -187,6 +194,8 @@ create table public.stock_move_costs (
   unit_cost_base   numeric(30, 10) not null check (unit_cost_base >= 0),
   cost_amount      numeric(20, 2) not null default 0,    -- what the document posts to inventory for this move: + Dr, - Cr
   cost_diff_amount numeric(20, 2) not null default 0,    -- the cost-difference entry's amount: + Dr cogs, - Dr inventory
+  avg_cost_before  numeric(30, 10),                      -- the item's average and last cost just BEFORE this move (null: transit move);
+  last_cost_before numeric(30, 10),                      -- an opening_reversal restores them (R29)
   journal_entry_id uuid,
   unique (company_id, move_id),
   foreign key (company_id, move_id) references public.stock_moves (company_id, id) on delete restrict,
@@ -268,7 +277,7 @@ as $$
                 from jsonb_each(p_row) e
                where e.key not in ('pin_hash', 'pin_failed_count', 'pin_locked_until',
                                    'avg_cost_base', 'last_cost_base', 'unit_cost_base', 'cost_diff_amount',
-                                   'stock_value_base', 'cost_amount')
+                                   'stock_value_base', 'cost_amount', 'avg_cost_before', 'last_cost_before')
                  and e.key not like '%\_hash'), '{}'::jsonb) end;
 $$;
 revoke execute on function private.audit_strip(jsonb) from public, anon, authenticated;
@@ -294,8 +303,9 @@ end $$;
 -- cost-difference entry, in the caller's transaction. The caller has authorized the user and writes the document's own journal
 -- entry; it locks several items with private.lock_items first (the engine locks this item itself, re-entrantly).
 -- p_base_qty > 0 is a receipt, < 0 an issue (base unit, at most 6 decimals); p_unit_cost_base is the cost of a receipt (null = the
--- current average) and is ignored for an issue; p_cost_amount (appended, default null) is the exact amount of a receipt: inbound
--- only, >= 0 at money scale, mutually exclusive with p_unit_cost_base, refused for a transit-warehouse move. Arithmetic: decision C.
+-- current average) and is ignored for an issue; p_cost_amount (appended, default null) is the exact amount of a receipt (>= 0 at money
+-- scale, mutually exclusive with p_unit_cost_base, refused for a transit-warehouse move) or, for 'opening_reversal' ONLY, of the
+-- issue that undoes an 'opening' receipt (then p_source_line_id = that receipt's move; see EXACT ISSUE). Arithmetic: decision C.
 -- CALLER CONTRACT: the document posts EXACTLY result.cost_amount to the `inventory` account key for this move (positive = Dr
 -- inventory, negative = Cr inventory) and the matching other side itself; the engine posts only the cost-difference entry.
 -- A move into or out of the TRANSIT warehouse is quantity only: cost_amount 0, nothing to post. Transfers (R19, Task 5): SEND =
@@ -306,7 +316,8 @@ end $$;
 -- Returns {move_id, cost_base, cost_amount, warnings: [{code, detail}]}. cost_base and cost_amount are cost data: a public RPC
 -- that passes them on must drop them for a caller without inventory.cost.view.
 -- Errors: VALIDATION_FAILED {errors:[{field, code}]} (fields: company_id, branch_id, warehouse_id, item_id, batch_id, base_qty,
--- unit_cost_base, cost_amount (invalid | conflict | transit | overflow), move_type, source_type, source_id, at),
+-- unit_cost_base, cost_amount (invalid | conflict | not_inbound | required | transit | overflow), source_line_id (invalid | not_found |
+-- conflict: opening_reversal only), move_type, source_type, source_id, at),
 -- EXPIRED_BATCH {batch_id, expiry_date}, and whatever post_journal raises (PERIOD_CLOSED ...): the whole move is then undone.
 create or replace function private.apply_stock_move(
   p_company uuid, p_branch uuid, p_warehouse uuid, p_item uuid, p_batch uuid, p_base_qty numeric,
@@ -342,6 +353,8 @@ declare
   v_policy text;
   v_cost_null boolean := p_unit_cost_base is null;
   v_transit boolean := false;   -- the move is into or out of the transit warehouse: quantity only
+  v_line_costs public.stock_move_costs%rowtype;   -- opening_reversal: the cost row of the move being reversed
+  v_restore boolean := false;   -- opening_reversal: restore the average and the last cost of before that move
 begin
   -- ---------------------------------------------------------------- shape
   if p_company is null then
@@ -375,6 +388,16 @@ begin
       v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'conflict');
     elsif p_cost_amount < 0 or p_cost_amount <> round(p_cost_amount, 2) or p_cost_amount >= 1000000000000000000 then
       v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'invalid');
+    elsif p_base_qty < 0 and p_move_type is distinct from 'opening_reversal' then
+      v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'not_inbound');
+    end if;
+  end if;
+  if p_move_type = 'opening_reversal' and p_base_qty < 0 then
+    if p_cost_amount is null then
+      v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'required');
+    end if;
+    if p_source_line_id is null then
+      v_errors := v_errors || jsonb_build_object('field', 'source_line_id', 'code', 'invalid');
     end if;
   end if;
   if jsonb_array_length(v_errors) > 0 then
@@ -419,6 +442,23 @@ begin
   if jsonb_array_length(v_errors) > 0 then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  -- the reversed move (opening_reversal): an 'opening' move of this item, warehouse and batch with the opposite quantity, not reversed yet
+  if p_move_type = 'opening_reversal' then
+    select c.* into v_line_costs
+      from public.stock_moves m join public.stock_move_costs c on c.company_id = m.company_id and c.move_id = m.id
+     where m.company_id = p_company and m.id = p_source_line_id and m.move_type = 'opening' and m.item_id = p_item
+       and m.warehouse_id = p_warehouse and m.batch_id is not distinct from p_batch and m.qty = - p_base_qty;
+    if not found then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'source_line_id', 'code', 'not_found')))::text;
+    end if;
+    if exists (select 1 from public.stock_moves m where m.company_id = p_company and m.move_type = 'opening_reversal' and m.source_line_id = p_source_line_id) then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'source_line_id', 'code', 'conflict')))::text;
+    end if;
+    v_restore := true;
   end if;
 
   select c.timezone into v_tz from public.companies c where c.id = p_company;
@@ -468,7 +508,7 @@ begin
           raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
             detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'cost_amount', 'code', 'invalid')))::text;
         end if;
-        v_avg := case when v_q - v_n > 0 then greatest(round(v_val_new / (v_q - v_n), 10), 0) else v_a end;
+        v_avg := coalesce(v_line_costs.avg_cost_before, v_a);   -- restored, not recomputed (R29)
       else
       if v_a = 0 and v_cost.last_cost_base is null then
         v_warnings := v_warnings || jsonb_build_object('code', 'ZERO_COST', 'detail', jsonb_build_object('item_id', p_item));
@@ -550,7 +590,9 @@ begin
     update public.item_costs ic
        set avg_cost_base = v_avg,
            stock_value_base = v_val_new,
-           last_cost_base = case when v_in and not v_cost_null then v_c else ic.last_cost_base end,
+           last_cost_base = case when v_in and not v_cost_null then v_c
+                                 when v_restore then v_line_costs.last_cost_before
+                                 else ic.last_cost_base end,
            updated_at = now()
      where ic.item_id = p_item and ic.company_id = p_company;
   end if;
@@ -566,8 +608,10 @@ begin
                                   jsonb_build_object('account_key', 'cogs', 'credit', v_diff)) end);
   end if;
 
-  insert into public.stock_move_costs (move_id, company_id, unit_cost_base, cost_amount, cost_diff_amount, journal_entry_id)
-  values (v_move, p_company, v_c, v_amt, - v_diff, v_entry);
+  insert into public.stock_move_costs (move_id, company_id, unit_cost_base, cost_amount, cost_diff_amount, journal_entry_id,
+                                       avg_cost_before, last_cost_before)
+  values (v_move, p_company, v_c, v_amt, - v_diff, v_entry,
+          case when v_transit then null else v_a end, case when v_transit then null else v_cost.last_cost_base end);
 
   if not v_in and v_bal < 0 then
     v_warnings := v_warnings || jsonb_build_object('code', 'NEGATIVE_STOCK',

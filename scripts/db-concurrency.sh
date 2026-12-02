@@ -376,3 +376,57 @@ grep -q DOCUMENT_NOT_DRAFT "$T/d2.err" || fail "8d: the refusal should be DOCUME
 [ "$("${P[@]}" -c "select undone_reason from public.stock_openings where id = '$DOC3'")" = "a" ] || fail "8d: the first session's reason should be stored"
 os_ties "8d" 3 6
 echo "ok - 8d: opening stock, two undos of one document at once: one wins, the other gets DOCUMENT_NOT_DRAFT, reversed once, the ledger ties"
+# 8e/8f. documents that share an item, undone from two sessions at once (R29): undo of the newer one racing undo of the older one
+"${P[@]}" <<SQL || fail "8e fixture"
+do \$\$
+declare v_u uuid; v_b uuid;
+begin
+  select id into v_u from public.units where company_id = '$SC' and name_ar = 'حبة';
+  select id into v_b from public.branches where company_id = '$SC' order by created_at limit 1;
+  insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values ('$SC', v_b, 'W-E2', 'مخزن هـ2', 'normal');
+  insert into public.items (company_id, code, name_ar, base_unit_id) values ('$SC', 'OS5', 'OS5', v_u), ('$SC', 'OS6', 'OS6', v_u);
+  insert into public.item_units (company_id, item_id, unit_id, factor)
+    select '$SC', i.id, v_u, 1 from public.items i where i.company_id = '$SC' and i.code in ('OS5', 'OS6');
+end \$\$;
+SQL
+os_ledger() { # $1 label
+  [ "$("${P[@]}" -c "select (select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id where l.company_id = '$SC' and a.system_key = 'inventory') = (select coalesce(sum(stock_value_base), 0) from public.item_costs where company_id = '$SC')")" = "t" ] || fail "$1: ledger(inventory) != sum(stock_value_base)"
+  [ "$("${P[@]}" -c "select count(*) from public.item_costs ic where ic.company_id = '$SC' and ((ic.stock_value_base = 0) <> ((select coalesce(sum(sb.qty), 0) from public.stock_balances sb where sb.item_id = ic.item_id) = 0)) ")" = "0" ] || fail "$1: value and quantity disagree about being zero"
+}
+item_state() { "${P[@]}" -c "select coalesce(ic.avg_cost_base, 0)::numeric(30,10)::text || '/' || coalesce(ic.last_cost_base::numeric(30,10)::text, '-') || '/' || coalesce(ic.stock_value_base, 0)::numeric(20,2)::text || '/' || coalesce((select sum(qty) from public.stock_balances sb where sb.item_id = i.id), 0)::numeric(20,6)::text from public.items i left join public.item_costs ic on ic.item_id = i.id where i.company_id = '$SC' and i.code = '$1'"; }
+open_rows() { echo "jsonb_build_array(jsonb_build_object('warehouse_code','$1','item_code','$2','unit','حبة','qty',$3,'unit_cost',$4))"; }
+# 8e. OS5: D1 in SW, D2 in W-E2. undo(D1) first while D2 is posted: refused (later_move); the undo of D2 from the other session succeeds either way
+E0=$(item_state OS5)
+E1=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows "$SW" OS5 4.5 7.77)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+E2=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows W-E2 OS5 2.25 3.4567)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$E1" ] && [ -n "$E2" ] || fail "8e: the two documents were not created"
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$E1', 'a')::text; select pg_sleep(1.2); commit;" >"$T/e1.out" 2>"$T/e1.err" & p1=$!
+sleep 0.3
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$E2', 'b')::text; commit;" >"$T/e2.out" 2>"$T/e2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+# whichever got the opening lock first: if the undo of D1 went first it was refused (D2 posted); the undo of D2 then succeeded.
+# if the undo of D2 went first, the undo of D1 succeeded after it. Both end states are consistent: check which one happened.
+S1=$("${P[@]}" -c "select status from public.stock_openings where id = '$E1'"); S2=$("${P[@]}" -c "select status from public.stock_openings where id = '$E2'")
+[ "$S2" = "undone" ] || fail "8e: D2 (the newer) must be undone, got $S2 ($(cat "$T/e2.err"))"
+if [ "$r1" -ne 0 ]; then
+  grep -q not_reversible "$T/e1.err" || fail "8e: the refusal of D1 should be not_reversible: $(cat "$T/e1.err")"
+  [ "$S1" = "posted" ] || fail "8e: D1 refused but its status is $S1"
+else
+  [ "$S1" = "undone" ] || fail "8e: D1 succeeded but its status is $S1"
+  [ "$(item_state OS5)" = "$E0" ] || fail "8e: both undone, OS5 should be as before: $(item_state OS5) vs $E0"
+fi
+os_ledger "8e"
+echo "ok - 8e: opening stock, undo of the older and the newer document of one item from two sessions: no deadlock, the older is refused (later_move) or follows the newer, the ledger ties"
+# 8f. OS6, the same documents, but the undo of the NEWER one holds the lock first and the undo of the older one waits behind it: both succeed, exactly as before
+F0=$(item_state OS6)
+F1=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows "$SW" OS6 4.5 7.77)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+F2=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows W-E2 OS6 2.25 3.4567)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$F2', 'b')::text; select pg_sleep(1.2); commit;" >"$T/f2.out" 2>"$T/f2.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$F1', 'a')::text; commit;" >"$T/f1.out" 2>"$T/f1.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "8f: a session failed: $(cat "$T/f1.err" "$T/f2.err")"
+[ "$(item_state OS6)" = "$F0" ] || fail "8f: OS6 should be exactly as before both documents: $(item_state OS6) vs $F0"
+[ "$("${P[@]}" -c "select count(*) from public.stock_openings where id in ('$F1', '$F2') and status = 'undone'")" = "2" ] || fail "8f: both documents should be undone"
+os_ledger "8f"
+echo "ok - 8f: opening stock, undo of the newer document holding the lock and the older one waiting: both succeed, no deadlock, the item is exactly as before, the ledger ties"
