@@ -114,6 +114,24 @@
     "security_definer": true
   },
   {
+    "name": "import_items_apply",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_items_validate",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "item_category_upsert",
+    "args": "p_company_id uuid, p_category jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "item_lookup",
     "args": "p_company_id uuid, p_query text, p_branch_id uuid, p_price_list_id uuid",
     "returns": "jsonb",
@@ -240,6 +258,12 @@
     "security_definer": true
   },
   {
+    "name": "report_expiry",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_fx_differences",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -252,6 +276,12 @@
     "security_definer": true
   },
   {
+    "name": "report_goods_in_transit",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_income_statement",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -259,6 +289,36 @@
   },
   {
     "name": "report_interbranch",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_item_card",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_low_stock",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_negative_stock",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_stock_balances",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_stock_valuation",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
@@ -386,6 +446,12 @@
   {
     "name": "terminal_revoke",
     "args": "p_company_id uuid, p_terminal_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "unit_upsert",
+    "args": "p_company_id uuid, p_unit jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

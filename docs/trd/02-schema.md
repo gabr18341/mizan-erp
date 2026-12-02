@@ -234,10 +234,14 @@ subscription_events company_id, event ('activated','extended','suspended','note'
 ## 7. الاستيراد
 
 ```text
-import_jobs         company_id, kind, file_name, row_count, status ('validated','applied','failed'),
-                    errors jsonb, created_by
+import_jobs         id, company_id, kind, file_name (≤ 200)، row_count, status ('validated','applied','failed'),
+                    rows_hash (md5 للصفوف)، client_request_id (request_id)، errors jsonb, result jsonb,
+                    created_at, created_by                          -- unique (company_id, id)
 ```
-- الواجهة تقرأ الملف وترسل صفوفاً JSON إلى `import_<kind>_validate` ثم `import_<kind>_apply` (حتى 5,000 صف لكل استدعاء **[قرار تقني]**).
+- الواجهة تقرأ الملف وترسل صفوفاً JSON إلى `import_<kind>_validate` ثم `import_<kind>_apply`. **[قرار تقني]** حد الصفوف يتبع نوع الاستيراد: استيراد الأصناف `import_items_*` حتى **2000 صف و30000 «مدخل»** (أصناف + وحدات + باركودات + أسعار) للاستدعاء الواحد، لأن كل صف مكتوب يُدقَّق (~0.1 مللي ثانية) ويجب أن يكتمل التطبيق بثوانٍ قليلة (TRD 03 §5.7)؛ الملف الأكبر يُقسَّم على استدعاءات.
+- صف واحد في `import_jobs` لكل استيراد **مطبَّق** (`kind = 'import_items'`)؛ التحقق (`validate`) لا يكتب. `unique (company_id, kind, client_request_id)` للمفتاح الاختياري (إعادة إرسال بلا تكرار). `result` أعداد فقط (صفوف، أصناف، تصنيفات، وحدات، باركودات، أسعار) بلا أي رقم تكلفة.
+- RLS مفروضة (`force`): القراءة لمن له `inventory.items.manage`؛ لا منح كتابة مباشرة (الكتابة من الـRPC فقط)؛ مشغّل التدقيق مفعّل، وحدث `import_items_apply` يذكر الأعداد فقط.
+- فهارس T003 Task 8 الجزئية للتقارير: `stock_transfers_sent_idx (company_id, sent_at, id) where status = 'sent'` (البضاعة في الطريق)، `batches_company_expiry_idx (company_id, expiry_date) where expiry_date is not null` (الصلاحية)، `stock_balances_negative_idx (company_id, warehouse_id, item_id) where qty < 0` (المخزون السالب).
 
 ## 8. الفهارس الإلزامية (فحص في CI)
 - كل `company_id` (غالباً كأول عمود في فهرس مركّب).

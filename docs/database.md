@@ -167,9 +167,15 @@ erDiagram
     import_jobs {
         uuid id PK
         uuid company_id FK
-        text kind
+        text kind "import_items (T003 Task 8)"
+        text file_name "اختياري، حتى 200 حرف"
         text status "validated / applied / failed"
+        int row_count
+        text rows_hash "md5 للصفوف (إعادة الإرسال)"
+        uuid client_request_id "request_id (فريد لكل شركة ونوع)"
         jsonb errors
+        jsonb result "أعداد فقط، بلا تكلفة"
+        uuid created_by
     }
     audit_log {
         bigint id PK "audit.log"

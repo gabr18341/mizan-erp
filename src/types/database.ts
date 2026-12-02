@@ -342,6 +342,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"import_jobs": {
+                  Row: {
+                    "client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"errors": NonNullable<Json>,"file_name": string | null,"id": string,"kind": string,"result": NonNullable<Json>,"row_count": number,"rows_hash": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"errors"?: NonNullable<Json>,"file_name"?: string | null,"id"?: string,"kind": string,"result"?: NonNullable<Json>,"row_count": number,"rows_hash": string,"status"?: string
+                  }
+                  Update: {
+                    "client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"errors"?: NonNullable<Json>,"file_name"?: string | null,"id"?: string,"kind"?: string,"result"?: NonNullable<Json>,"row_count"?: number,"rows_hash"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "import_jobs_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"item_barcodes": {
                   Row: {
                     "barcode": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"item_id": string,"item_unit_id": string,"updated_at": string,"updated_by": string | null
@@ -1641,6 +1661,15 @@ isOneToOne: false
 "fiscal_year_close":
 { Args: { "p_company_id": string,"p_year_id": string }; Returns: Json
                            },
+"import_items_apply":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"import_items_validate":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"item_category_upsert":
+{ Args: { "p_category": Json,"p_company_id": string }; Returns: Json
+                           },
 "item_lookup":
 { Args: { "p_branch_id": string,"p_company_id": string,"p_price_list_id"?: string,"p_query": string }; Returns: Json
                            },
@@ -1704,17 +1733,38 @@ isOneToOne: false
 "report_cash_movement":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"report_expiry":
+{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+                           },
 "report_fx_differences":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_general_ledger":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"report_goods_in_transit":
+{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+                           },
 "report_income_statement":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_interbranch":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_item_card":
+{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+                           },
+"report_low_stock":
+{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+                           },
+"report_negative_stock":
+{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+                           },
+"report_stock_balances":
+{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+                           },
+"report_stock_valuation":
+{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
                            },
 "report_tax":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
@@ -1778,6 +1828,9 @@ isOneToOne: false
                            },
 "terminal_revoke":
 { Args: { "p_company_id": string,"p_terminal_id": string }; Returns: Json
+                           },
+"unit_upsert":
+{ Args: { "p_company_id": string,"p_unit": Json }; Returns: Json
                            },
 "voucher_cancel":
 { Args: { "p_company_id": string,"p_reason": string,"p_voucher_id": string }; Returns: Json
