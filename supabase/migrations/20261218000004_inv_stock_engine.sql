@@ -76,7 +76,8 @@
 --     last_cost_before on its cost row (cost data, stripped from audit rows with the other cost keys).
 --     WRITE_OFF_REVERSAL (Task 7 round 2, owner decision O15): an INBOUND type, the exact undo of a 'write_off' made by a stock write-off
 --     document. Like sale_return it is a receipt priced with p_cost_amount = the written-off line's exact original cost_amount; it
---     is refused for the transit warehouse (move_type/transit) and in the wrong direction (base_qty/wrong_direction). The batch may be expired:
+--     is refused for the transit warehouse (move_type/transit), in the wrong direction (base_qty/wrong_direction)
+--     and WITHOUT p_cost_amount (cost_amount/required, fix round 1 m-1: the exact amount is the contract, never the current average). The batch may be expired:
 --     inbound moves never check expiry.
 --     REVERSAL CONTRACT: moves never change. A document that cancels a move makes the opposite move. An inbound reversal of an
 --     issue (sale_return) passes p_cost_amount = the original issue's |cost_amount| (or its prorated part; for the last partial
@@ -440,6 +441,10 @@ begin
     elsif p_base_qty < 0 and p_move_type is distinct from 'opening_reversal' then
       v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'not_inbound');
     end if;
+  end if;
+  if p_move_type = 'write_off_reversal' and p_cost_amount is null then
+    -- the exact original cost is the contract (like opening_reversal): a reversal without it would be priced at the current average
+    v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'required');
   end if;
   if p_move_type = 'opening_reversal' and p_base_qty < 0 then
     if p_cost_amount is null then

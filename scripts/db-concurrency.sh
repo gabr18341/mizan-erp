@@ -33,7 +33,11 @@
 #  12. (T003 Task 7, round 2) stock write-offs: (a) two posts of one draft, (b) one post request_id from two sessions, (c) the last unit
 #      posted from two drafts (allow_negative_stock = false), (d) post vs cancel in both orders, (e) two reversals of one posted write-off,
 #      (f) a reversal restoring the last unit vs a sale of it, (g) two write-offs of the same two items in opposite line orders with every
-#      move paused by a fixture trigger (a real interleaving: it deadlocks without the item locks and the item ordering).
+#      move paused by a fixture trigger (a real interleaving: it deadlocks without the item locks and the item ordering),
+#      (h) (R37 I-1) an edit vs a post of one draft by NON-OWNER members (own session, version n) in both orders: the post wins and posts
+#      exactly the version it named (the edit is refused DOCUMENT_NOT_DRAFT), or the edit wins and the post is refused version/stale;
+#      (i) the same with a TOKEN: the post wins with the content the approver saw, or the edit wins and the older token is refused
+#      (bare INVALID_APPROVER) and stays unused.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -880,7 +884,7 @@ aj_draft() { # item qty [item qty] -> the draft's id (saved by the owner)
   "${P[@]}" -c "begin; $TCLAIMS select (public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array($lines))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
 }
 aj_rq() { if [ -n "${1:-}" ]; then echo "'$1'::uuid"; else echo "null::uuid"; fi; }
-aj_post() { echo "public.stock_adjustment_post('$TC', '$1', null, $(aj_rq "${2:-}"))"; }                       # draft id [request id]
+aj_post() { echo "public.stock_adjustment_post('$TC', '$1', jsonb_build_object('version', (select version from public.stock_adjustments where company_id = '$TC' and id = '$1')), $(aj_rq "${2:-}"))"; }   # draft id [request id] (the owner's own session names the version it reads)
 aj_rev() { echo "public.stock_adjustment_reverse('$TC', '$1', 'تراجع', null, $(aj_rq "${2:-}"))"; }            # posted id [request id]
 aj_cancel() { echo "public.stock_adjustment_cancel('$TC', '$1')"; }
 aj_bal() { "${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(aj_item $1)'"; }
@@ -1004,3 +1008,73 @@ wait $p1; r1=$?; wait $p2; r2=$?
 [ "$(aj_bal 3)" = "$(echo "$B3" | awk '{printf "%.6f", $1 - 2}')" ] && [ "$(aj_bal 4)" = "$(echo "$B4" | awk '{printf "%.6f", $1 - 2}')" ] || fail "12g: each item lost 2, are $(aj_bal 3) / $(aj_bal 4)"
 aj_ties "12g"
 echo "ok - 12g: two write-offs of the same two items in opposite line orders, every move paused: both commit, no deadlock, the ledger ties"
+# 12h / 12i: NON-OWNER members (a storekeeper S who drafts, a manager M with a PIN who approves): edit vs post of one draft
+"${P[@]}" <<'SQL' || fail "12h fixture"
+do $$
+declare v_c uuid; v_s uuid := gen_random_uuid(); v_m uuid := gen_random_uuid(); v_sm uuid; v_mm uuid;
+begin
+  select company into v_c from public.zz_tr;
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at) values
+    (v_s, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzajs@x.test', now(), now()),
+    (v_m, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzajm@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_s, 'zzajs'), (v_m, 'zzajm') on conflict (user_id) do nothing;
+  insert into public.company_members (company_id, user_id, role, all_branches, status) values (v_c, v_s, 'storekeeper', true, 'active') returning id into v_sm;
+  insert into public.company_members (company_id, user_id, role, all_branches, status, pin_hash)
+    values (v_c, v_m, 'branch_manager', true, 'active', extensions.crypt('4321', extensions.gen_salt('bf'))) returning id into v_mm;
+  drop table if exists public.zz_aj;
+  create table public.zz_aj (s_u uuid, s_m uuid, m_u uuid, m_m uuid);
+  insert into public.zz_aj values (v_s, v_sm, v_m, v_mm);
+end $$;
+SQL
+read -r SU SM MU MM < <("${P[@]}" -F ' ' -c "select s_u, s_m, m_u, m_m from public.zz_aj")
+aj_call() { echo "begin; select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\"}', true); select $2::text; ${3:+select pg_sleep($3);} commit;"; }   # user expr [sleep]
+aj_sdraft() { # item qty -> a draft saved by the storekeeper
+  "${P[@]}" -c "$(aj_call "$SU" "(public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array($(aj_line $1 $2)))) ->> 'id')")" | grep -E '^[0-9a-f-]{36}$'
+}
+aj_edit() { echo "public.stock_adjustment_save_draft('$TC', jsonb_build_object('id','$1','warehouse_id','$TW','reason','lost','lines',jsonb_build_array($(aj_line $2 $3))))"; }   # draft item qty
+aj_ver() { "${P[@]}" -c "select version from public.stock_adjustments where company_id = '$TC' and id = '$1'"; }
+aj_qty() { "${P[@]}" -c "select qty from public.stock_adjustment_lines where company_id = '$TC' and adjustment_id = '$1'"; }
+aj_token() { # draft -> a bound post token issued by M for S (its own committed transaction, so its created_at is real)
+  "${P[@]}" -c "$(aj_call "$SU" "(public.approval_request_v2('$TC', '$MM', '4321', 'inventory.adjust', jsonb_build_object('type','stock_write_off','id','$1','reason','post')) ->> 'approval_token')")" | grep -E '^[A-Za-z0-9_-]{43}$'
+}
+aj_two() { # session 1 (sleeps 1.5 s holding its locks), then session 2 0.4 s later: $1 = user1, $2 = expr1, $3 = user2, $4 = expr2
+  rm -f "$T"/t*.err "$T"/t*.out
+  "${P[@]}" -c "$(aj_call "$1" "$2" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  sleep 0.4
+  "${P[@]}" -c "$(aj_call "$3" "$4")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+}
+B6=$(aj_bal 6)
+# 12h-A: M posts version 1 (holds the row lock), S's edit waits and is refused: the post made exactly the content M named
+D=$(aj_sdraft 6 1) || fail "12h draft A"
+aj_two "$MU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('version', $(aj_ver $D)))" "$SU" "$(aj_edit $D 6 2)"
+tr_one_wins DOCUMENT_NOT_DRAFT "12h-A"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "posted" ] && [ "$(aj_qty $D)" = "1.000000" ] && [ "$(aj_ver $D)" = "1" ] || fail "12h-A: the post won with version 1 (qty 1), status $(aj_status $D) qty $(aj_qty $D)"
+[ "$(aj_bal 6)" = "$(echo "$B6" | awk '{printf "%.6f", $1 - 1}')" ] || fail "12h-A: exactly the named content (1) left, is $(aj_bal 6) from $B6"
+# 12h-B: S's edit goes first (holds the row lock), M's post of version 1 waits and finds version 2: version/stale, nothing written
+D=$(aj_sdraft 6 1) || fail "12h draft B"; V0=$(aj_ver $D); B6=$(aj_bal 6)
+aj_two "$SU" "$(aj_edit $D 6 2)" "$MU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('version', $V0))"
+tr_one_wins stale "12h-B"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "draft" ] && [ "$(aj_ver $D)" = "2" ] && [ "$(aj_qty $D)" = "2.000000" ] || fail "12h-B: the edit won (draft, version 2, qty 2)"
+[ "$(aj_bal 6)" = "$B6" ] && [ "$(aj_entries $D)" = "0" ] || fail "12h-B: nothing was written by the refused post"
+aj_ties "12h"
+echo "ok - 12h: an edit vs a post (non-owner members, own session, version named) in both orders: the post posts exactly the version it named, or is refused version/stale; nothing is written by the loser"
+# 12i-A: S posts with M's token (holds the row lock), S's second session edits: the edit waits and is refused
+D=$(aj_sdraft 6 1) || fail "12i draft A"; TK=$(aj_token $D) || fail "12i token A"; B6=$(aj_bal 6)
+aj_two "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TK'))" "$SU" "$(aj_edit $D 6 2)"
+tr_one_wins DOCUMENT_NOT_DRAFT "12i-A"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "posted" ] && [ "$(aj_qty $D)" = "1.000000" ] || fail "12i-A: the token post won with the content the approver saw (qty 1)"
+[ "$(aj_bal 6)" = "$(echo "$B6" | awk '{printf "%.6f", $1 - 1}')" ] || fail "12i-A: exactly 1 left the stock"
+# 12i-B: the edit goes first, the post with the token issued BEFORE it is refused (bare INVALID_APPROVER) and the token stays unused
+D=$(aj_sdraft 6 1) || fail "12i draft B"; TK=$(aj_token $D) || fail "12i token B"; B6=$(aj_bal 6)
+aj_two "$SU" "$(aj_edit $D 6 2)" "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TK'))"
+tr_one_wins INVALID_APPROVER "12i-B"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "draft" ] && [ "$(aj_ver $D)" = "2" ] || fail "12i-B: the edit won (draft, version 2)"
+[ "$(aj_bal 6)" = "$B6" ] && [ "$(aj_entries $D)" = "0" ] || fail "12i-B: nothing was written by the refused post"
+[ "$("${P[@]}" -c "select count(*) from private.approval_tokens where company_id = '$TC' and context ->> 'id' = '$D' and used_at is not null")" = "0" ] || fail "12i-B: the stale token must stay unused"
+# and a fresh token issued after the edit posts the edited content
+TK=$(aj_token $D) || fail "12i token B2"
+"${P[@]}" -c "$(aj_call "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TK'))")" >/dev/null 2>"$T/t3.err" || fail "12i-B: the new token posts: $(cat "$T/t3.err")"
+[ "$(aj_status $D)" = "posted" ] && [ "$(aj_bal 6)" = "$(echo "$B6" | awk '{printf "%.6f", $1 - 2}')" ] || fail "12i-B: the edited content (2) left the stock"
+aj_ties "12i"
+echo "ok - 12i: an edit vs a post with a TOKEN (non-owner members) in both orders: the token post makes the content the approver saw, or the older token is refused INVALID_APPROVER and unused; a new token posts the edit"

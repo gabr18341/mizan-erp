@@ -862,8 +862,9 @@ begin
     perform set_config('mizan.approver_id', '', true);
     if v_short then
       select m.role into v_role from public.company_members m where m.company_id = p_company_id and m.user_id = auth.uid() and m.status = 'active';
-      if v_role = 'owner' then
-        v_self := true;                                  -- O16: the owner approves his own shortage; no approver is recorded
+      if v_role = 'owner' and (p_approval is null or jsonb_typeof(p_approval) <> 'object' or coalesce(p_approval ->> 'token', '') = '') then
+        v_self := true;                                  -- O16: the owner approves his own shortage; no approver is recorded (only when NO token is supplied: R37 m-3,
+                                                         -- a supplied token is always verified, consumed and recorded, by the branch below)
       else
         if p_approval is null or jsonb_typeof(p_approval) <> 'object' or coalesce(p_approval ->> 'token', '') = '' then
           raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'transfer_shortage')::text;

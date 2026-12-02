@@ -32,13 +32,25 @@
 --     an unknown / used / expired / unauthorised / wrongly bound token => INVALID_APPROVER (no detail).
 --     OWNER EXCEPTION (O16): a caller whose company role is `owner` may post a draft he made and reverse what he posted with no other
 --     approver; the audit event records self_approved: true. Only the role owner; a branch_manager never self-approves.
+--  E2. An approval covers the content the approver saw (R37 I-1). stock_adjustments.version (starts at 1) goes up by one on every save that
+--     CHANGES content (warehouse, reason, note or lines; compared through a normalised md5 content_hash, so an IDENTICAL save changes nothing:
+--     no version, no new maker, no audit row), and content_changed_at (clock_timestamp()) records when. POST: (a) with a token, the token is
+--     verified and consumed FIRST and recorded as the approval (the owner exception applies only when NO token is given); a token issued
+--     (approval_tokens.created_at) before content_changed_at is refused with a bare INVALID_APPROVER (the whole call rolls back, the token
+--     is not consumed); (b) without a token (own session, the owner's self-approval included) p_approval = {"version": n} is required and
+--     must be the current version, otherwise VALIDATION_FAILED {field:'version', code:'stale'} with nothing written. The version is
+--     exposed by the save and post results. REVERSE needs no version: a posted document is immutable. Edit and post lock the same row,
+--     so one of them goes first and the other sees it.
+--  E3. REVERSE independence (R37 m-2): the approver of a reversal was not involved in the original in ANY role: not a maker (makers),
+--     not posted_by, not its approver (approved_by). The owner exception is unchanged (the owner who posted it, self_approved: true).
 --  F. Money (R17). A post makes one write_off move per line and posts EXACTLY the cost_amount the engine returns: ONE entry (source_type
 --     'stock_adjustment', the warehouse's branch), Dr inventory_loss (5113) / Cr inventory (1141), aggregated (two lines whatever the
 --     number of document lines); no value => no entry (entry_id null). The cost of every line is kept in stock_adjustment_line_costs.
 --     A reverse makes, per original line, one write_off_reversal move (inbound, engine type added in migration 04) into the same
 --     warehouse and the SAME batch (even expired) with p_cost_amount = that line's exact stored cost, and ONE mirror entry
 --     (source_type 'stock_adjustment_reversal', the reversal document's id), Dr inventory / Cr inventory_loss, aggregated, dated the
---     day of the reversal. It is allowed regardless of later moves (the stock re-enters the average like a receipt at a given
+--     day of the reversal. Every original line must have its cost row and every line must make its move, otherwise INTERNAL_ERROR
+--     and nothing is written (R37 m-1; the engine also REQUIRES p_cost_amount for write_off_reversal). It is allowed regardless of later moves (the stock re-enters the average like a receipt at a given
 --     amount; the engine posts its own stock_cost_diff / rounding entries where its rules require). A closed period => PERIOD_CLOSED
 --     (nothing is written, no number is used); a cancel posts nothing and has no period check.
 --  G. Numbering: drafts ADJ-<branch code>-<n>; reversals ADR-<branch code>-<n> (their own sequence, so the two never interleave).
@@ -68,6 +80,9 @@ create table public.stock_adjustments (
   reason             text not null check (reason in ('expired', 'damaged', 'lost', 'other')),
   note               text check (note is null or char_length(note) <= 400),     -- a reversal's note is its reason
   makers             uuid[] not null default '{}',        -- user ids that created or edited the draft's content (maker-checker)
+  version            int not null default 1 check (version >= 1),     -- +1 on every save that changes content (E2)
+  content_hash       text check (content_hash is null or content_hash ~ '^[0-9a-f]{32}$'),   -- md5 of the normalised content (warehouse, reason, note, lines)
+  content_changed_at timestamptz not null default clock_timestamp(),  -- when the content last changed (a token issued earlier is stale)
   client_request_id  uuid,                                -- save_draft creation
   request_hash       text check (request_hash is null or request_hash ~ '^[0-9a-f]{32}$'),
   post_request_id    uuid,                                -- the post of a write-off
@@ -207,6 +222,8 @@ declare
   v_n0 int;
   v_rows jsonb := '[]'::jsonb;
   v_hash text;
+  v_chash text;
+  v_same boolean := false;
   v_replay boolean := false;
 begin
   perform private.authorize(p_company_id, 'inventory.transfer');
@@ -411,44 +428,54 @@ begin
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'note', 'code', 'required');
       end if;
       if jsonb_array_length(v_errors) = v_n0 then
-        v_rows := v_rows || jsonb_build_object('line_no', v_i, 'item_id', v_item.id, 'batch_id', v_batch, 'unit_id', v_unit, 'factor', v_factor,
-                                               'qty', v_qty, 'base_qty', v_base, 'reason', v_lreason, 'note', v_lnote);
+        v_rows := v_rows || jsonb_build_object('line_no', v_i, 'item_id', v_item.id, 'batch_id', v_batch, 'unit_id', v_unit, 'factor', trim_scale(v_factor),
+                                               'qty', trim_scale(v_qty), 'base_qty', trim_scale(v_base), 'reason', v_lreason, 'note', v_lnote);
       end if;
     end loop;
     if jsonb_array_length(v_errors) > 0 then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
     end if;
 
+    -- the normalised content (E2): what an approver sees; scale-trimmed numbers, so 2 and 2.0 are the same content
+    v_chash := md5(jsonb_build_object('warehouse_id', v_wh.id, 'reason', v_reason, 'note', v_note, 'lines', v_rows)::text);
+
     -- -------------------------------------------------------------- the document (its row is the first lock), then the number's sequence row
     if v_id is null then
       insert into public.stock_adjustments (company_id, number, kind, status, warehouse_id, branch_id, reason, note, makers, client_request_id, request_hash,
-                                            created_by, updated_by)
+                                            content_hash, created_by, updated_by)
       values (p_company_id, private.next_number(p_company_id, v_wh.branch_id, 'adj'), 'write_off', 'draft', v_wh.id, v_wh.branch_id, v_reason, v_note,
-              array[v_uid], v_req, v_hash, v_uid, v_uid)
+              array[v_uid], v_req, v_hash, v_chash, v_uid, v_uid)
       returning * into v_doc;
     else
       select * into v_doc from public.stock_adjustments a where a.company_id = p_company_id and a.id = v_id for update;
       if v_doc.status <> 'draft' then
         raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_doc.status)::text;
       end if;
-      update public.stock_adjustments a
-         set warehouse_id = v_wh.id, branch_id = v_wh.branch_id, reason = v_reason, note = v_note,
-             makers = case when v_uid = any (a.makers) then a.makers else array_append(a.makers, v_uid) end,
-             updated_at = now(), updated_by = v_uid
-       where a.company_id = p_company_id and a.id = v_id and a.status = 'draft'
-       returning * into v_doc;
-      delete from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id;
+      if v_doc.content_hash is not distinct from v_chash then
+        v_same := true;                                  -- E2: an identical save changes nothing (no version, no maker, no audit row)
+      else
+        update public.stock_adjustments a
+           set warehouse_id = v_wh.id, branch_id = v_wh.branch_id, reason = v_reason, note = v_note,
+               makers = case when v_uid = any (a.makers) then a.makers else array_append(a.makers, v_uid) end,
+               version = a.version + 1, content_hash = v_chash, content_changed_at = clock_timestamp(),
+               updated_at = now(), updated_by = v_uid
+         where a.company_id = p_company_id and a.id = v_id and a.status = 'draft'
+         returning * into v_doc;
+        delete from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id;
+      end if;
     end if;
-    insert into public.stock_adjustment_lines (company_id, adjustment_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, reason, note)
-    select p_company_id, v_doc.id, (x ->> 'line_no')::int, (x ->> 'item_id')::uuid, (x ->> 'batch_id')::uuid, (x ->> 'unit_id')::uuid,
-           (x ->> 'factor')::numeric, (x ->> 'qty')::numeric, (x ->> 'base_qty')::numeric, x ->> 'reason', x ->> 'note'
-      from jsonb_array_elements(v_rows) x;
-    perform private.audit_event(p_company_id, 'stock_adjustment_save_draft', 'stock_adjustments', v_doc.id, v_doc.number,
-      jsonb_build_object('reason', v_doc.reason, 'lines', jsonb_array_length(v_rows), 'created', v_id is null));
+    if not v_same then
+      insert into public.stock_adjustment_lines (company_id, adjustment_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, reason, note)
+      select p_company_id, v_doc.id, (x ->> 'line_no')::int, (x ->> 'item_id')::uuid, (x ->> 'batch_id')::uuid, (x ->> 'unit_id')::uuid,
+             (x ->> 'factor')::numeric, (x ->> 'qty')::numeric, (x ->> 'base_qty')::numeric, x ->> 'reason', x ->> 'note'
+        from jsonb_array_elements(v_rows) x;
+      perform private.audit_event(p_company_id, 'stock_adjustment_save_draft', 'stock_adjustments', v_doc.id, v_doc.number,
+        jsonb_build_object('reason', v_doc.reason, 'lines', jsonb_array_length(v_rows), 'created', v_id is null, 'version', v_doc.version));
+    end if;
   end if;
 
   return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'kind', v_doc.kind, 'warehouse_id', v_doc.warehouse_id,
-    'reason', v_doc.reason, 'created', (v_id is null and not v_replay),
+    'reason', v_doc.reason, 'version', v_doc.version, 'created', (v_id is null and not v_replay),
     'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'item_id', l.item_id, 'batch_id', l.batch_id,
                                                            'unit_id', l.unit_id, 'qty', l.qty, 'base_qty', l.base_qty, 'reason', l.reason) order by l.line_no), '[]'::jsonb)
                 from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
@@ -578,13 +605,16 @@ begin
     end if;
 
     -- -------------------------------------------------------------- the approval (E): an approver who holds inventory.adjust, covers the branch, is no maker
+    -- a supplied token is ALWAYS verified, consumed and recorded first; the owner exception applies only when no token is given (R37 m-3)
     select m.role into v_role from public.company_members m where m.company_id = p_company_id and m.id = v_member;
-    if v_role = 'owner' and v_uid = any (v_doc.makers) then
-      v_self := true;                                      -- O16: the owner approves the draft he made
-      v_approver := v_member;
-    elsif p_approval is not null and jsonb_typeof(p_approval) = 'object' and coalesce(p_approval ->> 'token', '') <> '' then
+    if p_approval is not null and jsonb_typeof(p_approval) = 'object' and coalesce(p_approval ->> 'token', '') <> '' then
       v_approver := private.verify_approval(p_company_id, p_approval, 'inventory.adjust',
                       jsonb_build_object('type', 'stock_write_off', 'id', v_doc.id, 'reason', 'post'));
+      -- E2: a token issued before the draft's last content change approved something else: refused bare (the call rolls back, the token is not consumed)
+      if not exists (select 1 from private.approval_tokens t
+                      where t.token_hash = encode(extensions.digest(p_approval ->> 'token', 'sha256'), 'hex') and t.created_at >= v_doc.content_changed_at) then
+        raise exception using errcode = 'P0001', message = 'INVALID_APPROVER';
+      end if;
       select m.user_id into v_au from public.company_members m where m.company_id = p_company_id and m.id = v_approver;
       if v_au = any (v_doc.makers) then
         raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'write_off')::text;
@@ -596,10 +626,18 @@ begin
         raise exception using errcode = 'P0001', message = 'INVALID_APPROVER', detail = jsonb_build_object('reason', 'approver_branch')::text;
       end if;
     else
-      if v_uid = any (v_doc.makers) or not private.has_permission(p_company_id, 'inventory.adjust') then
+      if v_role = 'owner' and v_uid = any (v_doc.makers) then
+        v_self := true;                                    -- O16: the owner approves the draft he made
+      elsif v_uid = any (v_doc.makers) or not private.has_permission(p_company_id, 'inventory.adjust') then
         raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'write_off')::text;
       end if;
       v_approver := v_member;                              -- the caller's own scope over the branch was checked above
+      -- E2: the own session approves the version it saw
+      if p_approval is null or jsonb_typeof(p_approval) <> 'object'
+         or coalesce(p_approval ->> 'version', '') !~ '^[0-9]{1,9}$' or (p_approval ->> 'version')::int <> v_doc.version then
+        raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+          detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'version', 'code', 'stale')))::text;
+      end if;
     end if;
     perform set_config('mizan.approver_id', v_approver::text, true);
 
@@ -640,14 +678,15 @@ begin
     end if;
     perform private.audit_event(p_company_id, 'stock_adjustment_post', 'stock_adjustments', v_doc.id, v_doc.number,
       jsonb_build_object('reason', v_doc.reason, 'lines', (select count(*) from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
-                         'entry_id', v_entry, 'approved_by', v_approver, 'self_approved', v_self, 'made_by', to_jsonb(v_doc.makers)));
+                         'entry_id', v_entry, 'approved_by_member', v_approver, 'self_approved', v_self, 'made_by_users', to_jsonb(v_doc.makers),
+                         'version', v_doc.version));
   else
     select e.id into v_entry from public.journal_entries e
      where e.company_id = p_company_id and e.source_type = 'stock_adjustment' and e.source_id = v_doc.id;
   end if;
 
   return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'kind', v_doc.kind, 'warehouse_id', v_doc.warehouse_id,
-    'reason', v_doc.reason, 'entry_id', v_entry, 'created', false,
+    'reason', v_doc.reason, 'version', v_doc.version, 'entry_id', v_entry, 'created', false,
     'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'item_id', l.item_id, 'batch_id', l.batch_id,
                                                            'unit_id', l.unit_id, 'qty', l.qty, 'base_qty', l.base_qty, 'reason', l.reason) order by l.line_no), '[]'::jsonb)
                 from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
@@ -675,6 +714,8 @@ declare
   v_pre public.stock_adjustments%rowtype;
   v_prev public.stock_adjustments%rowtype;
   v_orig public.stock_adjustments%rowtype;
+  v_inv uuid[];
+  v_n int := 0;
   v_doc public.stock_adjustments%rowtype;
   v_replay boolean := false;
   v_approver uuid;
@@ -736,15 +777,15 @@ begin
     end if;
 
     -- -------------------------------------------------------------- the approval (E): not the member who posted the original
+    -- everyone involved in the original, in any role (E3): its makers, who posted it and its approver (a user id each)
+    v_inv := v_orig.makers || array[v_orig.posted_by]
+             || coalesce((select array_agg(m.user_id) from public.company_members m where m.company_id = p_company_id and m.id = v_orig.approved_by), '{}');
     select m.role into v_role from public.company_members m where m.company_id = p_company_id and m.id = v_member;
-    if v_role = 'owner' and v_uid = v_orig.posted_by then
-      v_self := true;                                      -- O16: the owner reverses what he posted
-      v_approver := v_member;
-    elsif p_approval is not null and jsonb_typeof(p_approval) = 'object' and coalesce(p_approval ->> 'token', '') <> '' then
+    if p_approval is not null and jsonb_typeof(p_approval) = 'object' and coalesce(p_approval ->> 'token', '') <> '' then
       v_approver := private.verify_approval(p_company_id, p_approval, 'inventory.adjust',
                       jsonb_build_object('type', 'stock_write_off', 'id', v_orig.id, 'reason', 'reverse'));
       select m.user_id into v_au from public.company_members m where m.company_id = p_company_id and m.id = v_approver;
-      if v_au is not distinct from v_orig.posted_by then
+      if v_au = any (v_inv) then
         raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'write_off_reversal')::text;
       end if;
       if not exists (select 1 from public.company_members m
@@ -754,7 +795,9 @@ begin
         raise exception using errcode = 'P0001', message = 'INVALID_APPROVER', detail = jsonb_build_object('reason', 'approver_branch')::text;
       end if;
     else
-      if v_uid is not distinct from v_orig.posted_by or not private.has_permission(p_company_id, 'inventory.adjust') then
+      if v_role = 'owner' and v_uid is not distinct from v_orig.posted_by then
+        v_self := true;                                    -- O16: the owner reverses what he posted
+      elsif v_uid = any (v_inv) or not private.has_permission(p_company_id, 'inventory.adjust') then
         raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'write_off_reversal')::text;
       end if;
       v_approver := v_member;
@@ -780,9 +823,13 @@ begin
     for r in select l.*, k.cost_amount as x
                from public.stock_adjustment_lines l
                join public.stock_adjustment_lines ol on ol.company_id = l.company_id and ol.adjustment_id = v_orig.id and ol.line_no = l.line_no
-               join public.stock_adjustment_line_costs k on k.company_id = ol.company_id and k.line_id = ol.id
+               left join public.stock_adjustment_line_costs k on k.company_id = ol.company_id and k.line_id = ol.id
               where l.company_id = p_company_id and l.adjustment_id = v_doc.id
               order by l.item_id, l.batch_id nulls first, l.line_no loop
+      if r.x is null then                                  -- R37 m-1: a line without its cost row cannot be reversed at an exact amount
+        raise exception using errcode = 'P0001', message = 'INTERNAL_ERROR', detail = jsonb_build_object('where', 'stock_adjustment_reverse', 'what', 'cost_row')::text;
+      end if;
+      v_n := v_n + 1;
       v_mv := private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, r.batch_id, r.base_qty, null,
                 'write_off_reversal', 'stock_adjustment_reversal', v_doc.id, r.id, v_at, r.x);
       for v_w in select w from jsonb_array_elements(v_mv -> 'warnings') w loop
@@ -790,6 +837,9 @@ begin
       end loop;
       v_amt := v_amt + (v_mv ->> 'cost_amount')::numeric;
     end loop;
+    if v_n <> (select count(*) from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_orig.id) then
+      raise exception using errcode = 'P0001', message = 'INTERNAL_ERROR', detail = jsonb_build_object('where', 'stock_adjustment_reverse', 'what', 'move_count')::text;
+    end if;
 
     if v_amt > 0 then
       v_jl := jsonb_build_array(
@@ -807,7 +857,7 @@ begin
     end if;
     perform private.audit_event(p_company_id, 'stock_adjustment_reverse', 'stock_adjustments', v_doc.id, v_doc.number,
       jsonb_build_object('reverses_id', v_orig.id, 'lines', (select count(*) from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
-                         'entry_id', v_entry, 'approved_by', v_approver, 'self_approved', v_self, 'posted_by', v_orig.posted_by));
+                         'entry_id', v_entry, 'approved_by_member', v_approver, 'self_approved', v_self, 'posted_by_user', v_orig.posted_by));
   else
     select e.id into v_entry from public.journal_entries e
      where e.company_id = p_company_id and e.source_type = 'stock_adjustment_reversal' and e.source_id = v_doc.id;

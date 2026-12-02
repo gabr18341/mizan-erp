@@ -709,7 +709,7 @@ begin
   perform tests.as_postgres();
   v_ac_u := tests.create_user('ac.adj10@x.test'); v_ac_m := tests.add_member(c, v_ac_u, 'branch_manager', array['B']);
   update public.company_members set pin_hash = extensions.crypt('1111', extensions.gen_salt('bf')) where id = v_ac_m;
-  x := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1.25))));
+  x := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
   -- the drafter holds no inventory.adjust: no approval, no post
   e := tests.ad_perr(r, 'km_u', x);
   return next is(e, jsonb_build_object('code', 'APPROVAL_REQUIRED', 'detail', jsonb_build_object('reason', 'write_off')), 'the storekeeper posting without an approval: APPROVAL_REQUIRED {reason: write_off}');
@@ -734,7 +734,7 @@ begin
   return next is(e, jsonb_build_object('code', 'INVALID_APPROVER', 'detail', jsonb_build_object('reason', 'approver_branch')), 'an approver of another branch: INVALID_APPROVER {reason: approver_branch}');
   return next is(tests.tr_written(c), v_w, '... nothing written');
   return next is(tests.ad_status(x), 'draft', '... still a draft');
-  -- a manager edits the draft: he is a maker; his token and his own session no longer approve it
+  -- a manager edits the draft (1 -> 1.25, a real change; an identical save would not make him a maker): he is a maker; his token and his own session no longer approve it
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   perform public.stock_adjustment_save_draft(c, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1.25)), jsonb_build_object('id', x)));
   tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr_m'), '4321', x);
@@ -1072,7 +1072,6 @@ begin
   return next is(tests.tr_bal(c, w, a), 10.5::numeric, '... the quantity the approver saw (2) left: 12.5 - 2');
   -- the own-session path needs the version
   y := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
-  v_w := tests.tr_written(c);
   e := tests.ad_perr(r, 'mgr_u', y, '{}'::jsonb);
   return next is(e -> 'detail' -> 'errors', '[{"field":"version","code":"stale"}]'::jsonb, 'own session without a version: VALIDATION_FAILED version/stale');
   return next is(e ->> 'code', 'VALIDATION_FAILED', '... a validation failure');
@@ -1082,6 +1081,7 @@ begin
   return next is(e -> 'detail' -> 'errors', '[{"field":"version","code":"stale"}]'::jsonb, 'a version that is not a number: version/stale');
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   perform public.stock_adjustment_save_draft(c, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 3)), jsonb_build_object('id', y)));
+  v_w := tests.tr_written(c);
   e := tests.ad_perr(r, 'mgr_u', y, jsonb_build_object('version', 1));
   return next is(e -> 'detail' -> 'errors', '[{"field":"version","code":"stale"}]'::jsonb, 'the version the approver saw (1), edited since to 2: version/stale');
   return next is(tests.tr_written(c), v_w, '... nothing written by any refusal');
@@ -1135,10 +1135,10 @@ begin
   -- the storekeeper drafts, manager M (mgr) posts from his own session: M is posted_by AND approved_by
   x := (tests.ad_do(r, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))), 'km_u', 'mgr_u') ->> 'id')::uuid;
   x2 := (tests.ad_do(r, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))), 'km_u', 'mgr_u') ->> 'id')::uuid;
-  v_w := tests.tr_written(c);
   e := tests.ad_rerr(r, 'mgr_u', x, 'خطأ');
   return next is(e ->> 'code', 'APPROVAL_REQUIRED', 'M posted it from his own session: M cannot approve its reversal');
   tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr_m'), '4321', x, 'reverse');
+  v_w := tests.tr_written(c);
   e := tests.ad_rerr(r, 'km_u', x, 'خطأ', jsonb_build_object('token', tok));
   return next is(e ->> 'code', 'APPROVAL_REQUIRED', '... nor with a token he issued');
   return next is(tests.tr_written(c), v_w, '... nothing written');
