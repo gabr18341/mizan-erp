@@ -84,6 +84,18 @@ begin
   return tests.stk_doc(tests.tr_k(r, 'company'), (select branch_id from public.warehouses where id = tests.tr_k(r, p_wh)), tests.tr_k(r, p_wh), p_item, - p_q, null, p_batch);
 end $$;
 
+-- the SQLSTATE and message of a failing statement (no json detail needed): text, null when it succeeds
+create or replace function tests.cn_sqlerr(p_sql text)
+returns text language plpgsql as $$
+declare v_state text; v_msg text;
+begin
+  execute p_sql;
+  return null;
+exception when others then
+  get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text;
+  return v_state || ': ' || v_msg;
+end $$;
+
 -- ------------------------------------------------------------------ 01 the plan's example: book 50, a sale of 5 during the count, counted 44 => -1 only
 create or replace function tests.test_cn_01_plan_example()
 returns setof text language plpgsql as $$
@@ -209,6 +221,7 @@ begin
   return next is(e ->> 'code', 'BRANCH_OUT_OF_SCOPE', 'a manager of branch B cannot post a count of a MAIN warehouse');
   return next is(tests.cn_status(x), 'submitted', '... still submitted');
   -- record after submit
+  perform tests.as_user(v_u);
   e := tests.inv_err(format($q$select public.stock_count_record(%L, %L, %L::jsonb)$q$, c, x, jsonb_build_array(tests.cn_l(a, 1))));
   return next ok(e ->> 'code' in ('BRANCH_OUT_OF_SCOPE', 'INSUFFICIENT_PERMISSION'), 'the out-of-scope manager is refused by scope first');
   perform tests.as_user(tests.tr_k(r, 'km_u'));
@@ -236,7 +249,7 @@ begin
   return next is(e ->> 'code', 'NOT_A_MEMBER', 'a stranger: NOT_A_MEMBER');
   perform tests.as_anon();
   e := tests.inv_err(format($q$select public.stock_count_start(%L, %L, '{}'::jsonb)$q$, c, w));
-  return next ok(e ->> 'code' in ('NOT_AUTHENTICATED') or e ->> 'code' ~ '^permission denied', 'anon: refused');
+  return next is(e ->> 'code', 'permission denied for function stock_count_start', 'anon cannot execute it');
   return query select * from tests.stk_ties(c, 'authorization: ');
 end $$;
 
@@ -370,8 +383,8 @@ begin
   e := tests.inv_err(format($q$select public.stock_count_record(%L, %L, %L::jsonb)$q$, c, x, v_big));
   return next is(e -> 'detail' -> 'errors', '[{"field":"lines","code":"too_many_lines","max":500}]'::jsonb, 'more than 500 lines: too_many_lines {max: 500}');
   e := tests.inv_err(format($q$select public.stock_count_record(%L, %L, %L::jsonb)$q$, c, x,
-         jsonb_build_array(tests.cn_l(a, 2), tests.cn_l(t, 1), tests.cn_l(a, -5))));
-  return next is(e -> 'detail' -> 'errors', '[{"line":2,"field":"batch_id","code":"BATCH_REQUIRED"},{"line":3,"field":"counted_qty","code":"invalid"}]'::jsonb,
+         jsonb_build_array(tests.cn_l(a, 2), tests.cn_l(t, 1), jsonb_build_object('item_id', gen_random_uuid(), 'counted_qty', 1))));
+  return next is(e -> 'detail' -> 'errors', '[{"line":2,"field":"batch_id","code":"BATCH_REQUIRED"},{"line":3,"field":"item_id","code":"not_found"}]'::jsonb,
                  'every error is listed with its line');
   return next is(tests.tr_written(c), v_w, 'no refused payload wrote anything');
   return next ok((tests.cn_line(x, a) ->> 'counted_qty') is null, '... A1 still not counted');
@@ -394,7 +407,7 @@ begin
   -- lines created on the fly: C1 had no stock at the start; the receipt after the start is a move after the start
   return next is(tests.cn_line(x, ci), null::jsonb, 'C1 has no line');
   perform tests.tr_stock(r, 'w', 'ci', 4, 3.3333);
-  perform public.stock_count_record(c, x, jsonb_build_array(tests.cn_l(ci, 4)));
+  perform tests.cn_rec(r, 'km_u', x, jsonb_build_array(tests.cn_l(ci, 4)));
   return next is(tests.cn_line(x, ci) ->> 'book_qty_at_start', '0.000000', 'a new line: the book quantity at the start is 0 (the receipt came after)');
   return next is(tests.cn_line(x, ci) ->> 'counted_qty', '4.000000', '... counted 4');
   perform tests.as_postgres();
@@ -472,7 +485,7 @@ begin
   return next is((res ->> 'unchanged')::int, 1, '... unchanged (C1: counted = book)');
   return next is((res ->> 'adjusted')::int, 6, '... adjusted (A1, B1, Z1, N1, T1/L1, T1/L3)');
   return next is(tests.cn_codes(res), 'ZERO_COST', 'the only warning: ZERO_COST (Z1 has no cost yet)');
-  return next is((select w ->> 'line' from jsonb_array_elements(res -> 'warnings') w limit 1), (tests.cn_line(x, z) ->> 'line_no'), '... naming the line of Z1');
+  return next is((select wn ->> 'line' from jsonb_array_elements(res -> 'warnings') wn limit 1), (tests.cn_line(x, z) ->> 'line_no'), '... naming the line of Z1');
   return next is(tests.tr_bal(c, w, a), 11.25::numeric, 'A1: counted 11.25 (loss 1.25)');
   return next is(tests.tr_bal(c, w, bi), 50.75::numeric, 'B1: counted 50.75 (gain 2.25)');
   return next is(tests.tr_bal(c, w, ci), 3::numeric, 'C1: unchanged');
@@ -612,7 +625,7 @@ begin
   perform tests.as_user(tests.tr_k(r, 'user'));
   return next is((select count(*)::int from public.journal_entries where source_type = 'stock_count'), 1, 'the owner (with the permission) reads the entry');
   v_e := tests.cn_entry(c, x);
-  return next is(tests.ib_lines(v_e), '1141:C:39.42:MAIN 5114:D:39.42:MAIN', '... a loss of 2.5 x 15.768 = 39.42 (Dr 5114 / Cr 1141)');
+  return next is(tests.ib_lines(v_e), '5114:D:39.42:MAIN 1141:C:39.42:MAIN', '... a loss of 2.5 x 15.768 = 39.42 (Dr 5114 / Cr 1141)');
   -- no cost column in the count tables
   perform tests.as_postgres();
   return next is((select coalesce(string_agg(table_name || '.' || column_name, ', '), '') from information_schema.columns
@@ -811,7 +824,7 @@ begin
   perform tests.as_user(tests.tr_k(r, 'km_u')); perform public.stock_count_submit(c, x);
   perform tests.as_user(tests.tr_k(r, 'mgr_u')); perform public.stock_count_post(c, x);
   perform tests.as_postgres();
-  return next is((select string_agg(action, ',' order by created_at, action) from audit.log where company_id = c and action like 'stock_count%' and record_id = x),
+  return next is((select string_agg(action, ',' order by occurred_at, id) from audit.log where company_id = c and action like 'stock_count%' and record_id = x),
                  'stock_count_start,stock_count_record,stock_count_submit,stock_count_post', 'one audit event per step, in order');
   return next ok((select count(*) from audit.log where company_id = c and table_name = 'stock_counts' and record_id = x) >= 3, 'the table trigger audits the count document');
   return next ok((select count(*) from audit.log where company_id = c and table_name = 'stock_count_lines') >= 2, '... and its lines');
@@ -828,22 +841,22 @@ begin
   return next is((select count(*)::int from public.stock_count_lines), 0, '... nor its lines');
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   return next is((select count(*)::int from public.stock_counts where id = x), 1, 'the storekeeper of MAIN reads it');
-  return next ok((tests.inv_err(format($q$insert into public.stock_counts (company_id, number, warehouse_id, branch_id, scope, status, started_at) values (%L, 'X', %L, %L, '{}', 'in_progress', now())$q$, c, w, tests.tr_k(r, 'main')))) ->> 'code' ~ '^permission denied',
+  return next ok(tests.cn_sqlerr(format($q$insert into public.stock_counts (company_id, number, warehouse_id, branch_id, scope, status, started_at) values (%L, 'X', %L, %L, '{}', 'in_progress', now())$q$, c, w, tests.tr_k(r, 'main'))) ~ '^42501',
                  'an API role cannot insert a count');
-  return next ok((tests.inv_err(format($q$update public.stock_counts set status = 'posted' where id = %L$q$, x))) ->> 'code' ~ '^permission denied', '... nor update one');
-  return next ok((tests.inv_err(format($q$update public.stock_count_lines set counted_qty = 1 where count_id = %L$q$, x))) ->> 'code' ~ '^permission denied', '... nor a line');
-  return next ok((tests.inv_err(format($q$delete from public.stock_count_lines where count_id = %L$q$, x))) ->> 'code' ~ '^permission denied', '... nor delete a line');
+  return next ok(tests.cn_sqlerr(format($q$update public.stock_counts set status = 'posted' where id = %L$q$, x)) ~ '^42501', '... nor update one');
+  return next ok(tests.cn_sqlerr(format($q$update public.stock_count_lines set counted_qty = 1 where count_id = %L$q$, x)) ~ '^42501', '... nor a line');
+  return next ok(tests.cn_sqlerr(format($q$delete from public.stock_count_lines where count_id = %L$q$, x)) ~ '^42501', '... nor delete a line');
   -- the database guarantees: one open count per warehouse, one line per (item, batch), a counted quantity >= 0
   perform tests.as_postgres();
   x2 := gen_random_uuid();
   insert into public.stock_counts (id, company_id, number, warehouse_id, branch_id, scope, status, started_at)
     values (x2, c, 'T-1', w, tests.tr_k(r, 'main'), '{"kind":"all"}', 'in_progress', now());
-  return next ok((tests.inv_err(format($q$insert into public.stock_counts (company_id, number, warehouse_id, branch_id, scope, status, started_at) values (%L, 'T-2', %L, %L, '{"kind":"all"}', 'in_progress', now())$q$, c, w, tests.tr_k(r, 'main')))) ->> 'code' ~ 'duplicate key|unique',
+  return next ok(tests.cn_sqlerr(format($q$insert into public.stock_counts (company_id, number, warehouse_id, branch_id, scope, status, started_at) values (%L, 'T-2', %L, %L, '{"kind":"all"}', 'in_progress', now())$q$, c, w, tests.tr_k(r, 'main'))) ~ 'duplicate key|unique',
                  'two open counts of one warehouse are impossible at the database level (partial unique index)');
   insert into public.stock_count_lines (company_id, count_id, line_no, item_id, book_qty_at_start) values (c, x2, 1, a, 5);
-  return next ok((tests.inv_err(format($q$insert into public.stock_count_lines (company_id, count_id, line_no, item_id, book_qty_at_start) values (%L, %L, 2, %L, 5)$q$, c, x2, a))) ->> 'code' ~ 'duplicate key|unique',
+  return next ok(tests.cn_sqlerr(format($q$insert into public.stock_count_lines (company_id, count_id, line_no, item_id, book_qty_at_start) values (%L, %L, 2, %L, 5)$q$, c, x2, a)) ~ 'duplicate key|unique',
                  'one line per (item, batch)');
-  return next ok((tests.inv_err(format($q$insert into public.stock_count_lines (company_id, count_id, line_no, item_id, book_qty_at_start, counted_qty) values (%L, %L, 3, %L, 5, -1)$q$, c, x2, tests.tr_k(r, 'bi')))) ->> 'code' ~ 'check',
+  return next ok(tests.cn_sqlerr(format($q$insert into public.stock_count_lines (company_id, count_id, line_no, item_id, book_qty_at_start, counted_qty) values (%L, %L, 3, %L, 5, -1)$q$, c, x2, tests.tr_k(r, 'bi'))) ~ 'check',
                  'a negative counted quantity is refused by a check');
-  return next ok((tests.inv_err(format($q$update public.stock_counts set status = 'posted' where id = %L$q$, x2))) ->> 'code' ~ 'check', 'a posted count must have posted_at (check)');
+  return next ok(tests.cn_sqlerr(format($q$update public.stock_counts set status = 'posted' where id = %L$q$, x2)) ~ 'check', 'a posted count must have posted_at (check)');
 end $$;

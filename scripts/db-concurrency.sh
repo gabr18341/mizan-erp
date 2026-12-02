@@ -26,6 +26,10 @@
 #      request_id used on two different transfers at once: the first receives, the second gets request_id/conflict (never a raw unique
 #      violation); (f) (T003 Task AP) one bound approval token spent from two sessions at once: exactly one verify_approval succeeds,
 #      the token is consumed and audited once.
+#  11. (T003 Task 6) stock counts: (a) two posts of one submitted count, (b) post vs cancel in both orders, (c) a post waiting on a sale
+#      that holds the item: the difference is computed AFTER the item lock (counted - (book + the sale)), the balance ends at the counted
+#      quantity, (d) two starts of one warehouse: one wins, the other count_open, (e) a start waiting on an in-flight sale: the snapshot
+#      holds the committed balance, (f) one record request_id from two sessions: recorded once, the other replays.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -719,3 +723,121 @@ tr_one_wins INVALID_APPROVER "10f"
 [ "$("${P[@]}" -c "select count(*) from private.approval_tokens where company_id = '$TC' and used_at is not null and context ->> 'id' = '$APDOC'")" = "1" ] || fail "10f: the token is consumed exactly once"
 [ "$("${P[@]}" -c "select count(*) from audit.log where company_id = '$TC' and action = 'approval_used' and new_data -> 'context' ->> 'id' = '$APDOC'")" = "1" ] || fail "10f: exactly one approval_used event"
 echo "ok - 10f: one bound approval token spent from two sessions at once: one wins, the other INVALID_APPROVER, consumed and audited once"
+
+# ---------------------------------------------------------------- 11. (T003 Task 6) stock counts from two sessions
+"${P[@]}" <<'SQL' || fail "11 fixture"
+do $$
+declare v_c uuid; v_b uuid; v_w uuid; v_u uuid; i int; v_i uuid;
+begin
+  select company, b, w, u into v_c, v_b, v_w, v_u from public.zz_tr;
+  for i in 1..8 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'CN' || i, 'CN' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, 10, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  end loop;
+end $$;
+SQL
+cn_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'CN$1'"; }
+cn_prep() { # item no, counted qty, warehouse (default TW) -> a SUBMITTED count of that item (returns its id)
+  local item id wh="${3:-$TW}"
+  item=$(cn_item $1)
+  id=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_count_start('$TC', '$wh', jsonb_build_object('item_ids', jsonb_build_array('$item'))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select public.stock_count_record('$TC', '$id', jsonb_build_array(jsonb_build_object('item_id','$item','counted_qty',$2)))::text; commit;" >/dev/null || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select public.stock_count_submit('$TC', '$id')::text; commit;" >/dev/null || return 1
+  echo "$id"
+}
+cn_bal() { "${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(cn_item $1)'"; }
+cn_moves() { "${P[@]}" -c "select count(*) from public.stock_moves where company_id = '$TC' and source_type = 'stock_count' and source_id = '$1'"; }
+cn_entries() { "${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'stock_count' and source_id = '$1'"; }
+cn_status() { "${P[@]}" -c "select status from public.stock_counts where id = '$1'"; }
+TGAP1=$(tr_gap)   # the fixture receipts post no entries
+cn_ties() { # the gap between the stock value and ledger(inventory) did not move (not checked after a fixture sale: it posts no entry), balance = sum(moves)
+  [ "${2:-}" = nogap ] || [ "$(tr_gap)" = "$TGAP1" ] || fail "$1: the gap between stock value and ledger(inventory) moved: $TGAP1 -> $(tr_gap)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
+}
+# 11a. two posts of one submitted count
+X=$(cn_prep 1 8) || fail "11a prep"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "public.stock_count_post('$TC', '$X')" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_count_post('$TC', '$X')")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "11a"
+[ "$(cn_moves $X)" = "1" ] || fail "11a: exactly one count_adjust move"
+[ "$(cn_entries $X)" = "1" ] || fail "11a: exactly one entry"
+[ "$(cn_bal 1)" = "8.000000" ] || fail "11a: the balance is the counted 8, is $(cn_bal 1)"
+[ "$(cn_status $X)" = "posted" ] || fail "11a: status posted"
+cn_ties "11a"
+echo "ok - 11a: two posts of one count from two sessions: one wins, the other DOCUMENT_NOT_DRAFT, one move, one entry, balance = counted, the ledger ties"
+# 11b. post vs cancel, in both orders
+for order in pc cp; do
+  idx=2; [ $order = cp ] && idx=3
+  X=$(cn_prep $idx 7) || fail "11b prep"
+  PC="public.stock_count_post('$TC', '$X')"; CC="public.stock_count_cancel('$TC', '$X')"
+  [ $order = pc ] && { A=$PC; Bq=$CC; } || { A=$CC; Bq=$PC; }
+  rm -f "$T"/t*.err "$T"/t*.out
+  "${P[@]}" -c "$(tr_call "$A" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  sleep 0.4
+  "${P[@]}" -c "$(tr_call "$Bq")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+  tr_one_wins DOCUMENT_NOT_DRAFT "11b-$order"
+  st=$(cn_status $X)
+  { [ $order = pc ] && [ "$st" = posted ] && [ "$(cn_moves $X)" = "1" ] && [ "$(cn_bal $idx)" = "7.000000" ]; } \
+    || { [ $order = cp ] && [ "$st" = cancelled ] && [ "$(cn_moves $X)" = "0" ] && [ "$(cn_bal $idx)" = "10.000000" ]; } \
+    || fail "11b-$order: the first session should win and leave a consistent state (status $st, moves $(cn_moves $X), balance $(cn_bal $idx))"
+  cn_ties "11b-$order"
+done
+echo "ok - 11b: post vs cancel in both orders: the first wins, the other DOCUMENT_NOT_DRAFT, a cancel moves nothing, the ledger ties"
+# 11c. a post that waits for a sale holding the item: the difference is computed after the item lock
+X=$(cn_prep 4 8) || fail "11c prep"          # book 10 at the start, counted 8
+SALE4() { echo "begin; select private.apply_stock_move('$TC', '$TB', '$TW', '$(cn_item 4)', null, -3, null, 'sale', 'conc', gen_random_uuid(), null, now())::text; select pg_sleep(1.5); commit;"; }
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(SALE4)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_count_post('$TC', '$X')")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "11c: both sessions should succeed (exit $r1/$r2): $(cat "$T"/t*.err)"
+[ "$(cn_bal 4)" = "8.000000" ] || fail "11c: the balance must be the counted 8 (the difference is computed after the sale), is $(cn_bal 4)"
+[ "$("${P[@]}" -c "select diff_qty from public.stock_count_lines where count_id = '$X'")" = "1.000000" ] || fail "11c: the difference is 8 - (10 - 3) = +1"
+[ "$("${P[@]}" -c "select moves_after_qty from public.stock_count_lines where count_id = '$X'")" = "-3.000000" ] || fail "11c: moves after the start: -3"
+cn_ties "11c" nogap
+echo "ok - 11c: a post waiting for an in-flight sale: the difference includes the sale (+1), the balance ends at the counted quantity"
+# 11d. two starts of one warehouse (WB2, no stock): one wins, the other count_open
+STARTW() { echo "begin; $TCLAIMS select (public.stock_count_start('$TC', '$TW2', '{}'::jsonb) ->> 'id')::text; ${1:+select pg_sleep($1);} commit;"; }
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(STARTW 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(STARTW)" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins count_open "11d"
+[ "$("${P[@]}" -c "select count(*) from public.stock_counts where company_id = '$TC' and warehouse_id = '$TW2' and status = 'in_progress'")" = "1" ] || fail "11d: exactly one open count"
+"${P[@]}" -c "update public.stock_counts set status = 'cancelled', cancelled_at = now() where company_id = '$TC' and warehouse_id = '$TW2' and status = 'in_progress'" >/dev/null || fail "11d cleanup"
+echo "ok - 11d: two starts of one warehouse from two sessions: one wins, the other warehouse_id/count_open, exactly one open count"
+# 11e. a start waiting for an in-flight sale: the snapshot holds the committed balance
+SALE5() { echo "begin; select private.apply_stock_move('$TC', '$TB', '$TW', '$(cn_item 5)', null, -2, null, 'sale', 'conc', gen_random_uuid(), null, now())::text; select pg_sleep(1.5); commit;"; }
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(SALE5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+X=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_count_start('$TC', '$TW', jsonb_build_object('item_ids', jsonb_build_array('$(cn_item 5)'))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "11e start: $(cat "$T/t1.err")"
+wait $p1; r1=$?
+[ $r1 -eq 0 ] || fail "11e: the sale should succeed: $(cat "$T/t1.err")"
+[ "$("${P[@]}" -c "select book_qty_at_start from public.stock_count_lines where count_id = '$X'")" = "8.000000" ] || fail "11e: the snapshot must hold the committed balance 8 (the sale came first), is $("${P[@]}" -c "select book_qty_at_start from public.stock_count_lines where count_id = '$X'")"
+"${P[@]}" -c "begin; $TCLAIMS select public.stock_count_cancel('$TC', '$X')::text; commit;" >/dev/null || fail "11e cancel"
+echo "ok - 11e: a start waiting for an in-flight sale: the snapshot holds the committed balance (8), the sale is not counted twice"
+# 11f. one record request_id from two sessions: recorded once, the other replays (or waits and replays)
+X=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_count_start('$TC', '$TW', jsonb_build_object('item_ids', jsonb_build_array('$(cn_item 6)'))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "11f start"
+RQ6=$(cat /proc/sys/kernel/random/uuid)
+REC6="public.stock_count_record('$TC', '$X', jsonb_build_object('request_id','$RQ6','lines',jsonb_build_array(jsonb_build_object('item_id','$(cn_item 6)','counted_qty',9))))"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$REC6" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$REC6")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "11f: both sessions should succeed (one records, one replays): $(cat "$T"/t*.err)"
+grep -q '"replayed": true' "$T/t2.out" || grep -q 'replayed' "$T/t2.out" || fail "11f: the second session should replay: $(cat "$T/t2.out")"
+[ "$("${P[@]}" -c "select count(*) from public.stock_count_record_requests where company_id = '$TC' and request_id = '$RQ6'")" = "1" ] || fail "11f: one request row"
+"${P[@]}" -c "begin; $TCLAIMS select public.stock_count_cancel('$TC', '$X')::text; commit;" >/dev/null || fail "11f cancel"
+echo "ok - 11f: one record request_id from two sessions: recorded once, the other replays, one request row"

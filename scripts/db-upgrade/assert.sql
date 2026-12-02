@@ -438,6 +438,20 @@ begin
     raise exception 'upgrade: approval_tokens has no context column';
   end if;
 
+  -- T003 Task 6: stock counts need inventory.count / inventory.count.post, granted since T001 (owner and branch_manager both, storekeeper the first);
+  -- the migration creates nothing for old data (no BACKFILL)
+  if exists (select 1 from (values ('owner', 'inventory.count'), ('owner', 'inventory.count.post'), ('branch_manager', 'inventory.count'),
+                                   ('branch_manager', 'inventory.count.post'), ('storekeeper', 'inventory.count')) v(r, p)
+              where not exists (select 1 from public.role_permissions rp where rp.role_code = v.r and rp.permission = v.p)) then
+    raise exception 'upgrade: a stock-count permission is missing from the role matrix';
+  end if;
+  if exists (select 1 from public.role_permissions rp where rp.role_code = 'storekeeper' and rp.permission = 'inventory.count.post') then
+    raise exception 'upgrade: a storekeeper must not hold inventory.count.post';
+  end if;
+  if (select count(*) from public.stock_counts) + (select count(*) from public.stock_count_lines) + (select count(*) from public.stock_count_record_requests) <> 0 then
+    raise exception 'upgrade: the count tables should be empty after an upgrade (nothing is backfilled)';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 

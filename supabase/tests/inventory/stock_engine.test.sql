@@ -1073,7 +1073,7 @@ begin
                    where table_schema = 'public' and table_name = 'stock_move_costs' and column_name = 'cost_amount'), '20,2', 'cost_amount is money scale');
   return next is((select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'stock_moves'
                      and column_name ~ 'cost'), 0, 'stock_moves carries no cost column (costs live in stock_move_costs)');
-  return next is((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname ~ '^(stock_(?!transfer_)|apply_stock|allocate_fefo|lock_items)'), 0,
+  return next is((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname ~ '^(stock_(?!transfer_|count_)|apply_stock|allocate_fefo|lock_items)'), 0,
     'the engine adds no public function');
   -- Task 1 stand-in is gone: item_upsert checks the real table
   return next ok(to_regclass('public.stock_moves') is not null, 'public.stock_moves exists (item_upsert checks it at run time)');
