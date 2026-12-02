@@ -357,6 +357,7 @@ erDiagram
     stock_transfer_lines ||--o| stock_transfer_line_costs : "X"
     warehouses ||--o{ stock_transfers : "من / إلى"
     stock_counts ||--|{ stock_count_lines : ""
+    stock_counts ||--o{ stock_count_record_requests : "سجل التكرار"
     warehouses ||--o{ stock_counts : ""
     stock_adjustments ||--|{ stock_adjustment_lines : ""
     warehouses ||--o{ stock_adjustments : ""
@@ -518,9 +519,10 @@ erDiagram
     stock_counts {
         uuid id PK
         uuid warehouse_id FK
+        uuid branch_id FK
         text number
-        jsonb scope
-        text status "in_progress / review / posted / cancelled"
+        jsonb scope "all / category / items"
+        text status "in_progress / submitted / posted / cancelled"
         timestamptz started_at
     }
     stock_count_lines {
@@ -529,7 +531,14 @@ erDiagram
         uuid item_id FK
         uuid batch_id FK
         numeric book_qty_at_start
-        numeric counted_qty
+        numeric counted_qty "null = لم يُعدّ"
+        numeric moves_after_qty
+        numeric diff_qty
+    }
+    stock_count_record_requests {
+        uuid id PK
+        uuid count_id FK
+        uuid request_id
     }
     stock_adjustments {
         uuid id PK

@@ -117,9 +117,14 @@ stock_transfers     company_id, number (فريد)، status ('draft','sent','rece
 stock_transfer_lines company_id, transfer_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, note, qty_received, received_base_qty, receive_note
                     -- فريد (transfer_id, line_no) و(transfer_id, item_id, batch_id) nulls not distinct؛ كميات فقط؛ تتبع رؤية الرأس
 stock_transfer_line_costs company_id, transfer_id, line_id (فريد)، cost_amount numeric(20,2)  -- X: بيانات تكلفة، القراءة بـ inventory.cost.view، تُسقطها audit_strip
-stock_counts        company_id, warehouse_id, number, scope jsonb, status
-                    ('in_progress','review','posted','cancelled'), started_at
-stock_count_lines   count_id, item_id, batch_id, book_qty_at_start, counted_qty, counted_by, counted_at
+stock_counts        company_id, number (فريد)، warehouse_id, branch_id (فرع المخزن عند البدء)، scope jsonb ({kind:'all'} | {kind:'category', category_id} | {kind:'items', item_ids}),
+                    status ('in_progress','submitted','posted','cancelled'), note, started_at (لحظة التقاط الرصيد الدفتري: clock_timestamp بعد أقفال الأصناف)، started_by,
+                    client_request_id/request_hash (T002-D), submitted_at/by, posted_at/by, cancelled_at/by/cancel_reason, created_*/updated_*
+                    -- T003 Task 6 (migration 20261218000009): كميات فقط، بلا أي عمود تكلفة؛ فهرس فريد جزئي `stock_counts_one_open_uq (company_id, warehouse_id)` حين تكون الحالة
+                    -- in_progress أو submitted (جرد مفتوح واحد لكل مخزن)؛ القراءة بنطاق فرع المخزن؛ لا كتابة لأي دور API. (كانت الحالة 'review' في المسودة، صارت 'submitted')
+stock_count_lines   company_id, count_id, line_no, item_id, batch_id, book_qty_at_start, counted_qty (null = لم يُعدّ)، counted_by, counted_at, moves_after_qty, diff_qty
+                    -- فريد (count_id, line_no) و(count_id, item_id, batch_id) nulls not distinct؛ كل الكميات بالوحدة الأساسية؛ moves_after_qty وdiff_qty تُكتبان عند الترحيل فقط
+stock_count_record_requests company_id, count_id, request_id (فريد في الشركة)، request_hash, recorded, created_at/by   -- سجل إعادة التنفيذ لـstock_count_record (T002-D)
 stock_adjustments   company_id, warehouse_id, number, reason ('expired','damaged','lost','other'),
                     status, notes                      -- الإتلاف/الهالك
 stock_adjustment_lines adjustment_id, item_id, batch_id, qty, notes
