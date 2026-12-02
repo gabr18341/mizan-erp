@@ -989,7 +989,7 @@ isOneToOne: false
     },{
       foreignKeyName: "stock_transfer_line_costs_company_id_line_id_fkey"
       columns: ["company_id","line_id"]
-isOneToOne: false
+isOneToOne: true
       referencedRelation: "stock_transfer_lines"
       referencedColumns: ["company_id","id"]
     },{
@@ -1019,17 +1019,17 @@ isOneToOne: false
       referencedRelation: "companies"
       referencedColumns: ["id"]
     },{
-      foreignKeyName: "stock_transfer_lines_company_id_item_id_fkey"
-      columns: ["company_id","item_id"]
-isOneToOne: false
-      referencedRelation: "items"
-      referencedColumns: ["company_id","id"]
-    },{
       foreignKeyName: "stock_transfer_lines_company_id_item_id_batch_id_fkey"
       columns: ["company_id","item_id","batch_id"]
 isOneToOne: false
       referencedRelation: "batches"
       referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "stock_transfer_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
     },{
       foreignKeyName: "stock_transfer_lines_company_id_item_id_unit_id_fkey"
       columns: ["company_id","item_id","unit_id"]
@@ -1057,12 +1057,6 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
-      foreignKeyName: "stock_transfers_company_id_fkey"
-      columns: ["company_id"]
-isOneToOne: false
-      referencedRelation: "companies"
-      referencedColumns: ["id"]
-    },{
       foreignKeyName: "stock_transfers_company_id_dest_branch_id_fkey"
       columns: ["company_id","dest_branch_id"]
 isOneToOne: false
@@ -1074,6 +1068,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "warehouses"
       referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfers_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
     },{
       foreignKeyName: "stock_transfers_company_id_shortage_approved_by_fkey"
       columns: ["company_id","shortage_approved_by"]
