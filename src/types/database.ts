@@ -1,4 +1,3 @@
-
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
@@ -857,14 +856,14 @@ isOneToOne: false
                   ]
                 },"stock_move_costs": {
                   Row: {
-                    "company_id": string,"cost_amount": number,"cost_diff_amount": number,"journal_entry_id": string | null,"move_id": string,"unit_cost_base": number
+                    "avg_cost_before": number | null,"company_id": string,"cost_amount": number,"cost_diff_amount": number,"journal_entry_id": string | null,"last_cost_before": number | null,"move_id": string,"unit_cost_base": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "company_id": string,"cost_amount"?: number,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"move_id": string,"unit_cost_base": number
+                    "avg_cost_before"?: number | null,"company_id": string,"cost_amount"?: number,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"last_cost_before"?: number | null,"move_id": string,"unit_cost_base": number
                   }
                   Update: {
-                    "company_id"?: string,"cost_amount"?: number,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"move_id"?: string,"unit_cost_base"?: number
+                    "avg_cost_before"?: number | null,"company_id"?: string,"cost_amount"?: number,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"last_cost_before"?: number | null,"move_id"?: string,"unit_cost_base"?: number
                   }
                   Relationships: [
                     {
