@@ -42,7 +42,7 @@
 --     exposed by the save and post results. REVERSE needs no version: a posted document is immutable. Edit and post lock the same row,
 --     so one of them goes first and the other sees it.
 --  E3. REVERSE independence (R37 m-2): the approver of a reversal was not involved in the original in ANY role: not a maker (makers),
---     not posted_by, not its approver (approved_by). The owner exception is unchanged (the owner who posted it, self_approved: true).
+--     not posted_by, not its approver (approved_by). The OWNER (role owner) may approve a reversal whatever his involvement (maker, poster or approver; fix round 1b, no dead end); self_approved: true when he was involved, an ordinary approval when not; a supplied token is always verified first (m-3).
 --  F. Money (R17). A post makes one write_off move per line and posts EXACTLY the cost_amount the engine returns: ONE entry (source_type
 --     'stock_adjustment', the warehouse's branch), Dr inventory_loss (5113) / Cr inventory (1141), aggregated (two lines whatever the
 --     number of document lines); no value => no entry (entry_id null). The cost of every line is kept in stock_adjustment_line_costs.
@@ -795,8 +795,8 @@ begin
         raise exception using errcode = 'P0001', message = 'INVALID_APPROVER', detail = jsonb_build_object('reason', 'approver_branch')::text;
       end if;
     else
-      if v_role = 'owner' and v_uid is not distinct from v_orig.posted_by then
-        v_self := true;                                    -- O16: the owner reverses what he posted
+      if v_role = 'owner' then
+        v_self := v_uid = any (v_inv);                     -- O16 / R37 1b: the owner approves whatever his involvement; self_approved only if he was involved
       elsif v_uid = any (v_inv) or not private.has_permission(p_company_id, 'inventory.adjust') then
         raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'write_off_reversal')::text;
       end if;
