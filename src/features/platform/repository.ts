@@ -20,6 +20,9 @@ import type {
   TerminalStatus,
 } from "@/types/platform";
 
+/** The document an approval token is bound to: type, id (uuid) and an optional reason; no other key, 1 KB at most (TRD 03 §1). */
+export type ApprovalContext = { type: string; id: string; reason?: string };
+
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
 
@@ -186,6 +189,28 @@ export const platformRepo = {
         p_approver_member_id: approverMemberId,
         p_pin: pin,
         p_permission: permission,
+      }),
+    ),
+
+  /**
+   * Issues an approval token BOUND to one document (Task AP, TRD 03 §1): the consumer RPC accepts it only for the same
+   * context, e.g. a shortage approval of a stock transfer is { type: "stock_transfer", id: <transfer id>, reason: "transfer_shortage" }.
+   * Every new consumer must use this; approvalRequest above (no context) is legacy. No caller uses either yet (Task 9 builds the UI).
+   */
+  approvalRequestV2: (
+    companyId: string,
+    approverMemberId: string,
+    pin: string,
+    permission: string,
+    context: ApprovalContext,
+  ) =>
+    call((db) =>
+      db.rpc("approval_request_v2", {
+        p_company_id: companyId,
+        p_approver_member_id: approverMemberId,
+        p_pin: pin,
+        p_permission: permission,
+        p_context: context,
       }),
     ),
 

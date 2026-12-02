@@ -301,7 +301,8 @@ begin
                  'p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text, p_context jsonb', '... with a REQUIRED context (no default)');
   return next is((select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.proname = 'verify_approval'), 1::bigint, 'exactly one private.verify_approval (the three-argument form is gone)');
   return next is((select pg_get_function_identity_arguments(p.oid) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.proname = 'verify_approval'),
-                 'p_company uuid, p_approval jsonb, p_perm text, p_context jsonb DEFAULT NULL::jsonb', '... with an optional trailing context');
+                 'p_company uuid, p_approval jsonb, p_perm text, p_context jsonb', '... with a trailing context');
+  return next is((select p.pronargdefaults::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.proname = 'verify_approval'), 1, '... that is optional (one default)');
   -- the legacy function is byte-identical to the one the previous migration (20261125112522_platform_authz) defined
   return next is((select md5(p.prosrc) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'approval_request'),
                  '295c46577c5932c477e51d9ae1635318', 'public.approval_request: the body is unchanged (md5 of the definition body)');

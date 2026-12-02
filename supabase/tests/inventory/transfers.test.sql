@@ -1190,6 +1190,7 @@ begin
   return next is(e ->> 'code', 'INVALID_APPROVER', 'the token of transfer A is refused on transfer B: INVALID_APPROVER');
   return next is(e -> 'detail', 'null'::jsonb, '... with no detail (no oracle on which part mismatched)');
   return next is(tests.tr_written(c), v_before, '... nothing was written');
+  perform tests.as_postgres();
   return next is((select used_at is null from private.approval_tokens where token_hash = encode(extensions.digest(tok_a, 'sha256'), 'hex')), true,
                  '... and the refused attempt did not consume the token');
 

@@ -416,10 +416,13 @@ begin
   if (select string_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ' | ' order by p.proname)
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where n.nspname in ('public', 'private') and p.proname in ('approval_request', 'approval_request_v2', 'verify_approval'))
-     is distinct from 'approval_request(p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text) | approval_request_v2(p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text, p_context jsonb) | verify_approval(p_company uuid, p_approval jsonb, p_perm text, p_context jsonb DEFAULT NULL::jsonb)' then
+     is distinct from 'approval_request(p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text) | approval_request_v2(p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text, p_context jsonb) | verify_approval(p_company uuid, p_approval jsonb, p_perm text, p_context jsonb)' then
     raise exception 'upgrade: the approval functions are not exactly approval_request (4 args), approval_request_v2 (5 args), verify_approval (4 args): %',
       (select string_agg(n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ' | ')
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.proname in ('approval_request', 'approval_request_v2', 'verify_approval'));
+  end if;
+  if (select p.pronargdefaults from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.proname = 'verify_approval') <> 1 then
+    raise exception 'upgrade: verify_approval.p_context must be optional';
   end if;
   if (select md5(p.prosrc) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'approval_request')
      <> '295c46577c5932c477e51d9ae1635318' then

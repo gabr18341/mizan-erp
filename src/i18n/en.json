@@ -23,6 +23,7 @@
     "NOT_AUTHENTICATED": "Sign in, then try again",
     "NOT_A_MEMBER": "You are not a member of this company — ask the owner for an invite",
     "INSUFFICIENT_PERMISSION": "You do not have permission for this — ask the owner",
+    "approverBranch": "This approver does not cover the branch that bears the shortage — ask a manager of that branch to approve",
     "costRestricted": "This involves stock cost, which your account cannot see — ask the owner for the cost permission",
     "BRANCH_OUT_OF_SCOPE": "This branch is outside your account — pick another branch",
     "SUBSCRIPTION_READ_ONLY": "The subscription has ended, so you can only view — renew to continue",

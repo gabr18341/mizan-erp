@@ -30,6 +30,14 @@ describe("errorMessage", () => {
     expect(errorMessage(translator(en.errors), { ok: false, code: "INSUFFICIENT_PERMISSION" })).toBe(en.errors.INSUFFICIENT_PERMISSION);
   });
 
+  it("an approver who does not cover the branch gets its own sentence, a plain INVALID_APPROVER keeps the wrong-PIN one (Task AP, n-1)", () => {
+    const res = { ok: false as const, code: "INVALID_APPROVER" as const, detail: { reason: "approver_branch" } };
+    expect(errorMessage(translator(ar.errors), res)).toBe(ar.errors.approverBranch);
+    expect(errorMessage(translator(en.errors), res)).toBe(en.errors.approverBranch);
+    expect(en.errors.approverBranch).not.toBe(en.errors.INVALID_APPROVER);
+    expect(errorMessage(translator(en.errors), { ok: false, code: "INVALID_APPROVER" })).toBe(en.errors.INVALID_APPROVER);
+  });
+
   it("system_account (opening rows) and cost_account_type (cost-key mapping) have messages in both languages (Task CC fix round 1)", () => {
     for (const m of [ar.errors, en.errors]) {
       expect(translator(m).has("field.system_account")).toBe(true);

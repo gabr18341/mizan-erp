@@ -48,6 +48,12 @@
     "security_definer": true
   },
   {
+    "name": "approval_request_v2",
+    "args": "p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text, p_context jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "audit_log_list",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",

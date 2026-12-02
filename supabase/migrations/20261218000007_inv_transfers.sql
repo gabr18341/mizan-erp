@@ -38,9 +38,13 @@
 --     receiver, verified with private.verify_approval; none => APPROVAL_REQUIRED {reason:'transfer_shortage'}; the receiver's own token
 --     => the same (a token the receiver obtained from himself is refused); an unknown / expired / used / unauthorised token =>
 --     INVALID_APPROVER. The approver is kept on the transfer (shortage_approved_by) and on the audit event (approved_by).
+--     (Task AP) The token must be BOUND to this transfer: issued by approval_request_v2 with the context
+--     {"type":"stock_transfer","id":"<transfer id>","reason":"transfer_shortage"}; a token with another context, or none, is refused
+--     INVALID_APPROVER (no detail, like an unknown token) and is not consumed, so a token obtained for one transfer cannot be spent
+--     on another.
 --  H2. (R32) The approver must also cover the SOURCE branch (the one that bears the loss): all_branches or a member_branches row for
---     it; otherwise INVALID_APPROVER, nothing written. The token itself is not bound to a document (the T001 approval flow carries no
---     context); see the report.
+--     it; otherwise INVALID_APPROVER with the detail {reason:'approver_branch'} (the PIN was right and the token valid; only the branch
+--     is wrong, so the UI can say so instead of "wrong PIN"); nothing is written and the token stays unused (the raise rolls back).
 --  C2. Transit legs are logged under the SOURCE branch for the whole in-transit life (send in, receive out, shortage write-off), so
 --     the transit warehouse nets to zero within the source branch; the destination in-move stays on the destination branch.
 --  I. Cost confidentiality: X lives only in stock_transfer_line_costs (RLS: inventory.cost.view and the parent transfer visible, no
@@ -635,10 +639,12 @@ grant execute on function public.stock_transfer_send(uuid, uuid) to authenticate
 -- ================================================================ stock_transfer_receive
 -- p_lines = [{line_id, qty_received, note?}] or {request_id?, lines:[...]}; EVERY line of the transfer exactly once; qty_received in the
 -- line's unit, 0 <= q <= qty sent; a short line needs a non-empty note and p_approval {token} of a member holding inventory.adjust who is
--- not the caller. The receipt is final. Result {id, number, status:'received', shortage, entry_id, shortage_entry_id,
+-- not the caller, whose approval covers the SOURCE branch (the one that bears the loss), and whose token was issued by
+-- approval_request_v2 bound to this transfer ({"type":"stock_transfer","id":<this transfer>,"reason":"transfer_shortage"}). The receipt is final. Result {id, number, status:'received', shortage, entry_id, shortage_entry_id,
 -- lines:[{line_id, line_no, qty_sent, qty_received, qty_short}], warnings} (+ replayed:true); no cost figure.
 -- Errors: INSUFFICIENT_PERMISSION, BRANCH_OUT_OF_SCOPE (destination branch), SUBSCRIPTION_READ_ONLY, NOT_FOUND, DOCUMENT_NOT_DRAFT {status},
--- DUPLICATE {field:'request_id'}, APPROVAL_REQUIRED {reason:'transfer_shortage'}, INVALID_APPROVER, VALIDATION_FAILED {errors:[{field, code,
+-- DUPLICATE {field:'request_id'}, APPROVAL_REQUIRED {reason:'transfer_shortage'}, INVALID_APPROVER (generic: unknown, expired, used,
+-- unauthorised or not bound to this transfer; {reason:'approver_branch'}: the approver does not cover the source branch), VALIDATION_FAILED {errors:[{field, code,
 -- line?}]}: lines (invalid | too_many_lines | incomplete), request_id (invalid | conflict), per element {line}: line_id (required | invalid |
 -- duplicate | not_found), qty_received (required | invalid | exceeds_sent), note (invalid | required), PERIOD_CLOSED.
 create or replace function public.stock_transfer_receive(p_company_id uuid, p_transfer_id uuid, p_lines jsonb, p_approval jsonb default null)
@@ -851,7 +857,8 @@ begin
       if p_approval is null or jsonb_typeof(p_approval) <> 'object' or coalesce(p_approval ->> 'token', '') = '' then
         raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'transfer_shortage')::text;
       end if;
-      v_approver := private.verify_approval(p_company_id, p_approval, 'inventory.adjust');
+      v_approver := private.verify_approval(p_company_id, p_approval, 'inventory.adjust',
+                      jsonb_build_object('type', 'stock_transfer', 'id', v_doc.id, 'reason', 'transfer_shortage'));
       if exists (select 1 from public.company_members m where m.company_id = p_company_id and m.id = v_approver and m.user_id = auth.uid()) then
         raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'transfer_shortage')::text;
       end if;
@@ -860,7 +867,7 @@ begin
                       where m.company_id = p_company_id and m.id = v_approver
                         and (m.all_branches or exists (select 1 from public.member_branches mb
                                                         where mb.company_id = p_company_id and mb.member_id = m.id and mb.branch_id = v_doc.source_branch_id))) then
-        raise exception using errcode = 'P0001', message = 'INVALID_APPROVER';
+        raise exception using errcode = 'P0001', message = 'INVALID_APPROVER', detail = jsonb_build_object('reason', 'approver_branch')::text;
       end if;
       update public.stock_transfers t set shortage_approved_by = v_approver where t.company_id = p_company_id and t.id = v_doc.id;
     end if;

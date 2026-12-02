@@ -122,6 +122,7 @@ audit.log (id bigint identity, company_id, occurred_at timestamptz default now()
 
 - trigger عام `private.audit_trigger()` على كل جداول `public` (after insert/update/delete).
 - RPCs تضيف أحداثاً دلالية (`post`, `approve`) مع `approved_by` من سياق `mizan.approver_id`.
+- رموز الموافقة (`private.approval_tokens`) تحمل عمود `context jsonb` اختيارياً (Task AP): رمز مربوط بمستند `{type, id, reason?}` من `approval_request_v2`؛ وأحداث `approval_issued` / `approval_used` تسجّل السياق (معرّفات فقط) — انظر TRD 03 §2.
 - لا صلاحيات تعديل/حذف لأي دور؛ القراءة عبر `audit_log_list(company, filters)` بإذن `audit.view`.
 - فهرس `(company_id, occurred_at desc)` و`(record_id)`.
 
