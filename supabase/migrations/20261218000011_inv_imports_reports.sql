@@ -23,9 +23,13 @@
 --     scale_code: digits, stored canonical (00042 = 42); required when is_weighed, refused otherwise. Error shape {row, field, code}, row
 --     counted from 1, ordered by row (at most 500, then truncated). The existence of codes, scale codes and barcodes is one set-based pass
 --     after the rows (not one query per row), and so is "twice in the payload" ('duplicate_row').
---  B. Size and time: 1..2000 rows (too many => {field:'rows', code:'too_many_rows', max}, before any work), each RPC carries
+--  B. Size and time: 1..2000 rows (too many => {field:'rows', code:'too_many_rows', max}, before any work) AND at most 30000 entries
+--     (items + units, the base unit included + barcodes + prices of the file: {field:'rows', code:'too_many_entries', max}; a row may carry 20
+--     barcodes and 20 units, so rows alone do not bound the work, and every written row is audited, about 0.1 ms each). Each RPC carries
 --     `set statement_timeout = '15s'` (effective through PostgREST only, see opening_stock_apply J), the checks are linear and the writes
---     are ONE statement per table kind, set-based. APPLY of 2000 full rows takes about 2.5 s on the development database (report).
+--     are ONE statement per table kind, set-based, joining no table written by an earlier statement of the call (jsonb id maps). APPLY of
+--     2000 rows takes 1.3 s (a plain row) to 1.9 s (4 units, 2 barcodes, 2 prices a row, 18000 entries) on the development database; at the
+--     entry cap about 3.3 s.
 --  C. apply = validate + write in one transaction under the advisory lock 'import_items:<company>'. Optional request_id in the object form
 --     {request_id?, file_name?, rows} (the T002-D pattern as opening_stock_apply F): a repeat by the same user with the same rows returns
 --     the stored result with replayed:true (nothing written, not counted by the rate limit); another user => DUPLICATE {field:'request_id'};
@@ -189,6 +193,8 @@ declare
   v_binv boolean;
   v_e jsonb;
   v_errors jsonb;
+  v_entries int := 0;
+  v_max_entries constant int := 30000;
 begin
   select coalesce(jsonb_object_agg(u.name_ar, u.id), '{}'::jsonb) into v_uar from public.units u where u.company_id = p_company;
   select coalesce(jsonb_object_agg(x.k, x.id), '{}'::jsonb) into v_uen
@@ -464,6 +470,13 @@ begin
     end if;
     if v_binv then v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'barcodes', 'code', 'invalid')); end if;
 
+    -- the size of the work: the item, its units (the base unit included), barcodes and prices (see decision B)
+    v_entries := v_entries + 2 + cardinality(v_seen) + cardinality(v_btok)
+                 + case when v_ret is not null then 1 else 0 end + case when v_who is not null then 1 else 0 end;
+    if v_entries > v_max_entries then
+      return jsonb_build_object('too_many_entries', true, 'max_entries', v_max_entries);
+    end if;
+
     -- ---------------------------------------------------------------- the resolved row (only of a row without errors)
     if cardinality(v_errs) = v_n0 then
       v_items := array_append(v_items, jsonb_build_object('row', v_i, 'ck', lower(v_code), 'code', v_code, 'name_ar', v_name,
@@ -533,7 +546,7 @@ begin
     select jsonb_agg(t.e order by t.n) into v_errors from (select e, n from jsonb_array_elements(v_errors) with ordinality x(e, n) where n <= 500) t;
   end if;
 
-  return jsonb_build_object('errors', v_errors, 'truncated', v_trunc,
+  return jsonb_build_object('too_many_entries', false, 'errors', v_errors, 'truncated', v_trunc,
     'items', to_jsonb(v_items), 'units', to_jsonb(v_units), 'barcodes', to_jsonb(v_bcs), 'prices', to_jsonb(v_prices),
     'new_categories', (select coalesce(jsonb_agg(k), '[]'::jsonb) from jsonb_object_keys(v_newcat) k),
     'new_units', (select coalesce(jsonb_agg(k), '[]'::jsonb) from jsonb_object_keys(v_newun) k));
@@ -604,6 +617,11 @@ begin
   end if;
 
   v_res := private.import_items_rows(p_company_id, v_rows);
+  if (v_res ->> 'too_many_entries')::boolean then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'rows', 'code', 'too_many_entries', 'max', (v_res ->> 'max_entries')::int)))::text;
+  end if;
   v_valid := jsonb_array_length(v_res -> 'errors') = 0;
   return jsonb_build_object('valid', v_valid, 'errors', v_res -> 'errors', 'rows', jsonb_array_length(v_rows),
     'items', case when v_valid then jsonb_array_length(v_res -> 'items') else 0 end,
@@ -640,6 +658,10 @@ declare
   v_result jsonb;
   v_cname text;
   v_pgdetail text;
+  v_cmap jsonb;
+  v_umap jsonb;
+  v_imap jsonb;
+  v_iumap jsonb;
 begin
   perform private.authorize(p_company_id, 'inventory.items.manage');
 
@@ -711,45 +733,61 @@ begin
 
   -- ---------------------------------------------------------------- the rows
   v_res := private.import_items_rows(p_company_id, v_rows);
+  if (v_res ->> 'too_many_entries')::boolean then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'rows', 'code', 'too_many_entries', 'max', (v_res ->> 'max_entries')::int)))::text;
+  end if;
   if jsonb_array_length(v_res -> 'errors') > 0 then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', v_res -> 'errors', 'truncated', (v_res ->> 'truncated')::boolean)::text;
   end if;
 
   -- ---------------------------------------------------------------- write: categories, units, items, item units, barcodes (of the base unit), prices
+  -- No statement joins a table written by an earlier statement of this call: the ids come back through small jsonb maps (name or code to
+  -- id), so the plans do not depend on the statistics of tables that have just grown (a first import into an empty table would
+  -- otherwise be planned for an empty table). Every statement is one pass over its resolved rows.
   begin
     insert into public.item_categories (company_id, parent_id, name_ar, created_by, updated_by)
     select p_company_id, null, n.name, auth.uid(), auth.uid() from jsonb_array_elements_text(v_res -> 'new_categories') n(name);
     insert into public.units (company_id, name_ar, created_by, updated_by)
     select p_company_id, n.name, auth.uid(), auth.uid() from jsonb_array_elements_text(v_res -> 'new_units') n(name);
+    select coalesce(jsonb_object_agg(c.name_ar, c.id), '{}'::jsonb) into v_cmap
+      from public.item_categories c
+     where c.company_id = p_company_id and c.parent_id is null
+       and c.name_ar = any (array(select jsonb_array_elements_text(v_res -> 'new_categories')));
+    select coalesce(jsonb_object_agg(u.name_ar, u.id), '{}'::jsonb) into v_umap
+      from public.units u
+     where u.company_id = p_company_id and u.name_ar = any (array(select jsonb_array_elements_text(v_res -> 'new_units')));
 
     insert into public.items (company_id, code, name_ar, category_id, kind, base_unit_id, price_currency, tax_id, track_batches,
                               is_weighed, scale_code, min_stock, created_by, updated_by)
-    select p_company_id, x.code, x.name_ar, coalesce(x.cat_id, c.id), 'stock', coalesce(x.base_unit_id, bu.id), x.currency, x.tax_id,
-           x.track, x.weighed, x.scale, x.min_stock, auth.uid(), auth.uid()
+    select p_company_id, x.code, x.name_ar, coalesce(x.cat_id, (v_cmap ->> x.cat_name)::uuid), 'stock',
+           coalesce(x.base_unit_id, (v_umap ->> x.base_unit)::uuid), x.currency, x.tax_id, x.track, x.weighed, x.scale, x.min_stock,
+           auth.uid(), auth.uid()
       from jsonb_to_recordset(v_res -> 'items') as x(code text, name_ar text, cat_id uuid, cat_name text, base_unit_id uuid, base_unit text,
-                                                    currency text, tax_id uuid, track boolean, weighed boolean, scale text, min_stock numeric)
-      left join public.item_categories c on c.company_id = p_company_id and x.cat_id is null and x.cat_name is not null
-                                        and c.parent_id is null and c.name_ar = x.cat_name
-      left join public.units bu on bu.company_id = p_company_id and x.base_unit_id is null and bu.name_ar = x.base_unit;
+                                                    currency text, tax_id uuid, track boolean, weighed boolean, scale text, min_stock numeric);
+    select coalesce(jsonb_object_agg(lower(i.code), jsonb_build_object('id', i.id, 'b', i.base_unit_id)), '{}'::jsonb) into v_imap
+      from public.items i
+     where i.company_id = p_company_id
+       and lower(i.code) = any (array(select e ->> 'ck' from jsonb_array_elements(v_res -> 'items') e));
 
-    insert into public.item_units (company_id, item_id, unit_id, factor, created_by, updated_by)
-    select p_company_id, i.id, coalesce(x.unit_id, u.id), x.factor, auth.uid(), auth.uid()
-      from jsonb_to_recordset(v_res -> 'units') as x(ck text, unit_id uuid, name text, factor numeric)
-      join public.items i on i.company_id = p_company_id and lower(i.code) = x.ck
-      left join public.units u on u.company_id = p_company_id and x.unit_id is null and u.name_ar = x.name;
+    with ins as (
+      insert into public.item_units (company_id, item_id, unit_id, factor, created_by, updated_by)
+      select p_company_id, (v_imap -> x.ck ->> 'id')::uuid, coalesce(x.unit_id, (v_umap ->> x.name)::uuid), x.factor, auth.uid(), auth.uid()
+        from jsonb_to_recordset(v_res -> 'units') as x(ck text, unit_id uuid, name text, factor numeric)
+      returning id, item_id, unit_id)
+    select coalesce(jsonb_object_agg(ins.item_id::text || ':' || ins.unit_id::text, ins.id), '{}'::jsonb) into v_iumap from ins;
 
     insert into public.item_barcodes (company_id, item_id, item_unit_id, barcode, created_by, updated_by)
-    select p_company_id, i.id, iu.id, x.barcode, auth.uid(), auth.uid()
-      from jsonb_to_recordset(v_res -> 'barcodes') as x(ck text, barcode text)
-      join public.items i on i.company_id = p_company_id and lower(i.code) = x.ck
-      join public.item_units iu on iu.company_id = p_company_id and iu.item_id = i.id and iu.unit_id = i.base_unit_id;
+    select p_company_id, (v_imap -> x.ck ->> 'id')::uuid, (v_iumap ->> ((v_imap -> x.ck ->> 'id') || ':' || (v_imap -> x.ck ->> 'b')))::uuid,
+           x.barcode, auth.uid(), auth.uid()
+      from jsonb_to_recordset(v_res -> 'barcodes') as x(ck text, barcode text);
 
     insert into public.item_prices (company_id, price_list_id, item_id, item_unit_id, price, created_by, updated_by)
-    select p_company_id, x.list_id, i.id, iu.id, x.price, auth.uid(), auth.uid()
-      from jsonb_to_recordset(v_res -> 'prices') as x(ck text, list_id uuid, price numeric)
-      join public.items i on i.company_id = p_company_id and lower(i.code) = x.ck
-      join public.item_units iu on iu.company_id = p_company_id and iu.item_id = i.id and iu.unit_id = i.base_unit_id;
+    select p_company_id, x.list_id, (v_imap -> x.ck ->> 'id')::uuid, (v_iumap ->> ((v_imap -> x.ck ->> 'id') || ':' || (v_imap -> x.ck ->> 'b')))::uuid,
+           x.price, auth.uid(), auth.uid()
+      from jsonb_to_recordset(v_res -> 'prices') as x(ck text, list_id uuid, price numeric);
   exception when unique_violation then
     -- somebody created one of the codes / barcodes / names between the check and the write
     get stacked diagnostics v_cname = constraint_name, v_pgdetail = pg_exception_detail;
