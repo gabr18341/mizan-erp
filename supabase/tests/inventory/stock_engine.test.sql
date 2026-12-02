@@ -209,6 +209,41 @@ begin
                    where ic.company_id = p_company and tests.stk_qty(p_company, ic.item_id) = 0 and ic.stock_value_base <> 0), 0,
     p_label || 'INVARIANT 3: Q = 0 => value = 0');
   return next is(tests.stk_git_ledger(p_company), tests.stk_git_open(p_company), p_label || 'INVARIANT 4: goods_in_transit ledger = sum of the open in-transit amounts');
+  -- Task EN (O11): the engine's own stock_rounding entries (the `rounding` account) add up to the residuals recorded on the cost rows
+  return next is(tests.stk_rnd_ledger(p_company), tests.stk_rnd_sum(p_company), p_label || 'INVARIANT 5: the stock_rounding entries on the rounding account = sum of the residuals');
+end $$;
+
+-- Task EN (O11): the rounding entries of the engine. The residual of a move is recorded on its cost row as rounding_amount (read
+-- through to_jsonb so these helpers also run before the column exists): + = Dr rounding / Cr inventory, - = Dr inventory / Cr rounding.
+create or replace function tests.stk_rnd_lines(p_company uuid, p_move uuid)
+returns text language sql stable as $$
+  select coalesce(string_agg(a.system_key || ':' || l.debit::numeric(20,2)::text || ':' || l.credit::numeric(20,2)::text, ',' order by l.line_no), '')
+    from public.journal_entries e
+    join public.journal_lines l on l.company_id = e.company_id and l.entry_id = e.id
+    join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
+   where e.company_id = p_company and e.source_type = 'stock_rounding' and e.source_id = p_move $$;
+create or replace function tests.stk_rnd_ledger(p_company uuid)
+returns numeric language sql stable as $$
+  select coalesce(sum(l.debit - l.credit), 0)
+    from public.journal_entries e
+    join public.journal_lines l on l.company_id = e.company_id and l.entry_id = e.id
+    join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
+   where e.company_id = p_company and e.source_type = 'stock_rounding' and a.system_key = 'rounding' $$;
+create or replace function tests.stk_rnd_sum(p_company uuid)
+returns numeric language sql stable as $$
+  select coalesce(sum((to_jsonb(c) ->> 'rounding_amount')::numeric), 0) from public.stock_move_costs c where c.company_id = p_company $$;
+-- the balance of an account key over every posted line (debit - credit)
+create or replace function tests.stk_key_balance(p_company uuid, p_key text)
+returns numeric language sql stable as $$
+  select coalesce(sum(l.debit - l.credit), 0)
+    from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
+   where l.company_id = p_company and a.system_key = p_key $$;
+-- allow_negative_stock = false for the company (the engine tests set it directly; the RPC has its own test)
+create or replace function tests.stk_neg_off(p_company uuid, p_value text default 'false')
+returns void language plpgsql as $$
+begin
+  perform tests.as_postgres();
+  update public.companies set settings = settings || jsonb_build_object('allow_negative_stock', p_value::jsonb) where id = p_company;
 end $$;
 
 -- Q for cost: the quantity in the normal warehouses (the transit warehouse is quantity only, R19)
@@ -1518,4 +1553,370 @@ begin
   return next ok((select prosrc from pg_proc where pronamespace = 'private'::regnamespace and proname = 'apply_stock_move') !~* 'unique_violation',
     'the engine has no per-reversal exception block (the unique index stays the database guarantee)');
   return query select * from tests.stk_ties(c, 'exact issue refusals: ');
+end $$;
+
+-- ------------------------------------------------------------------ 31 Task EN (O11): value is zero at zero quantity, the fraction goes to 5515
+-- Every ordinary issue costs round(q x A, 2) (the calling document's expense line), also the one that empties the stock; what is
+-- left of the item's value (or missing from it) is posted by the ENGINE to `rounding` (5515) in a stock_rounding entry.
+-- NOTE on the numbers: with the average re-derived after every issue (A = V / Q, decision C) V = round(Q x A, 2) holds for every
+-- quantity of the supported range (|Q| < 1e8), so a residual shows only where A's 10 decimals can no longer carry V to the cent:
+-- from Q = 3e8 (3e8 for 1.00: A = 0.0000000033, Q x A = 0.99). The cases below use that size; the 3-for-10.00 case is in 07/31.
+create or replace function tests.test_stk_31_rounding_residual_at_zero()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk31@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; t uuid := (r ->> 'transit')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  i uuid := tests.stk_item(c, u, p, 'RZ1'); j uuid := tests.stk_item(c, u, p, 'RZ2'); k uuid := tests.stk_item(c, u, p, 'RZ3');
+  n uuid := tests.stk_item(c, u, p, 'RZ4'); q uuid := tests.stk_item(c, u, p, 'RZ5'); z uuid := tests.stk_item(c, u, p, 'RZ6');
+  y uuid := tests.stk_item(c, u, p, 'RZ7'); h uuid := tests.stk_item(c, u, p, 'RZ8');
+  m jsonb; o jsonb; v_move uuid; v_entry public.journal_entries%rowtype; v_w2 uuid; x uuid; e jsonb; v_cnt bigint; v_ent bigint;
+  v_period uuid := (select id from public.fiscal_periods where company_id = c and start_date <= tests.jv_today() and end_date >= tests.jv_today());
+begin
+  perform tests.as_postgres();
+  insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values (c, b, 'W2', 'مخزن 2', 'normal') returning id into v_w2;
+
+  -- (a) value left over: 3e8 received for 1.00 (A = 0.0000000033), all sold
+  perform tests.stk_doc(c, b, w, i, 300000000, null, null, 'purchase_receipt', 1.00);
+  return next is(tests.stk_avg(i), 0.0000000033::numeric, 'setup: V = 1.00, A = 0.0000000033, so round(Q x A, 2) = 0.99 is not V');
+  m := tests.stk_doc(c, b, w, i, -300000000);
+  v_move := (m ->> 'move_id')::uuid;
+  return next is((m ->> 'cost_amount')::numeric, -0.99::numeric, 'issue to exactly 0: cost_amount = -round(q x A, 2) (no longer the whole value)');
+  return next is((m ->> 'rounding_amount')::numeric, 0.01::numeric, 'the result exposes the residual: V - round(q x A, 2) = 0.01');
+  return next is(tests.stk_rnd_lines(c, v_move), 'rounding:0.01:0.00,inventory:0.00:0.01', 'residual > 0: Dr rounding / Cr inventory');
+  select * into v_entry from public.journal_entries where company_id = c and source_type = 'stock_rounding' and source_id = v_move;
+  return next is(v_entry.branch_id, b, 'the entry is on the branch of the move');
+  return next is(v_entry.entry_date, tests.jv_today(), '... dated as the move');
+  return next is(v_entry.status, 'posted', '... posted');
+  return next is((select (to_jsonb(cc) ->> 'rounding_amount')::numeric from public.stock_move_costs cc where move_id = v_move), 0.01::numeric, 'the cost row records the residual');
+  return next is((select journal_entry_id from public.stock_move_costs where move_id = v_move), v_entry.id, '... and links the entry');
+  return next is((select cost_diff_amount from public.stock_move_costs where move_id = v_move), 0::numeric, '... a cost difference is not recorded');
+  return next is((select stock_value_base from public.item_costs where item_id = i), 0::numeric, 'the value is exactly 0 at Q = 0');
+  return next is(tests.stk_key_balance(c, 'cogs'), 0.99::numeric, 'the document expense line (cogs) is round(q x A, 2) = 0.99');
+  return next is(tests.stk_key_balance(c, 'rounding'), 0.01::numeric, 'the rounding account holds the 0.01');
+  return next is(tests.stk_ledger(c), 0::numeric, 'the inventory account is 0');
+  return query select * from tests.stk_ties(c, '(a) ');
+
+  -- (b) a negative residual: 3e8 for 2.00 (A = 0.0000000067, round(Q x A, 2) = 2.01 > V)
+  perform tests.stk_doc(c, b, w, j, 300000000, null, null, 'purchase_receipt', 2.00);
+  return next is(tests.stk_avg(j), 0.0000000067::numeric, 'setup: V = 2.00, A = 0.0000000067, round(Q x A, 2) = 2.01');
+  m := tests.stk_doc(c, b, w, j, -300000000);
+  v_move := (m ->> 'move_id')::uuid;
+  return next is((m ->> 'cost_amount')::numeric, -2.01::numeric, 'negative residual: the document expense is round(q x A, 2) = 2.01');
+  return next is((m ->> 'rounding_amount')::numeric, -0.01::numeric, '... the residual is -0.01');
+  return next is(tests.stk_rnd_lines(c, v_move), 'inventory:0.01:0.00,rounding:0.00:0.01', 'residual < 0: Dr inventory / Cr rounding');
+  return next is((select stock_value_base from public.item_costs where item_id = j), 0::numeric, 'the value is exactly 0');
+  return next is(tests.stk_key_balance(c, 'rounding'), 0::numeric, 'the rounding account: +0.01 and -0.01 net to 0');
+  return query select * from tests.stk_ties(c, '(b) ');
+
+  -- (c) an issue that crosses zero: the positive part is round(Q x A, 2), the negative part round((n - Q) x A, 2)
+  perform tests.stk_doc(c, b, w, k, 300000000, null, null, 'purchase_receipt', 1.00);
+  m := tests.stk_doc(c, b, w, k, -400000000);
+  v_move := (m ->> 'move_id')::uuid;
+  return next is((m ->> 'cost_amount')::numeric, -1.32::numeric, 'crossing zero: cost_amount = -(0.99 + 0.33)');
+  return next is((m ->> 'rounding_amount')::numeric, 0.01::numeric, '... the residual of the positive part is 0.01');
+  return next is(tests.stk_rnd_lines(c, v_move), 'rounding:0.01:0.00,inventory:0.00:0.01', '... Dr rounding / Cr inventory');
+  return next is((select stock_value_base from public.item_costs where item_id = k), -0.33::numeric, 'the value is minus the negative part (-0.33)');
+  return next is(tests.stk_qty(c, k), -100000000::numeric, 'the quantity is -1e8');
+  return next is(tests.stk_codes(m), 'NEGATIVE_STOCK', 'with the NEGATIVE_STOCK warning');
+  return query select * from tests.stk_ties(c, '(c) ');
+
+  -- (d) the average is re-derived after an issue, so the next one can leave a negative residual: 3e8 for 1.00, 1e8 out, 2e8 out
+  perform tests.stk_doc(c, b, w, q, 300000000, null, null, 'purchase_receipt', 1.00);
+  m := tests.stk_doc(c, b, w, q, -100000000);
+  return next is((m ->> 'cost_amount')::numeric, -0.33::numeric, 'an issue that leaves stock: -round(q x A, 2), as before');
+  return next is((m ->> 'rounding_amount')::numeric, 0::numeric, '... and no residual');
+  return next is((select journal_entry_id from public.stock_move_costs where move_id = (m ->> 'move_id')::uuid), null::uuid, '... no entry');
+  return next is((select stock_value_base from public.item_costs where item_id = q), 0.67::numeric, 'value 0.67');
+  m := tests.stk_doc(c, b, w, q, -200000000);
+  return next is((m ->> 'cost_amount')::numeric, -0.68::numeric, 'the last 2e8 cost round(2e8 x 0.0000000034, 2) = 0.68');
+  return next is((m ->> 'rounding_amount')::numeric, -0.01::numeric, '... the residual is 0.67 - 0.68 = -0.01');
+  return next is((select stock_value_base from public.item_costs where item_id = q), 0::numeric, 'value 0');
+  return query select * from tests.stk_ties(c, '(d) ');
+
+  -- (e) no residual in the supported range: 3 received for 10.00, sold one by one. The brief's expectation (3.33 x 3 and 0.01 to
+  -- rounding) needs the average to stay 3.3333333333 after an issue; the engine re-derives it (6.67 / 2 = 3.335), which keeps
+  -- |V - Q x A| <= 0.01 for ever; the three sales cost 3.33, 3.34, 3.33 = 10.00 and nothing is left to round.
+  perform tests.stk_doc(c, b, w, n, 3, 3.3333333333);
+  m := tests.stk_doc(c, b, w, n, -1);
+  m := tests.stk_doc(c, b, w, n, -1);
+  m := tests.stk_doc(c, b, w, n, -1);
+  return next is((m ->> 'cost_amount')::numeric, -3.33::numeric, 'the last of three: -3.33');
+  return next is((m ->> 'rounding_amount')::numeric, 0::numeric, '... no residual (the key is present, 0)');
+  return next is((select count(*)::int from public.journal_entries e join public.stock_moves sm on sm.company_id = e.company_id and sm.id = e.source_id
+                   where e.company_id = c and e.source_type = 'stock_rounding' and sm.item_id = n), 0, 'no stock_rounding entry when the residual is zero');
+  return next is((select count(*)::int from public.stock_move_costs where company_id = c and journal_entry_id is not null
+                     and move_id in (select id from public.stock_moves where item_id = n)), 0, '... and no link on the cost rows');
+  return query select * from tests.stk_ties(c, '(e) ');
+
+  -- (f) transfer_out to zero is a plain issue on the source branch; the in-transit amount is the cost_amount
+  perform tests.stk_doc(c, b, w, z, 300000000, null, null, 'purchase_receipt', 1.00);
+  x := tests.stk_send(c, b, w, t, z, 300000000);
+  return next is((select amt_sent from tests.stk_transfers where id = x), 0.99::numeric, 'transfer_out to zero: the amount in transit is round(q x A, 2) = 0.99');
+  return next is(tests.stk_git_ledger(c), 0.99::numeric, '... goods_in_transit holds it');
+  return next is((select stock_value_base from public.item_costs where item_id = z), 0::numeric, 'the source value is 0');
+  return next is(tests.stk_rnd_lines(c, (select sm.id from public.stock_moves sm where sm.item_id = z and sm.move_type = 'transfer_out')),
+                 'rounding:0.01:0.00,inventory:0.00:0.01', 'the engine posted the 0.01 residual of the sending leg');
+  return query select * from tests.stk_ties(c, '(f) sent: ');
+  m := tests.stk_recv(x, b, v_w2, t, 300000000);
+  return next is((m ->> 'cost_amount')::numeric, 0.99::numeric, 'the receipt takes the 0.99');
+  return next is(tests.stk_git_ledger(c), 0::numeric, 'goods_in_transit nets to 0');
+  return query select * from tests.stk_ties(c, '(f) received: ');
+
+  -- (g) opening_reversal keeps its exact-amount contract: no residual, value 0
+  o := tests.stk_doc(c, b, w, y, 300000000, null, null, 'opening', 1.00);
+  m := tests.stk_undo(c, b, w, y, 300000000, o);
+  return next is((m ->> 'cost_amount')::numeric, -1.00::numeric, 'opening_reversal: the exact amount, not round(q x A, 2)');
+  return next is((m ->> 'rounding_amount')::numeric, 0::numeric, '... no residual');
+  return next is(tests.stk_rnd_lines(c, (m ->> 'move_id')::uuid), '', '... no stock_rounding entry');
+  return next is((select stock_value_base from public.item_costs where item_id = y), 0::numeric, '... and the value is 0');
+  return query select * from tests.stk_ties(c, '(g) ');
+
+  -- (h) a closed period refuses the whole move: nothing written
+  perform tests.stk_doc(c, b, w, h, 300000000, null, null, 'purchase_receipt', 1.00);
+  select count(*) into v_cnt from public.stock_moves where company_id = c;
+  select count(*) into v_ent from public.journal_entries where company_id = c;
+  perform tests.set_claims(u);
+  perform public.fiscal_period_close(c, v_period);
+  e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, -300000000)$q$, c, b, w, h));
+  return next is(e ->> 'code', 'PERIOD_CLOSED', 'a closed period: the issue that needs a rounding entry is refused with PERIOD_CLOSED');
+  return next is((select count(*) from public.stock_moves where company_id = c), v_cnt, '... no move was written');
+  return next is((select count(*) from public.journal_entries where company_id = c), v_ent, '... no entry was written');
+  return next is(tests.stk_qty(c, h), 300000000::numeric, '... the balance is unchanged');
+  return next is((select stock_value_base from public.item_costs where item_id = h), 1.00::numeric, '... and so is the value');
+  perform tests.set_claims(u);
+  perform public.fiscal_period_reopen(c, v_period, 'test');
+
+  -- the rounding account is exactly the sum of the residuals, whatever happened
+  return next is(tests.stk_rnd_ledger(c), tests.stk_rnd_sum(c), 'the rounding entries add up to the residuals');
+  return next is(tests.stk_rnd_sum(c), 0.01::numeric, '... 0.01 (a) - 0.01 (b) + 0.01 (c) - 0.01 (d) + 0.01 (f)');
+end $$;
+
+-- ------------------------------------------------------------------ 32 Task EN (O11): the rounding entry is a restricted entry; no cost in audit
+create or replace function tests.test_stk_32_rounding_entry_restricted_and_audit()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk32@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  i uuid := tests.stk_item(c, u, p, 'RC1');
+  u_acct uuid := tests.create_user('stk32acct@x.test'); m jsonb; v_rounding uuid; g jsonb; go jsonb;
+begin
+  perform tests.as_postgres();
+  perform tests.add_member(c, u_acct, 'accountant');
+  perform tests.stk_doc(c, b, w, i, 300000000, null, null, 'purchase_receipt', 1.00);
+  m := tests.stk_doc(c, b, w, i, -300000000);
+  v_rounding := (select id from public.accounts where company_id = c and system_key = 'rounding');
+  -- the owner reads the entry and the ledger of 5515
+  perform tests.set_claims(u);
+  return next is((select count(*)::int from public.journal_entries where company_id = c and source_type = 'stock_rounding'), 1, 'the owner reads the stock_rounding entry');
+  go := public.report_general_ledger(c, jsonb_build_object('account_id', v_rounding));
+  return next is(jsonb_array_length(go -> 'rows'), 1, 'the owner''s ledger of the rounding account lists the line');
+  return next ok(not (go ? 'restricted_lines_omitted'), '... without an omission flag');
+  -- an accountant holding no inventory.cost.view
+  perform tests.set_claims(u);
+  perform public.role_override_set(c, 'accountant', 'inventory.cost.view', false);
+  perform tests.as_user(u_acct);
+  return next is((select count(*)::int from public.journal_entries where company_id = c and source_type = 'stock_rounding'), 0, 'without inventory.cost.view the entry is not readable');
+  return next is((select count(*)::int from public.journal_lines l join public.journal_entries e on e.company_id = l.company_id and e.id = l.entry_id
+                   where l.company_id = c and e.source_type = 'stock_rounding'), 0, '... nor its lines');
+  return next is((select count(*)::int from public.stock_move_costs), 0, '... nor the cost rows that carry the amount');
+  g := public.report_general_ledger(c, jsonb_build_object('account_id', v_rounding));
+  return next is(jsonb_array_length(g -> 'rows'), 0, 'the ledger of the rounding account omits the line');
+  return next is(g -> 'restricted_lines_omitted', 'true'::jsonb, '... and says so');
+  return next ok(position('0.01' in g::text) = 0, '... the amount is nowhere in the result');
+  -- the audit log: no cost key on any stock row, the new key included
+  perform tests.as_postgres();
+  return next ok((select count(*) from audit.log where company_id = c and table_name = 'stock_move_costs') > 0, 'the cost rows are audited');
+  return next is((select count(*)::int from audit.log
+                   where company_id = c and table_name in ('stock_move_costs', 'item_costs')
+                     and (coalesce(new_data, '{}'::jsonb) ?| array['rounding_amount', 'cost_amount', 'cost_diff_amount', 'stock_value_base']
+                          or coalesce(old_data, '{}'::jsonb) ?| array['rounding_amount', 'cost_amount', 'cost_diff_amount', 'stock_value_base'])), 0,
+    'no audit row holds rounding_amount or any other cost key');
+  return next is(private.audit_strip('{"rounding_amount": 0.01, "qty": 1}'::jsonb), '{"qty": 1}'::jsonb, 'audit_strip drops rounding_amount');
+  return next ok(position('rounding_amount' in (select pg_get_viewdef('public.v_stock_moves_costed'::regclass))) > 0, 'the costed view carries rounding_amount (behind the permission)');
+end $$;
+
+-- ------------------------------------------------------------------ 33 Task EN (O10): allow_negative_stock = false refuses an outbound move below zero
+create or replace function tests.test_stk_33_negative_stock_setting()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk33@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; t uuid := (r ->> 'transit')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  i1 uuid := tests.stk_item(c, u, p, 'NG1'); i2 uuid := tests.stk_item(c, u, p, 'NG2'); i3 uuid := tests.stk_item(c, u, p, 'NG3');
+  i4 uuid := tests.stk_item(c, u, p, 'NG4'); i5 uuid := tests.stk_item(c, u, p, 'NG5'); jt uuid := tests.stk_item(c, u, p, 'NG6', true);
+  v_w2 uuid; m jsonb; e jsonb; o jsonb; ty text; v_cnt bigint; v_ent bigint; v_val numeric; ba uuid; bb uuid;
+begin
+  perform tests.as_postgres();
+  insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values (c, b, 'W2', 'مخزن 2', 'normal') returning id into v_w2;
+  -- the setting absent = allowed (today's behaviour); explicit true the same
+  perform tests.stk_doc(c, b, w, i1, 5, 10);
+  m := tests.stk_move(c, b, w, i1, null, -6);
+  return next is(tests.stk_codes(m), 'NEGATIVE_STOCK', 'setting absent: the sale below zero is allowed with the NEGATIVE_STOCK warning');
+  perform tests.stk_neg_off(c, 'true');
+  perform tests.stk_doc(c, b, w, i2, 5, 10);
+  m := tests.stk_move(c, b, w, i2, null, -6);
+  return next is(tests.stk_codes(m), 'NEGATIVE_STOCK', 'setting true: unchanged');
+
+  -- false: refused, with quantities only
+  perform tests.stk_neg_off(c);
+  perform tests.stk_doc(c, b, w, i3, 5, 10);
+  select count(*) into v_cnt from public.stock_moves where company_id = c;
+  select count(*) into v_ent from public.journal_entries where company_id = c;
+  e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, -6)$q$, c, b, w, i3));
+  return next is(e ->> 'code', 'INSUFFICIENT_STOCK', 'false: a sale of 6 from 5 is refused with INSUFFICIENT_STOCK');
+  return next is(e -> 'detail', jsonb_build_object('item_id', i3, 'warehouse_id', w, 'available', 5, 'requested', 6), '... the detail is item, warehouse, available and requested');
+  return next is((select array_agg(k order by k) from jsonb_object_keys(e -> 'detail') k), array['available', 'item_id', 'requested', 'warehouse_id'],
+                 '... quantities only: no cost key, no batch key for an item without batches');
+  return next is((select count(*) from public.stock_moves where company_id = c), v_cnt, 'nothing was written (moves)');
+  return next is((select count(*) from public.journal_entries where company_id = c), v_ent, '... (entries)');
+  return next is(tests.stk_qty(c, i3), 5::numeric, '... the balance is unchanged');
+  return next is((select stock_value_base from public.item_costs where item_id = i3), 50::numeric, '... and so is the value');
+  -- exactly what is there is allowed, and takes the stock to zero
+  m := tests.stk_doc(c, b, w, i3, -5);
+  return next is(tests.stk_codes(m), '', 'selling exactly the balance is allowed, without a warning');
+  return next is(tests.stk_qty(c, i3), 0::numeric, '... balance 0');
+  e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1)$q$, c, b, w, i3));
+  return next is(e -> 'detail', jsonb_build_object('item_id', i3, 'warehouse_id', w, 'available', 0, 'requested', 1), 'from an empty stock: available 0');
+  -- every outbound document type
+  foreach ty in array array['write_off', 'purchase_return', 'transfer_out', 'sale'] loop
+    e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, null, %L)$q$, c, b, w, i3, ty));
+    return next is(e ->> 'code', 'INSUFFICIENT_STOCK', ty || ' is refused as well');
+  end loop;
+  -- a count states what is physically there: exempt
+  m := tests.stk_move(c, b, w, i3, null, -2, null, 'count_adjust');
+  return next is(tests.stk_codes(m), 'NEGATIVE_STOCK', 'count_adjust is exempt (it warns, as before)');
+  return next is(tests.stk_qty(c, i3), -2::numeric, '... balance -2');
+  e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1)$q$, c, b, w, i3));
+  return next is(e -> 'detail' ->> 'available', '0', 'a negative balance: available is 0, never negative');
+  -- opening_reversal is exempt: W holds 5 from the opening, 3 moved to W2, the undo takes 5 out of W (balance -3), the company total allows it
+  o := tests.stk_doc(c, b, w, i4, 5, 10, null, 'opening');
+  perform tests.stk_doc(c, b, w, i4, -3, null, null, 'transfer_out');
+  perform tests.stk_doc(c, b, v_w2, i4, 3, null, null, 'transfer_in', 30);
+  m := tests.stk_undo(c, b, w, i4, 5, o);
+  return next is(tests.stk_codes(m), 'NEGATIVE_STOCK', 'opening_reversal is exempt from the check');
+  return next is((select qty from public.stock_balances where item_id = i4 and warehouse_id = w), -3::numeric, '... the warehouse balance is -3');
+  -- the transit warehouse is quantity only and unaffected
+  m := tests.stk_move(c, b, t, i4, null, -1, null, 'transfer_out');
+  return next is((m ->> 'cost_amount')::numeric, 0::numeric, 'a move out of the transit warehouse is not refused');
+  -- the balance is kept per warehouse: 10 in W2 do not cover W
+  perform tests.stk_doc(c, b, v_w2, i5, 10, 4);
+  e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1)$q$, c, b, w, i5));
+  return next is(e -> 'detail', jsonb_build_object('item_id', i5, 'warehouse_id', w, 'available', 0, 'requested', 1), 'warehouse level: 10 elsewhere do not cover this warehouse');
+  m := tests.stk_doc(c, b, v_w2, i5, -10);
+  return next is((m ->> 'cost_amount')::numeric, -40::numeric, '... and the warehouse that has them sells all 10');
+  -- ... and per batch for a batch-tracked item
+  ba := tests.stk_batch(c, jt, 'BA'); bb := tests.stk_batch(c, jt, 'BB');
+  perform tests.stk_doc(c, b, w, jt, 3, 5, ba);
+  perform tests.stk_doc(c, b, w, jt, 2, 5, bb);
+  e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, %L, -4)$q$, c, b, w, jt, ba));
+  return next is(e ->> 'code', 'INSUFFICIENT_STOCK', 'batch level: 4 from a batch of 3 is refused although the warehouse holds 5');
+  return next is(e -> 'detail', jsonb_build_object('item_id', jt, 'warehouse_id', w, 'batch_id', ba, 'available', 3, 'requested', 4), '... the detail names the batch');
+  perform tests.stk_doc(c, b, w, jt, -3, null, ba);
+  perform tests.stk_doc(c, b, w, jt, -2, null, bb);
+  return next is(tests.stk_qty(c, jt), 0::numeric, 'each batch sold to its balance');
+  -- back to true: allowed again
+  perform tests.stk_neg_off(c, 'true');
+  m := tests.stk_move(c, b, w, i3, null, -1);
+  return next is(tests.stk_codes(m), 'NEGATIVE_STOCK', 'true again: the sale is allowed with the warning');
+  perform tests.as_postgres();
+  update public.companies set settings = settings - 'allow_negative_stock' where id = c;
+  m := tests.stk_move(c, b, w, i3, null, -1);
+  return next is(tests.stk_codes(m), 'NEGATIVE_STOCK', 'key removed: allowed');
+end $$;
+
+-- ------------------------------------------------------------------ 34 Task EN (O10): FEFO with the setting off and expired_batch_policy = block
+-- INSUFFICIENT_STOCK wins over EXPIRED_BATCH: if the warehouse's positive stock, expired batches included, cannot cover the quantity,
+-- the answer is INSUFFICIENT_STOCK; EXPIRED_BATCH is only for "the stock is there but part of it is expired".
+create or replace function tests.test_stk_34_fefo_with_negative_stock_off()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk34@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  f uuid := tests.stk_item(c, u, p, 'FN1', true); g uuid := tests.stk_item(c, u, p, 'FN2', true);
+  v_today date := tests.jv_today();
+  bo uuid := tests.stk_batch(c, f, 'OLD', v_today - 5); bf uuid := tests.stk_batch(c, f, 'FRESH', v_today + 60);
+  gf uuid := tests.stk_batch(c, g, 'GFRESH', v_today + 60);
+  e jsonb;
+begin
+  perform tests.stk_move(c, b, w, f, bo, 3, 5);
+  perform tests.stk_move(c, b, w, f, bf, 4, 5);
+  perform tests.stk_move(c, b, w, g, gf, 4, 5);
+  perform tests.stk_neg_off(c);
+  -- warn (default policy): the stock that exists is allocated, a shortage is refused
+  return next is((select count(*)::int from private.allocate_fefo(c, w, f, 7, v_today)), 2, 'warn: 7 asked, 7 on hand (expired included): allocated over two batches');
+  e := tests.inv_err(format($q$select * from private.allocate_fefo(%L, %L, %L, 8, %L::date)$q$, c, w, f, v_today));
+  return next is(e ->> 'code', 'INSUFFICIENT_STOCK', 'warn: 8 asked, 7 on hand: INSUFFICIENT_STOCK (no negative shortage on the last batch)');
+  return next is(e -> 'detail', jsonb_build_object('item_id', f, 'warehouse_id', w, 'available', 7, 'requested', 8), '... item, warehouse, total available and requested');
+  -- block
+  perform tests.as_postgres();
+  update public.companies set settings = settings || '{"expired_batch_policy":"block"}'::jsonb where id = c;
+  return next is((select string_agg(batch_id::text || ':' || trim_scale(base_qty)::text, ',') from private.allocate_fefo(c, w, f, 3, v_today)),
+                 bf::text || ':3', 'block: 3 are covered by the fresh batch');
+  e := tests.inv_err(format($q$select * from private.allocate_fefo(%L, %L, %L, 5, %L::date)$q$, c, w, f, v_today));
+  return next is(e ->> 'code', 'EXPIRED_BATCH', 'block: 5 asked, 4 fresh, 3 expired: the stock is there but expired => EXPIRED_BATCH');
+  e := tests.inv_err(format($q$select * from private.allocate_fefo(%L, %L, %L, 8, %L::date)$q$, c, w, f, v_today));
+  return next is(e ->> 'code', 'INSUFFICIENT_STOCK', 'block: 8 asked, 7 on hand even with the expired batch: INSUFFICIENT_STOCK wins');
+  return next is(e -> 'detail', jsonb_build_object('item_id', f, 'warehouse_id', w, 'available', 7, 'requested', 8), '... available counts every positive balance');
+  e := tests.inv_err(format($q$select * from private.allocate_fefo(%L, %L, %L, 6, %L::date)$q$, c, w, g, v_today));
+  return next is(e ->> 'code', 'INSUFFICIENT_STOCK', 'block, nothing expired in stock: a shortage is INSUFFICIENT_STOCK (it went negative before)');
+  -- the engine itself, one batch: the quantity is judged first
+  e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, %L, -5)$q$, c, b, w, f, bo));
+  return next is(e ->> 'code', 'INSUFFICIENT_STOCK', 'engine: 5 from the expired batch of 3: INSUFFICIENT_STOCK before EXPIRED_BATCH');
+  e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, %L, -2)$q$, c, b, w, f, bo));
+  return next is(e ->> 'code', 'EXPIRED_BATCH', 'engine: 2 from the expired batch: EXPIRED_BATCH');
+  -- the setting on (absent): both behaviours as they were
+  update public.companies set settings = settings - 'allow_negative_stock' where id = c;
+  e := tests.inv_err(format($q$select * from private.allocate_fefo(%L, %L, %L, 8, %L::date)$q$, c, w, f, v_today));
+  return next is(e ->> 'code', 'EXPIRED_BATCH', 'setting absent, block: 8 asked: EXPIRED_BATCH, as before');
+  return next is((select string_agg(batch_id::text || ':' || trim_scale(base_qty)::text, ',') from private.allocate_fefo(c, w, g, 6, v_today)),
+                 gf::text || ':6', 'setting absent, block, nothing expired: the shortage goes negative on the fresh batch, as before');
+end $$;
+
+-- ------------------------------------------------------------------ 35 Task EN (O10): who writes the setting, and how
+create or replace function tests.test_stk_35_negative_stock_setting_rpc()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk35@x.test'); c uuid := (r ->> 'company')::uuid; u uuid := (r ->> 'user')::uuid;
+  u_mgr uuid := tests.create_user('stk35mgr@x.test'); u_cash uuid := tests.create_user('stk35cash@x.test');
+  r2 jsonb := tests.stk_new('stk35b@x.test'); u_other uuid := (r2 ->> 'user')::uuid;
+  v jsonb; e jsonb;
+begin
+  perform tests.as_postgres();
+  perform tests.add_member(c, u_mgr, 'branch_manager');
+  perform tests.add_member(c, u_cash, 'cashier');
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'branch_manager', 'settings.manage', true);
+  perform tests.set_claims(u);
+  perform public.company_update_settings(c, '{"print_lang":"en"}'::jsonb);
+  v := public.company_update_settings(c, '{"allow_negative_stock": false}'::jsonb);
+  return next is(v -> 'settings' -> 'allow_negative_stock', 'false'::jsonb, 'the owner sets allow_negative_stock = false');
+  return next is(v -> 'settings' ->> 'print_lang', 'en', '... the other keys are kept');
+  return next is((select settings -> 'allow_negative_stock' from public.companies where id = c), 'false'::jsonb, '... and it is persisted');
+  v := public.company_update_settings(c, '{"allow_negative_stock": true}'::jsonb);
+  return next is(v -> 'settings' -> 'allow_negative_stock', 'true'::jsonb, 'and back to true');
+  foreach e in array array['"no"'::jsonb, '0'::jsonb, 'null'::jsonb, '[]'::jsonb, '"false"'::jsonb] loop
+    return next is(tests.inv_verrs(format($q$select public.company_update_settings(%L, jsonb_build_object('allow_negative_stock', %L::jsonb))$q$, c, e::text)),
+      '[{"field":"allow_negative_stock","code":"invalid"}]'::jsonb, 'only a boolean is valid: ' || e::text);
+  end loop;
+  return next is((select settings -> 'allow_negative_stock' from public.companies where id = c), 'true'::jsonb, 'a refused value changes nothing');
+  -- the audit log has the change (the companies row is audited), made by the owner
+  perform tests.as_postgres();
+  return next ok((select count(*) from audit.log where company_id = c and table_name = 'companies' and user_id = u
+                    and new_data -> 'settings' ->> 'allow_negative_stock' = 'false') >= 1, 'the change is audited (companies row, the owner as user)');
+  -- a non-owner who holds settings.manage by override may change other settings but not this one
+  perform tests.set_claims(u_mgr);
+  v := public.company_update_settings(c, '{"print_lang":"ar"}'::jsonb);
+  return next is(v -> 'settings' ->> 'print_lang', 'ar', 'a manager with settings.manage changes other settings');
+  return next is(tests.inv_err(format($q$select public.company_update_settings(%L, '{"allow_negative_stock": false}'::jsonb)$q$, c)),
+    jsonb_build_object('code', 'INSUFFICIENT_PERMISSION', 'detail', jsonb_build_object('permission', 'owner')), 'but not allow_negative_stock: owner only');
+  return next is(tests.inv_err(format($q$select public.company_update_settings(%L, '{"print_lang":"en","allow_negative_stock": false}'::jsonb)$q$, c)) ->> 'code',
+    'INSUFFICIENT_PERMISSION', '... not even together with another key');
+  return next is((select settings ->> 'print_lang' from public.companies where id = c), 'ar', '... and nothing of that call was applied');
+  perform tests.set_claims(u_cash);
+  return next is(tests.inv_err(format($q$select public.company_update_settings(%L, '{"allow_negative_stock": false}'::jsonb)$q$, c)),
+    jsonb_build_object('code', 'INSUFFICIENT_PERMISSION', 'detail', jsonb_build_object('permission', 'settings.manage')), 'a cashier: settings.manage is missing');
+  -- members read it like any company setting
+  return next is((select settings -> 'allow_negative_stock' from public.companies where id = c), 'true'::jsonb, 'a member reads the setting through the companies row');
+  perform tests.set_claims(u_other);
+  return next is(tests.inv_err(format($q$select public.company_update_settings(%L, '{"allow_negative_stock": false}'::jsonb)$q$, c)) ->> 'code',
+    'NOT_A_MEMBER', 'another company''s owner: NOT_A_MEMBER');
+  perform tests.as_postgres();
 end $$;
