@@ -8,7 +8,7 @@
 -- The cast (tests.cc_new): company A with an owner, an accountant (holds the permission), an EXTERNAL accountant and a
 -- BRANCH MANAGER whose inventory.cost.view was revoked through role_override_set (both still read the books and, the external
 -- accountant, the audit list), a cashier and a storekeeper (read no books at all), and a member of another company.
--- The restricted amount 61234.5 and the draft amount 7777 never appear anywhere a restricted caller can read.
+-- The restricted amount 61234.5 and the draft amount 7777.31 never appear anywhere a restricted caller can read.
 
 -- 'jan1' | 'dec31' of the current year (Khartoum). plpgsql: tests.jv_today is created by a file that loads after this one.
 create or replace function tests.cc_year(p_day text)
@@ -99,9 +99,9 @@ begin
     -- a restricted entry that also carries cash / sales lines (all its lines are hidden together)
     v_mixed := tests.jv_post(c, jsonb_build_array(tests.jv_line(v_cashacc, 'debit', 100), tests.jv_line(v_sales, 'credit', 100),
                  tests.jv_line(v_cogs, 'debit', 40), tests.jv_line(v_inv, 'credit', 40)), tests.cc_year('dec31'));
-    -- (c) a restricted draft (manual, on 5111 which is no control account), 7777
+    -- (c) a restricted draft (manual, on 5111 which is no control account), 7777.31
     v_d_r := (public.journal_save_draft(c, jsonb_build_object('branch_id', v_b, 'entry_date', tests.cc_year('dec31')::text, 'description', 'مسودة تكلفة',
-                'lines', jsonb_build_array(tests.jv_line(v_cashacc, 'debit', 7777), tests.jv_line(v_cogs, 'credit', 7777)))) ->> 'id')::uuid;
+                'lines', jsonb_build_array(tests.jv_line(v_cashacc, 'debit', 7777.31), tests.jv_line(v_cogs, 'credit', 7777.31)))) ->> 'id')::uuid;
     -- (d) an entry on an ordinary account 5119, restricted only once cogs is mapped to it (the tests do that)
     v_5119 := (public.account_upsert(c, jsonb_build_object('code', '5119', 'name_ar', 'مصروف تشغيل', 'type', 'expense',
                  'parent_id', (select id from public.accounts where company_id = c and code = '511'))) ->> 'id')::uuid;
@@ -497,10 +497,10 @@ begin
   r_o := tests.cc_rpc(tests.cc_u(f, 'owner'), format('select public.audit_log_list(%L, %L)', c, v_all));
   r_e := tests.cc_rpc(tests.cc_u(f, 'ext'), format('select public.audit_log_list(%L, %L)', c, v_all));
   r_a := tests.cc_rpc(tests.cc_u(f, 'acc'), format('select public.audit_log_list(%L, %L)', c, v_all));
-  return next ok(position('61234.5' in r_o::text) > 0 and position('7777' in r_o::text) > 0, 'the owner''s audit list carries the restricted amounts (precondition)');
+  return next ok(position('61234.5' in r_o::text) > 0 and position('7777.31' in r_o::text) > 0, 'the owner''s audit list carries the restricted amounts (precondition)');
   return next is(r_a, r_o, 'the accountant (holds the permission) gets the same list');
   return next ok(position('61234.5' in r_e::text) = 0, 'ext: the amount of the restricted posted entry is nowhere in the audit list');
-  return next ok(position('7777' in r_e::text) = 0, 'ext: nor the amount of the restricted draft');
+  return next ok(position('7777.31' in r_e::text) = 0, 'ext: nor the amount of the restricted draft');
   -- what stays: the unrestricted entry's lines and every other table
   return next is((select count(*)::int from jsonb_array_elements(r_e -> 'items') i
                    where i ->> 'table_name' = 'journal_lines' and i -> 'new_data' ->> 'entry_id' = f ->> 'plain'), 2,
@@ -521,7 +521,7 @@ begin
             'lines', jsonb_build_array(tests.jv_line(tests.acc_id(c, 'cash'), 'debit', 1), tests.jv_line(tests.acc_id(c, 'sales'), 'credit', 1))));
   perform tests.as_postgres();
   r_e := tests.cc_rpc(tests.cc_u(f, 'ext'), format('select public.audit_log_list(%L, %L)', c, v_all));
-  return next ok(position('7777' in r_e::text) = 0, 'after the draft dropped its cost line, the audit rows that held 7777 stay hidden');
+  return next ok(position('7777.31' in r_e::text) = 0, 'after the draft dropped its cost line, the audit rows that held 7777 stay hidden');
   return next ok(tests.cc_count(tests.cc_u(f, 'ext'), format($q$select count(*) from public.journal_entries where id = %L$q$, v_d)) = 1, 'while the draft itself is now readable (no cost line)');
   -- paging: the cursor walks the filtered list without a gap or a repeat
   v_one := '{"table_name":"journal_lines","limit":200}';
