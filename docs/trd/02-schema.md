@@ -127,7 +127,7 @@ stock_count_record_requests company_id, count_id, request_id (فريد في ال
 stock_count_open_items company_id, warehouse_id, item_id, count_id   -- مفتاحه الأساسي (company_id, warehouse_id, item_id): صنف المخزن على جرد مفتوح واحد على الأكثر (R35)؛
                     -- يملؤه البدء (أصناف الورقة) والتسجيل (سطر منشأ في الحال) ويفرغه الترحيل والإلغاء؛ لا كتابة لأي دور API
 stock_adjustments   company_id, number, kind ('write_off','reversal'), status ('draft','posted','cancelled','reversed'), warehouse_id, branch_id, reason ('expired','damaged','lost','other'), note,
-                    makers uuid[] (من أنشأ المسودة أو عدّل محتواها فعلاً)، version int (يزيد عند كل تغيير محتوى)، content_hash، content_changed_at، client_request_id, request_hash, post_request_id, reverse_request_id, posted_at/by, approved_by (member), self_approved,
+                    makers uuid[] (من أنشأ المسودة أو عدّل محتواها فعلاً)، version int (يزيد عند كل تغيير محتوى)، content_hash، client_request_id, request_hash, post_request_id, reverse_request_id, posted_at/by, approved_by (member), self_approved,
                     cancelled_at/by, cancel_reason, reverses_id, reversed_by_id (فريد جزئي: عكس واحد لكل مستند), created_at/by, updated_at/by   -- الإتلاف/الهالك (T003 Task 7، O15)
 stock_adjustment_lines company_id, adjustment_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, reason (الفعلي للسطر), note
                     -- كميات فقط؛ التكلفة في stock_move_costs وstock_adjustment_line_costs

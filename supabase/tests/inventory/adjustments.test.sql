@@ -1256,7 +1256,7 @@ begin
   res := tests.ad_postd(r, 'mgr2_u', x, '{"version":1}'::jsonb);
   return next is(res ->> 'status', 'posted', '... the number 1 posts');
   -- a reversal keeps its context (a posted document is immutable): reason reverse, no version
-  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr2_m'), '8765', x, 'reverse');
+  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr_m'), '4321', x, 'reverse');
   res := tests.ad_rev(r, 'km_u', x, 'تراجع', jsonb_build_object('token', tok));
   return next is(res ->> 'status', 'posted', 'a reversal token needs no version');
   return query select * from tests.stk_ties(c, 'token version: ');

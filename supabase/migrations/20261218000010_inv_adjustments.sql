@@ -24,25 +24,34 @@
 --     An inactive item with stock can be written off; a service item, the transit warehouse and an inactive warehouse cannot.
 --  E. Approval (maker-checker, O15 / O16) for post and for reverse. The approver holds inventory.adjust, covers the warehouse's branch and
 --     is not a maker. Makers: for POST every member who created or edited the draft (makers uuid[], created_by never changes, updated_by
---     is the last editor); for REVERSE the member who posted the original (posted_by). Two ways: (a) no token: the caller is the approver
+--     is the last editor); for REVERSE everyone involved in the original, see E3. Two ways: (a) no token: the caller is the approver
 --     (inventory.adjust, branch, not a maker); (b) p_approval {token}: a token of approval_request_v2 issued by such an approver, bound to
---     {"type":"stock_write_off","id":"<the document>","reason":"post"|"reverse"} (for a reverse the id is the ORIGINAL document), verified
+--     {"type":"stock_write_off","id":"<the document>","reason":"post-v<n>"|"reverse"} (post-v<n>: see E2; for a reverse the id is the ORIGINAL document), verified
 --     with private.verify_approval(..., p_context). No valid approval, a maker's own token or a maker calling alone => APPROVAL_REQUIRED
 --     {reason:'write_off' | 'write_off_reversal'}; the approver not covering the branch => INVALID_APPROVER {reason:'approver_branch'};
 --     an unknown / used / expired / unauthorised / wrongly bound token => INVALID_APPROVER (no detail).
---     OWNER EXCEPTION (O16): a caller whose company role is `owner` may post a draft he made and reverse what he posted with no other
---     approver; the audit event records self_approved: true. Only the role owner; a branch_manager never self-approves.
---  E2. An approval covers the content the approver saw (R37 I-1). stock_adjustments.version (starts at 1) goes up by one on every save that
---     CHANGES content (warehouse, reason, note or lines; compared through a normalised md5 content_hash, so an IDENTICAL save changes nothing:
---     no version, no new maker, no audit row), and content_changed_at (clock_timestamp()) records when. POST: (a) with a token, the token is
---     verified and consumed FIRST and recorded as the approval (the owner exception applies only when NO token is given); a token issued
---     (approval_tokens.created_at) before content_changed_at is refused with a bare INVALID_APPROVER (the whole call rolls back, the token
---     is not consumed); (b) without a token (own session, the owner's self-approval included) p_approval = {"version": n} is required and
---     must be the current version, otherwise VALIDATION_FAILED {field:'version', code:'stale'} with nothing written. The version is
---     exposed by the save and post results. REVERSE needs no version: a posted document is immutable. Edit and post lock the same row,
---     so one of them goes first and the other sees it.
+--     OWNER EXCEPTION (O16): a caller whose company role is `owner` may post a draft he made with no other approver, and approve a
+--     reversal whatever his involvement (E3); the audit event records self_approved: true when he was involved. Only the role owner; a
+--     branch_manager never self-approves. The exception applies only to the owner's OWN SESSION (no token supplied, m-3).
+--  E2. An approval covers the content the approver saw (R37 I-1, R38 I-2). stock_adjustments.version (starts at 1) goes up by one on every save
+--     that CHANGES content (warehouse, reason, note or lines; compared through a normalised md5 content_hash, so an IDENTICAL save changes
+--     nothing: no version, no new maker, no audit row). POST: (a) with a token, the token carries the version the approver saw: it must be
+--     bound to {"type":"stock_write_off","id":"<document>","reason":"post-v<n>"} where n is the draft's CURRENT version, read under the
+--     document row lock; the RPC builds that context itself (the caller does not choose the version) and verifies and consumes the token
+--     FIRST, recording it as the approval (the owner exception applies only when NO token is given). A token for any other version, or
+--     with the old reason 'post', does not match: bare INVALID_APPROVER, the call rolls back, the token is not consumed and nothing is
+--     written. No clock is involved. Client contract: the PIN dialog requests the token with the version it DISPLAYS; a refused post never
+--     retries the same token with another version: the user re-opens the draft, sees the new content and the approver enters his PIN again.
+--     (b) without a token (own session, the owner's self-approval included) p_approval = {"version": n} is required, n a JSON number that is
+--     a positive integer (a string such as "2" or "02" does not count) equal to the current version, otherwise VALIDATION_FAILED
+--     {field:'version', code:'stale'} with nothing written. The version is exposed by the save and post results. REVERSE needs no
+--     version and keeps the context reason 'reverse': a posted document is immutable. Edit and post lock the same row, so one of them
+--     goes first and the other sees it.
 --  E3. REVERSE independence (R37 m-2): the approver of a reversal was not involved in the original in ANY role: not a maker (makers),
---     not posted_by, not its approver (approved_by). The OWNER (role owner) may approve a reversal whatever his involvement (maker, poster or approver; fix round 1b, no dead end); self_approved: true when he was involved, an ordinary approval when not; a supplied token is always verified first (m-3).
+--     not posted_by, not its approver (approved_by). The OWNER (role owner) may approve a reversal whatever his involvement (maker, poster
+--     or approver; fix round 1b, no dead end) FROM HIS OWN SESSION: self_approved true when he was involved, an ordinary approval when not.
+--     A supplied token is always verified first (m-3) and the token's approver is then judged like anyone else: an owner's own TOKEN for a
+--     reversal he was involved in is refused (APPROVAL_REQUIRED) while his own session is accepted (the simpler rule; no dead end).
 --  F. Money (R17). A post makes one write_off move per line and posts EXACTLY the cost_amount the engine returns: ONE entry (source_type
 --     'stock_adjustment', the warehouse's branch), Dr inventory_loss (5113) / Cr inventory (1141), aggregated (two lines whatever the
 --     number of document lines); no value => no entry (entry_id null). The cost of every line is kept in stock_adjustment_line_costs.
@@ -82,7 +91,6 @@ create table public.stock_adjustments (
   makers             uuid[] not null default '{}',        -- user ids that created or edited the draft's content (maker-checker)
   version            int not null default 1 check (version >= 1),     -- +1 on every save that changes content (E2)
   content_hash       text check (content_hash is null or content_hash ~ '^[0-9a-f]{32}$'),   -- md5 of the normalised content (warehouse, reason, note, lines)
-  content_changed_at timestamptz not null default clock_timestamp(),  -- when the content last changed (a token issued earlier is stale)
   client_request_id  uuid,                                -- save_draft creation
   request_hash       text check (request_hash is null or request_hash ~ '^[0-9a-f]{32}$'),
   post_request_id    uuid,                                -- the post of a write-off
@@ -457,7 +465,7 @@ begin
         update public.stock_adjustments a
            set warehouse_id = v_wh.id, branch_id = v_wh.branch_id, reason = v_reason, note = v_note,
                makers = case when v_uid = any (a.makers) then a.makers else array_append(a.makers, v_uid) end,
-               version = a.version + 1, content_hash = v_chash, content_changed_at = clock_timestamp(),
+               version = a.version + 1, content_hash = v_chash,
                updated_at = now(), updated_by = v_uid
          where a.company_id = p_company_id and a.id = v_id and a.status = 'draft'
          returning * into v_doc;
@@ -527,15 +535,16 @@ revoke execute on function public.stock_adjustment_cancel(uuid, uuid, text) from
 grant execute on function public.stock_adjustment_cancel(uuid, uuid, text) to authenticated;
 
 -- ================================================================ stock_adjustment_post
--- The approval step: draft -> posted, the only step that moves stock. p_approval {token} per decision E (none: the caller is the approver);
+-- The approval step: draft -> posted, the only step that moves stock. p_approval per decisions E / E2: {token} bound to reason post-v<current version>,
+-- or (no token: the caller is the approver) {version: n}, n the current version as a JSON number;
 -- p_request_id per J. Everything is judged now: warehouse still usable, stock (INSUFFICIENT_STOCK with allow_negative_stock = false, else the
 -- NEGATIVE_STOCK warning), the fiscal period of today (PERIOD_CLOSED), nothing written on any error.
--- Result {id, number, status:'posted', kind, warehouse_id, reason, entry_id (null when nothing has a value), created: false,
+-- Result {id, number, status:'posted', kind, warehouse_id, reason, version, entry_id (null when nothing has a value), created: false,
 -- lines:[{line_id, line_no, item_id, batch_id, unit_id, qty, base_qty, reason}], warnings:[{code, line, detail}]} (+ replayed:true with
 -- warnings: null); no cost figure.
 -- Errors: NOT_AUTHENTICATED, NOT_A_MEMBER, INSUFFICIENT_PERMISSION {permission}, BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND,
 -- DOCUMENT_NOT_DRAFT {status}, DUPLICATE {field:'request_id'}, APPROVAL_REQUIRED {reason:'write_off'}, INVALID_APPROVER (generic, or
--- {reason:'approver_branch'}), VALIDATION_FAILED {errors}: request_id (conflict), warehouse_id (transit | inactive); and what the engine raises:
+-- {reason:'approver_branch'}), VALIDATION_FAILED {errors}: request_id (conflict), version (stale), warehouse_id (transit | inactive); and what the engine raises:
 -- INSUFFICIENT_STOCK, PERIOD_CLOSED {date}.
 create or replace function public.stock_adjustment_post(p_company_id uuid, p_adjustment_id uuid, p_approval jsonb default null, p_request_id uuid default null)
 returns jsonb
@@ -608,13 +617,9 @@ begin
     -- a supplied token is ALWAYS verified, consumed and recorded first; the owner exception applies only when no token is given (R37 m-3)
     select m.role into v_role from public.company_members m where m.company_id = p_company_id and m.id = v_member;
     if p_approval is not null and jsonb_typeof(p_approval) = 'object' and coalesce(p_approval ->> 'token', '') <> '' then
+      -- E2 / R38: the context is built HERE from the version read under the row lock: a token issued for another version simply does not match
       v_approver := private.verify_approval(p_company_id, p_approval, 'inventory.adjust',
-                      jsonb_build_object('type', 'stock_write_off', 'id', v_doc.id, 'reason', 'post'));
-      -- E2: a token issued before the draft's last content change approved something else: refused bare (the call rolls back, the token is not consumed)
-      if not exists (select 1 from private.approval_tokens t
-                      where t.token_hash = encode(extensions.digest(p_approval ->> 'token', 'sha256'), 'hex') and t.created_at >= v_doc.content_changed_at) then
-        raise exception using errcode = 'P0001', message = 'INVALID_APPROVER';
-      end if;
+                      jsonb_build_object('type', 'stock_write_off', 'id', v_doc.id, 'reason', 'post-v' || v_doc.version));
       select m.user_id into v_au from public.company_members m where m.company_id = p_company_id and m.id = v_approver;
       if v_au = any (v_doc.makers) then
         raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'write_off')::text;
@@ -634,7 +639,8 @@ begin
       v_approver := v_member;                              -- the caller's own scope over the branch was checked above
       -- E2: the own session approves the version it saw
       if p_approval is null or jsonb_typeof(p_approval) <> 'object'
-         or coalesce(p_approval ->> 'version', '') !~ '^[0-9]{1,9}$' or (p_approval ->> 'version')::int <> v_doc.version then
+         or jsonb_typeof(p_approval -> 'version') is distinct from 'number'
+         or (p_approval -> 'version')::text !~ '^[1-9][0-9]{0,8}$' or (p_approval -> 'version')::text::int <> v_doc.version then
         raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
           detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'version', 'code', 'stale')))::text;
       end if;
@@ -698,7 +704,7 @@ grant execute on function public.stock_adjustment_post(uuid, uuid, jsonb, uuid) 
 
 -- ================================================================ stock_adjustment_reverse
 -- posted -> reversed by a SEPARATE reversal document (full reversal; at most one per document; a reversal cannot be reversed). p_reason is
--- mandatory (1 to 400 characters) and becomes the reversal's note. Approval per E: not the member who posted the original; token context
+-- mandatory (1 to 400 characters) and becomes the reversal's note. Approval per E / E3: nobody involved in the original (the owner from his own session excepted); token context
 -- {"type":"stock_write_off","id":"<the ORIGINAL document id>","reason":"reverse"}; reason of APPROVAL_REQUIRED: 'write_off_reversal'.
 -- Result: like stock_adjustment_post for the reversal document (kind 'reversal', reverses_id, entry_id of the mirror entry).
 -- Errors: as stock_adjustment_post, plus VALIDATION_FAILED {reason: required | invalid; adjustment_id: not_reversible (a reversal document)}.
@@ -776,7 +782,7 @@ begin
       raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_orig.status)::text;
     end if;
 
-    -- -------------------------------------------------------------- the approval (E): not the member who posted the original
+    -- -------------------------------------------------------------- the approval (E3): nobody involved in the original (the owner from his own session excepted)
     -- everyone involved in the original, in any role (E3): its makers, who posted it and its approver (a user id each)
     v_inv := v_orig.makers || array[v_orig.posted_by]
              || coalesce((select array_agg(m.user_id) from public.company_members m where m.company_id = p_company_id and m.id = v_orig.approved_by), '{}');

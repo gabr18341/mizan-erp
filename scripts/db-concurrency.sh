@@ -37,7 +37,8 @@
 #      (h) (R37 I-1) an edit vs a post of one draft by NON-OWNER members (own session, version n) in both orders: the post wins and posts
 #      exactly the version it named (the edit is refused DOCUMENT_NOT_DRAFT), or the edit wins and the post is refused version/stale;
 #      (i) the same with a TOKEN: the post wins with the content the approver saw, or the edit wins and the older token is refused
-#      (bare INVALID_APPROVER) and stays unused.
+#      (bare INVALID_APPROVER) and stays unused; (R38) a token carries the version the approver saw (reason post-v<n>): issued for version 1 after the edit
+#      (X1) or while the edit is uncommitted (X2, an edit that commits late) it is refused on version 2, and so is a token with the unversioned reason post.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
