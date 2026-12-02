@@ -1142,7 +1142,7 @@ begin
   perform tests.stk_doc(c, b, w, z, 3, 3.3333333333);
   v_val := (select stock_value_base from public.item_costs where item_id = z);
   o := tests.stk_doc(c, b, w, z, -3);
-  return next is((o ->> 'cost_amount')::numeric, - v_val, 'a sale of everything costs the whole value');
+  return next is((o ->> 'cost_amount')::numeric, - v_val, 'a sale of everything costs round(q x A, 2), which here is the whole value (no residual)');
   n := tests.stk_doc(c, b, w, z, 1, null, null, 'sale_return', 3.33);
   n := tests.stk_doc(c, b, w, z, 1, null, null, 'sale_return', 3.33);
   n := tests.stk_doc(c, b, w, z, 1, null, null, 'sale_return', round(v_val - 6.66, 2));
@@ -1348,8 +1348,8 @@ begin
   return query select * from tests.stk_ties(c, 'amount: ');
 end $$;
 
--- ------------------------------------------------------------------ 28 the whole remaining value, the quantity range, errors without cost figures
-create or replace function tests.test_stk_28_whole_value_range_and_errors()
+-- ------------------------------------------------------------------ 28 the last unit out (value 0 at Q = 0), the quantity range, errors without cost figures
+create or replace function tests.test_stk_28_last_unit_range_and_errors()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.stk_new('stk28@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
@@ -1357,12 +1357,14 @@ declare
   i uuid := tests.stk_item(c, u, p, 'BG1'); j uuid := tests.stk_item(c, u, p, 'BG2'); k uuid := tests.stk_item(c, u, p, 'BG3');
   o jsonb; e jsonb; v_a numeric; v_v numeric;
 begin
-  -- an issue to exactly zero takes the WHOLE remaining value: here V (12345.67) is not round(Q x A, 2) (12345.66, A has 10 decimals)
+  -- Task EN (O11): an issue to exactly zero costs round(Q x A, 2) like every issue, and the engine posts the rest of the value to
+  -- `rounding`: here V (12345.67) is not round(Q x A, 2) (12345.66, A has 10 decimals). (It used to take the whole value.)
   perform tests.stk_doc(c, b, w, i, 300000000, null, null, 'purchase_receipt', 12345.67);
   v_a := tests.stk_avg(i);
   return next ok(round(300000000 * v_a, 2) <> 12345.67, 'precondition: round(Q x A, 2) = ' || round(300000000 * v_a, 2) || ' is not the value 12345.67');
   o := tests.stk_doc(c, b, w, i, -300000000);
-  return next is((o ->> 'cost_amount')::numeric, -12345.67::numeric, 'issue to exactly 0: cost_amount is the whole remaining value, not round(Q x A)');
+  return next is((o ->> 'cost_amount')::numeric, -12345.66::numeric, 'issue to exactly 0: cost_amount is round(Q x A, 2), no longer the whole remaining value');
+  return next is((o ->> 'rounding_amount')::numeric, 0.01::numeric, '... and the engine posts the 0.01 that is left to rounding');
   return next is((select stock_value_base from public.item_costs where item_id = i), 0::numeric, '... the value is 0 (Q = 0)');
   return query select * from tests.stk_ties(c, 'whole value: ');
   -- beyond the supported range (Q > 1e8) invariant 2 weakens to |V - Q x A| <= 0.005 + Q x 5e-11; invariants 1 and 3 stay exact
@@ -1919,4 +1921,54 @@ begin
   return next is(tests.inv_err(format($q$select public.company_update_settings(%L, '{"allow_negative_stock": false}'::jsonb)$q$, c)) ->> 'code',
     'NOT_A_MEMBER', 'another company''s owner: NOT_A_MEMBER');
   perform tests.as_postgres();
+end $$;
+
+-- ------------------------------------------------------------------ 36 Task EN (O11): a scripted run at large quantities; every step ties
+-- 80 cycles of receive 3e8 (amounts 1.00 .. ~9), sell 1e8, sell 1e8 and sell the rest, with a transfer or a crossing every few cycles:
+-- the books (inventory ledger = sum of values; goods in transit; rounding entries = residuals) tie after EVERY step and the
+-- documents' expense lines are always round(q x A, 2).
+create or replace function tests.test_stk_36_scripted_run_large_quantity()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.stk_new('stk36@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
+  w uuid := (r ->> 'wh')::uuid; t uuid := (r ->> 'transit')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
+  i uuid := tests.stk_item(c, u, p, 'SL1'); v_w2 uuid; n int; m jsonb; x uuid; v_amt numeric; v_exp_bad int := 0; v_bad int := 0;
+  v_nonzero int := 0; v_pos int := 0; v_neg int := 0; v_rnd_bad int := 0; v_a numeric;
+begin
+  perform tests.as_postgres();
+  insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values (c, b, 'W2', 'مخزن 2', 'normal') returning id into v_w2;
+  for n in 1..80 loop
+    v_amt := round(1 + (n % 7) * 0.37 + n / 97.0, 2);
+    perform tests.stk_doc(c, b, w, i, 300000000, null, null, 'purchase_receipt', v_amt);
+    v_a := tests.stk_avg(i);
+    m := tests.stk_doc(c, b, w, i, -100000000);
+    if (m ->> 'cost_amount')::numeric <> - round(100000000 * v_a, 2) then v_exp_bad := v_exp_bad + 1; end if;
+    if tests.stk_ledger(c) <> tests.stk_value(c) then v_bad := v_bad + 1; end if;
+    if n % 4 = 0 then                              -- a transfer of the middle third out and back
+      x := tests.stk_send(c, b, w, t, i, 100000000);
+      m := tests.stk_recv(x, b, v_w2, t, 100000000);
+      if tests.stk_ledger(c) <> tests.stk_value(c) or tests.stk_git_ledger(c) <> tests.stk_git_open(c) then v_bad := v_bad + 1; end if;
+    else
+      m := tests.stk_doc(c, b, w, i, -100000000);
+    end if;
+    v_a := tests.stk_avg(i);
+    -- the rest of the item, from wherever it is: an issue to exactly zero, or across it
+    m := tests.stk_doc(c, b, case when n % 4 = 0 then v_w2 else w end, i, case when n % 5 = 0 then - tests.stk_qty(c, i) - 1 else - tests.stk_qty(c, i) end);
+    if (m ->> 'rounding_amount')::numeric <> 0 then
+      v_nonzero := v_nonzero + 1;
+      if (m ->> 'rounding_amount')::numeric > 0 then v_pos := v_pos + 1; else v_neg := v_neg + 1; end if;
+    end if;
+    if tests.stk_ledger(c) <> tests.stk_value(c) then v_bad := v_bad + 1; end if;
+    if tests.stk_rnd_ledger(c) <> tests.stk_rnd_sum(c) then v_rnd_bad := v_rnd_bad + 1; end if;
+    -- cover the one that went negative, so the next cycle starts from zero
+    if tests.stk_qty(c, i) < 0 then
+      perform tests.stk_doc(c, b, w, i, - tests.stk_qty(c, i), 1.5);
+    end if;
+    if tests.stk_ledger(c) <> tests.stk_value(c) then v_bad := v_bad + 1; end if;
+  end loop;
+  return next is(v_exp_bad, 0, 'every ordinary issue cost exactly round(q x A, 2)');
+  return next is(v_bad, 0, 'the inventory ledger equalled the stock value after every step');
+  return next is(v_rnd_bad, 0, 'the rounding entries equalled the residuals after every cycle');
+  return next ok(v_nonzero > 10, 'the run produced ' || v_nonzero || ' residuals (' || v_pos || ' positive, ' || v_neg || ' negative)');
+  return query select * from tests.stk_ties(c, 'run: ');
 end $$;

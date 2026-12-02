@@ -52,7 +52,7 @@ erDiagram
         timestamptz trial_ends_at
         timestamptz subscription_ends_at
         int max_branches
-        jsonb settings "الوحدات المخفية، التقريب، الطباعة"
+        jsonb settings "الوحدات المخفية، التقريب، الطباعة، allow_negative_stock (Task EN: غيابه = مسموح)"
     }
     branches {
         uuid id PK
@@ -470,6 +470,7 @@ erDiagram
         numeric unit_cost_base "محمي: inventory.cost.view"
         numeric cost_amount "ما يرحّله المستند إلى المخزون: + مدين / - دائن"
         numeric cost_diff_amount "قيد فرق التكلفة: + مدين cogs"
+        numeric rounding_amount "قيد التقريب عند نفاد الصنف (Task EN): + مدين rounding / دائن inventory"
         numeric avg_cost_before "متوسط الصنف قبل الحركة (محمي)"
         numeric last_cost_before "آخر تكلفة قبل الحركة (محمي)"
         uuid journal_entry_id FK

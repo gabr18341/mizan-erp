@@ -245,6 +245,42 @@ begin
                         and e.source_id = (v_r ->> 'move_id')::uuid and l.credit = 150) then
         raise exception 'upgrade: the cost-difference entry did not reach the inventory control account';
       end if;
+      -- T003 Task EN (O11): an issue that empties the stock posts the sub-cent residual to the rounding account (5515) through the
+      -- engine: 3e8 for 1.00 (A = 0.0000000033) all sold costs round(q x A, 2) = 0.99 and 0.01 goes Dr rounding / Cr inventory
+      v_item := gen_random_uuid();
+      insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_item, v_c, 'UPG-RND', 'اختبار تقريب', v_unit);
+      perform private.apply_stock_move(v_c, v_br, v_wh, v_item, null, 300000000, null, 'purchase_receipt', 'upgrade_check', gen_random_uuid(), null, now(), 1.00);
+      v_r := private.apply_stock_move(v_c, v_br, v_wh, v_item, null, -300000000, null, 'sale', 'upgrade_check', gen_random_uuid(), null, now());
+      if (v_r ->> 'cost_amount')::numeric <> -0.99 or (v_r ->> 'rounding_amount')::numeric <> 0.01
+         or (select stock_value_base from public.item_costs where item_id = v_item) <> 0 then
+        raise exception 'upgrade: the issue to zero did not leave the 0.01 residual and a value of 0';
+      end if;
+      if not exists (select 1 from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+                      join public.accounts a on a.id = l.account_id
+                      where l.company_id = v_c and e.source_type = 'stock_rounding' and e.source_id = (v_r ->> 'move_id')::uuid
+                        and a.system_key = 'rounding' and a.code = '5515' and l.debit = 0.01)
+         or not exists (select 1 from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+                         where l.company_id = v_c and e.source_type = 'stock_rounding' and e.source_id = (v_r ->> 'move_id')::uuid
+                           and l.account_id = v_inv and l.credit = 0.01) then
+        raise exception 'upgrade: the rounding entry did not reach 5515 / the inventory control account';
+      end if;
+      -- T003 Task EN (O10): the setting is absent on the existing company (sales below zero stay allowed), and when it is false the
+      -- engine refuses the sale; the settings RPC knows the key
+      if (select settings ? 'allow_negative_stock' from public.companies where id = v_c) then
+        raise exception 'upgrade: allow_negative_stock must be absent on the existing company (no backfill)';
+      end if;
+      update public.companies set settings = settings || '{"allow_negative_stock": false}'::jsonb where id = v_c;
+      begin
+        perform private.apply_stock_move(v_c, v_br, v_wh, v_item, null, -1, null, 'sale', 'upgrade_check', gen_random_uuid(), null, now());
+        raise exception 'upgrade: a sale below zero was accepted with allow_negative_stock = false';
+      exception when sqlstate 'P0001' then
+        if sqlerrm <> 'INSUFFICIENT_STOCK' then
+          raise exception 'upgrade: the refused sale said % instead of INSUFFICIENT_STOCK', sqlerrm;
+        end if;
+      end;
+      if pg_get_functiondef('public.company_update_settings(uuid,jsonb)'::regprocedure) not like '%allow_negative_stock%' then
+        raise exception 'upgrade: company_update_settings does not know allow_negative_stock';
+      end if;
       raise exception using errcode = 'P9998', message = 'rollback the stock check';
     end;
   exception when sqlstate 'P9998' then

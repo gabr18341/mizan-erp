@@ -15,8 +15,9 @@
 --     security_invoker = on and also tests the permission itself. A member without the permission still reads stock_moves and
 --     stock_balances (quantities) and gets zero rows from the cost tables and the view. The audit trigger would copy cost
 --     values into audit.log, which audit_log_list (audit.view) serves to people without inventory.cost.view, so
---     private.audit_strip now also drops the eight cost keys (same signature; it already dropped pin_hash and friends): avg_cost_base,
---     last_cost_base, unit_cost_base, cost_diff_amount, stock_value_base, cost_amount, avg_cost_before, last_cost_before.
+--     private.audit_strip now also drops the nine cost keys (same signature; it already dropped pin_hash and friends): avg_cost_base,
+--     last_cost_base, unit_cost_base, cost_diff_amount, stock_value_base, cost_amount, avg_cost_before, last_cost_before and
+--     (Task EN) rounding_amount.
 --  C. Weighted average over the WHOLE company, and the money value that makes the books tie (rulings R17, R19). Per item the
 --     engine keeps Q (the quantity in the NORMAL warehouses; the transit warehouse is not part of it), A = item_costs.avg_cost_base
 --     (10 decimals) and V = item_costs.stock_value_base (the item's exact ledger value, 2 decimals, company-wide). Every move
@@ -43,11 +44,13 @@
 --                         every cent of rounding accumulated while the stock was negative.
 --       issue, Q > 0 and Q - n > 0:  cost_amount = -round(n x A, 2); V += cost_amount; A = round(V / (Q - n), 10)
 --                         (every issue, transfer_out included: there is no special case)
---       issue, Q - n = 0: cost_amount = -V (the whole remaining value); V = 0; A unchanged
---       issue across zero (Q > 0, Q - n < 0): the positive part takes the whole V, the negative part is round((n - Q) x A, 2),
---                         cost_amount = -(V + that); V = -that; A unchanged
+--       issue, Q - n = 0: cost_amount = -round(n x A, 2) like every issue (Task EN, owner decision O11, replaces "the whole V");
+--                         the residual R = V - round(n x A, 2) is posted by the ENGINE (decision G) and V becomes exactly 0; A unchanged
+--       issue across zero (Q > 0, Q - n < 0): the positive part is round(Q x A, 2), the negative part round((n - Q) x A, 2),
+--                         cost_amount = -(both); R = V - round(Q x A, 2) is posted by the engine; V = -(negative part); A unchanged
 --       issue, Q <= 0:    cost_amount = -round(n x A, 2); V += cost_amount; A unchanged
---     Invariants: (1) the inventory ledger = sum of stock_value_base exactly (documents post cost_amount), in transit or not,
+--     Invariants: (1) the inventory ledger = sum of stock_value_base exactly (documents post cost_amount, the engine posts its own
+--     cost-difference and rounding entries), in transit or not,
 --     and goods_in_transit = the sum of the open in-transit amounts; (2) Q >= 0 => |V - Q x A| <= 0.01 FOR |Q| < 1e8 (the
 --     supported range; beyond it the bound is 0.005 + Q x 5e-11 because A has 10 decimals, invariants 1 and 3 stay exact);
 --     (3) Q = 0 => V = 0. An issue costs at A and ignores p_unit_cost_base. A receipt without a cost (null) takes the current
@@ -75,6 +78,25 @@
 --     return the remaining amount, so the parts add up exactly): the value then goes back by exactly what was posted. An
 --     outbound reversal of a receipt (purchase_return, cancelling a receipt; not the opening_reversal above) is an issue at the CURRENT average: the document
 --     posts the difference to the original amount to its variance account itself.
+--  G. VALUE IS ZERO AT ZERO QUANTITY, THE FRACTION GOES TO 5515 (Task EN, owner decision O11). The calling document's expense line is
+--     always round(q x A, 2). When an issue leaves Q = 0, or crosses zero, the engine itself posts the residual R (above) through
+--     private.post_journal by account key: source_type 'stock_rounding', source_id = the move, the branch and the date of the move,
+--     in the move's transaction: R > 0 (value left over) Dr rounding / Cr inventory, R < 0 (the rounded amount exceeds the value) Dr
+--     inventory / Cr rounding, none at 0. stock_move_costs.rounding_amount = R and journal_entry_id link it (a move carries a cost
+--     difference or a rounding entry, never both: one is for receipts, the other for issues); the result carries rounding_amount.
+--     A closed period refuses the whole move (PERIOD_CLOSED). 'opening_reversal' keeps its exact amounts: no residual. Both amounts
+--     are cost data (audit_strip drops rounding_amount; the entry has an inventory line, so it is a restricted entry of Task CC).
+--     When it shows: the average is re-derived after every issue (A = V / (Q - n)), so V = round(Q x A, 2) holds for |Q| < 1e8 and
+--     the residual is 0 there; it appears when A's 10 decimals cannot carry V to the cent (quantities of about 3e8 and more), and
+--     in any state where A is not V / Q. The rule is exact in all of them.
+--  H. NEGATIVE STOCK SETTING (Task EN, owner decision O10): companies.settings.allow_negative_stock (boolean; absent = true, no
+--     backfill). When false, an outbound move from a normal warehouse that would make the balance of (warehouse, item[, batch])
+--     negative is refused with INSUFFICIENT_STOCK {item_id, warehouse_id, batch_id?, available, requested} (quantities, never cost;
+--     available = max(balance, 0)), nothing written. count_adjust (a count states what is physically there), opening_reversal and
+--     the transit warehouse are exempt. The check runs under the item lock the engine already holds, before any other check of the
+--     issue (so INSUFFICIENT_STOCK wins over EXPIRED_BATCH). allocate_fefo refuses a quantity the warehouse's positive stock, expired
+--     batches included, cannot cover with INSUFFICIENT_STOCK {item_id, warehouse_id, available, requested}; EXPIRED_BATCH is for
+--     "the stock is there but expired". The setting is written by company_update_settings (redefined below), owner only.
 --     No error of the engine carries a cost figure: an amount, cost or average that cannot be stored is refused with
 --     VALIDATION_FAILED {field: cost_amount, code: overflow} and the average is clamped at 0 (never a CHECK violation).
 --  D. Lock order: documents lock their own header row first, then private.lock_items(items) in ascending id (select ... for
@@ -94,7 +116,8 @@
 --     and forced, a select policy, the audit trigger and no write grant. stock_moves and stock_move_costs never change
 --     (guard trigger).
 -- No onboarding change and nothing to backfill: item_costs rows are created by the first move of an item, warehouses already
--- exist, expired_batch_policy defaults to warn when absent.
+-- exist, expired_batch_policy defaults to warn when absent, allow_negative_stock defaults to true when absent (Task EN adds no
+-- onboarding data, so there is no BACKFILL block; existing companies behave as before until the owner turns the setting off).
 
 -- ================================================================ batches
 create table public.batches (
@@ -206,13 +229,15 @@ create table public.stock_move_costs (
   unit_cost_base   numeric(30, 10) not null check (unit_cost_base >= 0),
   cost_amount      numeric(20, 2) not null default 0,    -- what the document posts to inventory for this move: + Dr, - Cr
   cost_diff_amount numeric(20, 2) not null default 0,    -- the cost-difference entry's amount: + Dr cogs, - Dr inventory
+  rounding_amount  numeric(20, 2) not null default 0,    -- the rounding entry's amount (Task EN): + Dr rounding / Cr inventory, - Dr inventory / Cr rounding
   avg_cost_before  numeric(30, 10),                      -- the item's average and last cost just BEFORE this move (null: transit move);
   last_cost_before numeric(30, 10),                      -- an opening_reversal restores them (R29)
   journal_entry_id uuid,
   unique (company_id, move_id),
   foreign key (company_id, move_id) references public.stock_moves (company_id, id) on delete restrict,
   foreign key (company_id, journal_entry_id) references public.journal_entries (company_id, id) on delete restrict,
-  check ((cost_diff_amount = 0) = (journal_entry_id is null))
+  check ((cost_diff_amount = 0 and rounding_amount = 0) = (journal_entry_id is null)),
+  check (cost_diff_amount = 0 or rounding_amount = 0)    -- a receipt has a cost difference, an issue a rounding entry
 );
 create index stock_move_costs_entry_idx on public.stock_move_costs (company_id, journal_entry_id);
 
@@ -272,7 +297,7 @@ create policy stock_move_costs_select on public.stock_move_costs for select to a
 create view public.v_stock_moves_costed with (security_invoker = on) as
 select m.id, m.company_id, m.branch_id, m.warehouse_id, m.item_id, m.batch_id, m.move_date, m.qty, m.move_type,
        m.source_type, m.source_id, m.source_line_id,
-       c.unit_cost_base, c.cost_amount, c.cost_diff_amount, c.journal_entry_id
+       c.unit_cost_base, c.cost_amount, c.cost_diff_amount, c.rounding_amount, c.journal_entry_id
   from public.stock_moves m
   join public.stock_move_costs c on c.company_id = m.company_id and c.move_id = m.id
  where (select private.has_permission(m.company_id, 'inventory.cost.view'));
@@ -289,7 +314,7 @@ as $$
                 from jsonb_each(p_row) e
                where e.key not in ('pin_hash', 'pin_failed_count', 'pin_locked_until',
                                    'avg_cost_base', 'last_cost_base', 'unit_cost_base', 'cost_diff_amount',
-                                   'stock_value_base', 'cost_amount', 'avg_cost_before', 'last_cost_before')
+                                   'stock_value_base', 'cost_amount', 'avg_cost_before', 'last_cost_before', 'rounding_amount')
                  and e.key not like '%\_hash'), '{}'::jsonb) end;
 $$;
 revoke execute on function private.audit_strip(jsonb) from public, anon, authenticated;
@@ -319,17 +344,20 @@ end $$;
 -- scale, mutually exclusive with p_unit_cost_base, refused for a transit-warehouse move) or, for 'opening_reversal' ONLY, of the
 -- issue that undoes an 'opening' receipt (then p_source_line_id = that receipt's move; see EXACT ISSUE). Arithmetic: decision C.
 -- CALLER CONTRACT: the document posts EXACTLY result.cost_amount to the `inventory` account key for this move (positive = Dr
--- inventory, negative = Cr inventory) and the matching other side itself; the engine posts only the cost-difference entry.
+-- inventory, negative = Cr inventory) and the matching other side itself; the engine posts only the cost-difference entry (a
+-- receipt after a negative balance) and the rounding entry (an issue that leaves Q = 0 or crosses zero).
 -- A move into or out of the TRANSIT warehouse is quantity only: cost_amount 0, nothing to post. Transfers (R19, Task 5): SEND =
 -- transfer_out of the source (issue, amount X) + transfer_in to transit, posting Dr goods_in_transit / Cr inventory X; RECEIVE =
 -- transfer_out of transit + transfer_in to the destination with p_cost_amount = the prorated part of X, posting Dr inventory /
 -- Cr goods_in_transit; the last receipt or the shortage write-off takes the remainder so goods_in_transit nets to exactly 0 per
 -- transfer line; this holds whenever send and receive are separate transactions, same-branch transfers included.
--- Returns {move_id, cost_base, cost_amount, warnings: [{code, detail}]}. cost_base and cost_amount are cost data: a public RPC
--- that passes them on must drop them for a caller without inventory.cost.view.
+-- Returns {move_id, cost_base, cost_amount, rounding_amount, warnings: [{code, detail}]}. cost_base, cost_amount and rounding_amount
+-- (the residual the engine itself posted to `rounding`, 0 when none; decision G) are cost data: a public RPC that passes them on must
+-- drop them for a caller without inventory.cost.view.
 -- Errors: VALIDATION_FAILED {errors:[{field, code}]} (fields: company_id, branch_id, warehouse_id, item_id, batch_id, base_qty,
 -- unit_cost_base, cost_amount (invalid | conflict | not_inbound | required | transit | overflow), source_line_id (invalid | not_found |
 -- conflict | not_newest: opening_reversal only), base_qty also conflict (opening_reversal), move_type, source_type, source_id, at),
+-- INSUFFICIENT_STOCK {item_id, warehouse_id, batch_id?, available, requested} (allow_negative_stock = false, decision H),
 -- EXPIRED_BATCH {batch_id, expiry_date}, and whatever post_journal raises (PERIOD_CLOSED ...): the whole move is then undone.
 create or replace function private.apply_stock_move(
   p_company uuid, p_branch uuid, p_warehouse uuid, p_item uuid, p_batch uuid, p_base_qty numeric,
@@ -356,6 +384,9 @@ declare
   v_amt numeric;     -- cost_amount (signed)
   v_n numeric;       -- |q|
   v_neg numeric;
+  v_pos numeric;         -- an issue across zero: the amount of the positive part, round(Q x A, 2)
+  v_rnd numeric := 0;    -- Task EN (O11): the residual the engine posts to `rounding`: + Dr rounding / Cr inventory, - Dr inventory / Cr rounding
+  v_strict boolean := false;   -- Task EN (O10): companies.settings.allow_negative_stock = false
   v_target numeric;
   v_diff numeric := 0;   -- the cost-difference entry on the inventory side: + Dr inventory, - Cr inventory
   v_entry uuid;
@@ -493,10 +524,26 @@ begin
     v_restore := true;
   end if;
 
-  select c.timezone into v_tz from public.companies c where c.id = p_company;
+  select c.timezone, coalesce(c.settings -> 'allow_negative_stock' = 'false'::jsonb, false) into v_tz, v_strict
+    from public.companies c where c.id = p_company;
   v_date := (p_at at time zone coalesce(v_tz, 'Africa/Khartoum'))::date;
   v_in := p_base_qty > 0;
   v_n := abs(p_base_qty);
+
+  -- ---------------------------------------------------------------- allow_negative_stock = false (Task EN, O10)
+  -- Under the item lock taken above, so two sessions selling the last unit queue and the second sees the first one's balance. Quantities
+  -- only in the error. A count (count_adjust), the undo of an opening and the transit warehouse are exempt. Judged before the expired
+  -- batch rule: a quantity the balance cannot cover is refused as INSUFFICIENT_STOCK whatever the batch's expiry.
+  if v_strict and not v_in and not v_transit and p_move_type not in ('count_adjust', 'opening_reversal') then
+    select sb.qty into v_bal from public.stock_balances sb
+     where sb.company_id = p_company and sb.warehouse_id = p_warehouse and sb.item_id = p_item and sb.batch_id is not distinct from p_batch;
+    v_bal := coalesce(v_bal, 0);
+    if v_bal - v_n < 0 then
+      raise exception using errcode = 'P0001', message = 'INSUFFICIENT_STOCK',
+        detail = jsonb_strip_nulls(jsonb_build_object('item_id', p_item, 'warehouse_id', p_warehouse, 'batch_id', p_batch,
+                                                      'available', trim_scale(greatest(v_bal, 0)), 'requested', trim_scale(v_n)))::text;
+    end if;
+  end if;
 
   -- ---------------------------------------------------------------- expired batch (issues for sale or transfer only)
   if not v_in and not v_transit and p_move_type in ('sale', 'transfer_out') and v_batch.id is not null
@@ -554,12 +601,16 @@ begin
         v_val_new := v_val - v_amt;
         v_avg := greatest(round(v_val_new / (v_q - v_n), 10), 0);
       elsif v_q - v_n = 0 then
-        v_amt := v_val;
+        -- the last unit out: the document's expense is round(n x A, 2) like any issue, the engine posts what is left of the value
+        v_amt := round(v_n * v_a, 2);
+        v_rnd := v_val - v_amt;
         v_val_new := 0;
         v_avg := v_a;
       else
         v_neg := round((v_n - v_q) * v_a, 2);
-        v_amt := v_val + v_neg;
+        v_pos := round(v_q * v_a, 2);
+        v_amt := v_pos + v_neg;
+        v_rnd := v_val - v_pos;
         v_val_new := - v_neg;
         v_avg := v_a;
       end if;
@@ -600,7 +651,7 @@ begin
     end if;
     -- nothing that cannot be stored reaches a column (a raw overflow or CHECK error would print cost figures)
     if abs(v_amt) >= 1000000000000000000 or abs(v_val_new) >= 1000000000000000000 or abs(v_diff) >= 1000000000000000000
-       or abs(v_avg) >= 100000000000000000000 or abs(v_c) >= 100000000000000000000 then
+       or abs(v_rnd) >= 1000000000000000000 or abs(v_avg) >= 100000000000000000000 or abs(v_c) >= 100000000000000000000 then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
         detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'cost_amount', 'code', 'overflow')))::text;
     end if;
@@ -642,9 +693,20 @@ begin
                                   jsonb_build_object('account_key', 'cogs', 'credit', v_diff)) end);
   end if;
 
-  insert into public.stock_move_costs (move_id, company_id, unit_cost_base, cost_amount, cost_diff_amount, journal_entry_id,
+  -- ---------------------------------------------------------------- rounding entry (an issue that leaves Q = 0 or crosses zero), Task EN
+  if v_rnd <> 0 then
+    v_entry := private.post_journal(p_company, p_branch, v_date, 'stock_rounding', v_move,
+      'فرق تقريب عند نفاد الصنف',
+      case when v_rnd > 0
+           then jsonb_build_array(jsonb_build_object('account_key', 'rounding', 'debit', v_rnd),
+                                  jsonb_build_object('account_key', 'inventory', 'credit', v_rnd))
+           else jsonb_build_array(jsonb_build_object('account_key', 'inventory', 'debit', - v_rnd),
+                                  jsonb_build_object('account_key', 'rounding', 'credit', - v_rnd)) end);
+  end if;
+
+  insert into public.stock_move_costs (move_id, company_id, unit_cost_base, cost_amount, cost_diff_amount, rounding_amount, journal_entry_id,
                                        avg_cost_before, last_cost_before)
-  values (v_move, p_company, v_c, v_amt, - v_diff, v_entry,
+  values (v_move, p_company, v_c, v_amt, - v_diff, v_rnd, v_entry,
           case when v_transit then null else v_a end, case when v_transit then null else v_cost.last_cost_base end);
 
   if not v_in and v_bal < 0 then
@@ -652,7 +714,7 @@ begin
       'detail', jsonb_build_object('item_id', p_item, 'warehouse_id', p_warehouse, 'batch_id', p_batch, 'balance', v_bal));
   end if;
 
-  return jsonb_build_object('move_id', v_move, 'cost_base', v_c, 'cost_amount', v_amt, 'warnings', v_warnings);
+  return jsonb_build_object('move_id', v_move, 'cost_base', v_c, 'cost_amount', v_amt, 'rounding_amount', v_rnd, 'warnings', v_warnings);
 end $$;
 
 -- ================================================================ private.allocate_fefo
@@ -667,6 +729,10 @@ end $$;
 -- stock only. If the fresh stock does not cover p_base_qty AND expired stock with a positive balance exists in the warehouse
 -- (so covering the rest would need it) => EXPIRED_BATCH {item_id, requested, fresh, expired}; if there is no such expired
 -- stock, the shortage goes negative to the last fresh batch (D2: a sale is not refused for lack of stock).
+-- allow_negative_stock = false (Task EN, decision H): D2 is switched off. What the warehouse's positive stock cannot cover, expired
+-- batches included, is refused with INSUFFICIENT_STOCK {item_id, warehouse_id, available, requested} (available = that positive stock)
+-- instead of going negative on the last batch, and it is judged BEFORE the expired-batch rule: EXPIRED_BATCH is raised only when
+-- the stock is there (available >= requested) and the fresh part alone does not cover it. The transit warehouse is exempt.
 create or replace function private.allocate_fefo(
   p_company uuid, p_warehouse uuid, p_item uuid, p_base_qty numeric, p_at date)
 returns table (batch_id uuid, base_qty numeric, expired boolean)
@@ -674,6 +740,9 @@ language plpgsql stable security definer set search_path = ''
 as $$
 declare
   v_item public.items%rowtype;
+  v_wh public.warehouses%rowtype;
+  v_strict boolean := false;
+  v_avail numeric;
   v_block boolean;
   v_ids uuid[] := '{}';
   v_qty numeric[] := '{}';
@@ -699,7 +768,8 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'item_id', 'code', 'not_found')))::text;
   end if;
-  if not exists (select 1 from public.warehouses w where w.company_id = p_company and w.id = p_warehouse) then
+  select * into v_wh from public.warehouses w where w.company_id = p_company and w.id = p_warehouse;
+  if not found then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'warehouse_id', 'code', 'not_found')))::text;
   end if;
@@ -709,7 +779,9 @@ begin
     return;
   end if;
 
-  select coalesce((c.settings ->> 'expired_batch_policy') = 'block', false) into v_block
+  select coalesce((c.settings ->> 'expired_batch_policy') = 'block', false),
+         coalesce(c.settings -> 'allow_negative_stock' = 'false'::jsonb, false) and v_wh.kind <> 'transit'
+    into v_block, v_strict
     from public.companies c where c.id = p_company;
 
   v_left := p_base_qty;
@@ -736,6 +808,15 @@ begin
   end loop;
 
   if v_left > 0 then
+    if v_strict then
+      select coalesce(sum(sb.qty), 0) into v_avail from public.stock_balances sb
+       where sb.company_id = p_company and sb.item_id = p_item and sb.warehouse_id = p_warehouse and sb.qty > 0;
+      if v_avail < p_base_qty then
+        raise exception using errcode = 'P0001', message = 'INSUFFICIENT_STOCK',
+          detail = jsonb_build_object('item_id', p_item, 'warehouse_id', p_warehouse,
+                                      'available', trim_scale(v_avail), 'requested', trim_scale(p_base_qty))::text;
+      end if;
+    end if;
     if v_block and v_exp_pos > 0 then
       raise exception using errcode = 'P0001', message = 'EXPIRED_BATCH',
         detail = jsonb_build_object('item_id', p_item, 'requested', p_base_qty, 'fresh', p_base_qty - v_left,
@@ -764,6 +845,103 @@ begin
   end if;
 
   return query select x.b, x.q, x.e from unnest(v_ids, v_qty, v_exp) with ordinality as x(b, q, e, n) order by x.n;
+end $$;
+
+-- ================================================================ company_update_settings (Task EN, O10)
+-- Same signature and grants (create or replace keeps them), same keys and checks as 20261126100921, plus ONE key:
+-- allow_negative_stock (boolean), writable by the owner only (INSUFFICIENT_PERMISSION {permission:'owner'}). The write is audited by the
+-- companies row's audit trigger like every other setting. A member reads it with the rest of companies.settings (RLS unchanged).
+create or replace function public.company_update_settings(p_company_id uuid, p_settings jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_errors jsonb := '[]'::jsonb;
+  v_clean jsonb := '{}'::jsonb;
+  v_key text;
+  v_val jsonb;
+  v_ok boolean;
+  v_modules constant text[] := array['accounting', 'inventory', 'sales', 'pos', 'purchases', 'hr', 'reports'];
+  v_result jsonb;
+  v_member uuid;
+begin
+  v_member := private.authorize(p_company_id, 'settings.manage');
+
+  if p_settings is null or jsonb_typeof(p_settings) <> 'object' or p_settings = '{}'::jsonb then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'settings', 'code', 'invalid')))::text;
+  end if;
+
+  -- allow_negative_stock changes what every stock document may do: the owner only (settings.manage alone is not enough)
+  if p_settings ? 'allow_negative_stock'
+     and not exists (select 1 from public.company_members m where m.id = v_member and m.company_id = p_company_id and m.role = 'owner') then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
+      detail = jsonb_build_object('permission', 'owner')::text;
+  end if;
+
+  for v_key, v_val in select e.key, e.value from jsonb_each(p_settings) e loop
+    if v_key = 'hidden_modules' then
+      if jsonb_typeof(v_val) = 'array'
+         and not exists (select 1 from jsonb_array_elements(v_val) x
+                          where jsonb_typeof(x) <> 'string' or (x #>> '{}') <> all (v_modules)) then
+        v_clean := v_clean || jsonb_build_object(v_key, v_val);
+      else
+        v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'invalid');
+      end if;
+    elsif v_key = 'price_rounding_step' then
+      v_ok := case when jsonb_typeof(v_val) = 'number'
+                   then (v_val #>> '{}')::numeric between 0 and 1000000 else false end;
+      if v_ok then
+        v_clean := v_clean || jsonb_build_object(v_key, v_val);
+      else
+        v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'invalid');
+      end if;
+    elsif v_key = 'invoice_footer' then
+      if jsonb_typeof(v_val) = 'string' and char_length(v_val #>> '{}') <= 500 then
+        v_clean := v_clean || jsonb_build_object(v_key, v_val);
+      else
+        v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'invalid');
+      end if;
+    elsif v_key = 'print_lang' then
+      if jsonb_typeof(v_val) = 'string' and (v_val #>> '{}') in ('ar', 'en') then
+        v_clean := v_clean || jsonb_build_object(v_key, v_val);
+      else
+        v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'invalid');
+      end if;
+    elsif v_key = 'allow_negative_stock' then
+      if jsonb_typeof(v_val) = 'boolean' then
+        v_clean := v_clean || jsonb_build_object(v_key, v_val);
+      else
+        v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'invalid');
+      end if;
+    elsif v_key = 'logo_path' then
+      if jsonb_typeof(v_val) = 'string'
+         and left(v_val #>> '{}', char_length(p_company_id::text) + 1) = p_company_id::text || '/'
+         and char_length(v_val #>> '{}') <= 300
+         and position('..' in (v_val #>> '{}')) = 0 then
+        v_clean := v_clean || jsonb_build_object(v_key, v_val);
+      else
+        v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'invalid');
+      end if;
+    else
+      v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'unknown');
+    end if;
+  end loop;
+
+  if jsonb_array_length(v_errors) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  update public.companies c
+     set settings = c.settings || v_clean,
+         logo_path = case when v_clean ? 'logo_path' then v_clean ->> 'logo_path' else c.logo_path end,
+         updated_at = now(), updated_by = auth.uid()
+   where c.id = p_company_id
+  returning c.settings into v_result;
+
+  return jsonb_build_object('settings', v_result);
 end $$;
 
 revoke execute on function private.stock_ledger_guard(), private.lock_items(uuid[]),

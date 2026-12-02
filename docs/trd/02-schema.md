@@ -101,9 +101,10 @@ stock_moves         company_id, branch_id, warehouse_id, item_id, batch_id null,
 stock_move_costs    move_id primary → stock_moves, company_id, unit_cost_base numeric(30,10),
                     cost_amount numeric(20,2) default 0,   -- ما يرحّله المستند إلى inventory لهذه الحركة: + مدين، − دائن
                     avg_cost_before, last_cost_before numeric(30,10) null,   -- متوسط الصنف وآخر تكلفته قبل الحركة (R29): يستعيدهما opening_reversal؛ تُسقطهما audit_strip
-                    cost_diff_amount numeric(20,2) default 0, journal_entry_id null → journal_entries
+                    cost_diff_amount numeric(20,2) default 0, journal_entry_id null → journal_entries,
+                    rounding_amount numeric(20,2) default 0   -- Task EN (O11): ما رحّله المحرك إلى rounding (5515) لصادر يصفّر الكمية أو يعبر الصفر: + مدين rounding / دائن inventory؛ تُسقطها audit_strip
                     -- T003 Task 3: تكلفة الحركة في جدول منفصل لأن RLS لا يخفي عموداً: السياسة تشترط inventory.cost.view
-                    -- ورؤية الحركة (نطاق الفرع). cost_diff_amount ≠ 0 ⇔ journal_entry_id ≠ null (قيد فرق التكلفة)
+                    -- ورؤية الحركة (نطاق الفرع). (cost_diff_amount ≠ 0 أو rounding_amount ≠ 0) ⇔ journal_entry_id ≠ null (قيد فرق التكلفة أو قيد التقريب `stock_rounding`)، ولا يجتمع الاثنان في حركة
 v_stock_moves_costed  view (security_invoker): stock_moves + stock_move_costs، بشرط inventory.cost.view
 stock_openings      id, company_id, status ('posted'|'undone'), entry_date, row_count (1..1000), rows_hash, branch_ids uuid[], journal_entry_id → journal_entries,
                     client_request_id, created_at, created_by, undone_at, undone_by, undone_reason, undo_entry_id → journal_entries

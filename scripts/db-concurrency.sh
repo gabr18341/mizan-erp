@@ -18,6 +18,8 @@
 #   8. (T003 Task 4) opening stock double submit from two sessions: with one request_id exactly one document is posted and the
 #      other session replays it; without a request_id the second session is refused (already_opened); either way one entry,
 #      one move, and the inventory ledger equals the stock value.
+#   9. (T003 Task EN) allow_negative_stock = false: the last unit sold from two sessions: exactly one sale, the other refused with
+#      INSUFFICIENT_STOCK, balance 0 (the check runs under the item lock the engine takes itself).
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -489,3 +491,64 @@ grep -q year_closed "$T/h2.err" || fail "8g order B: the refusal should be year_
 [ "$(item_state OS8)" = "$H0" ] || fail "8g order B: OS8 must be unchanged"
 os_ledger "8g"
 echo "ok - 8g: opening stock, undo vs fiscal_year_close of the document's year in both orders: the undo before the close succeeds, after it is refused (year_closed) with nothing written, the ledger ties"
+
+# ---------------------------------------------------------------- 9. (T003 Task EN, O10) allow_negative_stock = false: the last unit sold from two sessions
+# The check runs under the item lock the engine takes itself: session 1 sells the last unit and keeps its transaction open for a
+# moment, session 2 (started later, WITHOUT lock_items) queues on the item row and then sees balance 0. Exactly one sale succeeds, the
+# other is refused with INSUFFICIENT_STOCK, the balance ends at 0 and nothing of the refused one is written. Then the same with lock_items
+# in both, and the setting off again leaves the old behaviour (the second sale goes negative with a warning).
+"${P[@]}" <<'SQL' || fail "9 fixture"
+do $$
+declare v_c uuid; v_u uuid;
+begin
+  select company into v_c from public.zz_concurrency;
+  select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
+  insert into public.items (id, company_id, code, name_ar, base_unit_id) values
+    ('00000000-0000-0000-0000-0000000000e1', v_c, 'EN1', 'EN1', v_u), ('00000000-0000-0000-0000-0000000000e2', v_c, 'EN2', 'EN2', v_u),
+    ('00000000-0000-0000-0000-0000000000e3', v_c, 'EN3', 'EN3', v_u);
+  update public.companies set settings = settings || '{"allow_negative_stock": false}'::jsonb where id = v_c;
+end $$;
+SQL
+E1=00000000-0000-0000-0000-0000000000e1
+E2=00000000-0000-0000-0000-0000000000e2
+E3=00000000-0000-0000-0000-0000000000e3
+en_sale() { echo "select private.apply_stock_move('$C', '$B', '$W', '$1', null, -1, null, 'sale', 'conc', gen_random_uuid(), null, now())::text;"; }
+en_fill() { "${P[@]}" -c "select private.apply_stock_move('$C', '$B', '$W', '$1', null, 1, 10, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());" >/dev/null || fail "9 refill $1"; }
+en_check() { # item label: one success, one INSUFFICIENT_STOCK, balance 0, one sale move
+  local item=$1 label=$2
+  { [ $r1 -eq 0 ] && [ $r2 -ne 0 ]; } || { [ $r1 -ne 0 ] && [ $r2 -eq 0 ]; } || fail "$label: exactly one of the two sales must succeed (exit $r1/$r2): $(cat "$T"/en*.err)"
+  cat "$T"/en*.err | grep -q "INSUFFICIENT_STOCK" || fail "$label: the refused sale should say INSUFFICIENT_STOCK: $(cat "$T"/en*.err)"
+  [ "$("${P[@]}" -c "select sum(qty) from public.stock_balances where item_id = '$item'")" = "0.000000" ] || fail "$label: the balance should end at 0"
+  [ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$item' and move_type = 'sale'")" = "1" ] || fail "$label: exactly one sale move"
+  [ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$item' and qty < 0 and move_type = 'sale' and source_type = 'conc'")" = "1" ] || fail "$label: the refused sale left a move"
+}
+# 9a. no lock_items: the engine's own item lock serialises the two sales
+en_fill $E1
+rm -f "$T"/en*.err "$T"/en*.out
+"${P[@]}" -c "begin; $(en_sale $E1) select pg_sleep(1.2); commit;" >"$T/en1.out" 2>"$T/en1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $(en_sale $E1) commit;" >"$T/en2.out" 2>"$T/en2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+en_check $E1 "9a"
+# 9b. both with lock_items first
+en_fill $E2
+rm -f "$T"/en*.err "$T"/en*.out
+"${P[@]}" -c "begin; select private.lock_items(array['$E2']::uuid[]); $(en_sale $E2) select pg_sleep(1.2); commit;" >"$T/en1.out" 2>"$T/en1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; select private.lock_items(array['$E2']::uuid[]); $(en_sale $E2) commit;" >"$T/en2.out" 2>"$T/en2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+en_check $E2 "9b"
+bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves group by 1, 2, 3
+                     except select item_id, warehouse_id, batch_id, qty from public.stock_balances) x")
+[ "$bad" = "0" ] || fail "9: balance != sum(moves) after the races"
+# 9c. the setting off again: today's behaviour (both sales go through, the balance ends at -1)
+en_fill $E3
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$C'" >/dev/null || fail "9c setting"
+rm -f "$T"/en*.err "$T"/en*.out
+"${P[@]}" -c "begin; $(en_sale $E3) select pg_sleep(1.2); commit;" >"$T/en1.out" 2>"$T/en1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $(en_sale $E3) commit;" >"$T/en2.out" 2>"$T/en2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "9c: with the setting absent both sales are allowed: $(cat "$T"/en*.err)"
+[ "$("${P[@]}" -c "select sum(qty) from public.stock_balances where item_id = '$E3'")" = "-1.000000" ] || fail "9c: the balance should end at -1"
+echo "ok - 9: allow_negative_stock = false, the last unit from two sessions (with and without lock_items): exactly one sale, the other INSUFFICIENT_STOCK, balance 0, nothing written; setting absent: both go through (-1)"
