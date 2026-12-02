@@ -35,18 +35,30 @@ begin
   return tests.inv_err(format($q$select public.stock_adjustment_save_draft(%L, %L::jsonb)$q$, tests.tr_k(r, 'company'), p_payload));
 end $$;
 
+-- the current version of a draft (what the approver saw); every own-session post passes it unless a test names another approval
+create or replace function tests.ad_ver(p_id uuid)
+returns int language plpgsql as $$
+declare v int;
+begin
+  perform tests.as_postgres();
+  select version into v from public.stock_adjustments where id = p_id;
+  return v;
+end $$;
+
 create or replace function tests.ad_postd(r jsonb, p_user text, p_id uuid, p_approval jsonb default null, p_req uuid default null)
 returns jsonb language plpgsql as $$
+declare v_a jsonb := coalesce(p_approval, jsonb_build_object('version', tests.ad_ver(p_id)));
 begin
   perform tests.as_user(tests.tr_k(r, p_user));
-  return public.stock_adjustment_post(tests.tr_k(r, 'company'), p_id, p_approval, p_req);
+  return public.stock_adjustment_post(tests.tr_k(r, 'company'), p_id, v_a, p_req);
 end $$;
 
 create or replace function tests.ad_perr(r jsonb, p_user text, p_id uuid, p_approval jsonb default null, p_req uuid default null)
 returns jsonb language plpgsql as $$
+declare v_a jsonb := coalesce(p_approval, jsonb_build_object('version', tests.ad_ver(p_id)));
 begin
   perform tests.as_user(tests.tr_k(r, p_user));
-  return tests.inv_err(format($q$select public.stock_adjustment_post(%L, %L, %L::jsonb, %L::uuid)$q$, tests.tr_k(r, 'company'), p_id, p_approval, p_req));
+  return tests.inv_err(format($q$select public.stock_adjustment_post(%L, %L, %L::jsonb, %L::uuid)$q$, tests.tr_k(r, 'company'), p_id, v_a, p_req));
 end $$;
 
 create or replace function tests.ad_rev(r jsonb, p_user text, p_id uuid, p_reason text, p_approval jsonb default null, p_req uuid default null)
@@ -74,10 +86,17 @@ end $$;
 -- a token bound to a write-off: requested by a user, issued by an approver member with his PIN (reason 'post' or 'reverse')
 create or replace function tests.ad_token(p_company uuid, p_requester uuid, p_approver_member uuid, p_pin text, p_doc uuid, p_reason text default 'post')
 returns text language plpgsql as $$
+declare v_t text;
 begin
   perform tests.as_user(p_requester);
-  return public.approval_request_v2(p_company, p_approver_member, p_pin, 'inventory.adjust',
+  v_t := public.approval_request_v2(p_company, p_approver_member, p_pin, 'inventory.adjust',
            jsonb_build_object('type', 'stock_write_off', 'id', p_doc, 'reason', p_reason)) ->> 'approval_token';
+  -- one pgTAP test is ONE transaction, so now() is the same for everything in it: stamp the token with the statement clock, as a real
+  -- request (its own transaction) would be stamped, so that "issued before / after an edit" is decided by the order of the calls
+  perform tests.as_postgres();
+  update private.approval_tokens set created_at = clock_timestamp() where token_hash = encode(extensions.digest(v_t, 'sha256'), 'hex');
+  perform tests.as_user(p_requester);
+  return v_t;
 end $$;
 
 create or replace function tests.ad_entry(p_company uuid, p_doc uuid, p_source text default 'stock_adjustment')
@@ -191,8 +210,8 @@ begin
                  'the stored header: posted, a write-off, the reason, the warehouse''s branch');
   v_ev := tests.ad_audit(c, 'stock_adjustment_post', x);
   return next is(v_ev ->> 'self_approved', 'false', 'the audit event: not self approved');
-  return next is(v_ev ->> 'approved_by', tests.tr_k(r, 'mgr_m')::text, '... the approver (a member)');
-  return next is(v_ev -> 'made_by', jsonb_build_array(tests.tr_k(r, 'km_u')), '... and the makers (the storekeeper who drafted)');
+  return next is(v_ev ->> 'approved_by_member', tests.tr_k(r, 'mgr_m')::text, '... the approver (a member)');
+  return next is(v_ev -> 'made_by_users', jsonb_build_array(tests.tr_k(r, 'km_u')), '... and the makers (the storekeeper who drafted)');
   return query select * from tests.stk_ties(c, 'plan example: ');
 end $$;
 
@@ -729,9 +748,9 @@ begin
   res := tests.ad_postd(r, 'km_u', x, jsonb_build_object('token', tok));
   return next is(res ->> 'status', 'posted', 'the storekeeper posts with a token bound to this draft issued by a qualified manager');
   v_ev := tests.ad_audit(c, 'stock_adjustment_post', x);
-  return next is(v_ev ->> 'approved_by', tests.tr_k(r, 'mgr2_m')::text, 'the audit event names the approver');
+  return next is(v_ev ->> 'approved_by_member', tests.tr_k(r, 'mgr2_m')::text, 'the audit event names the approver');
   return next is(v_ev ->> 'self_approved', 'false', '... not self approved');
-  return next is(jsonb_array_length(v_ev -> 'made_by'), 2, '... and both makers (the storekeeper and the manager who edited)');
+  return next is(jsonb_array_length(v_ev -> 'made_by_users'), 2, '... and both makers (the storekeeper and the manager who edited)');
   return next is(tests.tr_bal(c, w, a), 11.25::numeric, '... the stock left: 12.5 - 1.25');
   -- the token is single use
   x2 := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
@@ -743,7 +762,7 @@ begin
   -- the manager who did NOT make the draft posts it from his own session (no token)
   res := tests.ad_postd(r, 'mgr_u', x2);
   return next is(res ->> 'status', 'posted', 'a non-maker manager posts from his own session without a token');
-  return next is(tests.ad_audit(c, 'stock_adjustment_post', x2) ->> 'approved_by', tests.tr_k(r, 'mgr_m')::text, '... he is the approver');
+  return next is(tests.ad_audit(c, 'stock_adjustment_post', x2) ->> 'approved_by_member', tests.tr_k(r, 'mgr_m')::text, '... he is the approver');
   -- a manager who drafted and posts his own: not owner, so APPROVAL_REQUIRED
   x := tests.ad_draft(r, 'mgr_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
   e := tests.ad_perr(r, 'mgr_u', x);
@@ -757,7 +776,7 @@ begin
   return next is(res ->> 'status', 'posted', 'the owner posts his own draft with no other approver');
   v_ev := tests.ad_audit(c, 'stock_adjustment_post', x);
   return next is(v_ev ->> 'self_approved', 'true', '... the audit event records self_approved: true');
-  return next is(v_ev -> 'made_by', jsonb_build_array(tests.tr_k(r, 'user')), '... made by the owner');
+  return next is(v_ev -> 'made_by_users', jsonb_build_array(tests.tr_k(r, 'user')), '... made by the owner');
   -- the owner approving a storekeeper's draft is a normal approval
   x := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
   res := tests.ad_postd(r, 'user', x);
@@ -821,7 +840,7 @@ begin
   return next is((select string_agg(m.move_type || ':' || m.qty::text, ',' order by m.qty) from public.stock_moves m where m.source_type = 'stock_adjustment_reversal' and m.source_id = v_rid),
                  'write_off_reversal:2.500000,write_off_reversal:3.000000', 'the moves are write_off_reversal (inbound)');
   v_ev := tests.ad_audit(c, 'stock_adjustment_reverse', v_rid);
-  return next is(v_ev ->> 'approved_by', tests.tr_k(r, 'mgr2_m')::text, 'the audit event: the approver');
+  return next is(v_ev ->> 'approved_by_member', tests.tr_k(r, 'mgr2_m')::text, 'the audit event: the approver');
   return next is(v_ev ->> 'self_approved', 'false', '... not self approved');
   return next is(v_ev ->> 'reverses_id', x::text, '... the original');
   return next ok(not tests.ad_has_amount(v_ev, array[49.42, 39.42, 10]) and not tests.ad_has_amount(rv, array[49.42, 39.42, 10]), '... no cost figure in the event or the result');
@@ -839,7 +858,7 @@ begin
   tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr2_m'), '8765', x, 'reverse');
   rv := tests.ad_rev(r, 'km_u', x, 'خطأ ثان', jsonb_build_object('token', tok));
   return next is(rv ->> 'status', 'posted', 'a reversal by the storekeeper with a bound token (reason reverse) from a qualified member');
-  return next is(tests.ad_audit(c, 'stock_adjustment_reverse', (rv ->> 'id')::uuid) ->> 'approved_by', tests.tr_k(r, 'mgr2_m')::text, '... the approver is recorded');
+  return next is(tests.ad_audit(c, 'stock_adjustment_reverse', (rv ->> 'id')::uuid) ->> 'approved_by_member', tests.tr_k(r, 'mgr2_m')::text, '... the approver is recorded');
   -- the owner exception: the owner posts and reverses his own
   x := (tests.ad_do(r, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1.1))), 'user', 'user') ->> 'id')::uuid;
   rv := tests.ad_rev(r, 'user', x, 'تراجع المالك');
@@ -1019,4 +1038,135 @@ begin
   res := tests.ad_do(r, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
   return next is(res ->> 'number', 'ADJ-MAIN-000004', 'the numbers follow the drafts (assigned at draft time)');
   return query select * from tests.stk_ties(c, 'numbering: ');
+end $$;
+
+-- ------------------------------------------------------------------ 15 an approval covers the content the approver saw (I-1, R37)
+create or replace function tests.test_adj_15_content_bound_approval()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('adj15@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); w uuid := tests.tr_k(r, 'w');
+  p uuid := tests.tr_k(r, 'piece'); x uuid; y uuid; z uuid; e jsonb; res jsonb; tok text; tok2 text; v_w text; v_v int; v_n bigint; v_ts timestamptz; v_ev jsonb;
+begin
+  perform tests.tr_stock_a(r);
+  -- the draft read: the save result and the post result expose the version
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  res := public.stock_adjustment_save_draft(c, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
+  x := (res ->> 'id')::uuid;
+  return next is((res ->> 'version')::int, 1, 'a new draft is version 1 (exposed by save_draft)');
+  -- token issued, THEN the draft is edited: the token is refused, bare, and not consumed
+  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr2_m'), '8765', x);
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  res := public.stock_adjustment_save_draft(c, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 2)), jsonb_build_object('id', x)));
+  return next is((res ->> 'version')::int, 2, 'an edit that changes content makes version 2');
+  v_w := tests.tr_written(c);
+  e := tests.ad_perr(r, 'km_u', x, jsonb_build_object('token', tok));
+  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER', 'detail', 'null'::jsonb), 'a token issued before the last edit: INVALID_APPROVER (bare)');
+  return next is(tests.tr_written(c), v_w, '... nothing written');
+  perform tests.as_postgres();
+  return next is((select used_at is null from private.approval_tokens where token_hash = encode(extensions.digest(tok, 'sha256'), 'hex')), true, '... and the token is NOT consumed');
+  -- edit, THEN a new token: accepted
+  tok2 := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr2_m'), '8765', x);
+  res := tests.ad_postd(r, 'km_u', x, jsonb_build_object('token', tok2));
+  return next is(res ->> 'status', 'posted', 'a token issued after the last edit posts');
+  return next is((res ->> 'version')::int, 2, '... the post result exposes the version it posted');
+  return next is(tests.tr_bal(c, w, a), 10.5::numeric, '... the quantity the approver saw (2) left: 12.5 - 2');
+  -- the own-session path needs the version
+  y := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
+  v_w := tests.tr_written(c);
+  e := tests.ad_perr(r, 'mgr_u', y, '{}'::jsonb);
+  return next is(e -> 'detail' -> 'errors', '[{"field":"version","code":"stale"}]'::jsonb, 'own session without a version: VALIDATION_FAILED version/stale');
+  return next is(e ->> 'code', 'VALIDATION_FAILED', '... a validation failure');
+  e := tests.ad_perr(r, 'mgr_u', y, jsonb_build_object('version', 7));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"version","code":"stale"}]'::jsonb, 'a version that is not the current one: version/stale');
+  e := tests.ad_perr(r, 'mgr_u', y, jsonb_build_object('version', 'abc'));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"version","code":"stale"}]'::jsonb, 'a version that is not a number: version/stale');
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  perform public.stock_adjustment_save_draft(c, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 3)), jsonb_build_object('id', y)));
+  e := tests.ad_perr(r, 'mgr_u', y, jsonb_build_object('version', 1));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"version","code":"stale"}]'::jsonb, 'the version the approver saw (1), edited since to 2: version/stale');
+  return next is(tests.tr_written(c), v_w, '... nothing written by any refusal');
+  return next is(tests.ad_status(y), 'draft', '... still a draft');
+  res := tests.ad_postd(r, 'mgr_u', y, jsonb_build_object('version', 2));
+  return next is(res ->> 'status', 'posted', 'the current version posts from the own session');
+  return next is(tests.tr_bal(c, w, a), 7.5::numeric, '... the content that was approved (3) left: 10.5 - 3');
+  -- an identical save changes nothing: no version, no new maker, no audit noise
+  z := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
+  perform tests.as_postgres();
+  select version, content_changed_at into v_v, v_ts from public.stock_adjustments where id = z;
+  select count(*) into v_n from audit.log where company_id = c and record_id = z;
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  res := public.stock_adjustment_save_draft(c, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1)), jsonb_build_object('id', z)));
+  perform tests.as_postgres();
+  return next is((res ->> 'version')::int, v_v, 'an identical save keeps the version');
+  return next is((select content_changed_at from public.stock_adjustments where id = z), v_ts, '... and the time of the last content change');
+  return next is((select makers from public.stock_adjustments where id = z), array[tests.tr_k(r, 'km_u')], '... and adds no maker (the manager who re-saved is not one)');
+  return next is((select count(*) from audit.log where company_id = c and record_id = z), v_n, '... and writes no audit row');
+  res := tests.ad_postd(r, 'mgr_u', z);
+  return next is(res ->> 'status', 'posted', '... so that manager can still approve it');
+  -- the owner path requires the version too
+  y := tests.ad_draft(r, 'user', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
+  e := tests.ad_perr(r, 'user', y, '{}'::jsonb);
+  return next is(e -> 'detail' -> 'errors', '[{"field":"version","code":"stale"}]'::jsonb, 'the owner self-approving without the version: version/stale');
+  res := tests.ad_postd(r, 'user', y);
+  return next is(tests.ad_audit(c, 'stock_adjustment_post', y) ->> 'self_approved', 'true', '... with the version: self approved');
+  -- m-3: an owner who supplies a token: the token is verified, consumed and recorded; self_approved applies only without a token
+  y := tests.ad_draft(r, 'user', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
+  tok := tests.ad_token(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'mgr2_m'), '8765', y);
+  res := tests.ad_postd(r, 'user', y, jsonb_build_object('token', tok));
+  v_ev := tests.ad_audit(c, 'stock_adjustment_post', y);
+  return next is(v_ev ->> 'approved_by_member', tests.tr_k(r, 'mgr2_m')::text, 'the owner posting with a manager''s token: the manager is the approver');
+  return next is(v_ev ->> 'self_approved', 'false', '... not self approved');
+  perform tests.as_postgres();
+  return next is((select used_at is not null from private.approval_tokens where token_hash = encode(extensions.digest(tok, 'sha256'), 'hex')), true, '... and the token is consumed');
+  y := tests.ad_draft(r, 'user', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
+  e := tests.ad_perr(r, 'user', y, '{"token":"garbage"}'::jsonb);
+  return next is(e, jsonb_build_object('code', 'INVALID_APPROVER', 'detail', 'null'::jsonb), 'the owner with a garbage token: INVALID_APPROVER (a token is never ignored)');
+  return query select * from tests.stk_ties(c, 'content bound: ');
+end $$;
+
+-- ------------------------------------------------------------------ 16 the approver of a reversal was not involved in the original (m-2, R37)
+create or replace function tests.test_adj_16_reversal_independence()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('adj16@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a');
+  p uuid := tests.tr_k(r, 'piece'); x uuid; x2 uuid; e jsonb; res jsonb; tok text; v_w text;
+begin
+  perform tests.tr_stock_a(r);
+  -- the storekeeper drafts, manager M (mgr) posts from his own session: M is posted_by AND approved_by
+  x := (tests.ad_do(r, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))), 'km_u', 'mgr_u') ->> 'id')::uuid;
+  x2 := (tests.ad_do(r, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))), 'km_u', 'mgr_u') ->> 'id')::uuid;
+  v_w := tests.tr_written(c);
+  e := tests.ad_rerr(r, 'mgr_u', x, 'خطأ');
+  return next is(e ->> 'code', 'APPROVAL_REQUIRED', 'M posted it from his own session: M cannot approve its reversal');
+  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr_m'), '4321', x, 'reverse');
+  e := tests.ad_rerr(r, 'km_u', x, 'خطأ', jsonb_build_object('token', tok));
+  return next is(e ->> 'code', 'APPROVAL_REQUIRED', '... nor with a token he issued');
+  return next is(tests.tr_written(c), v_w, '... nothing written');
+  res := tests.ad_rev(r, 'mgr2_u', x, 'خطأ');
+  return next is(res ->> 'status', 'posted', 'another qualified manager approves the reversal');
+  res := tests.ad_rev(r, 'user', x2, 'خطأ');
+  return next is(res ->> 'status', 'posted', 'the owner approves it too');
+  return next is(tests.ad_audit(c, 'stock_adjustment_reverse', (res ->> 'id')::uuid) ->> 'self_approved', 'false', '... not self approved: he was not involved');
+  -- the storekeeper posts with M's token: M is the approver of the original
+  x := tests.ad_draft(r, 'km_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1))));
+  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr_m'), '4321', x);
+  res := tests.ad_postd(r, 'km_u', x, jsonb_build_object('token', tok));
+  return next is(res ->> 'status', 'posted', 'setup: the storekeeper posts with M''s token');
+  e := tests.ad_rerr(r, 'mgr_u', x, 'خطأ');
+  return next is(e ->> 'code', 'APPROVAL_REQUIRED', 'M approved the original: M cannot approve its reversal (own session)');
+  tok := tests.ad_token(c, tests.tr_k(r, 'km_u'), tests.tr_k(r, 'mgr_m'), '4321', x, 'reverse');
+  e := tests.ad_rerr(r, 'km_u', x, 'خطأ', jsonb_build_object('token', tok));
+  return next is(e ->> 'code', 'APPROVAL_REQUIRED', '... nor by token');
+  res := tests.ad_rev(r, 'mgr2_u', x, 'خطأ');
+  return next is(res ->> 'status', 'posted', 'another qualified manager can');
+  -- a maker of the draft cannot approve the reversal either
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  x := (public.stock_adjustment_save_draft(c, tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.ad_l(a, p, 1)))) ->> 'id')::uuid;
+  res := tests.ad_postd(r, 'mgr2_u', x);
+  return next is(res ->> 'status', 'posted', 'setup: M drafts, another manager posts');
+  e := tests.ad_rerr(r, 'mgr_u', x, 'خطأ');
+  return next is(e ->> 'code', 'APPROVAL_REQUIRED', 'a maker of the original cannot approve its reversal');
+  res := tests.ad_rev(r, 'user', x, 'خطأ');
+  return next is(res ->> 'status', 'posted', 'the owner can');
+  return query select * from tests.stk_ties(c, 'independence: ');
 end $$;

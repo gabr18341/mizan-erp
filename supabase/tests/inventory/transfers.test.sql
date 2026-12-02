@@ -533,7 +533,7 @@ create or replace function tests.test_tr_04b_shortage_owner_exception()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.tr_new('tr04b@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); a uuid := tests.tr_k(r, 'a');
-  x uuid; e jsonb; res jsonb; v_before text; v_ev jsonb;
+  x uuid; e jsonb; res jsonb; v_before text; v_ev jsonb; tok text;
 begin
   perform tests.tr_stock_a(r);
   x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 10)));
@@ -568,6 +568,25 @@ begin
   perform tests.as_postgres();
   select new_data into v_ev from audit.log where company_id = c and action = 'stock_transfer_receive' and record_id = x order by occurred_at desc, id desc limit 1;
   return next is(v_ev ->> 'self_approved', 'false', 'a full receipt by the owner: self_approved false');
+  -- m-3: when the owner supplies a token it is verified, consumed and recorded; self_approved applies only when none is given
+  perform tests.tr_stock(r, 'w', 'a', 5, 15);
+  x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 2)));
+  perform public.stock_transfer_send(c, x);
+  tok := tests.tr_token(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'mgr2_m'), '8765', p_transfer => x);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  res := public.stock_transfer_receive(c, x, jsonb_build_array(tests.tr_rl(x, 1, 1, 'تلف')), jsonb_build_object('token', tok));
+  perform tests.as_postgres();
+  select new_data into v_ev from audit.log where company_id = c and action = 'stock_transfer_receive' and record_id = x order by occurred_at desc, id desc limit 1;
+  return next is(v_ev ->> 'self_approved', 'false', 'an owner who supplies a token: the token is the approval (self_approved false)');
+  return next is((select shortage_approved_by from public.stock_transfers where id = x), tests.tr_k(r, 'mgr2_m'), '... the approver is recorded');
+  return next is((select used_at is not null from private.approval_tokens where token_hash = encode(extensions.digest(tok, 'sha256'), 'hex')), true, '... and the token is consumed');
+  -- an invalid token is refused even for the owner (it is not ignored)
+  perform tests.tr_stock(r, 'w', 'a', 5, 15);
+  x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(a, p, 2)));
+  perform public.stock_transfer_send(c, x);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb, '{"token":"garbage"}'::jsonb)$q$, c, x, jsonb_build_array(tests.tr_rl(x, 1, 1, 'تلف'))));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'an owner with a garbage token: INVALID_APPROVER (the token is verified first)');
 end $$;
 
 -- ------------------------------------------------------------------ 05 branch scope of each step
