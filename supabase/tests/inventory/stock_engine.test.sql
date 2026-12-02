@@ -1392,7 +1392,7 @@ declare
   r jsonb := tests.stk_new('stk30@x.test'); c uuid := (r ->> 'company')::uuid; b uuid := (r ->> 'branch')::uuid;
   w uuid := (r ->> 'wh')::uuid; t uuid := (r ->> 'transit')::uuid; u uuid := (r ->> 'user')::uuid; p uuid := (r ->> 'piece')::uuid;
   i uuid := tests.stk_item(c, u, p, 'EX1'); j uuid := tests.stk_item(c, u, p, 'EX2'); k uuid := tests.stk_item(c, u, p, 'EX3');
-  n uuid := tests.stk_item(c, u, p, 'EX4'); o jsonb; o2 jsonb; m jsonb; v_a0 numeric; v_v0 numeric; v_l0 numeric; v_w2 uuid;
+  n uuid := tests.stk_item(c, u, p, 'EX4'); o jsonb; o2 jsonb; v_cnt bigint; v_snap text; m jsonb; v_a0 numeric; v_v0 numeric; v_l0 numeric; v_w2 uuid;
 begin
   perform tests.as_postgres();
   insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values (c, b, 'W2', 'مخزن 2', 'normal') returning id into v_w2;
@@ -1467,7 +1467,7 @@ begin
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -2, null, 'opening_reversal', null, 6, %L)$q$, c, b, w, j, gen_random_uuid())),
     '[{"field":"source_line_id","code":"not_found"}]'::jsonb, 'an unknown move: not_found');
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, null, 'opening_reversal', null, 6, %L)$q$, c, b, w, j, o ->> 'move_id')),
-    '[{"field":"source_line_id","code":"not_found"}]'::jsonb, 'a quantity that is not the reversed move''s: not_found');
+    '[{"field":"base_qty","code":"conflict"}]'::jsonb, 'a quantity that is not the reversed move''s: base_qty/conflict (the engine owns the quantity)');
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -2, null, 'opening_reversal', null, 6, %L)$q$, c, b, w, i, o ->> 'move_id')),
     '[{"field":"source_line_id","code":"not_found"}]'::jsonb, 'a move of another item: not_found');
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -2, null, 'opening_reversal', null, 6, %L)$q$, c, b, v_w2, j, o ->> 'move_id')),
@@ -1477,7 +1477,9 @@ begin
     '[{"field":"source_line_id","code":"not_found"}]'::jsonb, 'a receipt that is not an opening move: not_found');
   -- cost refusals with a valid reference
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -2, null, 'opening_reversal', null, 100000, %L)$q$, c, b, w, j, o ->> 'move_id')),
-    '[{"field":"cost_amount","code":"invalid"}]'::jsonb, 'an amount beyond the value: refused');
+    '[{"field":"cost_amount","code":"conflict"}]'::jsonb, 'an amount that is not the reversed move''s: cost_amount/conflict (the engine owns the amount)');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -2, null, 'opening_reversal', null, 0.01, %L)$q$, c, b, w, j, o ->> 'move_id')),
+    '[{"field":"cost_amount","code":"conflict"}]'::jsonb, 'a smaller amount too (it would break V = Q x A)');
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -2, 2, 'opening_reversal', null, 6, %L)$q$, c, b, w, j, o ->> 'move_id')),
     '[{"field":"cost_amount","code":"conflict"}]'::jsonb, 'with p_unit_cost_base: conflict');
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1, null, 'transfer_out', null, 1)$q$, c, b, t, j)),
@@ -1489,12 +1491,24 @@ begin
   perform tests.stk_doc(c, b, w, i, - (tests.stk_qty(c, i) - 1));
   return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -3, null, 'opening_reversal', null, 6, %L)$q$, c, b, w, i, o ->> 'move_id')),
     '[{"field":"cost_amount","code":"invalid"}]'::jsonb, 'Q would go negative: refused');
-  -- Q reaching 0 with a value left
+  -- order (m-a): of two live openings of one item only the NEWEST may be reversed; refused with nothing written
   o := tests.stk_doc(c, b, w, n, 1.5, 4, null, 'opening');
-  perform tests.stk_doc(c, b, w, n, - tests.stk_qty(c, n));
-  perform tests.stk_doc(c, b, w, n, 1.5, 4, null, 'opening');
-  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1.5, null, 'opening_reversal', null, 5.99, %L)$q$, c, b, w, n, o ->> 'move_id')),
-    '[{"field":"cost_amount","code":"invalid"}]'::jsonb, 'Q reaching 0 with value left (6 - 5.99) is refused');
+  o2 := tests.stk_doc(c, b, v_w2, n, 2.25, 3.17, null, 'opening');
+  v_cnt := (select count(*) from public.stock_moves where company_id = c);
+  v_snap := tests.stk_avg(n)::text || '/' || (select stock_value_base from public.item_costs where item_id = n)::text || '/' || tests.stk_qty(c, n)::text;
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1.5, null, 'opening_reversal', null, 6, %L)$q$, c, b, w, n, o ->> 'move_id')),
+    '[{"field":"source_line_id","code":"not_newest"}]'::jsonb, 'the older opening reversed first: source_line_id/not_newest');
+  return next is((select count(*) from public.stock_moves where company_id = c), v_cnt, '... nothing was written');
+  return next is(tests.stk_avg(n)::text || '/' || (select stock_value_base from public.item_costs where item_id = n)::text || '/' || tests.stk_qty(c, n)::text, v_snap, '... and the item is unchanged');
+  perform tests.stk_undo(c, b, v_w2, n, 2.25, o2);
+  perform tests.stk_undo(c, b, w, n, 1.5, o);
+  return next is(tests.stk_qty(c, n), 5::numeric, 'newest first works (and the older one is then the newest)');
+  return next is(tests.inv_verrs(format($q$select tests.stk_move(%L, %L, %L, %L, null, -1.5, null, 'opening_reversal', null, 6, %L)$q$, c, b, w, n, o ->> 'move_id')),
+    '[{"field":"source_line_id","code":"conflict"}]'::jsonb, 'an already reversed opening: conflict');
+  -- the database itself allows one reversal per opening move (partial unique index)
+  return next ok((select count(*) = 1 from pg_indexes where schemaname = 'public' and tablename = 'stock_moves'
+                     and indexname = 'stock_moves_reversal_line_uidx' and indexdef ~ 'UNIQUE' and indexdef ~ 'source_line_id' and indexdef ~ 'opening_reversal'),
+    'a partial unique index on (company_id, source_line_id) for opening_reversal exists');
   -- a move that was reversed is not reversed twice
   o := tests.stk_doc(c, b, w, j, 4, 2, null, 'opening');
   perform tests.stk_undo(c, b, w, j, 4, o);

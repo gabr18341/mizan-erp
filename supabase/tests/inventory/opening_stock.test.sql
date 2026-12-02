@@ -1148,3 +1148,124 @@ begin
   perform tests.as_postgres();
   return query select * from tests.stk_ties(c, 'replay of an undone document: ');
 end $$;
+
+-- ------------------------------------------------------------------ 31 P1: the undo and re-open paths are index-backed (a regression guard; 300k moves are too slow to seed in CI)
+create or replace function tests.test_os_31_index_guards()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.os_new('os31@x.test'); c uuid := (r ->> 'company')::uuid; a uuid := (r ->> 'a')::uuid;
+  v_plan text; v_dup boolean := false; v_m uuid; v_src text;
+begin
+  perform tests.as_postgres();
+  return next ok((select count(*) = 1 from pg_indexes where schemaname = 'public' and tablename = 'stock_moves'
+                     and indexname = 'stock_moves_reversal_line_uidx' and indexdef ~ 'UNIQUE' and indexdef ~ '\(company_id, source_line_id\)'
+                     and indexdef ~ 'opening_reversal'), 'unique partial index stock_moves (company_id, source_line_id) where move_type = opening_reversal');
+  -- the planner can serve the engine's "already reversed" probe from it (seq scans switched off so that a tiny test table cannot hide the answer)
+  perform set_config('enable_seqscan', 'off', true);
+  v_plan := tests.os_explain(format($q$select 1 from public.stock_moves m where m.company_id = %L and m.move_type = 'opening_reversal' and m.source_line_id = %L$q$, c, gen_random_uuid()));
+  return next ok(v_plan like '%stock_moves_reversal_line_uidx%', 'the reversed-once probe uses the partial unique index');
+  v_plan := tests.os_explain(format($q$select 1 from public.stock_moves m where m.company_id = %L and m.item_id = %L and m.batch_id = %L$q$, c, a, gen_random_uuid()));
+  return next ok(v_plan like '%stock_moves_item_batch_idx%', 'the expiry probe (company, item, batch) uses stock_moves_item_batch_idx');
+  perform set_config('enable_seqscan', 'on', true);
+  -- the functions' probes carry the item (without it the planner has nothing better than a scan of the company's moves)
+  select prosrc into v_src from pg_proc where pronamespace = 'private'::regnamespace and proname = 'opening_stock_rows';
+  return next ok((select count(*) from regexp_matches(v_src, 'm\.item_id = v_item\.id', 'g')) >= 2, 'both expiry-correction probes filter on the item');
+  -- the database refuses a second reversal of one opening move
+  perform tests.set_claims((r ->> 'user')::uuid);
+  declare v jsonb := tests.os_apply(c, jsonb_build_array(tests.os_row(r ->> 'whcode', 'A1', 'حبة', 3, 2.5))); begin
+    perform tests.as_postgres();
+    select m.id into v_m from public.stock_moves m where m.source_id = (v ->> 'id')::uuid and m.move_type = 'opening';
+    perform tests.stk_undo(c, (r ->> 'branch')::uuid, (r ->> 'wh')::uuid, a, 3, jsonb_build_object('move_id', v_m, 'cost_amount', 7.5));
+    begin
+      insert into public.stock_moves (company_id, branch_id, warehouse_id, item_id, qty, move_type, source_type, source_id, source_line_id, move_date)
+      values (c, (r ->> 'branch')::uuid, (r ->> 'wh')::uuid, a, -1, 'opening_reversal', 'x_test', gen_random_uuid(), v_m, now());
+    exception when unique_violation then v_dup := true;
+    end;
+  end;
+  return next ok(v_dup, 'a second opening_reversal of one move is a unique violation');
+end $$;
+
+-- a plan as jsonb (the helper of test 31)
+create or replace function tests.os_explain(p_sql text)
+returns text language plpgsql as $$
+declare v text;
+begin
+  execute 'explain (format json) ' || p_sql into v;
+  return v;
+end $$;
+
+-- ------------------------------------------------------------------ 32 O12: an opening of a closed fiscal year cannot be undone
+create or replace function tests.test_os_32_undo_refused_in_a_closed_year()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.os_new('os32@x.test'); c uuid := (r ->> 'company')::uuid; u uuid := (r ->> 'user')::uuid;
+  wc text := r ->> 'whcode'; a uuid := (r ->> 'a')::uuid; v jsonb; v_fy uuid; v_w text; v_s text; e jsonb;
+begin
+  perform tests.set_claims(u);
+  v := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'A1', 'حبة', 3, 2.5), tests.os_row(wc, 'B1', 'كرتونة', 1, 17.17)));
+  perform tests.as_postgres();
+  select f.id into v_fy from public.fiscal_years f where f.company_id = c and (v ->> 'entry_date')::date between f.start_date and f.end_date;
+  update public.fiscal_years set status = 'closed' where id = v_fy;
+  v_w := tests.os_written(c); v_s := tests.os_snap(c);
+  perform tests.set_claims(u);
+  e := tests.inv_err(format($q$select public.opening_stock_undo(%L, %L, 'x')$q$, c, v ->> 'id'));
+  return next is(e, jsonb_build_object('code', 'VALIDATION_FAILED', 'detail', jsonb_build_object('errors', jsonb_build_array(
+      jsonb_build_object('field', 'period', 'code', 'year_closed')))), 'the fiscal year of the opening is closed: VALIDATION_FAILED period/year_closed (the project''s existing code)');
+  perform tests.as_postgres();
+  return next is(tests.os_written(c), v_w, 'nothing was written');
+  return next is(tests.os_snap(c), v_s, '... the stock is unchanged');
+  return next is((select status from public.stock_openings where id = (v ->> 'id')::uuid), 'posted', '... and the document is still posted');
+  return next is((select count(*)::int from public.stock_moves where company_id = c and move_type = 'opening_reversal'), 0, '... with no reversal move');
+  return next is((select count(*)::int from audit.log where company_id = c and action = 'opening_stock_undo'), 0, '... and no audit event');
+  -- another reason is not shadowed: a non-owner still gets the permission error first
+  update public.fiscal_years set status = 'open' where id = v_fy;
+  perform tests.set_claims(u);
+  return next is(public.opening_stock_undo(c, (v ->> 'id')::uuid, 'تصحيح') ->> 'status', 'undone', 'with the year open the undo works');
+  return query select * from tests.stk_ties(c, 'closed year: ');
+end $$;
+
+-- ------------------------------------------------------------------ 33 m-c: one batch, one date per payload; expiry_corrected counts batches
+create or replace function tests.test_os_33_one_expiry_per_batch_in_a_payload()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.os_new('os33@x.test'); c uuid := (r ->> 'company')::uuid; u uuid := (r ->> 'user')::uuid;
+  b uuid := (r ->> 'branch')::uuid; wc text := r ->> 'whcode'; t uuid := (r ->> 't')::uuid; w2 uuid; v jsonb; v2 jsonb; v_w text;
+begin
+  perform tests.as_postgres();
+  insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values (c, b, 'W-2', 'مخزن 2', 'normal') returning id into w2;
+  perform tests.set_claims(u);
+  -- a NEW batch with two dates in one payload
+  return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, %L::jsonb)$q$, c, jsonb_build_array(
+      tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'N-1', 'expiry_date', '2027-01-01')),
+      tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'N-1', 'expiry_date', '2028-12-31'))))),
+    jsonb_build_array(jsonb_build_object('row', 2, 'field', 'expiry_date', 'code', 'conflict')), 'a new batch with two different dates: the later row is expiry_date/conflict');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.batches where item_id = t and batch_no = 'N-1'), 0, 'nothing was created');
+  perform tests.set_claims(u);
+  return next is(public.opening_stock_validate(c, jsonb_build_array(
+      tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'N-1', 'expiry_date', '2027-01-01')),
+      tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'N-1', 'expiry_date', '2027-01-01')),
+      tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'N-1')))) -> 'errors', '[]'::jsonb,
+    'the same date twice (or none) is fine');
+  -- an undone-only batch, corrected by two rows with the same new date: one batch, counted once
+  v := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'F-1', 'expiry_date', '2207-06-30'))));
+  perform public.opening_stock_undo(c, (v ->> 'id')::uuid, 'x');
+  return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, %L::jsonb)$q$, c, jsonb_build_array(
+      tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'F-1', 'expiry_date', '2027-01-01')),
+      tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'F-1', 'expiry_date', '2028-12-31'))))),
+    jsonb_build_array(jsonb_build_object('row', 2, 'field', 'expiry_date', 'code', 'conflict')), 'a corrected batch with two different dates: the later row conflicts');
+  return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, %L::jsonb)$q$, c, jsonb_build_array(
+      tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'F-1', 'expiry_date', '2207-06-30')),
+      tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'F-1', 'expiry_date', '2028-12-31'))))),
+    jsonb_build_array(jsonb_build_object('row', 2, 'field', 'expiry_date', 'code', 'conflict')), 'the old date first, a new one second: the second row conflicts (no silent override)');
+  perform tests.as_postgres(); v_w := tests.os_written(c); perform tests.set_claims(u);
+  v2 := tests.os_apply(c, jsonb_build_array(
+      tests.os_row(wc, 'T1', 'حبة', 2, 3.5, jsonb_build_object('batch_no', 'F-1', 'expiry_date', '2027-01-01')),
+      tests.os_row('W-2', 'T1', 'حبة', 1, 3.5, jsonb_build_object('batch_no', 'F-1', 'expiry_date', '2027-01-01'))));
+  perform tests.as_postgres();
+  return next is((select expiry_date from public.batches where item_id = t and batch_no = 'F-1'), date '2027-01-01', 'both rows carry the corrected date: the batch has it');
+  return next is((select (a.new_data ->> 'expiry_corrected')::int from audit.log a where a.company_id = c and a.action = 'opening_stock_apply' and a.record_id = (v2 ->> 'id')::uuid),
+    1, 'expiry_corrected counts batches (1), not rows (2)');
+  return next is((select count(*)::int from audit.log where company_id = c and table_name = 'batches' and action = 'update'), 1, 'one audited batch update');
+  return query select * from tests.stk_ties(c, 'one expiry per batch: ');
+end $$;
