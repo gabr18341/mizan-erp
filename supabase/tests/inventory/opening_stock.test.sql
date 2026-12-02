@@ -183,8 +183,8 @@ begin
   perform tests.set_claims(u);
   return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, '[]'::jsonb)$q$, c)),
     jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'invalid')), 'no rows');
-  return next is(tests.inv_verrs(format($q$select public.opening_stock_validate(%L, %L::jsonb)$q$, c, (select jsonb_agg(v_row) from generate_series(1, 2001)))),
-    jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'too_many_rows', 'max', 2000)), 'validate has the same cap');
+  return next is(tests.inv_verrs(format($q$select public.opening_stock_validate(%L, %L::jsonb)$q$, c, (select jsonb_agg(v_row) from generate_series(1, 1001)))),
+    jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'too_many_rows', 'max', 1000)), 'validate has the same cap');
   return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, '{"a":1}'::jsonb)$q$, c)),
     jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'invalid')), 'an object without rows');
   return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, '"x"'::jsonb)$q$, c)),
@@ -192,8 +192,8 @@ begin
   return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, null)$q$, c)),
     jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'invalid')), 'null');
   return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, %L::jsonb)$q$, c,
-      (select jsonb_agg(v_row) from generate_series(1, 2001)))),
-    jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'too_many_rows', 'max', 2000)), '2001 rows are refused before any row is read (the cap is 2000)');
+      (select jsonb_agg(v_row) from generate_series(1, 1001)))),
+    jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'too_many_rows', 'max', 1000)), '1001 rows are refused before any row is read (the cap is 1000)');
   return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, %L::jsonb)$q$, c, jsonb_build_object('rows', jsonb_build_array(v_row), 'x', 1))),
     jsonb_build_array(jsonb_build_object('field', 'x', 'code', 'unknown')), 'an unknown key of the object form');
   return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, %L::jsonb)$q$, c, jsonb_build_object('request_id', 'nope', 'rows', jsonb_build_array(v_row)))),
@@ -681,7 +681,7 @@ begin
   perform tests.as_postgres();
 end $$;
 
--- ------------------------------------------------------------------ 21 unit ambiguity, cost overflow, 2000 rows in time
+-- ------------------------------------------------------------------ 21 unit ambiguity, cost overflow, 1000 rows in time
 create or replace function tests.test_os_21_unit_ambiguity_overflow_and_speed()
 returns setof text language plpgsql as $$
 declare
@@ -701,17 +701,17 @@ begin
   return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, %L::jsonb)$q$, c,
       jsonb_build_array(tests.os_row(wc, 'A1', 'حبة', 99999999999999, 999999999999.999999)))),
     jsonb_build_array(jsonb_build_object('row', 1, 'field', 'unit_cost', 'code', 'overflow')), 'an amount beyond the engine''s range is a row error, not a raw failure');
-  -- 2000 rows (the cap) in a few seconds
+  -- 1000 rows (the cap) in a few seconds
   perform tests.as_postgres();
-  insert into public.items (company_id, code, name_ar, base_unit_id) select c, 'SP' || g, 'x', p from generate_series(1, 2000) g;
+  insert into public.items (company_id, code, name_ar, base_unit_id) select c, 'SP' || g, 'x', p from generate_series(1, 1000) g;
   insert into public.item_units (company_id, item_id, unit_id, factor) select c, i.id, p, 1 from public.items i where i.company_id = c and i.code like 'SP%';
-  select jsonb_agg(tests.os_row(wc, 'SP' || g, 'حبة', g + 0.25, 1.5731)) into v_rows from generate_series(1, 2000) g;
+  select jsonb_agg(tests.os_row(wc, 'SP' || g, 'حبة', g + 0.25, 1.5731)) into v_rows from generate_series(1, 1000) g;
   perform tests.set_claims(u);
   t0 := clock_timestamp();
   v := tests.os_apply(c, v_rows);
-  return next ok(clock_timestamp() - t0 < interval '14 seconds', '2000 rows applied in ' || (clock_timestamp() - t0)::text || ' (guard: inside the 15 s statement_timeout; 1.6 s locally, 8.2 s measured on CI)');
+  return next ok(clock_timestamp() - t0 < interval '8 seconds', '1000 rows applied in ' || (clock_timestamp() - t0)::text || ' (guard: inside the 8 s default limit; 1.0 s locally, about 4 s on CI)');
   perform tests.as_postgres();
-  return query select * from tests.stk_ties(c, '2000 rows: ');
+  return query select * from tests.stk_ties(c, '1000 rows: ');
 end $$;
 
 -- ------------------------------------------------------------------ 22 undo: stock and books come back exactly, the keys can be opened again
@@ -912,4 +912,242 @@ begin
                    where l.company_id = c and a.system_key in ('inventory', 'opening_balance') group by l.branch_id having sum(l.debit) - sum(l.credit) <> 0) x), 0,
     'inventory and opening_balance net to zero in every branch');
   return query select * from tests.stk_ties(c, 'two-branch undo: ');
+end $$;
+
+-- ------------------------------------------------------------------ helpers for the R29 tests
+-- the cost state and the balances of every item of a company, as text (an item that was never moved counts as average 0, no last cost, value 0)
+create or replace function tests.os_snap(p_company uuid)
+returns text language sql stable as $$
+  select coalesce((select string_agg(i.code || ':' || coalesce(ic.avg_cost_base, 0)::text || ':' || coalesce(ic.last_cost_base::text, '-') || ':' || coalesce(ic.stock_value_base, 0)::text, ',' order by i.code)
+                     from public.items i left join public.item_costs ic on ic.item_id = i.id where i.company_id = p_company and i.kind = 'stock'), '')
+         || '|' ||
+         coalesce((select string_agg(w.code || ':' || i.code || ':' || coalesce(b.batch_no, '-') || ':' || sb.qty::text, ',' order by w.code, i.code, b.batch_no)
+                     from public.stock_balances sb join public.warehouses w on w.id = sb.warehouse_id join public.items i on i.id = sb.item_id
+                     left join public.batches b on b.id = sb.batch_id where sb.company_id = p_company and sb.qty <> 0), '') $$;
+
+-- ------------------------------------------------------------------ 26 N1: the undo gives back the average and the last cost
+create or replace function tests.test_os_26_undo_restores_average_and_last_cost()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.os_new('os26@x.test'); c uuid := (r ->> 'company')::uuid; u uuid := (r ->> 'user')::uuid;
+  b uuid := (r ->> 'branch')::uuid; w uuid := (r ->> 'wh')::uuid; wc text := r ->> 'whcode'; p uuid := (r ->> 'piece')::uuid;
+  a uuid := (r ->> 'a')::uuid; n uuid := tests.stk_item(c, u, p, 'AW'); w2 uuid; v jsonb; v_un jsonb; m jsonb; v_s0 text;
+begin
+  perform tests.as_postgres();
+  insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values (c, b, 'W-2', 'مخزن 2', 'normal') returning id into w2;
+  -- 10 pieces at 1250 (a typo of 12.50) into empty stock, undone
+  perform tests.set_claims(u);
+  v := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'A1', 'حبة', 10, 1250)));
+  perform tests.as_postgres();
+  return next is(tests.stk_avg(a), 1250::numeric, 'the typo set the average to 1250');
+  perform tests.set_claims(u);
+  v_un := public.opening_stock_undo(c, (v ->> 'id')::uuid, 'خطأ في التكلفة');
+  perform tests.as_postgres();
+  return next is(tests.stk_qty(c, a), 0::numeric, 'empty stock: quantity 0');
+  return next is((select stock_value_base from public.item_costs where item_id = a), 0::numeric, '... value 0');
+  return next is(tests.stk_avg(a), 0::numeric, '... the average is 0 again, not 1250');
+  return next is((select last_cost_base from public.item_costs where item_id = a), null::numeric, '... the last cost is null again');
+  m := tests.stk_move(c, b, w, a, null, 2, null, 'count_adjust');
+  return next is(tests.stk_codes(m), 'ZERO_COST', 'the next cost-less count gain is ZERO_COST');
+  return next is((m ->> 'cost_amount')::numeric, 0::numeric, '... and costs 0, not 1250 each');
+  perform tests.stk_post(c, b, m, 'opening_balance');
+  return query select * from tests.stk_ties(c, 'typo undone: ');
+
+  -- on top of stock with an awkward prior average: a receipt into negative stock leaves A = c = 10.004 and V = 30.01 (not V / Q)
+  perform tests.stk_doc(c, b, w, n, -4);
+  perform tests.stk_doc(c, b, w, n, 7, 10.004);
+  return next is(tests.stk_avg(n), 10.004::numeric, 'setup: the average is 10.004 with 3 pieces worth 30.01');
+  v_s0 := tests.os_snap(c);
+  perform tests.set_claims(u);
+  v := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'AW', 'حبة', 7, 13.3333)));
+  perform tests.as_postgres();
+  return next isnt(tests.stk_avg(n), 10.004::numeric, 'the opening moved the average');
+  perform tests.set_claims(u);
+  perform public.opening_stock_undo(c, (v ->> 'id')::uuid, 'تصحيح');
+  perform tests.as_postgres();
+  return next is(tests.stk_avg(n), 10.004::numeric, 'the average is 10.004 again (not 30.01 / 3), to 10 decimals');
+  return next is((select last_cost_base from public.item_costs where item_id = n), 10.004::numeric, 'the last cost is 10.004 again (not 13.3333)');
+  return next is((select stock_value_base from public.item_costs where item_id = n), 30.01::numeric, 'the value is 30.01');
+  return next is(tests.stk_qty(c, n), 3::numeric, 'the quantity is 3');
+  return next is(tests.os_snap(c), v_s0, 'the whole cost state and every balance equal the snapshot before the document');
+  return next is((select count(*)::int from audit.log a where a.company_id = c and a.table_name = 'stock_move_costs'
+                     and (a.new_data ? 'avg_cost_before' or a.new_data ? 'last_cost_before' or a.old_data ? 'avg_cost_before')), 0,
+    'the audit log of the cost rows carries neither the stored average nor the stored last cost');
+  return query select * from tests.stk_ties(c, 'awkward average undone: ');
+end $$;
+
+-- ------------------------------------------------------------------ 27 N1: a document with the same item in several warehouses and batches reverses newest first, exactly
+create or replace function tests.test_os_27_multi_row_document_restores_exactly()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.os_new('os27@x.test'); c uuid := (r ->> 'company')::uuid; u uuid := (r ->> 'user')::uuid;
+  b uuid := (r ->> 'branch')::uuid; w uuid := (r ->> 'wh')::uuid; wc text := r ->> 'whcode'; w2 uuid;
+  a uuid := (r ->> 'a')::uuid; v jsonb; v_s0 text;
+begin
+  perform tests.as_postgres();
+  insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values (c, b, 'W-2', 'مخزن 2', 'normal') returning id into w2;
+  perform tests.stk_doc(c, b, w, a, 3, 10.0001);
+  perform tests.stk_doc(c, b, w2, a, 1.5, 7.77);
+  v_s0 := tests.os_snap(c);
+  perform tests.set_claims(u);
+  v := tests.os_apply(c, jsonb_build_array(
+    tests.os_row(wc, 'A1', 'حبة', 2.5, 8.41),
+    tests.os_row('W-2', 'A1', 'حبة', 4.125, 4.3171),
+    tests.os_row(wc, 'T1', 'حبة', 4.5, 6.789, jsonb_build_object('batch_no', 'M-1', 'expiry_date', '2027-03-01')),
+    tests.os_row('W-2', 'T1', 'حبة', 2.25, 6.789, jsonb_build_object('batch_no', 'M-1')),
+    tests.os_row('W-2', 'T1', 'حبة', 1, 7.01, jsonb_build_object('batch_no', 'M-2')),
+    tests.os_row(wc, 'B1', 'كرتونة', 2, 31.17)));
+  perform tests.as_postgres();
+  return next isnt(tests.os_snap(c), v_s0, 'the document changed the state');
+  return query select * from tests.stk_ties(c, 'multi-row opened: ');
+  perform tests.set_claims(u);
+  perform public.opening_stock_undo(c, (v ->> 'id')::uuid, 'الملف الخاطئ');
+  perform tests.as_postgres();
+  return next is(tests.os_snap(c), v_s0, 'after the undo: every average, last cost, value and balance equals the state before the document');
+  return next is((select count(*)::int from public.stock_moves where company_id = c and source_id = (v ->> 'id')::uuid and move_type = 'opening_reversal'), 6, 'six reversal moves');
+  return next is((select count(*)::int from public.stock_move_costs c2 join public.stock_moves m on m.id = c2.move_id
+                   where m.company_id = c and m.move_type = 'opening_reversal'), 6, '... each with its cost row');
+  return query select * from tests.stk_ties(c, 'multi-row undone: ');
+end $$;
+
+-- ------------------------------------------------------------------ 28 N2: documents that share an item are undone newest first; undone documents do not block
+create or replace function tests.test_os_28_undo_in_sequence()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.os_new('os28@x.test'); c uuid := (r ->> 'company')::uuid; u uuid := (r ->> 'user')::uuid;
+  b uuid := (r ->> 'branch')::uuid; w uuid := (r ->> 'wh')::uuid; wc text := r ->> 'whcode'; w2 uuid; p uuid := (r ->> 'piece')::uuid;
+  a uuid := (r ->> 'a')::uuid; d1 jsonb; d2 jsonb; d3 jsonb; v_s0 text; v_sale uuid; v_cnt uuid; v_xfer uuid; v_s1 text; e jsonb;
+  v_x1 uuid := tests.stk_item(c, u, p, 'X1'); v_x2 uuid := tests.stk_item(c, u, p, 'X2'); v_x3 uuid := tests.stk_item(c, u, p, 'X3');
+  v_late jsonb; v_t uuid;
+begin
+  perform tests.as_postgres();
+  insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values (c, b, 'W-2', 'مخزن 2', 'normal') returning id into w2;
+  perform tests.stk_doc(c, b, w, a, 3, 10.0001);
+  v_s0 := tests.os_snap(c);
+  perform tests.set_claims(u);
+  d1 := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'A1', 'حبة', 2.5, 8.41)));
+  perform tests.as_postgres(); v_s1 := tests.os_snap(c); perform tests.set_claims(u);
+  d2 := tests.os_apply(c, jsonb_build_array(tests.os_row('W-2', 'A1', 'حبة', 4.125, 4.3171)));
+  -- D1 first: refused (D2 is posted and later)
+  e := tests.inv_err(format($q$select public.opening_stock_undo(%L, %L, 'x')$q$, c, d1 ->> 'id'));
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'opening_id', 'code', 'not_reversible', 'reason', 'later_move', 'item_id', a)),
+    'D1 while D2 is still posted: later_move');
+  perform tests.as_postgres();
+  return next is((select status from public.stock_openings where id = (d1 ->> 'id')::uuid), 'posted', '... D1 stays posted');
+  perform tests.set_claims(u);
+  perform public.opening_stock_undo(c, (d2 ->> 'id')::uuid, 'D2');
+  perform tests.as_postgres();
+  return next is(tests.os_snap(c), v_s1, 'D2 undone: the state is the one before D2');
+  return query select * from tests.stk_ties(c, 'D2 undone: ');
+  perform tests.set_claims(u);
+  perform public.opening_stock_undo(c, (d1 ->> 'id')::uuid, 'D1');
+  perform tests.as_postgres();
+  return next is(tests.os_snap(c), v_s0, 'then D1 undone: the state is the one before D1, exactly');
+  return next is((select count(*)::int from public.stock_openings where company_id = c and status = 'undone'), 2, 'both documents are undone');
+  return query select * from tests.stk_ties(c, 'both undone: ');
+
+  -- the keys are free again, and a third document on top of the undone ones is undone the same way
+  perform tests.set_claims(u);
+  d1 := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'A1', 'حبة', 2.5, 8.99)));
+  d3 := tests.os_apply(c, jsonb_build_array(tests.os_row('W-2', 'A1', 'حبة', 1.75, 9.13)));
+  perform public.opening_stock_undo(c, (d3 ->> 'id')::uuid, 'D3');
+  perform public.opening_stock_undo(c, (d1 ->> 'id')::uuid, 'D1 again');
+  perform tests.as_postgres();
+  return next is(tests.os_snap(c), v_s0, 'two undone documents below a fresh pair: still exact');
+  return query select * from tests.stk_ties(c, 'second pair: ');
+
+  -- a REAL later move still blocks: a sale, a count gain and a transfer_out, each after its own document
+  perform tests.set_claims(u);
+  d1 := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'A1', 'حبة', 2.5, 8.41), tests.os_row(wc, 'B1', 'حبة', 1, 1), tests.os_row(wc, 'T1', 'حبة', 1, 2, jsonb_build_object('batch_no', 'Q-1'))));
+  perform tests.as_postgres();
+  perform tests.stk_doc(c, b, w, a, -1);
+  perform tests.set_claims(u);
+  e := tests.inv_err(format($q$select public.opening_stock_undo(%L, %L, 'x')$q$, c, d1 ->> 'id'));
+  return next is(e -> 'detail' -> 'errors' -> 0 ->> 'reason', 'later_move', 'a later sale blocks');
+  perform tests.as_postgres();
+  perform tests.stk_doc(c, b, w, a, 1, 5);   -- put it back so the next probes are of a count and a transfer
+  return query select * from tests.stk_ties(c, 'sale blocks: ');
+
+  perform tests.set_claims(u);
+  d2 := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'X1', 'حبة', 3, 2.5)));
+  perform tests.as_postgres();
+  v_late := tests.stk_move(c, b, w, v_x1, null, 1, null, 'count_adjust', null, 3.25);
+  perform tests.stk_post(c, b, v_late, 'opening_balance');
+  perform tests.set_claims(u);
+  e := tests.inv_err(format($q$select public.opening_stock_undo(%L, %L, 'x')$q$, c, d2 ->> 'id'));
+  return next is(e -> 'detail' -> 'errors' -> 0 ->> 'reason', 'later_move', 'a later count gain blocks');
+
+  d3 := tests.os_apply(c, jsonb_build_array(tests.os_row(wc, 'X2', 'حبة', 3, 2.5)));
+  perform tests.as_postgres();
+  v_late := tests.stk_move(c, b, w, v_x2, null, -1, null, 'transfer_out');
+  perform tests.stk_post(c, b, v_late, 'goods_in_transit');
+  perform tests.set_claims(u);
+  e := tests.inv_err(format($q$select public.opening_stock_undo(%L, %L, 'x')$q$, c, d3 ->> 'id'));
+  return next is(e -> 'detail' -> 'errors' -> 0 ->> 'reason', 'later_move', 'a later transfer_out blocks');
+  perform tests.as_postgres();
+  return query select * from tests.stk_ties(c, 'later moves block: ');
+end $$;
+
+-- ------------------------------------------------------------------ 29 m3: a batch of an undone document takes its corrected expiry on re-open
+create or replace function tests.test_os_29_expiry_correction_after_undo()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.os_new('os29@x.test'); c uuid := (r ->> 'company')::uuid; u uuid := (r ->> 'user')::uuid;
+  wc text := r ->> 'whcode'; t uuid := (r ->> 't')::uuid; v jsonb; b_old uuid; v2 jsonb;
+  row_ok jsonb := tests.os_row(wc, 'T1', 'حبة', 2.5, 3.3333, jsonb_build_object('batch_no', 'E-1', 'expiry_date', '2027-06-30'));
+  row_bad jsonb := tests.os_row(wc, 'T1', 'حبة', 2.5, 3.3333, jsonb_build_object('batch_no', 'E-1', 'expiry_date', '2207-06-30'));
+begin
+  perform tests.set_claims(u);
+  v := tests.os_apply(c, jsonb_build_array(row_bad));
+  -- while the document is posted the date cannot be changed by another document: the key is simply taken
+  perform public.opening_stock_undo(c, (v ->> 'id')::uuid, 'تاريخ الصلاحية');
+  perform tests.as_postgres();
+  return next is((select expiry_date from public.batches where item_id = t and batch_no = 'E-1'), date '2207-06-30', 'the typo is still on the batch after the undo');
+  perform tests.set_claims(u);
+  return next is(public.opening_stock_validate(c, jsonb_build_array(row_ok)) -> 'errors', '[]'::jsonb, 'validate accepts the corrected expiry');
+  v2 := tests.os_apply(c, jsonb_build_array(row_ok));
+  perform tests.as_postgres();
+  return next is((select expiry_date from public.batches where item_id = t and batch_no = 'E-1'), date '2027-06-30', 'the batch has the corrected expiry');
+  return next is((select count(*)::int from public.batches where item_id = t and batch_no = 'E-1'), 1, '... and is the same batch');
+  return next is((select count(*)::int from audit.log where company_id = c and table_name = 'batches' and action = 'update'), 1, 'the change is audited');
+  return query select * from tests.stk_ties(c, 'expiry corrected: ');
+  -- a batch with a move of any other kind keeps the conflict
+  b_old := tests.stk_batch(c, t, 'OTHER', date '2027-01-01');
+  perform tests.stk_doc(c, (r ->> 'branch')::uuid, (r ->> 'wh')::uuid, t, 2, 5, b_old);
+  perform tests.set_claims(u);
+  return next is(tests.inv_verrs(format($q$select public.opening_stock_apply(%L, %L::jsonb)$q$, c, jsonb_build_array(
+      tests.os_row(wc, 'T1', 'حبة', 1, 2, jsonb_build_object('batch_no', 'OTHER', 'expiry_date', '2028-01-01'))))),
+    jsonb_build_array(jsonb_build_object('row', 1, 'field', 'expiry_date', 'code', 'conflict')), 'a batch that has a receipt of its own: expiry_date/conflict');
+  -- a batch of a POSTED document keeps it too (the key is taken, and the date would be a conflict if it were free)
+  v := public.opening_stock_validate(c, jsonb_build_array(
+      tests.os_row(wc, 'T1', 'حبة', 1, 2, jsonb_build_object('batch_no', 'E-1', 'expiry_date', '2031-01-01'))));
+  return next ok(jsonb_array_length(v -> 'errors') = 2
+                 and (v -> 'errors') @> '[{"row":1,"field":"item","code":"already_opened"}]'::jsonb
+                 and (v -> 'errors') @> '[{"row":1,"field":"expiry_date","code":"conflict"}]'::jsonb,
+    'a batch of a posted document: already_opened and the date conflict');
+end $$;
+
+-- ------------------------------------------------------------------ 30 m4: replaying the request_id of an undone document opens nothing
+create or replace function tests.test_os_30_replay_of_an_undone_document()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.os_new('os30@x.test'); c uuid := (r ->> 'company')::uuid; u uuid := (r ->> 'user')::uuid;
+  wc text := r ->> 'whcode'; v_req uuid := gen_random_uuid(); v_rows jsonb := jsonb_build_array(tests.os_row(wc, 'A1', 'حبة', 4, 2.75));
+  v jsonb; v_rep jsonb; v_s text;
+begin
+  perform tests.set_claims(u);
+  v := tests.os_apply(c, jsonb_build_object('request_id', v_req, 'rows', v_rows));
+  perform public.opening_stock_undo(c, (v ->> 'id')::uuid, 'x');
+  perform tests.as_postgres(); v_s := tests.os_snap(c) || tests.os_written(c); perform tests.set_claims(u);
+  v_rep := tests.os_apply(c, jsonb_build_object('request_id', v_req, 'rows', v_rows));
+  return next is(v_rep ->> 'status', 'undone', 'the replay says the document is undone');
+  return next is(v_rep ->> 'id', v ->> 'id', '... it is the same document');
+  return next is((v_rep ->> 'replayed')::boolean, true, '... flagged as a replay');
+  perform tests.as_postgres();
+  return next is(tests.os_snap(c) || tests.os_written(c), v_s, 'nothing was opened or written');
+  perform tests.set_claims(u);
+  v_rep := tests.os_apply(c, jsonb_build_object('request_id', gen_random_uuid(), 'rows', v_rows));
+  return next is(v_rep ->> 'status', 'posted', 'a new request id opens the keys again');
+  perform tests.as_postgres();
+  return query select * from tests.stk_ties(c, 'replay of an undone document: ');
 end $$;
