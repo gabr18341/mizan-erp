@@ -1734,7 +1734,7 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_expiry":
-{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_fx_differences":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
@@ -1743,7 +1743,7 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_goods_in_transit":
-{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_income_statement":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
@@ -1752,19 +1752,19 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_item_card":
-{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_low_stock":
-{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_negative_stock":
-{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_stock_balances":
-{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_stock_valuation":
-{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_tax":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
