@@ -283,18 +283,26 @@ begin
   return next is(tests.cn_line(x, a) ->> 'book_qty_at_start', '12.500000', 'A1 book 12.5 (the W2 stock is not W''s)');
   return next is(tests.cn_line(x, tests.tr_k(r, 't'), l2) ->> 'book_qty_at_start', '5.000000', 'the expired batch is on the sheet too');
   return next is(tests.cn_line(x, ci), null::jsonb, 'an item without stock is not on a full sheet');
-  -- one open count per warehouse
+  -- (fix round 1, I-1) an item of a warehouse is on at most ONE open count; the first offending item (lowest id) is named
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   e := tests.inv_err(format($q$select public.stock_count_start(%L, %L, '{}'::jsonb)$q$, c, w));
-  return next is(e -> 'detail' -> 'errors', '[{"field":"warehouse_id","code":"count_open"}]'::jsonb, 'a second open count of the same warehouse: warehouse_id/count_open');
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'scope', 'code', 'item_in_open_count',
+                   'item_id', (select i from unnest(array[a, bi, t]) i order by i limit 1))),
+                 'a second count whose sheet holds an item already on an open count: scope/item_in_open_count {item_id} (the lowest id)');
   res := public.stock_count_start(c, w2, '{}'::jsonb);
   x2 := (res ->> 'id')::uuid;
   return next is(tests.cn_status(x2), 'in_progress', 'another warehouse can be counted at the same time');
   perform tests.cn_rec(r, 'km_u', x, jsonb_build_array(tests.cn_l(a, 12.5)));
   perform public.stock_count_submit(c, x);
-  e := tests.inv_err(format($q$select public.stock_count_start(%L, %L, '{}'::jsonb)$q$, c, w));
-  return next is(e -> 'detail' -> 'errors', '[{"field":"warehouse_id","code":"count_open"}]'::jsonb, 'a submitted count still holds the warehouse');
+  e := tests.inv_err(format($q$select public.stock_count_start(%L, %L, %L::jsonb)$q$, c, w, jsonb_build_object('item_ids', jsonb_build_array(bi))));
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'scope', 'code', 'item_in_open_count', 'item_id', bi)),
+                 'a submitted count still holds its items');
+  e := tests.inv_err(format($q$select public.stock_count_start(%L, %L, %L::jsonb)$q$, c, w, jsonb_build_object('item_ids', jsonb_build_array(ci, a))));
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'scope', 'code', 'item_in_open_count', 'item_id', a)),
+                 '... also when only one named item is held');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   perform public.stock_count_cancel(c, x);
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
   perform public.stock_count_cancel(c, x2);
 
   -- category scope: the category and its sub-categories
@@ -388,6 +396,14 @@ begin
                  'every error is listed with its line');
   return next is(tests.tr_written(c), v_w, 'no refused payload wrote anything');
   return next ok((tests.cn_line(x, a) ->> 'counted_qty') is null, '... A1 still not counted');
+  -- (fix round 1, M-2) the negative quantity inside a payload with other errors: every shape error is listed with its line
+  e := tests.inv_err(format($q$select public.stock_count_record(%L, %L, %L::jsonb)$q$, c, x,
+         jsonb_build_array(tests.cn_l(a, 2), tests.cn_l(a, -5), jsonb_build_object('counted_qty', 1))));
+  return next is(e -> 'detail' -> 'errors', '[{"line":2,"field":"counted_qty","code":"invalid"},{"line":3,"field":"item_id","code":"required"}]'::jsonb,
+                 'a negative quantity next to other shape errors: counted_qty/invalid on its line');
+  e := tests.inv_err(format($q$select public.stock_count_record(%L, %L, %L::jsonb)$q$, c, x, jsonb_build_array(tests.cn_l(a, 2), tests.cn_l(a, -5))));
+  return next is(e -> 'detail' -> 'errors', '[{"line":2,"field":"counted_qty","code":"invalid"}]'::jsonb, '... and nothing of the valid line is recorded');
+  return next is(tests.tr_written(c), v_w, '... nothing written');
 
   -- cumulative, the last value wins (also inside one payload); a number as a string is accepted
   res := public.stock_count_record(c, x, jsonb_build_array(tests.cn_l(a, 12), tests.cn_l(t, 7, l1)));
@@ -658,7 +674,7 @@ begin
   return next is(tests.tr_written(c), v_w, '... nothing written (no move, no balance, no entry, no audit)');
   return next is(tests.cn_status(x), 'submitted', '... the count is still submitted');
   return next is(tests.tr_bal(c, w, a), 12.5::numeric, '... the balance is untouched');
-  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   perform public.stock_count_cancel(c, x);
   return next is(tests.cn_status(x), 'cancelled', 'a count can be cancelled in a closed period (nothing is posted by a cancel)');
   -- a count with no differences also needs the period open
@@ -803,8 +819,15 @@ begin
   x2 := tests.cn_start(r, 'km_u');
   perform tests.cn_rec(r, 'km_u', x2, jsonb_build_array(tests.cn_l(a, 9)));
   perform tests.as_user(tests.tr_k(r, 'km_u')); perform public.stock_count_submit(c, x2);
+  v_w := tests.tr_written(c);
+  e := tests.inv_err(format($q$select public.stock_count_cancel(%L, %L)$q$, c, x2));
+  return next is(e ->> 'code', 'INSUFFICIENT_PERMISSION', '(fix round 1, M-4) the storekeeper cannot cancel a count that is waiting for review (submitted)');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  return next is(tests.cn_status(x2), 'submitted', '... it is still submitted (the refused cancel was rolled back)');
+  return next is(tests.tr_written(c), v_w, '... nothing written');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   res := public.stock_count_cancel(c, x2);
-  return next is(res ->> 'status', 'cancelled', 'a submitted count can be cancelled');
+  return next is(res ->> 'status', 'cancelled', 'a submitted count can be cancelled by a member with inventory.count.post');
   perform tests.as_postgres();
   return next ok((select cancel_reason is null from public.stock_counts where id = x2), '... the reason is optional');
   return next is(tests.tr_bal(c, w, a), 12.5::numeric, '... and moves nothing');
@@ -834,8 +857,8 @@ begin
 
   -- RLS: forced; select only; the policy follows the branch
   return next is((select string_agg(relname || ':' || relrowsecurity::text || ':' || relforcerowsecurity::text, ',' order by relname) from pg_class
-                   where relnamespace = 'public'::regnamespace and relname in ('stock_counts', 'stock_count_lines', 'stock_count_record_requests')),
-                 'stock_count_lines:true:true,stock_count_record_requests:true:true,stock_counts:true:true', 'RLS enabled and forced on the three tables');
+                   where relnamespace = 'public'::regnamespace and relname in ('stock_counts', 'stock_count_lines', 'stock_count_record_requests', 'stock_count_open_items')),
+                 'stock_count_lines:true:true,stock_count_open_items:true:true,stock_count_record_requests:true:true,stock_counts:true:true', 'RLS enabled and forced on the four tables');
   perform tests.as_user(tests.tr_k(r, 'kb_u'));
   return next is((select count(*)::int from public.stock_counts), 0, 'the storekeeper of branch B does not read a MAIN count');
   return next is((select count(*)::int from public.stock_count_lines), 0, '... nor its lines');
@@ -851,12 +874,297 @@ begin
   x2 := gen_random_uuid();
   insert into public.stock_counts (id, company_id, number, warehouse_id, branch_id, scope, status, started_at)
     values (x2, c, 'T-1', w, tests.tr_k(r, 'main'), '{"kind":"all"}', 'in_progress', now());
-  return next ok(tests.cn_sqlerr(format($q$insert into public.stock_counts (company_id, number, warehouse_id, branch_id, scope, status, started_at) values (%L, 'T-2', %L, %L, '{"kind":"all"}', 'in_progress', now())$q$, c, w, tests.tr_k(r, 'main'))) ~ 'duplicate key|unique',
-                 'two open counts of one warehouse are impossible at the database level (partial unique index)');
+  insert into public.stock_count_open_items (company_id, warehouse_id, item_id, count_id) values (c, w, a, x2);
+  return next ok(tests.cn_sqlerr(format($q$insert into public.stock_count_open_items (company_id, warehouse_id, item_id, count_id) values (%L, %L, %L, %L)$q$, c, w, a, x2)) ~ 'duplicate key|unique',
+                 '(fix round 1, I-1) an item of a warehouse on two open counts is impossible at the database level (primary key of the open items)');
   insert into public.stock_count_lines (company_id, count_id, line_no, item_id, book_qty_at_start) values (c, x2, 1, a, 5);
   return next ok(tests.cn_sqlerr(format($q$insert into public.stock_count_lines (company_id, count_id, line_no, item_id, book_qty_at_start) values (%L, %L, 2, %L, 5)$q$, c, x2, a)) ~ 'duplicate key|unique',
                  'one line per (item, batch)');
   return next ok(tests.cn_sqlerr(format($q$insert into public.stock_count_lines (company_id, count_id, line_no, item_id, book_qty_at_start, counted_qty) values (%L, %L, 3, %L, 5, -1)$q$, c, x2, tests.tr_k(r, 'bi'))) ~ 'check',
                  'a negative counted quantity is refused by a check');
   return next ok(tests.cn_sqlerr(format($q$update public.stock_counts set status = 'posted' where id = %L$q$, x2)) ~ 'check', 'a posted count must have posted_at (check)');
+end $$;
+
+-- ================================================================== fix round 1 (rulings R35, controller review of Task 6)
+-- C-1: the entry of a count is AGGREGATED: per branch at most one Dr/Cr pair for the total of the gains and one for the total of the losses, each
+-- amount = the exact sum of the engine's cost_amounts; so a count of 2000 valued differences posts (post_journal refuses more than 1000 lines).
+-- A count is on ONE warehouse and a warehouse belongs to ONE branch: a count cannot span branches (two branches = two counts = two entries).
+-- I-1: no (warehouse, item) on two open counts (in_progress or submitted): item_in_open_count {item_id}; a sheet over 2000 lines is refused first.
+
+-- n stocked items of a warehouse (bulk, no RPC per item): 10 each at a non round cost through the engine, and ONE document entry for the
+-- engine's exact amounts. Returns the item ids in code order.
+create or replace function tests.cn_bulk(r jsonb, p_wh text, p_prefix text, p_n int)
+returns uuid[] language plpgsql as $$
+declare
+  c uuid := tests.tr_k(r, 'company'); w uuid := tests.tr_k(r, p_wh); p uuid := tests.tr_k(r, 'piece');
+  v_b uuid; v_ids uuid[]; v_i uuid; n int := 0; v_mv jsonb; v_sum numeric := 0;
+begin
+  perform tests.as_postgres();
+  select branch_id into v_b from public.warehouses where id = w;
+  insert into public.items (company_id, code, name_ar, base_unit_id) select c, p_prefix || g, p_prefix || g, p from generate_series(1, p_n) g;
+  insert into public.item_units (company_id, item_id, unit_id, factor) select c, i.id, p, 1 from public.items i where i.company_id = c and i.code ~ ('^' || p_prefix || '[0-9]+$');
+  select array_agg(i.id order by substring(i.code from char_length(p_prefix) + 1)::int) into v_ids from public.items i where i.company_id = c and i.code ~ ('^' || p_prefix || '[0-9]+$');
+  foreach v_i in array v_ids loop
+    n := n + 1;
+    v_mv := private.apply_stock_move(c, v_b, w, v_i, null, 10, 1 + (n % 7) * 0.3333 + n * 0.0001, 'purchase_receipt', 'test_doc', gen_random_uuid(), null, now(), null);
+    v_sum := v_sum + (v_mv ->> 'cost_amount')::numeric;
+  end loop;
+  perform private.post_journal(c, v_b, tests.jv_today(), 'test_doc', gen_random_uuid(), 'bulk receipt',
+    jsonb_build_array(jsonb_build_object('account_key', 'inventory', 'debit', v_sum), jsonb_build_object('account_key', 'opening_balance', 'credit', v_sum)));
+  return v_ids;
+end $$;
+
+-- record the counted quantities of the items (index g: 1 -> gain, 2 -> loss, 0 -> counted zero: every difference is non zero) in calls of 500 lines
+create or replace function tests.cn_record_all(r jsonb, p_count uuid, p_ids uuid[])
+returns void language plpgsql as $$
+declare v_from int := 1; v_to int;
+begin
+  while v_from <= cardinality(p_ids) loop
+    v_to := least(v_from + 499, cardinality(p_ids));
+    perform tests.cn_rec(r, 'km_u', p_count, (select jsonb_agg(tests.cn_l(p_ids[g], case g % 3 when 1 then 10 + (g % 5) + 1 when 2 then 10 - (g % 9) - 1 else 0 end) order by g)
+                                               from generate_series(v_from, v_to) g));
+    v_from := v_to + 1;
+  end loop;
+end $$;
+
+-- the money of a posted count: the engine's cost_amounts of its moves (gains, losses) against the lines of its entry
+create or replace function tests.cn_money(p_company uuid, p_count uuid)
+returns jsonb language plpgsql as $$
+declare v_e uuid := tests.cn_entry(p_company, p_count);
+begin
+  perform tests.as_postgres();
+  return jsonb_build_object(
+    'gains', (select coalesce(sum(k.cost_amount) filter (where k.cost_amount > 0), 0) from public.stock_move_costs k join public.stock_moves m on m.id = k.move_id where m.source_type = 'stock_count' and m.source_id = p_count),
+    'losses', (select coalesce(- sum(k.cost_amount) filter (where k.cost_amount < 0), 0) from public.stock_move_costs k join public.stock_moves m on m.id = k.move_id where m.source_type = 'stock_count' and m.source_id = p_count),
+    'inv_d', (select coalesce(sum(l.debit), 0) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.entry_id = v_e and a.system_key = 'inventory'),
+    'inv_c', (select coalesce(sum(l.credit), 0) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.entry_id = v_e and a.system_key = 'inventory'),
+    'adj_d', (select coalesce(sum(l.debit), 0) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.entry_id = v_e and a.system_key = 'inventory_adjust'),
+    'adj_c', (select coalesce(sum(l.credit), 0) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.entry_id = v_e and a.system_key = 'inventory_adjust'),
+    'lines', (select count(*) from public.journal_lines l where l.entry_id = v_e),
+    'branches', (select count(distinct l.branch_id) from public.journal_lines l where l.entry_id = v_e));
+end $$;
+
+-- ------------------------------------------------------------------ 12 C-1: the aggregated entry (600 valued differences; mixed gains and losses; the other branch)
+create or replace function tests.test_cn_12_aggregated_entry()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('cn12@x.test'); c uuid := tests.tr_k(r, 'company'); w uuid := tests.tr_k(r, 'w'); wb uuid := tests.tr_k(r, 'wb');
+  v_ids uuid[]; x uuid; res jsonb; m jsonb; v_t0 timestamptz; v_e uuid; v_ib uuid[]; xb uuid;
+begin
+  v_ids := tests.cn_bulk(r, 'w', 'BG', 600);
+  x := tests.cn_start(r, 'km_u', 'w');
+  perform tests.cn_record_all(r, x, v_ids);
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  res := public.stock_count_submit(c, x);
+  return next is((res ->> 'counted')::int, 600, 'a sheet of 600 lines, all counted');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  v_t0 := clock_timestamp();
+  res := public.stock_count_post(c, x);
+  return next ok(clock_timestamp() - v_t0 < interval '8 seconds', '600 valued differences post as authenticated within the 8 s limit');
+  return next is((res ->> 'adjusted')::int, 600, '... all 600 differences adjusted');
+  return next is(jsonb_array_length(res -> 'lines'), 600, '... the result lists the 600 adjusted lines (quantities)');
+  m := tests.cn_money(c, x);
+  return next is((m ->> 'lines')::int, 4, 'the entry has four lines: one pair of gains and one pair of losses (not one pair per difference)');
+  return next is((m ->> 'branches')::int, 1, '... on one branch');
+  return next ok((m ->> 'gains')::numeric > 0 and (m ->> 'losses')::numeric > 0, '... with gains and losses both valued');
+  return next is((m ->> 'inv_d')::numeric, (m ->> 'gains')::numeric, 'Dr inventory = the sum of the gains'' cost_amounts, to the cent');
+  return next is((m ->> 'adj_c')::numeric, (m ->> 'gains')::numeric, 'Cr inventory_adjust = the same');
+  return next is((m ->> 'adj_d')::numeric, (m ->> 'losses')::numeric, 'Dr inventory_adjust = the sum of the losses'' cost_amounts, to the cent');
+  return next is((m ->> 'inv_c')::numeric, (m ->> 'losses')::numeric, 'Cr inventory = the same');
+  return next is(tests.ib_lines(tests.cn_entry(c, x), true), '', '(no inter-branch lines)');
+  return next is((select count(*)::int from public.stock_moves where source_type = 'stock_count' and source_id = x), 600, 'the per-item detail stays in the stock moves: 600 count_adjust moves');
+  return next is((select count(*)::int from public.stock_count_lines where count_id = x and diff_qty is not null), 600, '... and in the count lines (diff_qty)');
+  return query select * from tests.stk_ties(c, '600 differences: ');
+
+  -- a count is on one warehouse and a warehouse belongs to one branch: the other branch's count posts its own entry on that branch
+  v_ib := tests.cn_bulk(r, 'wb', 'BH', 4);
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  xb := (public.stock_count_start(c, wb, '{}'::jsonb) ->> 'id')::uuid;
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  perform public.stock_count_record(c, xb, jsonb_build_array(tests.cn_l(v_ib[1], 14), tests.cn_l(v_ib[2], 3), tests.cn_l(v_ib[3], 11), tests.cn_l(v_ib[4], 0)));
+  perform public.stock_count_submit(c, xb);
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  res := public.stock_count_post(c, xb);
+  m := tests.cn_money(c, xb);
+  return next is((m ->> 'lines')::int, 4, 'two gains and two losses in branch B: still four lines');
+  return next is((m ->> 'branches')::int, 1, '... all on branch B');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.journal_lines l where l.entry_id = tests.cn_entry(c, xb) and l.branch_id = tests.tr_k(r, 'b')), 4, '... (not on MAIN)');
+  return next is((m ->> 'inv_d')::numeric, (m ->> 'gains')::numeric, 'branch B: Dr inventory = the gains');
+  return next is((m ->> 'inv_c')::numeric, (m ->> 'losses')::numeric, 'branch B: Cr inventory = the losses');
+  return query select * from tests.stk_ties(c, 'two branches: ');
+end $$;
+
+-- ------------------------------------------------------------------ 13 C-1 and I-1 at the cap: 2000 valued differences; the cap before any lock; two counts of one warehouse in parallel
+create or replace function tests.test_cn_13_cap_2000_and_parallel_counts()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('cn13@x.test'); c uuid := tests.tr_k(r, 'company'); w uuid := tests.tr_k(r, 'w');
+  v_ids uuid[]; v_first uuid[]; v_last uuid; x uuid; x2 uuid; res jsonb; m jsonb; e jsonb; v_t0 timestamptz; v_w text; v_lo uuid;
+begin
+  v_ids := tests.cn_bulk(r, 'w', 'BK', 2001);
+  v_first := v_ids[1:2000]; v_last := v_ids[2001];
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  v_w := tests.tr_written(c);
+  e := tests.inv_err(format($q$select public.stock_count_start(%L, %L, '{}'::jsonb)$q$, c, w));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"scope","code":"too_many_lines","max":2000}]'::jsonb, 'a start whose sheet would exceed 2000 lines is refused: too_many_lines {max: 2000}');
+  return next is(tests.tr_written(c), v_w, '... nothing written (no count, no line, no number)');
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  x := (public.stock_count_start(c, w, jsonb_build_object('item_ids', to_jsonb(v_first))) ->> 'id')::uuid;
+  return next is((select count(*)::int from public.stock_count_lines where count_id = x), 2000, 'a count of the first 2000 items: 2000 lines');
+  -- parallel: the 2001st item is counted at the same time by another count of the SAME warehouse
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  res := public.stock_count_start(c, w, jsonb_build_object('item_ids', jsonb_build_array(v_last)));
+  x2 := (res ->> 'id')::uuid;
+  return next is(tests.cn_status(x2), 'in_progress', 'a second open count of the same warehouse with other items: allowed');
+  select i into v_lo from unnest(v_ids) i order by i limit 1;
+  e := tests.inv_err(format($q$select public.stock_count_start(%L, %L, %L::jsonb)$q$, c, w, jsonb_build_object('item_ids', jsonb_build_array(v_last, v_ids[5]))));
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'scope', 'code', 'item_in_open_count', 'item_id', (select i from unnest(array[v_last, v_ids[5]]) i order by i limit 1))),
+                 'an overlap with either open count is refused, naming the lowest offending item');
+  perform tests.cn_rec(r, 'km_u', x2, jsonb_build_array(tests.cn_l(v_last, 9)));
+  perform tests.cn_sale(r, 'w', v_last, 3);
+  perform tests.cn_record_all(r, x, v_first);
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  res := public.stock_count_submit(c, x);
+  perform public.stock_count_submit(c, x2);
+  return next is((res ->> 'counted')::int, 2000, '2000 lines counted and submitted');
+  -- post the big one as authenticated: the 8 s limit
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  v_t0 := clock_timestamp();
+  res := public.stock_count_post(c, x);
+  return next ok(clock_timestamp() - v_t0 < interval '8 seconds', '2000 valued differences post as authenticated within the 8 s limit');
+  return next is((res ->> 'adjusted')::int, 2000, '... all 2000 adjusted');
+  m := tests.cn_money(c, x);
+  return next is((m ->> 'lines')::int, 4, 'the entry has four lines');
+  return next ok((m ->> 'inv_d')::numeric = (m ->> 'gains')::numeric and (m ->> 'adj_c')::numeric = (m ->> 'gains')::numeric
+                 and (m ->> 'adj_d')::numeric = (m ->> 'losses')::numeric and (m ->> 'inv_c')::numeric = (m ->> 'losses')::numeric, 'the entry ties to the sum of the engine''s cost_amounts to the cent');
+  -- the other count is untouched by that post and posts its own difference: 9 - (10 - 3) = +2
+  return next is(tests.cn_status(x2), 'submitted', 'the other count is still submitted');
+  return next ok((tests.cn_line(x2, v_last) ->> 'diff_qty') is null and (tests.cn_line(x2, v_last) ->> 'moves_after_qty') is null, '... its line is untouched (no difference stored yet)');
+  return next is(tests.tr_bal(c, w, v_last), 7::numeric, '... and its item still has the sold balance 7');
+  res := public.stock_count_post(c, x2);
+  return next is(res -> 'lines' -> 0 ->> 'diff_qty', '2.000000', 'the second count: 9 - (10 - 3) = +2 (the first post did not disturb it)');
+  return next is(tests.tr_bal(c, w, v_last), 9::numeric, '... balance = counted 9');
+  return next is(tests.tr_bal(c, w, v_first[3]), 0::numeric, 'item 3 of the first count (counted 0): balance 0');
+  return query select * from tests.stk_ties(c, '2000 differences: ');
+end $$;
+
+-- ------------------------------------------------------------------ 14 I-1: disjoint counts in parallel, the formula and the claims
+create or replace function tests.test_cn_14_parallel_counts_and_claims()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('cn14@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); bi uuid := tests.tr_k(r, 'bi'); ci uuid := tests.tr_k(r, 'ci');
+  w uuid := tests.tr_k(r, 'w'); kc uuid := gen_random_uuid(); x1 uuid; x2 uuid; x3 uuid; xc uuid; e jsonb; res jsonb;
+begin
+  perform tests.tr_stock_a(r);
+  perform tests.tr_stock(r, 'w', 'bi', 30, 2.0333);
+  perform tests.as_postgres();
+  insert into public.item_categories (id, company_id, parent_id, name_ar) values (kc, c, null, 'كج');
+  update public.items set category_id = kc where id = ci;
+  x1 := tests.cn_start(r, 'km_u', 'w', jsonb_build_object('item_ids', jsonb_build_array(a)));
+  x2 := tests.cn_start(r, 'km_u', 'w', jsonb_build_object('item_ids', jsonb_build_array(bi)));
+  return next ok(tests.cn_status(x1) = 'in_progress' and tests.cn_status(x2) = 'in_progress', 'two counts of one warehouse with disjoint items are open together');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.stock_count_open_items where company_id = c and warehouse_id = w), 2, 'each holds its item (open items)');
+  perform tests.cn_sale(r, 'w', a, 2);
+  perform tests.cn_sale(r, 'w', bi, 3);
+  perform tests.cn_rec(r, 'km_u', x1, jsonb_build_array(tests.cn_l(a, 10)));
+  perform tests.cn_rec(r, 'km_u', x2, jsonb_build_array(tests.cn_l(bi, 25)));
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  perform public.stock_count_submit(c, x1);
+  perform public.stock_count_submit(c, x2);
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  res := public.stock_count_post(c, x1);
+  return next is(res -> 'lines' -> 0 ->> 'diff_qty', '-0.500000', 'count 1: 10 - (12.5 - 2) = -0.5');
+  return next is(tests.tr_bal(c, w, a), 10::numeric, '... balance = counted 10');
+  return next is(tests.cn_status(x2), 'submitted', 'posting count 1 leaves count 2 submitted');
+  return next is(tests.tr_bal(c, w, bi), 27::numeric, '... and its item untouched (30 - 3)');
+  return next ok((tests.cn_line(x2, bi) ->> 'diff_qty') is null, '... and its line');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.stock_count_open_items where count_id = x1), 0, 'a posted count releases its items');
+  return next is((select count(*)::int from public.stock_count_open_items where count_id = x2), 1, '... the other count keeps its own');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  res := public.stock_count_post(c, x2);
+  return next is(res -> 'lines' -> 0 ->> 'diff_qty', '-2.000000', 'count 2: 25 - (30 - 3) = -2');
+  return next is(tests.tr_bal(c, w, bi), 25::numeric, '... balance = counted 25');
+
+  -- a released item can be counted again; a cancel releases too
+  x3 := tests.cn_start(r, 'km_u', 'w', jsonb_build_object('item_ids', jsonb_build_array(a)));
+  return next is(tests.cn_status(x3), 'in_progress', 'after the post the item is free for a new count');
+  perform tests.as_user(tests.tr_k(r, 'km_u')); perform public.stock_count_cancel(c, x3);
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.stock_count_open_items where count_id = x3), 0, 'a cancelled count releases its items');
+
+  -- a line created on the fly claims its item too: held by another open count => item_in_open_count on that line
+  x3 := tests.cn_start(r, 'km_u', 'w', jsonb_build_object('item_ids', jsonb_build_array(ci)));
+  xc := tests.cn_start(r, 'km_u', 'w', jsonb_build_object('category_id', kc));
+  return next is((select count(*)::int from public.stock_count_lines where count_id = xc), 0, 'a category count whose only item has no stock: an empty sheet');
+  e := tests.inv_err(format($q$select public.stock_count_record(%L, %L, %L::jsonb)$q$, c, xc, jsonb_build_array(tests.cn_l(ci, 3))));
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('line', 1, 'field', 'item_id', 'code', 'item_in_open_count', 'item_id', ci)),
+                 'recording an item that another open count holds: item_in_open_count on its line');
+  perform tests.as_user(tests.tr_k(r, 'km_u')); perform public.stock_count_cancel(c, x3);
+  res := public.stock_count_record(c, xc, jsonb_build_array(tests.cn_l(ci, 3)));
+  return next is((res ->> 'recorded')::int, 1, 'once the other count is cancelled the item can be recorded');
+  e := tests.inv_err(format($q$select public.stock_count_start(%L, %L, %L::jsonb)$q$, c, w, jsonb_build_object('item_ids', jsonb_build_array(ci))));
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'scope', 'code', 'item_in_open_count', 'item_id', ci)), '... and then it is held by that count');
+  return query select * from tests.stk_ties(c, 'parallel: ');
+end $$;
+
+-- ------------------------------------------------------------------ 15 M-1: the snapshot holds the items it locked only
+-- A fixture: the lock of the start is wrapped so that, right after it, a receipt of an item that was NOT locked (it had no balance row when the
+-- candidates were read) appears, created after the clock the start is about to take. That quantity is a "move after started_at"; it must not
+-- also be in book_qty_at_start. Rolled back with the test; the wrapper is removed explicitly as well.
+create or replace function tests.test_cn_15_snapshot_only_locked_items()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('cn15@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); ci uuid := tests.tr_k(r, 'ci'); w uuid := tests.tr_k(r, 'w');
+  x uuid; res jsonb; v_b uuid := tests.tr_k(r, 'main');
+begin
+  perform tests.tr_stock_a(r);
+  perform tests.as_postgres();
+  alter function private.lock_items(uuid[]) rename to lock_items_orig;
+  execute format($f$create function private.lock_items(p_items uuid[]) returns void language plpgsql security definer set search_path = '' as $b$
+    begin
+      perform private.lock_items_orig(p_items);
+      if current_setting('tests.cn_inject', true) = 'on' then
+        perform set_config('tests.cn_inject', 'off', true);
+        insert into public.stock_moves (company_id, branch_id, warehouse_id, item_id, move_date, created_at, qty, move_type, source_type, source_id)
+          values (%L, %L, %L, %L, now(), clock_timestamp() + interval '1 second', 5, 'purchase_receipt', 'test_doc', gen_random_uuid());
+        insert into public.stock_balances (company_id, warehouse_id, item_id, qty) values (%L, %L, %L, 5);
+      end if;
+    end $b$ $f$, c, v_b, w, ci, c, w, ci);
+  perform set_config('tests.cn_inject', 'on', true);
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  res := public.stock_count_start(c, w, '{}'::jsonb);
+  x := (res ->> 'id')::uuid;
+  perform tests.as_postgres();
+  return next is((res ->> 'lines')::int, 1, 'the snapshot holds the one item it locked (A1); the receipt that appeared after the lock is not on the sheet');
+  return next is(tests.cn_line(x, ci), null::jsonb, '... C1 has no line');
+  -- counted through the lazy line: book = balance now (5) - moves after the start (5) = 0, so counting 5 is no difference
+  res := tests.cn_rec(r, 'km_u', x, jsonb_build_array(tests.cn_l(ci, 5)));
+  return next is(tests.cn_line(x, ci) ->> 'book_qty_at_start', '0.000000', 'recorded on the fly: book 0 (the 5 received are a move after the start)');
+  perform tests.as_postgres();
+  drop function private.lock_items(uuid[]);
+  alter function private.lock_items_orig(uuid[]) rename to lock_items;
+  return next is((select count(*)::int from pg_proc where pronamespace = 'private'::regnamespace and proname = 'lock_items_orig'), 0, 'the fixture wrapper is removed');
+end $$;
+
+-- ------------------------------------------------------------------ 16 M-4: who may cancel a count
+create or replace function tests.test_cn_16_cancel_permission_by_state()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('cn16@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); x uuid; e jsonb;
+begin
+  perform tests.tr_stock_a(r);
+  x := tests.cn_start(r, 'km_u');
+  perform tests.cn_rec(r, 'km_u', x, jsonb_build_array(tests.cn_l(a, 9)));
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  perform public.stock_count_submit(c, x);
+  e := tests.inv_err(format($q$select public.stock_count_cancel(%L, %L)$q$, c, x));
+  return next is(e ->> 'code', 'INSUFFICIENT_PERMISSION', 'a submitted count (waiting for review): the storekeeper who counted cannot cancel it');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  return next is((public.stock_count_cancel(c, x) ->> 'status'), 'cancelled', 'a member with inventory.count.post can');
+  x := tests.cn_start(r, 'km_u');
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  return next is((public.stock_count_cancel(c, x) ->> 'status'), 'cancelled', 'while it is still in the counting state the storekeeper may cancel it');
 end $$;

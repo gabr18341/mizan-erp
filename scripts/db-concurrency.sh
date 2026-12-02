@@ -28,7 +28,7 @@
 #      the token is consumed and audited once.
 #  11. (T003 Task 6) stock counts: (a) two posts of one submitted count, (b) post vs cancel in both orders, (c) a post waiting on a sale
 #      that holds the item: the difference is computed AFTER the item lock (counted - (book + the sale)), the balance ends at the counted
-#      quantity, (d) two starts of one warehouse: one wins, the other count_open, (e) a start waiting on an in-flight sale: the snapshot
+#      quantity, (d) two starts of one warehouse on the same item: one wins, the other item_in_open_count, and (g) on disjoint items: both win, (e) a start waiting on an in-flight sale: the snapshot
 #      holds the committed balance, (f) one record request_id from two sessions: recorded once, the other replays.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
@@ -805,17 +805,28 @@ wait $p1; r1=$?; wait $p2; r2=$?
 [ "$("${P[@]}" -c "select moves_after_qty from public.stock_count_lines where count_id = '$X'")" = "-3.000000" ] || fail "11c: moves after the start: -3"
 cn_ties "11c" nogap
 echo "ok - 11c: a post waiting for an in-flight sale: the difference includes the sale (+1), the balance ends at the counted quantity"
-# 11d. two starts of one warehouse (WB2, no stock): one wins, the other count_open
-STARTW() { echo "begin; $TCLAIMS select (public.stock_count_start('$TC', '$TW2', '{}'::jsonb) ->> 'id')::text; ${1:+select pg_sleep($1);} commit;"; }
+# 11d. (fix round 1, I-1) two starts of one warehouse with OVERLAPPING scopes (the same item): one wins, the other item_in_open_count
+STARTI() { echo "begin; $TCLAIMS select (public.stock_count_start('$TC', '$TW', jsonb_build_object('item_ids', jsonb_build_array('$(cn_item $1)'))) ->> 'id')::text; ${2:+select pg_sleep($2);} commit;"; }
 rm -f "$T"/t*.err "$T"/t*.out
-"${P[@]}" -c "$(STARTW 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+"${P[@]}" -c "$(STARTI 7 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
 sleep 0.4
-"${P[@]}" -c "$(STARTW)" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+"${P[@]}" -c "$(STARTI 7)" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
 wait $p1; r1=$?; wait $p2; r2=$?
-tr_one_wins count_open "11d"
-[ "$("${P[@]}" -c "select count(*) from public.stock_counts where company_id = '$TC' and warehouse_id = '$TW2' and status = 'in_progress'")" = "1" ] || fail "11d: exactly one open count"
-"${P[@]}" -c "update public.stock_counts set status = 'cancelled', cancelled_at = now() where company_id = '$TC' and warehouse_id = '$TW2' and status = 'in_progress'" >/dev/null || fail "11d cleanup"
-echo "ok - 11d: two starts of one warehouse from two sessions: one wins, the other warehouse_id/count_open, exactly one open count"
+tr_one_wins item_in_open_count "11d"
+[ "$("${P[@]}" -c "select count(*) from public.stock_counts where company_id = '$TC' and warehouse_id = '$TW' and status = 'in_progress' and scope -> 'item_ids' ? '$(cn_item 7)'")" = "1" ] || fail "11d: exactly one open count of the item"
+[ "$("${P[@]}" -c "select count(*) from public.stock_count_open_items where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(cn_item 7)'")" = "1" ] || fail "11d: the item is held once"
+"${P[@]}" -c "update public.stock_counts set status = 'cancelled', cancelled_at = now() where company_id = '$TC' and warehouse_id = '$TW' and status = 'in_progress' and scope -> 'item_ids' ? '$(cn_item 7)'; delete from public.stock_count_open_items where company_id = '$TC' and item_id = '$(cn_item 7)'" >/dev/null || fail "11d cleanup"
+echo "ok - 11d: two starts of one warehouse on the same item from two sessions: one wins, the other scope/item_in_open_count, the item is held once"
+# 11g. (fix round 1, I-1) two starts of one warehouse with DISJOINT scopes at the same moment: both win (parallel counts)
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(STARTI 7 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(STARTI 8)" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "11g: both disjoint starts should succeed (exit $r1/$r2): $(cat "$T"/t*.err)"
+[ "$("${P[@]}" -c "select count(*) from public.stock_counts where company_id = '$TC' and warehouse_id = '$TW' and status = 'in_progress' and (scope -> 'item_ids' ? '$(cn_item 7)' or scope -> 'item_ids' ? '$(cn_item 8)')")" = "2" ] || fail "11g: two open counts"
+"${P[@]}" -c "update public.stock_counts set status = 'cancelled', cancelled_at = now() where company_id = '$TC' and warehouse_id = '$TW' and status = 'in_progress' and (scope -> 'item_ids' ? '$(cn_item 7)' or scope -> 'item_ids' ? '$(cn_item 8)'); delete from public.stock_count_open_items where company_id = '$TC' and item_id in ('$(cn_item 7)', '$(cn_item 8)')" >/dev/null || fail "11g cleanup"
+echo "ok - 11g: two starts of one warehouse on disjoint items at the same moment: both win, two parallel open counts"
 # 11e. a start waiting for an in-flight sale: the snapshot holds the committed balance
 SALE5() { echo "begin; select private.apply_stock_move('$TC', '$TB', '$TW', '$(cn_item 5)', null, -2, null, 'sale', 'conc', gen_random_uuid(), null, now())::text; select pg_sleep(1.5); commit;"; }
 rm -f "$T"/t*.err "$T"/t*.out
