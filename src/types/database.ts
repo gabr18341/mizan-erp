@@ -816,6 +816,82 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"stock_adjustment_lines": {
+                  Row: {
+                    "adjustment_id": string,"base_qty": number,"batch_id": string | null,"company_id": string,"factor": number,"id": string,"item_id": string,"line_no": number,"note": string | null,"qty": number,"reason": string,"unit_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adjustment_id": string,"base_qty": number,"batch_id"?: string | null,"company_id": string,"factor": number,"id"?: string,"item_id": string,"line_no": number,"note"?: string | null,"qty": number,"reason": string,"unit_id": string
+                  }
+                  Update: {
+                    "adjustment_id"?: string,"base_qty"?: number,"batch_id"?: string | null,"company_id"?: string,"factor"?: number,"id"?: string,"item_id"?: string,"line_no"?: number,"note"?: string | null,"qty"?: number,"reason"?: string,"unit_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_adjustment_lines_company_id_adjustment_id_fkey"
+      columns: ["company_id","adjustment_id"]
+isOneToOne: false
+      referencedRelation: "stock_adjustments"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_adjustment_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_adjustment_lines_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "stock_adjustment_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_adjustment_lines_company_id_item_id_unit_id_fkey"
+      columns: ["company_id","item_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","unit_id"]
+    }
+                  ]
+                },"stock_adjustments": {
+                  Row: {
+                    "branch_id": string,"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"note": string | null,"number": string,"posted_at": string,"reason": string,"request_hash": string | null,"status": string,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id": string,"client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"note"?: string | null,"number": string,"posted_at"?: string,"reason": string,"request_hash"?: string | null,"status"?: string,"warehouse_id": string
+                  }
+                  Update: {
+                    "branch_id"?: string,"client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"note"?: string | null,"number"?: string,"posted_at"?: string,"reason"?: string,"request_hash"?: string | null,"status"?: string,"warehouse_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_adjustments_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_adjustments_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_adjustments_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"stock_balances": {
                   Row: {
                     "batch_id": string | null,"company_id": string,"id": string,"item_id": string,"qty": number,"updated_at": string,"warehouse_id": string
@@ -1607,6 +1683,9 @@ isOneToOne: false
                            },
 "scale_barcode_parse":
 { Args: { "p_barcode": string,"p_company_id": string }; Returns: Json
+                           },
+"stock_adjustment_post":
+{ Args: { "p_adjustment": Json,"p_company_id": string }; Returns: Json
                            },
 "stock_count_cancel":
 { Args: { "p_company_id": string,"p_count_id": string,"p_reason"?: string }; Returns: Json

@@ -126,9 +126,10 @@ stock_count_lines   company_id, count_id, line_no, item_id, batch_id, book_qty_a
 stock_count_record_requests company_id, count_id, request_id (فريد في الشركة)، request_hash, recorded, created_at/by   -- سجل إعادة التنفيذ لـstock_count_record (T002-D)
 stock_count_open_items company_id, warehouse_id, item_id, count_id   -- مفتاحه الأساسي (company_id, warehouse_id, item_id): صنف المخزن على جرد مفتوح واحد على الأكثر (R35)؛
                     -- يملؤه البدء (أصناف الورقة) والتسجيل (سطر منشأ في الحال) ويفرغه الترحيل والإلغاء؛ لا كتابة لأي دور API
-stock_adjustments   company_id, warehouse_id, number, reason ('expired','damaged','lost','other'),
-                    status, notes                      -- الإتلاف/الهالك
-stock_adjustment_lines adjustment_id, item_id, batch_id, qty, notes
+stock_adjustments   company_id, warehouse_id, branch_id, number, reason ('expired','damaged','lost','other'),
+                    status (فقط 'posted': يُرحَّل فوراً، بلا مسودة ولا إلغاء), note, client_request_id, request_hash, posted_at, created_at/by   -- الإتلاف/الهالك (T003 Task 7)
+stock_adjustment_lines company_id, adjustment_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, reason (الفعلي للسطر), note
+                    -- كميات فقط؛ التكلفة في stock_move_costs (inventory.cost.view)
 ```
 - «بضاعة في الطريق»: مخزن افتراضي نظامي واحد لكل شركة (`warehouses.kind = 'transit'`) **[قرار تقني]**؛ الإرسال يحوّل إليه والاستلام يحوّل منه، فيبقى منطق الحركات موحداً. **[R19، T003 Task 3 جولة 2]** البضاعة في الطريق **كمية فقط**: ليست جزءاً من `stock_value_base` ولا من كمية التكلفة Q؛ كل حركة إلى المخزن الانتقالي أو منه `cost_amount = 0` ولا تلمس القيمة ولا المتوسط. الإرسال: مدين `goods_in_transit` / دائن `inventory` بمبلغ الصادر؛ الاستلام: مدين `inventory` / دائن `goods_in_transit` بالجزء المتناسب (`p_cost_amount`)، وآخر استلام أو شطب العجز يأخذ المتبقي (التفصيل في 03 §5).
 - `stock_balances` يُحدّث فقط من `private.apply_stock_move()` داخل معاملة الترحيل.

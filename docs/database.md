@@ -549,16 +549,20 @@ erDiagram
     stock_adjustments {
         uuid id PK
         uuid warehouse_id FK
+        uuid branch_id FK
         text number
         text reason "expired / damaged / lost / other"
-        text status
+        text status "posted"
     }
     stock_adjustment_lines {
         uuid id PK
         uuid adjustment_id FK
         uuid item_id FK
         uuid batch_id FK
+        uuid unit_id FK
         numeric qty
+        numeric base_qty
+        text reason
     }
 ```
 

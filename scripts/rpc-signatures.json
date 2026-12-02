@@ -288,6 +288,12 @@
     "security_definer": true
   },
   {
+    "name": "stock_adjustment_post",
+    "args": "p_company_id uuid, p_adjustment jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "stock_count_cancel",
     "args": "p_company_id uuid, p_count_id uuid, p_reason text",
     "returns": "jsonb",

@@ -166,6 +166,7 @@ begin
   return next is(e -> 'detail' -> 'errors', '[{"field":"warehouse_id","code":"inactive"}]'::jsonb, 'an inactive warehouse: warehouse_id/inactive');
   perform tests.as_postgres();
   update public.warehouses set is_active = true where id = tests.tr_k(r, 'w2');
+  v_w := tests.tr_written(c);   -- the two warehouse updates above are audited; the refused calls below must add nothing
   -- the lines, all at once (the order of the codes inside a line: keys, item, unit, qty, batch, reason, note)
   e := tests.ad_err(r, 'mgr_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(
          tests.tr_line(a, p, 0),                                                                  -- 1 qty
@@ -229,6 +230,7 @@ begin
   -- a manager of branch B only
   perform tests.as_postgres();
   v_u := tests.create_user('mb.adj03@x.test'); perform tests.add_member(c, v_u, 'branch_manager', array['B']);
+  v_w := tests.tr_written(c);
   perform tests.as_user(v_u);
   e := tests.inv_err(format($q$select public.stock_adjustment_post(%L, %L::jsonb)$q$, c, v_pl));
   return next is(e ->> 'code', 'BRANCH_OUT_OF_SCOPE', 'a manager of branch B cannot write off from a MAIN warehouse');
@@ -252,6 +254,7 @@ begin
   -- a suspended manager
   perform tests.as_postgres();
   update public.company_members set status = 'suspended' where company_id = c and user_id = v_u;
+  v_w := tests.tr_written(c);
   perform tests.as_user(v_u);
   e := tests.inv_err(format($q$select public.stock_adjustment_post(%L, %L::jsonb)$q$, c, tests.ad_pl(r, 'wb', 'lost', jsonb_build_array(tests.tr_line(a, p, 1)))));
   return next is(e ->> 'code', 'NOT_A_MEMBER', 'a suspended member: NOT_A_MEMBER');
@@ -408,7 +411,7 @@ begin
   return query select * from tests.stk_ties(c, 'zero cost: ');
   -- emptying an item: V = 0 at Q = 0 and the engine's rounding entry (if any) ties
   res := tests.ad_post(r, 'mgr_u', tests.ad_pl(r, 'w', 'lost', jsonb_build_array(tests.tr_line(a, p, 4.5), tests.tr_line(a, p, 5.5), tests.tr_line(a, p, 0.0001))));
-  return next is(tests.tr_bal(c, w, a), 0::numeric, 'three lines of one item (allowed: separate reasons or batches) empty it: 4.5 + 5.5 + 0.0001 against 10');
+  return next is(tests.tr_bal(c, w, a), -0.0001::numeric, 'three lines of one item (allowed: separate reasons or batches): 4.5 + 5.5 + 0.0001 against 10 leaves -0.0001');
   return next is(tests.ad_codes(res), 'NEGATIVE_STOCK', '... the last 0.0001 crosses zero');
   return query select * from tests.stk_ties(c, 'emptied: ');
 end $$;
