@@ -66,7 +66,7 @@ export type ShellData = {
   can: ShellPermissions;
 };
 
-/** Role-based permission hints (UX only; the RPCs authorize every call). */
+/** Permission hints from the caller's EFFECTIVE permissions (role defaults + company overrides; UX only, the RPCs authorize every call). */
 export type ShellPermissions = {
   settings: boolean;
   members: boolean;

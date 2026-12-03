@@ -263,12 +263,12 @@ export const platformRepo = {
     if (member.error) readFailed("member", member.error);
     if (branches.error) readFailed("branches", branches.error);
     if (!company.data || !member.data) return null;
-    // TODO(effective permissions RPC): company_role_overrides is readable only with settings.manage
-    // (RLS), so a member without it cannot be given an override-aware hint from here. These hints are
-    // role-based; an RPC returning the caller's effective permissions should replace them.
-    const perms = await db.from("role_permissions").select("permission").eq("role_code", member.data.role);
+    // The caller's EFFECTIVE permissions (role defaults with the company's overrides, migration 12): the one place the menus,
+    // buttons and routes take their hints from. company_role_overrides itself is readable only with settings.manage.
+    const perms = await db.rpc("my_effective_permissions", { p_company_id: companyId });
     if (perms.error) readFailed("permissions", perms.error);
-    const has = new Set((perms.data ?? []).map((p) => p.permission));
+    const keys = (perms.data as { permissions?: unknown } | null)?.permissions;
+    const has = new Set(Array.isArray(keys) ? keys.filter((k): k is string => typeof k === "string") : []);
     return {
       userId,
       company: {
