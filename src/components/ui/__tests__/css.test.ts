@@ -1,7 +1,11 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { compareSpecificity as cmp, cssRules, specificity, withoutFunctional, stripComments } from "./css-rules";
 
 const css = readFileSync("src/styles/app.css", "utf8");
+const MARKER = "/* ---------- Inventory catalog (T003 Task 9a) ----------";
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 describe("app.css does not restyle the existing screens' fields (m-7)", () => {
   it("has no global invalid rule on .mz-field__input", () => {
@@ -12,31 +16,105 @@ describe("app.css does not restyle the existing screens' fields (m-7)", () => {
   });
 });
 
-describe("CSS added by this branch cannot reach finished screens (R2-1)", () => {
-  const marker = css.indexOf("/* ---------- Inventory catalog (T003 Task 9a) ----------");
-  const added = css.slice(marker);
-  // every selector of the rules this branch added must name at least one class that only the new components use
-  const NEW = /\.(mz-table--cards|mz-chips|mz-chip|mz-unit-box|mz-results|mz-tree-row|mz-price-input|mz-file-native|is-bad|is-disabled|mz-cell-bad|mz-label[\w-]*|mz-fieldset|mz-banner--success|mz-table__[\w-]+|mz-switch[\w-]*|mz-cell-check|mz-combo[\w-]*|mz-qty[\w-]*)\b/;
-  const selectors = [...added.matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter((x) => x && !x.startsWith("@") && !x.startsWith("/*")).flatMap((x) => x.split(","));
-  it("found the added region", () => {
-    expect(marker).toBeGreaterThan(0);
+// The finished (accounting, platform) screens are styled by tokens.css, components.css and app.css above the 9a marker. Those bytes are
+// pinned to what main ships, so a rule cannot be slipped in above the marker or into components.css without failing here (m3-4).
+describe("the styles of the finished screens are byte-for-byte those of main (m3-4)", () => {
+  it("app.css above the 9a marker", () => {
+    const at = css.indexOf(MARKER);
+    expect(at).toBeGreaterThan(0);
+    expect(sha(css.slice(0, at))).toBe("c9969c29ccc9f7be06938ef141f49091a790d488c07945ff3f5ad6aad4ade36e");
+  });
+  it("components.css", () => {
+    expect(sha(readFileSync("src/styles/components.css", "utf8"))).toBe("98ca2ca2a1694ff475666d743ef5a3f65870b2fc7c787f1c23c6b2666f70ed3c");
+  });
+  it("tokens.css", () => {
+    expect(sha(readFileSync("src/styles/tokens.css", "utf8"))).toBe("59ca6235db40b4ef1e4cac145c84f15dc4d9294a2e5e8b099714510fa4339a6e");
+  });
+});
+
+describe("CSS added by this branch cannot reach finished screens (R2-1, m3-4)", () => {
+  const added = cssRules(css.slice(css.indexOf(MARKER)));
+  const selectors = added.flatMap((r) => r.selectors.map((s) => ({ s, media: r.media })));
+  // classes only the new shared components render
+  const NEW = /\.(mz-table--cards|mz-table__[\w-]+|mz-chips?|mz-unit-box|mz-results|mz-tree-row|mz-price-input|mz-file-native|is-bad|is-disabled|mz-cell-bad|mz-label[\w-]*|mz-fieldset|mz-banner--success|mz-switch[\w-]*|mz-cell-check|mz-combo[\w-]*|mz-qty[\w-]*|mz-date[\w-]*)(?![\w-])/;
+  // the print scope: a class that only the labels page puts on <html> while it is mounted (C3-1)
+  const PRINT_SCOPE = /^html\.mz-print-labels(?![\w-])/;
+
+  it("found the added region, comments included", () => {
     expect(selectors.length).toBeGreaterThan(40);
   });
-  it("no selector is global or bare (every one names a class of the new components)", () => {
-    expect(selectors.map((x) => x.trim()).filter((x) => !NEW.test(x))).toEqual([]);
+  it("a comment in front of a rule does not hide it from the check", () => {
+    expect(cssRules("/* totals */ td { color: red }")[0].selectors).toEqual(["td"]);
+    expect(stripComments("a/* x */b")).toBe("ab");
   });
-  it("the totals row style applies to the shared table's own row only, never to every tfoot", () => {
-    expect(css).not.toMatch(/\.mz-table\s+tfoot/);
-    expect(css).not.toMatch(/\.mz-table--cards\s+tfoot/);
+  it("every selector names a new component class (itself or an ancestor, never only inside :not/:is/:where/:has), or is under the labels print scope", () => {
+    const bad = selectors.filter(({ s }) => !PRINT_SCOPE.test(s) && !NEW.test(withoutFunctional(s)));
+    expect(bad).toEqual([]);
   });
-  it("the print rule hides the page only when a label sheet is on it (accounting prints must not go blank)", () => {
-    expect(css).not.toMatch(/@media print\s*\{\s*body \*/);
-    expect(css).toMatch(/body:has\(\.mz-label-sheet\) \*/);
+  it("the check refuses the known bypasses", () => {
+    const ok = (s: string) => PRINT_SCOPE.test(s) || NEW.test(withoutFunctional(s));
+    expect(ok("td:not(.mz-chip)")).toBe(false);
+    expect(ok(":is(.mz-chip, td)")).toBe(false);
+    expect(ok("td:where(.mz-chip)")).toBe(false);
+    expect(ok("body:has(.mz-label-sheet) *")).toBe(false);
+    expect(ok("html body *")).toBe(false);
+    expect(ok(".mz-chip td")).toBe(true); // a td inside a new component only
+    expect(ok(".mz-table--cards .mz-table__total")).toBe(true);
+    expect(ok("html.mz-print-labels body *")).toBe(true);
+  });
+  it("the selectors under the print scope only exist in print media", () => {
+    expect(selectors.filter(({ s, media }) => PRINT_SCOPE.test(s) && media !== "print")).toEqual([]);
+  });
+  it("no added rule depends on :has() (browsers without it would drop the rule)", () => {
+    expect(selectors.filter(({ s }) => s.includes(":has("))).toEqual([]);
+  });
+  it("the totals row style applies to the shared table's own footer, never to every tfoot", () => {
+    expect(selectors.filter(({ s }) => /(^|\s)tfoot\b/.test(s))).toEqual([]);
+  });
+});
+
+describe("label printing (C3-1): the sheet is shown, everything else on the page is hidden", () => {
+  const print = cssRules(css.slice(css.indexOf(MARKER))).filter((r) => r.media === "print");
+  const visibility = (v: string) => print.filter((r) => new RegExp(`visibility:\\s*${v}`).test(r.body)).flatMap((r) => r.selectors);
+  it("the hide rule is keyed off the class on <html>, not on :has()", () => {
+    expect(visibility("hidden")).toEqual(["html.mz-print-labels body *"]);
+  });
+  it("the show rule covers the sheet and every descendant, and outranks the hide rule", () => {
+    const show = visibility("visible");
+    expect(show).toEqual(expect.arrayContaining(["html.mz-print-labels .mz-label-sheet", "html.mz-print-labels .mz-label-sheet *"]));
+    const hide = specificity("html.mz-print-labels body *");
+    for (const s of show) expect(cmp(specificity(s), hide), `${s} must outrank the hide rule`).toBeGreaterThan(0);
+  });
+  it("specificity is computed the way browsers do", () => {
+    expect(specificity("body:has(.mz-label-sheet) *").join(",")).toBe("0,1,1");
+    expect(specificity(".mz-label-sheet *").join(",")).toBe("0,1,0");
+    expect(specificity("html.mz-print-labels body *").join(",")).toBe("0,1,2");
+    expect(specificity("html.mz-print-labels .mz-label-sheet *").join(",")).toBe("0,2,1");
+    expect(specificity(".mz-table tfoot td").join(",")).toBe("0,1,2");
+    expect(specificity(".mz-table__foot .mz-table__total td").join(",")).toBe("0,2,1");
+  });
+});
+
+describe("the shared totals row (m3-1)", () => {
+  const rules = cssRules(css.slice(css.indexOf(MARKER)));
+  it("th and td of the totals row get one border, set by one rule that outranks the base .mz-table tfoot td / .mz-table th", () => {
+    const border = rules.filter((r) => r.media === "" && /border-block-start:/.test(r.body) && r.selectors.some((s) => s.includes("mz-table__total")));
+    expect(border).toHaveLength(1);
+    const sels = border[0].selectors;
+    expect(sels.some((s) => / th$/.test(s)) && sels.some((s) => / td$/.test(s))).toBe(true);
+    for (const s of sels) {
+      expect(cmp(specificity(s), specificity(".mz-table tfoot td"))).toBeGreaterThan(0);
+      expect(cmp(specificity(s), specificity(".mz-table th"))).toBeGreaterThan(0);
+    }
+  });
+  it("on a phone the footer is a full-width block at the same width as the cards", () => {
+    const cards = rules.filter((r) => r.media === "(max-width: 1023px)").flatMap((r) => r.selectors);
+    expect(cards).toContain(".mz-table--cards .mz-table__foot");
   });
 });
 
 describe("the new shared styles exist", () => {
-  it.each(["mz-banner--success", "mz-switch", "mz-combo", "mz-table__total", "mz-table__error", "mz-qty"])("%s", (c) => {
+  it.each(["mz-banner--success", "mz-switch", "mz-combo", "mz-table__total", "mz-table__error", "mz-table__foot", "mz-qty", "mz-date"])("%s", (c) => {
     expect(css).toContain(`.${c}`);
   });
 });

@@ -109,6 +109,21 @@ test.describe("shared components gallery (design preview)", () => {
     expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   });
 
+  test("totals row (m3-1): th and td carry the same top border; on a phone the totals card is as wide as the line cards", async ({ page }) => {
+    await page.goto("/design/components");
+    const foot = page.locator("tfoot.mz-table__foot").first();
+    const borders = await foot.locator("th, td").evaluateAll((els) => els.map((el) => { const s = getComputedStyle(el); return `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`; }));
+    expect(new Set(borders).size).toBe(1);
+    expect(borders[0]).toMatch(/^1px solid /);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const widths = await page.locator("tfoot.mz-table__foot").first().evaluate((el) => {
+      const table = el.closest("table")!;
+      const line = table.querySelector("tbody tr")!;
+      return { foot: el.getBoundingClientRect().width, line: line.getBoundingClientRect().width };
+    });
+    expect(Math.abs(widths.foot - widths.line)).toBeLessThan(1);
+  });
+
   test("danger confirmation: the confirm button stays off until a reason is typed", async ({ page }) => {
     await page.goto("/design/components");
     await page.getByRole("button", { name: "نافذة خطرة بسبب" }).click();
