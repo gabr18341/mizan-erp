@@ -127,4 +127,72 @@ test.describe("printing", () => {
     expect(st.pages).toBeGreaterThanOrEqual(1);
     expect(st.text).toBeGreaterThan(100);
   });
+
+  // I4-1: Next keeps a visited page alive but hidden (cacheComponents / Activity). Nothing the labels page added to the document may
+  // survive that: a report printed after it must come out exactly as on a fresh load.
+  const pageRules = (page: Page) =>
+    page.evaluate(() => {
+      let n = 0;
+      for (const sheet of Array.from(document.styleSheets)) {
+        try { for (const r of Array.from(sheet.cssRules)) n += countPage(r); } catch { /* cross-origin sheet */ }
+      }
+      return n;
+      function countPage(r: CSSRule): number {
+        if (r instanceof CSSPageRule) return 1;
+        const inner = (r as CSSGroupingRule).cssRules;
+        return inner ? Array.from(inner).reduce((a, x) => a + countPage(x), 0) : 0;
+      }
+    });
+  const clientNav = (page: Page, href: string) => page.evaluate((h) => (window as unknown as { next: { router: { push: (u: string) => void } } }).next.router.push(h), href);
+
+  for (const layout of ["roll-50x30", "a4-3x8"]) {
+    test(`after the labels page (${layout}), a client navigation to the trial balance prints like a fresh load; Back still prints labels`, async ({ page }) => {
+      await page.goto("/design/trial-balance");
+      await expect(page.locator("tfoot").first()).toBeVisible();
+      await page.emulateMedia({ media: "print" });
+      const fresh = pdfStats(await page.pdf({ preferCSSPageSize: true }));
+      const freshRules = await pageRules(page);
+      await page.emulateMedia({ media: "screen" });
+
+      await page.goto(`/design/inventory/labels?layout=${layout}`);
+      await expect(page.getByTestId("label-sheet")).toBeVisible();
+      expect(await pageRules(page)).toBe(freshRules + 1);
+      await clientNav(page, "/design/trial-balance");
+      await expect(page).toHaveURL(/\/design\/trial-balance$/);
+      await expect(page.locator("tfoot:visible").first()).toBeVisible();
+      await expect(page.locator("html")).not.toHaveClass(/mz-print-labels/);
+      expect(await pageRules(page), "no @page rule of the labels page is left").toBe(freshRules);
+      await page.emulateMedia({ media: "print" });
+      const pdf = await page.pdf({ preferCSSPageSize: true });
+      mkdirSync(DIR, { recursive: true });
+      writeFileSync(`${DIR}/trial-balance-after-labels-${layout}.pdf`, pdf);
+      const after = pdfStats(pdf);
+      expect(after.pages).toBe(fresh.pages);
+      expect(after.sizes).toEqual(fresh.sizes);
+      await page.emulateMedia({ media: "screen" });
+
+      await page.goBack();
+      await expect(page.getByTestId("label-sheet")).toBeVisible();
+      await expect(page.locator("html")).toHaveClass(/mz-print-labels/);
+      await page.emulateMedia({ media: "print" });
+      const back = pdfStats(await page.pdf({ preferCSSPageSize: true }));
+      expect(back.pages).toBe(layout === "a4-3x8" ? 1 : 5);
+      const [w] = back.sizes[0];
+      expect(Math.abs(w - (layout === "a4-3x8" ? 210 : 50) * MM)).toBeLessThan(1.5);
+    });
+  }
+
+  test("switching the layout keeps exactly one @page rule, the chosen one", async ({ page }) => {
+    await page.goto("/design/inventory/labels?layout=a4-3x8");
+    await expect(page.getByTestId("label-sheet")).toBeVisible();
+    const base = await pageRules(page);
+    await page.getByLabel("المقاس").selectOption("roll-50x30");
+    await page.getByLabel("المقاس").selectOption("roll-40x25");
+    await expect(page.getByTestId("label-sheet")).toHaveAttribute("data-layout", "roll-40x25");
+    expect(await pageRules(page)).toBe(base);
+    await page.emulateMedia({ media: "print" });
+    const st = pdfStats(await page.pdf({ preferCSSPageSize: true }));
+    expect(Math.abs(st.sizes[0][0] - 40 * MM)).toBeLessThan(1.5);
+    expect(Math.abs(st.sizes[0][1] - 25 * MM)).toBeLessThan(1.5);
+  });
 });

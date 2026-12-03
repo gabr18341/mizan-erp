@@ -92,3 +92,93 @@ test.describe("labels: re-pricing through the real request path (m3-8)", () => {
     await expect(page.getByRole("button", { name: "اطبع الملصقات" })).toBeEnabled();
   });
 });
+
+// Fix round 5: DateInput follows its parent, keeps errors for blur/submit, survives IME composition, gives focus back (m4-1, m4-2, m4-4, m4-5).
+test.describe("date field (round 5)", () => {
+  test("a new value from the parent replaces an unfinished entry; clearing it from outside or a form reset hides the old error (m4-1)", async ({ page }) => {
+    await page.goto("/design/components");
+    const field = page.getByLabel("تاريخ التسليم", { exact: true });
+    await field.fill("25/1");
+    await field.blur();
+    await expect(page.getByText("اكتب التاريخ هكذا")).toBeVisible();
+    await page.getByRole("button", { name: "ضع تاريخاً من الخارج" }).click();
+    await expect(field).toHaveValue("01/07/2026");
+    await expect(page.getByText("اكتب التاريخ هكذا")).toHaveCount(0);
+    await field.fill("3");
+    await field.blur();
+    await page.getByRole("button", { name: "امسح التاريخ" }).click();
+    await expect(field).toHaveValue("");
+    await expect(page.getByText("اكتب التاريخ هكذا")).toHaveCount(0);
+    await field.fill("31/02/2026");
+    await field.blur();
+    await expect(page.getByText("هذا التاريخ غير موجود")).toBeVisible();
+    await page.getByRole("button", { name: "أعد النموذج" }).click();
+    await expect(page.getByText("هذا التاريخ غير موجود")).toHaveCount(0);
+    await expect(field).toHaveValue("");
+  });
+
+  test("after the field was left once, a new keystroke does not bring an error back; leaving it again does (m4-2)", async ({ page }) => {
+    await page.goto("/design/components");
+    const field = page.getByLabel("تاريخ التسليم", { exact: true });
+    await field.fill("25/12/2026");
+    await field.blur();
+    await field.focus();
+    await field.press("Control+a");
+    await field.pressSequentially("0");
+    await expect(page.getByText("اكتب التاريخ هكذا")).toHaveCount(0);
+    await field.blur();
+    await expect(page.getByText("اكتب التاريخ هكذا")).toBeVisible();
+    await field.focus();
+    await field.fill("25/12/2026"); // a fix clears the error at once
+    await expect(page.getByText("اكتب التاريخ هكذا")).toHaveCount(0);
+  });
+
+  test("typing through an input method (composition) is not reshaped half-way (m4-4)", async ({ page }) => {
+    await page.goto("/design/components");
+    const field = page.getByLabel("تاريخ التسليم", { exact: true });
+    await field.focus();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.imeSetComposition", { text: "٢", selectionStart: 1, selectionEnd: 1 });
+    await cdp.send("Input.imeSetComposition", { text: "٢٥", selectionStart: 2, selectionEnd: 2 });
+    await cdp.send("Input.insertText", { text: "٢٥" });
+    await expect(field).toHaveValue("25");
+    await field.pressSequentially("122026");
+    await expect(field).toHaveValue("25/12/2026");
+  });
+
+  test("after a day is picked, focus is back on the typed field, not on the hidden picker input (m4-5)", async ({ page }) => {
+    await page.goto("/design/components");
+    const native = page.getByLabel("تاريخ التسليم", { exact: true }).locator("xpath=..").locator('input[type="date"]');
+    await native.fill("2026-12-31");
+    await expect(page.getByLabel("تاريخ التسليم", { exact: true })).toBeFocused();
+  });
+});
+
+test("totals line (m4-7): dark even when the last line has an error row above it", async ({ page }) => {
+  await page.goto("/design/components");
+  const th = page.locator("tfoot.mz-table__foot th").first();
+  await expect(page.getByText("الكمية مطلوبة")).toBeVisible(); // the last line's error row sits right above the totals
+  const png = (await th.screenshot()).toString("base64");
+  const topRow = await page.evaluate(async (b64) => {
+    const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
+    const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+    const ctx = c.getContext("2d")!; ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, img.width, 2).data; // the first two pixel rows
+    let sum = 0; for (let i = 0; i < d.length; i += 4) sum += (d[i] + d[i + 1] + d[i + 2]) / 3;
+    return sum / (d.length / 4);
+  }, png);
+  expect(topRow).toBeLessThan(150); // ink, not the light rule colour (~220)
+});
+
+test("a dialog left open on a page that Next hides does not block the next page, and is back on return (I4-1 audit)", async ({ page }) => {
+  await page.goto("/design/components");
+  await page.getByRole("button", { name: "نافذة قيد الحفظ" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.evaluate(() => (window as unknown as { next: { router: { push: (u: string) => void } } }).next.router.push("/design/trial-balance"));
+  await expect(page).toHaveURL(/\/design\/trial-balance$/);
+  expect(await page.evaluate(() => document.querySelectorAll("dialog[open]").length)).toBe(0);
+  await page.getByRole("link").first().focus(); // nothing is inert
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("A");
+  await page.goBack();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "حفظ قيد التنفيذ" })).toBeVisible();
+});

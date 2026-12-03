@@ -50,7 +50,7 @@ describe("displayToIso: what a person types", () => {
   ])("%j -> %j", (text, iso) => {
     expect(displayToIso(text)).toBe(iso);
   });
-  it.each(["31/02/2026", "32/01/2026", "29/02/2027", "12/13/2026", "5/6", "abc", "", "1/1/26", "2512202", "00/01/2026", "25/12/0000"])("%j is not a date", (text) => {
+  it.each(["31/02/2026", "32/01/2026", "29/02/2027", "12/13/2026", "5/6", "abc", "", "1/1/26", "2512202", "251220261", "295/12/2026", "00/01/2026", "25/12/0000"])("%j is not a date", (text) => {
     expect(displayToIso(text)).toBeNull();
   });
 });
@@ -66,7 +66,11 @@ describe("maskDateInput: separators are inserted as the person types", () => {
     ["2512", "25/12"],
     ["25122", "25/12/2"],
     ["25122026", "25/12/2026"],
-    ["251220269", "25/12/2026"], // a ninth digit is dropped
+    ["251220269", "25/12/20269"], // a ninth digit is kept (and refused), never dropped (m4-3)
+    ["295/12/2026", "295/12/2026"], // a digit inserted in the day stays there (refused), it does not push the rest along (m4-3)
+    ["25/122026", "25/12/2026"], // typing on after an inserted "/" still flows into the next part
+    ["2512/2026", "2512/2026"],
+    ["1/2/3/4", "01/02/3/4"],
     ["25/", "25/"], // Backspace from "25/1" leaves "25/", then "25"
     ["25/1", "25/1"],
     ["1/", "01/"],
@@ -92,6 +96,8 @@ describe("dateProblem: checked on blur and on submit, never on the first keystro
     ["", { required: true }, "required"],
     ["25/1", {}, "format"],
     ["2512", {}, "format"],
+    ["251220261", {}, "format"], // m4-3
+    ["295/12/2026", {}, "format"],
     ["31/02/2026", {}, "notReal"],
     ["25/13/2026", {}, "notReal"],
     ["25/12/2026", {}, null],

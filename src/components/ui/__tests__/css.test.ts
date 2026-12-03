@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { compareSpecificity as cmp, cssRules, specificity, withoutFunctional, stripComments } from "./css-rules";
 
@@ -27,6 +28,9 @@ describe("the styles of the finished screens are byte-for-byte those of main (m3
   it("components.css", () => {
     expect(sha(readFileSync("src/styles/components.css", "utf8"))).toBe("98ca2ca2a1694ff475666d743ef5a3f65870b2fc7c787f1c23c6b2666f70ed3c");
   });
+  it("globals.css (m4-6)", () => {
+    expect(sha(readFileSync("src/app/globals.css", "utf8"))).toBe("9f8b4ad1a702ea67ec05da9c168f90841de537c95c4cd000de7abb28bfc18ac9");
+  });
   it("tokens.css", () => {
     expect(sha(readFileSync("src/styles/tokens.css", "utf8"))).toBe("59ca6235db40b4ef1e4cac145c84f15dc4d9294a2e5e8b099714510fa4339a6e");
   });
@@ -50,6 +54,16 @@ describe("CSS added by this branch cannot reach finished screens (R2-1, m3-4)", 
   it("every selector names a new component class (itself or an ancestor, never only inside :not/:is/:where/:has), or is under the labels print scope", () => {
     const bad = selectors.filter(({ s }) => !PRINT_SCOPE.test(s) && !NEW.test(withoutFunctional(s)));
     expect(bad).toEqual([]);
+  });
+  it("rules inside @supports, @layer and @container are read like any other (m4-6)", () => {
+    const r = cssRules("@supports (display: grid) { td { color: red } } @layer x { @container (min-width: 1px) { th { color: red } } } @page { margin: 0 }");
+    expect(r.map((x) => x.selectors[0])).toEqual(["td", "th"]);
+  });
+  it("a sibling combinator must lead to a class, so it cannot reach the rest of the page (m4-6)", () => {
+    expect(siblingEscapes(".mz-chip ~ *")).toBe(true);
+    expect(siblingEscapes(".mz-chip + td")).toBe(true);
+    expect(siblingEscapes(".mz-file-native:focus-visible + .mz-btn")).toBe(false);
+    expect(selectors.filter(({ s }) => siblingEscapes(s))).toEqual([]);
   });
   it("the check refuses the known bypasses", () => {
     const ok = (s: string) => PRINT_SCOPE.test(s) || NEW.test(withoutFunctional(s));
@@ -116,5 +130,14 @@ describe("the shared totals row (m3-1)", () => {
 describe("the new shared styles exist", () => {
   it.each(["mz-banner--success", "mz-switch", "mz-combo", "mz-table__total", "mz-table__error", "mz-table__foot", "mz-qty", "mz-date"])("%s", (c) => {
     expect(css).toContain(`.${c}`);
+  });
+});
+
+// I4-1: a <style> rendered by a component stays in the document while Next keeps the page hidden (cacheComponents), so the shared
+// components and the feature screens never render one; document-wide styles are added and removed by an effect (usePrintScope).
+describe("no component renders a <style> element (I4-1)", () => {
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx$/.test(e.name) ? [join(dir, e.name)] : []));
+  it.each(["src/components/ui", "src/features/inventory"])("%s", (dir) => {
+    expect(files(dir).filter((f) => /<style[\s>]/.test(readFileSync(f, "utf8")))).toEqual([]);
   });
 });
