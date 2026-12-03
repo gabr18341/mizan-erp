@@ -428,9 +428,16 @@ export const stockRepo = {
     }));
   },
 
+  /** When a transfer last changed (a draft saved in another session moves it): send compares it with the page's (m-e). */
+  async transferUpdatedAt(companyId: string, id: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("stock_transfers").select("updated_at").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("stock_transfers", error);
+    return data?.updated_at ?? null;
+  },
   async transfer(companyId: string, id: string): Promise<TransferDetail | null> {
     const db = await createServerClient();
-    const { data: t, error } = await db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,note,auto_receive,created_at,created_by,sent_at,sent_by,received_at,received_by,cancelled_at,cancelled_by,cancel_reason,shortage_approved_by").eq("company_id", companyId).eq("id", id).maybeSingle();
+    const { data: t, error } = await db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,note,auto_receive,created_at,created_by,sent_at,sent_by,received_at,received_by,cancelled_at,cancelled_by,cancel_reason,shortage_approved_by,updated_at").eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("stock_transfers", error);
     if (!t) return null;
     const lines = await allPages((from, to) => db.from("stock_transfer_lines")
@@ -439,7 +446,7 @@ export const stockRepo = {
       id: t.id, number: t.number, status: t.status as TransferStatus, sourceWarehouseId: t.source_warehouse_id, destWarehouseId: t.dest_warehouse_id,
       sourceBranchId: t.source_branch_id, destBranchId: t.dest_branch_id, createdAt: t.created_at, sentAt: t.sent_at, receivedAt: t.received_at,
       cancelledAt: t.cancelled_at, note: t.note, autoReceive: t.auto_receive, createdBy: t.created_by, sentBy: t.sent_by, receivedBy: t.received_by,
-      cancelledBy: t.cancelled_by, cancelReason: t.cancel_reason, shortageApprovedBy: t.shortage_approved_by,
+      cancelledBy: t.cancelled_by, cancelReason: t.cancel_reason, shortageApprovedBy: t.shortage_approved_by, updatedAt: t.updated_at,
       lines: lines.map((l) => ({
         id: l.id, lineNo: l.line_no, itemId: l.item_id, unitId: l.unit_id, factor: plain(l.factor) ?? "1", qty: plain(l.qty) ?? "0", baseQty: plain(l.base_qty) ?? "0",
         batchId: l.batch_id, note: l.note, qtyReceived: plain(l.qty_received), receiveNote: l.receive_note,
@@ -484,14 +491,14 @@ export const stockRepo = {
   },
 
   /** The counted keys of a count with their book at start (for the review preview; book is shown only once submitted). */
-  async countLinesForPreview(companyId: string, countId: string): Promise<{ warehouseId: string; lines: { id: string; itemId: string; batchId: string | null; bookQty: string; countedQty: string | null }[] } | null> {
+  async countLinesForPreview(companyId: string, countId: string): Promise<{ status: string; warehouseId: string; lines: { id: string; itemId: string; batchId: string | null; bookQty: string; countedQty: string | null }[] } | null> {
     const db = await createServerClient();
-    const head = await db.from("stock_counts").select("warehouse_id").eq("company_id", companyId).eq("id", countId).maybeSingle();
+    const head = await db.from("stock_counts").select("warehouse_id,status").eq("company_id", companyId).eq("id", countId).maybeSingle();
     if (head.error) readFailed("stock_counts", head.error);
     if (!head.data) return null;
     const lines = await allPages((from, to) => db.from("stock_count_lines").select("id,item_id,batch_id,book_qty_at_start,counted_qty")
       .eq("company_id", companyId).eq("count_id", countId).order("line_no").range(from, to), "stock_count_lines");
-    return { warehouseId: head.data.warehouse_id, lines: lines.map((l) => ({ id: l.id, itemId: l.item_id, batchId: l.batch_id, bookQty: plain(l.book_qty_at_start) ?? "0", countedQty: plain(l.counted_qty) })) };
+    return { status: head.data.status, warehouseId: head.data.warehouse_id, lines: lines.map((l) => ({ id: l.id, itemId: l.item_id, batchId: l.batch_id, bookQty: plain(l.book_qty_at_start) ?? "0", countedQty: plain(l.counted_qty) })) };
   },
 
   /** Current quantities (base unit) of some items in one warehouse, per batch. Quantities only, under RLS (the warehouse's branch). */

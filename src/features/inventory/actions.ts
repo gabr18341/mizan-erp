@@ -10,7 +10,7 @@ import {
 } from "./schemas";
 import {
   adjustmentCancelSchema, adjustmentPostSchema, adjustmentReverseSchema, adjustmentSaveSchema, approvalRequestSchema, countCancelSchema, countIdSchema,
-  countRecordSchema, countStartSchema, openingApplySchema, openingUndoSchema, openingValidateSchema, transferCancelSchema, transferIdSchema,
+  countRecordSchema, countStartSchema, openingApplySchema, openingUndoSchema, openingValidateSchema, transferCancelSchema, transferSendSchema,
   transferReceiveSchema, transferSaveSchema,
 } from "./schemas";
 
@@ -59,8 +59,8 @@ export async function importItemsAction(input: z.input<typeof importApplySchema>
 export async function saveTransferAction(input: z.input<typeof transferSaveSchema>) {
   return run(transferSaveSchema, input, stockService.saveTransfer);
 }
-export async function sendTransferAction(input: z.input<typeof transferIdSchema>) {
-  return run(transferIdSchema, input, stockService.sendTransfer);
+export async function sendTransferAction(input: z.input<typeof transferSendSchema>) {
+  return run(transferSendSchema, input, stockService.sendTransfer);
 }
 export async function receiveTransferAction(input: z.input<typeof transferReceiveSchema>) {
   return run(transferReceiveSchema, input, stockService.receiveTransfer);

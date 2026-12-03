@@ -14,7 +14,7 @@ import type {
 } from "./schemas";
 import type {
   AdjustmentCancelInput, AdjustmentPostInput, AdjustmentReverseInput, AdjustmentSaveInput, ApprovalRequestInput, CountCancelInput, CountIdInput,
-  CountRecordInput, CountStartInput, OpeningApplyInput, OpeningUndoInput, OpeningValidateInput, TransferCancelInput, TransferIdInput,
+  CountRecordInput, CountStartInput, OpeningApplyInput, OpeningUndoInput, OpeningValidateInput, TransferCancelInput, TransferSendInput,
   TransferReceiveInput, TransferSaveInput,
 } from "./schemas";
 
@@ -234,7 +234,8 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
      */
     async countPreview(companyId: string, countId: string): Promise<{ lineId: string; currentQty: string; diffQty: string | null; moved: boolean }[]> {
       const doc = await repo.countLinesForPreview(companyId, countId);
-      if (!doc) return [];
+      // the book is shown once the count is sent for review: never while counting is blind (m-h)
+      if (!doc || doc.status !== "submitted") return [];
       const bal = await repo.balances(companyId, doc.warehouseId, [...new Set(doc.lines.map((l) => l.itemId))]);
       const now = new Map(bal.map((b) => [`${b.itemId}:${b.batchId ?? ""}`, b.qty]));
       return doc.lines.map((l) => {
@@ -258,7 +259,12 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
         lines: i.lines.map((l) => compact({ item_id: l.itemId, unit_id: l.unitId, qty: l.qty, batch_id: l.batchId, note: l.note })),
       })),
 
-    async sendTransfer(i: TransferIdInput): Res {
+    async sendTransfer(i: TransferSendInput): Res {
+      // the RPC has no version argument: compare the page's updated_at with the row's, so a draft another session saved is not sent unseen
+      if (i.expectedUpdatedAt) {
+        const now = await repo.transferUpdatedAt(i.companyId, i.transferId);
+        if (now !== null && now !== i.expectedUpdatedAt) return fail("VALIDATION_FAILED", { errors: [{ field: "version", code: "stale" }] });
+      }
       const res = await repo.transferSend(i.companyId, i.transferId);
       const st = !res.ok ? (res.detail as { status?: string } | undefined)?.status : undefined;
       if (!res.ok && res.code === "DOCUMENT_NOT_DRAFT" && (st === "sent" || st === "received")) return ok({ id: i.transferId, status: st, alreadyDone: true });

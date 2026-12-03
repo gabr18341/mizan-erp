@@ -72,7 +72,7 @@ const tLines: TransferDetail["lines"] = [
 ];
 export const sampleTransferSent: TransferDetail = {
   ...sampleTransfers[0], note: "طلبية الأسبوع لفرع الخرطوم", autoReceive: false, createdBy: PEOPLE.owner, sentBy: PEOPLE.owner, receivedBy: null, cancelledBy: null, cancelReason: null,
-  shortageApprovedBy: null, lines: tLines,
+  shortageApprovedBy: null, updatedAt: "2026-12-02T08:40:00Z", lines: tLines,
 };
 export const sampleTransferDraft: TransferDetail = { ...sampleTransferSent, ...sampleTransfers[1], note: null, sentBy: null, lines: tLines.slice(0, 2) };
 export const sampleTransferReceived: TransferDetail = {

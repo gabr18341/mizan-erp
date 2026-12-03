@@ -1525,7 +1525,8 @@
           "cancelReason": "Cancel reason"
         },
         "editTitle": "Edit the draft",
-        "crossBranchHidden": "Sending to another branch needs someone who works on both branches (or the owner): other branches' warehouses are not shown to your account."
+        "crossBranchHidden": "Sending to another branch needs someone who works on both branches (or the owner): other branches' warehouses are not shown to your account.",
+        "changed": "The draft changed after you opened it (saved in another session) — we reloaded it; check its lines, then send it."
       },
       "counts": {
         "eyebrow": "Inventory",
@@ -1614,7 +1615,13 @@
         "diffToPost": "Difference on posting",
         "movedHeader": "Note",
         "moved": "Stock moved since the count started",
-        "previewNote": "\"Difference on posting\" = counted − book now (it includes what was sold or received during the count). It is computed again at posting."
+        "previewNote": "\"Difference on posting\" = counted − book now (it includes what was sold or received during the count). It is computed again at posting.",
+        "alreadyDone": {
+          "submit": "This count was already sent for review — we refreshed the page.",
+          "post": "This count was already posted — we refreshed the page.",
+          "cancel": "This count was already cancelled — we refreshed the page."
+        },
+        "recheckFailed": "The balances could not be checked again now — what is posted is computed at posting."
       },
       "writeOffs": {
         "eyebrow": "Inventory",

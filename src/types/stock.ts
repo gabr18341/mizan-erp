@@ -39,6 +39,8 @@ export type TransferDetail = TransferRow & {
   note: string | null; autoReceive: boolean;
   createdBy: string | null; sentBy: string | null; receivedBy: string | null; cancelledBy: string | null; cancelReason: string | null;
   shortageApprovedBy: string | null;
+  /** When the transfer last changed: a send carries it so a draft saved meanwhile in another session is refused (m-e). */
+  updatedAt: string;
   lines: TransferLine[];
 };
 

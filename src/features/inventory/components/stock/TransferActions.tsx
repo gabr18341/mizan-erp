@@ -28,6 +28,9 @@ import type { ReactNode } from "react";
 import type { ReceiveProblem } from "./stock-model";
 import { fmtNum } from "./stock-format";
 
+const stale = (r: { ok: boolean; code?: string; detail?: unknown }) =>
+  !r.ok && r.code === "VALIDATION_FAILED" && ((r.detail as { errors?: { field: string; code: string }[] } | undefined)?.errors ?? []).some((e) => e.field === "version" && e.code === "stale");
+
 const StockApproval = dynamic(() => import("./StockApproval").then((m) => m.StockApproval), { ssr: false });
 
 export type ReceiveRow = { lineId: string; lineNo: number; item: string; batch: string | null; unit: string; sent: string; decimals: number };
@@ -35,7 +38,7 @@ export type ReceiveRow = { lineId: string; lineNo: number; item: string; batch: 
 /** Draft: send / cancel. Sent: cancel (source side) and the receipt (destination side). Every button relies on the RPC's refusal. */
 export function TransferActions({ companyId, transfer, me, canSend, canReceive, rows, approvers, names, summary, preview }: {
   companyId: string;
-  transfer: { id: string; number: string; status: "draft" | "sent" | "received" | "cancelled"; from: string; to: string; lineCount: number };
+  transfer: { id: string; number: string; status: "draft" | "sent" | "received" | "cancelled"; from: string; to: string; lineCount: number; updatedAt?: string };
   me: Me | null; canSend: boolean; canReceive: boolean; rows: ReceiveRow[]; approvers: ApproverOption[];
   names: { lines: string };
   /** The stored lines, shown in the send confirmation (what will leave the warehouse). */
@@ -67,9 +70,13 @@ export function TransferActions({ companyId, transfer, me, canSend, canReceive, 
   async function act(kind: "send" | "cancel") {
     setPending(true); setError(null);
     try {
-      const res = await (kind === "send" ? sendTransferAction({ companyId, transferId: transfer.id }) : cancelTransferAction({ companyId, transferId: transfer.id, reason })).catch(() => undefined);
+      const res = await (kind === "send" ? sendTransferAction({ companyId, transferId: transfer.id, expectedUpdatedAt: transfer.updatedAt }) : cancelTransferAction({ companyId, transferId: transfer.id, reason })).catch(() => undefined);
       if (!res) { setError(docErrors(undefined, true).form); return; }
-      if (!res.ok) { setError(docErrors(res).form); return; }
+      if (!res.ok) {
+        // the draft was saved in another session after this page read it: re-read and let the person look again (m-e)
+        if (stale(res)) { setDialog(null); setError(t("changed")); router.refresh(); return; }
+        setError(docErrors(res).form); return;
+      }
       const d = res.data as { alreadyDone?: boolean; auto_received?: boolean };
       setDialog(null);
       setDone({ text: d.alreadyDone ? t("alreadyDone") : kind === "cancel" ? t("cancelled") : d.auto_received ? t("autoReceived") : t("sent"), data: res.data, warnings: res.warnings });

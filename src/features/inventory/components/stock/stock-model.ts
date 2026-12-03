@@ -19,7 +19,9 @@ const TONES: Record<DocKind, Record<string, Tone>> = {
 export const statusTone = (kind: DocKind, status: string): Tone => TONES[kind][status] ?? "neutral";
 
 /** Decimal places a quantity may have: weighed items 3 (kg to the gram); every other item is capped at 3 too for now (ruling R47). */
-export const qtyDecimals = (item: { isWeighed: boolean }): number => (item.isWeighed ? 3 : 3);
+/** R47: every quantity keeps 3 decimals for now; O22 (migration 12) brings a per-unit "allows fractions" flag. */
+export const QTY_DECIMALS = 3;
+export const qtyDecimals = (item: { isWeighed: boolean }): number => (item.isWeighed ? QTY_DECIMALS : QTY_DECIMALS);
 
 /** opening_stock_* take 1..1000 rows (R28/R29). The action schema says the same (schemas.ts OPENING_MAX_ROWS; a unit test keeps them
  * equal): a copy, so zod stays out of the browser. */
@@ -189,7 +191,9 @@ export function openingClientErrors(rows: OpeningDraft[]): Record<string, string
 export function docSignature(head: Record<string, string | boolean | null | undefined>, lines: LineDraft[]): string {
   const norm = (v: string) => { const q = parseQuantity(v); return q.ok ? q.value.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") : `?${v}`; };
   const h = Object.keys(head).sort().map((k) => [k, typeof head[k] === "string" ? (head[k] as string).trim() : head[k] ?? null]);
-  return JSON.stringify([h, lines.map((l) => [l.itemId, l.unitId, norm(l.qty), l.batchId || "", l.note.trim(), l.reason || ""])]);
+  // a line reason equal to the document's is «same as the document» (the saved draft reads it back as ""), m-f
+  const docReason = typeof head.reason === "string" ? head.reason : "";
+  return JSON.stringify([h, lines.map((l) => [l.itemId, l.unitId, norm(l.qty), l.batchId || "", l.note.trim(), l.reason && l.reason !== docReason ? l.reason : ""])]);
 }
 
 // ---------------------------------------------------------------- approval refusals (I-7)
@@ -215,4 +219,12 @@ export function approvalRefusal(res: { ok: boolean; code?: string; detail?: unkn
  */
 export function keepUnsent(current: Record<string, string>, sent: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(current).filter(([k, v]) => sent[k] !== v));
+}
+
+/** The sentence after a count step: a retried step that had already happened says so (it never claims "no balance changed"), m-j. */
+export function countStepMessage(kind: "submit" | "post" | "cancel", data: { alreadyDone?: boolean; adjusted?: number } | undefined):
+  { key: string; values?: Record<string, number> } {
+  if (data?.alreadyDone) return { key: `alreadyDone.${kind}` };
+  if (kind === "post") return { key: "posted", values: { adjusted: data?.adjusted ?? 0 } };
+  return { key: kind === "submit" ? "submitted" : "cancelled" };
 }

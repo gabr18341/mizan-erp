@@ -145,6 +145,9 @@ export type TransferSaveInput = z.infer<typeof transferSaveSchema>;
 
 export const transferIdSchema = z.object({ companyId: z.uuid(), transferId: z.uuid() });
 export type TransferIdInput = z.infer<typeof transferIdSchema>;
+/** Send: the transfer's updated_at as the page read it (optional), so a draft changed meanwhile is not sent unseen (m-e). */
+export const transferSendSchema = transferIdSchema.extend({ expectedUpdatedAt: z.string().max(40).optional() });
+export type TransferSendInput = z.infer<typeof transferSendSchema>;
 
 export const transferCancelSchema = transferIdSchema.extend({ reason: optionalNote });
 export type TransferCancelInput = z.infer<typeof transferCancelSchema>;

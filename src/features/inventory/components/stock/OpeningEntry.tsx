@@ -116,7 +116,8 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
       const d = res.data as { id: string; rows: number; value: number | string };
       setConfirm(false);
       setDone({ id: d.id, rows: d.rows, value: String(d.value ?? "0"), data: res.data, warnings: res.warnings });
-      setRows([blank(first)]); setCheck(null);
+      // back to an empty grid: a file applied is done with (m-i)
+      setRows([blank(first)]); setCheck(null); setFromFile(null); setFileName(null); setFileProblems([]);
       router.refresh();
     } finally {
       setPending(false);

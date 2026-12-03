@@ -18,7 +18,7 @@ import type { Warning } from "@/lib/actions/result";
 import type { BatchOption } from "@/types/stock";
 import { cancelCountAction, countPreviewAction, postCountAction, recordCountAction, submitCountAction } from "../../actions";
 import { DocWarnings, fetchItemStock, isConflict, useDocErrors, useItemSearch } from "./doc-client";
-import { countChunks, countKey, countProgress, keepUnsent, qtyDecimals } from "./stock-model";
+import { QTY_DECIMALS, countChunks, countKey, countProgress, countStepMessage, keepUnsent, qtyDecimals } from "./stock-model";
 import type { LookupItem } from "@/types/inventory";
 import type { CountEntry } from "./stock-model";
 import { fmtIsoDate, fmtNum } from "./stock-format";
@@ -68,7 +68,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
   const all = useMemo(() => { const onSheet = new Set(lines.map((l) => l.key)); return [...lines, ...extra.filter((x) => !onSheet.has(x.key))]; }, [lines, extra]);
   const entries: Record<string, CountEntry> = {};
   for (const l of all) if (texts[l.key] !== undefined) entries[l.key] = { itemId: l.itemId, batchId: l.batchId, text: texts[l.key], saved: l.counted };
-  const decimalsOf = (itemId: string) => all.find((l) => l.itemId === itemId)?.decimals ?? 6;
+  const decimalsOf = (itemId: string) => all.find((l) => l.itemId === itemId)?.decimals ?? QTY_DECIMALS;
   const { chunks, problems } = countChunks(entries, decimalsOf);
   const unsaved = chunks.reduce((n, c) => n + c.length, 0);
   // saved lines only: a typed entry counts once it is saved, a refused one never (I-2)
@@ -160,7 +160,9 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
   async function askPost() {
     setError(null); setMoved(null);
     const res = await countPreviewAction({ companyId, countId: count.id }).catch(() => undefined);
-    if (res?.ok && expected) {
+    // the figures could not be read again now: say so; the post computes them under its locks anyway (m-g)
+    if (!res?.ok) setMoved(t("recheckFailed"));
+    else if (expected) {
       const changed = res.data.filter((p) => (expected[p.lineId] ?? null) !== p.diffQty).length;
       if (changed) { setMoved(t("diffsChanged", { count: changed })); router.refresh(); }
     }
@@ -176,8 +178,8 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
       const res = await call.catch(() => undefined);
       if (!res || !res.ok) { setError(docErrors(res, !res).form); return; }
       setDialog(null);
-      const d = res.data as { adjusted?: number };
-      setDone({ text: kind === "submit" ? t("submitted") : kind === "post" ? t("posted", { adjusted: d.adjusted ?? 0 }) : t("cancelled"), data: res.data, warnings: res.warnings });
+      const m = countStepMessage(kind, res.data as { alreadyDone?: boolean; adjusted?: number });
+      setDone({ text: t(m.key, m.values), data: res.data, warnings: res.warnings });
       router.refresh();
     } finally {
       setPending(false);
