@@ -69,6 +69,7 @@ describe("platformRepo.shellData", () => {
       settings: false, members: false, terminals: false, accounts: false, journal: false, periods: false,
       accountingSettings: false, opening: false, vouchers: false, expense: false, rates: false, reports: false,
       inventory: true, itemsManage: false, pricesManage: false, costView: false, // the cashier (pos.use) may open the catalog, without cost
+      stockTransfer: false, stockCount: false, stockCountPost: false, stockAdjust: false, stockOpening: false,
     });
     expect(cashier?.branches).toEqual([{ id: "b1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, isActive: true }]);
     expect(cashier?.allBranches).toBe(false);
@@ -99,6 +100,21 @@ describe("platformRepo.shellData", () => {
     expect((await platformRepo.shellData(C))?.can).toMatchObject({
       inventory: true, itemsManage: true, pricesManage: true, costView: false,
     });
+  });
+
+  it("derives the stock document hints (T003 Task 9b): one flag per permission, opening needs inventory.opening", async () => {
+    seed({
+      company_members: ok([{ role: "storekeeper", all_branches: false }]),
+      role_permissions: ok([{ permission: "inventory.transfer" }, { permission: "inventory.count" }]),
+    });
+    expect((await platformRepo.shellData(C))?.can).toMatchObject({
+      inventory: true, costView: false, stockTransfer: true, stockCount: true, stockCountPost: false, stockAdjust: false, stockOpening: false,
+    });
+    seed({
+      company_members: ok([{ role: "owner", all_branches: true }]),
+      role_permissions: ok([{ permission: "inventory.adjust" }, { permission: "inventory.count.post" }, { permission: "inventory.opening" }]),
+    });
+    expect((await platformRepo.shellData(C))?.can).toMatchObject({ stockAdjust: true, stockCountPost: true, stockOpening: true, stockTransfer: false });
   });
 
   it("throws a generic error (no details) when a read fails", async () => {

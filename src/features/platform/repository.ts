@@ -300,6 +300,11 @@ export const platformRepo = {
         itemsManage: has.has("inventory.items.manage"),
         pricesManage: has.has("inventory.prices.manage"),
         costView: has.has("inventory.cost.view"),
+        stockTransfer: has.has("inventory.transfer"),
+        stockCount: has.has("inventory.count"),
+        stockCountPost: has.has("inventory.count.post"),
+        stockAdjust: has.has("inventory.adjust"),
+        stockOpening: has.has("inventory.opening"),
       },
     };
   },

@@ -8,6 +8,10 @@ import type {
   BranchPriceDetail, CategoryRow, Currency, ItemCost, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemListRow, ItemPriceDetail,
   ItemUnitDetail, PriceListRow, TaxOption, UnitRow,
 } from "@/types/inventory";
+import type {
+  AdjustmentDetail, AdjustmentReason, AdjustmentRow, AdjustmentStatus, ApproverOption, CountDetail, CountRow, CountScope, CountStatus, ItemRef, ItemStock, Me,
+  OpeningDetail, OpeningRow, Person, TransferDetail, TransferRow, TransferStatus, WarehouseOption,
+} from "@/types/stock";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -257,3 +261,314 @@ export const inventoryRepo = {
 };
 
 export type InventoryRepo = typeof inventoryRepo;
+
+// ====================================================================== stock documents (T003 Task 9b)
+// RPCs of TRD 03 §5.3-5.6 with their exact argument names, and the reads of the document screens. Nothing here reads a cost table
+// (stock_transfer_line_costs, stock_adjustment_line_costs, stock_move_costs, item_costs): a document screen shows quantities only, so
+// cost cannot reach any member's page, action or route response through it.
+
+/** Reads `table` in pages of 1000 (PostgREST's max_rows) until a short page: documents hold up to 2000 lines. */
+async function allPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: PostgrestError | null }>, what: string): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await page(from, from + 999);
+    if (error) readFailed(what, error);
+    out.push(...(data ?? []));
+    if ((data ?? []).length < 1000 || from >= 9000) break;
+  }
+  return out;
+}
+
+const s = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
+
+export const stockRepo = {
+  // ------------------------------------------------------------------ RPCs
+  openingStockValidate: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_validate", { p_company_id: companyId, p_rows: rows })),
+  openingStockApply: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: rows })),
+  openingStockUndo: (companyId: string, openingId: string, reason: string) =>
+    call((db) => db.rpc("opening_stock_undo", { p_company_id: companyId, p_opening_id: openingId, p_reason: reason })),
+
+  transferSaveDraft: (companyId: string, transfer: Json) => call((db) => db.rpc("stock_transfer_save_draft", { p_company_id: companyId, p_transfer: transfer })),
+  transferSend: (companyId: string, transferId: string) => call((db) => db.rpc("stock_transfer_send", { p_company_id: companyId, p_transfer_id: transferId })),
+  transferReceive: (companyId: string, transferId: string, lines: Json, approval: Json | null) =>
+    call((db) => db.rpc("stock_transfer_receive", { p_company_id: companyId, p_transfer_id: transferId, p_lines: lines, ...(approval ? { p_approval: approval } : {}) })),
+  transferCancel: (companyId: string, transferId: string, reason: string | null) =>
+    call((db) => db.rpc("stock_transfer_cancel", { p_company_id: companyId, p_transfer_id: transferId, ...(reason ? { p_reason: reason } : {}) })),
+
+  countStart: (companyId: string, warehouseId: string, scope: Json) =>
+    call((db) => db.rpc("stock_count_start", { p_company_id: companyId, p_warehouse_id: warehouseId, p_scope: scope })),
+  countRecord: (companyId: string, countId: string, lines: Json) => call((db) => db.rpc("stock_count_record", { p_company_id: companyId, p_count_id: countId, p_lines: lines })),
+  countSubmit: (companyId: string, countId: string) => call((db) => db.rpc("stock_count_submit", { p_company_id: companyId, p_count_id: countId })),
+  countPost: (companyId: string, countId: string) => call((db) => db.rpc("stock_count_post", { p_company_id: companyId, p_count_id: countId })),
+  countCancel: (companyId: string, countId: string, reason: string | null) =>
+    call((db) => db.rpc("stock_count_cancel", { p_company_id: companyId, p_count_id: countId, ...(reason ? { p_reason: reason } : {}) })),
+
+  adjustmentSaveDraft: (companyId: string, adjustment: Json) => call((db) => db.rpc("stock_adjustment_save_draft", { p_company_id: companyId, p_adjustment: adjustment })),
+  adjustmentCancel: (companyId: string, adjustmentId: string, reason: string | null) =>
+    call((db) => db.rpc("stock_adjustment_cancel", { p_company_id: companyId, p_adjustment_id: adjustmentId, ...(reason ? { p_reason: reason } : {}) })),
+  adjustmentPost: (companyId: string, adjustmentId: string, approval: Json, requestId: string) =>
+    call((db) => db.rpc("stock_adjustment_post", { p_company_id: companyId, p_adjustment_id: adjustmentId, p_approval: approval, p_request_id: requestId })),
+  adjustmentReverse: (companyId: string, adjustmentId: string, reason: string, approval: Json | null, requestId: string) =>
+    call((db) => db.rpc("stock_adjustment_reverse", {
+      p_company_id: companyId, p_adjustment_id: adjustmentId, p_reason: reason, p_request_id: requestId, ...(approval ? { p_approval: approval } : {}),
+    })),
+
+  /** A token bound to one document (TRD 03 §2.3). A wrong PIN is an ok answer {ok:false, code:'INVALID_APPROVER', locked_until?}. */
+  approvalRequestV2: (companyId: string, approverMemberId: string, pin: string, permission: string, context: Json) =>
+    call((db) => db.rpc("approval_request_v2", {
+      p_company_id: companyId, p_approver_member_id: approverMemberId, p_pin: pin, p_permission: permission, p_context: context,
+    })),
+
+  // ------------------------------------------------------------------ reads (RLS decides what is visible)
+  async me(companyId: string): Promise<Me | null> {
+    const userId = await inventoryRepo.currentUserId();
+    if (!userId) return null;
+    const db = await createServerClient();
+    const { data, error } = await db.from("company_members").select("id,role").eq("company_id", companyId).eq("user_id", userId).eq("status", "active").maybeSingle();
+    if (error) readFailed("company_members", error);
+    return data ? { userId, memberId: data.id, role: data.role } : null;
+  },
+
+  /** Active members with a user, by user id and by member id (a document's history names them). */
+  async people(companyId: string): Promise<Person[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("company_members").select("id,user_id,invited_email,role").eq("company_id", companyId);
+    if (error) readFailed("company_members", error);
+    return (data ?? []).filter((m) => m.user_id).map((m) => ({ userId: m.user_id as string, memberId: m.id, email: m.invited_email, role: m.role }));
+  },
+
+  /**
+   * Who may be asked to approve on `branchId`: active members whose role grants `permission` and who cover the branch (all branches or
+   * a member_branches row). Role defaults only (company overrides are not readable by every member): a hint, the RPC decides.
+   */
+  async approvers(companyId: string, branchId: string, permission: string): Promise<ApproverOption[]> {
+    const db = await createServerClient();
+    const roles = await db.from("role_permissions").select("role_code").eq("permission", permission);
+    if (roles.error) readFailed("role_permissions", roles.error);
+    const codes = (roles.data ?? []).map((r) => r.role_code);
+    if (codes.length === 0) return [];
+    const [members, links] = await Promise.all([
+      db.from("company_members").select("id,user_id,invited_email,role,all_branches").eq("company_id", companyId).eq("status", "active").in("role", codes),
+      db.from("member_branches").select("member_id,branch_id").eq("company_id", companyId).eq("branch_id", branchId),
+    ]);
+    if (members.error) readFailed("company_members", members.error);
+    if (links.error) readFailed("member_branches", links.error);
+    const covered = new Set((links.data ?? []).map((l) => l.member_id));
+    return (members.data ?? []).filter((m) => m.user_id && (m.all_branches || covered.has(m.id)))
+      .map((m) => ({ memberId: m.id, email: m.invited_email, role: m.role }));
+  },
+
+  /** Normal (not transit) active warehouses of the branches the caller can see (RLS). Goods in transit are not a warehouse to pick. */
+  async warehouses(companyId: string, includeInactive = false): Promise<WarehouseOption[]> {
+    const db = await createServerClient();
+    let q = db.from("warehouses").select("id,code,name_ar,name_en,branch_id,is_active").eq("company_id", companyId).eq("kind", "normal");
+    if (!includeInactive) q = q.eq("is_active", true);
+    const { data, error } = await q.order("code");
+    if (error) readFailed("warehouses", error);
+    return (data ?? []).filter((w) => w.branch_id).map((w) => ({ id: w.id, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, branchId: w.branch_id as string }));
+  },
+
+  async itemRefs(companyId: string, ids: string[]): Promise<ItemRef[]> {
+    if (ids.length === 0) return [];
+    const db = await createServerClient();
+    const out: ItemRef[] = [];
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await db.from("items").select("id,code,name_ar,name_en,base_unit_id,track_batches").eq("company_id", companyId).in("id", ids.slice(i, i + 200));
+      if (error) readFailed("items", error);
+      for (const r of data ?? []) out.push({ id: r.id, code: r.code, nameAr: r.name_ar, nameEn: r.name_en, baseUnitId: r.base_unit_id, trackBatches: r.track_batches });
+    }
+    return out;
+  },
+
+  async batchRefs(companyId: string, ids: string[]): Promise<{ id: string; batchNo: string; expiryDate: string | null }[]> {
+    if (ids.length === 0) return [];
+    const db = await createServerClient();
+    const out: { id: string; batchNo: string; expiryDate: string | null }[] = [];
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await db.from("batches").select("id,batch_no,expiry_date").eq("company_id", companyId).in("id", ids.slice(i, i + 200));
+      if (error) readFailed("batches", error);
+      for (const b of data ?? []) out.push({ id: b.id, batchNo: b.batch_no, expiryDate: b.expiry_date });
+    }
+    return out;
+  },
+
+  /** An item's batches with their quantity in one warehouse (base unit), for a line's batch choice. Quantities only. */
+  async itemStock(companyId: string, itemId: string, warehouseId: string): Promise<ItemStock | null> {
+    const db = await createServerClient();
+    const item = await db.from("items").select("id,base_unit_id,track_batches").eq("company_id", companyId).eq("id", itemId).maybeSingle();
+    if (item.error) readFailed("items", item.error);
+    if (!item.data) return null;
+    if (!item.data.track_batches) return { itemId, trackBatches: false, baseUnitId: item.data.base_unit_id, batches: [] };
+    const [batches, balances] = await Promise.all([
+      db.from("batches").select("id,batch_no,expiry_date").eq("company_id", companyId).eq("item_id", itemId).order("expiry_date", { nullsFirst: false }).limit(200),
+      db.from("stock_balances").select("batch_id,qty").eq("company_id", companyId).eq("item_id", itemId).eq("warehouse_id", warehouseId),
+    ]);
+    if (batches.error) readFailed("batches", batches.error);
+    if (balances.error) readFailed("stock_balances", balances.error);
+    const qty = new Map((balances.data ?? []).map((b) => [b.batch_id, plain(b.qty)]));
+    return {
+      itemId, trackBatches: true, baseUnitId: item.data.base_unit_id,
+      batches: (batches.data ?? []).map((b) => ({ id: b.id, batchNo: b.batch_no, expiryDate: b.expiry_date, qty: qty.get(b.id) ?? null })),
+    };
+  },
+
+  // ---------------------------------------------------------------- transfers
+  async transfers(companyId: string, opts: { sourceBranchId?: string; destBranchId?: string; status?: TransferStatus[]; limit: number }): Promise<TransferRow[]> {
+    const db = await createServerClient();
+    let q = db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,created_at,sent_at,received_at,cancelled_at")
+      .eq("company_id", companyId);
+    if (opts.sourceBranchId) q = q.eq("source_branch_id", opts.sourceBranchId);
+    if (opts.destBranchId) q = q.eq("dest_branch_id", opts.destBranchId);
+    if (opts.status) q = q.in("status", opts.status);
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit);
+    if (error) readFailed("stock_transfers", error);
+    return (data ?? []).map((t) => ({
+      id: t.id, number: t.number, status: t.status as TransferStatus, sourceWarehouseId: t.source_warehouse_id, destWarehouseId: t.dest_warehouse_id,
+      sourceBranchId: t.source_branch_id, destBranchId: t.dest_branch_id, createdAt: t.created_at, sentAt: t.sent_at, receivedAt: t.received_at, cancelledAt: t.cancelled_at,
+    }));
+  },
+
+  async transfer(companyId: string, id: string): Promise<TransferDetail | null> {
+    const db = await createServerClient();
+    const { data: t, error } = await db.from("stock_transfers").select("*").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("stock_transfers", error);
+    if (!t) return null;
+    const lines = await allPages((from, to) => db.from("stock_transfer_lines")
+      .select("id,line_no,item_id,unit_id,factor,qty,base_qty,batch_id,note,qty_received,receive_note").eq("company_id", companyId).eq("transfer_id", id).order("line_no").range(from, to), "stock_transfer_lines");
+    return {
+      id: t.id, number: t.number, status: t.status as TransferStatus, sourceWarehouseId: t.source_warehouse_id, destWarehouseId: t.dest_warehouse_id,
+      sourceBranchId: t.source_branch_id, destBranchId: t.dest_branch_id, createdAt: t.created_at, sentAt: t.sent_at, receivedAt: t.received_at,
+      cancelledAt: t.cancelled_at, note: t.note, autoReceive: t.auto_receive, createdBy: t.created_by, sentBy: t.sent_by, receivedBy: t.received_by,
+      cancelledBy: t.cancelled_by, cancelReason: t.cancel_reason, shortageApprovedBy: t.shortage_approved_by,
+      lines: lines.map((l) => ({
+        id: l.id, lineNo: l.line_no, itemId: l.item_id, unitId: l.unit_id, factor: plain(l.factor) ?? "1", qty: plain(l.qty) ?? "0", baseQty: plain(l.base_qty) ?? "0",
+        batchId: l.batch_id, note: l.note, qtyReceived: plain(l.qty_received), receiveNote: l.receive_note,
+      })),
+    };
+  },
+
+  // ---------------------------------------------------------------- counts
+  async counts(companyId: string, opts: { branchId?: string; status?: CountStatus[]; limit: number }): Promise<CountRow[]> {
+    const db = await createServerClient();
+    let q = db.from("stock_counts").select("id,number,status,warehouse_id,branch_id,scope,started_at,posted_at,cancelled_at").eq("company_id", companyId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
+    if (opts.status) q = q.in("status", opts.status);
+    const { data, error } = await q.order("started_at", { ascending: false }).limit(opts.limit);
+    if (error) readFailed("stock_counts", error);
+    return (data ?? []).map((c) => ({
+      id: c.id, number: c.number, status: c.status as CountStatus, warehouseId: c.warehouse_id, branchId: c.branch_id, scope: scopeOf(c.scope),
+      startedAt: c.started_at, postedAt: c.posted_at, cancelledAt: c.cancelled_at,
+    }));
+  },
+
+  /** A count and its lines. `withBook`: the book quantity is read only once the count waits for review (counters count blind). */
+  async count(companyId: string, id: string): Promise<CountDetail | null> {
+    const db = await createServerClient();
+    const { data: c, error } = await db.from("stock_counts").select("*").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("stock_counts", error);
+    if (!c) return null;
+    const withBook = c.status === "submitted" || c.status === "posted";
+    const cols = withBook ? "id,line_no,item_id,batch_id,counted_qty,moves_after_qty,diff_qty,book_qty_at_start" : "id,line_no,item_id,batch_id,counted_qty,moves_after_qty,diff_qty";
+    const lines = await allPages((from, to) => db.from("stock_count_lines").select(cols).eq("company_id", companyId).eq("count_id", id).order("line_no").range(from, to) as unknown as
+      PromiseLike<{ data: Record<string, unknown>[] | null; error: PostgrestError | null }>, "stock_count_lines");
+    return {
+      id: c.id, number: c.number, status: c.status as CountStatus, warehouseId: c.warehouse_id, branchId: c.branch_id, scope: scopeOf(c.scope),
+      startedAt: c.started_at, postedAt: c.posted_at, cancelledAt: c.cancelled_at, note: c.note, startedBy: c.started_by,
+      submittedAt: c.submitted_at, submittedBy: c.submitted_by, postedBy: c.posted_by, cancelledBy: c.cancelled_by, cancelReason: c.cancel_reason,
+      lines: lines.map((l) => ({
+        id: s(l.id), lineNo: Number(l.line_no), itemId: s(l.item_id), batchId: (l.batch_id as string | null) ?? null,
+        ...(withBook ? { bookQty: plain(l.book_qty_at_start as string) ?? "0" } : {}),
+        countedQty: plain(l.counted_qty as string | null), movesAfterQty: plain(l.moves_after_qty as string | null), diffQty: plain(l.diff_qty as string | null),
+      })),
+    };
+  },
+
+  // ---------------------------------------------------------------- write-offs
+  async adjustments(companyId: string, opts: { branchId?: string; status?: AdjustmentStatus[]; kind?: "write_off" | "reversal"; limit: number }): Promise<AdjustmentRow[]> {
+    const db = await createServerClient();
+    let q = db.from("stock_adjustments").select("id,number,kind,status,warehouse_id,branch_id,reason,created_at,posted_at").eq("company_id", companyId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
+    if (opts.status) q = q.in("status", opts.status);
+    if (opts.kind) q = q.eq("kind", opts.kind);
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit);
+    if (error) readFailed("stock_adjustments", error);
+    return (data ?? []).map((a) => ({
+      id: a.id, number: a.number, kind: a.kind as AdjustmentRow["kind"], status: a.status as AdjustmentStatus, warehouseId: a.warehouse_id, branchId: a.branch_id,
+      reason: a.reason as AdjustmentReason, createdAt: a.created_at, postedAt: a.posted_at,
+    }));
+  },
+
+  /** The document, its version and its lines in ONE read path (the version an approval is asked for comes with the lines shown). */
+  async adjustment(companyId: string, id: string): Promise<AdjustmentDetail | null> {
+    const db = await createServerClient();
+    const { data: a, error } = await db.from("stock_adjustments")
+      .select("id,number,kind,status,warehouse_id,branch_id,reason,note,version,makers,created_at,created_by,updated_by,posted_at,posted_by,approved_by,self_approved,cancelled_at,cancelled_by,cancel_reason,reverses_id,reversed_by_id,stock_adjustment_lines(id,line_no,item_id,unit_id,factor,qty,base_qty,batch_id,reason,note)")
+      .eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("stock_adjustments", error);
+    if (!a) return null;
+    const linked = [a.reverses_id, a.reversed_by_id].filter((x): x is string => !!x);
+    const numbers = new Map<string, string>();
+    if (linked.length) {
+      const r = await db.from("stock_adjustments").select("id,number").eq("company_id", companyId).in("id", linked);
+      if (r.error) readFailed("stock_adjustments", r.error);
+      for (const x of r.data ?? []) numbers.set(x.id, x.number);
+    }
+    const lines = ((a as unknown as { stock_adjustment_lines: Record<string, unknown>[] }).stock_adjustment_lines ?? [])
+      .map((l) => ({
+        id: s(l.id), lineNo: Number(l.line_no), itemId: s(l.item_id), unitId: s(l.unit_id), factor: plain(l.factor as string) ?? "1", qty: plain(l.qty as string) ?? "0",
+        baseQty: plain(l.base_qty as string) ?? "0", batchId: (l.batch_id as string | null) ?? null, reason: l.reason as AdjustmentReason, note: (l.note as string | null) ?? null,
+      })).sort((x, y) => x.lineNo - y.lineNo);
+    return {
+      id: a.id, number: a.number, kind: a.kind as AdjustmentRow["kind"], status: a.status as AdjustmentStatus, warehouseId: a.warehouse_id, branchId: a.branch_id,
+      reason: a.reason as AdjustmentReason, note: a.note, version: a.version, makers: a.makers ?? [], createdAt: a.created_at, createdBy: a.created_by,
+      updatedBy: a.updated_by, postedAt: a.posted_at, postedBy: a.posted_by, approvedBy: a.approved_by, selfApproved: a.self_approved,
+      cancelledAt: a.cancelled_at, cancelledBy: a.cancelled_by, cancelReason: a.cancel_reason, reversesId: a.reverses_id, reversedById: a.reversed_by_id,
+      reversesNumber: a.reverses_id ? numbers.get(a.reverses_id) ?? null : null, reversedByNumber: a.reversed_by_id ? numbers.get(a.reversed_by_id) ?? null : null,
+      lines,
+    };
+  },
+
+  /** The current version of a write-off (to tell "the draft changed" from "wrong token" after a refused post). */
+  async adjustmentVersion(companyId: string, id: string): Promise<number | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("stock_adjustments").select("version").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("stock_adjustments", error);
+    return data?.version ?? null;
+  },
+
+  // ---------------------------------------------------------------- opening stock (RLS: inventory.opening AND inventory.cost.view, every branch)
+  async openings(companyId: string, limit: number): Promise<OpeningRow[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("stock_openings").select("id,status,entry_date,row_count,created_at,created_by,undone_at,undone_by,undone_reason,branch_ids")
+      .eq("company_id", companyId).order("created_at", { ascending: false }).limit(limit);
+    if (error) readFailed("stock_openings", error);
+    return (data ?? []).map(openingRow);
+  },
+
+  async opening(companyId: string, id: string): Promise<OpeningDetail | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("stock_openings").select("id,status,entry_date,row_count,created_at,created_by,undone_at,undone_by,undone_reason,branch_ids")
+      .eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("stock_openings", error);
+    if (!data) return null;
+    const moves = await allPages((from, to) => db.from("stock_moves").select("id,warehouse_id,item_id,batch_id,qty")
+      .eq("company_id", companyId).eq("source_type", "opening_stock").eq("source_id", id).eq("move_type", "opening").order("created_at").range(from, to), "stock_moves");
+    return { ...openingRow(data), moves: moves.map((m) => ({ id: m.id, warehouseId: m.warehouse_id, itemId: m.item_id, batchId: m.batch_id, qty: plain(m.qty) ?? "0" })) };
+  },
+};
+
+function openingRow(o: { id: string; status: string; entry_date: string; row_count: number; created_at: string; created_by: string | null; undone_at: string | null; undone_by: string | null; undone_reason: string | null; branch_ids: string[] }): OpeningRow {
+  return {
+    id: o.id, status: o.status as OpeningRow["status"], entryDate: o.entry_date, rowCount: o.row_count, createdAt: o.created_at, createdBy: o.created_by,
+    undoneAt: o.undone_at, undoneBy: o.undone_by, undoneReason: o.undone_reason, branchIds: o.branch_ids,
+  };
+}
+
+function scopeOf(raw: unknown): CountScope {
+  const o = (raw ?? {}) as { kind?: string; category_id?: string; item_ids?: string[] };
+  if (o.kind === "category" && o.category_id) return { kind: "category", categoryId: o.category_id };
+  if (o.kind === "items" && Array.isArray(o.item_ids)) return { kind: "items", itemIds: o.item_ids };
+  return { kind: "all" };
+}
+
+export type StockRepo = typeof stockRepo;

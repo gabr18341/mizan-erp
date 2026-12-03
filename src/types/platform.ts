@@ -100,4 +100,14 @@ export type ShellPermissions = {
   pricesManage: boolean;
   /** inventory.cost.view: the only permission that may see item costs (cost is absent from the page otherwise). */
   costView: boolean;
+  /** inventory.transfer: transfers, and write-off drafts (T003 9b) */
+  stockTransfer: boolean;
+  /** inventory.count */
+  stockCount: boolean;
+  /** inventory.count.post */
+  stockCountPost: boolean;
+  /** inventory.adjust: approves write-offs and transfer shortages */
+  stockAdjust: boolean;
+  /** inventory.opening (the opening stock screen also needs costView) */
+  stockOpening: boolean;
 };

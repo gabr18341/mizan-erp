@@ -100,7 +100,7 @@ describe("stockService payloads", () => {
     await svc(r).receiveTransfer({ companyId: C, transferId: T, requestId: "rq", lines: [{ lineId: "l1", qtyReceived: "10" }, { lineId: "l2", qtyReceived: "0", note: "تالف" }] } as never);
     expect(r.transferReceive).toHaveBeenLastCalledWith(C, T, { request_id: "rq", lines: [{ line_id: "l1", qty_received: "10" }, { line_id: "l2", qty_received: "0", note: "تالف" }] }, null);
     await svc(r).receiveTransfer({ companyId: C, transferId: T, requestId: "rq", lines: [{ lineId: "l1", qtyReceived: "9", note: "ن" }], approvalToken: "tok-123456789" } as never);
-    expect(r.transferReceive.mock.calls[1][3]).toEqual({ token: "tok-123456789" });
+    expect((r.transferReceive as unknown as { mock: { calls: unknown[][] } }).mock.calls[1][3]).toEqual({ token: "tok-123456789" });
   });
   it("send retried after a lost answer: DOCUMENT_NOT_DRAFT {sent|received} means the first went through (TRD 03 §5.4 m-6)", async () => {
     const r = repoWith({ transferSend: vi.fn(async () => ({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "received" } })) });
@@ -108,7 +108,7 @@ describe("stockService payloads", () => {
     const r2 = repoWith({ transferSend: vi.fn(async () => ({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "cancelled" } })) });
     expect(await svc(r2).sendTransfer({ companyId: C, transferId: T })).toMatchObject({ ok: false, code: "DOCUMENT_NOT_DRAFT" });
     const r3 = repoWith({ transferCancel: vi.fn(async () => ({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "cancelled" } })) });
-    expect(await svc(r3).cancelTransfer({ companyId: C, transferId: T })).toMatchObject({ ok: true, data: { status: "cancelled" } });
+    expect(await svc(r3).cancelTransfer({ companyId: C, transferId: T, reason: undefined })).toMatchObject({ ok: true, data: { status: "cancelled" } });
   });
   it("write-off post from the own session sends {version}; with a token sends {token} only", async () => {
     const r = repoWith();

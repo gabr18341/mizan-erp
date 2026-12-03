@@ -120,3 +120,130 @@ export const lookupQuerySchema = z.object({
   branch: z.uuid().optional(),
   list: z.uuid().optional(),
 });
+
+// ====================================================================== stock documents (T003 Task 9b)
+// The screens read quantities with parseQuantity (R41a) and send plain ASCII decimals; these schemas only refuse what is malformed.
+// Every rule of the documents (scope, stock, versions, approvals) is the RPC's.
+
+/** A plain decimal quantity: digits, at most one ".", at most 6 decimals (numeric(20,6)). */
+const qty = (opts: { zero?: boolean } = {}) => z.string().trim().regex(/^\d{1,14}(\.\d{1,6})?$/).refine((v) => opts.zero || Number(v) > 0, { message: "invalid" });
+const note = z.string().trim().max(400);
+const optionalNote = z.union([note, z.literal("")]).optional().transform((v) => (v ? v : undefined));
+
+export const transferSaveSchema = z.object({
+  companyId: z.uuid(),
+  id: z.uuid().optional(),
+  requestId: z.uuid().optional(),
+  sourceWarehouseId: z.uuid(),
+  destWarehouseId: z.uuid(),
+  note: optionalNote,
+  staged: z.boolean().optional(),
+  lines: z.array(z.object({ itemId: z.uuid(), unitId: z.uuid(), qty: qty(), batchId: z.uuid().optional(), note: optionalNote })).min(1).max(200),
+});
+export type TransferSaveInput = z.infer<typeof transferSaveSchema>;
+
+export const transferIdSchema = z.object({ companyId: z.uuid(), transferId: z.uuid() });
+export type TransferIdInput = z.infer<typeof transferIdSchema>;
+
+export const transferCancelSchema = transferIdSchema.extend({ reason: optionalNote });
+export type TransferCancelInput = z.infer<typeof transferCancelSchema>;
+
+export const transferReceiveSchema = transferIdSchema.extend({
+  requestId: z.uuid(),
+  /** Every line of the transfer, each with the quantity actually received (0 allowed); a short line carries a note. */
+  lines: z.array(z.object({ lineId: z.uuid(), qtyReceived: qty({ zero: true }), note: optionalNote })).min(1).max(200),
+  approvalToken: z.string().min(10).max(200).optional(),
+});
+export type TransferReceiveInput = z.infer<typeof transferReceiveSchema>;
+
+export const countStartSchema = z.object({
+  companyId: z.uuid(),
+  warehouseId: z.uuid(),
+  requestId: z.uuid(),
+  note: optionalNote,
+  categoryId: z.uuid().optional(),
+  itemIds: z.array(z.uuid()).min(1).max(2000).optional(),
+});
+export type CountStartInput = z.infer<typeof countStartSchema>;
+
+export const countRecordSchema = z.object({
+  companyId: z.uuid(),
+  countId: z.uuid(),
+  requestId: z.uuid(),
+  /** Base unit, at most 500 per call (the RPC's limit). */
+  lines: z.array(z.object({ itemId: z.uuid(), batchId: z.uuid().optional(), countedQty: qty({ zero: true }) })).min(1).max(500),
+});
+export type CountRecordInput = z.infer<typeof countRecordSchema>;
+
+export const countIdSchema = z.object({ companyId: z.uuid(), countId: z.uuid() });
+export type CountIdInput = z.infer<typeof countIdSchema>;
+export const countCancelSchema = countIdSchema.extend({ reason: optionalNote });
+export type CountCancelInput = z.infer<typeof countCancelSchema>;
+
+const adjustmentReason = z.enum(["expired", "damaged", "lost", "other"]);
+export const adjustmentSaveSchema = z.object({
+  companyId: z.uuid(),
+  id: z.uuid().optional(),
+  requestId: z.uuid().optional(),
+  warehouseId: z.uuid(),
+  reason: adjustmentReason,
+  note: optionalNote,
+  lines: z.array(z.object({
+    itemId: z.uuid(), unitId: z.uuid(), qty: qty(), batchId: z.uuid().optional(), reason: adjustmentReason.optional(), note: optionalNote,
+  })).min(1).max(200),
+});
+export type AdjustmentSaveInput = z.infer<typeof adjustmentSaveSchema>;
+
+export const adjustmentIdSchema = z.object({ companyId: z.uuid(), adjustmentId: z.uuid() });
+export const adjustmentCancelSchema = adjustmentIdSchema.extend({ reason: optionalNote });
+export type AdjustmentCancelInput = z.infer<typeof adjustmentCancelSchema>;
+
+export const adjustmentPostSchema = adjustmentIdSchema.extend({
+  /** The version shown with the lines (read together). Own session: sent as {version}; with a token it is checked after a refusal. */
+  version: z.number().int().min(1),
+  requestId: z.uuid(),
+  approvalToken: z.string().min(10).max(200).optional(),
+});
+export type AdjustmentPostInput = z.infer<typeof adjustmentPostSchema>;
+
+export const adjustmentReverseSchema = adjustmentIdSchema.extend({
+  reason: z.string().trim().min(1).max(400),
+  requestId: z.uuid(),
+  approvalToken: z.string().min(10).max(200).optional(),
+});
+export type AdjustmentReverseInput = z.infer<typeof adjustmentReverseSchema>;
+
+/**
+ * A manager's PIN for one document (approval_request_v2). The permission follows the document type on the server (never chosen by
+ * the browser); the reason is one of the RPCs' own: post-v<n> (write-off post of version n), reverse, transfer_shortage.
+ */
+export const approvalRequestSchema = z.object({
+  companyId: z.uuid(),
+  approverMemberId: z.uuid(),
+  pin: z.string().min(1).max(32),
+  context: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("stock_write_off"), id: z.uuid(), reason: z.union([z.string().regex(/^post-v[1-9]\d{0,8}$/), z.literal("reverse")]) }),
+    z.object({ type: z.literal("stock_transfer"), id: z.uuid(), reason: z.literal("transfer_shortage") }),
+  ]),
+});
+export type ApprovalRequestInput = z.infer<typeof approvalRequestSchema>;
+
+/** Opening stock: the RPC's row keys, text as typed (the RPC validates every value); 1..1000 rows (R28/R29). */
+export const OPENING_MAX_ROWS = 1000;
+const openingRow = z.object({
+  warehouse_code: z.string().trim().max(60),
+  item_code: z.string().trim().max(60),
+  unit: z.string().trim().max(60),
+  qty: z.string().trim().max(40),
+  unit_cost: z.string().trim().max(40),
+  batch_no: z.string().trim().max(60).optional(),
+  expiry_date: z.string().trim().max(10).optional(),
+});
+export const openingValidateSchema = z.object({ companyId: z.uuid(), rows: z.array(openingRow).min(1).max(OPENING_MAX_ROWS) });
+export type OpeningValidateInput = z.infer<typeof openingValidateSchema>;
+export const openingApplySchema = openingValidateSchema.extend({ requestId: z.uuid() });
+export type OpeningApplyInput = z.infer<typeof openingApplySchema>;
+export const openingUndoSchema = z.object({ companyId: z.uuid(), openingId: z.uuid(), reason: z.string().trim().min(1).max(400) });
+export type OpeningUndoInput = z.infer<typeof openingUndoSchema>;
+
+export const itemStockQuerySchema = z.object({ company: z.uuid(), item: z.uuid(), warehouse: z.uuid() });

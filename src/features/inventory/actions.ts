@@ -4,18 +4,23 @@ import type { z } from "zod";
 import { fail, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
-import { inventoryService } from "./service";
+import { inventoryService, stockService } from "./service";
 import {
   barcodeSchema, branchPriceSchema, bulkPriceSchema, categorySchema, importApplySchema, importValidateSchema, itemSchema, priceListSchema, unitSchema,
+} from "./schemas";
+import {
+  adjustmentCancelSchema, adjustmentPostSchema, adjustmentReverseSchema, adjustmentSaveSchema, approvalRequestSchema, countCancelSchema, countIdSchema,
+  countRecordSchema, countStartSchema, openingApplySchema, openingUndoSchema, openingValidateSchema, transferCancelSchema, transferIdSchema,
+  transferReceiveSchema, transferSaveSchema,
 } from "./schemas";
 
 // Order per TRD 08 §2: zod first, then session, then exactly one service call. Not exported (a "use server" module may only
 // export async functions).
-async function run<S extends z.ZodType>(
+async function run<S extends z.ZodType, T = Json>(
   schema: S,
   input: unknown,
-  call: (data: z.output<S>) => Promise<ActionResult<Json>>,
-): Promise<ActionResult<Json>> {
+  call: (data: z.output<S>) => Promise<ActionResult<T>>,
+): Promise<ActionResult<T>> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) return validationFailed(parsed.error);
   if (!(await inventoryService.currentUserId())) return fail("NOT_AUTHENTICATED");
@@ -48,4 +53,58 @@ export async function validateImportAction(input: z.input<typeof importValidateS
 }
 export async function importItemsAction(input: z.input<typeof importApplySchema>) {
   return run(importApplySchema, input, inventoryService.applyImport);
+}
+
+// ---------------------------------------------------------------- stock documents (T003 Task 9b)
+export async function saveTransferAction(input: z.input<typeof transferSaveSchema>) {
+  return run(transferSaveSchema, input, stockService.saveTransfer);
+}
+export async function sendTransferAction(input: z.input<typeof transferIdSchema>) {
+  return run(transferIdSchema, input, stockService.sendTransfer);
+}
+export async function receiveTransferAction(input: z.input<typeof transferReceiveSchema>) {
+  return run(transferReceiveSchema, input, stockService.receiveTransfer);
+}
+export async function cancelTransferAction(input: z.input<typeof transferCancelSchema>) {
+  return run(transferCancelSchema, input, stockService.cancelTransfer);
+}
+export async function startCountAction(input: z.input<typeof countStartSchema>) {
+  return run(countStartSchema, input, stockService.startCount);
+}
+export async function recordCountAction(input: z.input<typeof countRecordSchema>) {
+  return run(countRecordSchema, input, stockService.recordCount);
+}
+export async function submitCountAction(input: z.input<typeof countIdSchema>) {
+  return run(countIdSchema, input, stockService.submitCount);
+}
+export async function postCountAction(input: z.input<typeof countIdSchema>) {
+  return run(countIdSchema, input, stockService.postCount);
+}
+export async function cancelCountAction(input: z.input<typeof countCancelSchema>) {
+  return run(countCancelSchema, input, stockService.cancelCount);
+}
+export async function saveAdjustmentAction(input: z.input<typeof adjustmentSaveSchema>) {
+  return run(adjustmentSaveSchema, input, stockService.saveAdjustment);
+}
+export async function cancelAdjustmentAction(input: z.input<typeof adjustmentCancelSchema>) {
+  return run(adjustmentCancelSchema, input, stockService.cancelAdjustment);
+}
+export async function postAdjustmentAction(input: z.input<typeof adjustmentPostSchema>) {
+  return run(adjustmentPostSchema, input, stockService.postAdjustment);
+}
+export async function reverseAdjustmentAction(input: z.input<typeof adjustmentReverseSchema>) {
+  return run(adjustmentReverseSchema, input, stockService.reverseAdjustment);
+}
+/** The PIN is never logged: it travels only to approval_request_v2 (TRD 03 §2). */
+export async function requestApprovalAction(input: z.input<typeof approvalRequestSchema>) {
+  return run(approvalRequestSchema, input, stockService.requestApproval);
+}
+export async function validateOpeningAction(input: z.input<typeof openingValidateSchema>) {
+  return run(openingValidateSchema, input, stockService.validateOpening);
+}
+export async function applyOpeningAction(input: z.input<typeof openingApplySchema>) {
+  return run(openingApplySchema, input, stockService.applyOpening);
+}
+export async function undoOpeningAction(input: z.input<typeof openingUndoSchema>) {
+  return run(openingUndoSchema, input, stockService.undoOpening);
 }

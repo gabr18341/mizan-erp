@@ -1,0 +1,118 @@
+// View models of the stock documents (T003 Task 9b): opening stock, transfers, counts, write-offs. Quantities travel as decimal
+// strings exactly as the tables hold them. NO type here has a cost field: the document screens never read cost tables
+// (stock_transfer_line_costs, stock_adjustment_line_costs, stock_move_costs, item_costs), so cost cannot reach any member's page.
+// The one figure of value is the opening stock apply result (`value`), returned by the RPC only to a member who holds inventory.cost.view.
+
+export type WarehouseOption = { id: string; code: string; nameAr: string; nameEn: string | null; branchId: string };
+
+/** A person in a document's history: the user id of the action, shown as their e-mail (or the role when there is none). */
+export type Person = { userId: string; memberId: string; email: string | null; role: string };
+
+export type ApproverOption = { memberId: string; email: string | null; role: string };
+
+/** The caller's own membership: who they are (maker-checker decisions are hints; the RPC decides). */
+export type Me = { userId: string; memberId: string; role: string };
+
+export type BatchOption = { id: string; batchNo: string; expiryDate: string | null; qty: string | null };
+
+/** What a line needs to know about an item after it is picked (route /api/inventory/item-stock). Quantities only. */
+export type ItemStock = { itemId: string; trackBatches: boolean; baseUnitId: string; batches: BatchOption[] };
+
+export type ItemRef = { id: string; code: string; nameAr: string; nameEn: string | null; baseUnitId: string; trackBatches: boolean };
+export type UnitRef = { id: string; nameAr: string; nameEn: string | null };
+
+// ---------------------------------------------------------------- transfers
+export type TransferStatus = "draft" | "sent" | "received" | "cancelled";
+
+export type TransferRow = {
+  id: string; number: string; status: TransferStatus;
+  sourceWarehouseId: string; destWarehouseId: string; sourceBranchId: string; destBranchId: string;
+  createdAt: string; sentAt: string | null; receivedAt: string | null; cancelledAt: string | null;
+};
+
+export type TransferLine = {
+  id: string; lineNo: number; itemId: string; unitId: string; factor: string; qty: string; baseQty: string;
+  batchId: string | null; note: string | null; qtyReceived: string | null; receiveNote: string | null;
+};
+
+export type TransferDetail = TransferRow & {
+  note: string | null; autoReceive: boolean;
+  createdBy: string | null; sentBy: string | null; receivedBy: string | null; cancelledBy: string | null; cancelReason: string | null;
+  shortageApprovedBy: string | null;
+  lines: TransferLine[];
+};
+
+// ---------------------------------------------------------------- counts
+export type CountStatus = "in_progress" | "submitted" | "posted" | "cancelled";
+export type CountScope = { kind: "all" } | { kind: "category"; categoryId: string } | { kind: "items"; itemIds: string[] };
+
+export type CountRow = {
+  id: string; number: string; status: CountStatus; warehouseId: string; branchId: string; scope: CountScope;
+  startedAt: string; postedAt: string | null; cancelledAt: string | null;
+};
+
+export type CountLine = {
+  id: string; lineNo: number; itemId: string; batchId: string | null;
+  /** Base unit. Only read for a count that is waiting for review or posted (the counters count blind). */
+  bookQty?: string;
+  countedQty: string | null; movesAfterQty: string | null; diffQty: string | null;
+};
+
+export type CountDetail = CountRow & {
+  note: string | null; startedBy: string | null; submittedAt: string | null; submittedBy: string | null; postedBy: string | null;
+  cancelledBy: string | null; cancelReason: string | null;
+  lines: CountLine[];
+};
+
+// ---------------------------------------------------------------- write-offs
+export type AdjustmentStatus = "draft" | "posted" | "cancelled" | "reversed";
+export type AdjustmentReason = "expired" | "damaged" | "lost" | "other";
+export const ADJUSTMENT_REASONS: AdjustmentReason[] = ["expired", "damaged", "lost", "other"];
+
+export type AdjustmentRow = {
+  id: string; number: string; kind: "write_off" | "reversal"; status: AdjustmentStatus; warehouseId: string; branchId: string;
+  reason: AdjustmentReason; createdAt: string; postedAt: string | null;
+};
+
+export type AdjustmentLine = {
+  id: string; lineNo: number; itemId: string; unitId: string; factor: string; qty: string; baseQty: string; batchId: string | null;
+  reason: AdjustmentReason; note: string | null;
+};
+
+export type AdjustmentDetail = AdjustmentRow & {
+  note: string | null;
+  /** Read in the SAME read as the lines: the version an approval is asked for (post-v<n>). */
+  version: number;
+  makers: string[]; createdBy: string | null; updatedBy: string | null; postedBy: string | null;
+  approvedBy: string | null; selfApproved: boolean;
+  cancelledAt: string | null; cancelledBy: string | null; cancelReason: string | null;
+  reversesId: string | null; reversedById: string | null; reversesNumber: string | null; reversedByNumber: string | null;
+  lines: AdjustmentLine[];
+};
+
+// ---------------------------------------------------------------- opening stock
+export type OpeningStatus = "posted" | "undone";
+
+export type OpeningRow = {
+  id: string; status: OpeningStatus; entryDate: string; rowCount: number; createdAt: string; createdBy: string | null;
+  undoneAt: string | null; undoneBy: string | null; undoneReason: string | null; branchIds: string[];
+};
+
+/** One move of an opening document (quantities only, base unit). */
+export type OpeningMove = { id: string; warehouseId: string; itemId: string; batchId: string | null; qty: string };
+
+export type OpeningDetail = OpeningRow & { moves: OpeningMove[] };
+
+/** A row as typed on the opening stock screen, sent as the RPC's row keys. */
+export type OpeningRowInput = {
+  warehouse_code: string; item_code: string; unit: string; qty: string; unit_cost: string; batch_no?: string; expiry_date?: string;
+};
+
+/** Lookup tables a document screen renders names from (items, units, batches, warehouses of the lines). */
+export type DocNames = {
+  items: Record<string, ItemRef>;
+  units: Record<string, UnitRef>;
+  batches: Record<string, { batchNo: string; expiryDate: string | null }>;
+  warehouses: Record<string, WarehouseOption>;
+  people: Record<string, Person>;
+};
