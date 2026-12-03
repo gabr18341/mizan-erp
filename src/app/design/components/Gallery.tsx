@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { sumDecimal } from "@/lib/money/decimal-sum";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Amount } from "@/components/ui/Amount";
 import { ApprovalDialog } from "@/components/ui/ApprovalDialog";
-import { DateRange } from "@/components/ui/DateInput";
+import { DateInput, DateRange } from "@/components/ui/DateInput";
+import { Form } from "@/components/ui/Form";
 import { DownloadLink } from "@/components/ui/DownloadLink";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { LineItemsGrid } from "@/components/ui/LineItemsGrid";
@@ -43,12 +45,15 @@ const PICKER_ITEMS = [
 export function Gallery() {
   const [cost, setCost] = useState(true);
   const [kind, setKind] = useState("stock");
-  const [dialog, setDialog] = useState<"form" | "confirm" | "danger" | "approve" | null>(null);
+  const [dialog, setDialog] = useState<"form" | "confirm" | "danger" | "approve" | "pending" | null>(null);
   const [file, setFile] = useState("لم يُختر ملف");
   const [lines, setLines] = useState<Line[]>([{ id: "a", item: "سكر الأمل 1 كيلو", qty: "12", unit: "كرتونة" }, { id: "b", item: "أرز بسمتي 5 كيلو", qty: "", unit: "حبة" }]);
   const [query, setQuery] = useState("سك");
   const [picked, setPicked] = useState("");
   const [qty, setQty] = useState("2");
+  const [qtyUnit, setQtyUnit] = useState("p");
+  const [submits, setSubmits] = useState(0);
+  const [docDate, setDocDate] = useState("");
   const [range, setRange] = useState({ from: "2026-12-01", to: "2026-12-31" });
   const [negative, setNegative] = useState(true);
   const [perm, setPerm] = useState({ view: true, edit: false });
@@ -132,23 +137,27 @@ export function Gallery() {
       <Card>
         <Stack>
           <Heading>أسطر المستند</Heading>
+          <Form onSubmit={(e) => { e.preventDefault(); setSubmits((n) => n + 1); }}>
           <ItemPicker label="الصنف" query={query} onQueryChange={setQuery} loadingLabel="جارٍ البحث…" emptyLabel="لا نتائج"
             options={PICKER_ITEMS.filter((o) => o.primary.includes(query.trim()) || o.secondary.toLowerCase().includes(query.trim().toLowerCase()))}
             onPick={(o) => { setPicked(o.primary); setQuery(o.primary); }} onEnter={(q) => setPicked(q)} hint="يقبل الماسح: Enter يفتح الصنف المطابق" />
+          <Text variant="meta" testId="picker-submits">مرات إرسال النموذج: {submits}</Text>
+          </Form>
           {picked ? <Text variant="meta">الصنف المختار: {picked}</Text> : null}
           <LineItemsGrid
             rows={lines} rowKey={(l) => l.id} addLabel="أضف سطراً" removeLabel={(l) => `احذف ${l.item}`} removeHeader="حذف"
             onAdd={() => setLines((c) => [...c, { id: String(c.length + 1) + Math.random(), item: "صنف جديد", qty: "1", unit: "حبة" }])}
             onRemove={(l) => setLines((c) => c.filter((x) => x.id !== l.id))}
             rowErrors={(l) => (l.qty === "" ? "الكمية مطلوبة" : undefined)}
-            totals={{ item: "الإجمالي", qty: String(lines.reduce((n, l) => n + (Number(l.qty) || 0), 0)) }}
+            totals={{ item: "الإجمالي", qty: sumDecimal(lines.map((l) => l.qty)) ?? "—" }}
             columns={[
               { key: "item", header: "الصنف", kind: "name", cell: (l) => l.item },
               { key: "unit", header: "الوحدة", cell: (l) => l.unit },
               { key: "qty", header: "الكمية", kind: "num", cell: (l) => <CellInput label={`الكمية — ${l.item}`} value={l.qty} onChange={(e) => setLines((c) => c.map((x) => (x.id === l.id ? { ...x, qty: e.target.value } : x)))} invalid={l.qty === ""} /> },
             ]}
           />
-          <QuantityInput label="الكمية" value={qty} onChange={setQty} units={[{ value: "p", label: "حبة" }, { value: "c", label: "كرتونة" }]} unitValue="c" onUnitChange={() => {}} unitLabel="الوحدة" hint="تقبل الأرقام العربية" />
+          <QuantityInput label="الكمية" value={qty} onChange={setQty} units={[{ value: "p", label: "حبة" }, { value: "k", label: "كيلو" }]} unitValue={qtyUnit} onUnitChange={setQtyUnit} unitLabel="الوحدة" decimals={qtyUnit === "p" ? 0 : 3} hint="تقبل الأرقام العربية" />
+          <DateInput label="تاريخ المستند" value={docDate} onChange={setDocDate} defaultToday="Africa/Khartoum" hint="يوم/شهر/سنة — اليوم بتوقيت الشركة" />
           <DateRange from={range.from} to={range.to} onChange={setRange} fromLabel="من تاريخ" toLabel="إلى تاريخ" invalidMessage="تاريخ البداية بعد تاريخ النهاية" />
           <Switch label="السماح بالمخزون السالب" checked={negative} onChange={setNegative} hint="يؤثر على كل المخازن" />
           <Row>
@@ -166,12 +175,16 @@ export function Gallery() {
         <Row>
           <Button onClick={() => setDialog("danger")}>نافذة خطرة بسبب</Button>
           <Button onClick={() => setDialog("form")}>نافذة نموذج</Button>
+          <Button onClick={() => setDialog("pending")}>نافذة قيد الحفظ</Button>
           <Button onClick={() => setDialog("confirm")}>نافذة تأكيد</Button>
           <Button onClick={() => setDialog("approve")}>موافقة المدير</Button>
         </Row>
       </Card>
       <FormDialog open={dialog === "form"} title="وحدة جديدة" onClose={close} onSubmit={(e) => { e.preventDefault(); close(); }} submitLabel="احفظ" cancelLabel="إلغاء">
         <TextInput label="الاسم بالعربية" required />
+      </FormDialog>
+      <FormDialog open={dialog === "pending"} title="حفظ قيد التنفيذ" pending onClose={close} onSubmit={(e) => e.preventDefault()} submitLabel="احفظ" cancelLabel="إلغاء">
+        <Text>الطلب قيد التنفيذ: لا تُغلق النافذة حتى ينتهي.</Text>
       </FormDialog>
       <ConfirmDialog open={dialog === "confirm"} title="تحديث جماعي" onClose={close} onConfirm={close} confirmLabel="طبّق التحديث" cancelLabel="إلغاء">
         <Text>سيتغير 38 سعراً بنسبة 10%.</Text>

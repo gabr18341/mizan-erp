@@ -1,10 +1,12 @@
-import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
-// The legacy allowlist (eslint-legacy-ui-files.json) is pinned here. It may only shrink: removing a file from the JSON is fine
-// (then remove it here too); adding one makes this test fail, so a new file can never be exempted from the shared-component rule.
+// The legacy allowlist (eslint-legacy-ui-files.json) is pinned here, as constants inside this test (no git lookup, nothing skipped in a
+// shallow CI checkout). It may only shrink: to remove a file, delete it from the JSON, from PINNED and lower PINNED_COUNT and
+// PINNED_SHA256 in the same change; adding a file fails because it is not in PINNED, and raising the constants is a visible edit
+// of this file that review must refuse.
 const PINNED = new Set([
   "src/app/(app)/[companyId]/CompanyShell.tsx",
   "src/app/(app)/[companyId]/accounting/accounts/page.tsx",
@@ -101,20 +103,20 @@ const PINNED = new Set([
   "src/features/platform/components/SignupForm.tsx",
   "src/features/platform/components/TerminalsList.tsx",
 ]);
+const PINNED_COUNT = 94;
+const PINNED_SHA256 = "400706df4e67fb5792823b10b7c1fe53318924f49419a7f7b1628483ebd5f80b";
 const allowlist: string[] = JSON.parse(readFileSync("eslint-legacy-ui-files.json", "utf8"));
 
 describe("shared-component lint rule: legacy allowlist", () => {
-  it("only contains files that were already on the pinned list", () => {
+  it("only contains files that are on the pinned list, and never more than PINNED_COUNT", () => {
     expect(allowlist.filter((f) => !PINNED.has(f))).toEqual([]);
+    expect(allowlist.length).toBeLessThanOrEqual(PINNED_COUNT);
+    expect(new Set(allowlist).size).toBe(allowlist.length);
   });
-  it("lists only files that already existed at the commit that introduced the rule (7baeb83): a new file can never be added, even if PINNED is edited too (m-13)", () => {
-    let available = true;
-    try { execFileSync("git", ["cat-file", "-e", "7baeb83^{commit}"], { stdio: "ignore" }); } catch { available = false; }
-    if (!available) return; // a shallow checkout: the pin above and the CODEOWNERS entry still apply
-    const missing = allowlist.filter((f) => {
-      try { execFileSync("git", ["cat-file", "-e", `7baeb83:${f}`], { stdio: "ignore" }); return false; } catch { return true; }
-    });
-    expect(missing).toEqual([]);
+  it("the pinned list itself is the exact sorted 94 entries it was when the rule was introduced (editing it means changing the count and the hash too)", () => {
+    const sorted = [...PINNED].sort();
+    expect(PINNED.size).toBe(PINNED_COUNT);
+    expect(createHash("sha256").update(sorted.join("\n")).digest("hex")).toBe(PINNED_SHA256);
   });
   it("lists only files that exist", () => {
     for (const f of allowlist) expect(() => readFileSync(f, "utf8"), f).not.toThrow();
@@ -163,6 +165,10 @@ describe("false negatives closed (m-11)", () => {
     ["a spread className", 'export const A = () => <div {...{ className: "mz-stack" }}>x</div>;\n'],
     ["a spread style", 'export const A = () => <div {...{ style: { color: "red" } }}>x</div>;\n'],
     ['role="dialog"', 'export const A = () => <div role="dialog">x</div>;\n'],
+    ['role={"dialog"}', 'export const A = () => <div role={"dialog"}>x</div>;\n'],
+    ["role={`alertdialog`}", 'export const A = () => <div role={`alertdialog`}>x</div>;\n'],
+    ["an aliased createElement import", 'import { createElement as ce } from "react";\nexport const A = () => ce("select");\n'],
+    ['jsx("select")', 'import { jsx } from "react/jsx-runtime";\nexport const A = () => jsx("select", {});\n'],
     ['role="alertdialog"', 'export const A = () => <div role="alertdialog">x</div>;\n'],
     ["a raw <style>", 'export const A = () => <style>{"a{}"}</style>;\n'],
     ["dangerouslySetInnerHTML", 'export const A = () => <div dangerouslySetInnerHTML={{ __html: "x" }} />;\n'],

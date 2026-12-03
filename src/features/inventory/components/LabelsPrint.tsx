@@ -14,11 +14,11 @@ import { SrOnly, Text } from "@/components/ui/text";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { labelBarcodeProblem, labelBarcodeValue } from "@/lib/inventory/barcode-encode";
 import { LABEL_LAYOUTS, MAX_LABELS_PER_PRINT, clampSkip, expandLabels, labelsPerPage, normalizeOffset, pageCountFor, sheetMargins } from "@/lib/inventory/label-layout";
-import { normalizeQuantity } from "@/lib/money/numerals";
+import { normalizeQuantity, quantityProblem } from "@/lib/money/numerals";
 import type { LookupResult, PriceListRow } from "@/types/inventory";
 import type { ActionResult } from "@/lib/actions/result";
 import { fmtNum, nameOf } from "./format";
-import { branchesFor, labelSummaryKey, normalizeSigned, parseCount, repriceEntries } from "./labels-model";
+import { afterReprice, branchesFor, canPrint, labelSummaryKey, normalizeSigned, parseCount, repriceEntries } from "./labels-model";
 import type { LabelEntry } from "./labels-model";
 import { fetchLookup } from "./lookup-client";
 import type { LabelData } from "@/components/ui/LabelSheet";
@@ -66,7 +66,7 @@ type BranchOption = { id: string; nameAr: string; nameEn: string | null; isActiv
  */
 export function LabelsPrint({ companyId, priceLists, branches, preview }: {
   companyId: string; priceLists: PriceListRow[]; branches: BranchOption[];
-  preview?: { entries: LabelEntry[]; layoutId: string; found?: LookupResult };
+  preview?: { entries: LabelEntry[]; layoutId: string; found?: LookupResult; failed?: string };
 }) {
   const t = useTranslations("inventory.labels");
   const locale = useLocale();
@@ -81,7 +81,9 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
   const [query, setQuery] = useState(preview?.found ? "SUG1" : "");
   const [found, setFound] = useState<ActionResult<LookupResult> | undefined>(preview?.found ? { ok: true, data: preview.found, warnings: [] } : undefined);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(preview?.failed ?? null);
+  // the list and branch the labels' prices were last fetched for: Print needs the selection to match it (R2-3)
+  const [pricedFor, setPricedFor] = useState({ listId, branchId });
   const [missing, setMissing] = useState(0);
   const [offsetText, setOffsetText] = useStoredOffset();
 
@@ -107,13 +109,15 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
 
   // another price list or branch: the old answers are dropped (they carry the old prices) and the chosen labels are priced again by the server
   async function reprice(next: { listId: string; branchId: string }) {
+    const was = pricedFor;
     setListId(next.listId);
     setBranchId(next.branchId);
     setFound(undefined);
     setMissing(0);
-    if (preview || entries.length === 0) return;
+    if (preview || entries.length === 0) { setPricedFor(next); return; }
     setBusy(true);
     setFailed(null);
+    let ok = false;
     try {
       const prices = new Map<string, string | null>();
       for (const code of new Set(entries.map((e) => e.code))) {
@@ -121,12 +125,19 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
         if (!res.ok) { setFailed(message(res)); return; }
         for (const e of entriesOf(res.data, locale)) prices.set(e.itemUnitId, e.price);
       }
+      // qty and remove are off while busy, so these entries are still the ones that were priced
       const r = repriceEntries(entries, prices);
       setEntries(r.entries);
       setMissing(r.missing.length);
+      ok = true;
     } catch {
       setFailed(t("failed"));
     } finally {
+      // on failure the selection goes back to what the labels are priced for; the error stays shown
+      const after = afterReprice(was, next, ok);
+      setListId(after.selected.listId);
+      setBranchId(after.selected.branchId);
+      setPricedFor(after.pricedFor);
       setBusy(false);
     }
   }
@@ -179,6 +190,7 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
             <DataTable
               rows={entries}
               rowKey={(e) => e.itemUnitId}
+              rowError={(e) => (quantityProblem(e.qty) === "comma" ? t("commaError") : undefined)}
               columns={[
                 { key: "item", header: t("columns.item"), kind: "name", cell: (e) => <>{e.name} <Text variant="code">{e.code}</Text></> },
                 { key: "unit", header: t("columns.unit"), cell: (e) => e.unitName },
@@ -186,14 +198,14 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
                 {
                   key: "qty", header: t("qty"),
                   cell: (e) => (
-                    <CellInput label={`${t("qty")} — ${e.name} ${e.unitName}`} inputMode="numeric" value={e.qty}
+                    <CellInput label={`${t("qty")} — ${e.name} ${e.unitName}`} inputMode="numeric" value={e.qty} disabled={busy} invalid={quantityProblem(e.qty) !== null}
                       onChange={(ev) => setEntries((cur) => cur.map((x) => (x.itemUnitId === e.itemUnitId ? { ...x, qty: ev.target.value } : x)))} />
                   ),
                 },
                 {
                   key: "remove", header: t("remove"), kind: "actions",
                   cell: (e) => (
-                    <Button variant="ghost" onClick={() => setEntries((cur) => cur.filter((x) => x.itemUnitId !== e.itemUnitId))}>
+                    <Button variant="ghost" disabled={busy} onClick={() => setEntries((cur) => cur.filter((x) => x.itemUnitId !== e.itemUnitId))}>
                       {t("remove")}<SrOnly> {e.name} {e.unitName}</SrOnly>
                     </Button>
                   ),
@@ -214,13 +226,13 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
             <Select label={t("layout")} value={layoutId} onChange={(e) => setLayoutId(e.target.value)}
               options={Object.values(LABEL_LAYOUTS).map((l) => ({ value: l.id, label: t(`layouts.${l.id}`) }))} />
             {layout.kind === "sheet" ? (
-              <NumberInput integer label={t("skip")} value={skip} onChange={(e) => setSkip(e.target.value)} hint={t("skipHint", { max: labelsPerPage(layout) - 1 })} />
+              <NumberInput integer label={t("skip")} error={quantityProblem(skip) === "comma" ? t("commaError") : undefined} value={skip} onChange={(e) => setSkip(e.target.value)} hint={t("skipHint", { max: labelsPerPage(layout) - 1 })} />
             ) : null}
           </FilterBar>
           {layout.kind === "sheet" ? (
             <FilterBar>
-              <NumberInput label={t("offsetTop")} value={offsetText.top} onChange={(e) => setOffsetText({ ...offsetText, top: normalizeSigned(e.target.value) })} hint={t("offsetHint")} />
-              <NumberInput label={t("offsetRight")} value={offsetText.right} onChange={(e) => setOffsetText({ ...offsetText, right: normalizeSigned(e.target.value) })} />
+              <NumberInput label={t("offsetTop")} error={quantityProblem(offsetText.top) === "comma" ? t("commaError") : undefined} value={offsetText.top} onChange={(e) => setOffsetText({ ...offsetText, top: normalizeSigned(e.target.value) })} hint={t("offsetHint")} />
+              <NumberInput label={t("offsetRight")} error={quantityProblem(offsetText.right) === "comma" ? t("commaError") : undefined} value={offsetText.right} onChange={(e) => setOffsetText({ ...offsetText, right: normalizeSigned(e.target.value) })} />
             </FilterBar>
           ) : null}
           {tight ? <Alert tone="info">{t("tightMargins", { top: margins.top })}</Alert> : null}
@@ -228,7 +240,7 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
           <Text variant="meta" testId="label-priced-from">{pricedFrom}</Text>
           {total >= MAX_LABELS_PER_PRINT ? <Alert tone="info">{t("capped", { max: MAX_LABELS_PER_PRINT })}</Alert> : null}
           <Row>
-            <Button variant="primary" onClick={() => window.print()} disabled={total === 0 || busy}>{t("print")}</Button>
+            <Button variant="primary" onClick={() => window.print()} disabled={!canPrint({ total, busy, selected: { listId, branchId }, pricedFor })}>{t("print")}</Button>
           </Row>
         </Stack>
       </Card>

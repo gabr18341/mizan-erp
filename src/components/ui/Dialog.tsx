@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
+import { nativeCloseAction } from "./dialog-model";
 
 /**
  * Modal dialog on the native <dialog> element: the browser traps focus, Escape closes it and focus returns to the
@@ -27,6 +28,12 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const dismissibleRef = useRef(dismissible);
+  const openRef = useRef(open);
+  useEffect(() => {
+    dismissibleRef.current = dismissible;
+    openRef.current = open;
+  });
 
   useEffect(() => {
     const el = ref.current;
@@ -40,7 +47,12 @@ export function Dialog({
       ref={ref}
       className={`mz-dialog${wide ? " mz-dialog--wide" : ""}`}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onClose={() => {
+        // Chromium closes a modal dialog on the third Escape and the Android back gesture closes it too, even when `cancel` was
+        // prevented: a dialog that must stay open is shown again and the parent is not told it closed (R2-2).
+        if (openRef.current && nativeCloseAction(dismissibleRef.current) === "reopen") { ref.current?.showModal(); return; }
+        onClose();
+      }}
       onCancel={dismissible ? undefined : (e) => e.preventDefault()}
     >
       {open ? (

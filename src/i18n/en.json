@@ -1303,7 +1303,8 @@
       "offsetHint": "If the labels print slightly off, enter the offset in millimetres (kept in this browser)",
       "tightMargins": "This sheet has almost no margin ({top} mm top and bottom): most printers cut off the edge, so print borderless or set the offset",
       "tooDense": "The barcode of these items is too long for this size and may not scan: {items} — choose a larger size or a shorter code",
-      "repriceMissing": "{count, plural, one {# item} other {# items}} did not appear in the new price answer — its price was removed, add it again"
+      "repriceMissing": "{count, plural, one {# item} other {# items}} did not appear in the new price answer — its price was removed, add it again",
+      "commaError": "Write the number without a comma and with a decimal point, e.g. 1500.5"
     }
   }
 }

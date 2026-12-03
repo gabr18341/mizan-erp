@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { Field } from "./Field";
 
@@ -81,14 +82,15 @@ export function HiddenInput({ name, value }: { name: string; value: string }) {
 
 /** An on/off setting that takes effect as a whole (negative stock allowed). Announced as a switch. */
 export function Switch({ label, hint, checked, onChange, disabled }: { label: ReactNode; hint?: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
+  const hintId = useId();
   return (
     <div className="mz-field">
       <label className="mz-switch">
-        <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        <input type="checkbox" role="switch" checked={checked} disabled={disabled} aria-describedby={hint ? hintId : undefined} onChange={(e) => onChange(e.target.checked)} />
         <span className="mz-switch__track" aria-hidden="true" />
         <span>{label}</span>
       </label>
-      {hint ? <span className="mz-field__hint">{hint}</span> : null}
+      {hint ? <span id={hintId} className="mz-field__hint">{hint}</span> : null}
     </div>
   );
 }

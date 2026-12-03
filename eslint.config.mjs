@@ -108,6 +108,14 @@ const eslintConfig = defineConfig([
           message: "Use Dialog, FormDialog or ConfirmDialog from src/components/ui instead of role=\"dialog\".",
         },
         {
+          selector: "JSXAttribute[name.name='role'] > JSXExpressionContainer > :matches(Literal, TemplateLiteral)[value=/^(dialog|alertdialog)$/], JSXAttribute[name.name='role'] > JSXExpressionContainer > TemplateLiteral[quasis.0.value.cooked=/^(dialog|alertdialog)$/]",
+          message: "Use Dialog, FormDialog or ConfirmDialog from src/components/ui instead of role={\"dialog\"}.",
+        },
+        {
+          selector: "ImportSpecifier[imported.name='createElement'], CallExpression[callee.name=/^_?jsxs?$/][arguments.0.value=/^(" + RAW + ")$/]",
+          message: "No createElement import (also aliased) and no jsx() of a raw element in feature code: use the shared components in src/components/ui.",
+        },
+        {
           selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
           message: "No dangerouslySetInnerHTML outside src/components/ui.",
         },

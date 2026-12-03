@@ -290,12 +290,14 @@ test.describe("inventory catalog flows (need the database)", () => {
 
     const cashier = await memberOf(page, browser, company, "cashier");
     // every response body is awaited before anything is asserted (a late prefetch cannot slip past), and a body that cannot be read fails the test
-    const pending: Promise<{ url: string; type: string; body: string }>[] = [];
+    const pending: Promise<{ url: string; type: string; body: string; rsc: boolean }>[] = [];
     cashier.on("response", (r) => {
       if (r.status() >= 300 && r.status() < 400) return; // redirects carry no body
       const type = r.headers()["content-type"] ?? "";
       if (!/html|json|x-component|text\/plain/.test(type)) return;
-      pending.push(r.text().then((body) => ({ url: r.url(), type, body })));
+      // a flight (RSC) response is recognised by its content type AND by the request that asked for it (the RSC header or the _rsc parameter)
+      const rsc = /text\/x-component/.test(type) && (r.request().headers()["rsc"] === "1" || /[?&]_rsc=/.test(r.url()));
+      pending.push(r.text().then((body) => ({ url: r.url(), type, body, rsc })));
     });
     await cashier.goto(`${company}/inventory/items`);
     await expect(cashier.getByText("صنف للتكلفة")).toBeVisible();
@@ -303,7 +305,9 @@ test.describe("inventory catalog flows (need the database)", () => {
     await cashier.getByLabel("ابحث بالاسم أو الرمز أو الباركود").fill("C1");
     await expect(cashier.getByTestId("lookup-results")).toContainText("صنف للتكلفة", { timeout: 15_000 });
     // a client-side navigation: its flight payload is a response too
-    await cashier.getByTestId("lookup-results").getByRole("link", { name: /صنف للتكلفة/ }).click();
+    const itemLink = cashier.getByTestId("lookup-results").getByRole("link", { name: /صنف للتكلفة/ });
+    const itemPath = new URL((await itemLink.getAttribute("href")) ?? "", cashier.url()).pathname;
+    await itemLink.click(); // the one real client navigation of the flow
     await expect(cashier.getByRole("heading", { name: "صنف للتكلفة" })).toBeVisible();
     await expect(cashier.getByRole("button", { name: "احفظ الصنف" })).toHaveCount(0);
     await cashier.goto(`${company}/inventory`);
@@ -316,11 +320,16 @@ test.describe("inventory catalog flows (need the database)", () => {
       expect(text).not.toMatch(COST_LEAK);
     }
     expect(bodies.some((b) => b.url.includes("/api/inventory/lookup"))).toBe(true);
-    // the flight (RSC) payloads of the client navigations really were captured: by content type, not by the page URL
-    const flight = bodies.filter((b) => /text\/x-component/.test(b.type));
-    expect(flight.length).toBeGreaterThan(0);
-    // ... and they are real payloads (they carry React flight rows: module references or elements, not empty bodies)
-    expect(flight.some((b) => b.body.length > 200 && /:I\[|\["\$"|"children"/.test(b.body))).toBe(true);
+    // m-14 / m2-11: the flight (RSC) payload of the client navigation really was captured. An RSC response for the item's own route
+    // (matched on the request URL and on the RSC request header or _rsc parameter, not on the page URL) must exist, and a captured
+    // flight body must carry the item's name: if none does, the capture is blind there and this test must say so, not pass.
+    const flight = bodies.filter((b) => b.rsc);
+    const seen = flight.map((b) => `${new URL(b.url).pathname} ${b.body.length}B`).join("\n");
+    expect(flight.length, `no RSC response captured; saw:\n${bodies.map((b) => b.type + " " + b.url).join("\n")}`).toBeGreaterThan(0);
+    const forItem = flight.filter((b) => new URL(b.url).pathname === itemPath);
+    expect(forItem.length, `no RSC response for ${itemPath}; RSC responses:\n${seen}`).toBeGreaterThan(0);
+    expect(forItem.some((b) => b.body.includes("صنف للتكلفة")), `the item's flight payloads do not contain its name (blind capture?):\n${seen}`).toBe(true);
+    expect(flight.every((b) => !COST_LEAK.test(b.body))).toBe(true);
     // the document loads too, and the pages carry the item the cashier may see
     expect(bodies.filter((b) => /html/.test(b.type)).length).toBeGreaterThan(0);
   });

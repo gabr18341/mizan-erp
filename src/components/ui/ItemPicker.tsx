@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { comboAction } from "./combobox-model";
+import { activeFor } from "./line-grid-model";
 
 export type PickerOption = { id: string; primary: string; secondary?: string; meta?: string };
 
@@ -14,7 +15,7 @@ export type PickerOption = { id: string; primary: string; secondary?: string; me
  * Scanner-safe: Enter never submits the form. With an option highlighted it picks it; otherwise `onEnter(query)` is called so the
  * parent can resolve the exact typed code (a scanner types the code and presses Enter before any answer arrives).
  */
-export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnter, loading, loadingLabel, emptyLabel, hint, error, disabled, open: forcedOpen }: {
+export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnter, loading, loadingLabel, emptyLabel, countLabel = (n) => `${n} نتيجة`, hint, error, disabled, open: forcedOpen }: {
   label: string;
   query: string;
   onQueryChange: (query: string) => void;
@@ -24,6 +25,8 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
   loading?: boolean;
   loadingLabel: string;
   emptyLabel: string;
+  /** Announced politely when results arrive ("3 نتائج"). */
+  countLabel?: (count: number) => string;
   hint?: string;
   error?: string;
   disabled?: boolean;
@@ -33,7 +36,11 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
   const id = useId();
   const listId = `${id}-list`;
   const [openState, setOpen] = useState(false);
-  const [active, setActive] = useState(-1);
+  const [activeState, setActive] = useState<{ index: number; key: string }>({ index: -1, key: "" });
+  // a highlight made on earlier results is dropped when the results change
+  const optionsKey = options.map((o) => o.id).join("|");
+  const active = activeFor(activeState.index, activeState.key, optionsKey);
+  const setActiveIndex = (index: number) => setActive({ index, key: optionsKey });
   const open = forcedOpen ?? (openState && query.trim() !== "");
   const optionId = (i: number) => `${id}-opt-${i}`;
   const note = error ?? hint;
@@ -41,27 +48,30 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     const a = comboAction(e.key, { open, active, count: options.length, query });
     if (a.prevent) e.preventDefault();
-    if (a.type === "open") { setOpen(true); setActive(a.index); }
-    else if (a.type === "move") { setOpen(true); setActive(a.index); }
-    else if (a.type === "pick") { const o = options[a.index]; if (o) { onPick(o); setOpen(false); setActive(-1); } }
+    if (a.type === "open") { setOpen(true); setActiveIndex(a.index); }
+    else if (a.type === "move") { setOpen(true); setActiveIndex(a.index); }
+    else if (a.type === "pick") { const o = options[a.index]; if (o) { onPick(o); setOpen(false); setActiveIndex(-1); } }
     else if (a.type === "submit-query") onEnter?.(query.trim());
-    else if (a.type === "close") { setOpen(false); setActive(-1); }
+    else if (a.type === "close") { setOpen(false); setActiveIndex(-1); }
   }
 
   let list: ReactNode = null;
   if (open) {
     list =
       options.length > 0 ? (
+        <>
+        <p className="mz-sr" role="status">{countLabel(options.length)}</p>
         <ul className="mz-combo__list" role="listbox" id={listId} aria-label={label}>
           {options.map((o, i) => (
             <li key={o.id} id={optionId(i)} role="option" aria-selected={i === active} className={i === active ? "mz-combo__option is-active" : "mz-combo__option"}
-              onMouseDown={(e) => { e.preventDefault(); onPick(o); setOpen(false); setActive(-1); }}>
+              onMouseDown={(e) => { e.preventDefault(); onPick(o); setOpen(false); setActiveIndex(-1); }}>
               <span>{o.primary}</span>
               {o.secondary ? <span className="mz-code">{o.secondary}</span> : null}
               {o.meta ? <span className="mz-meta">{o.meta}</span> : null}
             </li>
           ))}
         </ul>
+        </>
       ) : (
         <p className="mz-combo__status mz-meta" role="status">{loading ? loadingLabel : emptyLabel}</p>
       );
@@ -75,7 +85,7 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
         id={id} className="mz-field__input" type="search" role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={open && options.length > 0 ? listId : undefined}
         aria-activedescendant={open && active >= 0 ? optionId(active) : undefined} aria-invalid={error ? true : undefined} aria-describedby={note ? `${id}-note` : undefined}
         autoComplete="off" dir="auto" value={query} disabled={disabled}
-        onChange={(e) => { onQueryChange(e.target.value); setOpen(true); setActive(-1); }}
+        onChange={(e) => { onQueryChange(e.target.value); setOpen(true); setActiveIndex(-1); }}
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}

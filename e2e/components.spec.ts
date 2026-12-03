@@ -20,9 +20,10 @@ test.describe("shared components gallery (design preview)", () => {
     await expect(dlg).toHaveCount(0);
   });
 
-  test("item picker: arrows and Enter pick, and a scanner's Enter resolves the typed code without submitting anything", async ({ page }) => {
+  test("item picker inside a form: arrows and Enter pick, and a scanner's Enter resolves the typed code WITHOUT submitting the form", async ({ page }) => {
     await page.goto("/design/components");
     const picker = page.getByRole("combobox", { name: "الصنف" });
+    await expect(page.getByTestId("picker-submits")).toHaveText("مرات إرسال النموذج: 0");
     await picker.fill("سك");
     await expect(page.getByRole("listbox").getByRole("option")).toHaveCount(2);
     await picker.press("ArrowDown");
@@ -32,6 +33,63 @@ test.describe("shared components gallery (design preview)", () => {
     await picker.press("Enter"); // nothing highlighted: the typed code goes to onEnter
     await expect(page.getByText("الصنف المختار: RICE5")).toBeVisible();
     await expect(page).toHaveURL(/\/design\/components$/);
+    await expect(page.getByTestId("picker-submits")).toHaveText("مرات إرسال النموذج: 0"); // the picker is inside a Form that counts submits
+    // the control: a real submit of that form is counted, so the zero above is a real check
+    await picker.evaluate((el) => (el.closest("form") as HTMLFormElement).requestSubmit());
+    await expect(page.getByTestId("picker-submits")).toHaveText("مرات إرسال النموذج: 1");
+  });
+
+  test("a dialog with a request in flight cannot be closed by repeated Escape (Chromium closes a modal on the third one)", async ({ page }) => {
+    await page.goto("/design/components");
+    await page.getByRole("button", { name: "نافذة قيد الحفظ" }).click();
+    const dlg = page.getByRole("dialog");
+    await expect(dlg).toBeVisible();
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Escape");
+    await expect(dlg).toBeVisible();
+    await expect(dlg.getByRole("heading", { name: "حفظ قيد التنفيذ" })).toBeVisible();
+    await expect(dlg.getByRole("button", { name: "إلغاء" }).first()).toBeDisabled();
+  });
+
+  test("a dialog that is not busy still closes with Escape", async ({ page }) => {
+    await page.goto("/design/components");
+    await page.getByRole("button", { name: "نافذة نموذج" }).click();
+    const dlg = page.getByRole("dialog");
+    await expect(dlg).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dlg).toHaveCount(0);
+  });
+
+  test("dates show day/month/year whatever the browser locale, and a typed date is kept as ISO", async ({ browser }) => {
+    const ctx = await browser.newContext({ locale: "en-US" });
+    const page = await ctx.newPage();
+    await page.goto("/design/components");
+    await expect(page.getByLabel("من تاريخ")).toHaveValue("01/12/2026");
+    await expect(page.getByLabel("إلى تاريخ")).toHaveValue("31/12/2026"); // not 12/31/2026
+    await page.getByLabel("من تاريخ").fill("٢٥/١٢/٢٠٢٦");
+    await expect(page.getByLabel("من تاريخ")).toHaveValue("25/12/2026");
+    await expect(page.getByText("تاريخ البداية بعد تاريخ النهاية")).toHaveCount(0);
+    await page.getByLabel("من تاريخ").fill("31/02/2026");
+    await expect(page.getByText("اكتب التاريخ هكذا")).toBeVisible();
+    await ctx.close();
+  });
+
+  test("the document date defaults to today in the company's time zone", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-12-03T22:30:00Z") }); // 00:30 on the 4th in Khartoum, still the 3rd in UTC
+    await page.goto("/design/components");
+    await expect(page.getByLabel("تاريخ المستند")).toHaveValue("04/12/2026");
+  });
+
+  test("quantity: a comma is refused with a field error and the unit decides the decimals", async ({ page }) => {
+    await page.goto("/design/components");
+    const qty = page.getByLabel("الكمية", { exact: true }).last();
+    await qty.fill("1,500");
+    await expect(page.getByText("بلا فاصلة")).toBeVisible();
+    await qty.fill("٢٫٥");
+    await expect(page.getByText("لا تقبل كسوراً")).toBeVisible(); // pieces take whole numbers
+    await page.getByLabel("الوحدة", { exact: true }).selectOption("k");
+    await expect(page.getByText("لا تقبل كسوراً")).toHaveCount(0);
+    await qty.fill("1.2345");
+    await expect(page.getByText("الحد الأقصى 3 خانات")).toBeVisible();
   });
 
   test("line items grid: adding and removing a line changes the totals; a blank quantity shows its error under the line", async ({ page }) => {
@@ -41,11 +99,17 @@ test.describe("shared components gallery (design preview)", () => {
     await expect(page.getByText("الكمية مطلوبة")).toBeVisible();
     await page.getByRole("button", { name: "أضف سطراً" }).click();
     await expect(total).toContainText("13");
+    // focus follows the add: the new line's first control
+    await expect(page.locator("tbody tr").filter({ hasText: "صنف جديد" }).locator("input,button").first()).toBeFocused();
+    await expect(page.getByRole("status").filter({ hasText: "أُضيف سطر" })).toHaveCount(1);
     await page.getByRole("button", { name: "حذف سكر الأمل 1 كيلو" }).first().click();
     await expect(total).toContainText("1");
+    await expect(page.getByRole("status").filter({ hasText: "حُذف سطر" })).toHaveCount(1);
+    // after the removal focus is on a line control, not lost on the page body
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   });
 
-  test("danger confirmation: the button stays off until a reason is typed, and the dialog closes only by its buttons while idle", async ({ page }) => {
+  test("danger confirmation: the confirm button stays off until a reason is typed", async ({ page }) => {
     await page.goto("/design/components");
     await page.getByRole("button", { name: "نافذة خطرة بسبب" }).click();
     const dlg = page.getByRole("dialog");

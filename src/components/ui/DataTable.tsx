@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useId } from "react";
 import type { ReactNode } from "react";
 
 export type Column<T> = {
@@ -23,7 +23,7 @@ export type Column<T> = {
  * header as its label. Use `cards={false}` for a grid that must stay a grid (prices by list). Wrapped so a wide table scrolls
  * instead of the page.
  */
-export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowError, footer, cards = true, dense = true, label }: {
+export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowError, footer, cards = true, dense = true, label, errorSummary = (n) => (n === 1 ? "في سطر واحد خطأ" : `في ${n} أسطر أخطاء`) }: {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string;
@@ -38,11 +38,16 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
   dense?: boolean;
   /** Accessible name of the table. */
   label?: string;
+  /** The one alert that announces row errors ("في 3 أسطر أخطاء"); each row is described by its own error text. */
+  errorSummary?: (count: number) => string;
 }) {
+  const errorCount = rowError ? rows.filter((r, i) => rowError(r, i)).length : 0;
+  const errPrefix = useId();
   const cols = columns.filter((c) => !c.hidden);
   const tableClass = ["mz-table", dense ? "mz-table--dense" : "", cards ? "mz-table--cards" : ""].filter(Boolean).join(" ");
   return (
     <div className="mz-table-wrap">
+      {errorCount > 0 ? <p className="mz-sr" role="alert">{errorSummary(errorCount)}</p> : null}
       <table className={tableClass} aria-label={label}>
         <thead>
           <tr>
@@ -59,7 +64,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
             const error = rowError?.(row, i);
             return (
               <Fragment key={rowKey(row)}>
-              <tr className={state === "inactive" ? "is-inactive" : state === "bad" ? "is-bad" : undefined} {...rowAttrs?.(row)}>
+              <tr className={state === "inactive" ? "is-inactive" : state === "bad" ? "is-bad" : undefined} aria-describedby={error ? `${errPrefix}-${i}` : undefined} {...rowAttrs?.(row)}>
                 {cols.map((c) => {
                   const tone = c.cellTone?.(row) === "bad" ? " mz-cell-bad" : "";
                   const testId = c.cellTestId?.(row);
@@ -75,7 +80,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
                 })}
               </tr>
               {error ? (
-                <tr className="mz-table__error"><td colSpan={cols.length}><span role="alert">{error}</span></td></tr>
+                <tr className="mz-table__error"><td colSpan={cols.length} id={`${errPrefix}-${i}`}>{error}</td></tr>
               ) : null}
               </Fragment>
             );
@@ -87,7 +92,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
               {cols.map((c, ci) => {
                 const content = footer[c.key];
                 const cls = c.kind === "num" ? "mz-num" : undefined;
-                return ci === 0 ? <th scope="row" key={c.key}>{content}</th> : <td key={c.key} className={cls} data-label={c.kind === "actions" ? undefined : c.mobileLabel ?? (typeof c.header === "string" ? c.header : undefined)}>{content}</td>;
+                return ci === 0 ? <th scope="row" key={c.key}>{content}</th> : <td key={c.key} className={cls} data-label={c.kind === "actions" || content === undefined || content === null || content === "" ? undefined : c.mobileLabel ?? (typeof c.header === "string" ? c.header : undefined)}>{content}</td>;
               })}
             </tr>
           </tfoot>

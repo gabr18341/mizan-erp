@@ -9,7 +9,7 @@ import { sampleRate } from "../../accounting-sample";
 import { samplePriceLists, sampleLabelEntries } from "../../inventory-sample";
 import { sampleShell } from "../../sample";
 
-/** Barcode labels with five labels chosen. ?layout=a4-3x8 | a4-4x11 | roll-50x30 | roll-40x25. */
+/** Barcode labels with five labels chosen. ?layout=a4-3x8 | a4-4x11 | roll-50x30 | roll-40x25; ?failed=1 shows the state after a re-pricing that failed. */
 export default function LabelsPreview({ searchParams }: PageProps<"/design/inventory/labels">) {
   return (
     <Suspense fallback={null}>
@@ -28,7 +28,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <AppShell data={sampleShell} rate={sampleRate}>
       <Stack gap="lg">
         <PageHeader noPrint eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
-        <LabelsPrint companyId={sampleShell.company.id} priceLists={samplePriceLists} branches={sampleShell.branches} preview={{ entries: sampleLabelEntries, layoutId: layout }} />
+        <LabelsPrint companyId={sampleShell.company.id} priceLists={samplePriceLists} branches={sampleShell.branches} preview={{ entries: sampleLabelEntries, layoutId: layout, failed: sp.failed === "1" ? t("failed") : undefined }} />
       </Stack>
     </AppShell>
   );

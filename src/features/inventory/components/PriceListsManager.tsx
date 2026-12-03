@@ -17,7 +17,7 @@ import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { flattenTree } from "@/lib/inventory/category-tree";
 import type { CategoryRow, PriceListRow } from "@/types/inventory";
 import { bulkPriceAction, savePriceListAction } from "../actions";
-import { emptyGuard, isLocked, lock, release } from "./bulk-guard";
+import { emptyGuard, guardOnClose, isLocked, lock, release } from "./bulk-guard";
 import type { BulkGuard } from "./bulk-guard";
 import { afterApply, bulkReviewHref, classifyBulk } from "./bulk-model";
 import { fmtNum, nameOf } from "./format";
@@ -160,6 +160,8 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
   const category = categories.find((x) => x.id === categoryId);
   const locked = isLocked(guard, listId);
   const busy = form.pending || step.kind === "counting";
+  // closed while the apply is still in flight (a native close the dialog could not stop): the outcome is unknown from now on (R2-2)
+  const close = () => { if (isLocked(guardOnClose(emptyGuard, listId, form.pending), listId)) onLock(listId); onClose(); };
   const edit = () => { setStep({ kind: "edit" }); setCountError(null); };
 
   async function review(e: FormEvent) {
@@ -190,7 +192,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
 
   const pctLabel = fmtNum(percent.replace(/[−–]/g, "-"));
   return (
-    <Dialog open={open} onClose={onClose} title={t("bulkTitle")} closeLabel={c("cancel")} dismissible={!busy}>
+    <Dialog open={open} onClose={close} title={t("bulkTitle")} closeLabel={c("cancel")} dismissible={!busy}>
       {step.kind === "confirm" ? (
         <div className="mz-stack">
           {notice === "refused" && form.error ? <Banner tone="error">{t("bulkRefused", { message: form.error })}</Banner> : null}
@@ -228,7 +230,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
             hint={t("bulkPercentHint")} error={form.fields.percent} />
           <div className="mz-row">
             <Button variant="primary" type="submit" disabled={step.kind === "counting" || !listId || percent.trim() === ""}>{step.kind === "counting" ? c("loading") : t("bulkReview")}</Button>
-            <Button onClick={onClose}>{c("cancel")}</Button>
+            <Button onClick={close}>{c("cancel")}</Button>
           </div>
         </form>
       )}

@@ -28,7 +28,8 @@ export function comboAction(key: string, s: ComboState): ComboAction {
       if (query !== "") return { type: "submit-query", prevent: true };
       return { type: "none", prevent: true };
     case "Escape":
-      return { type: "close", prevent: true };
+      // only a open list swallows Escape; a closed one lets it reach a dialog around the picker
+      return s.open ? { type: "close", prevent: true } : { type: "none", prevent: false };
     default:
       return { type: "none", prevent: false };
   }

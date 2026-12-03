@@ -58,3 +58,27 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     await page.screenshot({ path: `${DIR}/17-bulk-guard-reopened-${size}.png`, fullPage: false });
   });
 }
+
+// Fix round 3: the labels screen after a re-pricing that failed (the selection is back on what the labels are priced for; the error is shown).
+for (const [size, viewport] of Object.entries(SIZES)) {
+  test(`inventory screenshot 18-labels-reprice-failed ${size}`, async ({ page }) => {
+    mkdirSync(DIR, { recursive: true });
+    await page.setViewportSize(viewport);
+    await page.goto("/design/inventory/labels?layout=a4-3x8&failed=1");
+    await expect(page.getByText("تعذّر تحديث الأسعار")).toBeVisible();
+    await expect(page.getByTestId("label-priced-from")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.addStyleTag({ content: 'nav[aria-label="التنقل السفلي"] { display: none !important; }' });
+    await page.screenshot({ path: `${DIR}/18-labels-reprice-failed-${size}.png`, fullPage: true });
+  });
+}
+
+// R2-4 on the real screen: a comma in a label count is refused with the Arabic field error, and 1,000 does not become 1 label.
+test("labels: a comma in the count is refused with a field error and prints nothing", async ({ page }) => {
+  await page.goto("/design/inventory/labels?layout=a4-3x8");
+  const qty = page.getByLabel(/^عدد الملصقات — /).first();
+  await qty.fill("1,000");
+  await expect(page.getByText("بلا فاصلة").first()).toBeVisible();
+  await qty.fill("١٬٠٠٠");
+  await expect(page.getByText("بلا فاصلة")).toHaveCount(0);
+});
