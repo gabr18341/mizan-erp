@@ -107,7 +107,12 @@
       "ambiguous": "The name matches more than one — write the full name exactly",
       "no_price_list": "The price list does not exist",
       "not_in_item": "This unit is not one of the item's units",
-      "parent_inactive": "The parent category is inactive — choose another"
+      "parent_inactive": "The parent category is inactive — choose another",
+      "BATCH_REQUIRED": "This item tracks batches — choose the batch",
+      "already_opened": "This item already has opening stock in this warehouse",
+      "stale": "The draft changed — refresh and check it",
+      "not_reversible": "This document cannot be undone",
+      "period_closed": "This date's period is closed"
     },
     "limit": {
       "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade",
@@ -150,7 +155,8 @@
         "no_fiscal_period": "No fiscal year covers this date — choose a date inside the fiscal year"
       },
       "entry_date": {
-        "invalid": "Invalid date — choose a valid date"
+        "invalid": "Invalid date — choose a valid date",
+        "period_closed": "January's period (start of the fiscal year) is closed — reopen it, then apply"
       },
       "fiscal_year": {
         "no_fiscal_period": "There is no current fiscal year — check the periods page"
@@ -174,7 +180,9 @@
         "not_reversible": "This is an automatic entry — cancel the document that created it instead"
       },
       "lines": {
-        "invalid": "Add at least two lines"
+        "invalid": "Add at least two lines",
+        "nothing_counted": "Nothing counted yet — record at least one quantity before sending",
+        "incomplete": "Confirm every line of the transfer on receipt"
       },
       "rows": {
         "too_many_lines": "This batch has more rows than one entry can take — reduce them",
@@ -214,6 +222,23 @@
         "nothing_to_undo": "No opening balances are applied for this year",
         "incomplete_previous_year": "An opening import of an earlier year stopped before it finished — it must be undone first, and only the owner can undo it",
         "incomplete_import": "This year has an opening-balance import that stopped before it finished ({applied} of {batch_count} batches applied) — ask the owner to undo it from the opening balances screen (reopening January first if it is closed), then close the year"
+      },
+      "version": {
+        "stale": "The draft changed after you opened it — we reloaded it; check it and ask for approval again"
+      },
+      "opening_id": {
+        "not_reversible": "{reason, select, later_move {An item of this document moved after it (sale, transfer or count) — it cannot be undone} cost_difference {This document produced a cost difference — it cannot be undone} negative_before {One of its items was below zero before it — it cannot be undone} other {This document cannot be undone}}"
+      },
+      "adjustment_id": {
+        "not_reversible": "A reversal document cannot be reversed"
+      },
+      "scope": {
+        "too_many_lines": "The sheet has more than {max} lines — count one category or chosen items",
+        "item_in_open_count": "An item in this scope is on another open count of this warehouse — post or cancel that count, or change the scope"
+      },
+      "warehouse_id": {
+        "transit": "\"In transit\" is not a warehouse to choose — choose a normal warehouse",
+        "inactive": "This warehouse is inactive — choose another"
       }
     },
     "duplicate": {
@@ -264,6 +289,37 @@
         "price_wholesale": {
           "no_price_list": "There is no wholesale price list — create it first"
         }
+      },
+      "scope": {
+        "too_many_lines": "The sheet has more than {max} lines — count one category or chosen items",
+        "item_in_open_count": "An item in this scope is on another open count of this warehouse — post or cancel that count, or change the scope"
+      },
+      "lines": {
+        "too_many_lines": "More than {max} lines — split the document",
+        "nothing_counted": "Nothing counted yet — record at least one quantity before sending",
+        "incomplete": "Confirm every line of the transfer on receipt"
+      },
+      "warehouse_id": {
+        "transit": "\"In transit\" is not a warehouse to choose — choose a normal warehouse"
+      },
+      "dest_warehouse_id": {
+        "same": "Choose a warehouse other than the sending one"
+      },
+      "rows": {
+        "too_many_rows": "More than {max} lines — split them over several rounds"
+      },
+      "note": {
+        "required": "With \"other reason\" write a note"
+      },
+      "qty_received": {
+        "exceeds_sent": "More than was sent — reduce it"
+      },
+      "item": {
+        "already_opened": "This item already has opening stock in this warehouse — correct it with a count",
+        "duplicate_row": "Duplicate line — remove one"
+      },
+      "expiry_date": {
+        "conflict": "This batch has another expiry date"
       }
     }
   },
@@ -992,7 +1048,11 @@
     "title": "Cost",
     "avg": "Average cost (per {unit})",
     "last": "Last cost (per {unit})",
-    "none": "No cost yet — it appears after the item's first receipt"
+    "none": "No cost yet — it appears after the item's first receipt",
+    "opening": {
+      "unitCost": "Unit cost",
+      "value": "Opening stock value: SDG {value}"
+    }
   },
   "inventory": {
     "eyebrow": "Inventory",
@@ -1010,7 +1070,15 @@
       "import": "Import items",
       "importDesc": "Upload an Excel or CSV file to add your items at once.",
       "labels": "Barcode labels",
-      "labelsDesc": "Print item labels with price and barcode on A4 paper or a label printer."
+      "labelsDesc": "Print item labels with price and barcode on A4 paper or a label printer.",
+      "transfers": "Transfers",
+      "transfersDesc": "Send and receive between warehouses",
+      "counts": "Stock counts",
+      "countsDesc": "Count stock from your phone and post it",
+      "writeOffs": "Write-offs",
+      "writeOffsDesc": "Damaged, expired and lost, with approval",
+      "opening": "Opening stock",
+      "openingDesc": "Starting quantities and their cost"
     },
     "lookup": {
       "title": "Search results",
@@ -1306,6 +1374,382 @@
       "repriceFailed": "Prices could not be updated ({reason}); the labels keep the prices of list «{list}» for branch «{branch}», and you can print them as they are.",
       "repriceFailedList": "Prices could not be updated ({reason}); the labels keep the prices of list «{list}», and you can print them as they are.",
       "failedNetwork": "check the connection and try again"
+    },
+    "stock": {
+      "common": {
+        "warehouse": "Warehouse",
+        "fromWarehouse": "From warehouse",
+        "toWarehouse": "To warehouse",
+        "branch": "Branch",
+        "item": "Item",
+        "unit": "Unit",
+        "qty": "Quantity",
+        "batch": "Batch",
+        "chooseBatch": "Choose the batch",
+        "batchQty": "{batch} — on hand {qty}",
+        "batchExpiry": "expires {date}",
+        "note": "Note",
+        "docNote": "Note on the document",
+        "lines": "Lines",
+        "number": "Number",
+        "status": "Status",
+        "date": "Date",
+        "created": "Date",
+        "open": "Open",
+        "remove": "Remove",
+        "removeLine": "Remove {item}",
+        "back": "Back",
+        "cancel": "Cancel",
+        "addItem": "Add an item by name, code or barcode",
+        "searching": "Searching…",
+        "noItem": "No item with this name or code",
+        "pickHint": "Scan the barcode or type the name, then choose",
+        "notFound": "We could not find this document, or it is outside your branches.",
+        "lineCount": "{count, plural, =0 {no lines} one {one line} other {# lines}}",
+        "timeline": "Document history",
+        "you": "You",
+        "someone": "A former member",
+        "empty": "No documents yet.",
+        "warningsUnavailable": "The same request was sent again, so the saved result came back: its warnings are not available this time (this is not \"no warnings\").",
+        "noWarehouse": "There is no warehouse in your branches you can work on.",
+        "requestConflict": "The form changed since the previous attempt — check it and save again.",
+        "retrySafe": "If the connection drops, press the same button again: it will not be recorded twice.",
+        "problems": {
+          "item": "Choose the item",
+          "qty": "Enter a quantity above zero",
+          "batch": "Choose the batch for this item",
+          "missing": "Enter the quantity received (zero if nothing arrived)",
+          "exceeds": "More than was sent — reduce it",
+          "noteRequired": "Write the reason for the shortage in the note"
+        },
+        "warning": {
+          "NEGATIVE_STOCK": "An item's stock in the warehouse went below zero — check the quantities or receive the missing stock",
+          "EXPIRED_BATCH": "Stock left from an expired batch",
+          "ZERO_COST": "Stock rose for an item that has no cost yet",
+          "RATE_STALE": "The dollar rate is old",
+          "other": "System warning: {code}"
+        }
+      },
+      "approval": {
+        "approver": "Approver",
+        "approverLabel": "{who} — {role}",
+        "pin": "Approver's PIN",
+        "submit": "Approve",
+        "cancel": "Cancel",
+        "none": "Nobody else in this branch may approve — ask the owner.",
+        "required": "Enter the PIN",
+        "locked": "This approver's PIN is locked after wrong attempts — wait until {time} and try again",
+        "wrongPin": "Wrong PIN — type it again",
+        "stale": "The draft changed after you opened it — we reloaded it; check it and ask for approval again.",
+        "shownVersion": "Version {version}"
+      },
+      "transfers": {
+        "eyebrow": "Inventory",
+        "title": "Transfers between warehouses",
+        "intro": "Move goods between your warehouses. What is sent stays \"in transit\" at company level until the other warehouse receives it.",
+        "new": "New transfer",
+        "newTitle": "New transfer",
+        "tabs": {
+          "label": "Transfer views",
+          "outgoing": "Outgoing",
+          "incoming": "Incoming",
+          "all": "All"
+        },
+        "status": {
+          "draft": "Draft",
+          "sent": "In transit",
+          "received": "Received",
+          "cancelled": "Cancelled"
+        },
+        "columns": {
+          "number": "Number",
+          "from": "From",
+          "to": "To",
+          "status": "Status",
+          "date": "Date"
+        },
+        "staged": "Two steps: send, then receive, even within the same branch",
+        "sameBranchHint": "Both warehouses are in the same branch: the transfer is received as soon as it is sent, unless you choose two steps.",
+        "save": "Save the draft",
+        "saving": "Saving…",
+        "saved": "Draft {number} saved.",
+        "send": "Send the transfer",
+        "sending": "Sending…",
+        "sendConfirm": "You will send {lines} from {from} to {to}. The quantities leave {from} now and only come back if the transfer is cancelled.",
+        "sendTitle": "Send the transfer",
+        "sent": "The transfer was sent and is in transit.",
+        "autoReceived": "The transfer was sent and received at once (same branch).",
+        "alreadyDone": "This transfer had already been sent (the first request arrived): the page was refreshed.",
+        "cancel": "Cancel the transfer",
+        "cancelTitle": "Cancel the transfer",
+        "cancelReason": "Reason (optional)",
+        "cancelDraft": "The draft is cancelled and nothing moves.",
+        "cancelSent": "The quantities come back from transit to {from} as they left.",
+        "cancelled": "The transfer was cancelled.",
+        "receive": "Receive the transfer",
+        "receiving": "Receiving…",
+        "receiveTitle": "Receipt",
+        "receiveIntro": "For each line enter what actually arrived. The receipt is one final step: what does not arrive now is recorded as a shortage of {from}.",
+        "allAsSent": "Every line arrived in full",
+        "sentQty": "Sent",
+        "receivedQty": "Received",
+        "shortQty": "Short",
+        "received": "The transfer was received.",
+        "receivedShort": "The transfer was received and the shortage recorded ({lines}).",
+        "shortTitle": "Shortage on receipt",
+        "shortIntro": "{lines} arrived short; {from} bears the shortage. Someone who may approve for that branch approves it (not the receiver).",
+        "shortSelf": "You are the owner: you approve the shortage yourself, and the audit log records it.",
+        "approveShortage": "Approve the shortage of transfer {number}",
+        "shortLine": "{item}: sent {sent} {unit}, arrived {received}",
+        "waitingReceive": "Waiting to be received at {to}.",
+        "notYours": "Receiving is for someone working on the receiving warehouse's branch.",
+        "steps": {
+          "created": "Created",
+          "sent": "Sent",
+          "received": "Received",
+          "cancelled": "Cancelled",
+          "shortApproved": "Approved the shortage"
+        },
+        "facts": {
+          "from": "From",
+          "to": "To",
+          "autoReceive": "Received at once",
+          "staged": "Two steps",
+          "cancelReason": "Cancel reason"
+        },
+        "editTitle": "Edit the draft"
+      },
+      "counts": {
+        "eyebrow": "Inventory",
+        "title": "Stock counts",
+        "intro": "Count what is on the shelves and record it from your phone. Posting the count makes the stock equal to what you counted.",
+        "new": "Start a count",
+        "newTitle": "New count",
+        "tabs": {
+          "label": "Count views",
+          "open": "Open",
+          "done": "Done"
+        },
+        "status": {
+          "in_progress": "Counting",
+          "submitted": "Waiting for posting",
+          "posted": "Posted",
+          "cancelled": "Cancelled"
+        },
+        "columns": {
+          "number": "Number",
+          "warehouse": "Warehouse",
+          "scope": "Scope",
+          "status": "Status",
+          "date": "Started"
+        },
+        "scope": {
+          "label": "What do you count?",
+          "all": "Every item in the warehouse",
+          "category": "One category",
+          "items": "Items I choose",
+          "categoryName": "Category: {name}",
+          "itemsCount": "{count, plural, one {one item} other {# items}}"
+        },
+        "category": "Category",
+        "chooseCategory": "Choose the category",
+        "items": "Chosen items",
+        "noItems": "No item chosen yet",
+        "capHint": "A sheet holds at most 2000 lines: for a large warehouse count one category at a time; counts run side by side.",
+        "openHint": "An item cannot be on two open counts of the same warehouse.",
+        "start": "Start the count",
+        "starting": "Starting…",
+        "entry": "Counting",
+        "entryIntro": "Scan or search the item and type the total in the base unit. The last number you type is the one that counts.",
+        "counted": "Counted",
+        "book": "Book",
+        "diff": "Difference",
+        "movesAfter": "Moves after start",
+        "progress": "{counted, plural, =0 {no line counted} one {one line counted} other {# lines counted}} of {total}",
+        "notCounted": "Not counted",
+        "zeroHint": "Zero means \"counted, found none\"; empty means \"not counted\".",
+        "save": "Save the count",
+        "saving": "Saving…",
+        "savedN": "{count, plural, one {one line saved} other {# lines saved}}.",
+        "unsaved": "{count, plural, one {one line not saved yet} other {# lines not saved yet}}",
+        "submit": "Send for review",
+        "submitTitle": "Send the count for review",
+        "submitConfirm": "Counting stops and the sheet goes to whoever posts it. Lines not counted do not change.",
+        "submitted": "The count was sent for review.",
+        "post": "Post the count",
+        "postTitle": "Post the count",
+        "postConfirm": "Each counted line's stock becomes what was counted, taking into account what was sold or received after the count started. This cannot be undone; correct it with a new count.",
+        "posted": "The count was posted: {adjusted, plural, =0 {no stock changed} one {one line's stock changed} other {# lines' stock changed}}.",
+        "cancel": "Cancel the count",
+        "cancelTitle": "Cancel the count",
+        "cancelReason": "Reason (optional)",
+        "cancelConfirm": "The count is cancelled, no stock changes, and its items are free for a new count.",
+        "cancelled": "The count was cancelled.",
+        "blind": "Book quantities appear once the count is sent for review, so counting stays independent.",
+        "notInSheet": "This item is not on the sheet; it is added if it is within the count's scope.",
+        "steps": {
+          "started": "Started",
+          "submitted": "Sent for review",
+          "posted": "Posted",
+          "cancelled": "Cancelled"
+        },
+        "facts": {
+          "scope": "Scope",
+          "cancelReason": "Cancel reason"
+        },
+        "find": "Search the sheet",
+        "showing": "{shown} of {total}"
+      },
+      "writeOffs": {
+        "eyebrow": "Inventory",
+        "title": "Write-offs",
+        "intro": "Record what was damaged, expired or lost. A draft moves nothing; carrying it out needs approval from someone other than who prepared it.",
+        "new": "New write-off",
+        "newTitle": "New write-off",
+        "tabs": {
+          "label": "Write-off views",
+          "drafts": "Drafts",
+          "posted": "Carried out",
+          "all": "All"
+        },
+        "status": {
+          "draft": "Draft",
+          "posted": "Carried out",
+          "reversed": "Reversed",
+          "cancelled": "Cancelled"
+        },
+        "kind": {
+          "write_off": "Write-off",
+          "reversal": "Write-off reversal"
+        },
+        "columns": {
+          "number": "Number",
+          "warehouse": "Warehouse",
+          "reason": "Reason",
+          "status": "Status",
+          "date": "Date"
+        },
+        "reason": "Reason",
+        "lineReason": "Line reason",
+        "sameAsDoc": "Document's reason",
+        "reasons": {
+          "expired": "Expired",
+          "damaged": "Damaged",
+          "lost": "Lost",
+          "other": "Other reason"
+        },
+        "otherNote": "With \"other reason\" write a note on the document or the line.",
+        "save": "Save the draft",
+        "saving": "Saving…",
+        "saved": "Draft {number} saved.",
+        "version": "Version",
+        "makers": "Prepared by",
+        "post": "Carry out the write-off",
+        "posting": "Carrying out…",
+        "postTitle": "Carry out the write-off",
+        "postConfirm": "These quantities leave {warehouse} now. It cannot be deleted afterwards; it is reversed with a reversal document.",
+        "askApproval": "Ask for approval to carry it out",
+        "approveTitle": "Approve carrying out {number}",
+        "approveIntro": "The approver approves these lines as shown (version {version}). If the draft changes afterwards, approval is asked again.",
+        "posted": "The write-off was carried out.",
+        "selfApproved": "The owner approved it himself",
+        "reverse": "Reverse the write-off",
+        "reverseTitle": "Reverse the write-off",
+        "reversing": "Reversing…",
+        "reverseConfirm": "A separate reversal document is created that returns the quantities to {warehouse} and their batches as they left, dated today.",
+        "reverseReason": "Reason for the reversal",
+        "askReverseApproval": "Ask for approval to reverse",
+        "approveReverseTitle": "Approve reversing {number}",
+        "reversed": "The write-off was reversed: {number}.",
+        "cancel": "Cancel the draft",
+        "cancelTitle": "Cancel the draft",
+        "cancelReason": "Reason (optional)",
+        "cancelConfirm": "The draft is cancelled and nothing moves.",
+        "cancelled": "The draft was cancelled.",
+        "reversalOf": "Reversal of {number}",
+        "reversedBy": "Reversal document {number}",
+        "steps": {
+          "created": "Created",
+          "edited": "Last edited",
+          "posted": "Carried out",
+          "approved": "Approved",
+          "reversed": "Reversed",
+          "cancelled": "Cancelled"
+        },
+        "facts": {
+          "warehouse": "Warehouse",
+          "reason": "Reason",
+          "version": "Version",
+          "cancelReason": "Cancel reason",
+          "note": "Note"
+        },
+        "editTitle": "Edit the draft",
+        "approvalNeeded": "You prepared this draft or may not approve: the approver types their PIN here."
+      },
+      "opening": {
+        "eyebrow": "Inventory",
+        "title": "Opening stock",
+        "intro": "Enter the starting quantities of each warehouse. It is applied once per item, warehouse and batch.",
+        "dateNote": "Opening stock is recorded on the first day of the current fiscal year. If January's period is closed, applying is refused until it is reopened, and any cost difference is dated that day too.",
+        "capHint": "At most 1000 lines at a time; split larger lists into several rounds.",
+        "entryTitle": "New entry",
+        "listTitle": "Applied before",
+        "warehouseCode": "Warehouse code",
+        "itemCode": "Item code",
+        "unit": "Unit",
+        "qty": "Quantity",
+        "batchNo": "Batch number",
+        "expiry": "Expiry date",
+        "addRow": "Add a line",
+        "removeRow": "Remove line {n}",
+        "rowN": "Line {n}",
+        "validate": "Check the lines",
+        "validating": "Checking…",
+        "valid": "The lines are fine: {rows, plural, one {one line} other {# lines}} and {items, plural, one {one item} other {# items}}.",
+        "invalid": "{count, plural, one {One line has an error} other {# lines have errors}} — fix them and check again. Nothing was applied.",
+        "truncated": "Only the first 500 errors are shown.",
+        "apply": "Apply the opening stock",
+        "applying": "Applying…",
+        "applyTitle": "Apply the opening stock",
+        "applyConfirm": "{rows, plural, one {One line} other {# lines}} will enter the warehouses, dated the first day of the fiscal year.",
+        "applied": "The opening stock was applied ({rows, plural, one {one line} other {# lines}}).",
+        "validateFirst": "Check the lines first; any change after the check needs a new check.",
+        "columns": {
+          "date": "Entry date",
+          "rows": "Lines",
+          "status": "Status",
+          "created": "Applied on"
+        },
+        "status": {
+          "posted": "Applied",
+          "undone": "Undone"
+        },
+        "undo": "Undo this opening stock",
+        "undoTitle": "Undo the opening stock",
+        "undoing": "Undoing…",
+        "undoConfirm": "This document's quantities leave the warehouses on its original date {date}, and its entry is reversed on the same date. It is refused if its fiscal year is closed or one of its items moved after it (sale, transfer, count).",
+        "undoReason": "Reason for undoing",
+        "undone": "The opening stock was undone.",
+        "ownerOnly": "Only the owner may undo.",
+        "steps": {
+          "applied": "Applied",
+          "undone": "Undone"
+        },
+        "facts": {
+          "date": "Entry date",
+          "rows": "Lines",
+          "undoReason": "Reason for undoing"
+        },
+        "moves": "Quantities (base unit)",
+        "restricted": "This screen is for members who hold both the opening stock and the see-cost permissions.",
+        "notReversible": {
+          "later_move": "An item of this document moved after it (sale, transfer or count) — it cannot be undone",
+          "cost_difference": "This document produced a cost difference — it cannot be undone",
+          "negative_before": "One of its items was below zero before it — it cannot be undone",
+          "other": "This document cannot be undone"
+        },
+        "yearClosed": "This document's fiscal year is closed for good, so it cannot be undone"
+      }
     }
   },
   "ui": {

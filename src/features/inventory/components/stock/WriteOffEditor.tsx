@@ -1,0 +1,108 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { ErrorAlert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Form } from "@/components/ui/Form";
+import { Select, Textarea } from "@/components/ui/inputs";
+import { Columns, Row, StickyBar, Stack } from "@/components/ui/layout";
+import { Heading, Text } from "@/components/ui/text";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
+import type { AdjustmentReason, WarehouseOption } from "@/types/stock";
+import { ADJUSTMENT_REASONS } from "@/types/stock";
+import { saveAdjustmentAction } from "../../actions";
+import { DocLinesEditor } from "./DocLinesEditor";
+import type { EditorLine } from "./DocLinesEditor";
+import { isConflict, NO_ERRORS, useDocErrors, useIntentKey } from "./doc-client";
+import type { DocErrors } from "./doc-client";
+import { linePayloads } from "./stock-model";
+import type { LineProblem } from "./stock-model";
+import { nameOf } from "./stock-format";
+
+export type WriteOffDraftValues = { id?: string; warehouseId: string; reason: AdjustmentReason; note: string; lines: EditorLine[] };
+
+/**
+ * A write-off draft (stock_adjustment_save_draft): warehouse, reason (a line may have its own), note, lines. A draft moves nothing and
+ * stock is not checked until it is carried out. Each save that changes the content makes a new version (an approval covers one version).
+ */
+export function WriteOffEditor({ companyId, warehouses, branchNames, initial, canSave, preview }: {
+  companyId: string; warehouses: WarehouseOption[]; branchNames: Record<string, string>; initial: WriteOffDraftValues; canSave: boolean;
+  preview?: { problems?: Record<string, LineProblem>; errors?: DocErrors };
+}) {
+  const t = useTranslations("inventory.stock.writeOffs");
+  const tc = useTranslations("inventory.stock.common");
+  const locale = useLocale();
+  const router = useRouter();
+  const docErrors = useDocErrors();
+  const intent = useIntentKey();
+  const [v, setV] = useState(initial);
+  const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
+  const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
+  const [pending, setPending] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const wh = warehouses.find((w) => w.id === v.warehouseId);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (pending) return;
+    setSaved(null);
+    const lines = linePayloads(v.lines);
+    if (!lines.ok) { setProblems(lines.problems); return; }
+    setProblems({});
+    setPending(true);
+    try {
+      const res = await saveAdjustmentAction({
+        companyId, id: v.id, requestId: v.id ? undefined : intent.get(), warehouseId: v.warehouseId, reason: v.reason, note: v.note,
+        lines: lines.lines.map((l) => ({ ...l, reason: (l.reason || undefined) as AdjustmentReason | undefined })),
+      }).catch(() => undefined);
+      if (!res) { setErrors(docErrors(undefined, true)); return; }
+      if (!res.ok) {
+        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict") }); return; }
+        setErrors(docErrors(res)); return;
+      }
+      setErrors(NO_ERRORS);
+      intent.reset();
+      const d = res.data as { id: string; number: string };
+      if (v.id) { setSaved(t("saved", { number: d.number })); router.refresh(); }
+      else router.push(hrefWithBranch(`/${companyId}/inventory/write-offs/${d.id}`, wh?.branchId ?? null));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (warehouses.length === 0) return <Text>{tc("noWarehouse")}</Text>;
+  return (
+    <Form onSubmit={submit}>
+      <Card>
+        <Stack>
+          <Columns>
+            <Select label={tc("warehouse")} value={v.warehouseId} disabled={!canSave} error={errors.fields.warehouse_id} onChange={(e) => setV({ ...v, warehouseId: e.target.value })}
+              options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
+            <Select label={t("reason")} value={v.reason} disabled={!canSave} error={errors.fields.reason} onChange={(e) => setV({ ...v, reason: e.target.value as AdjustmentReason })}
+              options={ADJUSTMENT_REASONS.map((r) => ({ value: r, label: t(`reasons.${r}`) }))} />
+          </Columns>
+          <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave} error={errors.fields.note}
+            hint={v.reason === "other" ? t("otherNote") : undefined} onChange={(e) => setV({ ...v, note: e.target.value })} />
+        </Stack>
+      </Card>
+      <Card>
+        <Stack>
+          <Heading>{tc("lines")}</Heading>
+          <DocLinesEditor companyId={companyId} branchId={wh?.branchId ?? null} warehouseId={v.warehouseId} lines={v.lines} withReason
+            onChange={(lines) => setV({ ...v, lines })} problems={problems} serverErrors={errors.lines} disabled={!canSave} label={tc("lines")} />
+        </Stack>
+      </Card>
+      <ErrorAlert error={errors.form} />
+      {saved ? <Text>{saved}</Text> : null}
+      {canSave ? (
+        <StickyBar>
+          <Row><Button variant="primary" type="submit" pending={pending} pendingLabel={t("saving")} disabled={v.lines.length === 0}>{t("save")}</Button></Row>
+        </StickyBar>
+      ) : null}
+    </Form>
+  );
+}

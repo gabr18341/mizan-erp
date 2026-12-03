@@ -1,0 +1,109 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Form } from "@/components/ui/Form";
+import { ItemPicker } from "@/components/ui/ItemPicker";
+import { RadioGroup, Select, Textarea } from "@/components/ui/inputs";
+import { Chip, List } from "@/components/ui/List";
+import { Row, Stack } from "@/components/ui/layout";
+import { Text } from "@/components/ui/text";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import type { CategoryRow } from "@/types/inventory";
+import type { WarehouseOption } from "@/types/stock";
+import { startCountAction } from "../../actions";
+import { isConflict, NO_ERRORS, useDocErrors, useIntentKey, useItemSearch } from "./doc-client";
+import type { DocErrors } from "./doc-client";
+import { nameOf } from "./stock-format";
+
+type Scope = "all" | "category" | "items";
+
+/** Starts a count of one warehouse (stock_count_start): all its stock, one category (and sub-categories) or chosen items. */
+export function CountStart({ companyId, warehouses, branchNames, categories, defaultWarehouseId, preview }: {
+  companyId: string; warehouses: WarehouseOption[]; branchNames: Record<string, string>; categories: CategoryRow[]; defaultWarehouseId: string;
+  preview?: { errors?: DocErrors; scope?: Scope };
+}) {
+  const t = useTranslations("inventory.stock.counts");
+  const tc = useTranslations("inventory.stock.common");
+  const locale = useLocale();
+  const ui = useUiMessages();
+  const router = useRouter();
+  const docErrors = useDocErrors();
+  const intent = useIntentKey();
+  const [warehouseId, setWarehouseId] = useState(defaultWarehouseId);
+  const [scope, setScope] = useState<Scope>(preview?.scope ?? "all");
+  const [categoryId, setCategoryId] = useState("");
+  const [items, setItems] = useState<{ id: string; label: string }[]>([]);
+  const [note, setNote] = useState("");
+  const [pending, setPending] = useState(false);
+  const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
+  const wh = warehouses.find((w) => w.id === warehouseId);
+  const search = useItemSearch(companyId, wh?.branchId ?? null);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (pending) return;
+    setPending(true);
+    try {
+      const res = await startCountAction({
+        companyId, warehouseId, requestId: intent.get(), note,
+        categoryId: scope === "category" && categoryId ? categoryId : undefined, itemIds: scope === "items" && items.length ? items.map((i) => i.id) : undefined,
+      }).catch(() => undefined);
+      if (!res) { setErrors(docErrors(undefined, true)); return; }
+      if (!res.ok) {
+        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict") }); return; }
+        setErrors(docErrors(res)); return;
+      }
+      intent.reset();
+      router.push(hrefWithBranch(`/${companyId}/inventory/counts/${(res.data as { id: string }).id}`, wh?.branchId ?? null));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (warehouses.length === 0) return <Text>{tc("noWarehouse")}</Text>;
+  const scopeError = errors.fields.scope ?? errors.fields.item_ids ?? errors.fields.category_id;
+  return (
+    <Card>
+      <Form onSubmit={submit}>
+        <Select label={tc("warehouse")} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} error={errors.fields.warehouse_id}
+          options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
+        <RadioGroup legend={t("scope.label")} name="count-scope" value={scope} onChange={(v) => setScope(v as Scope)}
+          options={[{ value: "all", label: t("scope.all") }, { value: "category", label: t("scope.category") }, { value: "items", label: t("scope.items") }]}
+          errors={[scopeError]} />
+        {scope === "category" ? (
+          <Select label={t("category")} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+            <option value="">{t("chooseCategory")}</option>
+            {categories.filter((c) => c.isActive).map((c) => <option key={c.id} value={c.id}>{nameOf(c, locale)}</option>)}
+          </Select>
+        ) : null}
+        {scope === "items" ? (
+          <Stack>
+            <ItemPicker label={tc("addItem")} hint={tc("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
+              onPick={(o) => { if (!items.some((i) => i.id === o.id)) setItems([...items, { id: o.id, label: o.primary }]); search.setQuery(""); }}
+              onEnter={(q) => void search.exact(q).then((it) => { if (it && !items.some((i) => i.id === it.id)) setItems([...items, { id: it.id, label: nameOf(it, locale) }]); search.setQuery(""); })}
+              loading={search.loading} loadingLabel={tc("searching")} emptyLabel={tc("noItem")} countLabel={ui.pickerCount} />
+            {items.length ? (
+              <List variant="chips">
+                {items.map((i) => <Chip key={i.id} removeLabel={tc("removeLine", { item: i.label })} onRemove={() => setItems(items.filter((x) => x.id !== i.id))}>{i.label}</Chip>)}
+              </List>
+            ) : <Text variant="meta">{t("noItems")}</Text>}
+          </Stack>
+        ) : null}
+        <Textarea label={tc("docNote")} value={note} maxLength={400} rows={2} onChange={(e) => setNote(e.target.value)} />
+        <Alert tone="info">{t("capHint")} {t("openHint")}</Alert>
+        <ErrorAlert error={errors.form} />
+        <Row>
+          <Button variant="primary" type="submit" pending={pending} pendingLabel={t("starting")}
+            disabled={(scope === "category" && !categoryId) || (scope === "items" && items.length === 0)}>{t("start")}</Button>
+        </Row>
+      </Form>
+    </Card>
+  );
+}

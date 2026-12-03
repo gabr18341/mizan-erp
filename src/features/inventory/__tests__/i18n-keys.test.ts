@@ -14,7 +14,8 @@ const get = (m: unknown, key: string): unknown => key.split(".").reduce<unknown>
 
 function used(): { file: string; key: string }[] {
   const out: { file: string; key: string }[] = [];
-  for (const file of ROOTS.flatMap(files)) {
+  // the stock document files (T003 9b) use several namespaces per file: stock-i18n.test.ts checks them
+  for (const file of ROOTS.flatMap(files).filter((f) => !/[\\/](stock|transfers|counts|write-offs|opening)[\\/]/.test(f))) {
     const src = readFileSync(file, "utf8");
     const ns: Record<string, string> = {};
     for (const m of src.matchAll(/const (\w+) = (?:await )?(?:useTranslations|getTranslations)\("([^"]+)"\)/g)) ns[m[1]] = m[2];
@@ -32,6 +33,6 @@ describe.each([["ar", ar], ["en", en]])("inventory messages (%s)", (_name, messa
   });
   it("keeps the cost sentences out of the client namespaces", () => {
     const text = JSON.stringify({ ...messages, inventoryCost: undefined });
-    expect(text).not.toMatch(/متوسط التكلفة|آخر تكلفة|Average cost|Last cost/);
+    expect(text).not.toMatch(/متوسط التكلفة|آخر تكلفة|تكلفة الوحدة|Average cost|Last cost|Unit cost/);
   });
 });

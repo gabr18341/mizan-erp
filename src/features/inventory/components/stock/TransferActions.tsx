@@ -1,0 +1,190 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { DataTable } from "@/components/ui/DataTable";
+import { ConfirmDialog } from "@/components/ui/dialogs";
+import { Form } from "@/components/ui/Form";
+import { QuantityInput } from "@/components/ui/QuantityInput";
+import { TextInput } from "@/components/ui/inputs";
+import { List, ListItem } from "@/components/ui/List";
+import { Row, Stack } from "@/components/ui/layout";
+import { Heading, Text } from "@/components/ui/text";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import type { Warning } from "@/lib/actions/result";
+import type { ApproverOption, Me } from "@/types/stock";
+import { cancelTransferAction, receiveTransferAction, sendTransferAction } from "../../actions";
+import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
+import { receivePlan, shortageContext, shortagePath } from "./stock-model";
+import type { ReceiveProblem } from "./stock-model";
+import { fmtNum } from "./stock-format";
+
+const StockApproval = dynamic(() => import("./StockApproval").then((m) => m.StockApproval), { ssr: false });
+
+export type ReceiveRow = { lineId: string; lineNo: number; item: string; unit: string; sent: string; decimals: number };
+
+/** Draft: send / cancel. Sent: cancel (source side) and the receipt (destination side). Every button relies on the RPC's refusal. */
+export function TransferActions({ companyId, transfer, me, canSend, canReceive, rows, approvers, names, preview }: {
+  companyId: string;
+  transfer: { id: string; number: string; status: "draft" | "sent" | "received" | "cancelled"; from: string; to: string; lineCount: number };
+  me: Me | null; canSend: boolean; canReceive: boolean; rows: ReceiveRow[]; approvers: ApproverOption[];
+  names: { lines: string };
+  preview?: { entries?: Record<string, { text: string; note: string }>; approval?: boolean; tried?: boolean };
+}) {
+  const t = useTranslations("inventory.stock.transfers");
+  const tc = useTranslations("inventory.stock.common");
+  const ui = useUiMessages();
+  const router = useRouter();
+  const docErrors = useDocErrors();
+  const intent = useIntentKey();
+  const [dialog, setDialog] = useState<"send" | "cancel" | null>(null);
+  const [reason, setReason] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ text: string; data?: unknown; warnings?: Warning[] } | null>(null);
+  const [entries, setEntries] = useState<Record<string, { text: string; note: string }>>(preview?.entries ?? {});
+  const [tried, setTried] = useState(preview?.tried ?? false);
+  const [approval, setApproval] = useState(preview?.approval ?? false);
+  const [lineErrors, setLineErrors] = useState<Record<number, string>>({});
+
+  const plan = receivePlan(rows.map((r) => ({ lineId: r.lineId, sent: r.sent, decimals: r.decimals })), entries);
+  const shortRows = rows.filter((r) => plan.short.includes(r.lineId));
+  const path = me ? shortagePath(me) : "approval";
+
+  async function act(kind: "send" | "cancel") {
+    setPending(true); setError(null);
+    try {
+      const res = await (kind === "send" ? sendTransferAction({ companyId, transferId: transfer.id }) : cancelTransferAction({ companyId, transferId: transfer.id, reason })).catch(() => undefined);
+      if (!res) { setError(docErrors(undefined, true).form); return; }
+      if (!res.ok) { setError(docErrors(res).form); return; }
+      const d = res.data as { alreadyDone?: boolean; auto_received?: boolean };
+      setDialog(null);
+      setDone({ text: d.alreadyDone ? t("alreadyDone") : kind === "cancel" ? t("cancelled") : d.auto_received ? t("autoReceived") : t("sent"), data: res.data, warnings: res.warnings });
+      router.refresh();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  /** The receipt, with the shortage approver's token when there is one. Returns an error sentence, or null when done. */
+  async function receive(token?: string): Promise<string | null> {
+    if (!plan.ok) return null;
+    setPending(true);
+    try {
+      const res = await receiveTransferAction({ companyId, transferId: transfer.id, requestId: intent.get(), lines: plan.lines, approvalToken: token }).catch(() => undefined);
+      if (!res) return docErrors(undefined, true).form;
+      if (!res.ok) {
+        if (isConflict(res)) { intent.reset(); return tc("requestConflict"); }
+        if (res.code === "APPROVAL_REQUIRED" && !token) { setApproval(true); return null; }
+        const e = docErrors(res);
+        setLineErrors(Object.fromEntries(Object.entries(e.lines).map(([n, m]) => [Number(n), m])));
+        return e.form;
+      }
+      intent.reset();
+      setApproval(false);
+      const d = res.data as { shortage?: boolean };
+      setDone({ text: d.shortage ? t("receivedShort", { lines: tc("lineCount", { count: shortRows.length }) }) : t("received"), data: res.data, warnings: res.warnings });
+      router.refresh();
+      return null;
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function submitReceipt(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setTried(true); setError(null);
+    if (!plan.ok || pending) return;
+    if (plan.short.length > 0 && path === "approval") { setApproval(true); return; }
+    setError(await receive());
+  }
+
+  const problemText = (lineId: string): string | undefined => {
+    const p = (plan.ok ? undefined : plan.problems[lineId]) as ReceiveProblem | undefined;
+    if (!p || !tried) return undefined;
+    if (p === "missing" || p === "exceeds" || p === "noteRequired") return tc(`problems.${p}`);
+    return undefined; // a malformed number is shown under its own field (QuantityInput)
+  };
+
+  return (
+    <Stack>
+      {done ? <Alert tone="success">{done.text}</Alert> : null}
+      {done ? <DocWarnings data={done.data} warnings={done.warnings} /> : null}
+      {!done && transfer.status === "draft" && canSend ? (
+        <Row>
+          <Button variant="primary" onClick={() => { setError(null); setDialog("send"); }}>{t("send")}</Button>
+          <Button variant="danger" onClick={() => { setError(null); setDialog("cancel"); }}>{t("cancel")}</Button>
+        </Row>
+      ) : null}
+      {!done && transfer.status === "sent" && canSend ? <Row><Button variant="danger" onClick={() => setDialog("cancel")}>{t("cancel")}</Button></Row> : null}
+      {!done && transfer.status === "sent" && !canReceive ? <Text variant="meta">{t("waitingReceive", { to: transfer.to })}</Text> : null}
+
+      {!done && transfer.status === "sent" && canReceive ? (
+        <Card>
+          <Form onSubmit={submitReceipt}>
+            <Heading>{t("receiveTitle")}</Heading>
+            <Text>{t("receiveIntro", { from: transfer.from })}</Text>
+            <Row>
+              <Button onClick={() => setEntries(Object.fromEntries(rows.map((r) => [r.lineId, { text: r.sent, note: entries[r.lineId]?.note ?? "" }])))}>{t("allAsSent")}</Button>
+            </Row>
+            <DataTable editable label={t("receiveTitle")} rows={rows} rowKey={(r) => r.lineId}
+              rowError={(r) => problemText(r.lineId) ?? lineErrors[r.lineNo]} errorSummary={ui.tableErrors}
+              columns={[
+                { key: "item", header: tc("item"), kind: "name", cell: (r) => r.item },
+                { key: "sent", header: t("sentQty"), kind: "num", cell: (r) => `${fmtNum(r.sent)} ${r.unit}` },
+                {
+                  key: "received", header: t("receivedQty"), cell: (r) => (
+                    <QuantityInput labelHidden label={`${t("receivedQty")} — ${r.item}`} value={entries[r.lineId]?.text ?? ""} unit={r.unit} decimals={r.decimals} messages={ui.quantity}
+                      onChange={(text) => setEntries({ ...entries, [r.lineId]: { text, note: entries[r.lineId]?.note ?? "" } })} />
+                  ),
+                },
+                {
+                  key: "note", header: tc("note"), cell: (r) => (
+                    <TextInput labelHidden label={`${tc("note")} — ${r.item}`} value={entries[r.lineId]?.note ?? ""} maxLength={400}
+                      onChange={(e) => setEntries({ ...entries, [r.lineId]: { text: entries[r.lineId]?.text ?? "", note: e.target.value } })} />
+                  ),
+                },
+              ]} />
+            {plan.short.length > 0 ? (
+              <Alert tone="warning">
+                {t("shortIntro", { lines: tc("lineCount", { count: plan.short.length }), from: transfer.from })} {path === "self" ? t("shortSelf") : null}
+              </Alert>
+            ) : null}
+            <Text variant="meta">{tc("retrySafe")}</Text>
+            <ErrorAlert error={error} />
+            <Row><Button variant="primary" type="submit" pending={pending} pendingLabel={t("receiving")}>{t("receive")}</Button></Row>
+          </Form>
+        </Card>
+      ) : null}
+
+      {!(transfer.status === "sent" && canReceive) ? <ErrorAlert error={dialog ? null : error} /> : null}
+
+      <ConfirmDialog open={dialog === "send"} title={t("sendTitle")} onClose={() => setDialog(null)} onConfirm={() => void act("send")} confirmLabel={t("send")}
+        cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}>
+        <Text>{t("sendConfirm", { lines: names.lines, from: transfer.from, to: transfer.to })}</Text>
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog === "cancel"} title={t("cancelTitle")} onClose={() => { setDialog(null); setReason(""); }} onConfirm={() => void act("cancel")}
+        confirmLabel={t("cancel")} cancelLabel={tc("back")} tone="danger" pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}
+        reason={{ label: t("cancelReason"), value: reason, onChange: setReason }}>
+        <Text>{transfer.status === "sent" ? t("cancelSent", { from: transfer.from }) : t("cancelDraft")}</Text>
+      </ConfirmDialog>
+      {approval ? (
+        <StockApproval open title={t("approveShortage", { number: transfer.number })} companyId={companyId} approvers={approvers}
+          context={shortageContext(transfer.id)} onToken={(token) => receive(token)} onClose={() => setApproval(false)}>
+          <Text>{t("shortIntro", { lines: tc("lineCount", { count: shortRows.length }), from: transfer.from })}</Text>
+          <List>
+            {shortRows.map((r) => (
+              <ListItem key={r.lineId}>{t("shortLine", { item: r.item, sent: fmtNum(r.sent), unit: r.unit, received: fmtNum(entries[r.lineId]?.text ?? "0") })}{entries[r.lineId]?.note ? ` — ${entries[r.lineId]?.note}` : ""}</ListItem>
+            ))}
+          </List>
+        </StockApproval>
+      ) : null}
+    </Stack>
+  );
+}

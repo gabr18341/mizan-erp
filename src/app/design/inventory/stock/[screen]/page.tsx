@@ -1,0 +1,96 @@
+import { getTranslations } from "next-intl/server";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { AppShell } from "@/components/AppShell";
+import { DesignGate } from "@/components/DesignGate";
+import {
+  CountDocView, CountListView, CountNewView, OpeningDocView, OpeningListView, OpeningRestrictedView, toEditorLines, TransferDocView, TransferListView, TransferNewView,
+  WriteOffDocView, WriteOffListView, WriteOffNewView,
+} from "@/features/inventory/components/stock/views";
+import type { ShellData } from "@/types/platform";
+import { sampleRate } from "../../../accounting-sample";
+import { sampleCategories } from "../../../inventory-sample";
+import { sampleShell } from "../../../sample";
+import {
+  ownerCtx, sampleAdjustments, sampleApprovers, sampleCountOpen, sampleCountPosted, sampleCounts, sampleCountSubmitted, sampleNames, sampleOpening, sampleOpenings,
+  sampleReversal, sampleTransferDraft, sampleTransferReceived, sampleTransfers, sampleTransferSent, sampleWarehouses, sampleWriteOffDraft, sampleWriteOffPosted,
+  sampleWriteOffReversed, storeCtx, storeWarehouses, W,
+} from "../../../stock-sample";
+
+/** Stock document previews with sample data (T003 9b), one per screen and state; see SCREENS for the names. */
+export default function StockPreview({ params, searchParams }: PageProps<"/design/inventory/stock/[screen]">) {
+  return (
+    <Suspense fallback={null}>
+      <DesignGate>
+        <Body params={params} searchParams={searchParams} />
+      </DesignGate>
+    </Suspense>
+  );
+}
+
+const storeShell: ShellData = {
+  ...sampleShell, role: "storekeeper", allBranches: false, branches: sampleShell.branches.filter((b) => storeCtx.accessible !== "all" && storeCtx.accessible.has(b.id)),
+  can: { ...sampleShell.can, costView: false, stockAdjust: false, stockCountPost: false, stockOpening: false, accounts: false, journal: false, reports: false, periods: false, opening: false, settings: false, members: false },
+};
+
+async function Body({ params, searchParams }: { params: Promise<{ screen: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ screen }, sp] = await Promise.all([params, searchParams]);
+  const cost = await getTranslations("inventoryCost.opening");
+  const costLabels = { unitCost: cost("unitCost"), value: cost.raw("value") as string };
+  const linesOf = (d: typeof sampleTransferDraft) => toEditorLines(d.lines, sampleNames, "ar");
+  const as = sp.as === "store" ? "store" : "owner";
+  const shell = as === "store" ? storeShell : sampleShell;
+  const ctx = as === "store" ? storeCtx : ownerCtx;
+  const SCREENS: Record<string, () => Promise<React.ReactNode> | React.ReactNode> = {
+    transfers: () => TransferListView({ ctx, rows: sampleTransfers, names: sampleNames, tab: "all" }),
+    "transfer-new": () => TransferNewView({
+      ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, defaultWarehouseId: as === "store" ? W.kh : W.main,
+      initial: sp.error ? { sourceWarehouseId: W.main, destWarehouseId: W.kh, staged: false, note: "", lines: linesOf(sampleTransferSent).map((l, i) => (i === 1 ? { ...l, qty: "40,5" } : i === 2 ? { ...l, qty: "60", batchId: "", trackBatches: true } : l)) } : undefined,
+      preview: sp.error ? { problems: { [sampleTransferSent.lines[1].id]: "comma", [sampleTransferSent.lines[2].id]: "batch" } } : undefined,
+    }),
+    "transfer-draft": () => TransferDocView({ ctx, doc: sampleTransferDraft, names: sampleNames, warehouses: sampleWarehouses, approvers: [] }),
+    "transfer-receive": () => TransferDocView({
+      ctx: storeCtx, doc: sampleTransferSent, names: sampleNames, warehouses: [], approvers: sampleApprovers.slice(0, 1),
+      preview: { actions: sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : undefined },
+    }),
+    "transfer-received": () => TransferDocView({ ctx, doc: sampleTransferReceived, names: sampleNames, warehouses: [], approvers: [] }),
+    counts: () => CountListView({ ctx, rows: sampleCounts, names: sampleNames, categories: sampleCategories, tab: "open" }),
+    "count-new": () => CountNewView({ ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, categories: sampleCategories, defaultWarehouseId: as === "store" ? W.kh : W.main,
+      preview: sp.error ? { scope: "category", errors: { form: null, fields: { scope: "في النطاق صنف على جرد آخر مفتوح في هذا المخزن — اعتمد ذلك الجرد أو ألغِه، أو غيّر النطاق" }, lines: {}, rows: {} } } : undefined }),
+    "count-sheet": () => CountDocView({ ctx: storeCtx, doc: sampleCountOpen, names: sampleNames, categories: sampleCategories,
+      preview: sp.error ? { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7,25" }, problems: true } : { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7.250" } } }),
+    "count-review": () => CountDocView({ ctx, doc: sampleCountSubmitted, names: sampleNames, categories: sampleCategories }),
+    "count-posted": () => CountDocView({ ctx, doc: sampleCountPosted, names: sampleNames, categories: sampleCategories }),
+    "write-offs": () => WriteOffListView({ ctx, rows: sampleAdjustments, names: sampleNames, tab: "all" }),
+    "write-off-new": () => WriteOffNewView({ ctx, warehouses: sampleWarehouses, defaultWarehouseId: W.main,
+      initial: { warehouseId: W.main, reason: "expired", note: "", lines: toEditorLines(sampleWriteOffDraft.lines, sampleNames, "ar", "expired") } }),
+    "write-off-draft": () => WriteOffDocView({ ctx: as === "store" ? { ...storeCtx, branch: null, accessible: new Set([sampleWriteOffDraft.branchId]) } : ctx, doc: sampleWriteOffDraft, names: sampleNames, warehouses: sampleWarehouses, approvers: sampleApprovers,
+      preview: { approval: sp.approval === "1" ? "post" : undefined, stale: sp.stale === "1" } }),
+    "write-off-posted": () => WriteOffDocView({ ctx, doc: sampleWriteOffPosted, names: sampleNames, warehouses: [], approvers: sampleApprovers, preview: { replayed: sp.replayed === "1" } }),
+    "write-off-reversed": () => WriteOffDocView({ ctx, doc: sampleWriteOffReversed, names: sampleNames, warehouses: [], approvers: [] }),
+    reversal: () => WriteOffDocView({ ctx, doc: sampleReversal, names: sampleNames, warehouses: [], approvers: [] }),
+    opening: () => OpeningListView({ ctx, rows: sampleOpenings, warehouses: sampleWarehouses, cost: costLabels,
+      preview: sp.state === "errors" ? {
+        rows: [
+          { key: "a", warehouseCode: "MAIN", itemCode: "SUG1", unit: "كرتونة", qty: "10", unitCost: "26500", batchNo: "", expiryDate: "" },
+          { key: "b", warehouseCode: "MAIN", itemCode: "MLK1", unit: "حبة", qty: "60", unitCost: "1850", batchNo: "", expiryDate: "" },
+          { key: "c", warehouseCode: "KH", itemCode: "RICE5", unit: "حبة", qty: "40", unitCost: "8200", batchNo: "", expiryDate: "" },
+        ],
+        check: { signature: JSON.stringify([
+          { warehouse_code: "MAIN", item_code: "SUG1", unit: "كرتونة", qty: "10", unit_cost: "26500" },
+          { warehouse_code: "MAIN", item_code: "MLK1", unit: "حبة", qty: "60", unit_cost: "1850" },
+          { warehouse_code: "KH", item_code: "RICE5", unit: "حبة", qty: "40", unit_cost: "8200" },
+        ]), valid: false, rows: 3, items: 3, entryDate: "2026-01-01", truncated: false, count: 2,
+        errors: { 2: { batch_no: "هذا الصنف يتتبع التشغيلات — اختر التشغيلة" }, 3: { item: "لهذا الصنف مخزون افتتاحي في هذا المخزن من قبل — صحّحه بجرد" } } },
+      } : sp.state === "applied" ? { applied: { id: sampleOpening.id, rows: 3, value: "1180500" } } : undefined }),
+    "opening-doc": () => OpeningDocView({ ctx, doc: sampleOpening, names: sampleNames, preview: { open: sp.undo === "1", error: sp.undo === "1" && sp.refused ? "تحرّك صنف من هذا المستند بعده (بيع أو تحويل أو جرد) — لا يمكن التراجع" : undefined } }),
+    "opening-restricted": () => OpeningRestrictedView(),
+  };
+  const render = SCREENS[screen];
+  if (!render) notFound();
+  return (
+    <AppShell data={shell} rate={sampleRate}>
+      {await render()}
+    </AppShell>
+  );
+}

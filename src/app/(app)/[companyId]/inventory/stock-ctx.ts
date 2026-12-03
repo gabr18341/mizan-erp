@@ -1,0 +1,49 @@
+import { getLocale } from "next-intl/server";
+import { z } from "zod";
+import { nameOf } from "@/features/inventory/components/format";
+import type { StockCtx } from "@/features/inventory/components/stock/views";
+import { stockService } from "@/features/inventory/service";
+import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
+import type { ShellData } from "@/types/platform";
+import type { WarehouseOption } from "@/types/stock";
+import { getShell } from "../shell-data";
+
+export type Area = "transfers" | "counts" | "writeOffs" | "opening";
+type Sp = Record<string, string | string[] | undefined>;
+
+/** Who may open each document area (permission hints; RLS and the RPCs decide). Opening stock needs both permissions (owner decision). */
+export function canOpen(shell: ShellData, area: Area): boolean {
+  const c = shell.can;
+  if (area === "transfers" || area === "writeOffs") return c.stockTransfer || c.stockAdjust;
+  if (area === "counts") return c.stockCount || c.stockCountPost;
+  return c.stockOpening && c.costView;
+}
+
+/** The shell, the caller's membership and the current branch (R42) for a document page; null = no access to this area. */
+export async function stockCtx(companyId: string, sp: Sp, area: Area): Promise<{ shell: ShellData; ctx: StockCtx } | null> {
+  const shell = await getShell(companyId);
+  if (!shell || !canOpen(shell, area)) return null;
+  const [me, locale] = await Promise.all([stockService.me(companyId), getLocale()]);
+  const c = shell.can;
+  return {
+    shell,
+    ctx: {
+      companyId, me, branch: currentBranchId(sp, shell.branches),
+      branchNames: Object.fromEntries(shell.branches.map((b) => [b.id, nameOf(b, locale)])),
+      accessible: new Set(shell.branches.filter((b) => b.isActive).map((b) => b.id)),
+      can: { transfer: c.stockTransfer, count: c.stockCount, countPost: c.stockCountPost, adjust: c.stockAdjust, opening: c.stockOpening, costView: c.costView },
+    },
+  };
+}
+
+/** A document's own branch field starts from the current branch (never "all branches"): its first warehouse. */
+export function defaultWarehouse(warehouses: WarehouseOption[], shell: ShellData, ctx: StockCtx): string {
+  const branch = documentBranchId(ctx.branch, shell.branches);
+  return (warehouses.find((w) => w.branchId === branch) ?? warehouses[0])?.id ?? "";
+}
+
+export const isUuid = (id: string) => z.uuid().safeParse(id).success;
+export const tabOf = <T extends string>(sp: Sp, allowed: readonly T[], fallback: T): T => {
+  const v = Array.isArray(sp.tab) ? sp.tab[0] : sp.tab;
+  return (allowed as readonly string[]).includes(v ?? "") ? (v as T) : fallback;
+};

@@ -1,0 +1,22 @@
+import { Suspense } from "react";
+import { NoPermission } from "@/components/NoPermission";
+import { CountListView } from "@/features/inventory/components/stock/views";
+import { inventoryService, stockService } from "@/features/inventory/service";
+import { stockCtx, tabOf } from "../stock-ctx";
+
+export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/counts">) {
+  return <Suspense fallback={null}><Body params={params} searchParams={searchParams} /></Suspense>;
+}
+
+async function Body({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId }, sp] = await Promise.all([params, searchParams]);
+  const loaded = await stockCtx(companyId, sp, "counts");
+  if (!loaded) return <NoPermission />;
+  const tab = tabOf(sp, ["open", "done"] as const, "open");
+  const [rows, names, categories] = await Promise.all([
+    stockService.counts(companyId, { branchId: loaded.ctx.branch ?? undefined, status: tab === "open" ? ["in_progress", "submitted"] : ["posted", "cancelled"], limit: 100 }),
+    stockService.names(companyId, { itemIds: [], batchIds: [] }),
+    inventoryService.listCategories(companyId),
+  ]);
+  return <CountListView ctx={loaded.ctx} rows={rows} names={names} categories={categories} tab={tab} />;
+}
