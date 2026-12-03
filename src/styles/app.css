@@ -288,3 +288,24 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-date__pick { flex: none; width: 48px; justify-content: center; padding: 0; }
 .mz-date__native { position: absolute; inset-block: 0; inset-inline-end: 0; width: 48px; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; }
 .mz-date__native:disabled { cursor: not-allowed; }
+
+/* ---- shared components added for the stock documents (T003 9b) ---- */
+/* Tabs: views of a list as links; the current one is underlined and bold, not only coloured */
+.mz-tabs { display: flex; gap: var(--space-1); overflow-x: auto; border-block-end: 1px solid var(--rule); scrollbar-width: thin; }
+.mz-tabs__tab { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-4); color: var(--muted); text-decoration: none; white-space: nowrap; border-block-end: 3px solid transparent; }
+.mz-tabs__tab:hover { color: var(--ink); }
+.mz-tabs__tab:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-tabs__tab.is-active { color: var(--ink); font-weight: 700; border-block-end-color: var(--nile-link); }
+.mz-tabs__count { min-width: 22px; padding: 0 6px; border: 1px solid var(--edge); border-radius: 11px; font-size: 12px; text-align: center; color: var(--ink); }
+
+/* Document header: number + status, facts, the steps so far */
+.mz-doc-head { display: flex; flex-direction: column; gap: var(--space-3); }
+.mz-doc-head__title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.mz-doc-head__title .mz-h-page { margin: 0; overflow-wrap: anywhere; }
+.mz-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.mz-timeline__step { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--rule); }
+.mz-timeline__label { font-weight: 600; }
+.mz-timeline__who, .mz-timeline__when { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .mz-timeline { flex-direction: column; }
+}

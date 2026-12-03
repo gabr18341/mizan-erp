@@ -92,8 +92,20 @@ localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }
 - `Restricted { title }` what a section shows instead of data the member may not see (it never receives the data); `Warnings { warnings, unavailable }` the warnings of an RPC: `null` (a replayed request) says they are not available, `[]` or `undefined` shows nothing.
 - `Alert tone="success"` now has its own look (a check mark), distinct from info.
 
-## Tabs
-Not built: nothing in T003 needs it. Add it here, with tests and a README entry, when a screen does.
+## Tabs and the document header (T003 9b)
+- `Tabs { label, items: { id, label, href, count? }[], active }` (`Tabs.tsx`, server-safe): views of one list as links (the view is
+  in the URL, e.g. `?tab=incoming`, so the server reads it and it works before JavaScript). The current one has `aria-current="page"`
+  and is underlined and bold; on a phone the row scrolls sideways.
+- `DocumentHeader { eyebrow?, title, status: { tone, label }, meta?, timeline: { key, label, who?, when? }[], timelineLabel, links?, actions? }`
+  (`DocumentHeader.tsx`, server-safe): the top of a stock document. The number is the page h1 with a `StatusBadge`; `meta` is a
+  `DescriptionList` of facts; `timeline` is an ordered list of the steps so far (created, sent, received, posted, reversed, cancelled)
+  with who and when already formatted by the caller; `links` names related documents (a reversal and the original it reverses).
+- `ApprovalDialog` gained `approver?: { label, options, value, onChange, error?, emptyMessage? }` (who approves; no option shows
+  `emptyMessage` and turns approving off) and `children` (what is being approved, shown before the PIN). `FormDialog` gained
+  `submitDisabled?` (default off: unchanged markup).
+- `DateInput` (m5-1): a day from the platform's picker is checked like a typed one (`nativeDatePick` in `@/lib/date/dates`: outside
+  min/max it is shown with its error and not given to the parent; a year still being typed, 0002, is unfinished). After a pick, focus
+  goes back to the calendar button (the opener) only when the native control had focus and is not being typed into (no showPicker).
 
 ## Formatting, one place each
 Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/one/two/few/many/other). Money: `Amount`

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { dateProblem, displayToIso, isoToDisplay, maskDateInput, todayIso } from "@/lib/date/dates";
+import { dateProblem, displayToIso, isoToDisplay, maskDateInput, nativeDatePick, todayIso } from "@/lib/date/dates";
 import type { DateProblem } from "@/lib/date/dates";
 import type { DateMessages } from "@/lib/hooks/useUiMessages";
 import { Icon } from "./Icon";
@@ -40,6 +40,9 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
   const noteId = `${id}-note`;
   const input = useRef<HTMLInputElement>(null);
   const native = useRef<HTMLInputElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  // the native control is being typed into (no showPicker: it was made reachable for the moment), so focus must stay on it (m5-1)
+  const typingNative = useRef(false);
   // what is in the field while it is not (yet) the value's own display, and the value it was sent as: a different value from the
   // parent (a reset filter, a loaded draft) replaces it (m4-1)
   const [typed, setTyped] = useState<{ text: string; for: string } | null>(null);
@@ -97,6 +100,7 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
     // the platform's own date control can be used; it goes back to hidden when it loses focus (m4-5)
     el.removeAttribute("aria-hidden");
     el.tabIndex = 0;
+    typingNative.current = true;
     el.focus();
     el.click();
   }
@@ -120,14 +124,22 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
           onCompositionEnd={(e) => take(maskDateInput(e.currentTarget.value))}
           onBlur={() => setShownError(problemOf(shown))}
         />
-        <button type="button" className="mz-btn mz-date__pick" onClick={openPicker} disabled={disabled} aria-label={`${messages.pick} — ${label}`}>
+        <button ref={button} type="button" className="mz-btn mz-date__pick" onClick={openPicker} disabled={disabled} aria-label={`${messages.pick} — ${label}`}>
           <Icon name="calendar" />
         </button>
         <input
           ref={native} type="date" className="mz-date__native" tabIndex={-1} aria-hidden="true" value={value} min={min} max={max} disabled={disabled}
           onClick={() => { try { native.current?.showPicker?.(); } catch { /* the platform opened its picker itself (iOS, Android) */ } }}
-          onChange={(e) => { setTyped(null); setShownError(undefined); onChange(e.target.value); input.current?.focus(); }}
-          onBlur={(e) => { e.currentTarget.setAttribute("aria-hidden", "true"); e.currentTarget.tabIndex = -1; }}
+          onChange={(e) => {
+            // a picked day is checked like a typed one (min/max, a year still being typed); focus goes back to the calendar button (the
+            // opener: no keyboard pops up on a phone) only when the native control had it and is not being typed into (m5-1)
+            const pick = nativeDatePick(e.target.value, { required, min, max });
+            setTyped(pick.value !== "" && pick.problem === null ? null : { text: pick.text, for: pick.value });
+            setShownError(pick.unfinished ? undefined : problemText(pick.problem, messages, min, max));
+            onChange(pick.value);
+            if (document.activeElement === e.currentTarget && !typingNative.current) button.current?.focus();
+          }}
+          onBlur={(e) => { e.currentTarget.setAttribute("aria-hidden", "true"); e.currentTarget.tabIndex = -1; typingNative.current = false; }}
         />
       </div>
       {name ? <input type="hidden" name={name} value={value} /> : null}

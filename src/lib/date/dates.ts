@@ -89,3 +89,18 @@ export function dateProblem(text: string, opts: { required?: boolean; min?: stri
   if (opts.max && iso > opts.max) return "max";
   return null;
 }
+
+/**
+ * A day coming from the platform's own date control (m5-1): checked like a typed one. A day outside min..max is shown (so the person
+ * sees what was picked) but not given to the parent, with its problem. A year below 1000 is a year still being typed into the native
+ * control on a browser without showPicker ("0002" after the first digit): unfinished, no value and no error yet.
+ */
+export function nativeDatePick(iso: string, opts: { required?: boolean; min?: string; max?: string }):
+  { value: string; text: string; problem: DateProblem; unfinished?: true } {
+  if (iso === "") return { value: "", text: "", problem: opts.required ? "required" : null };
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const text = parts ? `${parts[3]}/${parts[2]}/${parts[1]}` : isoToDisplay(iso);
+  if (/^0\d{3}-/.test(iso)) return { value: "", text, problem: null, unfinished: true };
+  const problem = dateProblem(text, opts);
+  return { value: problem ? "" : iso, text, problem };
+}

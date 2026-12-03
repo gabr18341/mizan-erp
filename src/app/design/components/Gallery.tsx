@@ -27,6 +27,8 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tag } from "@/components/ui/Tag";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { Tree } from "@/components/ui/Tree";
+import { DocumentHeader } from "@/components/ui/DocumentHeader";
+import { Tabs } from "@/components/ui/Tabs";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 
 type Item = { id: string; code: string; name: string; qty: string; cost: string; active: boolean };
@@ -46,7 +48,8 @@ const PICKER_ITEMS = [
 export function Gallery() {
   const [cost, setCost] = useState(true);
   const [kind, setKind] = useState("stock");
-  const [dialog, setDialog] = useState<"form" | "confirm" | "danger" | "approve" | "pending" | null>(null);
+  const [dialog, setDialog] = useState<"form" | "confirm" | "danger" | "approve" | "approver" | "pending" | null>(null);
+  const [approverId, setApproverId] = useState("m2");
   const [file, setFile] = useState("لم يُختر ملف");
   const [lines, setLines] = useState<Line[]>([{ id: "a", item: "سكر الأمل 1 كيلو", qty: "12", unit: "كرتونة" }, { id: "b", item: "أرز بسمتي 5 كيلو", qty: "", unit: "حبة" }]);
   const [query, setQuery] = useState("سك");
@@ -184,7 +187,26 @@ export function Gallery() {
       </Card>
 
       <Card>
+        <Stack>
+          <Heading>المستند: التبويبات والترويسة</Heading>
+          <Tabs label="التحويلات" active="incoming" items={[
+            { id: "outgoing", label: "صادرة", href: "/design/components?tab=outgoing" },
+            { id: "incoming", label: "واردة", href: "/design/components?tab=incoming", count: 3 },
+            { id: "drafts", label: "مسودات", href: "/design/components?tab=drafts" },
+          ]} />
+          <DocumentHeader eyebrow="إتلاف" title="ADJ-MAIN-12" status={{ tone: "posted", label: "منفّذ" }} timelineLabel="سجل المستند"
+            meta={[{ term: "المخزن", value: "المخزن الرئيسي" }, { term: "السبب", value: "منتهي الصلاحية" }]}
+            timeline={[
+              { key: "c", label: "أنشأه", who: "store@example.test", when: "03/12/2026 10:15" },
+              { key: "p", label: "نفّذه", who: "manager@example.test", when: "03/12/2026 11:00" },
+            ]}
+            links={[{ label: "مستند العكس ADR-MAIN-3", href: "/design/components" }]} />
+        </Stack>
+      </Card>
+
+      <Card>
         <Row>
+          <Button onClick={() => setDialog("approver")}>موافقة باختيار المعتمِد</Button>
           <Button onClick={() => setDialog("danger")}>نافذة خطرة بسبب</Button>
           <Button onClick={() => setDialog("form")}>نافذة نموذج</Button>
           <Button onClick={() => setDialog("pending")}>نافذة قيد الحفظ</Button>
@@ -206,6 +228,10 @@ export function Gallery() {
         <Text>سيُنشأ قيد عكسي ولا يمكن حذفه.</Text>
       </ConfirmDialog>
       <ApprovalDialog open={dialog === "approve"} title="موافقة المدير" description="الخصم أعلى من الحد المسموح" pinLabel="الرمز السري" submitLabel="وافق" cancelLabel="إلغاء" onApprove={close} onClose={close} />
+      <ApprovalDialog open={dialog === "approver"} title="موافقة على الإتلاف" pinLabel="رمز PIN للمعتمِد" submitLabel="وافق" cancelLabel="إلغاء" onApprove={close} onClose={close}
+        approver={{ label: "المعتمِد", value: approverId, onChange: setApproverId, options: [{ value: "m2", label: "manager@example.test — مدير فرع" }, { value: "m1", label: "owner@example.test — المالك" }] }}>
+        <Text>سكر الأمل 1 كيلو — 5 حبة (تالف)</Text>
+      </ApprovalDialog>
     </Stack>
   );
 }

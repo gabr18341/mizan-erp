@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { Alert } from "./Alert";
 import { runApproval } from "./approval";
 import { Field } from "./Field";
 import { FormDialog } from "./dialogs";
@@ -14,11 +15,18 @@ import { Text } from "./text";
  * when `onApprove` throws. Password managers are told not to save or fill it (a PIN is not the user's password): the 1Password,
  * LastPass and Bitwarden opt-out attributes, `autocomplete="off"`, and no `name` attribute.
  */
-export function ApprovalDialog({ open, title, description, pinLabel, requiredMessage, submitLabel, cancelLabel, onApprove, onClose, pending, error, fieldError, stall }: {
+/** Who approves: one of the members who may (the server checks again). With no option, `emptyMessage` is shown and approving is off. */
+export type ApproverChoice = { label: string; options: { value: string; label: string }[]; value: string; onChange: (value: string) => void; error?: string; emptyMessage?: string };
+
+export function ApprovalDialog({ open, title, description, pinLabel, requiredMessage, submitLabel, cancelLabel, onApprove, onClose, pending, error, fieldError, stall, approver, children }: {
   open: boolean; title: string; description?: string; pinLabel: string; /** Shown when the PIN is empty. */ requiredMessage?: string; submitLabel: string; cancelLabel: string;
   onApprove: (pin: string) => void | Promise<unknown>; onClose: () => void; pending?: boolean; error?: string | null; fieldError?: string;
   /** After a minute without an answer: say so and let the dialog close (see FormDialog). */
   stall?: DialogStall;
+  /** The approver to ask (stock documents: a member with inventory.adjust over the branch). */
+  approver?: ApproverChoice;
+  /** What is being approved (the lines of a write-off, the short lines of a transfer), shown before the PIN. */
+  children?: ReactNode;
 }) {
   const [pin, setPin] = useState("");
   const [empty, setEmpty] = useState(false);
@@ -30,8 +38,16 @@ export function ApprovalDialog({ open, title, description, pinLabel, requiredMes
   }
   const close = () => { setPin(""); setEmpty(false); onClose(); };
   return (
-    <FormDialog open={open} title={title} onClose={close} onSubmit={submit} pending={pending} error={error} submitLabel={submitLabel} cancelLabel={cancelLabel} stall={stall}>
+    <FormDialog open={open} title={title} onClose={close} onSubmit={submit} pending={pending} error={error} submitLabel={submitLabel} cancelLabel={cancelLabel} stall={stall}
+      wide={children !== undefined} submitDisabled={approver !== undefined && approver.options.length === 0}>
       {description ? <Text>{description}</Text> : null}
+      {children}
+      {approver && approver.options.length === 0 && approver.emptyMessage ? <Alert tone="warning">{approver.emptyMessage}</Alert> : null}
+      {approver && approver.options.length > 0 ? (
+        <Field as="select" label={approver.label} value={approver.value} onChange={(e) => approver.onChange(e.target.value)} error={approver.error}>
+          {approver.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </Field>
+      ) : null}
       <Field
         label={pinLabel} type="password" inputMode="numeric" autoComplete="off" dir="ltr" value={pin} onChange={(e) => setPin(e.target.value)}
         error={fieldError ?? (empty ? requiredMessage : undefined)}
