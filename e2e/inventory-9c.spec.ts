@@ -141,6 +141,65 @@ test.describe("inventory reports (previews)", () => {
   });
 });
 
+// C1 (fix round 1): the shared Switch and CellCheckbox are operated on the visible control, show the asked state at once (busy) and
+// settle to the server's answer; the preview has no session, so the server refuses (NOT_AUTHENTICATED) and the control goes back
+async function slowActions(page: import("@playwright/test").Page) {
+  await page.route("**/design/settings/inventory**", async (r) => {
+    if (r.request().method() === "POST") await new Promise((x) => setTimeout(x, 1500));
+    return r.fallback();
+  });
+}
+test.describe("settings controls: pointer, keyboard, pending, refusal (C1)", () => {
+  test("a permission cell: clicked, it shows the asked state at once and is busy; refused, it goes back with the error", async ({ page }) => {
+    await slowActions(page);
+    await page.goto("/design/settings/inventory");
+    const cell = page.getByRole("checkbox", { name: "رؤية التكلفة — كاشير", exact: true });
+    await expect(cell).not.toBeChecked();
+    await cell.click();
+    await expect(cell).toBeChecked();
+    await expect(cell).toHaveAttribute("aria-busy", "true");
+    await expect(page.getByRole("alert").filter({ hasText: "سجّل دخولك ثم أعد المحاولة" })).toHaveCount(1, { timeout: 10_000 });
+    await expect(cell).not.toBeChecked();
+    await expect(cell).not.toHaveAttribute("aria-busy", "true");
+  });
+  test("the switch: its visible track takes the pointer (hit-testing), a click flips it at once, refused it goes back", async ({ page }) => {
+    await slowActions(page);
+    await page.goto("/design/settings/inventory");
+    const sw = page.getByRole("switch", { name: "السماح بالرصيد السالب" });
+    await expect(sw).toBeChecked();
+    const track = page.locator(".mz-switch__track").first();
+    const box = (await track.boundingBox())!;
+    const hit = await page.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return el ? `${el.tagName}:${el.getAttribute("role") ?? ""}` : ""; }, [box.x + box.width / 2, box.y + box.height / 2]);
+    expect(hit).toBe("INPUT:switch");
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(sw).not.toBeChecked();
+    await expect(sw).toHaveAttribute("aria-busy", "true");
+    await expect(page.getByRole("alert").filter({ hasText: "سجّل دخولك ثم أعد المحاولة" })).toHaveCount(1, { timeout: 10_000 });
+    await expect(sw).toBeChecked();
+  });
+  test("the switch and a cell work from the keyboard (Space)", async ({ page }) => {
+    await slowActions(page);
+    await page.goto("/design/settings/inventory");
+    const sw = page.getByRole("switch", { name: "السماح بالرصيد السالب" });
+    await sw.focus();
+    await page.keyboard.press("Space");
+    await expect(sw).not.toBeChecked();
+    await expect(page.getByRole("alert").filter({ hasText: "سجّل دخولك ثم أعد المحاولة" })).toHaveCount(1, { timeout: 10_000 });
+    const cell = page.getByRole("checkbox", { name: "رؤية التكلفة — كاشير", exact: true });
+    await cell.focus();
+    await page.keyboard.press("Space");
+    await expect(cell).toBeChecked();
+  });
+  test("the unit form's switch is clickable on its visible track", async ({ page }) => {
+    await page.goto("/design/inventory/units");
+    await page.getByRole("button", { name: "وحدة جديدة" }).click();
+    const sw = page.getByRole("switch", { name: "تقبل الكسور" });
+    const box = (await page.getByRole("dialog").locator(".mz-switch__track").boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(sw).toBeChecked();
+  });
+});
+
 test.describe("inventory settings (previews)", () => {
   test("the owner: the five permissions by role, a changed one tagged, the negative-stock switch with its one-sentence effect", async ({ page }) => {
     await page.goto("/design/settings/inventory");

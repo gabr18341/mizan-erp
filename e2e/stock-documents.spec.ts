@@ -363,12 +363,14 @@ test.describe("inventory reports, settings and effective permissions (T003 9c, d
     await page.goto(`${w.url}/settings/inventory`);
     const cell = page.getByRole("checkbox", { name: "رؤية التكلفة — أمين مخزن", exact: true });
     await expect(cell).not.toBeChecked({ timeout: 20_000 });
-    await cell.check();
+    // click (never check()/uncheck(): the control settles to the server's answer), then the status sentence, then the state
+    await cell.click();
     await expect(page.getByRole("status").filter({ hasText: /^مُنحت «رؤية التكلفة» لدور أمين مخزن\.$/ })).toHaveCount(1, { timeout: 20_000 });
     await expect(cell).toBeChecked();
     const neg = page.getByRole("switch", { name: "السماح بالرصيد السالب" });
     await expect(neg).toBeChecked();
-    await neg.uncheck();
+    await expect(neg).toBeEnabled();
+    await page.getByText("السماح بالرصيد السالب", { exact: true }).click();   // through the label
     await expect(page.getByRole("status").filter({ hasText: /^صار الرصيد السالب غير مسموح\.$/ })).toHaveCount(1, { timeout: 20_000 });
     await expect(neg).not.toBeChecked();
     // the storekeeper's shell reads my_effective_permissions: the valuation is offered now
