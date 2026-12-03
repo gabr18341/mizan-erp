@@ -74,19 +74,6 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       if (size === "desktop") {
         const clipped = await page.evaluate(() => [...document.querySelectorAll(".mz-table--edit")].map((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth).filter((d) => d > 1));
         expect(clipped).toEqual([]);
-        // the chosen option of a select in an editable table is readable whole (no «سبب الم»), measured in the select's own font
-        const cut = await page.evaluate(() => {
-          const ctx = document.createElement("canvas").getContext("2d")!;
-          return [...document.querySelectorAll<HTMLSelectElement>(".mz-table--edit select")].flatMap((s) => {
-            const cs = getComputedStyle(s);
-            ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-            const text = s.selectedOptions[0]?.text ?? "";
-            // the native arrow (appearance: auto) sits inside the box but outside the padding: keep 24px for it
-            const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 24;
-            return ctx.measureText(text).width > room ? [text] : [];
-          });
-        });
-        expect(cut).toEqual([]);
         // and no box in an editable table is squeezed by its neighbours: each keeps room for «1500.5», the example our own number hint gives
         // (the native date input behind the picker button is excluded: it is a helper, not a box the user types in)
         const thin = await page.evaluate(() => {
@@ -101,6 +88,21 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         });
         expect(thin).toEqual([]);
       }
+      // at both widths (T003 9b fix round 1): the chosen option of a select in an editable table is readable whole (no «سبب الم»), measured in the select's own font
+      const cut = await page.evaluate(() => {
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        return [...document.querySelectorAll<HTMLSelectElement | HTMLInputElement>(".mz-table--edit select, .mz-table--edit input[placeholder]")].filter((e) => e.offsetParent !== null).flatMap((s) => {
+          const cs = getComputedStyle(s);
+          ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          const isSelect = s instanceof HTMLSelectElement;
+          // a select shows its chosen option; an empty box shows its placeholder («يوم/شهر/سنة» must not lose its first word)
+          const text = isSelect ? (s.selectedOptions[0]?.text ?? "") : (s.value ? "" : s.placeholder);
+          // the native arrow (appearance: auto) sits inside the box but outside the padding: keep 24px for it
+          const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - (isSelect ? 24 : 0);
+          return ctx.measureText(text).width > room ? [text] : [];
+        });
+      });
+      expect(cut).toEqual([]);
       if (size === "mobile" && !dialog) {
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expect(wide).toBeLessThanOrEqual(1);
