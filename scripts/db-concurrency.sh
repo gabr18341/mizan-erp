@@ -68,7 +68,7 @@ begin
          'branch_name', 'فرع', 'activity_type', 'supermarket'));
   perform set_config('request.jwt.claims', '', true);
   v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
-  update public.units set allows_fractions = true where company_id = v_c and name_ar = 'حبة';  -- O22: the fixtures' quantities are fractional on purpose
+  update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
   select id into v_w from public.warehouses where company_id = v_c and kind = 'normal';
   select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
   select id into v_p from public.fiscal_periods
@@ -222,7 +222,7 @@ begin
     perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
     r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'Open ' || v_tag, 'branch_name', 'فرع', 'activity_type', 'supermarket'));
     v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
-    update public.units set allows_fractions = true where company_id = v_c and name_ar = 'حبة';  -- O22: the fixtures' quantities are fractional on purpose
+    update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
     insert into public.company_members (company_id, user_id, role, all_branches, status) values (v_c, v_e, 'external_accountant', true, 'active');
     perform public.role_override_set(v_c, 'external_accountant', 'inventory.cost.view', false);
     perform set_config('request.jwt.claims', '', true);
@@ -341,7 +341,7 @@ begin
   r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'OS', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
   perform set_config('request.jwt.claims', '', true);
   v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
-  update public.units set allows_fractions = true where company_id = v_c and name_ar = 'حبة';  -- O22: the fixtures' quantities are fractional on purpose
+  update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
   select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
   insert into public.items (company_id, code, name_ar, base_unit_id) values (v_c, 'OS1', 'OS1', v_u), (v_c, 'OS2', 'OS2', v_u), (v_c, 'OS3', 'OS3', v_u), (v_c, 'OS4', 'OS4', v_u);
   insert into public.item_units (company_id, item_id, unit_id, factor)
@@ -596,7 +596,7 @@ begin
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
   r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'TR', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
   v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
-  update public.units set allows_fractions = true where company_id = v_c and name_ar = 'حبة';  -- O22: the fixtures' quantities are fractional on purpose
+  update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
   v_b2 := (public.branch_upsert(v_c, '{"code":"B2","name_ar":"فرع 2"}'::jsonb) ->> 'id')::uuid;
   v_w2 := (public.warehouse_upsert(v_c, jsonb_build_object('branch_id', v_b2, 'code', 'WB2', 'name_ar', 'مخزن 2')) ->> 'id')::uuid;
   perform set_config('request.jwt.claims', '', true);
@@ -1134,7 +1134,7 @@ begin
   r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'IMP', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
   perform set_config('request.jwt.claims', '', true);
   v_c := (r ->> 'company_id')::uuid;
-  update public.units set allows_fractions = true where company_id = v_c and name_ar = 'حبة';  -- O22: the fixtures' quantities are fractional on purpose
+  update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
   select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
   drop table if exists public.zz_imp;
   create table public.zz_imp (company uuid, owner uuid, unit uuid);

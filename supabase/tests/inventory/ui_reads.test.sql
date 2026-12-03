@@ -6,7 +6,7 @@
 --  * my_effective_permissions: the caller's own effective permissions (role + company overrides) and branch scope.
 -- Uses tests.tr_* (transfers.test.sql), tests.cn_* (counts.test.sql), tests.ad_* (adjustments.test.sql), tests.os_* (opening_stock.test.sql),
 -- tests.inv_* (catalog.test.sql), tests.stk_* (stock_engine.test.sql). The fixtures of those files set the piece unit to allow fractions
--- (their numbers are fractional on purpose); every test here sets the flag it needs explicitly. plpgsql helpers: the file loads before the
+-- (their numbers are fractional on purpose) and the carton too; every test here sets the flag it needs explicitly. plpgsql helpers: the file loads before the
 -- migration exists (RED run).
 
 -- ------------------------------------------------------------------ helpers (not test_-prefixed)
@@ -37,6 +37,7 @@ begin
   perform tests.as_postgres();
   select id into v_kg from public.units where company_id = c and name_ar = 'كيلو';
   perform tests.ur_frac(p, false);
+  perform tests.ur_frac(tests.tr_k(r, 'carton'), false);
   perform tests.set_claims(u);
   v_k := (public.item_upsert(c, tests.inv_item('K1', v_kg)) ->> 'id')::uuid;
   v_wg := (public.item_upsert(c, tests.inv_item('WG1', p, '{"is_weighed":true,"scale_code":"77"}'::jsonb)) ->> 'id')::uuid;
@@ -137,6 +138,7 @@ declare
   r jsonb := tests.os_new('ur6@x.test'); c uuid := (r ->> 'company')::uuid; wc text := r ->> 'whcode'; v jsonb; e jsonb;
 begin
   perform tests.ur_frac((r ->> 'piece')::uuid, false);
+  perform tests.ur_frac((r ->> 'carton')::uuid, false);
   perform tests.set_claims((r ->> 'user')::uuid);
   v := public.opening_stock_validate(c, jsonb_build_array(tests.os_row(wc, 'A1', 'حبة', 10, 12.345), tests.os_row(wc, 'B1', 'كرتونة', 2.5, 30.55),
          tests.os_row(wc, 'T1', 'حبة', 7.25, 3.3333, jsonb_build_object('batch_no', 'L-7'))));
