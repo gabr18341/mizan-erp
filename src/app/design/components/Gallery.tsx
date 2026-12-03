@@ -243,8 +243,8 @@ export function Gallery() {
           <Heading>تصفية تقرير (DateFilter) وطباعته (PrintAction)</Heading>
           <Form action="/design/components">
             <FilterBar>
-              <DateFilter label="من تاريخ" name="gfrom" defaultValue="2026-11-01" />
-              <DateFilter label="إلى تاريخ" name="gto" defaultValue="" />
+              <DateFilter label="من يوم (تصفية)" name="gfrom" defaultValue="2026-11-01" />
+              <DateFilter label="إلى يوم (تصفية)" name="gto" defaultValue="" />
             </FilterBar>
             <Row><Button type="submit" variant="primary">اعرض</Button><PrintAction label="اطبع" /></Row>
           </Form>
