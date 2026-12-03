@@ -1306,5 +1306,36 @@
       "repriceMissing": "{count, plural, one {# item} other {# items}} did not appear in the new price answer — its price was removed, add it again",
       "commaError": "Write the number without a comma and with a decimal point, e.g. 1500.5"
     }
+  },
+  "ui": {
+    "date": {
+      "placeholder": "dd/mm/yyyy",
+      "format": "Type the date as day/month/year, e.g. 31/12/2026",
+      "notReal": "This date does not exist in the calendar",
+      "before": "The date cannot be before {date}",
+      "after": "The date cannot be after {date}",
+      "required": "The date is required",
+      "pick": "Pick from the calendar"
+    },
+    "quantity": {
+      "comma": "Type the number without a comma, with a decimal point, e.g. 1500.5",
+      "format": "Type digits only, with at most one decimal point, e.g. 12.5",
+      "grouping": "The thousands separator «٬» goes every three digits, e.g. ١٬٥٠٠, or type the number without it",
+      "whole": "This unit takes whole numbers only",
+      "decimals": "{n, plural, one {At most # digit after the decimal point} other {At most # digits after the decimal point}}"
+    },
+    "table": {
+      "errorSummary": "{count, plural, one {# line has an error} other {# lines have errors}}"
+    },
+    "picker": {
+      "count": "{count, plural, =0 {No results} one {# result} other {# results}}"
+    },
+    "grid": {
+      "added": "{count, plural, one {Line added, # line in the document} other {Line added, # lines in the document}}",
+      "removed": "{count, plural, =0 {Line removed, no lines left} one {Line removed, # line left} other {Line removed, # lines left}}"
+    },
+    "dialog": {
+      "stalled": "No answer yet. The request may or may not have gone through: you can close this window, and check the result before you try again."
+    }
   }
 }

@@ -27,6 +27,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tag } from "@/components/ui/Tag";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { Tree } from "@/components/ui/Tree";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 
 type Item = { id: string; code: string; name: string; qty: string; cost: string; active: boolean };
 const ITEMS: Item[] = [
@@ -54,6 +55,8 @@ export function Gallery() {
   const [qtyUnit, setQtyUnit] = useState("p");
   const [submits, setSubmits] = useState(0);
   const [docDate, setDocDate] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const ui = useUiMessages();
   const [range, setRange] = useState({ from: "2026-12-01", to: "2026-12-31" });
   const [negative, setNegative] = useState(true);
   const [perm, setPerm] = useState({ view: true, edit: false });
@@ -157,8 +160,10 @@ export function Gallery() {
             ]}
           />
           <QuantityInput label="الكمية" value={qty} onChange={setQty} units={[{ value: "p", label: "حبة" }, { value: "k", label: "كيلو" }]} unitValue={qtyUnit} onUnitChange={setQtyUnit} unitLabel="الوحدة" decimals={qtyUnit === "p" ? 0 : 3} hint="تقبل الأرقام العربية" />
-          <DateInput label="تاريخ المستند" value={docDate} onChange={setDocDate} defaultToday="Africa/Khartoum" hint="يوم/شهر/سنة — اليوم بتوقيت الشركة" />
-          <DateRange from={range.from} to={range.to} onChange={setRange} fromLabel="من تاريخ" toLabel="إلى تاريخ" invalidMessage="تاريخ البداية بعد تاريخ النهاية" />
+          <DateInput label="تاريخ المستند" value={docDate} onChange={setDocDate} messages={ui.date} defaultToday="Africa/Khartoum" hint="يوم/شهر/سنة — اليوم بتوقيت الشركة" />
+          <DateInput label="تاريخ التسليم" value={dueDate} onChange={setDueDate} messages={ui.date} name="due" min="2026-01-01" max="2027-12-31" hint="اكتب الأرقام فقط (25122026) أو اختر من التقويم" />
+          <Text variant="meta" testId="due-date-value">القيمة: {dueDate || "—"}</Text>
+          <DateRange from={range.from} to={range.to} onChange={setRange} messages={ui.date} fromLabel="من تاريخ" toLabel="إلى تاريخ" invalidMessage="تاريخ البداية بعد تاريخ النهاية" />
           <Switch label="السماح بالمخزون السالب" checked={negative} onChange={setNegative} hint="يؤثر على كل المخازن" />
           <Row>
             <Text variant="meta">عرض</Text><CellCheckbox label="المبيعات — عرض" checked={perm.view} onChange={(v) => setPerm((p) => ({ ...p, view: v }))} />

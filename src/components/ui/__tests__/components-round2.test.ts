@@ -236,9 +236,11 @@ describe("QuantityInput", () => {
   });
 });
 
+const DM = { placeholder: "يوم/شهر/سنة", format: "f", notReal: "n", required: "r", pick: "p", before: (d: string) => d, after: (d: string) => d };
+
 describe("DateInput and DateRange", () => {
   it("DateInput is a labelled field, left-to-right, showing day/month/year", () => {
-    const out = html(h(DateInput, { label: "التاريخ", value: "2026-12-03", onChange: () => {} }));
+    const out = html(h(DateInput, { label: "التاريخ", value: "2026-12-03", onChange: () => {}, messages: DM }));
     expect(out).toContain('value="03/12/2026"');
     expect(out).toContain('dir="ltr"');
   });
@@ -248,13 +250,13 @@ describe("DateInput and DateRange", () => {
     expect(isRangeInvalid("", "2026-12-01")).toBe(false);
   });
   it("DateRange shows two fields and the invalid-range message under the end date", () => {
-    const out = html(h(DateRange, { from: "2026-12-05", to: "2026-12-01", onChange: () => {}, fromLabel: "من", toLabel: "إلى", invalidMessage: "تاريخ البداية بعد النهاية" }));
+    const out = html(h(DateRange, { from: "2026-12-05", to: "2026-12-01", onChange: () => {}, fromLabel: "من", toLabel: "إلى", invalidMessage: "تاريخ البداية بعد النهاية", messages: DM }));
     expect(out.match(/placeholder=/g)).toHaveLength(2);
     expect(out).toContain("تاريخ البداية بعد النهاية");
     expect(out).toContain('aria-invalid="true"');
   });
   it("a valid range shows no message", () => {
-    const out = html(h(DateRange, { from: "2026-12-01", to: "2026-12-05", onChange: () => {}, fromLabel: "من", toLabel: "إلى", invalidMessage: "تاريخ البداية بعد النهاية" }));
+    const out = html(h(DateRange, { from: "2026-12-01", to: "2026-12-05", onChange: () => {}, fromLabel: "من", toLabel: "إلى", invalidMessage: "تاريخ البداية بعد النهاية", messages: DM }));
     expect(out).not.toContain("تاريخ البداية بعد النهاية");
   });
 });

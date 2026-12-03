@@ -63,13 +63,13 @@ test.describe("shared components gallery (design preview)", () => {
     const ctx = await browser.newContext({ locale: "en-US" });
     const page = await ctx.newPage();
     await page.goto("/design/components");
-    await expect(page.getByLabel("من تاريخ")).toHaveValue("01/12/2026");
-    await expect(page.getByLabel("إلى تاريخ")).toHaveValue("31/12/2026"); // not 12/31/2026
-    await page.getByLabel("من تاريخ").fill("٢٥/١٢/٢٠٢٦");
-    await expect(page.getByLabel("من تاريخ")).toHaveValue("25/12/2026");
+    await expect(page.getByLabel("من تاريخ", { exact: true })).toHaveValue("01/12/2026");
+    await expect(page.getByLabel("إلى تاريخ", { exact: true })).toHaveValue("31/12/2026"); // not 12/31/2026
+    await page.getByLabel("من تاريخ", { exact: true }).fill("٢٥/١٢/٢٠٢٦");
+    await expect(page.getByLabel("من تاريخ", { exact: true })).toHaveValue("25/12/2026");
     await expect(page.getByText("تاريخ البداية بعد تاريخ النهاية")).toHaveCount(0);
-    await page.getByLabel("من تاريخ").fill("31/02/2026");
-    await page.getByLabel("من تاريخ").blur();
+    await page.getByLabel("من تاريخ", { exact: true }).fill("31/02/2026");
+    await page.getByLabel("من تاريخ", { exact: true }).blur();
     await expect(page.getByText("هذا التاريخ غير موجود")).toBeVisible();
     await ctx.close();
   });
@@ -77,7 +77,7 @@ test.describe("shared components gallery (design preview)", () => {
   test("the document date defaults to today in the company's time zone", async ({ page }) => {
     await page.clock.install({ time: new Date("2026-12-03T22:30:00Z") }); // 00:30 on the 4th in Khartoum, still the 3rd in UTC
     await page.goto("/design/components");
-    await expect(page.getByLabel("تاريخ المستند")).toHaveValue("04/12/2026");
+    await expect(page.getByLabel("تاريخ المستند", { exact: true })).toHaveValue("04/12/2026");
   });
 
   test("quantity: a comma is refused with a field error and the unit decides the decimals", async ({ page }) => {
@@ -204,20 +204,23 @@ test.describe("date field on a phone (mobile Chromium emulation)", () => {
       HTMLInputElement.prototype.showPicker = function () { (window as unknown as { picked: number }).picked++; };
     });
     const button = page.getByRole("button", { name: "اختر من التقويم — تاريخ التسليم" });
-    await expect(button).toBeVisible();
+    await button.scrollIntoViewIfNeeded();
     const box = await button.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(44); // touch target
-    await button.tap();
-    expect(await page.evaluate(() => (window as unknown as { picked: number }).picked)).toBe(1);
+    await page.touchscreen.tap(box!.x + box!.width / 2, box!.y + box!.height / 2); // a finger lands on the native input lying over the button
+    await expect.poll(() => page.evaluate(() => (window as unknown as { picked: number }).picked)).toBe(1);
+    await button.focus();
+    await page.keyboard.press("Enter"); // keyboard: the button itself opens the picker
+    await expect.poll(() => page.evaluate(() => (window as unknown as { picked: number }).picked)).toBe(2);
     // what the native picker does when a day is chosen: sets the date input and fires input/change
-    await page.locator('input[type="date"]').first().fill("2026-12-31");
+    await page.getByLabel("تاريخ التسليم", { exact: true }).locator("xpath=..").locator('input[type="date"]').fill("2026-12-31");
     await expect(page.getByLabel("تاريخ التسليم", { exact: true })).toHaveValue("31/12/2026");
     await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: 2026-12-31");
   });
 
   test("date range: an end before the start is refused", async ({ page }) => {
     await page.goto("/design/components");
-    await page.getByLabel("إلى تاريخ").fill("30/11/2026");
+    await page.getByLabel("إلى تاريخ", { exact: true }).fill("30/11/2026");
     await expect(page.getByText("تاريخ البداية بعد تاريخ النهاية")).toBeVisible();
   });
 });
