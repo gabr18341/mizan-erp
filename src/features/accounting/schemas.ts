@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseAmountInput } from "@/lib/money";
+import { branchParams } from "@/lib/branch/current-branch";
 
 // Light UX-level validation, shared by forms and Actions. The RPCs remain the authority (TRD 08 §2).
 // Amount and rate fields are typed text: Arabic digits and separators are accepted ("٢٬٦٥٠" -> "2650") and the
@@ -231,11 +232,6 @@ export function filtersFromSearch(sp: URLSearchParams | Record<string, string | 
     const v = sp[k];
     return Array.isArray(v) ? v[0] : v;
   };
-  const all = (k: string): string[] => {
-    if (sp instanceof URLSearchParams) return sp.getAll(k);
-    const v = sp[k];
-    return v === undefined ? [] : Array.isArray(v) ? v : [v];
-  };
   const after = get("after_date") && get("after_number") && get("after_line")
     ? { entry_date: get("after_date")!, number: get("after_number")!, line_no: Number(get("after_line")) }
     : undefined;
@@ -243,7 +239,8 @@ export function filtersFromSearch(sp: URLSearchParams | Record<string, string | 
     from: get("from") || undefined,
     to: get("to") || undefined,
     asOf: get("as_of") || undefined,
-    branchIds: all("branch").filter(Boolean).length ? all("branch").filter(Boolean) : undefined,
+    // the same reader as the shell's current branch (R42)
+    branchIds: branchParams(sp).length ? branchParams(sp) : undefined,
     byBranch: get("by_branch") === "1" ? true : undefined,
     level: get("level") ? Number(get("level")) : undefined,
     accountId: get("account") || undefined,

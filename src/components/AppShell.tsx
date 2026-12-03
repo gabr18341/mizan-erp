@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { logoutAction } from "@/features/platform/actions";
@@ -18,6 +18,7 @@ import { Icon } from "./ui/Icon";
 import { SideNav } from "./ui/SideNav";
 import type { NavItem } from "./ui/nav";
 import { BrandLogo } from "@/components/brand/BrandLogo";
+import { currentBranchId, searchWithBranch } from "@/lib/branch/current-branch";
 
 /**
  * Desktop: SideNav on the right + top bar. Mobile: top bar + BottomNav (PRD 08 section 6).
@@ -38,7 +39,15 @@ export function AppShell({
   const router = useRouter();
   const logout = useActionMutation(logoutAction);
   const [rateOpen, setRateOpen] = useState(false);
-  const [branchId, setBranchId] = useState(data.allBranches ? "all" : (data.branches[0]?.id ?? "all"));
+  // The current branch (R42) lives in ?branch= so server pages can read it; no parameter = the same default as before.
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const current = currentBranchId(search, data.branches);
+  const branchId = current ?? (data.allBranches ? "all" : (data.branches[0]?.id ?? "all"));
+  const setBranchId = (id: string) => {
+    const next = searchWithBranch(search.toString(), id === "all" ? null : id);
+    router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
+  };
   const { company } = data;
 
   // Only modules that exist and are enabled appear (D5). Sales, inventory and debts join in later tasks.
@@ -115,7 +124,7 @@ export function AppShell({
             {t("auth.logout")}
           </button>
         </header>
-        <SideNav items={items} label={t("shell.nav")} />
+        <SideNav items={items} label={t("shell.nav")} branchId={current} />
         <main id="main" className="mz-main">
           <div className="mz-stack mz-stack--lg">
             {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
@@ -139,7 +148,7 @@ export function AppShell({
             {children}
           </div>
         </main>
-        <BottomNav items={items} label={t("shell.mobileNav")} />
+        <BottomNav items={items} label={t("shell.mobileNav")} branchId={current} />
       </div>
     </AudienceProvider>
   );

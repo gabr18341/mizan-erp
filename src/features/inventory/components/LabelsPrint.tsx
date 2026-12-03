@@ -66,8 +66,10 @@ type BranchOption = { id: string; nameAr: string; nameEn: string | null; isActiv
  * has one, else the list's, in pounds, with the rate applied for dollar items); the barcode is drawn here from the unit's barcode
  * (EAN-13) or its code (Code 128). The summary names the list and the branch the prices are for.
  */
-export function LabelsPrint({ companyId, priceLists, branches, preview }: {
+export function LabelsPrint({ companyId, priceLists, branches, defaultBranchId, preview }: {
   companyId: string; priceLists: PriceListRow[]; branches: BranchOption[];
+  /** The shell's current branch (?branch=, R42): the branch the prices start from. Absent or not offered: the first branch. */
+  defaultBranchId?: string | null;
   preview?: { entries: LabelEntry[]; layoutId: string; found?: LookupResult; failed?: string; live?: boolean };
 }) {
   const t = useTranslations("inventory.labels");
@@ -80,7 +82,7 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
   const lists = priceLists.filter((l) => l.isActive);
   const branchList = branchesFor(branches);
   const [listId, setListId] = useState(lists.find((l) => l.isDefault)?.id ?? lists[0]?.id ?? "");
-  const [branchId, setBranchId] = useState(branchList[0]?.id ?? "");
+  const [branchId, setBranchId] = useState((branchList.find((b) => b.id === defaultBranchId) ?? branchList[0])?.id ?? "");
   const [layoutId, setLayoutId] = useState(preview?.layoutId ?? "a4-3x8");
   const [skip, setSkip] = useState("0");
   const [entries, setEntries] = useState<LabelEntry[]>(preview?.entries ?? []);
