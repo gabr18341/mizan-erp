@@ -59,14 +59,17 @@ for (const [size, viewport] of Object.entries(SIZES)) {
   });
 }
 
-// Fix round 3: the labels screen after a re-pricing that failed (the selection is back on what the labels are priced for; the error is shown).
+// Fix round 3/4: the labels screen after a re-pricing that failed on the real request path (?live=1, the lookup answers 500): the branch
+// is back on what the labels are priced for and the banner says so.
 for (const [size, viewport] of Object.entries(SIZES)) {
   test(`inventory screenshot 18-labels-reprice-failed ${size}`, async ({ page }) => {
     mkdirSync(DIR, { recursive: true });
     await page.setViewportSize(viewport);
-    await page.goto("/design/inventory/labels?layout=a4-3x8&failed=1");
+    await page.route("**/api/inventory/lookup**", (route) => route.fulfill({ status: 500, contentType: "text/html", body: "Internal Server Error" }));
+    await page.goto("/design/inventory/labels?layout=a4-3x8&live=1");
+    await page.getByRole("main").getByLabel("الفرع").selectOption({ label: "فرع الخرطوم" });
     await expect(page.getByText("تعذّر تحديث الأسعار")).toBeVisible();
-    await expect(page.getByTestId("label-priced-from")).toBeVisible();
+    await expect(page.getByTestId("label-priced-from")).toContainText("الفرع الرئيسي");
     await page.evaluate(() => document.fonts.ready);
     await page.addStyleTag({ content: 'nav[aria-label="التنقل السفلي"] { display: none !important; }' });
     await page.screenshot({ path: `${DIR}/18-labels-reprice-failed-${size}.png`, fullPage: true });
