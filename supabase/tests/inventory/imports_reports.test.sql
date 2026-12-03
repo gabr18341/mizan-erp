@@ -1153,7 +1153,8 @@ create or replace function tests.test_rep_12_all_reports_authorization_and_filte
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.ir_new('rep12@x.test'); c uuid := tests.tr_k(r, 'company'); u uuid := tests.tr_k(r, 'user'); n text; e jsonb; v jsonb;
-  v_all text[] := array['report_stock_balances', 'report_stock_valuation', 'report_low_stock', 'report_expiry', 'report_negative_stock', 'report_goods_in_transit'];
+  v_all text[] := array['report_stock_balances', 'report_stock_valuation', 'report_low_stock', 'report_expiry', 'report_negative_stock', 'report_goods_in_transit',
+                        'report_slow_moving', 'report_count_differences', 'report_write_offs'];
 begin
   foreach n in array v_all || 'report_item_card'::text loop
     perform tests.set_claims(null);
@@ -1190,7 +1191,7 @@ begin
   v := tests.ir_call(u, c, 'report_stock_balances');
   return next ok(jsonb_array_length(v -> 'rows') > 0, 'a read-only company reads its reports');
   -- the quantity reports hold no cost for a caller without inventory.cost.view
-  foreach n in array array['report_stock_balances', 'report_low_stock', 'report_expiry', 'report_negative_stock', 'report_goods_in_transit'] loop
+  foreach n in array array['report_stock_balances', 'report_low_stock', 'report_expiry', 'report_negative_stock', 'report_goods_in_transit', 'report_slow_moving', 'report_count_differences', 'report_write_offs'] loop
     return next ok(not tests.ir_has_cost_key(tests.ir_call(tests.tr_k(r, 'km_u'), c, n)), n || ': no cost key for a storekeeper');
   end loop;
 end $$;
@@ -1202,11 +1203,9 @@ declare n text;
 begin
   perform tests.as_postgres();
   foreach n in array array['report_stock_balances', 'report_stock_valuation', 'report_item_card', 'report_low_stock', 'report_expiry', 'report_negative_stock',
-                           'report_goods_in_transit', 'import_items_validate', 'import_items_apply'] loop
+                           'report_goods_in_transit', 'report_slow_moving', 'report_count_differences', 'report_write_offs', 'import_items_validate', 'import_items_apply'] loop
     return next is((select jsonb_build_array(p.prosecdef, p.provolatile, p.proconfig @> array['statement_timeout=15s'], p.proconfig @> array['search_path=""'])
                       from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public' and p.proname = n),
       jsonb_build_array(true, 'v', true, true), n || ': security definer, volatile (rate limited), statement_timeout 15s, empty search_path');
   end loop;
-  return next is((select count(*)::int from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public' and p.proname = 'report_slow_moving'), 0,
-    'report_slow_moving is not stubbed (it needs sales: T004)');
 end $$;
