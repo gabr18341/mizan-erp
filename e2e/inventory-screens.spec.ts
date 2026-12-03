@@ -81,4 +81,10 @@ test("labels: a comma in the count is refused with a field error and prints noth
   await expect(page.getByText("بلا فاصلة").first()).toBeVisible();
   await qty.fill("١٬٠٠٠");
   await expect(page.getByText("بلا فاصلة")).toHaveCount(0);
+  // R41a: «٢٬٥» and 1.5.2 are refused with the field error and print nothing for that row
+  await qty.fill("٢٬٥");
+  await expect(page.getByText("فاصل الآلاف «٬» يأتي كل ثلاث خانات").first()).toBeVisible();
+  await qty.fill("1.5.2");
+  await expect(page.getByText("اكتب رقماً فقط").first()).toBeVisible();
+  await expect(qty).toHaveAttribute("aria-invalid", "true");
 });

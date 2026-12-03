@@ -80,7 +80,9 @@ describe("sheet margins and printer offset (m-3)", () => {
     expect(normalizeOffset({ top: "abc", right: "" })).toEqual({ top: 0, right: 0 });
     // R41: an ASCII comma is refused (never read as a decimal or thousands separator); Arabic separators follow the numeral rules
     expect(normalizeOffset({ top: "1,5", right: "2,5" })).toEqual({ top: 0, right: 0 });
-    expect(normalizeOffset({ top: "٣٫٥", right: "١٬٠" })).toEqual({ top: 3.5, right: 10 });
+    expect(normalizeOffset({ top: "٣٫٥", right: "١٬٠" })).toEqual({ top: 3.5, right: 0 }); // R41a: «١٬٠» is not a 3-digit group
+    expect(normalizeOffset({ top: "1.5.2", right: "1e1" })).toEqual({ top: 0, right: 0 }); // never guessed
+    expect(normalizeOffset({ top: "\u200f-٢\u200f", right: "−1.5" })).toEqual({ top: -2, right: -1.5 });
   });
 });
 

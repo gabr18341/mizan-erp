@@ -91,6 +91,17 @@ test.describe("shared components gallery (design preview)", () => {
     await expect(page.getByText("لا تقبل كسوراً")).toHaveCount(0);
     await qty.fill("1.2345");
     await expect(page.getByText("الحد الأقصى 3 خانات")).toBeVisible();
+    // R41a: a loose Arabic thousands separator, two decimal points and an exponent are refused, never reshaped
+    await qty.fill("٢٬٥");
+    await expect(qty).toHaveValue("2٬5");
+    await expect(page.getByText("فاصل الآلاف «٬» يأتي كل ثلاث خانات")).toBeVisible();
+    await qty.fill("١٬٥٠٠");
+    await expect(page.getByText("فاصل الآلاف")).toHaveCount(0);
+    for (const bad of ["1.5.2", "1e3", "-3"]) {
+      await qty.fill(bad);
+      await expect(qty).toHaveValue(bad);
+      await expect(page.getByText("اكتب رقماً فقط")).toBeVisible();
+    }
   });
 
   test("line items grid: adding and removing a line changes the totals; a blank quantity shows its error under the line", async ({ page }) => {

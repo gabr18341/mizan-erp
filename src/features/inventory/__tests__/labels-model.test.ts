@@ -8,7 +8,7 @@ describe("label quantities", () => {
   it("reads Latin and Arabic digits, rounds down, never negative, caps at 1000", () => {
     expect(parseCount("3")).toBe(3);
     expect(parseCount("٣")).toBe(3);
-    expect(parseCount("2.9")).toBe(2);
+    expect(parseCount("2.9")).toBe(0); // R41a: a count is whole; a fraction is refused, not rounded
     expect(parseCount("-4")).toBe(0);
     expect(parseCount("")).toBe(0);
     expect(parseCount("abc")).toBe(0);
@@ -51,7 +51,7 @@ describe("offset text", () => {
   it("keeps a leading minus, turns Arabic digits into Latin and keeps one dot", () => {
     expect(normalizeSigned("-٣٫٥")).toBe("-3.5");
     expect(normalizeSigned("2")).toBe("2");
-    expect(normalizeSigned("−1.2.3")).toBe("-1.23");
+    expect(normalizeSigned("−1.2.3")).toBe("-1.2.3"); // kept as typed: the field shows the error
     expect(normalizeSigned("")).toBe("");
     expect(normalizeSigned("-")).toBe("-");
   });
@@ -76,15 +76,18 @@ describe("a failed re-pricing never leaves a selection the labels do not match (
   });
 });
 
-describe("numbers typed in the label screen (R41: a comma is refused, never guessed)", () => {
+describe("numbers typed in the label screen (R41a: a comma, a loose ٬ and stray characters are refused, never guessed)", () => {
   it.each([
     ["1,500", 0],
     ["1,000", 0], // must not become 1
     ["1,5", 0],
-    ["١٬٥٠٠", 1000], // Arabic thousands separator is stripped: 1500, capped at one print
+    ["١٬٥٠٠", 1000], // strict 3-digit groups: 1500, capped at one print
     ["١٬٠٠٠", 1000],
-    ["٣٫٥", 3],
-    ["2.9", 2],
+    ["٢٬٥", 0], // R41a: not a 3-digit group, refused
+    ["1.5.2", 0],
+    ["1e3", 0],
+    ["٣٫٥", 0], // a fraction of a label is refused
+    ["2.9", 0],
     ["٣", 3],
     ["۱۲", 12],
   ])("parseCount(%j) = %i", (text, n) => {
@@ -95,7 +98,8 @@ describe("numbers typed in the label screen (R41: a comma is refused, never gues
     ["٣٫٥", "3.5"],
     ["−2", "-2"],
     ["1,5", "1,5"], // kept as typed so the field can show the error; never turned into 1.5
-    ["٢٬٥", "25"],
+    ["٢٬٥", "2٬5"], // kept, so the field can refuse it (R41a)
+    ["−1.2.3", "-1.2.3"],
   ])("normalizeSigned(%j) = %j", (text, out) => {
     expect(normalizeSigned(text)).toBe(out);
   });
