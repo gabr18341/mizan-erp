@@ -12,8 +12,8 @@ const SCREENS: { path: string; gridFrom: number }[] = [
   { path: `${P}/write-off-draft`, gridFrom: 1200 },
   { path: `${P}/transfer-draft`, gridFrom: 1200 },
   { path: `${P}/transfer-new?error=1`, gridFrom: 1200 },
-  { path: `${P}/opening`, gridFrom: 1280 },
-  { path: `${P}/opening?state=errors`, gridFrom: 1280 },
+  { path: `${P}/opening`, gridFrom: 1360 },
+  { path: `${P}/opening?state=errors`, gridFrom: 1360 },
   { path: `${P}/count-sheet`, gridFrom: 1024 },
   { path: `${P}/transfer-receive`, gridFrom: 1024 },
 ];
@@ -33,7 +33,8 @@ const VARIANTS: Variant[] = [
   { name: "1280, device scale 2", width: 1280, dsf: 2 },
   { name: "narrowest grid width, table at its minimum", atGridFrom: true, css: [TABLE_AT_MINIMUM] },
   { name: "narrowest grid width, table at its minimum, controls 32px wider", atGridFrom: true, css: [TABLE_AT_MINIMUM, CONTROLS_32_WIDER] },
-  { name: "1280, table at its minimum, controls 32px wider, fonts blocked", width: 1280, css: [TABLE_AT_MINIMUM, CONTROLS_32_WIDER], noFonts: true },
+  { name: "narrowest grid width, table at its minimum, controls 32px wider, fonts blocked", atGridFrom: true, css: [TABLE_AT_MINIMUM, CONTROLS_32_WIDER], noFonts: true },
+  { name: "1360", width: 1360 },
 ];
 
 for (const v of VARIANTS) {

@@ -106,13 +106,13 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
             { key: "item", header: tc("item"), kind: "name", cell: (l) => <Stack><Text as="span">{l.itemLabel}</Text><Text variant="code">{l.itemCode}</Text></Stack> },
             {
               // the quantity keeps its box and unit beside it (I-8, R48: the width is on the box, not the cell)
-              key: "qty", header: tc("qty"), size: "date" as const, cell: (l) => (
+              key: "qty", header: tc("qty"), size: "qty" as const, cell: (l) => (
                 <QuantityInput labelHidden label={`${tc("qty")} — ${l.itemLabel}`} value={l.qty} onChange={(v) => update(l.key, { qty: v })} decimals={l.decimals} messages={ui.quantity}
                   units={l.units} unitValue={l.unitId} onUnitChange={(u) => update(l.key, { unitId: u })} unitLabel={`${tc("unit")} — ${l.itemLabel}`} disabled={disabled} />
               ),
             },
             {
-              key: "batch", header: tc("batch"), size: withReason ? ("xl" as const) : undefined, cell: (l) => l.trackBatches ? (
+              key: "batch", header: tc("batch"), size: "xl" as const, cell: (l) => l.trackBatches ? (
                 <Select labelHidden label={`${tc("batch")} — ${l.itemLabel}`} value={l.batchId} onChange={(e) => update(l.key, { batchId: e.target.value })} disabled={disabled}>
                   <option value="">{tc("chooseBatch")}</option>
                   {l.batches.map((b) => (
@@ -132,7 +132,7 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
                   {noteInput(l)}
                 </Stack>
               ),
-            } : { key: "note", header: tc("note"), cell: (l: EditorLine) => noteInput(l) },
+            } : { key: "note", header: tc("note"), size: "l" as const, cell: (l: EditorLine) => noteInput(l) },
             {
               key: "remove", header: tc("remove"), kind: "actions", cell: (l) => (
                 <Button variant="ghost" disabled={disabled} onClick={() => onChange((cur) => cur.filter((x) => x.key !== l.key))}>×<SrOnly>{tc("removeLine", { item: l.itemLabel })}</SrOnly></Button>

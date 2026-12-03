@@ -314,41 +314,71 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   .mz-timeline { flex-direction: column; }
 }
 
-/* DataTable editable: input columns keep a usable width from tablet up (the wrapper scrolls sideways) */
+/* DataTable editable (T003 9b, R48). Widths sit on the box inside the cell (its div), in rem, never on the cell:
+   min-width on a table cell is undefined in CSS, and CI's Chrome 158 drew such cells 24px narrower than Chrome 153.
+   Each floor is the room its control needs plus a 32px margin, so a box stays readable with the table at its
+   minimum width. A table is a grid only from the width where all its floors fit (`gridFrom`: md 1024, lg 1200, xl 1360), cards below it. */
 @media (min-width: 761px) {
-  /* widths on the box inside the cell, never on the cell (R48: min-width on a table cell is undefined in CSS) */
   .mz-table--edit td { vertical-align: top; }
-  .mz-table--edit td:not(.mz-actions-cell) > div { min-width: 7.5rem; }
+}
+@media (min-width: 1024px) {
+  .mz-table--edit td, .mz-table--edit th { padding-inline: var(--space-2); min-width: 0; }
+  .mz-table--edit td.mz-actions-cell, .mz-table--edit th.mz-actions-cell { padding-inline: 0; }
+  .mz-table--edit td:not(.mz-actions-cell) > div { min-width: 7rem; }
   .mz-table--edit td.mz-col-name > div { min-width: 8.75rem; }
   .mz-table--edit td .mz-field { min-width: 100%; }
+  .mz-table--edit td.mz-col--s > div { min-width: 7rem; }      /* a text or number box: «1500.5» */
+  .mz-table--edit td.mz-col--m > div { min-width: 8.5rem; }    /* a short select (a code) */
+  .mz-table--edit td.mz-col--l > div { min-width: 11rem; }     /* a select with words, or a number with its unit name */
+  .mz-table--edit td.mz-col--xl > div { min-width: 17.75rem; } /* the batch select: number · expiry */
+  .mz-table--edit td.mz-col--date > div { min-width: 13rem; }  /* a date box and its picker button */
+  .mz-table--edit td.mz-col--qty > div { min-width: 8.5rem; }  /* a quantity over its unit select */
+  /* a quantity with a unit select is stacked in a grid: each control gets the column's full width */
+  .mz-table--edit .mz-qty__row--units { flex-direction: column; }
+  .mz-table--edit .mz-qty__row--units > .mz-qty__unit { min-width: 0; width: 100%; }
+  .mz-table--grid-md td.mz-col-mobile, .mz-table--grid-md th.mz-col-mobile { display: none; }
 }
-
-/* DataTable column sizes (editable tables) and phone-only columns (T003 9b fix round 1, R48).
-   The width sits on the box inside the cell (the cell's own div), in rem, never on the cell: min-width on a table
-   cell is undefined in CSS and Chrome 158 drew those cells 24px narrower than Chrome 153. A box with a min-width is
-   a min-content contribution every engine honours. Below 1200px an editable table is a list of cards (next block). */
 @media (min-width: 1200px) {
-  /* an editable grid is dense: 8px between boxes instead of the read-only table's 16px */
-  .mz-table--edit td, .mz-table--edit th { padding-inline: var(--space-2); }
-  .mz-table--edit td.mz-col--s > div { min-width: 5.25rem; }
-  .mz-table--edit td.mz-col--m > div { min-width: 6.25rem; }
-  .mz-table--edit td.mz-col--l > div { min-width: 8rem; }
-  .mz-table--edit td.mz-col--xl > div { min-width: 16rem; }
-  .mz-table--edit td.mz-col--date > div { min-width: 12rem; }
-  .mz-table--edit td.mz-col-mobile, .mz-table--edit th.mz-col-mobile { display: none; }
+  .mz-table--grid-lg td.mz-col-mobile, .mz-table--grid-lg th.mz-col-mobile { display: none; }
+}
+@media (min-width: 1360px) {
+  .mz-table--grid-xl td.mz-col-mobile, .mz-table--grid-xl th.mz-col-mobile { display: none; }
 }
 @media (min-width: 1024px) {
   .mz-table:not(.mz-table--edit) td.mz-col-mobile, .mz-table:not(.mz-table--edit) th.mz-col-mobile { display: none; }
 }
-/* An editable table needs more room than a read-only one: it stays a list of cards up to 1199px (same rules as the phone). */
+/* Cards up to the grid's width (the phone's rules): lg tables below 1200px, xl tables below 1360px. */
 @media (min-width: 1024px) and (max-width: 1199px) {
-  .mz-table--cards.mz-table--edit, .mz-table--cards.mz-table--edit tbody, .mz-table--cards.mz-table--edit tr, .mz-table--cards.mz-table--edit td { display: block; }
-  .mz-table--cards.mz-table--edit thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .mz-table--cards.mz-table--edit tr { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); }
-  .mz-table--cards.mz-table--edit td { padding: 3px 0; border: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-3); min-width: 0; }
-  .mz-table--cards.mz-table--edit td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; flex: none; }
-  .mz-table--cards.mz-table--edit td.mz-col-name { font-weight: 600; }
-  .mz-table--cards.mz-table--edit td.mz-col-name::before { content: none; }
-  .mz-table--cards.mz-table--edit td.mz-actions-cell { justify-content: flex-start; }
-  .mz-table--cards.mz-table--edit td[data-label] > div { flex: 1 0 auto; max-width: 100%; }
+  .mz-table--cards.mz-table--grid-lg, .mz-table--cards.mz-table--grid-lg tbody, .mz-table--cards.mz-table--grid-lg tr, .mz-table--cards.mz-table--grid-lg td { display: block; }
+  .mz-table--cards.mz-table--grid-lg thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mz-table--cards.mz-table--grid-lg tr { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); }
+  .mz-table--cards.mz-table--grid-lg td { padding: 3px 0; border: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-3); min-width: 0; }
+  .mz-table--cards.mz-table--grid-lg td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; flex: none; }
+  .mz-table--cards.mz-table--grid-lg td.mz-col-name { font-weight: 600; }
+  .mz-table--cards.mz-table--grid-lg td.mz-col-name::before { content: none; }
+  .mz-table--cards.mz-table--grid-lg td.mz-actions-cell { justify-content: flex-start; }
+  .mz-table--cards.mz-table--grid-lg td[data-label] > div { flex: 1 0 auto; max-width: 100%; }
+  .mz-table--cards.mz-table--grid-lg td.mz-col-mobile { display: flex; }
+  .mz-table--cards.mz-table--grid-xl, .mz-table--cards.mz-table--grid-xl tbody, .mz-table--cards.mz-table--grid-xl tr, .mz-table--cards.mz-table--grid-xl td { display: block; }
+  .mz-table--cards.mz-table--grid-xl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mz-table--cards.mz-table--grid-xl tr { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); }
+  .mz-table--cards.mz-table--grid-xl td { padding: 3px 0; border: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-3); min-width: 0; }
+  .mz-table--cards.mz-table--grid-xl td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; flex: none; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-name { font-weight: 600; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-name::before { content: none; }
+  .mz-table--cards.mz-table--grid-xl td.mz-actions-cell { justify-content: flex-start; }
+  .mz-table--cards.mz-table--grid-xl td[data-label] > div { flex: 1 0 auto; max-width: 100%; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-mobile { display: flex; }
+}
+@media (min-width: 1200px) and (max-width: 1359px) {
+  .mz-table--cards.mz-table--grid-xl, .mz-table--cards.mz-table--grid-xl tbody, .mz-table--cards.mz-table--grid-xl tr, .mz-table--cards.mz-table--grid-xl td { display: block; }
+  .mz-table--cards.mz-table--grid-xl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mz-table--cards.mz-table--grid-xl tr { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); }
+  .mz-table--cards.mz-table--grid-xl td { padding: 3px 0; border: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-3); min-width: 0; }
+  .mz-table--cards.mz-table--grid-xl td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; flex: none; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-name { font-weight: 600; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-name::before { content: none; }
+  .mz-table--cards.mz-table--grid-xl td.mz-actions-cell { justify-content: flex-start; }
+  .mz-table--cards.mz-table--grid-xl td[data-label] > div { flex: 1 0 auto; max-width: 100%; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-mobile { display: flex; }
 }

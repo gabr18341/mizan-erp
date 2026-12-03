@@ -135,7 +135,9 @@ describe("DataTable editable: a document's input columns keep a usable width (op
   const rows = [{ id: "a" }];
   const columns = [{ key: "n", header: "الصنف", kind: "name" as const, cell: () => "سكر" }];
   it("adds its own class only when asked", () => {
-    expect(html(h(DataTable, { rows, rowKey: (r: { id: string }) => r.id, columns, editable: true }))).toContain('class="mz-table mz-table--dense mz-table--cards mz-table--edit"');
+    expect(html(h(DataTable, { rows, rowKey: (r: { id: string }) => r.id, columns, editable: true }))).toContain('class="mz-table mz-table--dense mz-table--cards mz-table--edit mz-table--grid-lg"');
+    // R48: a table says from which width it is a grid (its columns' floors fit there), cards below it
+    expect(html(h(DataTable, { rows, rowKey: (r: { id: string }) => r.id, columns, editable: true, gridFrom: "md" }))).toContain("mz-table--grid-md");
     expect(html(h(DataTable, { rows, rowKey: (r: { id: string }) => r.id, columns }))).toContain('class="mz-table mz-table--dense mz-table--cards"');
   });
 });

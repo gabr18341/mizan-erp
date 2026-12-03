@@ -207,17 +207,17 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
           <Heading>{t("entryTitle")}</Heading>
           <Alert tone="info">{t("dateNote")}</Alert>
           <Text variant="meta">{t("capHint")}</Text>
-          <DataTable editable={!fromFile} label={t("entryTitle")} rows={rows} rowKey={(r) => r.key} rowError={rowError} errorSummary={ui.tableErrors}
+          <DataTable editable={!fromFile} gridFrom="xl" label={t("entryTitle")} rows={rows} rowKey={(r) => r.key} rowError={rowError} errorSummary={ui.tableErrors}
             rowState={(r) => (rowError(r, rows.indexOf(r)) ? "bad" : undefined)}
             columns={fromFile ? fileColumns : [
               { key: "n", header: t("line"), kind: "name", mobileOnly: true, cell: (_r, i) => t("rowN", { n: i + 1 }) },
               {
-                key: "wh", header: t("warehouseCode"), size: "l", cell: (r, i) => (
+                key: "wh", header: t("warehouseCode"), size: "m", cell: (r, i) => (
                   <Select labelHidden label={`${t("warehouseCode")} — ${t("rowN", { n: i + 1 })}`} value={r.warehouseCode} onChange={(e) => set(r.key, { warehouseCode: e.target.value })}
                     options={warehouseCodes.map((w) => ({ value: w.code, label: w.code }))} />
                 ),
               },
-              { key: "item", header: t("itemCode"), size: "m", cell: (r, i) => <CodeInput labelHidden label={`${t("itemCode")} — ${t("rowN", { n: i + 1 })}`} value={r.itemCode} onChange={(e) => set(r.key, { itemCode: e.target.value })} /> },
+              { key: "item", header: t("itemCode"), size: "s", cell: (r, i) => <CodeInput labelHidden label={`${t("itemCode")} — ${t("rowN", { n: i + 1 })}`} value={r.itemCode} onChange={(e) => set(r.key, { itemCode: e.target.value })} /> },
               { key: "unit", header: t("unit"), size: "s", cell: (r, i) => <TextInput labelHidden label={`${t("unit")} — ${t("rowN", { n: i + 1 })}`} value={r.unit} onChange={(e) => set(r.key, { unit: e.target.value })} /> },
               { key: "qty", header: t("qty"), size: "s", cell: (r, i) => <QuantityInput labelHidden label={`${t("qty")} — ${t("rowN", { n: i + 1 })}`} value={r.qty} onChange={(v) => set(r.key, { qty: v })} messages={ui.quantity} decimals={3} /> },
               { key: "cost", header: cost.unitCost, size: "s", cell: (r, i) => <QuantityInput labelHidden label={`${cost.unitCost} — ${t("rowN", { n: i + 1 })}`} value={r.unitCost} onChange={(v) => set(r.key, { unitCost: v })} messages={ui.quantity} decimals={6} /> },

@@ -35,7 +35,7 @@ export function QuantityInput({ label, value, onChange, unit, units, unitValue, 
   return (
     <div className={`mz-field mz-qty${error ? " mz-field--error" : ""}`}>
       <label htmlFor={id} className={labelHidden ? "mz-sr" : "mz-field__label"}>{label}</label>
-      <div className="mz-qty__row">
+      <div className={units ? "mz-qty__row mz-qty__row--units" : "mz-qty__row"}>
         <input id={id} className="mz-field__input" inputMode="decimal" dir="ltr" autoComplete="off" value={value} disabled={disabled}
           aria-invalid={error ? true : undefined} aria-describedby={note ? `${id}-note` : undefined}
           onChange={(e) => onChange(normalizeQuantity(e.target.value))} />

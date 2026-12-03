@@ -17,7 +17,7 @@ export type Column<T> = {
   /** `bad` marks a cell with a problem (red). */
   cellTone?: (row: T) => "bad" | undefined;
   /** In an `editable` table: the width the column keeps from tablet up (`s` 104, `m` 120, `l` 150, `date` 190 px). */
-  size?: "s" | "m" | "l" | "xl" | "date";
+  size?: "s" | "m" | "l" | "xl" | "date" | "qty";
   /** Shown only in the phone's cards (a line's title such as «السطر 3»), not as a column on wider screens. */
   mobileOnly?: boolean;
 };
@@ -36,7 +36,7 @@ type RowErrors<T> =
       errorSummary: (count: number) => string;
     };
 
-export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowError, footer, cards = true, dense = true, label, errorSummary, editable }: RowErrors<T> & {
+export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowError, footer, cards = true, dense = true, label, errorSummary, editable, gridFrom = "lg" }: RowErrors<T> & {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string;
@@ -51,11 +51,14 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
   label?: string;
   /** Cells hold inputs (a document's lines): from tablet up each input column keeps a usable width and the table scrolls sideways. */
   editable?: boolean;
+  /** An editable table is a grid from this width up and cards below it: md 1024, lg 1200 (default), xl 1360.
+   *  Choose the width at which every column's floor fits (R48). */
+  gridFrom?: "md" | "lg" | "xl";
 }) {
   const errorCount = rowError ? rows.filter((r, i) => rowError(r, i)).length : 0;
   const errPrefix = useId();
   const cols = columns.filter((c) => !c.hidden);
-  const tableClass = ["mz-table", dense ? "mz-table--dense" : "", cards ? "mz-table--cards" : "", editable ? "mz-table--edit" : ""].filter(Boolean).join(" ");
+  const tableClass = ["mz-table", dense ? "mz-table--dense" : "", cards ? "mz-table--cards" : "", editable ? `mz-table--edit mz-table--grid-${gridFrom}` : ""].filter(Boolean).join(" ");
   return (
     <div className="mz-table-wrap">
       {errorCount > 0 && errorSummary ? <p className="mz-sr" role="alert">{errorSummary(errorCount)}</p> : null}

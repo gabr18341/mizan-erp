@@ -143,19 +143,19 @@ export function TransferActions({ companyId, transfer, me, canSend, canReceive, 
             <Row>
               <Button onClick={() => setEntries(Object.fromEntries(rows.map((r) => [r.lineId, { text: r.sent, note: entries[r.lineId]?.note ?? "" }])))}>{t("allAsSent")}</Button>
             </Row>
-            <DataTable editable label={t("receiveTitle")} rows={rows} rowKey={(r) => r.lineId}
+            <DataTable editable gridFrom="md" label={t("receiveTitle")} rows={rows} rowKey={(r) => r.lineId}
               rowError={(r) => problemText(r.lineId) ?? lineErrors[r.lineNo]} errorSummary={ui.tableErrors}
               columns={[
                 { key: "item", header: tc("item"), kind: "name", cell: (r) => <>{r.item}{r.batch ? <> · <bdi>{unbroken(r.batch)}</bdi></> : null}</> },
                 { key: "sent", header: t("sentQty"), kind: "num", cell: (r) => `${fmtNum(r.sent)} ${r.unit}` },
                 {
-                  key: "received", header: t("receivedQty"), cell: (r) => (
+                  key: "received", header: t("receivedQty"), size: "l", cell: (r) => (
                     <QuantityInput labelHidden label={`${t("receivedQty")} — ${r.item}${r.batch ? ` ${r.batch}` : ""}`} value={entries[r.lineId]?.text ?? ""} unit={r.unit} decimals={r.decimals} messages={ui.quantity}
                       onChange={(text) => setEntries({ ...entries, [r.lineId]: { text, note: entries[r.lineId]?.note ?? "" } })} />
                   ),
                 },
                 {
-                  key: "note", header: tc("note"), cell: (r) => (
+                  key: "note", header: tc("note"), size: "l", cell: (r) => (
                     <TextInput labelHidden label={`${tc("note")} — ${r.item}${r.batch ? ` ${r.batch}` : ""}`} value={entries[r.lineId]?.note ?? ""} maxLength={400}
                       onChange={(e) => setEntries({ ...entries, [r.lineId]: { text: entries[r.lineId]?.text ?? "", note: e.target.value } })} />
                   ),

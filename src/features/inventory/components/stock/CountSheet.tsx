@@ -196,12 +196,12 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
                 loading={search.loading} loadingLabel={tc("searching")} emptyLabel={tc("noItem")} countLabel={ui.pickerCount} />
             ) : null}
             <TextInput label={t("find")} type="search" value={filter} onChange={(e) => setFilter(e.target.value)} hint={t("showing", { shown: shown.length, total: matching.length })} />
-            <DataTable editable label={t("entry")} rows={shown} rowKey={(l) => l.key} rowError={problemOf} errorSummary={ui.tableErrors}
+            <DataTable editable gridFrom="md" label={t("entry")} rows={shown} rowKey={(l) => l.key} rowError={problemOf} errorSummary={ui.tableErrors}
               rowState={(l) => (problemOf(l) || problems[l.key] ? "bad" : undefined)}
               columns={[
                 { key: "item", header: tc("item"), kind: "name", cell: (l) => <Stack><Text as="span">{l.item}</Text><Text variant="code">{l.code}</Text></Stack> },
                 {
-                  key: "batch", header: tc("batch"), cell: (l) => {
+                  key: "batch", header: tc("batch"), size: "xl", cell: (l) => {
                     const choices = (l as SheetLine & { batches?: BatchOption[] }).batches;
                     if (choices && l.key.endsWith(":?")) {
                       return (
@@ -215,7 +215,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
                   },
                 },
                 {
-                  key: "counted", header: t("counted"), cell: (l) => editable ? (
+                  key: "counted", header: t("counted"), size: "l", cell: (l) => editable ? (
                     <div ref={(el) => { inputs.current.set(l.key, el); }}>
                       <QuantityInput labelHidden label={`${t("counted")} — ${l.item}${l.batch ? ` ${l.batch}` : ""}`} value={texts[l.key] ?? l.counted ?? ""} unit={l.unit}
                         decimals={l.decimals} messages={ui.quantity} hint={l.counted === null && texts[l.key] === undefined ? t("notCounted") : undefined}
