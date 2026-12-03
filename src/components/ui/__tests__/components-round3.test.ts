@@ -79,20 +79,23 @@ describe("DataTable totals and errors (m2-6)", () => {
   });
 });
 
+const DATE_M = { placeholder: "يوم/شهر/سنة", format: "اكتب التاريخ", notReal: "غير موجود", before: (d: string) => `ليس قبل ${d}`, after: (d: string) => `ليس بعد ${d}`, required: "مطلوب", pick: "اختر من التقويم" };
+
 describe("DateInput shows day/month/year whatever the browser's locale (value stays ISO)", () => {
-  it("is a text field showing dd/mm/yyyy, not a locale-formatted native date input", () => {
-    const out = html(h(DateInput, { label: "التاريخ", value: "2026-12-31", onChange: () => {} }));
-    expect(out).not.toContain('type="date"');
-    expect(out).toContain('value="31/12/2026"');
-    expect(out).toContain('dir="ltr"');
-    expect(out).toContain('inputMode="numeric"');
-    expect(out).toContain('placeholder="يوم/شهر/سنة"');
+  it("the typed field is a text field showing dd/mm/yyyy, not a locale-formatted native date input", () => {
+    const out = html(h(DateInput, { label: "التاريخ", value: "2026-12-31", onChange: () => {}, messages: DATE_M }));
+    const typed = /<input[^>]*class="mz-field__input"[^>]*>/.exec(out)?.[0] ?? "";
+    expect(typed).toContain('type="text"');
+    expect(typed).toContain('value="31/12/2026"');
+    expect(typed).toContain('dir="ltr"');
+    expect(typed).toContain('inputMode="numeric"');
+    expect(typed).toContain('placeholder="يوم/شهر/سنة"');
   });
   it("an empty value shows an empty field", () => {
-    expect(html(h(DateInput, { label: "التاريخ", value: "", onChange: () => {} }))).toContain('value=""');
+    expect(html(h(DateInput, { label: "التاريخ", value: "", onChange: () => {}, messages: DATE_M }))).toMatch(/class="mz-field__input"[^>]*value=""/);
   });
   it("DateRange carries a hint, required and a server error per field (m2-16)", () => {
-    const out = html(h(DateRange, { from: "2026-12-01", to: "2026-12-05", onChange: () => {}, fromLabel: "من", toLabel: "إلى", invalidMessage: "x", hint: "حدد الفترة", required: true, fromError: "خطأ من", toError: "خطأ إلى" }));
+    const out = html(h(DateRange, { from: "2026-12-01", to: "2026-12-05", onChange: () => {}, fromLabel: "من", toLabel: "إلى", invalidMessage: "x", hint: "حدد الفترة", required: true, fromError: "خطأ من", toError: "خطأ إلى", messages: DATE_M }));
     expect(out).toContain("حدد الفترة");
     expect(out).toContain("خطأ من");
     expect(out).toContain("خطأ إلى");

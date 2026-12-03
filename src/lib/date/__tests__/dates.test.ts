@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayToIso, isoToDisplay, todayIso } from "../dates";
+import { dateProblem, displayToIso, isoToDisplay, maskDateInput, todayIso } from "../dates";
 
 describe("todayIso: the company's calendar day, not the UTC day", () => {
   const T = "Africa/Khartoum"; // UTC+2
@@ -40,10 +40,66 @@ describe("displayToIso: what a person types", () => {
     ["31.12.2026", "2026-12-31"],
     ["٣١/١٢/٢٠٢٦", "2026-12-31"],
     ["29/02/2028", "2028-02-29"], // a leap day
+    ["25122026", "2026-12-25"], // digits only: an iPhone's numeric keypad has no separator (C3-2)
+    ["25-12-2026", "2026-12-25"],
+    ["25.12.2026", "2026-12-25"],
+    [" 25/12/2026 ", "2026-12-25"],
+    ["٢٥١٢٢٠٢٦", "2026-12-25"],
+    ["۲۵/۱۲/۲۰۲۶", "2026-12-25"], // Persian digits
+    ["2026-12-25", "2026-12-25"], // an ISO date pasted from elsewhere
   ])("%j -> %j", (text, iso) => {
     expect(displayToIso(text)).toBe(iso);
   });
-  it.each(["31/02/2026", "32/01/2026", "29/02/2027", "12/13/2026", "5/6", "abc", "", "2026-12-31", "1/1/26"])("%j is not a date", (text) => {
+  it.each(["31/02/2026", "32/01/2026", "29/02/2027", "12/13/2026", "5/6", "abc", "", "1/1/26", "2512202", "251220261", "00/01/2026", "25/12/0000"])("%j is not a date", (text) => {
     expect(displayToIso(text)).toBeNull();
+  });
+});
+
+// C3-2: what the field shows while the person types. Separators are inserted when the next digit arrives (so Backspace is never stuck
+// on a "/"), a typed separator after one digit pads it ("1/" -> "01/"), and any of / - . or space counts as a separator.
+describe("maskDateInput: separators are inserted as the person types", () => {
+  it.each([
+    ["", ""],
+    ["2", "2"],
+    ["25", "25"],
+    ["251", "25/1"],
+    ["2512", "25/12"],
+    ["25122", "25/12/2"],
+    ["25122026", "25/12/2026"],
+    ["251220269", "25/12/2026"], // a ninth digit is dropped
+    ["25/", "25/"], // Backspace from "25/1" leaves "25/", then "25"
+    ["25/1", "25/1"],
+    ["1/", "01/"],
+    ["1/2/", "01/02/"],
+    ["1/2/2026", "01/02/2026"],
+    ["25-12-2026", "25/12/2026"],
+    ["25.12.2026", "25/12/2026"],
+    ["25 12 2026", "25/12/2026"],
+    ["٢٥١٢٢٠٢٦", "25/12/2026"],
+    ["٢٥/١٢/٢٠٢٦", "25/12/2026"],
+    ["2026-12-25", "25/12/2026"], // ISO pasted
+    ["ab", ""],
+    ["2a5", "25"],
+    ["25/12/2026", "25/12/2026"], // idempotent
+  ])("%j shows %j", (typed, shown) => {
+    expect(maskDateInput(typed)).toBe(shown);
+  });
+});
+
+describe("dateProblem: checked on blur and on submit, never on the first keystroke (the component decides when)", () => {
+  it.each([
+    ["", {}, null],
+    ["", { required: true }, "required"],
+    ["25/1", {}, "format"],
+    ["2512", {}, "format"],
+    ["31/02/2026", {}, "notReal"],
+    ["25/13/2026", {}, "notReal"],
+    ["25/12/2026", {}, null],
+    ["30/11/2026", { min: "2026-12-01" }, "min"],
+    ["01/12/2026", { min: "2026-12-01" }, null],
+    ["01/01/2027", { max: "2026-12-31" }, "max"],
+    ["31/12/2026", { max: "2026-12-31" }, null],
+  ] as const)("%j %j -> %s", (text, opts, problem) => {
+    expect(dateProblem(text, opts)).toBe(problem);
   });
 });

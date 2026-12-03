@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { devices, expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
 const DIR = process.env.INVENTORY_SHOTS_DIR ?? "test-results/screens-components";
@@ -69,7 +69,8 @@ test.describe("shared components gallery (design preview)", () => {
     await expect(page.getByLabel("من تاريخ")).toHaveValue("25/12/2026");
     await expect(page.getByText("تاريخ البداية بعد تاريخ النهاية")).toHaveCount(0);
     await page.getByLabel("من تاريخ").fill("31/02/2026");
-    await expect(page.getByText("اكتب التاريخ هكذا")).toBeVisible();
+    await page.getByLabel("من تاريخ").blur();
+    await expect(page.getByText("هذا التاريخ غير موجود")).toBeVisible();
     await ctx.close();
   });
 
@@ -153,4 +154,70 @@ test.describe("shared components gallery (design preview)", () => {
       await page.screenshot({ path: `${DIR}/16-shared-components-${size}.png`, fullPage: true });
     });
   }
+});
+
+// C3-2 on a phone. The project's Playwright has no WebKit (the Chrome channel only: the browser CDN is unreachable), so this is
+// mobile Chromium emulation (Pixel 7: touch, mobile viewport); the masking itself is covered table-driven in dates.test.ts.
+const { defaultBrowserType: _ignored, ...pixel } = devices["Pixel 7"];
+test.describe("date field on a phone (mobile Chromium emulation)", () => {
+  test.use(pixel);
+
+  test("digits only: 25122026 becomes 25/12/2026 as it is typed, the value is ISO, and no error shows while typing", async ({ page }) => {
+    await page.goto("/design/components");
+    const field = page.getByLabel("تاريخ التسليم", { exact: true });
+    await field.tap();
+    await field.pressSequentially("2");
+    await expect(page.getByText("اكتب التاريخ هكذا")).toHaveCount(0); // not on the first keystroke
+    await field.pressSequentially("512");
+    await expect(field).toHaveValue("25/12");
+    await field.pressSequentially("2026");
+    await expect(field).toHaveValue("25/12/2026");
+    await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: 2026-12-25");
+    await field.press("Backspace");
+    await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: —"); // an unfinished date is never kept as the old one
+    await field.blur();
+    await expect(page.getByText("اكتب التاريخ هكذا")).toBeVisible(); // checked when the field is left
+  });
+
+  test("pasted forms and Arabic digits are accepted; 31/02 and a date outside min/max are refused with a field error", async ({ page }) => {
+    await page.goto("/design/components");
+    const field = page.getByLabel("تاريخ التسليم", { exact: true });
+    for (const [text, iso] of [["25-12-2026", "2026-12-25"], ["25.12.2026", "2026-12-25"], ["٢٥/١٢/٢٠٢٦", "2026-12-25"], ["1/2/2026", "2026-02-01"]]) {
+      await field.fill(text);
+      await expect(page.getByTestId("due-date-value")).toHaveText(`القيمة: ${iso}`);
+    }
+    await field.fill("31/02/2026");
+    await field.blur();
+    await expect(page.getByText("هذا التاريخ غير موجود")).toBeVisible();
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    const note = await field.getAttribute("aria-describedby");
+    await expect(page.locator(`[id="${note}"]`)).toContainText("هذا التاريخ غير موجود");
+    await field.fill("01/01/2028");
+    await field.blur();
+    await expect(page.getByText("لا يكون بعد 31/12/2027")).toBeVisible();
+  });
+
+  test("the calendar button opens the native picker, and the picked date is written back as day/month/year", async ({ page }) => {
+    await page.goto("/design/components");
+    await page.evaluate(() => {
+      (window as unknown as { picked: number }).picked = 0;
+      HTMLInputElement.prototype.showPicker = function () { (window as unknown as { picked: number }).picked++; };
+    });
+    const button = page.getByRole("button", { name: "اختر من التقويم — تاريخ التسليم" });
+    await expect(button).toBeVisible();
+    const box = await button.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44); // touch target
+    await button.tap();
+    expect(await page.evaluate(() => (window as unknown as { picked: number }).picked)).toBe(1);
+    // what the native picker does when a day is chosen: sets the date input and fires input/change
+    await page.locator('input[type="date"]').first().fill("2026-12-31");
+    await expect(page.getByLabel("تاريخ التسليم", { exact: true })).toHaveValue("31/12/2026");
+    await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: 2026-12-31");
+  });
+
+  test("date range: an end before the start is refused", async ({ page }) => {
+    await page.goto("/design/components");
+    await page.getByLabel("إلى تاريخ").fill("30/11/2026");
+    await expect(page.getByText("تاريخ البداية بعد تاريخ النهاية")).toBeVisible();
+  });
 });
