@@ -58,7 +58,8 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
       preview: sp.error ? { problems: { [sampleTransferSent.lines[1].id]: "comma", [sampleTransferSent.lines[2].id]: "batch" } } : undefined,
     }),
     "transfer-draft": () => TransferDocView({ ctx, doc: changed ? sampleTransferDraftChanged : sampleTransferDraft, names: sampleNames, warehouses: sampleWarehouses, destinations: sampleWarehouses, approvers: [],
-      preview: sp.sendStale === "1" ? { actions: { sendStale: true } } : undefined }),
+      // ?saveOk=1: the editor's save answers «saved» (3 s later) instead of calling the server; the cookie decides what the re-read holds
+      preview: { actions: sp.sendStale === "1" ? { sendStale: true } : undefined, editor: sp.saveOk === "1" ? { saveAs: sampleTransferDraft.number } : undefined } }),
     "transfer-receive": () => TransferDocView({
       ctx: storeCtx, doc: sampleTransferSent, names: sampleNames, warehouses: [], destinations: [], approvers: sampleApprovers.slice(0, 1),
       preview: { actions: sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : undefined },
@@ -75,7 +76,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     "write-off-new": () => WriteOffNewView({ ctx, warehouses: sampleWarehouses, defaultWarehouseId: W.main,
       initial: { warehouseId: W.main, reason: "expired", note: "", lines: toEditorLines(sampleWriteOffDraft.lines, sampleNames, "ar", "expired") } }),
     "write-off-draft": () => WriteOffDocView({ ctx: as === "store" ? { ...storeCtx, branch: null, accessible: new Set([sampleWriteOffDraft.branchId]) } : ctx, doc: changed ? sampleWriteOffDraftChanged : sampleWriteOffDraft, names: sampleNames, warehouses: sampleWarehouses, approvers: sampleApprovers,
-      preview: { approval: sp.approval === "1" ? "post" : undefined, stale: sp.stale === "1" } }),
+      preview: { approval: sp.approval === "1" ? "post" : undefined, stale: sp.stale === "1" }, editorPreview: sp.saveOk === "1" ? { saveAs: sampleWriteOffDraft.number } : undefined }),
     "write-off-posted": () => WriteOffDocView({ ctx, doc: sampleWriteOffPosted, names: sampleNames, warehouses: [], approvers: sampleApprovers, preview: { replayed: sp.replayed === "1" } }),
     "write-off-reversed": () => WriteOffDocView({ ctx, doc: sampleWriteOffReversed, names: sampleNames, warehouses: [], approvers: [] }),
     reversal: () => WriteOffDocView({ ctx, doc: sampleReversal, names: sampleNames, warehouses: [], approvers: [] }),

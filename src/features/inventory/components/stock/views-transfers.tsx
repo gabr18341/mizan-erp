@@ -13,7 +13,7 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { ApproverOption, DocNames, TransferDetail, TransferRow, WarehouseOption } from "@/types/stock";
 import { TransferActions } from "./TransferActions";
-import { DraftScope } from "./DraftScope";
+import { DraftSavedNotice, DraftScope } from "./DraftScope";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { TransferEditor } from "./TransferEditor";
 import type { TransferDraftValues } from "./TransferEditor";
@@ -61,7 +61,7 @@ export async function TransferNewView({ ctx, warehouses, destinations, defaultWa
 
 export async function TransferDocView({ ctx, doc, names, warehouses, destinations, approvers, preview }: {
   ctx: StockCtx; doc: TransferDetail; names: DocNames; warehouses: WarehouseOption[]; destinations: WarehouseOption[]; approvers: ApproverOption[];
-  preview?: { actions?: Parameters<typeof TransferActions>[0]["preview"] };
+  preview?: { actions?: Parameters<typeof TransferActions>[0]["preview"]; editor?: Parameters<typeof TransferEditor>[0]["preview"] };
 }) {
   const [t, { locale, tc, who }] = await Promise.all([getTranslations("inventory.stock.transfers"), words()]);
   // a warehouse of a branch the member cannot see has no readable name (until migration 12's names-only read, I-4)
@@ -98,9 +98,14 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
       <DocumentHeader eyebrow={t("eyebrow")} title={doc.number} status={{ tone: statusTone("transfer", doc.status), label: t(`status.${doc.status}`) }}
         meta={meta} timeline={timeline} timelineLabel={tc("timeline")} links={[{ label: t("title"), href: base(ctx, "transfers") }]} />
       {editing ? (
-        // keyed on the stored version: a read after a save here or elsewhere starts the editor from what the server holds (I-A)
-        <TransferEditor key={doc.updatedAt} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} crossBranchHidden={!ctx.allBranches} branchNames={ctx.branchNames} canSave
-          initial={{ id: doc.id, sourceWarehouseId: doc.sourceWarehouseId, destWarehouseId: doc.destWarehouseId, staged: !doc.autoReceive, note: doc.note ?? "", lines: toEditorLines(doc.lines, names, locale) }} />
+        <>
+          {/* keyed on the stored version: a read after a save here or elsewhere starts the editor from what the server holds (I-A) */}
+          <TransferEditor key={doc.updatedAt} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} crossBranchHidden={!ctx.allBranches} branchNames={ctx.branchNames} canSave
+            preview={preview?.editor}
+            initial={{ id: doc.id, sourceWarehouseId: doc.sourceWarehouseId, destWarehouseId: doc.destWarehouseId, staged: !doc.autoReceive, note: doc.note ?? "", lines: toEditorLines(doc.lines, names, locale) }} />
+          {/* outside the key: my own save's confirmation outlasts the remount its re-read causes (R3-1) */}
+          <DraftSavedNotice />
+        </>
       ) : doc.status === "sent" && canReceive ? null : (
         <Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>
       )}

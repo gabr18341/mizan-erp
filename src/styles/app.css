@@ -392,3 +392,8 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   .mz-table--cards.mz-table--grid-xl td[data-label] > div { flex: 1 0 auto; max-width: 100%; }
   .mz-table--cards.mz-table--grid-xl td.mz-col-mobile { display: flex; }
 }
+
+/* LiveStatus (T003 9b fix round 4): always in the page; while empty it is out of the flow (no gap in a stack) but stays in the
+   accessibility tree, so the text put into it is announced once. */
+.mz-live { margin: 0; }
+.mz-live:empty { position: absolute; }

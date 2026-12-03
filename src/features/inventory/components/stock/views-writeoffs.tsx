@@ -13,7 +13,7 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { AdjustmentDetail, AdjustmentRow, ApproverOption, DocNames, WarehouseOption } from "@/types/stock";
 import { WriteOffActions } from "./WriteOffActions";
-import { DraftScope } from "./DraftScope";
+import { DraftSavedNotice, DraftScope } from "./DraftScope";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { WriteOffEditor } from "./WriteOffEditor";
 import type { WriteOffDraftValues } from "./WriteOffEditor";
@@ -59,9 +59,11 @@ export async function WriteOffNewView({ ctx, warehouses, defaultWarehouseId, ini
   );
 }
 
-export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, preview }: {
+export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, preview, editorPreview }: {
   ctx: StockCtx; doc: AdjustmentDetail; names: DocNames; warehouses: WarehouseOption[]; approvers: ApproverOption[];
   preview?: Parameters<typeof WriteOffActions>[0]["preview"];
+  /** Design previews only (the editor's preview save). */
+  editorPreview?: Parameters<typeof WriteOffEditor>[0]["preview"];
 }) {
   const [t, { locale, tc, who }] = await Promise.all([getTranslations("inventory.stock.writeOffs"), words()]);
   const warehouse = warehouseLabel(names, doc.warehouseId, locale);
@@ -99,9 +101,13 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
         ]}
         timeline={timeline} timelineLabel={tc("timeline")} links={links} />
       {editing ? (
-        // keyed on the stored version: a read at a new version starts the editor from it (I-A, the «version changed» path)
-        <WriteOffEditor key={doc.version} companyId={ctx.companyId} warehouses={warehouses} branchNames={ctx.branchNames} canSave
-          initial={{ id: doc.id, warehouseId: doc.warehouseId, reason: doc.reason, note: doc.note ?? "", lines: toEditorLines(doc.lines, names, locale, doc.reason) }} />
+        <>
+          {/* keyed on the stored version: a read at a new version starts the editor from it (I-A, the «version changed» path) */}
+          <WriteOffEditor key={doc.version} companyId={ctx.companyId} warehouses={warehouses} branchNames={ctx.branchNames} canSave preview={editorPreview}
+            initial={{ id: doc.id, warehouseId: doc.warehouseId, reason: doc.reason, note: doc.note ?? "", lines: toEditorLines(doc.lines, names, locale, doc.reason) }} />
+          {/* outside the key: my own save's confirmation outlasts the remount its re-read causes (R3-1) */}
+          <DraftSavedNotice />
+        </>
       ) : (
         <Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>
       )}

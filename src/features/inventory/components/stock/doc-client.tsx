@@ -109,3 +109,10 @@ export function useIntentKey() {
     reset() { ref.current = null; },
   };
 }
+
+/** Design previews only (the real pages never pass `preview`): how long a previewed save takes, like a slow line. */
+export const PREVIEW_SAVE_MS = 3000;
+/** Design previews only: a draft save that answers «saved» after PREVIEW_SAVE_MS, so the pending state and the re-read can be seen. */
+export function previewSaved(data: { id: string; number: string }): Promise<ActionResult<unknown>> {
+  return new Promise((done) => setTimeout(() => done({ ok: true, data, warnings: [] }), PREVIEW_SAVE_MS));
+}

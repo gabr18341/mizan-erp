@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactNode, Ref } from "react";
 import { comboAction } from "./combobox-model";
 import { activeFor } from "./line-grid-model";
 
@@ -15,7 +15,7 @@ export type PickerOption = { id: string; primary: string; secondary?: string; me
  * Scanner-safe: Enter never submits the form. With an option highlighted it picks it; otherwise `onEnter(query)` is called so the
  * parent can resolve the exact typed code (a scanner types the code and presses Enter before any answer arrives).
  */
-export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnter, loading, loadingLabel, emptyLabel, countLabel, hint, error, disabled, open: forcedOpen }: {
+export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnter, loading, loadingLabel, emptyLabel, countLabel, hint, error, disabled, open: forcedOpen, inputRef }: {
   label: string;
   query: string;
   onQueryChange: (query: string) => void;
@@ -30,6 +30,8 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
   hint?: string;
   error?: string;
   disabled?: boolean;
+  /** The search box, for a parent that gives it focus again (after a save, so the next scan lands in it). */
+  inputRef?: Ref<HTMLInputElement>;
   /** Controls the list's visibility (tests and previews); normally left to the picker. */
   open?: boolean;
 }) {
@@ -83,7 +85,7 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
     <div className={`mz-field mz-combo${error ? " mz-field--error" : ""}`}>
       <label htmlFor={id} className="mz-field__label">{label}</label>
       <input
-        id={id} className="mz-field__input" type="search" role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={open && options.length > 0 ? listId : undefined}
+        ref={inputRef} id={id} className="mz-field__input" type="search" role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={open && options.length > 0 ? listId : undefined}
         aria-activedescendant={open && active >= 0 ? optionId(active) : undefined} aria-invalid={error ? true : undefined} aria-describedby={note ? `${id}-note` : undefined}
         autoComplete="off" dir="auto" value={query} disabled={disabled}
         onChange={(e) => { onQueryChange(e.target.value); setOpen(true); setActiveIndex(-1); }}

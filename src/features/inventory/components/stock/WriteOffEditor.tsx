@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useRef, useState, useTransition } from "react";
 import type { FormEvent } from "react";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -17,10 +17,10 @@ import { ADJUSTMENT_REASONS } from "@/types/stock";
 import { saveAdjustmentAction } from "../../actions";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
-import { isConflict, NO_ERRORS, useDocErrors, useIntentKey } from "./doc-client";
+import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from "./doc-client";
 import type { DocErrors } from "./doc-client";
 import { docSignature, linePayloads } from "./stock-model";
-import { useReportDraft } from "./DraftScope";
+import { useOwnSave, useReportDraft } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 
@@ -32,7 +32,8 @@ export type WriteOffDraftValues = { id?: string; warehouseId: string; reason: Ad
  */
 export function WriteOffEditor({ companyId, warehouses, branchNames, initial, canSave, preview }: {
   companyId: string; warehouses: WarehouseOption[]; branchNames: Record<string, string>; initial: WriteOffDraftValues; canSave: boolean;
-  preview?: { problems?: Record<string, LineProblem>; errors?: DocErrors };
+  /** Design previews: `saveAs` answers a save «saved» (PREVIEW_SAVE_MS later) with this number instead of calling the server. */
+  preview?: { problems?: Record<string, LineProblem>; errors?: DocErrors; saveAs?: string };
 }) {
   const t = useTranslations("inventory.stock.writeOffs");
   const tc = useTranslations("inventory.stock.common");
@@ -44,7 +45,14 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
   const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
+  // the re-read (or the move to the new document) that follows a save: until it is in, entry waits, so nothing typed meanwhile is
+  // dropped by the remount it causes (round 3 minor 2)
+  const [rereading, startReread] = useTransition();
+  const busy = pending || rereading;
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const focusPicker = useCallback(() => pickerRef.current?.focus(), []);
+  // the confirmation and the picker's focus outlast the remount (R3-1, round 3 minor 1)
+  const own = useOwnSave(busy, focusPicker);
   const wh = warehouses.find((w) => w.id === v.warehouseId);
   const head = (x: WriteOffDraftValues) => ({ w: x.warehouseId, reason: x.reason, note: x.note });
   const savedSig = docSignature(head(initial), initial.lines);
@@ -53,17 +61,17 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pending) return;
-    setSaved(null);
+    if (busy) return;
+    own.clear();
     const lines = linePayloads(v.lines);
     if (!lines.ok) { setProblems(lines.problems); return; }
     setProblems({});
     setPending(true);
     try {
-      const res = await saveAdjustmentAction({
+      const res = await (preview?.saveAs ? previewSaved({ id: v.id ?? "", number: preview.saveAs }) : saveAdjustmentAction({
         companyId, id: v.id, requestId: v.id ? undefined : intent.get(), warehouseId: v.warehouseId, reason: v.reason, note: v.note,
         lines: lines.lines.map((l) => ({ ...l, reason: (l.reason || undefined) as AdjustmentReason | undefined })),
-      }).catch(() => undefined);
+      })).catch(() => undefined);
       if (!res) { setErrors(docErrors(undefined, true)); return; }
       if (!res.ok) {
         if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict") }); return; }
@@ -72,8 +80,8 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
       setErrors(NO_ERRORS);
       intent.reset();
       const d = res.data as { id: string; number: string };
-      if (v.id) { setSaved(t("saved", { number: d.number })); router.refresh(); }
-      else router.push(hrefWithBranch(`/${companyId}/inventory/write-offs/${d.id}`, wh?.branchId ?? null));
+      if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
+      else startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/write-offs/${d.id}`, wh?.branchId ?? null)));
     } finally {
       setPending(false);
     }
@@ -85,12 +93,12 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
       <Card>
         <Stack>
           <Columns>
-            <Select label={tc("warehouse")} value={v.warehouseId} disabled={!canSave} error={errors.fields.warehouse_id} onChange={(e) => setV((cur) => ({ ...cur, warehouseId: e.target.value }))}
+            <Select label={tc("warehouse")} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} onChange={(e) => setV((cur) => ({ ...cur, warehouseId: e.target.value }))}
               options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
-            <Select label={t("reason")} value={v.reason} disabled={!canSave} error={errors.fields.reason} onChange={(e) => setV((cur) => ({ ...cur, reason: e.target.value as AdjustmentReason }))}
+            <Select label={t("reason")} value={v.reason} disabled={!canSave || busy} error={errors.fields.reason} onChange={(e) => setV((cur) => ({ ...cur, reason: e.target.value as AdjustmentReason }))}
               options={ADJUSTMENT_REASONS.map((r) => ({ value: r, label: t(`reasons.${r}`) }))} />
           </Columns>
-          <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave} error={errors.fields.note}
+          <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave || busy} error={errors.fields.note}
             hint={v.reason === "other" ? t("otherNote") : undefined} onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />
         </Stack>
       </Card>
@@ -98,14 +106,13 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
         <Stack>
           <Heading>{tc("lines")}</Heading>
           <DocLinesEditor companyId={companyId} branchId={wh?.branchId ?? null} warehouseId={v.warehouseId} lines={v.lines} withReason
-            onChange={(update) => setV((cur) => ({ ...cur, lines: update(cur.lines) }))} problems={problems} serverErrors={errors.lines} disabled={!canSave} label={tc("lines")} />
+            onChange={(update) => setV((cur) => ({ ...cur, lines: update(cur.lines) }))} problems={problems} serverErrors={errors.lines} disabled={!canSave || busy} label={tc("lines")} pickerRef={pickerRef} />
         </Stack>
       </Card>
       <ErrorAlert error={errors.form} />
-      {saved ? <Text>{saved}</Text> : null}
       {canSave ? (
         <StickyBar>
-          <Row><Button variant="primary" type="submit" pending={pending} pendingLabel={t("saving")} disabled={v.lines.length === 0}>{t("save")}</Button></Row>
+          <Row><Button variant="primary" type="submit" pending={busy} pendingLabel={t("saving")} disabled={v.lines.length === 0}>{t("save")}</Button></Row>
         </StickyBar>
       ) : null}
     </Form>

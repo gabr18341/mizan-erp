@@ -10,6 +10,7 @@ import { Select, TextInput } from "@/components/ui/inputs";
 import { Stack } from "@/components/ui/layout";
 import { SrOnly, Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import type { Ref } from "react";
 import type { LookupItem } from "@/types/inventory";
 import type { BatchOption } from "@/types/stock";
 import { ADJUSTMENT_REASONS } from "@/types/stock";
@@ -39,11 +40,13 @@ export function lineFor(item: LookupItem, locale: string): EditorLine {
  * tracked item, a line reason (write-offs) and a note. Per-line problems come from the screen (`problems`) or the server (`serverErrors`
  * by line number). No arithmetic: the server converts units.
  */
-export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChange, problems, serverErrors, withReason, disabled, label }: {
+export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChange, problems, serverErrors, withReason, disabled, label, pickerRef }: {
   companyId: string; branchId: string | null; warehouseId: string; lines: EditorLine[];
   /** Always given an update of the CURRENT lines: a late answer (a batch list) must not overwrite lines added meanwhile (I-6). */
   onChange: (update: (lines: EditorLine[]) => EditorLine[]) => void;
   problems: Record<string, LineProblem>; serverErrors: Record<number, string>; withReason?: boolean; disabled?: boolean; label: string;
+  /** The item picker's search box: the editor gives it focus again after its own save (the next scan lands there). */
+  pickerRef?: Ref<HTMLInputElement>;
 }) {
   const tc = useTranslations("inventory.stock.common");
   const tw = useTranslations("inventory.stock.writeOffs");
@@ -98,7 +101,7 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
     <Stack>
       <ItemPicker label={tc("addItem")} hint={tc("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
         onPick={(o) => void add(search.byId(o.id))} onEnter={(q) => void search.exact(q).then(add)} loading={search.loading}
-        loadingLabel={tc("searching")} emptyLabel={tc("noItem")} countLabel={ui.pickerCount} disabled={disabled || !branchId} />
+        loadingLabel={tc("searching")} emptyLabel={tc("noItem")} countLabel={ui.pickerCount} disabled={disabled || !branchId} inputRef={pickerRef} />
       {lines.length > 0 ? (
         <DataTable editable label={label} rows={lines} rowKey={(l) => l.key}
           rowError={(l, i) => problemText(l) ?? serverErrors[i + 1]} errorSummary={ui.tableErrors}
