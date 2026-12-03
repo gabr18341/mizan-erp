@@ -235,4 +235,13 @@ test.describe("date field on a phone (mobile Chromium emulation)", () => {
     await page.getByLabel("إلى تاريخ", { exact: true }).fill("30/11/2026");
     await expect(page.getByText("تاريخ البداية بعد تاريخ النهاية")).toBeVisible();
   });
+
+});
+
+test.describe("editable tables in the gallery", () => {
+  test("the gallery shows an editable table with its grid width and a quantity over its unit (gridFrom, qty size)", async ({ page }) => {
+    await page.goto("/design/components");
+    await expect(page.getByRole("heading", { name: "جدول قابل للتحرير (gridFrom)" })).toBeVisible();
+    await expect(page.getByRole("table", { name: "سطور مثال" })).toHaveClass(/mz-table--grid-md/);
+  });
 });

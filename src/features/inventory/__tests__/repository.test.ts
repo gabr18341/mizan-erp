@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({ rpc: db.rpc, from: db.from }) }));
 
-import { afterFilter, inventoryRepo } from "../repository";
+import { afterFilter, inventoryRepo, stockRepo } from "../repository";
 
 const C = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => vi.resetAllMocks());
@@ -105,5 +105,15 @@ describe("inventoryRepo reads", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     db.from.mockImplementation(() => query({ data: null, error: { code: "42501" } }, []));
     await expect(inventoryRepo.listCategories(C)).rejects.toThrow("read failed: item_categories");
+  });
+});
+
+describe("count review preview read (m-h at the query level)", () => {
+  it("reads the count's head first and no line (no book quantity) unless the count is submitted", async () => {
+    const calls: [string, ...unknown[]][] = [];
+    db.from.mockImplementation((table: string) => { calls.push(["from", table]); return query({ data: { warehouse_id: "w", status: "in_progress" }, error: null }, calls); });
+    expect(await stockRepo.countLinesForPreview(C, "22222222-2222-4222-8222-222222222222")).toBeNull();
+    expect(calls.filter((c) => c[0] === "from").map((c) => c[1])).toEqual(["stock_counts"]);
+    expect(JSON.stringify(calls)).not.toContain("book_qty_at_start");
   });
 });

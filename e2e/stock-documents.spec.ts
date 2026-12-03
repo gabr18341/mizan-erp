@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page, Response } from "@playwright/test";
+import { cutBoxes } from "./box-checks";
 
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
@@ -444,6 +445,37 @@ test.describe("stock documents (previews, no database)", () => {
     await page.getByRole("button", { name: "حدّث الصفحة (معاينة)" }).click();
     await expect(page.getByLabel(/^الكمية — لبن بودرة/)).toHaveValue("4");
     await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toBeVisible();
+  });
+
+  test("count: «send for review» and «cancel the count» wait while a save is in flight (minor 2)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/count-sheet?slowSave=1");
+    await expect(page.getByTestId("count-progress")).toBeVisible();
+    await page.getByRole("button", { name: "احفظ العدّ" }).click();
+    await expect(page.getByRole("button", { name: "أرسل للمراجعة" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "ألغِ الجرد" })).toBeDisabled();
+    await expect(page.getByText("حُفظ سطر واحد.")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: "أرسل للمراجعة" })).toBeEnabled();
+  });
+
+  test("opening cards: a new row's first field takes focus, and from 1024 a card lays its fields out in columns (minor 4)", async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    await page.goto("/design/inventory/stock/opening");
+    await page.getByRole("button", { name: "أضف سطراً" }).click();
+    await expect(page.getByLabel("رمز المخزن — السطر 2", { exact: true })).toBeFocused();
+    const heights = await page.locator(".mz-table--edit tbody tr").evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height));
+    expect(Math.max(...heights)).toBeLessThan(260); // one column of label-over-field was 465px
+    await ctx.close();
+  });
+
+  test("phones at 360px: the write-off batch option and every box stay readable", async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto("/design/inventory/stock/write-off-new");
+    await expect(page.locator(".mz-table--edit").first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(await cutBoxes(page)).toEqual([]);
+    await ctx.close();
   });
 
   test("count: a refused entry blocks sending for review and is not counted as counted (I-2)", async ({ page }) => {

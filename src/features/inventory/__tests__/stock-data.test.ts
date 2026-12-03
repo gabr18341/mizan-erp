@@ -202,6 +202,17 @@ describe("stockService payloads", () => {
     await svc(r).recordCount({ companyId: C, countId: T, requestId: "rq", lines: [{ itemId: "i", countedQty: "0" }, { itemId: "j", batchId: "b", countedQty: "12.5" }] });
     expect(r.countRecord).toHaveBeenLastCalledWith(C, T, { request_id: "rq", lines: [{ item_id: "i", counted_qty: "0" }, { item_id: "j", batch_id: "b", counted_qty: "12.5" }] });
   });
+  it("opening: a quantity over 3 decimals is refused per row (row from 1, field qty, code decimals) before the RPC; malformed numbers are the RPC's to name (minor 5)", async () => {
+    const r = repoWith();
+    const row = { warehouse_code: "MAIN", item_code: "SUG1", unit: "حبة", qty: "10", unit_cost: "1", batch_no: "", expiry_date: "" };
+    const rows = [row, { ...row, qty: "1.2345" }, { ...row, qty: "1,5" }];
+    expect(await svc(r).validateOpening({ companyId: C, rows })).toMatchObject({ ok: true, data: { valid: false, errors: [{ row: 2, field: "qty", code: "decimals" }] } });
+    expect(r.openingStockValidate).not.toHaveBeenCalled();
+    expect(await svc(r).applyOpening({ companyId: C, requestId: "rq", rows })).toMatchObject({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ row: 2, field: "qty", code: "decimals" }] } });
+    expect(r.openingStockApply).not.toHaveBeenCalled();
+    await svc(r).validateOpening({ companyId: C, rows: [row, { ...row, qty: "1,5" }] });
+    expect(r.openingStockValidate).toHaveBeenCalledTimes(1);
+  });
   it("opening rows: empty batch and expiry are left out; apply carries the request id", async () => {
     const r = repoWith();
     const row = { warehouse_code: "MAIN", item_code: "SUG1", unit: "حبة", qty: "10", unit_cost: "1180.5", batch_no: "", expiry_date: "" };

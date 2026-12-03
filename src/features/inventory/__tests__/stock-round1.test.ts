@@ -115,11 +115,10 @@ describe("opening stock quantities keep 3 decimals at most, typed or from a file
     const r = openingTableToRows([["warehouse_code", "item_code", "unit", "qty", "unit_cost"], ["MAIN", "SUG1", "حبة", "١٫٢٣٤٥", "10"]]);
     expect(openingClientErrors(r.rows)).toEqual({ "1.qty": "decimals" });
   });
-  it("the server's input schema refuses it too", () => {
+  it("the input schema leaves numbers to the server (the service and the RPC name them per row)", () => {
     const base = { warehouse_code: "MAIN", item_code: "SUG1", unit: "حبة", unit_cost: "1" };
     const companyId = "11111111-1111-4111-8111-111111111111";
-    expect(openingValidateSchema.safeParse({ companyId, rows: [{ ...base, qty: "1.2345" }] }).success).toBe(false);
-    expect(openingValidateSchema.safeParse({ companyId, rows: [{ ...base, qty: "1.234" }] }).success).toBe(true);
+    expect(openingValidateSchema.safeParse({ companyId, rows: [{ ...base, qty: "1.2345" }] }).success).toBe(true);
   });
 });
 
