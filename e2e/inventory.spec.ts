@@ -219,7 +219,7 @@ test.describe("inventory catalog flows (need the database)", () => {
     await page.getByLabel("ملف الأصناف").setInputFiles({ name: "items.csv", mimeType: "text/csv", buffer: Buffer.from("﻿" + good) });
     await expect(page.getByRole("button", { name: "طبّق الاستيراد" })).toBeEnabled({ timeout: 15_000 });
     await page.getByRole("button", { name: "طبّق الاستيراد" }).click();
-    await expect(page.getByTestId("import-done")).toContainText("2", { timeout: 20_000 });
+    await expect(page.getByTestId("import-done")).toContainText("صنفان", { timeout: 20_000 });
     await page.goto(`${company}/inventory/items`);
     await expect(page.getByText("IMP1")).toBeVisible();
   });
