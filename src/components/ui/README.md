@@ -95,7 +95,8 @@ localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }
 ## Tabs and the document header (T003 9b)
 - `Tabs { label, items: { id, label, href, count? }[], active }` (`Tabs.tsx`, server-safe): views of one list as links (the view is
   in the URL, e.g. `?tab=incoming`, so the server reads it and it works before JavaScript). The current one has `aria-current="page"`
-  and is underlined and bold; on a phone the row scrolls sideways.
+  and is underlined and bold; on a phone the row scrolls sideways. It is a navigation of links, NOT an ARIA `tablist`: no arrow-key
+  handling is expected or wanted (Tab moves between the links).
 - `DocumentHeader { eyebrow?, title, status: { tone, label }, meta?, timeline: { key, label, who?, when? }[], timelineLabel, links?, actions? }`
   (`DocumentHeader.tsx`, server-safe): the top of a stock document. The number is the page h1 with a `StatusBadge`; `meta` is a
   `DescriptionList` of facts; `timeline` is an ordered list of the steps so far (created, sent, received, posted, reversed, cancelled)
@@ -103,6 +104,11 @@ localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }
 - `ApprovalDialog` gained `approver?: { label, options, value, onChange, error?, emptyMessage? }` (who approves; no option shows
   `emptyMessage` and turns approving off) and `children` (what is being approved, shown before the PIN). `FormDialog` gained
   `submitDisabled?` (default off: unchanged markup).
+- `DataTable` column `size?: "s"|"m"|"l"|"date"` (the width a column keeps in an `editable` table from tablet up) and
+  `mobileOnly?` (a line title shown only in the phone's cards).
+- **Behaviour changes of shared components (9b):** `DateInput` (m5-1, below) now returns focus to the calendar button after a pick
+  and its hidden native input is uncontrolled; `Field`/inputs/`QuantityInput`/`DateInput` gained `labelHidden`; `DataTable` gained
+  `editable`, `size`, `mobileOnly`. All other defaults are unchanged.
 - `DateInput` (m5-1): a day from the platform's picker is checked like a typed one (`nativeDatePick` in `@/lib/date/dates`: outside
   min/max it is shown with its error and not given to the parent; a year still being typed, 0002, is unfinished). After a pick, focus
   goes back to the calendar button (the opener) only when the native control had focus and is not being typed into (no showPicker).
