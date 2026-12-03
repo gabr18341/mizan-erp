@@ -17,7 +17,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Warning } from "@/lib/actions/result";
 import type { BatchOption } from "@/types/stock";
 import { cancelCountAction, countPreviewAction, postCountAction, recordCountAction, submitCountAction } from "../../actions";
-import { DocWarnings, fetchItemStock, isConflict, useDocErrors, useItemSearch } from "./doc-client";
+import { DocWarnings, fetchItemStock, isConflict, PREVIEW_SAVE_MS, useDocErrors, useItemSearch } from "./doc-client";
 import { QTY_DECIMALS, countChunks, countKey, countProgress, countStepMessage, keepUnsent, qtyDecimals } from "./stock-model";
 import type { LookupItem } from "@/types/inventory";
 import type { CountEntry } from "./stock-model";
@@ -39,7 +39,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
   lines: SheetLine[]; canCount: boolean; canPost: boolean;
   /** At review: the difference per line the page showed (counted − current book); checked again when posting is asked (R46). */
   expected?: Record<string, string | null>;
-  /** Design previews: sample entries, and `slowSave` answers a save with «saved» after 1.5 s (no server). */
+  /** Design previews: sample entries, and `slowSave` answers a save with «saved» after PREVIEW_SAVE_MS (3 s, no server). */
   preview?: { entries?: Record<string, string>; problems?: boolean; done?: string; slowSave?: boolean };
 }) {
   const t = useTranslations("inventory.stock.counts");
@@ -122,7 +122,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
         let requestId = ids.current.get(sig);
         if (!requestId) { requestId = crypto.randomUUID(); ids.current.set(sig, requestId); }
         const call = preview?.slowSave
-          ? new Promise<{ ok: true; data: unknown }>((done) => setTimeout(() => done({ ok: true, data: {} }), 1500))
+          ? new Promise<{ ok: true; data: unknown }>((done) => setTimeout(() => done({ ok: true, data: {} }), PREVIEW_SAVE_MS))
           : recordCountAction({ companyId, countId: count.id, requestId, lines: chunk });
         const res = await call.catch(() => undefined);
         if (!res) { if (saved) { clearAcknowledged(); router.refresh(); } setError(docErrors(undefined, true).form); return false; }

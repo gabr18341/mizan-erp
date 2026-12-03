@@ -62,7 +62,8 @@ for (const v of VARIANTS) {
         const box = await boxSlack(page);
         appendFileSync("test-results/editable-slack.txt", `${s.table}\t${s.path}\t${v.name}\t${width}\tspare=${spare ?? "cards"}\tbox=${box.slack}\t${box.where}\n`);
         if (spare !== null) expect(spare, `${s.table}: spare width at ${width}px`).toBeGreaterThanOrEqual(SPARE_MIN);
-        expect(box.slack, `${s.table}: smallest box margin (${box.where})`).toBeGreaterThanOrEqual(v.stress ? SLACK_MIN : SLACK_MIN);
+        // base variants keep the 8px slack; under stress (controls 24/32px wider, table at its minimum) a box must not be cut (R49)
+        expect(box.slack, `${s.table}: smallest box margin (${box.where})`).toBeGreaterThanOrEqual(v.stress ? 0 : SLACK_MIN);
         expect(await clippedTables(page)).toEqual([]);
         expect(await thinBoxes(page)).toEqual([]);
         expect(await cutBoxes(page)).toEqual([]);

@@ -68,6 +68,9 @@ test.describe("direction, language and guards (no database needed)", () => {
     }
     // First logical item (the document number) sits to the right of the amount; inside the amount the
     // currency sits left of the number, i.e. it reads "SDG 85,000" and not "85,000 SDG".
+    // toHaveText/toHaveCSS pass on a streamed boundary React has not revealed yet, where boundingBox() is null: wait until shown
+    await expect(doc).toBeVisible();
+    await expect(amount).toBeVisible();
     const [d, a] = await Promise.all([doc.boundingBox(), amount.boundingBox()]);
     expect(d!.x).toBeGreaterThan(a!.x);
     const cur = await amount.locator(".mz-amount__cur").boundingBox();

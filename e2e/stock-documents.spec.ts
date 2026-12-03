@@ -393,7 +393,7 @@ test.describe("stock documents (previews, no database)", () => {
   });
 
   test("count: a line typed while a save is in flight is kept and still marked unsaved after the save (N-2)", async ({ page }) => {
-    // ?slowSave=1: the preview's save answers «saved» after 1.5 s, like a slow line
+    // ?slowSave=1: the preview's save answers «saved» after 3 s, like a slow line
     await page.goto("/design/inventory/stock/count-sheet?slowSave=1");
     await expect(page.getByTestId("count-progress")).toBeVisible();
     await page.getByRole("button", { name: "احفظ العدّ" }).click();
