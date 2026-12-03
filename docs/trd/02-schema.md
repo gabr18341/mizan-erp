@@ -63,7 +63,7 @@ opening_import_batches company_id, fiscal_year_id, import_id, batch_no, batch_co
 ```text
 item_categories     company_id, parent_id→item_categories, name_ar, name_en, is_active
                     unique nulls not distinct (company_id, parent_id, name_ar)
-units               company_id, name_ar, name_en, is_active              -- حبة، كرتونة، كيلو... (الاسم فريد بلا اعتبار للحالة بعد القص)
+units               company_id, name_ar, name_en, is_active, allows_fractions (default false; كيلو/جرام/لتر true — O22، migration 12)   -- حبة، كرتونة، كيلو... (الاسم فريد بلا اعتبار للحالة بعد القص)
                     unique(company_id, name_ar)
 items               company_id, code, name_ar, name_en, category_id, kind ('stock','service'),
                     base_unit_id→units, price_currency ('SDG','USD'), tax_id null→taxes,
