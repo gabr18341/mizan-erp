@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { approvalRefusal, docSignature } from "../components/stock/stock-model";
+import { buildOpeningTemplateCsv, openingTableToRows } from "../components/stock/opening-import";
+
+const line = (o: Partial<{ key: string; itemId: string; unitId: string; qty: string; batchId: string; note: string; reason: string }> = {}) => ({
+  key: "k", itemId: "i1", unitId: "u1", qty: "10", batchId: "", trackBatches: false, decimals: 3, note: "", reason: "", ...o,
+});
+
+describe("docSignature: what a draft holds, to know whether the screen shows unsaved edits (I-1)", () => {
+  it("is equal for the same content however it was typed (Arabic digits, trailing zeros, line keys, spaces in notes)", () => {
+    expect(docSignature({ w: "a", note: " x " }, [line({ qty: "10" })])).toBe(docSignature({ w: "a", note: "x" }, [line({ key: "other", qty: "١٠.0" })]));
+  });
+  it("differs when a quantity, a unit, a batch, a line reason, a line, or a head field changes", () => {
+    const base = docSignature({ w: "a", note: "" }, [line()]);
+    for (const changed of [
+      docSignature({ w: "a", note: "" }, [line({ qty: "5" })]), docSignature({ w: "a", note: "" }, [line({ unitId: "u2" })]),
+      docSignature({ w: "a", note: "" }, [line({ batchId: "b" })]), docSignature({ w: "a", note: "" }, [line({ reason: "lost" })]),
+      docSignature({ w: "a", note: "" }, [line(), line({ key: "k2", itemId: "i2" })]), docSignature({ w: "b", note: "" }, [line()]),
+    ]) expect(changed).not.toBe(base);
+  });
+  it("an unreadable quantity still counts as a change (never equal to the saved figure)", () => {
+    expect(docSignature({}, [line({ qty: "1,0" })])).not.toBe(docSignature({}, [line({ qty: "10" })]));
+  });
+});
+
+describe("approvalRefusal: each refusal its own sentence (I-7)", () => {
+  it("at the PIN step a refusal is a wrong PIN, or a lock with its time", () => {
+    expect(approvalRefusal({ ok: false, code: "INVALID_APPROVER" }, "pin")).toBe("wrongPin");
+    expect(approvalRefusal({ ok: false, code: "INVALID_APPROVER", detail: { locked_until: "x" } }, "pin")).toBe("locked");
+  });
+  it("after a token: took part in the document, does not cover the branch, or the approval expired/was used", () => {
+    expect(approvalRefusal({ ok: false, code: "APPROVAL_REQUIRED" }, "token")).toBe("notAllowed");
+    expect(approvalRefusal({ ok: false, code: "INVALID_APPROVER", detail: { reason: "approver_branch" } }, "token")).toBe("approverBranch");
+    expect(approvalRefusal({ ok: false, code: "INVALID_APPROVER" }, "token")).toBe("expired");
+    expect(approvalRefusal({ ok: false, code: "RATE_LIMITED" }, "token")).toBeNull();
+  });
+});
+
+describe("opening stock from a file (R45)", () => {
+  it("reads Arabic or English headers into the grid's rows, with the file line of each", () => {
+    const r = openingTableToRows([
+      ["رمز المخزن", "رمز الصنف", "الوحدة", "الكمية", "تكلفة الوحدة", "رقم التشغيلة", "تاريخ الانتهاء"],
+      ["MAIN", "SUG1", "كرتونة", 10, "26500", "", ""],
+      [],
+      ["MAIN", "MLK1", "حبة", "60", 1850, "LB-2611", "31/03/2027"],
+    ]);
+    expect(r.problems).toEqual([]);
+    expect(r.lines).toEqual([2, 4]);
+    expect(r.rows.map(({ key: _k, ...x }) => x)).toEqual([
+      { warehouseCode: "MAIN", itemCode: "SUG1", unit: "كرتونة", qty: "10", unitCost: "26500", batchNo: "", expiryDate: "" },
+      { warehouseCode: "MAIN", itemCode: "MLK1", unit: "حبة", qty: "60", unitCost: "1850", batchNo: "LB-2611", expiryDate: "2027-03-31" },
+    ]);
+    expect(openingTableToRows([["warehouse_code", "item_code", "unit", "qty", "unit_cost"], ["KH", "A", "Piece", "1", "0"]]).rows[0]).toMatchObject({ warehouseCode: "KH", unitCost: "0" });
+  });
+  it("names missing, unknown and duplicate columns, and refuses more than 1000 rows before anything is sent", () => {
+    const r = openingTableToRows([["رمز المخزن", "الكمية", "لون", "الكمية"], ["A", "1", "x", "2"]]);
+    expect(r.problems).toEqual(expect.arrayContaining([
+      { code: "unknown_column", column: "لون" }, { code: "duplicate_column", column: "qty" },
+      { code: "missing_column", column: "item_code" }, { code: "missing_column", column: "unit" }, { code: "missing_column", column: "unit_cost" },
+    ]));
+    const many = [["warehouse_code", "item_code", "unit", "qty", "unit_cost"], ...Array.from({ length: 1001 }, () => ["W", "A", "u", "1", "1"])];
+    expect(openingTableToRows(many).problems).toContainEqual({ code: "too_many_rows", max: 1000 });
+  });
+  it("a date the file gives as a date cell or ISO is kept; anything else is kept as typed so the server names it", () => {
+    const head = ["warehouse_code", "item_code", "unit", "qty", "unit_cost", "expiry_date"];
+    expect(openingTableToRows([head, ["W", "A", "u", "1", "1", new Date("2027-01-31T00:00:00Z")]]).rows[0].expiryDate).toBe("2027-01-31");
+    expect(openingTableToRows([head, ["W", "A", "u", "1", "1", "2027-02-28"]]).rows[0].expiryDate).toBe("2027-02-28");
+    expect(openingTableToRows([head, ["W", "A", "u", "1", "1", "قريباً"]]).rows[0].expiryDate).toBe("قريباً");
+  });
+  it("the template is UTF-8 with a BOM and the Arabic headers", () => {
+    const csv = buildOpeningTemplateCsv("ar");
+    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    expect(csv.split("\r\n")[0]).toBe("﻿رمز المخزن,رمز الصنف,الوحدة,الكمية,تكلفة الوحدة,رقم التشغيلة,تاريخ الانتهاء");
+  });
+});

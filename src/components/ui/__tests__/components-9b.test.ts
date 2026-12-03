@@ -139,3 +139,16 @@ describe("DataTable editable: a document's input columns keep a usable width (op
     expect(html(h(DataTable, { rows, rowKey: (r: { id: string }) => r.id, columns }))).toContain('class="mz-table mz-table--dense mz-table--cards"');
   });
 });
+
+describe("DataTable column size and mobileOnly (I-8)", async () => {
+  const { DataTable } = await import("../DataTable");
+  it("a sized column carries its class; a mobile-only column is marked so desktop hides it", () => {
+    const out = html(h(DataTable, { rows: [{ id: "a" }], rowKey: (r: { id: string }) => r.id, editable: true, columns: [
+      { key: "n", header: "السطر", kind: "name", mobileOnly: true, cell: () => "السطر 1" },
+      { key: "d", header: "تاريخ", size: "date", cell: () => "x" },
+    ] }));
+    expect(out).toMatch(/<th scope="col" class="mz-col-mobile">السطر<\/th>/);
+    expect(out).toMatch(/<td class="mz-col-name mz-col-mobile">السطر 1<\/td>/);
+    expect(out).toMatch(/<td class="mz-col--date" data-label="تاريخ">x<\/td>/);
+  });
+});

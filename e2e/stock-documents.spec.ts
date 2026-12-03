@@ -17,7 +17,8 @@ const testEmail = (tag: string) => {
 const PICKER = "أضف صنفاً بالاسم أو الرمز أو الباركود";
 
 // Cost words, keys and the fixture's figure: none may reach a member without inventory.cost.view, in any response.
-const COST_LEAK = /cost_amount|avg_cost|last_cost|stock_value|cost_base|unit_cost|avgCost|lastCost|unitCost|تكلفة الوحدة|متوسط التكلفة|7350\.25|7,350\.25/;
+// the fixture's unit cost and the document values the storekeeper's flows produce (10 pieces sent, 3 and 4 written off)
+const COST_LEAK = /cost_amount|avg_cost|last_cost|stock_value|cost_base|unit_cost|avgCost|lastCost|unitCost|تكلفة الوحدة|متوسط التكلفة|7350\.25|7,350\.25|73502\.5|73,502\.5|22050\.75|22,050\.75|(?<![\w-])29,?401(?![\w-])/;
 const CP1252 = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
 /** RSC flight bodies come without a charset, so the browser protocol hands them over as Windows-1252: map back to bytes, read as UTF-8. */
 function fromWindows1252(text: string): string {
@@ -234,6 +235,7 @@ test.describe("stock documents with the database", () => {
     test.setTimeout(240_000);
     const w = await world(page);
     const phone = await storekeeperOf(page, browser, w, "الفرع الرئيسي", { width: 390, height: 844 });
+    const responses = capture(phone);
     await phone.goto(`${w.url}/inventory/counts/new`);
     await phone.getByRole("button", { name: "ابدأ الجرد" }).click();
     await expect(phone).toHaveURL(/\/inventory\/counts\/[0-9a-f-]{36}/, { timeout: 20_000 });
@@ -254,6 +256,9 @@ test.describe("stock documents with the database", () => {
     await phone.getByRole("button", { name: "أرسل للمراجعة" }).click();
     await phone.getByRole("dialog").getByRole("button", { name: "أرسل للمراجعة" }).click();
     await expect(phone.getByText("أُرسل الجرد للمراجعة.")).toBeVisible({ timeout: 20_000 });
+    const bodies = await responses();
+    expect(bodies).toContain("سكر الأمل");
+    expect(bodies).not.toMatch(COST_LEAK);
 
     await page.goto(countUrl);
     await expect(page.getByRole("columnheader", { name: "الدفتري" })).toBeVisible();
@@ -348,15 +353,92 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByText("التنبيهات غير متاحة لهذه المرة")).toBeVisible();
   });
 
-  test("a member limited to one branch is offered only that branch's warehouses; the restricted opening screen holds no cost word", async ({ page }) => {
+  test("a member limited to one branch is told why no other branch is offered as a destination (I-4); the restricted opening screen holds no cost word", async ({ page }) => {
     await page.goto("/design/inventory/stock/transfer-new?as=store");
-    await expect(page.getByLabel("من مخزن").locator("option")).toHaveCount(1);
+    await expect(page.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")).toBeVisible();
+    await page.goto("/design/inventory/stock/transfer-new");
+    await expect(page.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")).toHaveCount(0);
     await page.goto("/design/inventory/stock/opening-restricted");
     expect(await page.content()).not.toMatch(/تكلفة الوحدة|unit_cost/);
   });
 
-  test("tabs mark the current view; the current branch is carried by document links (R42)", async ({ page }) => {
-    await page.goto("/design/inventory/stock/transfers");
-    await expect(page.getByRole("navigation", { name: "عرض التحويلات" }).getByRole("link", { name: "الكل" })).toHaveAttribute("aria-current", "page");
+  test("tabs mark the current view and carry the current branch (R42)", async ({ page }) => {
+    const B2 = "22222222-2222-4222-8222-222222222222";
+    await page.goto(`/design/inventory/stock/transfers?branch=${B2}`);
+    const tabs = page.getByRole("navigation", { name: "عرض التحويلات" });
+    await expect(tabs.getByRole("link", { name: "الكل" })).toHaveAttribute("aria-current", "page");
+    await expect(tabs.getByRole("link", { name: "واردة" })).toHaveAttribute("href", new RegExp(`tab=incoming&branch=${B2}$`));
+    await expect(page.getByRole("link", { name: "TRF-MAIN-14" })).toHaveAttribute("href", new RegExp(`branch=${B2}$`));
+  });
+
+  test("a draft with unsaved edits cannot be sent or carried out until it is saved (I-1)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/transfer-draft");
+    await expect(page.getByRole("button", { name: "أرسل التحويل" })).toBeEnabled();
+    await page.getByLabel(/^الكمية — سكر الأمل/).fill("5");
+    await expect(page.getByRole("button", { name: "أرسل التحويل" })).toBeDisabled();
+    await expect(page.getByText("احفظ التعديلات أولاً").first()).toBeVisible();
+    await page.getByLabel(/^الكمية — سكر الأمل/).fill("10");
+    await expect(page.getByRole("button", { name: "أرسل التحويل" })).toBeEnabled();
+    await page.goto("/design/inventory/stock/write-off-draft");
+    await page.getByLabel(/^ملاحظة — زيت فول/).fill("ملاحظة جديدة");
+    await expect(page.getByRole("button", { name: "نفّذ الإتلاف" })).toBeDisabled();
+  });
+
+  test("count: a refused entry blocks sending for review and is not counted as counted (I-2)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/count-sheet?error=1");
+    await expect(page.getByTestId("count-progress")).toHaveText("عُدّت 3 أسطر من 6");
+    await page.getByRole("button", { name: "أرسل للمراجعة" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByText("صحّح الأرقام المرفوضة ثم احفظ العدّ قبل الإرسال: شاي سائب")).toBeVisible();
+  });
+
+  test("count review shows the difference that will be posted and says when the book moved since the start (I-5)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/count-review");
+    await expect(page.getByRole("columnheader", { name: "الفرق عند الاعتماد" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "الدفتري الآن" })).toBeVisible();
+    await expect(page.getByText("تغيّر الرصيد منذ بدء الجرد").first()).toBeVisible();
+  });
+
+  test("two fast scans before the first item's batches arrive keep both lines and the batches (I-6)", async ({ page }) => {
+    const item = (id: string, code: string, name: string) => ({ id, code, nameAr: name, nameEn: null, kind: "stock", priceCurrency: "SDG", isWeighed: false, scaleCode: null,
+      match: "code", matchedItemUnitId: null, units: [{ itemUnitId: `${id}-u`, unitId: "aaaaaaaa-0000-4000-8000-000000000001", nameAr: "حبة", factor: "1", barcodes: [], price: null }] });
+    const A = "eeeeeeee-0000-4000-8000-000000000001";
+    const B = "eeeeeeee-0000-4000-8000-000000000002";
+    await page.route("**/api/inventory/lookup**", (r) => {
+      const q = new URL(r.request().url()).searchParams.get("q");
+      const it = q === "AAA" ? item(A, "AAA", "حليب مجفف") : item(B, "BBB", "عدس أحمر");
+      return r.fulfill({ json: { ok: true, data: { items: [it], warnings: [] }, warnings: [] } });
+    });
+    await page.route("**/api/inventory/item-stock**", async (r) => {
+      const id = new URL(r.request().url()).searchParams.get("item");
+      if (id === A) await new Promise((x) => setTimeout(x, 1500));
+      return r.fulfill({ json: { ok: true, data: { itemId: id, trackBatches: id === A, baseUnitId: "u", batches: id === A ? [{ id: "bbbbbbbb-0000-4000-8000-000000000099", batchNo: "LB-9", expiryDate: null, qty: "4" }] : [] }, warnings: [] } });
+    });
+    await page.goto("/design/inventory/stock/write-off-new");
+    const picker = page.getByLabel("أضف صنفاً بالاسم أو الرمز أو الباركود");
+    await expect(page.getByLabel(/^الكمية — /)).toHaveCount(2);
+    await picker.fill("AAA");
+    await picker.press("Enter");
+    await picker.fill("BBB");
+    await picker.press("Enter");
+    await expect(page.getByLabel(/^الكمية — /)).toHaveCount(4);
+    await expect(page.getByLabel("التشغيلة — حليب مجفف")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByLabel(/^الكمية — عدس أحمر/)).toBeVisible();
+  });
+
+  test("opening stock from a file: the template downloads, a file is read into rows, a bad row is marked before anything is sent (R45)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/opening");
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "نزّل القالب" }).click();
+    expect((await download).suggestedFilename()).toMatch(/\.csv$/);
+    const posts: string[] = [];
+    page.on("request", (r) => { if (r.method() === "POST") posts.push(r.url()); });
+    const csv = "\ufeffرمز المخزن,رمز الصنف,الوحدة,الكمية,تكلفة الوحدة\r\nMAIN,SUG1,كرتونة,10,26500\r\nMAIN,RICE5,حبة,\"1,5\",8200\r\n";
+    await expect(page.getByLabel("ملف المخزون الافتتاحي")).toBeEnabled();
+    await page.getByLabel("ملف المخزون الافتتاحي").setInputFiles({ name: "opening.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await expect(page.getByText("قرأنا سطرين من الملف")).toBeVisible();
+    await page.getByRole("button", { name: "افحص السطور" }).click();
+    await expect(page.getByText(/السطر 3 في الملف/).first()).toBeVisible();
+    expect(posts).toEqual([]);
   });
 });

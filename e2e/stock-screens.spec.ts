@@ -8,7 +8,9 @@ const DIR = process.env.STOCK_SHOTS_DIR ?? "test-results/screens-stock";
 const SIZES = { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } } as const;
 const P = "/design/inventory/stock";
 
-const SCREENS: [string, string, (p: Page) => Locator][] = [
+type Prepare = (p: Page) => Promise<void>;
+const OPENING_CSV = "\ufeffرمز المخزن,رمز الصنف,الوحدة,الكمية,تكلفة الوحدة\r\nMAIN,SUG1,كرتونة,10,26500\r\nMAIN,RICE5,حبة,\"1,5\",8200\r\nKH,OIL2,حبة,24,5400\r\n";
+const SCREENS: [string, string, (p: Page) => Locator, Prepare?][] = [
   ["01-transfers-list", `${P}/transfers`, (p) => p.getByTestId("transfer-TRF-MAIN-14")],
   ["02-transfer-new", `${P}/transfer-new`, (p) => p.getByRole("button", { name: "احفظ المسودة" })],
   ["03-transfer-new-errors", `${P}/transfer-new?error=1`, (p) => p.getByText("اختر التشغيلة لهذا الصنف")],
@@ -39,22 +41,40 @@ const SCREENS: [string, string, (p: Page) => Locator][] = [
   ["28-opening-document", `${P}/opening-doc`, (p) => p.getByRole("button", { name: "تراجع عن هذا المخزون الافتتاحي" })],
   ["29-opening-undo-refused", `${P}/opening-doc?undo=1&refused=1`, (p) => p.getByRole("dialog").getByText("لا يمكن التراجع")],
   ["30-opening-restricted", `${P}/opening-restricted`, (p) => p.getByRole("note")],
-  ["31-limited-member-new-transfer", `${P}/transfer-new?as=store`, (p) => p.getByRole("button", { name: "احفظ المسودة" })],
+  ["31-limited-member-new-transfer", `${P}/transfer-new?as=store`, (p) => p.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")],
+  ["32-transfer-draft-unsaved", `${P}/transfer-draft`, (p) => p.getByText("احفظ التعديلات أولاً").first(),
+    async (p) => { await p.getByLabel(/^الكمية — سكر الأمل/).fill("5"); }],
+  ["33-count-submit-blocked", `${P}/count-sheet?error=1`, (p) => p.getByText(/صحّح الأرقام المرفوضة/),
+    async (p) => { await p.getByRole("button", { name: "أرسل للمراجعة" }).click(); }],
+  ["34-opening-import-bad-row", `${P}/opening`, (p) => p.getByText(/السطر 3 في الملف/).first(),
+    async (p) => {
+      await expect(p.getByLabel("ملف المخزون الافتتاحي")).toBeEnabled();
+      await p.getByLabel("ملف المخزون الافتتاحي").setInputFiles({ name: "opening.csv", mimeType: "text/csv", buffer: Buffer.from(OPENING_CSV) });
+      await p.getByRole("button", { name: "افحص السطور" }).click();
+    }],
+  ["35-report-filter-branch", "/design/report-branch?branch=22222222-2222-4222-8222-222222222222", (p) => p.locator("#rf-branch")],
 ];
 
 for (const [size, viewport] of Object.entries(SIZES)) {
-  for (const [name, path, ready] of SCREENS) {
+  for (const [name, path, ready, prepare] of SCREENS) {
     test(`stock screenshot ${name} ${size}`, async ({ page }) => {
       mkdirSync(DIR, { recursive: true });
       await page.setViewportSize(viewport);
       await page.goto(path);
+      if (prepare) await prepare(page);
       await expect(ready(page)).toBeVisible();
+      if (name === "35-report-filter-branch") await expect(page.locator("#rf-branch")).toHaveValue("22222222-2222-4222-8222-222222222222");
       await page.evaluate(() => document.fonts.ready);
       const dialog = (await page.getByRole("dialog").count()) > 0;
       if (!dialog) {
         await page.addStyleTag({ content: '.mz-sticky-bar { position: static !important; } nav[aria-label="التنقل السفلي"] { display: none !important; }' });
       }
       // nothing overflows the phone's width (RTL tables become cards)
+      // an editable table fits its card at desktop width too (I-8): nothing hidden behind a sideways scroll
+      if (size === "desktop") {
+        const clipped = await page.evaluate(() => [...document.querySelectorAll(".mz-table--edit")].map((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth).filter((d) => d > 1));
+        expect(clipped).toEqual([]);
+      }
       if (size === "mobile" && !dialog) {
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expect(wide).toBeLessThanOrEqual(1);
