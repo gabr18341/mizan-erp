@@ -151,3 +151,16 @@ describe("a draft re-read at a new version: unsaved edits that were dropped are 
     expect(discardedEdits(null, "v2", "theirs")).toBe(false);
   });
 });
+
+describe("my own save's confirmation lives outside the keyed editor and outlasts the re-read of what I saved (R3-1)", async () => {
+  const { savedNoticeStays } = await import("../components/stock/DraftScope");
+  it("stays when the new version holds what I showed (my save), ends when it holds something else (a save elsewhere)", () => {
+    expect(savedNoticeStays({ version: "v1", current: "mine", saved: "old" }, "v2", "mine")).toBe(true);
+    expect(savedNoticeStays({ version: "v1", current: "old", saved: "old" }, "v2", "theirs")).toBe(false);
+    expect(savedNoticeStays({ version: "v1", current: "mine", saved: "old" }, "v2", "theirs")).toBe(false);
+  });
+  it("stays when the version did not move (a save that changed nothing) and on a first read", () => {
+    expect(savedNoticeStays({ version: "v1", current: "old", saved: "old" }, "v1", "old")).toBe(true);
+    expect(savedNoticeStays(null, "v1", "old")).toBe(true);
+  });
+});

@@ -7,6 +7,7 @@ import { ApprovalDialog } from "../ApprovalDialog";
 import { DocumentHeader } from "../DocumentHeader";
 import { FormDialog } from "../dialogs";
 import { Tabs } from "../Tabs";
+import { LiveStatus } from "../states";
 
 const h = createElement as unknown as (type: unknown, props?: unknown, ...children: unknown[]) => ReactElement;
 
@@ -152,5 +153,14 @@ describe("DataTable column size and mobileOnly (I-8)", async () => {
     expect(out).toMatch(/<th scope="col" class="mz-col-mobile">السطر<\/th>/);
     expect(out).toMatch(/<td class="mz-col-name mz-col-mobile">السطر 1<\/td>/);
     expect(out).toMatch(/<td class="mz-col--date" data-label="تاريخ">x<\/td>/);
+  });
+});
+
+describe("LiveStatus: a polite status line that stays in the page (R3-1)", () => {
+  it("is in the page even when empty, so a message put into it later is announced once", () => {
+    expect(html(h(LiveStatus, {}))).toBe('<p class="mz-body mz-live" role="status" aria-live="polite"></p>');
+  });
+  it("shows its message", () => {
+    expect(html(h(LiveStatus, {}, "حُفظت المسودة ADJ-MAIN-12."))).toBe('<p class="mz-body mz-live" role="status" aria-live="polite">حُفظت المسودة ADJ-MAIN-12.</p>');
   });
 });

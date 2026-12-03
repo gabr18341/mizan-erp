@@ -447,6 +447,101 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toBeVisible();
   });
 
+  // R3-1 and round 3's minors 1–2: my own save re-reads the draft at its new version, and the keyed editor starts again from it.
+  // ?saveOk=1: the preview's save answers «saved» after 3 s; with the cookie set, the re-read is the version that save made.
+  const versionFact = (page: Page) => page.locator("dl div:has(> dt:text-is('النسخة')) > dd");
+  const savedNotice = (page: Page) => page.getByRole("status").filter({ hasText: /^حُفظت المسودة ADJ-|^حُفظت المسودة TRF-/ });
+
+  test("write-off: my own save's confirmation stays after the re-read remounts the editor; entry waits while the save is in flight; the picker has focus again (R3-1)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/write-off-draft?saveOk=1");
+    const milk = page.getByLabel(/^الكمية — لبن بودرة/);
+    await expect(milk).toHaveValue("6");
+    await milk.fill("4");
+    await savedElsewhere(page); // the next read is version 4 with milk 4: what this save stores
+    await page.getByRole("button", { name: "احفظ المسودة" }).click();
+    // minor 2: nothing typed now could be dropped by the re-read
+    await expect(page.getByRole("button", { name: "يحفظ…" })).toBeDisabled();
+    await expect(milk).toBeDisabled();
+    await expect(page.getByLabel(PICKER)).toBeDisabled();
+    await expect(versionFact(page)).toHaveText("4", { timeout: 10_000 });
+    // the editor was remounted at version 4: the confirmation is still there, once, and no edits are named discarded
+    await expect(savedNotice(page)).toHaveCount(1);
+    await expect(savedNotice(page)).toBeVisible();
+    await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toHaveCount(0);
+    await expect(milk).toBeEnabled();
+    // minor 1: the next scan lands in the picker
+    await expect(page.getByLabel(PICKER)).toBeFocused();
+    await page.waitForTimeout(1500);
+    await expect(savedNotice(page)).toBeVisible();
+    // the next edit ends it
+    await page.getByLabel(/^ملاحظة — زيت فول/).fill("ملاحظة جديدة");
+    await expect(savedNotice(page)).toHaveCount(0);
+  });
+
+  test("transfer: my own save's confirmation stays after the re-read (a new updatedAt) remounts the editor, send is offered again and the picker has focus (R3-1)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/transfer-draft?saveOk=1");
+    const sugar = page.getByLabel(/^الكمية — سكر الأمل/);
+    await sugar.fill("7");
+    await expect(page.getByRole("button", { name: "أرسل التحويل" })).toBeDisabled();
+    await savedElsewhere(page); // the next read is what this save stores (sugar 7, a later updatedAt)
+    await page.getByRole("button", { name: "احفظ المسودة" }).click();
+    await expect(sugar).toBeDisabled();
+    await expect(page.getByRole("button", { name: "أرسل التحويل" })).toBeEnabled({ timeout: 10_000 });
+    await expect(savedNotice(page)).toBeVisible();
+    await expect(sugar).toHaveValue("7");
+    await expect(page.getByLabel(PICKER)).toBeFocused();
+    await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toHaveCount(0);
+    await page.waitForTimeout(1500);
+    await expect(savedNotice(page)).toBeVisible();
+  });
+
+  test("a re-read that brings another session's save ends my earlier confirmation and never shows one (R3-1)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/write-off-draft?saveOk=1&refresh=1");
+    await page.getByRole("button", { name: "احفظ المسودة" }).click(); // nothing changed: the stored version stays 3
+    await expect(savedNotice(page)).toBeVisible({ timeout: 10_000 });
+    await expect(versionFact(page)).toHaveText("3");
+    await savedElsewhere(page);
+    await page.getByRole("button", { name: "حدّث الصفحة (معاينة)" }).click();
+    await expect(versionFact(page)).toHaveText("4");
+    await expect(page.getByLabel(/^الكمية — لبن بودرة/)).toHaveValue("4");
+    await expect(savedNotice(page)).toHaveCount(0);
+    await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toHaveCount(0);
+  });
+
+  test("opening card from 1024: every box stays inside its column, «×» heads the card away from the calendar button, an error row is tinted as one (round 3 minors 3–4)", async ({ browser }) => {
+    for (const width of [1024, 1100, 1279, 1366]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+      const page = await ctx.newPage();
+      await page.goto("/design/inventory/stock/opening?state=errors");
+      await expect(page.locator(".mz-table--edit tbody tr.is-bad").first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const rows = await page.locator(".mz-table--edit tbody tr:not(.mz-table__error)").evaluateAll((trs) => trs.map((tr) => {
+        const cells = [...tr.children] as HTMLElement[];
+        const box = (e: Element) => e.getBoundingClientRect();
+        const over = cells.flatMap((td) => [...td.children].map((c) => {
+          const a = box(td); const b = box(c);
+          return Math.max(0, Math.round(a.left - b.left), Math.round(b.right - a.right));
+        }));
+        const date = cells.find((c) => c.classList.contains("mz-col--date"))!;
+        const remove = cells.find((c) => c.classList.contains("mz-actions-cell"))!;
+        const transparent = (c: Element) => ["rgba(0, 0, 0, 0)", "transparent"].includes(getComputedStyle(c).backgroundColor);
+        return {
+          over: Math.max(...over),
+          removeAboveDate: box(remove).bottom <= box(date).top,
+          bad: tr.classList.contains("is-bad"),
+          rowTinted: !transparent(tr),
+          cellsTinted: cells.filter((c) => !transparent(c)).length,
+        };
+      }));
+      for (const r of rows) {
+        expect(r.over, `a box pokes out of its column at ${width}px`).toBe(0);
+        expect(r.removeAboveDate, `«×» sits next to the date at ${width}px`).toBe(true);
+        if (r.bad) expect({ row: r.rowTinted, cells: r.cellsTinted }, `error tint at ${width}px`).toEqual({ row: true, cells: 0 });
+      }
+      await ctx.close();
+    }
+  });
+
   test("count: «send for review» and «cancel the count» wait while a save is in flight (minor 2)", async ({ page }) => {
     await page.goto("/design/inventory/stock/count-sheet?slowSave=1");
     await expect(page.getByTestId("count-progress")).toBeVisible();
