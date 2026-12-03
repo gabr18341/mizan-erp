@@ -147,8 +147,13 @@ test.describe("date field (round 5)", () => {
 
   test("after a day is picked, focus is back on the typed field, not on the hidden picker input (m4-5)", async ({ page }) => {
     await page.goto("/design/components");
+    // the page is interactive (hydrated) once a typed date reaches the parent; a fill before that would not reach React
+    await page.getByLabel("تاريخ التسليم", { exact: true }).fill("25/12/2026");
+    await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: 2026-12-25");
+    await page.getByRole("heading", { name: "المكونات المشتركة" }).click(); // focus elsewhere first
     const native = page.getByLabel("تاريخ التسليم", { exact: true }).locator("xpath=..").locator('input[type="date"]');
     await native.fill("2026-12-31");
+    await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: 2026-12-31");
     await expect(page.getByLabel("تاريخ التسليم", { exact: true })).toBeFocused();
   });
 });
