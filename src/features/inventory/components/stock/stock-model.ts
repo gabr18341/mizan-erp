@@ -205,3 +205,11 @@ export function approvalRefusal(res: { ok: boolean; code?: string; detail?: unkn
   if (res.code === "INVALID_APPROVER") return d.reason === "approver_branch" ? "approverBranch" : "expired";
   return null;
 }
+
+/**
+ * After a count save: the typed entries still to keep. An entry goes only if what was sent for it is still what is on
+ * screen, so a line typed, scanned or edited while the save was in flight stays, still unsaved (N-2).
+ */
+export function keepUnsent(current: Record<string, string>, sent: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(current).filter(([k, v]) => sent[k] !== v));
+}

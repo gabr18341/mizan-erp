@@ -18,7 +18,7 @@ import type { Warning } from "@/lib/actions/result";
 import type { BatchOption } from "@/types/stock";
 import { cancelCountAction, countPreviewAction, postCountAction, recordCountAction, submitCountAction } from "../../actions";
 import { DocWarnings, fetchItemStock, isConflict, useDocErrors, useItemSearch } from "./doc-client";
-import { countChunks, countKey, countProgress, qtyDecimals } from "./stock-model";
+import { countChunks, countKey, countProgress, keepUnsent, qtyDecimals } from "./stock-model";
 import type { LookupItem } from "@/types/inventory";
 import type { CountEntry } from "./stock-model";
 import { fmtIsoDate, fmtNum } from "./stock-format";
@@ -39,7 +39,8 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
   lines: SheetLine[]; canCount: boolean; canPost: boolean;
   /** At review: the difference per line the page showed (counted − current book); checked again when posting is asked (R46). */
   expected?: Record<string, string | null>;
-  preview?: { entries?: Record<string, string>; problems?: boolean; done?: string };
+  /** Design previews: sample entries, and `slowSave` answers a save with «saved» after 1.5 s (no server). */
+  preview?: { entries?: Record<string, string>; problems?: boolean; done?: string; slowSave?: boolean };
 }) {
   const t = useTranslations("inventory.stock.counts");
   const tc = useTranslations("inventory.stock.common");
@@ -63,7 +64,8 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
   const ids = useRef(new Map<string, string>());
   const inputs = useRef(new Map<string, HTMLDivElement | null>());
 
-  const all = useMemo(() => [...lines, ...extra], [lines, extra]);
+  // an off-sheet line saved and re-read is on the sheet now: the sheet's copy wins
+  const all = useMemo(() => { const onSheet = new Set(lines.map((l) => l.key)); return [...lines, ...extra.filter((x) => !onSheet.has(x.key))]; }, [lines, extra]);
   const entries: Record<string, CountEntry> = {};
   for (const l of all) if (texts[l.key] !== undefined) entries[l.key] = { itemId: l.itemId, batchId: l.batchId, text: texts[l.key], saved: l.counted };
   const decimalsOf = (itemId: string) => all.find((l) => l.itemId === itemId)?.decimals ?? 6;
@@ -107,28 +109,38 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
     setError(null); setSavedNote(null);
     if (Object.keys(problems).length) return false;
     if (extra.some((l) => l.key.endsWith(":?"))) { setError(tc("problems.batch")); return false; }
+    const textsAtStart = texts;
     setPending(true);
+    // what this save sends, by sheet line: only those entries are cleared once acknowledged (N-2)
+    const sent: Record<string, string> = {};
+    // (an off-sheet line stays in `extra` until the re-read brings it as a sheet line, which then wins in `all`)
+    const clearAcknowledged = () => setTexts((cur) => keepUnsent(cur, sent));
     try {
       let saved = 0;
       for (const chunk of chunks) {
         const sig = JSON.stringify(chunk);
         let requestId = ids.current.get(sig);
         if (!requestId) { requestId = crypto.randomUUID(); ids.current.set(sig, requestId); }
-        const res = await recordCountAction({ companyId, countId: count.id, requestId, lines: chunk }).catch(() => undefined);
-        if (!res) { setError(docErrors(undefined, true).form); return false; }
+        const call = preview?.slowSave
+          ? new Promise<{ ok: true; data: unknown }>((done) => setTimeout(() => done({ ok: true, data: {} }), 1500))
+          : recordCountAction({ companyId, countId: count.id, requestId, lines: chunk });
+        const res = await call.catch(() => undefined);
+        if (!res) { if (saved) { clearAcknowledged(); router.refresh(); } setError(docErrors(undefined, true).form); return false; }
         if (!res.ok) {
           if (isConflict(res)) ids.current.delete(sig);
           const e = docErrors(res);
           // a line error names the line of this call: map it back to the sheet line
           setLineErrors(Object.fromEntries(Object.entries(e.lines).map(([n, m]) => { const c = chunk[Number(n) - 1]; return [countKey(c.itemId, c.batchId ?? null), m]; })));
           setError(e.form);
+          if (saved) { clearAcknowledged(); router.refresh(); }
           return false;
         }
+        for (const c of chunk) { const k = countKey(c.itemId, c.batchId ?? null); sent[k] = textsAtStart[k]; }
         saved += chunk.length;
       }
       setLineErrors({});
       if (saved) setSavedNote(t("savedN", { count: saved }));
-      setTexts({}); setExtra([]);
+      clearAcknowledged();
       router.refresh();
       return true;
     } finally {
@@ -219,7 +231,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
                     <div ref={(el) => { inputs.current.set(l.key, el); }}>
                       <QuantityInput labelHidden label={`${t("counted")} — ${l.item}${l.batch ? ` ${l.batch}` : ""}`} value={texts[l.key] ?? l.counted ?? ""} unit={l.unit}
                         decimals={l.decimals} messages={ui.quantity} hint={l.counted === null && texts[l.key] === undefined ? t("notCounted") : undefined}
-                        onChange={(v) => setTexts({ ...texts, [l.key]: v })} />
+                        onChange={(v) => setTexts((cur) => ({ ...cur, [l.key]: v }))} />
                     </div>
                   ) : <Text variant="num" as="span">{l.counted === null ? t("notCounted") : `${fmtNum(l.counted)} ${l.unit}`}</Text>,
                 },
