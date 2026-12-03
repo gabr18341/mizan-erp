@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import type { ActionResult } from "@/lib/actions/result";
+import { afterApply, classifyBulk, bulkReviewHref } from "../components/bulk-model";
+
+const ok = (data: unknown): ActionResult<unknown> => ({ ok: true, data, warnings: [] });
+const fail = (code: string, detail?: unknown) => ({ ok: false, code, detail }) as ActionResult<unknown>;
+
+describe("classifyBulk: what a bulk apply answer means", () => {
+  it("applied, with the server's count", () => {
+    expect(classifyBulk(ok({ updated: 38 }))).toEqual({ kind: "applied", updated: 38 });
+    expect(classifyBulk(ok({ updated: "5" }))).toEqual({ kind: "applied", updated: 5 });
+    expect(classifyBulk(ok(null))).toEqual({ kind: "applied", updated: 0 });
+  });
+  it("a refusal the server named is a refusal: nothing was written", () => {
+    for (const code of ["RATE_LIMITED", "INSUFFICIENT_PERMISSION", "VALIDATION_FAILED", "SUBSCRIPTION_READ_ONLY", "NOT_FOUND", "NOT_A_MEMBER"]) {
+      expect(classifyBulk(fail(code))).toEqual({ kind: "refused", code });
+    }
+  });
+  it("no answer at all (network, timeout after sending) is unknown: the update may have been applied", () => {
+    expect(classifyBulk(undefined)).toEqual({ kind: "unknown" });
+  });
+  it("UNKNOWN from the server is unknown too, never a refusal", () => {
+    expect(classifyBulk(fail("UNKNOWN"))).toEqual({ kind: "unknown" });
+  });
+});
+
+describe("afterApply: where the dialog goes next (never silently back to the edit step)", () => {
+  it("applied closes the dialog and reports the count", () => {
+    expect(afterApply({ kind: "applied", updated: 3 })).toEqual({ step: "done", close: true, updated: 3, applyDisabled: true, notice: null });
+  });
+  it("a refusal stays on the confirmation with the server's message, apply stays possible", () => {
+    expect(afterApply({ kind: "refused", code: "RATE_LIMITED" })).toEqual({ step: "confirm", close: false, applyDisabled: false, notice: "refused" });
+  });
+  it("an unknown outcome stays on the confirmation, says it may have been applied and disables apply for this dialog", () => {
+    expect(afterApply({ kind: "unknown" })).toEqual({ step: "confirm", close: false, applyDisabled: true, notice: "uncertain" });
+  });
+  it("no outcome ever returns to the edit step", () => {
+    for (const o of [{ kind: "applied", updated: 1 }, { kind: "refused", code: "X" }, { kind: "unknown" }] as const) {
+      expect(afterApply(o).step).not.toBe("edit");
+    }
+  });
+});
+
+describe("bulkReviewHref: the link to the affected prices", () => {
+  it("opens the items list, narrowed to the category when the update had one", () => {
+    expect(bulkReviewHref("c1")).toBe("/c1/inventory/items");
+    expect(bulkReviewHref("c1", "cat9")).toBe("/c1/inventory/items?category=cat9");
+  });
+});

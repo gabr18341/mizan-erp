@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ItemDetail } from "@/types/inventory";
-import { buildItemInput, emptyForm, formFromDetail, priceKey, setBaseUnit } from "../components/item-form-model";
+import {
+  buildItemInput, emptyForm, formFromDetail, priceErrorKeys, priceKey, pricesEditable, setBaseUnit, unitFactorProblems,
+} from "../components/item-form-model";
 
 const C = "11111111-1111-4111-8111-111111111111";
 const PIECE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
@@ -95,10 +97,86 @@ describe("form helpers", () => {
     expect(f.prices[priceKey(RETAIL, PIECE)]).toBe("1500");
     expect(f.minStock).toBe("5");
   });
-  it("setBaseUnit replaces row 0's unit and drops a duplicate extra row of that unit", () => {
+});
+
+describe("changing the base unit (I-1): every unit row keeps its own barcodes and prices", () => {
+  it("sugar: piece -> carton keeps the piece barcode on the piece row and the carton barcodes on the carton row", () => {
+    const g = setBaseUnit(formFromDetail(DETAIL), CARTON);
+    expect(g.baseUnitId).toBe(CARTON);
+    expect(g.units[0]).toMatchObject({ unitId: CARTON, factor: "1", barcodes: ["222", "333"], itemUnitId: "u2" });
+    expect(g.units[1]).toMatchObject({ unitId: PIECE, barcodes: ["111"], itemUnitId: "u1" });
+    expect(g.units).toHaveLength(2);
+  });
+
+  it("prices stay with their unit (nothing is moved or dropped)", () => {
     const f = formFromDetail(DETAIL);
     const g = setBaseUnit(f, CARTON);
-    expect(g.baseUnitId).toBe(CARTON);
-    expect(g.units.map((u) => u.unitId)).toEqual([CARTON]);
+    expect(g.prices).toEqual(f.prices);
+  });
+
+  it("the old base becomes an ordinary unit whose factor is blank, and the form is blocked until it is given", () => {
+    const g = setBaseUnit(formFromDetail(DETAIL), CARTON);
+    expect(g.units[1].factor).toBe("");
+    expect(unitFactorProblems(g)).toEqual([g.units[1].key]);
+    g.units[1].factor = "0.5";
+    expect(unitFactorProblems(g)).toEqual([]);
+  });
+
+  it("a factor is suggested (never applied) only when the division is exact", () => {
+    const exact = formFromDetail({ ...DETAIL, units: [DETAIL.units[0], { ...DETAIL.units[1], factor: "4.000000" }] });
+    expect(setBaseUnit(exact, CARTON).units[1]).toMatchObject({ factor: "", suggested: "0.25" });
+    const inexact = setBaseUnit(formFromDetail(DETAIL), CARTON);
+    expect(inexact.units[1].suggested).toBeUndefined();
+  });
+
+  it("a third unit is re-asked too: its factor was relative to the old base", () => {
+    const sack = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3";
+    const d = { ...DETAIL, units: [...DETAIL.units, { itemUnitId: "u3", unitId: sack, factor: "48.000000", barcodes: ["444"] }] };
+    const g = setBaseUnit(formFromDetail(d), CARTON);
+    const third = g.units.find((u) => u.unitId === sack)!;
+    expect(third).toMatchObject({ factor: "", suggested: "2", barcodes: ["444"] });
+    expect(unitFactorProblems(g)).toHaveLength(2);
+  });
+
+  it("a unit the item does not have yet becomes a fresh base row; the old base keeps its barcodes and prices", () => {
+    const litre = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9";
+    const f = formFromDetail({ ...DETAIL, units: [DETAIL.units[0]], prices: [DETAIL.prices[0]] });
+    const g = setBaseUnit(f, litre);
+    expect(g.units[0]).toMatchObject({ unitId: litre, factor: "1", barcodes: [] });
+    expect(g.units[0].itemUnitId).toBeUndefined();
+    expect(g.units[1]).toMatchObject({ unitId: PIECE, barcodes: ["111"], factor: "" });
+    expect(g.prices[priceKey(RETAIL, PIECE)]).toBe("1500");
+  });
+
+  it("choosing the current base again changes nothing", () => {
+    const f = formFromDetail(DETAIL);
+    expect(setBaseUnit(f, PIECE)).toEqual(f);
+  });
+
+  it("the payload after the switch sends each barcode with its own unit", () => {
+    const f = formFromDetail(DETAIL);
+    const g = setBaseUnit(f, CARTON);
+    g.units[1].factor = "0.5";
+    const i = buildItemInput(C, g, f);
+    expect(i.baseUnitId).toBe(CARTON);
+    expect(i.units).toEqual([{ unitId: CARTON, factor: "1", barcodes: ["222", "333"] }, { unitId: PIECE, factor: "0.5", barcodes: ["111"] }]);
+  });
+});
+
+describe("price cells and who may edit them", () => {
+  it("a price error index maps to the (list, unit) cell it came from, in payload order", () => {
+    const f = formFromDetail(DETAIL);
+    f.prices[priceKey(WHOLE, PIECE)] = "1300";
+    // payload order: list by list (RETAIL: piece, carton; WHOLE: piece)
+    expect([...priceErrorKeys(f, { "prices[1].price": "x", "prices[2].price": "y", code: "z" })].sort())
+      .toEqual([priceKey(RETAIL, CARTON), priceKey(WHOLE, PIECE)].sort());
+    expect([...priceErrorKeys(f, {})]).toEqual([]);
+  });
+
+  it("prices are editable only with both items.manage and prices.manage (item_upsert needs both to write them)", () => {
+    expect(pricesEditable(true, true)).toBe(true);
+    expect(pricesEditable(true, false)).toBe(false);
+    expect(pricesEditable(false, true)).toBe(false);
+    expect(pricesEditable(false, false)).toBe(false);
   });
 });

@@ -1,7 +1,8 @@
+import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 
-import { dbSkipReason, probeSupabase } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
 
 // T003 Task 9a: the inventory catalog screens. DB-backed flows skip themselves (reason named) when Supabase is unreachable or
 // would send real emails; CI runs them against the local stack with E2E_REQUIRE_SUPABASE=1, where they must run.
@@ -12,6 +13,26 @@ const testEmail = (tag: string) => {
   const [local, domain] = E2E_EMAIL.split("@");
   return `${local}+e2e-${tag}${stamp()}@${domain}`;
 };
+
+let lastEmail = "";
+
+/**
+ * Gives an item a real cost the way the product does: opening stock (10 pieces at `unitCost`) through the owner's own session
+ * (inventory.opening + inventory.cost.view), which makes the average and the last cost `unitCost`.
+ */
+async function giveCost(email: string, companyUrl: string, itemCode: string, unitCost: string) {
+  const companyId = companyUrl.split("/").pop()!.split("?")[0];
+  const db = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "", { auth: { persistSession: false } });
+  const signed = await db.auth.signInWithPassword({ email, password: PASSWORD });
+  if (signed.error) throw new Error(`cost fixture: sign-in failed: ${signed.error.message}`);
+  const wh = await db.from("warehouses").select("code").eq("company_id", companyId).eq("kind", "normal").limit(1).single();
+  if (wh.error) throw new Error(`cost fixture: no warehouse: ${wh.error.message}`);
+  const res = await db.rpc("opening_stock_apply", {
+    p_company_id: companyId,
+    p_rows: [{ warehouse_code: wh.data.code, item_code: itemCode, unit: "حبة", qty: "10", unit_cost: unitCost }],
+  });
+  if (res.error) throw new Error(`cost fixture: opening_stock_apply failed: ${res.error.message}`);
+}
 
 let skipReason: string | null = "BLOCKER: Supabase was not probed";
 test.beforeAll(async () => {
@@ -27,7 +48,8 @@ async function signUp(page: Page, email: string) {
 }
 
 async function ownerWithCompany(page: Page, tag: string): Promise<string> {
-  await signUp(page, testEmail(tag));
+  lastEmail = testEmail(tag);
+  await signUp(page, lastEmail);
   await page.getByLabel("اسم الشركة").fill("بقالة الأمل");
   await page.getByLabel("اسم الفرع").fill("الفرع الرئيسي");
   await page.getByRole("button", { name: "التالي" }).click();
@@ -64,7 +86,22 @@ async function startItem(page: Page, companyUrl: string, code: string, name: str
   await page.getByLabel("الوحدة الأساسية").selectOption({ label: "حبة" });
 }
 
+// Cost words, keys and the known figure: none may appear anywhere for a member without inventory.cost.view.
+const COST_LEAK = /avg_cost|last_cost|stock_value|cost_base|متوسط التكلفة|آخر تكلفة|1180\.5|1,180\.5/;
+
 test.describe("inventory catalog screens (no database needed)", () => {
+  test("labels: the A4 sheet and the roll layout print the chosen labels", async ({ page }) => {
+    await page.goto("/design/inventory/labels?layout=a4-3x8");
+    const sheet = page.getByTestId("label-sheet");
+    await expect(sheet).toHaveAttribute("data-layout", "a4-3x8");
+    await expect(sheet.getByTestId("label")).toHaveCount(5);
+    await expect(sheet.getByTestId("label").first()).toContainText("سكر الأمل 1 كيلو");
+    await expect(page.getByRole("button", { name: "اطبع الملصقات" })).toBeEnabled();
+    await page.goto("/design/inventory/labels?layout=roll-50x30");
+    await expect(page.getByTestId("label-sheet")).toHaveAttribute("data-layout", "roll-50x30");
+    await expect(page.getByTestId("label-sheet").getByTestId("label")).toHaveCount(5);
+  });
+
   test("items list: the cost column exists for a member who may see cost and is absent from the DOM for the cashier", async ({ page }) => {
     await page.goto("/design/inventory/items");
     await expect(page.getByRole("columnheader", { name: "متوسط التكلفة" })).toBeVisible();
@@ -97,7 +134,7 @@ test.describe("inventory catalog screens (no database needed)", () => {
   test("mobile (390px): inventory previews do not overflow the page", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const path of ["/design/inventory/items", "/design/inventory/item-form", "/design/inventory/categories", "/design/inventory/units",
-      "/design/inventory/price-lists", "/design/inventory/import?state=bad"]) {
+      "/design/inventory/price-lists", "/design/inventory/import?state=bad", "/design/inventory/labels?layout=a4-3x8"]) {
       await page.goto(path);
       const w = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
       expect(w.scroll, path).toBeLessThanOrEqual(w.inner);
@@ -204,28 +241,43 @@ test.describe("inventory catalog flows (need the database)", () => {
     await expect(page.getByText("حُدّث 1 سعر")).toBeVisible({ timeout: 20_000 });
   });
 
-  test("the cashier sees the catalog but no cost column, in the page or in any response", async ({ page, browser }) => {
+  test("the cashier sees the catalog but no cost: not in the pages, not in any response of the whole flow", async ({ page, browser }) => {
     const company = await ownerWithCompany(page, "cost");
+    const ownerEmail = lastEmail;
     await startItem(page, company, "C1", "صنف للتكلفة");
     await page.getByRole("button", { name: "احفظ الصنف" }).click();
     await expect(page.getByText("حُفظ الصنف")).toBeVisible({ timeout: 20_000 });
+    // real cost data: 10 pieces received at 1180.5 each (opening stock through the owner's own session): average and last cost = 1180.5
+    await giveCost(ownerEmail, company, "C1", "1180.5");
+
     await page.goto(`${company}/inventory/items`);
     await expect(page.getByRole("columnheader", { name: "متوسط التكلفة" })).toBeVisible();
+    await expect(page.getByRole("row", { name: /C1/ })).toContainText("1,180.5");
 
     const cashier = await memberOf(page, browser, company, "cashier");
-    const bodies: string[] = [];
-    cashier.on("response", async (r) => { if (r.url().includes("/api/inventory/")) bodies.push(await r.text().catch(() => "")); });
+    const bodies: { url: string; body: string }[] = [];
+    cashier.on("response", async (r) => {
+      const type = r.headers()["content-type"] ?? "";
+      if (!/html|json|x-component|text\/plain/.test(type)) return;
+      bodies.push({ url: r.url(), body: await r.text().catch(() => "") });
+    });
     await cashier.goto(`${company}/inventory/items`);
     await expect(cashier.getByText("صنف للتكلفة")).toBeVisible();
     await expect(cashier.getByRole("columnheader", { name: "متوسط التكلفة" })).toHaveCount(0);
-    expect(await cashier.content()).not.toMatch(/متوسط التكلفة|آخر تكلفة|avg_cost/);
     await cashier.getByLabel("ابحث بالاسم أو الرمز أو الباركود").fill("C1");
     await expect(cashier.getByTestId("lookup-results")).toContainText("صنف للتكلفة", { timeout: 15_000 });
-    expect(bodies.join("")).not.toMatch(/cost/i);
-    // the detail page has no cost section either
+    // a client-side navigation: its flight payload is a response too
     await cashier.getByTestId("lookup-results").getByRole("link", { name: /صنف للتكلفة/ }).click();
     await expect(cashier.getByRole("heading", { name: "صنف للتكلفة" })).toBeVisible();
-    expect(await cashier.content()).not.toMatch(/متوسط التكلفة|آخر تكلفة|avg_cost/);
     await expect(cashier.getByRole("button", { name: "احفظ الصنف" })).toHaveCount(0);
+    await cashier.goto(`${company}/inventory`);
+    await cashier.goto(`${company}/inventory/items/new`);
+
+    const dom = await cashier.content();
+    for (const text of [dom, ...bodies.map((b) => b.body)]) {
+      expect(text).not.toMatch(COST_LEAK);
+    }
+    expect(bodies.some((b) => b.url.includes("/api/inventory/lookup"))).toBe(true);
+    expect(bodies.some((b) => /x-component|_rsc|inventory\/items/.test(b.url))).toBe(true);
   });
 });

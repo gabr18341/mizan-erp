@@ -18,6 +18,8 @@ const SCREENS: [string, string, (p: Page) => Locator][] = [
   ["08-import-preview-bad-row", "/design/inventory/import?state=bad", (p) => p.getByTestId("import-row-3")],
   ["09-import-success", "/design/inventory/import?state=done", (p) => p.getByTestId("import-done")],
   ["10-lookup-by-barcode", "/design/inventory/items?lookup=6221111111112", (p) => p.getByTestId("lookup-results")],
+  ["12-labels-a4-sheet", "/design/inventory/labels?layout=a4-3x8", (p) => p.getByTestId("label-sheet")],
+  ["13-labels-roll", "/design/inventory/labels?layout=roll-50x30", (p) => p.getByTestId("label-sheet")],
   ["11-cashier-items-no-cost", "/design/inventory/items?as=cashier", (p) => p.getByRole("table")],
 ];
 
