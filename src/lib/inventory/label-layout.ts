@@ -1,6 +1,8 @@
 // Label sheet geometry (T003 Task 9a). Sizes in millimetres. The PRD only says "a label printer or A4 paper"; the supported sizes are
 // the common ones: two A4 sheets (3x8 of 70x37, 4x11 of 48.5x25.4) and two label-printer rolls (50x30, 40x25), one label per page.
 
+import { parseQuantity } from "@/lib/money/numerals";
+
 export type LabelLayout = {
   id: string;
   kind: "sheet" | "roll";
@@ -79,13 +81,13 @@ export function applyOffset(o: { x: number; y: number }, off: PrinterOffset): { 
 
 // R41: Arabic-Indic and Persian digits are accepted, U+066C is stripped, U+066B and "." are the decimal point; an ASCII comma stays a comma
 // (so the number is not valid and counts as 0): it is never guessed as a decimal or a thousands separator.
-const LATIN = (t: string) => t.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x6f0)).replace(/\u066C/g, "").replace(/\u066B/g, ".").replace(/\u2212/g, "-");
 
 /** The offset a person typed (text, Arabic digits allowed) as numbers: junk is 0 and each value is kept within +-10 mm. */
 export function normalizeOffset(raw: { top: string; right: string }): PrinterOffset {
+  // R41a: what parseQuantity refuses counts as no offset (the field shows the error)
   const num = (t: string) => {
-    const n = Number(LATIN(t).trim());
-    return Number.isFinite(n) && t.trim() !== "" ? Math.max(-MAX_OFFSET_MM, Math.min(MAX_OFFSET_MM, n)) : 0;
+    const r = parseQuantity(t, { signed: true });
+    return r.ok && r.value !== "" ? Math.max(-MAX_OFFSET_MM, Math.min(MAX_OFFSET_MM, Number(r.value))) : 0;
   };
   return { top: num(raw.top), right: num(raw.right) };
 }

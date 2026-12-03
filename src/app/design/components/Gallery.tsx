@@ -159,7 +159,7 @@ export function Gallery() {
               { key: "qty", header: "الكمية", kind: "num", cell: (l) => <CellInput label={`الكمية — ${l.item}`} value={l.qty} onChange={(e) => setLines((c) => c.map((x) => (x.id === l.id ? { ...x, qty: e.target.value } : x)))} invalid={l.qty === ""} /> },
             ]}
           />
-          <QuantityInput label="الكمية" value={qty} onChange={setQty} units={[{ value: "p", label: "حبة" }, { value: "k", label: "كيلو" }]} unitValue={qtyUnit} onUnitChange={setQtyUnit} unitLabel="الوحدة" decimals={qtyUnit === "p" ? 0 : 3} hint="تقبل الأرقام العربية" />
+          <QuantityInput label="الكمية" value={qty} onChange={setQty} units={[{ value: "p", label: "حبة" }, { value: "k", label: "كيلو" }]} unitValue={qtyUnit} onUnitChange={setQtyUnit} unitLabel="الوحدة" decimals={qtyUnit === "p" ? 0 : 3} messages={ui.quantity} hint="تقبل الأرقام العربية" />
           <DateInput label="تاريخ المستند" value={docDate} onChange={setDocDate} messages={ui.date} defaultToday="Africa/Khartoum" hint="يوم/شهر/سنة — اليوم بتوقيت الشركة" />
           <DateInput label="تاريخ التسليم" value={dueDate} onChange={setDueDate} messages={ui.date} name="due" min="2026-01-01" max="2027-12-31" hint="اكتب الأرقام فقط (25122026) أو اختر من التقويم" />
           <Text variant="meta" testId="due-date-value">القيمة: {dueDate || "—"}</Text>

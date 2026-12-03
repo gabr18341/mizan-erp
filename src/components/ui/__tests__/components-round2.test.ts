@@ -196,43 +196,45 @@ describe("combobox keyboard model (scanner Enter safe)", () => {
   });
 });
 
+const QM = { comma: "اكتب الرقم بلا فاصلة", format: "اكتب رقماً فقط", grouping: "فاصل الآلاف", whole: "عدد صحيح", decimals: (n: number) => `حد ${n}` };
+
 describe("QuantityInput", () => {
-  it("normalizeQuantity turns Arabic-Indic digits and separators into Latin and drops junk", () => {
+  it("normalizeQuantity turns Arabic-Indic digits and the Arabic decimal point into Latin and drops nothing", () => {
     expect(normalizeQuantity("٣٫٥")).toBe("3.5");
     expect(normalizeQuantity("۱۲")).toBe("12");
     expect(normalizeQuantity("1,5")).toBe("1,5"); // R41: a comma is kept so it can be refused, never read as a point
-    expect(normalizeQuantity("1.2.3")).toBe("1.23");
-    expect(normalizeQuantity("abc7")).toBe("7");
+    expect(normalizeQuantity("1.2.3")).toBe("1.2.3"); // R41a: kept, so the field refuses it instead of reshaping it
+    expect(normalizeQuantity("abc7")).toBe("abc7");
     expect(normalizeQuantity("")).toBe("");
   });
   it("refuses an ASCII comma with an Arabic field error that says how to write the number (R41)", () => {
-    const out = html(h(QuantityInput, { label: "الكمية", value: "1,500", onChange: () => {} }));
+    const out = html(h(QuantityInput, { label: "الكمية", value: "1,500", onChange: () => {}, messages: QM }));
     expect(out).toContain('aria-invalid="true"');
     expect(out).toContain("بلا فاصلة");
-    expect(html(h(QuantityInput, { label: "الكمية", value: "1500", onChange: () => {} }))).not.toContain("aria-invalid");
+    expect(html(h(QuantityInput, { label: "الكمية", value: "1500", onChange: () => {}, messages: QM }))).not.toContain("aria-invalid");
   });
   it("rejects more decimals than the unit allows, per unit (0 for pieces, 3 for kg)", () => {
-    expect(html(h(QuantityInput, { label: "الكمية", value: "2.5", decimals: 0, onChange: () => {} }))).toContain("aria-invalid=\"true\"");
-    expect(html(h(QuantityInput, { label: "الكمية", value: "2.5", decimals: 3, onChange: () => {} }))).not.toContain("aria-invalid");
-    expect(html(h(QuantityInput, { label: "الكمية", value: "2.5555", decimals: 3, onChange: () => {} }))).toContain("aria-invalid=\"true\"");
+    expect(html(h(QuantityInput, { label: "الكمية", value: "2.5", decimals: 0, onChange: () => {}, messages: QM }))).toContain("aria-invalid=\"true\"");
+    expect(html(h(QuantityInput, { label: "الكمية", value: "2.5", decimals: 3, onChange: () => {}, messages: QM }))).not.toContain("aria-invalid");
+    expect(html(h(QuantityInput, { label: "الكمية", value: "2.5555", decimals: 3, onChange: () => {}, messages: QM }))).toContain("aria-invalid=\"true\"");
   });
   it("an explicit error from the server wins over the typed-text problem", () => {
-    expect(html(h(QuantityInput, { label: "الكمية", value: "1,5", error: "خطأ الخادم", onChange: () => {} }))).toContain("خطأ الخادم");
+    expect(html(h(QuantityInput, { label: "الكمية", value: "1,5", error: "خطأ الخادم", onChange: () => {}, messages: QM }))).toContain("خطأ الخادم");
   });
   it("renders the number ltr with the decimal keypad and a unit name beside it", () => {
-    const out = html(h(QuantityInput, { label: "الكمية", value: "2", onChange: () => {}, unit: "كرتونة" }));
+    const out = html(h(QuantityInput, { label: "الكمية", value: "2", onChange: () => {}, messages: QM, unit: "كرتونة" }));
     expect(out).toContain('inputMode="decimal"');
     expect(out).toContain('dir="ltr"');
     expect(out).toContain("كرتونة");
     expect(out).toMatch(/<label[^>]*>الكمية<\/label>/);
   });
   it("with several units it renders a labelled unit select", () => {
-    const out = html(h(QuantityInput, { label: "الكمية", value: "2", onChange: () => {}, units: [{ value: "p", label: "حبة" }, { value: "c", label: "كرتونة" }], unitValue: "c", onUnitChange: () => {}, unitLabel: "الوحدة" }));
+    const out = html(h(QuantityInput, { label: "الكمية", value: "2", onChange: () => {}, messages: QM, units: [{ value: "p", label: "حبة" }, { value: "c", label: "كرتونة" }], unitValue: "c", onUnitChange: () => {}, unitLabel: "الوحدة" }));
     expect(out).toContain("<select");
     expect(out).toContain("الوحدة");
   });
   it("shows its error as an alert", () => {
-    expect(html(h(QuantityInput, { label: "الكمية", value: "", onChange: () => {}, error: "أكبر من الصفر" }))).toContain('role="alert"');
+    expect(html(h(QuantityInput, { label: "الكمية", value: "", onChange: () => {}, messages: QM, error: "أكبر من الصفر" }))).toContain('role="alert"');
   });
 });
 

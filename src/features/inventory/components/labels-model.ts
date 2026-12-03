@@ -1,7 +1,7 @@
 // Pure helpers of the label printing screen (T003 Task 9a, fix round 2).
 import { MAX_LABELS_PER_PRINT } from "@/lib/inventory/label-layout";
 import type { LabelLayout } from "@/lib/inventory/label-layout";
-import { normalizeQuantity, quantityProblem } from "@/lib/money/numerals";
+import { normalizeQuantity, parseQuantity } from "@/lib/money/numerals";
 
 export type LabelEntry = {
   itemUnitId: string;
@@ -14,11 +14,14 @@ export type LabelEntry = {
   qty: string;
 };
 
-/** A label count typed by a person: Arabic digits allowed, rounded down, never negative, at most one print's worth. */
+/**
+ * A label count typed by a person: a whole number (Arabic digits allowed), at most one print's worth. Anything R41a refuses (a comma,
+ * a loose ٬, a fraction, a sign, stray characters) counts 0 and the row shows the field error: never read as a guess.
+ */
 export function parseCount(text: string): number {
-  if (/^\s*[-\u2212]/.test(text) || quantityProblem(text) === "comma") return 0; // R41: a comma is refused, never read as 1,000 = 1
-  const n = Math.floor(Number(normalizeQuantity(text)));
-  return Number.isFinite(n) ? Math.max(0, Math.min(MAX_LABELS_PER_PRINT, n)) : 0;
+  const r = parseQuantity(text, { decimals: 0 });
+  if (!r.ok || r.value === "") return 0;
+  return Math.min(MAX_LABELS_PER_PRINT, Number(r.value));
 }
 
 /**
@@ -41,7 +44,7 @@ export const branchesFor = <T extends { isActive: boolean }>(branches: T[]): T[]
 /** A roll has no sheets, so its summary names labels only. */
 export const labelSummaryKey = (l: LabelLayout): "summary" | "summaryRoll" => (l.kind === "roll" ? "summaryRoll" : "summary");
 
-/** Typed offset text kept as the person typed it, but in Latin digits: an optional leading minus, digits and one dot. */
+/** Typed offset text kept as the person typed it, but in Latin digits (a leading minus sign normalised); checked by parseQuantity(signed). */
 export function normalizeSigned(text: string): string {
   const neg = /^\s*[-\u2212]/.test(text);
   return (neg ? "-" : "") + normalizeQuantity(text.replace(/^\s*[-\u2212]/, ""));

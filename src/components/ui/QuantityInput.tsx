@@ -2,30 +2,34 @@
 
 import { useId } from "react";
 import { normalizeQuantity, quantityProblem } from "@/lib/money/numerals";
+import type { QuantityProblem } from "@/lib/money/numerals";
+import type { QuantityMessages } from "@/lib/hooks/useUiMessages";
+
+/** The field error for a quantity problem (R41a), from useUiMessages().quantity. */
+export function quantityMessage(problem: QuantityProblem, m: QuantityMessages, decimals?: number): string | undefined {
+  if (problem === "comma") return m.comma;
+  if (problem === "grouping") return m.grouping;
+  if (problem === "format") return m.format;
+  if (problem === "decimals") return m.decimals(decimals ?? 0);
+  return undefined;
+}
 
 /**
- * A quantity with its unit. The number is typed left-to-right with the decimal keypad; Arabic-Indic digits and separators typed on an
- * Arabic keyboard are turned into Latin digits as they are entered (`onChange` always gets Latin text). The unit is either a fixed
- * name (`unit`) or a choice (`units`, `unitValue`, `onUnitChange`, `unitLabel`). No arithmetic and no unit conversion happens here.
+ * A quantity with its unit. The number is typed left-to-right with the decimal keypad; Arabic-Indic and Persian digits are turned into
+ * Latin digits as they are entered and U+066B into "." (`onChange` gets that text; read the value with parseQuantity). The unit is
+ * either a fixed name (`unit`) or a choice (`units`, `unitValue`, `onUnitChange`, `unitLabel`). No arithmetic, no unit conversion.
  *
- * Ruling R41: an ASCII comma is refused with a field error (the server refuses a decimal comma, and thousands vs decimal is never
- * guessed); U+066C is stripped, U+066B and "." are the decimal point. `decimals` is how many decimal places the unit allows
- * (0 for pieces, 3 for kg): more is refused with a field error. `messages` replaces the default Arabic texts.
+ * Ruling R41a: an ASCII comma is refused; U+066C only in strict 3-digit groups (١٬٥٠٠); "1.5.2", "1e3", a sign and other stray
+ * characters are refused, never reshaped; `decimals` is how many decimal places the unit allows (0 for pieces, 3 for kg). Each problem
+ * shows its field error from `messages` (useUiMessages().quantity).
  */
-export const QUANTITY_MESSAGES = {
-  comma: "اكتب الرقم بلا فاصلة وبنقطة عشرية، مثل 1500.5",
-  decimals: (n: number) => (n === 0 ? "هذه الوحدة لا تقبل كسوراً: اكتب عدداً صحيحاً" : `الحد الأقصى ${n} خانات بعد النقطة العشرية`),
-};
-
 export function QuantityInput({ label, value, onChange, unit, units, unitValue, onUnitChange, unitLabel, hint, error: serverError, disabled, decimals, messages }: {
   label: string; value: string; onChange: (value: string) => void;
   unit?: string; units?: { value: string; label: string }[]; unitValue?: string; onUnitChange?: (unit: string) => void; unitLabel?: string;
-  hint?: string; error?: string; disabled?: boolean; decimals?: number; messages?: { comma: string; decimals: (n: number) => string };
+  hint?: string; error?: string; disabled?: boolean; decimals?: number; messages: QuantityMessages;
 }) {
   const id = useId();
-  const m = messages ?? QUANTITY_MESSAGES;
-  const problem = quantityProblem(value, decimals);
-  const error = serverError ?? (problem === "comma" ? m.comma : problem === "decimals" ? m.decimals(decimals ?? 0) : undefined);
+  const error = serverError ?? quantityMessage(quantityProblem(value, decimals), messages, decimals);
   const note = error ?? hint;
   return (
     <div className={`mz-field mz-qty${error ? " mz-field--error" : ""}`}>

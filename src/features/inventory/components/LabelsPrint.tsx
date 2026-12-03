@@ -14,7 +14,9 @@ import { SrOnly, Text } from "@/components/ui/text";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { labelBarcodeProblem, labelBarcodeValue } from "@/lib/inventory/barcode-encode";
 import { LABEL_LAYOUTS, MAX_LABELS_PER_PRINT, clampSkip, expandLabels, labelsPerPage, normalizeOffset, pageCountFor, sheetMargins } from "@/lib/inventory/label-layout";
-import { normalizeQuantity, quantityProblem } from "@/lib/money/numerals";
+import { parseQuantity, quantityProblem } from "@/lib/money/numerals";
+import { quantityMessage } from "@/components/ui/QuantityInput";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupResult, PriceListRow } from "@/types/inventory";
 import type { ActionResult } from "@/lib/actions/result";
 import { fmtNum, nameOf } from "./format";
@@ -71,6 +73,10 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
   const t = useTranslations("inventory.labels");
   const locale = useLocale();
   const { message } = useErrorMessages();
+  const ui = useUiMessages();
+  // R41a: the field error of a typed count (whole number) or offset (signed); null when it reads
+  const countError = (text: string) => quantityMessage(quantityProblem(text, 0), ui.quantity, 0);
+  const offsetError = (text: string) => quantityMessage(quantityProblem(text, undefined, true), ui.quantity);
   const lists = priceLists.filter((l) => l.isActive);
   const branchList = branchesFor(branches);
   const [listId, setListId] = useState(lists.find((l) => l.isDefault)?.id ?? lists[0]?.id ?? "");
@@ -149,7 +155,8 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
   const undrawable = problems.filter((x) => x.p === "unencodable").map((x) => x.e);
   const dense = problems.filter((x) => x.p === "tooDense").map((x) => x.e);
   const total = labels.length;
-  const skipN = clampSkip(layout, Number(normalizeQuantity(skip)) || 0);
+  const skipParsed = parseQuantity(skip, { decimals: 0 });
+  const skipN = clampSkip(layout, skipParsed.ok ? Number(skipParsed.value) || 0 : 0);
   const pageCount = pageCountFor(total, layout, skipN);
   const margins = sheetMargins(layout);
   const tight = layout.kind === "sheet" && Math.min(margins.top, margins.bottom) < 3;
@@ -190,7 +197,8 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
             <DataTable
               rows={entries}
               rowKey={(e) => e.itemUnitId}
-              rowError={(e) => (quantityProblem(e.qty) === "comma" ? t("commaError") : undefined)}
+              rowError={(e) => countError(e.qty)}
+              errorSummary={ui.tableErrors}
               columns={[
                 { key: "item", header: t("columns.item"), kind: "name", cell: (e) => <>{e.name} <Text variant="code">{e.code}</Text></> },
                 { key: "unit", header: t("columns.unit"), cell: (e) => e.unitName },
@@ -198,7 +206,7 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
                 {
                   key: "qty", header: t("qty"),
                   cell: (e) => (
-                    <CellInput label={`${t("qty")} — ${e.name} ${e.unitName}`} inputMode="numeric" value={e.qty} disabled={busy} invalid={quantityProblem(e.qty) !== null}
+                    <CellInput label={`${t("qty")} — ${e.name} ${e.unitName}`} inputMode="numeric" value={e.qty} disabled={busy} invalid={countError(e.qty) !== undefined}
                       onChange={(ev) => setEntries((cur) => cur.map((x) => (x.itemUnitId === e.itemUnitId ? { ...x, qty: ev.target.value } : x)))} />
                   ),
                 },
@@ -226,13 +234,13 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
             <Select label={t("layout")} value={layoutId} onChange={(e) => setLayoutId(e.target.value)}
               options={Object.values(LABEL_LAYOUTS).map((l) => ({ value: l.id, label: t(`layouts.${l.id}`) }))} />
             {layout.kind === "sheet" ? (
-              <NumberInput integer label={t("skip")} error={quantityProblem(skip) === "comma" ? t("commaError") : undefined} value={skip} onChange={(e) => setSkip(e.target.value)} hint={t("skipHint", { max: labelsPerPage(layout) - 1 })} />
+              <NumberInput integer label={t("skip")} error={countError(skip)} value={skip} onChange={(e) => setSkip(e.target.value)} hint={t("skipHint", { max: labelsPerPage(layout) - 1 })} />
             ) : null}
           </FilterBar>
           {layout.kind === "sheet" ? (
             <FilterBar>
-              <NumberInput label={t("offsetTop")} error={quantityProblem(offsetText.top) === "comma" ? t("commaError") : undefined} value={offsetText.top} onChange={(e) => setOffsetText({ ...offsetText, top: normalizeSigned(e.target.value) })} hint={t("offsetHint")} />
-              <NumberInput label={t("offsetRight")} error={quantityProblem(offsetText.right) === "comma" ? t("commaError") : undefined} value={offsetText.right} onChange={(e) => setOffsetText({ ...offsetText, right: normalizeSigned(e.target.value) })} />
+              <NumberInput label={t("offsetTop")} error={offsetError(offsetText.top)} value={offsetText.top} onChange={(e) => setOffsetText({ ...offsetText, top: normalizeSigned(e.target.value) })} hint={t("offsetHint")} />
+              <NumberInput label={t("offsetRight")} error={offsetError(offsetText.right)} value={offsetText.right} onChange={(e) => setOffsetText({ ...offsetText, right: normalizeSigned(e.target.value) })} />
             </FilterBar>
           ) : null}
           {tight ? <Alert tone="info">{t("tightMargins", { top: margins.top })}</Alert> : null}
