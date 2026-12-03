@@ -133,9 +133,11 @@ describe("CSV", () => {
 
 describe("refused filter values come back as typed, and a choice must be in the loaded list (I2, minor)", () => {
   it("queryFromSearch keeps the raw text of every refused value, for the field to show it with its error", () => {
-    const r = queryFromSearch("slow-moving", { warehouse: "nope", days: "abc", from: "99/99/2026" });
-    expect(r.errors).toEqual({ warehouse: "invalid", days: "invalid", from: "invalid" });
-    expect(r.raw).toEqual({ warehouse: "nope", days: "abc", from: "99/99/2026" });
+    const r = queryFromSearch("slow-moving", { warehouse: "nope", days: "abc" });
+    expect(r.errors).toEqual({ warehouse: "invalid", days: "invalid" });
+    expect(r.raw).toEqual({ warehouse: "nope", days: "abc" });
+    const w = queryFromSearch("write-offs", { from: "99/99/2026", reason: "stolen?" });
+    expect(w.raw).toEqual({ from: "99/99/2026", reason: "stolen?" });
     expect(queryFromSearch("balances", { warehouse: W }).raw).toEqual({});
   });
   it("checkChoices: a warehouse outside the current branch's list, or a category outside the company's, is not_in_list", () => {

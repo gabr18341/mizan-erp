@@ -2006,6 +2006,8 @@
       "print": "Print",
       "invalid": "Invalid value — correct or clear it",
       "itemNotFound": "No item with the code “{code}” — check the code",
+      "warehouseNotInList": "Not a warehouse of the current branch — choose from the list or change the branch",
+      "notInList": "Not in the list — choose from the list or clear it",
       "needItem": "Type an item code and press Show to see its card."
     },
     "states": {

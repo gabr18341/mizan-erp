@@ -1,9 +1,9 @@
 import type { NextRequest } from "next/server";
 import { getTranslations } from "next-intl/server";
-import { inventoryService, reportService } from "@/features/inventory/service";
+import { inventoryService, reportService, stockService } from "@/features/inventory/service";
 import { platformService } from "@/features/platform/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
-import { csvFileName, isInventoryReport, queryFromSearch, toCsv, toTable } from "@/lib/inventory/reports";
+import { REPORT_DEFS, checkChoices, csvFileName, isInventoryReport, queryFromSearch, toCsv, toTable } from "@/lib/inventory/reports";
 import type { CsvWords } from "@/lib/inventory/reports";
 
 // GET /api/inventory/reports/<report>?company=<id>&branch=…&<the report's filters>&format=csv
@@ -26,10 +26,22 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/inventor
   if (!(await inventoryService.currentUserId())) return Response.json({ ok: false, code: "NOT_AUTHENTICATED" }, { status: 401, headers: PRIVATE });
   const shell = await platformService.shellData(companyId);
   if (!shell || !shell.can.inventory) return Response.json({ ok: false, code: "NOT_A_MEMBER" }, { status: 403, headers: PRIVATE });
-  const { query, errors } = queryFromSearch(report, sp);
-  if (Object.keys(errors).length) return Response.json({ ok: false, code: "VALIDATION_FAILED", detail: { errors: Object.keys(errors).map((field) => ({ field, code: "invalid" })) } }, { status: 400, headers: PRIVATE });
+  const { query, errors: formErrors } = queryFromSearch(report, sp);
+  const refuse = (errors: Record<string, string>) =>
+    Response.json({ ok: false, code: "VALIDATION_FAILED", detail: { errors: Object.entries(errors).map(([field, code]) => ({ field, code })) } }, { status: 400, headers: PRIVATE });
+  if (Object.keys(formErrors).length) return refuse(formErrors);
   const costView = shell.can.costView;
-  const res = await reportService.csv(report, companyId, query, { branchId: currentBranchId(sp, shell.branches), costView });
+  const branchId = currentBranchId(sp, shell.branches);
+  // as the page (I2): a warehouse or category id must be one the page would offer; a refused one is never sent to the RPC
+  const def = REPORT_DEFS[report];
+  const listed = !(def.cost === "only" && !costView);
+  const [warehouses, categories] = await Promise.all([
+    query.warehouseId && def.filters.includes("warehouse") && listed ? stockService.warehousesWithInactive(companyId) : Promise.resolve(null),
+    query.categoryId && def.filters.includes("category") && listed ? inventoryService.listCategories(companyId) : Promise.resolve(null),
+  ]);
+  const choiceErrors = checkChoices(query, { warehouses, categories, branchId });
+  if (Object.keys(choiceErrors).length) return refuse(choiceErrors);
+  const res = await reportService.csv(report, companyId, query, { branchId, costView });
   if (res.status === "restricted") return Response.json({ ok: false, code: "INSUFFICIENT_PERMISSION", detail: { code: "cost_restricted" } }, { status: 403, headers: PRIVATE });
   if (res.status === "needItem") return Response.json({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "item_id", code: "required" }] } }, { status: 400, headers: PRIVATE });
   if (res.status === "itemNotFound") return Response.json({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "item_id", code: "not_found" }] } }, { status: 400, headers: PRIVATE });

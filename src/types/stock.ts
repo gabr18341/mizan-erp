@@ -4,7 +4,7 @@
 // The one figure of value is the opening stock apply result (`value`), returned by the RPC only to a member who holds inventory.cost.view.
 
 /** branchName / branchNameEn: given by stock_transfer_destinations (O21) for a warehouse of a branch the member does not cover. */
-export type WarehouseOption = { id: string; code: string; nameAr: string; nameEn: string | null; branchId: string; branchName?: string; branchNameEn?: string | null };
+export type WarehouseOption = { id: string; code: string; nameAr: string; nameEn: string | null; branchId: string; branchName?: string; branchNameEn?: string | null; /** false only on lists read with the inactive ones (report filters) */ isActive?: boolean };
 
 /** A person in a document's history: the user id of the action, shown as their e-mail (or the role when there is none). */
 export type Person = { userId: string; memberId: string; email: string | null; role: string };

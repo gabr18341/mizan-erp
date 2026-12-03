@@ -80,8 +80,10 @@ export async function ReportsHubView({ ctx }: { ctx: ReportScreenCtx }) {
 }
 
 // ====================================================================== one report
-export async function ReportScreenView({ kind, ctx, query, errors, read, warehouses, categories, nextHref, firstHref, csvHref }: {
+export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, read, warehouses, categories, nextHref, firstHref, csvHref }: {
   kind: InventoryReport; ctx: ReportScreenCtx; query: ReportQuery; errors: Record<string, string>; read: ReportRead | null;
+  /** the text of each refused filter value (queryFromSearch), shown again in its field with the error */
+  raw?: Record<string, string>;
   warehouses: WarehouseOption[]; categories: CategoryRow[]; nextHref: string | null; firstHref: string | null; csvHref: string;
 }) {
   const [t, tc] = await Promise.all([getTranslations("inventoryReports"), ctx.costView ? getTranslations("inventoryCost.reports") : Promise.resolve(null)]);
@@ -105,7 +107,7 @@ export async function ReportScreenView({ kind, ctx, query, errors, read, warehou
         </Stack>
       </PrintOnly>
       <PageHeader eyebrow={t("title")} title={title} intro={t(`kinds.${kind}.desc`)} noPrint />
-      <Filters kind={kind} ctx={ctx} query={query} errors={errors} warehouses={warehouses} categories={categories} csvHref={csvHref} t={t}
+      <Filters kind={kind} ctx={ctx} query={query} errors={errors} raw={raw} warehouses={warehouses} categories={categories} csvHref={csvHref} t={t}
         csvEnabled={read?.status === "ok"} />
       {read === null ? null : read.status === "needItem" ? <EmptyState>{t("filters.needItem")}</EmptyState>
         : read.status === "itemNotFound" ? <Alert tone="warning">{t("filters.itemNotFound", { code: read.code })}</Alert>
@@ -130,13 +132,18 @@ function scopeLine(t: T, ctx: ReportScreenCtx, q: ReportQuery, read: ReportRead 
 }
 
 // ---------------------------------------------------------------------- filters: a plain GET form (works before JavaScript; the URL is the state)
-function Filters({ kind, ctx, query, errors, warehouses, categories, csvHref, csvEnabled, t }: {
-  kind: InventoryReport; ctx: ReportScreenCtx; query: ReportQuery; errors: Record<string, string>; warehouses: WarehouseOption[]; categories: CategoryRow[];
+function Filters({ kind, ctx, query, errors, raw, warehouses, categories, csvHref, csvEnabled, t }: {
+  kind: InventoryReport; ctx: ReportScreenCtx; query: ReportQuery; errors: Record<string, string>; raw: Record<string, string>; warehouses: WarehouseOption[]; categories: CategoryRow[];
   csvHref: string; csvEnabled: boolean; t: T;
 }) {
   const f = REPORT_DEFS[kind].filters;
-  const err = (k: string) => (errors[k] ? t("filters.invalid") : undefined);
+  const err = (k: string) => (errors[k] === "not_in_list" ? t(k === "warehouse" ? "filters.warehouseNotInList" : "filters.notInList") : errors[k] ? t("filters.invalid") : undefined);
   const scoped = ctx.branchId ? warehouses.filter((w) => w.branchId === ctx.branchId) : warehouses;
+  // a refused choice stays selected (its own option, named when it is known) so the person sees what was refused
+  const refused = (k: "warehouse" | "category", v: string | undefined) => (errors[k] ? (raw[k] ?? v) : undefined);
+  const badWh = refused("warehouse", query.warehouseId);
+  const badCat = refused("category", query.categoryId);
+  const whLabel = (w: WarehouseOption) => (w.isActive === false ? t("filters.warehouseInactive", { name: nameOf(w, ctx.locale) }) : nameOf(w, ctx.locale));
   return (
     <NoPrint>
     <Card>
@@ -149,26 +156,29 @@ function Filters({ kind, ctx, query, errors, warehouses, categories, csvHref, cs
             <CodeInput label={t("filters.item")} name="item" defaultValue={query.itemCode ?? ""} maxLength={60} required={REPORT_DEFS[kind].itemRequired} />
           ) : null}
           {f.includes("warehouse") ? (
-            <Select label={t("filters.warehouse")} name="warehouse" defaultValue={query.warehouseId ?? ""} error={err("warehouse")}>
+            <Select label={t("filters.warehouse")} name="warehouse" defaultValue={badWh ?? query.warehouseId ?? ""} error={err("warehouse")}>
               <option value="">{t("filters.warehouseAll")}</option>
-              {scoped.map((w) => <option key={w.id} value={w.id}>{nameOf(w, ctx.locale)}</option>)}
+              {scoped.map((w) => <option key={w.id} value={w.id}>{whLabel(w)}</option>)}
+              {badWh !== undefined && !scoped.some((w) => w.id === badWh) ? <option value={badWh}>{(() => { const w = warehouses.find((x) => x.id === badWh); return w ? nameOf(w, ctx.locale) : badWh; })()}</option> : null}
             </Select>
           ) : null}
           {f.includes("category") ? (
-            <Select label={t("filters.category")} name="category" defaultValue={query.categoryId ?? ""} error={err("category")}>
+            <Select label={t("filters.category")} name="category" defaultValue={badCat ?? query.categoryId ?? ""} error={err("category")}>
               <option value="">{t("filters.categoryAll")}</option>
               {categories.map((c) => <option key={c.id} value={c.id}>{nameOf(c, ctx.locale)}</option>)}
+              {badCat !== undefined && !categories.some((c) => c.id === badCat) ? <option value={badCat}>{badCat}</option> : null}
             </Select>
           ) : null}
-          {f.includes("from") ? <DateFilter label={t("filters.from")} name="from" defaultValue={query.from ?? ""} error={err("from")} /> : null}
-          {f.includes("to") ? <DateFilter label={t("filters.to")} name="to" defaultValue={query.to ?? ""} error={err("to")} /> : null}
+          {f.includes("from") ? <DateFilter label={t("filters.from")} name="from" defaultValue={query.from ?? ""} defaultText={raw.from} error={err("from")} /> : null}
+          {f.includes("to") ? <DateFilter label={t("filters.to")} name="to" defaultValue={query.to ?? ""} defaultText={raw.to} error={err("to")} /> : null}
           {f.includes("days") ? (
-            <NumberInput integer label={t("filters.days")} name="days" defaultValue={query.days === undefined ? "" : String(query.days)} error={err("days")} />
+            <NumberInput integer label={t("filters.days")} name="days" defaultValue={raw.days ?? (query.days === undefined ? "" : String(query.days))} error={err("days")} />
           ) : null}
           {f.includes("reason") ? (
-            <Select label={t("filters.reason")} name="reason" defaultValue={query.reason ?? ""} error={err("reason")}>
+            <Select label={t("filters.reason")} name="reason" defaultValue={raw.reason ?? query.reason ?? ""} error={err("reason")}>
               <option value="">{t("filters.reasonAll")}</option>
               {WRITE_OFF_REASONS.map((r) => <option key={r} value={r}>{t(`values.${reasonKey(r)}`)}</option>)}
+              {raw.reason !== undefined ? <option value={raw.reason}>{raw.reason}</option> : null}
             </Select>
           ) : null}
         </FilterBar>

@@ -29,7 +29,7 @@ const problemText = (p: DateProblem, m: DateMessages, min?: string, max?: string
  * the company's) fills an empty field with the company's calendar day on mount, never the UTC day. Texts come from `messages`
  * (useUiMessages().date).
  */
-export function DateInput({ label, value, onChange, messages, hint, error, disabled, required, defaultToday, min, max, name, textName, refuse, labelHidden }: {
+export function DateInput({ label, value, onChange, messages, hint, error, disabled, required, defaultToday, min, max, name, textName, initialText, refuse, labelHidden }: {
   label: string; value: string; onChange: (value: string) => void; messages: DateMessages;
   hint?: string; error?: string; disabled?: boolean; required?: boolean; defaultToday?: string;
   /** ISO limits, also given to the native picker. */
@@ -37,6 +37,8 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
   name?: string;
   /** The visible field is submitted under this name as typed (GET filter forms that work before JavaScript); no hidden input. */
   textName?: string;
+  /** Text shown at first instead of the value's display (a filter value the server refused, kept as typed). */
+  initialText?: string;
   /** A rule of the caller that refuses the current value (DateRange: the end before the start); shown at once. */
   refuse?: string;
   /** Screen-reader-only label (a field in a table cell). */
@@ -51,7 +53,7 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
   const typingNative = useRef(false);
   // what is in the field while it is not (yet) the value's own display, and the value it was sent as: a different value from the
   // parent (a reset filter, a loaded draft) replaces it (m4-1)
-  const [typed, setTyped] = useState<{ text: string; for: string } | null>(null);
+  const [typed, setTyped] = useState<{ text: string; for: string } | null>(initialText ? { text: initialText, for: value } : null);
   // the problem shown: set when the person leaves the field or submits, cleared at once when fixed, never set while typing (m4-2)
   const [shownError, setShownError] = useState<string | undefined>(undefined);
   const [seen, setSeen] = useState(value);

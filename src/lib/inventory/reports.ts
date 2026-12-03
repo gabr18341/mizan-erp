@@ -79,7 +79,7 @@ export type ReportQuery = {
   after?: unknown;
 };
 
-export function queryFromSearch(kind: InventoryReport, sp: Sp): { query: ReportQuery; errors: Record<string, "invalid"> } {
+export function queryFromSearch(kind: InventoryReport, sp: Sp): { query: ReportQuery; errors: Record<string, "invalid">; raw: Record<string, string> } {
   const def = REPORT_DEFS[kind];
   const has = (k: FilterKey) => def.filters.includes(k);
   const q: ReportQuery = {};
@@ -117,7 +117,25 @@ export function queryFromSearch(kind: InventoryReport, sp: Sp): { query: ReportQ
       if (after === null) errors.after = "invalid"; else q.after = after;
     }
   }
-  return { query: q, errors };
+  // the text of every refused value, so its field shows it again with the error (never sent anywhere)
+  const raw: Record<string, string> = {};
+  for (const k of Object.keys(errors)) { const v = one(sp, k); if (v !== undefined) raw[k] = v; }
+  return { query: q, errors, raw };
+}
+
+/**
+ * A well-formed warehouse or category id must also be one of the choices the page loaded (I2): a warehouse of the current branch's list
+ * (any visible warehouse when no branch is chosen), a category of the company's. Refused ids are never sent to the RPC. A list that was
+ * not loaded (null: the report has no such filter, or it is not read at all) checks nothing.
+ */
+export function checkChoices(
+  q: ReportQuery,
+  lists: { warehouses: readonly { id: string; branchId: string }[] | null; categories: readonly { id: string }[] | null; branchId: string | null },
+): Record<string, "not_in_list"> {
+  const errors: Record<string, "not_in_list"> = {};
+  if (q.warehouseId && lists.warehouses && !lists.warehouses.some((w) => w.id === q.warehouseId && (!lists.branchId || w.branchId === lists.branchId))) errors.warehouse = "not_in_list";
+  if (q.categoryId && lists.categories && !lists.categories.some((c) => c.id === q.categoryId)) errors.category = "not_in_list";
+  return errors;
 }
 
 /** The p_filters of the RPC: only the keys the report has (an unknown key is an error there). */

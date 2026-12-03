@@ -366,7 +366,7 @@ export const stockRepo = {
     if (!includeInactive) q = q.eq("is_active", true);
     const { data, error } = await q.order("code");
     if (error) readFailed("warehouses", error);
-    return (data ?? []).filter((w) => w.branch_id).map((w) => ({ id: w.id, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, branchId: w.branch_id as string }));
+    return (data ?? []).filter((w) => w.branch_id).map((w) => ({ id: w.id, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, branchId: w.branch_id as string, ...(includeInactive && w.is_active === false ? { isActive: false } : {}) }));
   },
 
   async itemRefs(companyId: string, ids: string[]): Promise<ItemRef[]> {

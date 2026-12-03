@@ -4,7 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { DesignGate } from "@/components/DesignGate";
 import { ReportLoadingView, ReportScreenView } from "@/features/inventory/components/reports/views-reports";
 import type { ReportRead } from "@/features/inventory/components/reports/views-reports";
-import { REPORT_DEFS, encodeAfter, isInventoryReport, queryFromSearch, searchOf, toView } from "@/lib/inventory/reports";
+import { REPORT_DEFS, checkChoices, encodeAfter, isInventoryReport, queryFromSearch, searchOf, toView } from "@/lib/inventory/reports";
 import { sampleRate } from "../../../accounting-sample";
 import { sampleCategories } from "../../../inventory-sample";
 import { sampleReport } from "../../../inventory-reports-sample";
@@ -28,7 +28,11 @@ async function Body({ params, searchParams }: { params: Promise<{ report: string
   const def = REPORT_DEFS[report];
   const state = typeof sp.state === "string" ? sp.state : undefined;
   if (state === "loading") return <AppShell data={shell} rate={sampleRate}><ReportLoadingView /></AppShell>;
-  const { query, errors } = queryFromSearch(report, sp);
+  const { query, errors: formErrors, raw } = queryFromSearch(report, sp);
+  const warehouses = sp.as === "store" ? storeWarehouses : sampleWarehouses;
+  // as the page: a choice outside the offered lists is refused before anything is read (I2)
+  const errors: Record<string, string> = { ...formErrors, ...checkChoices(query, {
+    warehouses: def.filters.includes("warehouse") ? warehouses : null, categories: def.filters.includes("category") ? sampleCategories : null, branchId: ctx.branchId }) };
   if (report === "item-card" && !query.itemCode && state !== "needItem") query.itemCode = "SUG1";
   // as the page: a refused filter value is shown at its field and nothing is read
   const read: ReportRead | null = def.cost === "only" && !ctx.costView ? { status: "restricted" }
@@ -43,8 +47,8 @@ async function Body({ params, searchParams }: { params: Promise<{ report: string
   const next = read?.status === "ok" && "next" in read.view && read.view.truncated && read.view.next ? read.view.next : null;
   return (
     <AppShell data={shell} rate={sampleRate}>
-      <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} read={read}
-        warehouses={sp.as === "store" ? storeWarehouses : sampleWarehouses} categories={sampleCategories}
+      <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read}
+        warehouses={warehouses} categories={sampleCategories}
         nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null}
         firstHref={sp.after ? `${path}?${searchOf(sp, {}, ["after"])}` : null}
         csvHref={`${path}?${searchOf(sp, { format: "csv" })}`} />

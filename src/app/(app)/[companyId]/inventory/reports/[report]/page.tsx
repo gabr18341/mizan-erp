@@ -6,7 +6,7 @@ import { ReportLoadingView, ReportScreenView } from "@/features/inventory/compon
 import type { ReportRead } from "@/features/inventory/components/reports/views-reports";
 import { inventoryService, reportService, stockService } from "@/features/inventory/service";
 import { errorMessage } from "@/lib/actions/error-message";
-import { REPORT_DEFS, encodeAfter, isInventoryReport, queryFromSearch, searchOf } from "@/lib/inventory/reports";
+import { REPORT_DEFS, checkChoices, encodeAfter, isInventoryReport, queryFromSearch, searchOf } from "@/lib/inventory/reports";
 import { getShell } from "../../../shell-data";
 import { reportCtx } from "../report-ctx";
 
@@ -22,19 +22,22 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const path = `/${companyId}/inventory/reports/${report}`;
   const ctx = await reportCtx(shell, companyId, sp, path);
   const def = REPORT_DEFS[report];
-  const { query, errors } = queryFromSearch(report, sp);
-  // a refused filter value is shown at its field; nothing is read until it is corrected
-  const bad = Object.keys(errors).length > 0;
-  const [res, warehouses, categories, te] = await Promise.all([
-    bad ? Promise.resolve(null) : reportService.read(report, companyId, query, { branchId: ctx.branchId, costView: ctx.costView }),
-    def.filters.includes("warehouse") && !(def.cost === "only" && !ctx.costView) ? stockService.warehousesWithInactive(companyId) : Promise.resolve([]),
-    def.filters.includes("category") && !(def.cost === "only" && !ctx.costView) ? inventoryService.listCategories(companyId) : Promise.resolve([]),
+  const { query, errors: formErrors, raw } = queryFromSearch(report, sp);
+  // the choices first: a warehouse or category id must be one the page offers (current branch's warehouses, the company's
+  // categories) before anything is read (I2); a refused value is shown at its field and never sent
+  const listed = !(def.cost === "only" && !ctx.costView);
+  const [warehouses, categories, te] = await Promise.all([
+    def.filters.includes("warehouse") && listed ? stockService.warehousesWithInactive(companyId) : Promise.resolve(null),
+    def.filters.includes("category") && listed ? inventoryService.listCategories(companyId) : Promise.resolve(null),
     getTranslations("errors"),
   ]);
+  const errors: Record<string, string> = { ...formErrors, ...checkChoices(query, { warehouses, categories, branchId: ctx.branchId }) };
+  const bad = Object.keys(errors).length > 0;
+  const res = bad ? null : await reportService.read(report, companyId, query, { branchId: ctx.branchId, costView: ctx.costView });
   const read: ReportRead | null = !res ? null : res.status === "error" ? { status: "error", message: errorMessage(te, res.result) ?? te("UNKNOWN") } : res;
   const next = res?.status === "ok" && "next" in res.view && res.view.truncated && res.view.next ? res.view.next : null;
   return (
-    <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} read={read} warehouses={warehouses} categories={categories}
+    <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read} warehouses={warehouses ?? []} categories={categories ?? []}
       nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null}
       firstHref={sp.after ? `${path}?${searchOf(sp, {}, ["after"])}` : null}
       csvHref={`/api/inventory/reports/${report}?${searchOf(sp, { company: companyId, format: "csv" }, ["after"])}`} />
