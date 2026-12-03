@@ -19,6 +19,7 @@ export const sampleShell: ShellData = {
   can: {
     settings: true, members: true, terminals: true, accounts: true, journal: true, periods: true,
     accountingSettings: true, opening: true, vouchers: true, expense: true, rates: true, reports: true,
+    inventory: true, itemsManage: true, pricesManage: true, costView: true,
   },
 };
 

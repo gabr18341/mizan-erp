@@ -68,6 +68,7 @@ describe("platformRepo.shellData", () => {
     expect(cashier?.can).toEqual({
       settings: false, members: false, terminals: false, accounts: false, journal: false, periods: false,
       accountingSettings: false, opening: false, vouchers: false, expense: false, rates: false, reports: false,
+      inventory: true, itemsManage: false, pricesManage: false, costView: false, // the cashier (pos.use) may open the catalog, without cost
     });
     expect(cashier?.branches).toEqual([{ id: "b1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, isActive: true }]);
     expect(cashier?.allBranches).toBe(false);
@@ -79,6 +80,24 @@ describe("platformRepo.shellData", () => {
     });
     expect((await platformRepo.shellData(C))?.can).toMatchObject({
       settings: true, members: true, terminals: true, expense: true, rates: true, reports: true, journal: false,
+      inventory: false, itemsManage: false, pricesManage: false, costView: false,
+    });
+  });
+
+  it("derives the inventory hints from inventory.* permissions (T003 Task 9)", async () => {
+    seed({
+      company_members: ok([{ role: "branch_manager", all_branches: true }]),
+      role_permissions: ok([{ permission: "inventory.cost.view" }, { permission: "inventory.transfer" }]),
+    });
+    expect((await platformRepo.shellData(C))?.can).toMatchObject({
+      inventory: true, itemsManage: false, pricesManage: false, costView: true,
+    });
+    seed({
+      company_members: ok([{ role: "owner", all_branches: true }]),
+      role_permissions: ok([{ permission: "inventory.items.manage" }, { permission: "inventory.prices.manage" }]),
+    });
+    expect((await platformRepo.shellData(C))?.can).toMatchObject({
+      inventory: true, itemsManage: true, pricesManage: true, costView: false,
     });
   });
 

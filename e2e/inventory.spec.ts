@@ -1,0 +1,229 @@
+import { expect, test } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
+
+import { dbSkipReason, probeSupabase } from "./support";
+
+// T003 Task 9a: the inventory catalog screens. DB-backed flows skip themselves (reason named) when Supabase is unreachable or
+// would send real emails; CI runs them against the local stack with E2E_REQUIRE_SUPABASE=1, where they must run.
+const PASSWORD = "E2e-pass-" + Date.now();
+const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
+const testEmail = (tag: string) => {
+  const [local, domain] = E2E_EMAIL.split("@");
+  return `${local}+e2e-${tag}${stamp()}@${domain}`;
+};
+
+let skipReason: string | null = "BLOCKER: Supabase was not probed";
+test.beforeAll(async () => {
+  skipReason = dbSkipReason(await probeSupabase());
+});
+
+async function signUp(page: Page, email: string) {
+  await page.goto("/signup");
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("كلمة المرور").fill(PASSWORD);
+  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+  await page.waitForURL("**/onboarding", { timeout: 20_000 });
+}
+
+async function ownerWithCompany(page: Page, tag: string): Promise<string> {
+  await signUp(page, testEmail(tag));
+  await page.getByLabel("اسم الشركة").fill("بقالة الأمل");
+  await page.getByLabel("اسم الفرع").fill("الفرع الرئيسي");
+  await page.getByRole("button", { name: "التالي" }).click();
+  await page.getByRole("button", { name: "أنشئ الشركة" }).click();
+  await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  return page.url();
+}
+
+/** The owner invites a member of `role`, who signs up and accepts; returns that member's page (own browser context). */
+async function memberOf(owner: Page, browser: Browser, companyUrl: string, role: string): Promise<Page> {
+  const email = testEmail(role);
+  await owner.goto(`${companyUrl}/settings/members`);
+  await owner.getByLabel("البريد الإلكتروني").fill(email);
+  await owner.getByLabel("الدور").selectOption(role);
+  await owner.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
+  await owner.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  const link = await owner.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(link);
+  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("كلمة المرور").fill(PASSWORD);
+  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
+  return page;
+}
+
+/** Fills the new-item form: code, name, base unit «حبة»; optional extras are done by the caller. */
+async function startItem(page: Page, companyUrl: string, code: string, name: string) {
+  await page.goto(`${companyUrl}/inventory/items/new`);
+  await page.getByLabel("الرمز", { exact: true }).fill(code);
+  await page.getByLabel("الاسم بالعربية").fill(name);
+  await page.getByLabel("الوحدة الأساسية").selectOption({ label: "حبة" });
+}
+
+test.describe("inventory catalog screens (no database needed)", () => {
+  test("items list: the cost column exists for a member who may see cost and is absent from the DOM for the cashier", async ({ page }) => {
+    await page.goto("/design/inventory/items");
+    await expect(page.getByRole("columnheader", { name: "متوسط التكلفة" })).toBeVisible();
+    await page.goto("/design/inventory/items?as=cashier");
+    await expect(page.getByRole("table")).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "متوسط التكلفة" })).toHaveCount(0);
+    await expect(page.getByRole("columnheader", { name: "آخر تكلفة" })).toHaveCount(0);
+    expect(await page.content()).not.toMatch(/متوسط التكلفة|آخر تكلفة/);
+    await expect(page.getByRole("link", { name: "صنف جديد" })).toHaveCount(0);
+  });
+
+  test("lookup by barcode: the typed barcode finds the item and names the matched carton", async ({ page }) => {
+    await page.goto("/design/inventory/items?lookup=6221111111112");
+    const hit = page.getByTestId("lookup-results");
+    await expect(hit).toContainText("سكر الأمل 1 كيلو");
+    await expect(hit).toContainText("كرتونة");
+    await expect(hit).toContainText("باركود");
+  });
+
+  test("import preview: the bad row is marked with its message and apply stays disabled", async ({ page }) => {
+    await page.goto("/design/inventory/import?state=bad");
+    const bad = page.getByTestId("import-row-3");
+    await expect(bad).toHaveAttribute("data-bad", "true");
+    await expect(bad).toContainText("فاصلة عشرية");
+    await expect(page.getByRole("button", { name: "طبّق الاستيراد" })).toBeDisabled();
+    await page.goto("/design/inventory/import?state=ok");
+    await expect(page.getByRole("button", { name: "طبّق الاستيراد" })).toBeEnabled();
+  });
+
+  test("mobile (390px): inventory previews do not overflow the page", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const path of ["/design/inventory/items", "/design/inventory/item-form", "/design/inventory/categories", "/design/inventory/units",
+      "/design/inventory/price-lists", "/design/inventory/import?state=bad"]) {
+      await page.goto(path);
+      const w = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+      expect(w.scroll, path).toBeLessThanOrEqual(w.inner);
+    }
+  });
+});
+
+test.describe("inventory catalog flows (need the database)", () => {
+  test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
+
+  test("create an item with a carton of 24 and two barcodes, then find it by the carton's barcode", async ({ page }) => {
+    const company = await ownerWithCompany(page, "item");
+    await startItem(page, company, "SUG1", "سكر الأمل 1 كيلو");
+    await page.getByRole("button", { name: "أضف وحدة" }).click();
+    await page.getByLabel("الوحدة 2").selectOption({ label: "كرتونة" });
+    await page.getByLabel("المعامل 2").fill("24");
+    await page.getByLabel("باركود جديد للوحدة 1").fill("6221111111111");
+    await page.getByRole("button", { name: "أضف باركود للوحدة 1" }).click();
+    await page.getByLabel("باركود جديد للوحدة 2").fill("6221111111112");
+    await page.getByRole("button", { name: "أضف باركود للوحدة 2" }).click();
+    await page.getByLabel("سعر قطاعي — حبة").fill("1500");
+    await page.getByLabel("سعر قطاعي — كرتونة").fill("34000");
+    await page.getByRole("button", { name: "احفظ الصنف" }).click();
+    await expect(page.getByText("حُفظ الصنف")).toBeVisible({ timeout: 20_000 });
+    await expect(page).toHaveURL(/\/inventory\/items\/[0-9a-f-]{36}$/);
+
+    await page.goto(`${company}/inventory/items`);
+    await page.getByLabel("ابحث بالاسم أو الرمز أو الباركود").fill("6221111111112");
+    const hit = page.getByTestId("lookup-results");
+    await expect(hit).toContainText("سكر الأمل 1 كيلو", { timeout: 15_000 });
+    await expect(hit).toContainText("كرتونة");
+    // the same barcode on another item is refused with the barcode named
+    await startItem(page, company, "SUG2", "سكر آخر");
+    await page.getByLabel("باركود جديد للوحدة 1").fill("6221111111112");
+    await page.getByRole("button", { name: "أضف باركود للوحدة 1" }).click();
+    await page.getByRole("button", { name: "احفظ الصنف" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "6221111111112" })).toBeVisible();
+  });
+
+  test("a dollar-priced item shows a new pound price after the exchange rate changes", async ({ page }) => {
+    const company = await ownerWithCompany(page, "usd");
+    await page.getByRole("button", { name: /حدّث سعر الدولار/ }).click();
+    const dialog = page.getByRole("dialog", { name: "سعر الدولار اليوم" });
+    await dialog.getByLabel("سعر الدولار بالجنيه").fill("2650");
+    await dialog.getByRole("button", { name: "احفظ السعر" }).click();
+    await expect(page.getByTestId("usd-rate")).toHaveText("2,650");
+
+    await startItem(page, company, "USD1", "جهاز بالدولار");
+    await page.getByLabel("عملة التسعير").selectOption("USD");
+    await page.getByLabel("سعر قطاعي — حبة").fill("10");
+    await page.getByRole("button", { name: "احفظ الصنف" }).click();
+    await expect(page.getByText("حُفظ الصنف")).toBeVisible({ timeout: 20_000 });
+    const sdg = page.getByTestId("sdg-price-حبة");
+    await expect(sdg).toContainText("26,500");
+
+    await page.getByRole("button", { name: /حدّث سعر الدولار/ }).click();
+    await dialog.getByLabel("سعر الدولار بالجنيه").fill("2700");
+    await dialog.getByRole("button", { name: "احفظ السعر" }).click();
+    await expect(page.getByTestId("usd-rate")).toHaveText("2,700");
+    await page.reload();
+    await expect(page.getByTestId("sdg-price-حبة")).toContainText("27,000");
+  });
+
+  test("import: a bad row is highlighted, nothing is applied until the file is corrected", async ({ page }) => {
+    const company = await ownerWithCompany(page, "imp");
+    await page.goto(`${company}/inventory/items/import`);
+    const head = "الرمز,الاسم,الوحدة الأساسية,الوحدات,سعر القطاعي\n";
+    const bad = head + 'IMP1,أرز,حبة,كرتونة:12,100\nIMP2,عدس,حبة,,"3,25"\n';
+    await page.getByLabel("ملف الأصناف").setInputFiles({ name: "items.csv", mimeType: "text/csv", buffer: Buffer.from("﻿" + bad) });
+    const row = page.getByTestId("import-row-2");
+    await expect(row).toHaveAttribute("data-bad", "true", { timeout: 15_000 });
+    await expect(row).toContainText("فاصلة عشرية");
+    await expect(page.getByRole("button", { name: "طبّق الاستيراد" })).toBeDisabled();
+    // nothing was created
+    await page.goto(`${company}/inventory/items`);
+    await expect(page.getByText("IMP1")).toHaveCount(0);
+
+    await page.goto(`${company}/inventory/items/import`);
+    const good = head + 'IMP1,أرز,حبة,كرتونة:12,100\nIMP2,عدس,حبة,,٣٫٢٥\n';
+    await page.getByLabel("ملف الأصناف").setInputFiles({ name: "items.csv", mimeType: "text/csv", buffer: Buffer.from("﻿" + good) });
+    await expect(page.getByRole("button", { name: "طبّق الاستيراد" })).toBeEnabled({ timeout: 15_000 });
+    await page.getByRole("button", { name: "طبّق الاستيراد" }).click();
+    await expect(page.getByTestId("import-done")).toContainText("2", { timeout: 20_000 });
+    await page.goto(`${company}/inventory/items`);
+    await expect(page.getByText("IMP1")).toBeVisible();
+  });
+
+  test("bulk price update asks first, stating the scope and the count, then applies", async ({ page }) => {
+    const company = await ownerWithCompany(page, "bulk");
+    await startItem(page, company, "B1", "صنف أول");
+    await page.getByLabel("سعر قطاعي — حبة").fill("1000");
+    await page.getByRole("button", { name: "احفظ الصنف" }).click();
+    await expect(page.getByText("حُفظ الصنف")).toBeVisible({ timeout: 20_000 });
+    await page.goto(`${company}/inventory/price-lists`);
+    await page.getByRole("button", { name: "تحديث جماعي للأسعار" }).click();
+    const dialog = page.getByRole("dialog", { name: "تحديث جماعي للأسعار" });
+    await dialog.getByLabel("النسبة %").fill("10");
+    await dialog.getByRole("button", { name: "راجع التحديث" }).click();
+    await expect(dialog.getByTestId("bulk-confirm")).toContainText("1 سعر");
+    await expect(dialog.getByTestId("bulk-confirm")).toContainText("قطاعي");
+    await dialog.getByRole("button", { name: "طبّق التحديث" }).click();
+    await expect(page.getByText("حُدّث 1 سعر")).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("the cashier sees the catalog but no cost column, in the page or in any response", async ({ page, browser }) => {
+    const company = await ownerWithCompany(page, "cost");
+    await startItem(page, company, "C1", "صنف للتكلفة");
+    await page.getByRole("button", { name: "احفظ الصنف" }).click();
+    await expect(page.getByText("حُفظ الصنف")).toBeVisible({ timeout: 20_000 });
+    await page.goto(`${company}/inventory/items`);
+    await expect(page.getByRole("columnheader", { name: "متوسط التكلفة" })).toBeVisible();
+
+    const cashier = await memberOf(page, browser, company, "cashier");
+    const bodies: string[] = [];
+    cashier.on("response", async (r) => { if (r.url().includes("/api/inventory/")) bodies.push(await r.text().catch(() => "")); });
+    await cashier.goto(`${company}/inventory/items`);
+    await expect(cashier.getByText("صنف للتكلفة")).toBeVisible();
+    await expect(cashier.getByRole("columnheader", { name: "متوسط التكلفة" })).toHaveCount(0);
+    expect(await cashier.content()).not.toMatch(/متوسط التكلفة|آخر تكلفة|avg_cost/);
+    await cashier.getByLabel("ابحث بالاسم أو الرمز أو الباركود").fill("C1");
+    await expect(cashier.getByTestId("lookup-results")).toContainText("صنف للتكلفة", { timeout: 15_000 });
+    expect(bodies.join("")).not.toMatch(/cost/i);
+    // the detail page has no cost section either
+    await cashier.getByTestId("lookup-results").getByRole("link", { name: /صنف للتكلفة/ }).click();
+    await expect(cashier.getByRole("heading", { name: "صنف للتكلفة" })).toBeVisible();
+    expect(await cashier.content()).not.toMatch(/متوسط التكلفة|آخر تكلفة|avg_cost/);
+    await expect(cashier.getByRole("button", { name: "احفظ الصنف" })).toHaveCount(0);
+  });
+});

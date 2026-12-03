@@ -296,6 +296,10 @@ export const platformRepo = {
         expense: has.has("cash.expense.post"),
         rates: has.has("rates.manage"),
         reports: has.has("reports.profit.view"),
+        inventory: [...has].some((p) => p.startsWith("inventory.")) || has.has("pos.use"),
+        itemsManage: has.has("inventory.items.manage"),
+        pricesManage: has.has("inventory.prices.manage"),
+        costView: has.has("inventory.cost.view"),
       },
     };
   },

@@ -28,7 +28,7 @@ const eslintConfig = defineConfig([
         // Browser-side Supabase Auth calls (client-only). The one place a component reaches Supabase, through the hook-like
         // module, never through a repository.
         { type: "browser-auth", pattern: "src/lib/auth/**", mode: "file" },
-        { type: "shared", pattern: ["src/lib/actions/**", "src/lib/money/**", "src/types/**"], mode: "file" },
+        { type: "shared", pattern: ["src/lib/actions/**", "src/lib/money/**", "src/lib/inventory/**", "src/types/**"], mode: "file" },
       ],
     },
     rules: {

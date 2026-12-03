@@ -89,4 +89,15 @@ export type ShellPermissions = {
   rates: boolean;
   /** reports.profit.view */
   reports: boolean;
+  /**
+   * T003 Task 9: the inventory area is offered to members who hold any inventory permission or use the POS (the catalog is
+   * readable by every member; a cashier looks prices up). Which actions appear is decided by the three flags below.
+   */
+  inventory: boolean;
+  /** inventory.items.manage (items, categories, units, import) */
+  itemsManage: boolean;
+  /** inventory.prices.manage (price lists, branch prices, bulk update) */
+  pricesManage: boolean;
+  /** inventory.cost.view: the only permission that may see item costs (cost is absent from the page otherwise). */
+  costView: boolean;
 };
