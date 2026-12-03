@@ -220,7 +220,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
               { key: "item", header: t("itemCode"), size: "m", cell: (r, i) => <CodeInput labelHidden label={`${t("itemCode")} — ${t("rowN", { n: i + 1 })}`} value={r.itemCode} onChange={(e) => set(r.key, { itemCode: e.target.value })} /> },
               { key: "unit", header: t("unit"), size: "s", cell: (r, i) => <TextInput labelHidden label={`${t("unit")} — ${t("rowN", { n: i + 1 })}`} value={r.unit} onChange={(e) => set(r.key, { unit: e.target.value })} /> },
               { key: "qty", header: t("qty"), size: "s", cell: (r, i) => <QuantityInput labelHidden label={`${t("qty")} — ${t("rowN", { n: i + 1 })}`} value={r.qty} onChange={(v) => set(r.key, { qty: v })} messages={ui.quantity} decimals={3} /> },
-              { key: "cost", header: cost.unitCost, size: "m", cell: (r, i) => <QuantityInput labelHidden label={`${cost.unitCost} — ${t("rowN", { n: i + 1 })}`} value={r.unitCost} onChange={(v) => set(r.key, { unitCost: v })} messages={ui.quantity} decimals={6} /> },
+              { key: "cost", header: cost.unitCost, size: "s", cell: (r, i) => <QuantityInput labelHidden label={`${cost.unitCost} — ${t("rowN", { n: i + 1 })}`} value={r.unitCost} onChange={(v) => set(r.key, { unitCost: v })} messages={ui.quantity} decimals={6} /> },
               {
                 // batch and expiry share one column, one under the other: the line keeps its width on a laptop screen (I-8)
                 key: "batch", header: t("batchAndExpiry"), size: "date", cell: (r, i) => (

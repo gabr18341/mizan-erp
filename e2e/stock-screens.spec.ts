@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { clippedTables, cutBoxes, thinBoxes } from "./box-checks";
 
 // T003 Task 9b screenshots for review: the stock document screens from their /design previews (real components, fabricated data).
 // Written to STOCK_SHOTS_DIR when set (the review folder), else to Playwright's output dir; never committed.
@@ -73,37 +74,12 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       // nothing overflows the phone's width (RTL tables become cards)
       // an editable table fits its card at desktop width too (I-8): nothing hidden behind a sideways scroll
       if (size === "desktop") {
-        const clipped = await page.evaluate(() => [...document.querySelectorAll(".mz-table--edit")].map((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth).filter((d) => d > 1));
-        expect(clipped).toEqual([]);
-        // and no box in an editable table is squeezed by its neighbours: each keeps room for «1500.5», the example our own number hint gives
-        // (the native date input behind the picker button is excluded: it is a helper, not a box the user types in)
-        const thin = await page.evaluate(() => {
-          const ctx = document.createElement("canvas").getContext("2d")!;
-          return [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement>(".mz-table--edit input:not([type=checkbox]):not([type=file]):not([type=date]), .mz-table--edit select")]
-            .filter((e) => e.offsetParent !== null).flatMap((e) => {
-              const cs = getComputedStyle(e);
-              ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-              const room = e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - (e.tagName === "SELECT" ? 24 : 0);
-              return ctx.measureText("1500.5").width > room ? [`${e.labels?.[0]?.textContent ?? e.getAttribute("aria-label")} ${e.clientWidth}`] : [];
-            });
-        });
-        expect(thin).toEqual([]);
+        expect(await clippedTables(page)).toEqual([]);
+        // and no box in an editable table is squeezed by its neighbours (shared checks, R48: e2e/box-checks.ts)
+        expect(await thinBoxes(page)).toEqual([]);
       }
-      // at both widths (T003 9b fix round 1): the chosen option of a select in an editable table is readable whole (no «سبب الم»), measured in the select's own font
-      const cut = await page.evaluate(() => {
-        const ctx = document.createElement("canvas").getContext("2d")!;
-        return [...document.querySelectorAll<HTMLSelectElement | HTMLInputElement>(".mz-table--edit select, .mz-table--edit input[placeholder]")].filter((e) => e.offsetParent !== null).flatMap((s) => {
-          const cs = getComputedStyle(s);
-          ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-          const isSelect = s instanceof HTMLSelectElement;
-          // a select shows its chosen option; an empty box shows its placeholder («يوم/شهر/سنة» must not lose its first word)
-          const text = isSelect ? (s.selectedOptions[0]?.text ?? "") : (s.value ? "" : s.placeholder);
-          // the native arrow (appearance: auto) sits inside the box but outside the padding: keep 24px for it
-          const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - (isSelect ? 24 : 0);
-          return ctx.measureText(text).width > room ? [text] : [];
-        });
-      });
-      expect(cut).toEqual([]);
+      // at both widths (T003 9b fix round 1): the chosen option of a select and an empty box's placeholder are readable whole
+      expect(await cutBoxes(page)).toEqual([]);
       if (size === "mobile" && !dialog) {
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expect(wide).toBeLessThanOrEqual(1);

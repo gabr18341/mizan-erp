@@ -316,18 +316,39 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 
 /* DataTable editable: input columns keep a usable width from tablet up (the wrapper scrolls sideways) */
 @media (min-width: 761px) {
-  .mz-table--edit td { min-width: 120px; vertical-align: top; }
-  .mz-table--edit td.mz-col-name { min-width: 140px; }
-  .mz-table--edit td.mz-actions-cell { min-width: 0; }
+  /* widths on the box inside the cell, never on the cell (R48: min-width on a table cell is undefined in CSS) */
+  .mz-table--edit td { vertical-align: top; }
+  .mz-table--edit td:not(.mz-actions-cell) > div { min-width: 7.5rem; }
+  .mz-table--edit td.mz-col-name > div { min-width: 8.75rem; }
   .mz-table--edit td .mz-field { min-width: 100%; }
 }
 
-/* DataTable column sizes (editable tables) and phone-only columns (T003 9b fix round 1) */
-@media (min-width: 761px) {
-  .mz-table--edit td.mz-col--s, .mz-table--edit th.mz-col--s { min-width: 104px; }
-  .mz-table--edit td.mz-col--m, .mz-table--edit th.mz-col--m { min-width: 120px; }
-  .mz-table--edit td.mz-col--l, .mz-table--edit th.mz-col--l { min-width: 150px; }
-  .mz-table--edit td.mz-col--xl, .mz-table--edit th.mz-col--xl { min-width: 290px; }
-  .mz-table--edit td.mz-col--date, .mz-table--edit th.mz-col--date { min-width: 190px; }
-  .mz-table td.mz-col-mobile, .mz-table th.mz-col-mobile { display: none; }
+/* DataTable column sizes (editable tables) and phone-only columns (T003 9b fix round 1, R48).
+   The width sits on the box inside the cell (the cell's own div), in rem, never on the cell: min-width on a table
+   cell is undefined in CSS and Chrome 158 drew those cells 24px narrower than Chrome 153. A box with a min-width is
+   a min-content contribution every engine honours. Below 1200px an editable table is a list of cards (next block). */
+@media (min-width: 1200px) {
+  /* an editable grid is dense: 8px between boxes instead of the read-only table's 16px */
+  .mz-table--edit td, .mz-table--edit th { padding-inline: var(--space-2); }
+  .mz-table--edit td.mz-col--s > div { min-width: 5.25rem; }
+  .mz-table--edit td.mz-col--m > div { min-width: 6.25rem; }
+  .mz-table--edit td.mz-col--l > div { min-width: 8rem; }
+  .mz-table--edit td.mz-col--xl > div { min-width: 16rem; }
+  .mz-table--edit td.mz-col--date > div { min-width: 12rem; }
+  .mz-table--edit td.mz-col-mobile, .mz-table--edit th.mz-col-mobile { display: none; }
+}
+@media (min-width: 1024px) {
+  .mz-table:not(.mz-table--edit) td.mz-col-mobile, .mz-table:not(.mz-table--edit) th.mz-col-mobile { display: none; }
+}
+/* An editable table needs more room than a read-only one: it stays a list of cards up to 1199px (same rules as the phone). */
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .mz-table--cards.mz-table--edit, .mz-table--cards.mz-table--edit tbody, .mz-table--cards.mz-table--edit tr, .mz-table--cards.mz-table--edit td { display: block; }
+  .mz-table--cards.mz-table--edit thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mz-table--cards.mz-table--edit tr { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); }
+  .mz-table--cards.mz-table--edit td { padding: 3px 0; border: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-3); min-width: 0; }
+  .mz-table--cards.mz-table--edit td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; flex: none; }
+  .mz-table--cards.mz-table--edit td.mz-col-name { font-weight: 600; }
+  .mz-table--cards.mz-table--edit td.mz-col-name::before { content: none; }
+  .mz-table--cards.mz-table--edit td.mz-actions-cell { justify-content: flex-start; }
+  .mz-table--cards.mz-table--edit td[data-label] > div { flex: 1 0 auto; max-width: 100%; }
 }
