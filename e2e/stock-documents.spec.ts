@@ -293,7 +293,7 @@ test.describe("stock documents with the database", () => {
     await expect(page.getByText(/طُبّق المخزون الافتتاحي \(سطر واحد\)/)).toBeVisible({ timeout: 20_000 });
     const docs = await w.db.from("stock_openings").select("id").eq("company_id", w.companyId);
     expect(docs.data?.length).toBe(2); // the fixture's and this one: the double tap was one application
-    await page.getByRole("link", { name: "افتح" }).click();
+    await page.getByRole("link", { name: "افتح المستند", exact: true }).click();
     await page.getByRole("button", { name: "تراجع عن هذا المخزون الافتتاحي" }).click();
     await expect(page.getByRole("dialog").getByRole("button", { name: "تراجع عن هذا المخزون الافتتاحي" })).toBeDisabled(); // a reason is required
     await page.getByRole("dialog").getByLabel("سبب التراجع").fill("تكلفة خاطئة");
