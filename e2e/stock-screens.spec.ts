@@ -62,7 +62,15 @@ const SCREENS: [string, string, (p: Page) => Locator, Prepare?][] = [
       await p.getByRole("button", { name: "احفظ المسودة" }).click();
       await expect(p.getByRole("status").filter({ hasText: /^حُفظت المسودة ADJ-/ })).toBeVisible({ timeout: 10_000 });
     }],
-  ["35-report-filter-branch","/design/report-branch?branch=22222222-2222-4222-8222-222222222222", (p) => p.locator("#rf-branch")],
+  // M4-2: my own save, then a re-read that never answers: entry is back, the confirmation stays, the page offers a reload
+  ["38-write-off-reread-stalled", `${P}/write-off-draft?saveOk=1&stallMs=1500`, (p) => p.getByText(/تعذّر تحديث الصفحة بعد الحفظ/),
+    async (p) => {
+      await p.getByLabel(/^الكمية — لبن بودرة/).fill("4");
+      await p.route("**/*", (r) => { if (r.request().headers()["rsc"]) return; return r.fallback(); });
+      await p.getByRole("button", { name: "احفظ المسودة" }).click();
+      await expect(p.getByText(/تعذّر تحديث الصفحة بعد الحفظ/)).toBeVisible({ timeout: 10_000 });
+    }],
+  ["35-report-filter-branch", "/design/report-branch?branch=22222222-2222-4222-8222-222222222222", (p) => p.locator("#rf-branch")],
 ];
 
 for (const [size, viewport] of Object.entries(SIZES)) {
