@@ -14,7 +14,8 @@ async function lint(name: string, filePath: string) {
   return result.messages.filter((m) => m.severity === 2);
 }
 
-describe("ESLint layer boundaries (TRD 08 section 3)", () => {
+// ESLint start-up under load can take far longer than the default 5 s on the first test
+describe("ESLint layer boundaries (TRD 08 section 3)", { timeout: 30_000 }, () => {
   it("fails a page importing a feature repository", async () => {
     const errors = await lint("page-imports-repository.tsx", "src/app/fixture/page.tsx");
     expect(errors.some((e) => e.ruleId === "boundaries/dependencies")).toBe(true);

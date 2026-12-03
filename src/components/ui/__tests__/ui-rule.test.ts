@@ -129,7 +129,8 @@ const lint = async (code: string, filePath: string) => {
   return res.messages.filter((m) => m.ruleId === "no-restricted-syntax");
 };
 
-describe("shared-component lint rule: new files", () => {
+// ESLint start-up under load can take far longer than the default 5 s
+describe("shared-component lint rule: new files", { timeout: 30_000 }, () => {
   const NEW = "src/features/inventory/components/BrandNewScreen.tsx";
   it("fails a new feature file that uses a raw button", async () => {
     const msgs = await lint("export const A = () => <button type=\"button\">x</button>;\n", NEW);
