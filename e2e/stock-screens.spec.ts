@@ -52,6 +52,7 @@ const SCREENS: [string, string, (p: Page) => Locator, Prepare?][] = [
       await p.getByLabel("ملف المخزون الافتتاحي").setInputFiles({ name: "opening.csv", mimeType: "text/csv", buffer: Buffer.from(OPENING_CSV) });
       await p.getByRole("button", { name: "افحص السطور" }).click();
     }],
+  ["36-transfers-list-capped", `${P}/transfers?many=1`, (p) => p.getByText("تظهر آخر 100 مستند فقط")],
   ["35-report-filter-branch", "/design/report-branch?branch=22222222-2222-4222-8222-222222222222", (p) => p.locator("#rf-branch")],
 ];
 

@@ -73,3 +73,24 @@ describe("opening stock from a file (R45)", () => {
     expect(csv.split("\r\n")[0]).toBe("﻿رمز المخزن,رمز الصنف,الوحدة,الكمية,تكلفة الوحدة,رقم التشغيلة,تاريخ الانتهاء");
   });
 });
+
+describe("stock lists read the latest documents only, and say so when the page is full (minor: capped lists)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { STOCK_LIST_CAP, listIsCapped } = await import("../components/stock/stock-model");
+  it("a list holding the cap is marked as cut; a shorter one is not", () => {
+    expect(STOCK_LIST_CAP).toBe(100);
+    expect(listIsCapped(100)).toBe(true);
+    expect(listIsCapped(99)).toBe(false);
+    expect(listIsCapped(50, 50)).toBe(true);
+  });
+  it.each(["transfers", "counts", "write-offs"])("the %s page reads with the shared cap (no literal limit)", (page) => {
+    const src = readFileSync(`src/app/(app)/[companyId]/inventory/${page}/page.tsx`, "utf8");
+    expect(src).toMatch(/STOCK_LIST_CAP/);
+    expect(src).not.toMatch(/limit: \d/);
+  });
+  it.each(["views-transfers", "views-counts", "views-writeoffs", "views-opening"])("%s shows the note when the list is cut", (view) => {
+    const src = readFileSync(`src/features/inventory/components/stock/${view}.tsx`, "utf8");
+    expect(src).toMatch(/listIsCapped\(/);
+    expect(src).toMatch(/"latestOnly"/);
+  });
+});
