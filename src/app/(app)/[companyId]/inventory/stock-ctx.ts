@@ -1,7 +1,7 @@
 import { getLocale } from "next-intl/server";
 import { z } from "zod";
 import { nameOf } from "@/features/inventory/components/format";
-import type { StockCtx } from "@/features/inventory/components/stock/views";
+import type { StockCtx } from "@/features/inventory/components/stock/views-common";
 import { stockService } from "@/features/inventory/service";
 import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
 import type { ShellData } from "@/types/platform";

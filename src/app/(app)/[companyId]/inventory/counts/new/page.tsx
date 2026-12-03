@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { CountNewView } from "@/features/inventory/components/stock/views";
+import { CountNewView } from "@/features/inventory/components/stock/views-counts";
 import { inventoryService, stockService } from "@/features/inventory/service";
 import { defaultWarehouse, stockCtx } from "../../stock-ctx";
 

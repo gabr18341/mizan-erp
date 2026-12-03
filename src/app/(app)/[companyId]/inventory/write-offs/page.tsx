@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { WriteOffListView } from "@/features/inventory/components/stock/views";
+import { WriteOffListView } from "@/features/inventory/components/stock/views-writeoffs";
 import { stockService } from "@/features/inventory/service";
 import { stockCtx, tabOf } from "../stock-ctx";
 

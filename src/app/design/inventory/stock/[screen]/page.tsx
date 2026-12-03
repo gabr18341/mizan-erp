@@ -3,10 +3,11 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { DesignGate } from "@/components/DesignGate";
-import {
-  CountDocView, CountListView, CountNewView, OpeningDocView, OpeningListView, OpeningRestrictedView, toEditorLines, TransferDocView, TransferListView, TransferNewView,
-  WriteOffDocView, WriteOffListView, WriteOffNewView,
-} from "@/features/inventory/components/stock/views";
+import { CountDocView, CountListView, CountNewView } from "@/features/inventory/components/stock/views-counts";
+import { toEditorLines } from "@/features/inventory/components/stock/views-common";
+import { OpeningDocView, OpeningListView, OpeningRestrictedView } from "@/features/inventory/components/stock/views-opening";
+import { TransferDocView, TransferListView, TransferNewView } from "@/features/inventory/components/stock/views-transfers";
+import { WriteOffDocView, WriteOffListView, WriteOffNewView } from "@/features/inventory/components/stock/views-writeoffs";
 import type { ShellData } from "@/types/platform";
 import { sampleRate } from "../../../accounting-sample";
 import { sampleCategories } from "../../../inventory-sample";

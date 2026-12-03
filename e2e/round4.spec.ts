@@ -135,6 +135,10 @@ test.describe("date field (round 5)", () => {
   test("typing through an input method (composition) is not reshaped half-way (m4-4)", async ({ page }) => {
     await page.goto("/design/components");
     const field = page.getByLabel("تاريخ التسليم", { exact: true });
+    // hydrated first (a composition before React attaches never reaches it): a typed date reaches the parent, then the field is cleared
+    await field.fill("25/12/2026");
+    await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: 2026-12-25");
+    await field.fill("");
     await field.focus();
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Input.imeSetComposition", { text: "٢", selectionStart: 1, selectionEnd: 1 });
@@ -164,7 +168,9 @@ test.describe("date field (round 5)", () => {
     await field.fill("25/12/2026");
     await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: 2026-12-25");
     await page.evaluate(() => { Object.defineProperty(HTMLInputElement.prototype, "showPicker", { value: undefined, configurable: true }); });
-    await page.getByRole("button", { name: "اختر من التقويم — تاريخ التسليم" }).click();
+    // keyboard path: the button calls openPicker, which (no showPicker) makes the native control reachable and focuses it
+    await page.getByRole("button", { name: "اختر من التقويم — تاريخ التسليم" }).focus();
+    await page.keyboard.press("Enter");
     const native = field.locator("xpath=..").locator('input[type="date"]');
     await expect(native).toBeFocused();
     await page.keyboard.type("03152027");

@@ -1,0 +1,41 @@
+// Shared parts of the stock document views (server): the page context, links that carry the current branch, who/when steps.
+import { getLocale, getTranslations } from "next-intl/server";
+import type { TimelineStep } from "@/components/ui/DocumentHeader";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
+import type { DocNames, Me } from "@/types/stock";
+import type { EditorLine } from "./DocLinesEditor";
+import { qtyDecimals } from "./stock-model";
+import { fmtWhen, itemLabel, personLabel, unitLabel } from "./stock-format";
+
+/** What every document page knows about the caller and the company. */
+export type StockCtx = {
+  companyId: string; me: Me | null; branch: string | null; branchNames: Record<string, string>; accessible: Set<string> | "all";
+  can: { transfer: boolean; count: boolean; countPost: boolean; adjust: boolean; opening: boolean; costView: boolean };
+};
+
+export const base = (ctx: StockCtx, path: string) => hrefWithBranch(`/${ctx.companyId}/inventory/${path}`, ctx.branch);
+/** "warehouse — branch", or the warehouse alone when the branch is not one the member can see (its name is not readable). */
+export const withBranch = (warehouse: string, ctx: StockCtx, branchId: string) => (ctx.branchNames[branchId] ? `${warehouse} — ${ctx.branchNames[branchId]}` : warehouse);
+export const covers = (ctx: StockCtx, branchId: string) => ctx.accessible === "all" || ctx.accessible.has(branchId);
+
+export async function words() {
+  const [locale, tc, roles] = await Promise.all([getLocale(), getTranslations("inventory.stock.common"), getTranslations("roles")]);
+  return { locale, tc, who: { you: tc("you"), someone: tc("someone"), role: (r: string) => (roles.has(r) ? roles(r) : r) } };
+}
+
+export function step(key: string, label: string, names: DocNames, by: string | null | undefined, at: string | null | undefined, ctx: StockCtx, who: Parameters<typeof personLabel>[3]): TimelineStep {
+  return { key, label, who: personLabel(names, by, ctx.me, who), when: fmtWhen(at) };
+}
+
+export function toEditorLines(lines: { id: string; itemId: string; unitId: string; qty: string; batchId: string | null; note: string | null; reason?: string }[], names: DocNames, locale: string, docReason?: string): EditorLine[] {
+  return lines.map((l) => {
+    const item = names.items[l.itemId];
+    return {
+      key: l.id, itemId: l.itemId, itemLabel: itemLabel(names, l.itemId, locale), itemCode: item?.code ?? "", unitId: l.unitId,
+      units: [{ value: l.unitId, label: unitLabel(names, l.unitId, locale) }], qty: l.qty, batchId: l.batchId ?? "", trackBatches: !!item?.trackBatches,
+      batches: l.batchId ? [{ id: l.batchId, batchNo: names.batches[l.batchId]?.batchNo ?? "", expiryDate: names.batches[l.batchId]?.expiryDate ?? null, qty: null }] : [],
+      decimals: qtyDecimals({ isWeighed: !!item?.isWeighed }), note: l.note ?? "", reason: l.reason && l.reason !== docReason ? l.reason : "",
+    };
+  });
+}
+

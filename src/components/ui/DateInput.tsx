@@ -60,6 +60,13 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
   const current = useRef({ shown, problemOf });
   useEffect(() => { current.current = { shown, problemOf }; });
 
+  // the native control is not controlled by React (m5-1): React would put the old value back after every keystroke typed into it on a
+  // browser without showPicker; it follows the value whenever it is not the one being typed into
+  useEffect(() => {
+    const el = native.current;
+    if (el && document.activeElement !== el && el.value !== value) el.value = value;
+  }, [value]);
+
   const defaulted = useRef(false);
   useEffect(() => {
     // once per mount, not again when Next shows a hidden page again: a person who cleared the field means it
@@ -130,14 +137,17 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
           <Icon name="calendar" />
         </button>
         <input
-          ref={native} type="date" className="mz-date__native" tabIndex={-1} aria-hidden="true" value={value} min={min} max={max} disabled={disabled}
+          ref={native} type="date" className="mz-date__native" tabIndex={-1} aria-hidden="true" defaultValue={value} min={min} max={max} disabled={disabled}
           onClick={() => { try { native.current?.showPicker?.(); } catch { /* the platform opened its picker itself (iOS, Android) */ } }}
           onChange={(e) => {
             // a picked day is checked like a typed one (min/max, a year still being typed); focus goes back to the calendar button (the
             // opener: no keyboard pops up on a phone) only when the native control had it and is not being typed into (m5-1)
             const pick = nativeDatePick(e.target.value, { required, min, max });
+            // a date still being typed into the native control (no showPicker): Chrome reports "" or a year 0002 between keystrokes; leave
+            // everything as it is, since giving the parent "" would re-render the control and reset the segments typed so far
+            if (pick.unfinished || (e.target.value === "" && typingNative.current)) return;
             setTyped(pick.value !== "" && pick.problem === null ? null : { text: pick.text, for: pick.value });
-            setShownError(pick.unfinished ? undefined : problemText(pick.problem, messages, min, max));
+            setShownError(problemText(pick.problem, messages, min, max));
             onChange(pick.value);
             if (document.activeElement === e.currentTarget && !typingNative.current) button.current?.focus();
           }}

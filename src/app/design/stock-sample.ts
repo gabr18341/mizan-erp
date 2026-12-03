@@ -1,4 +1,4 @@
-import type { StockCtx } from "@/features/inventory/components/stock/views";
+import type { StockCtx } from "@/features/inventory/components/stock/views-common";
 import type {
   AdjustmentDetail, AdjustmentRow, ApproverOption, CountDetail, CountRow, DocNames, OpeningDetail, OpeningRow, TransferDetail, TransferRow, WarehouseOption,
 } from "@/types/stock";

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { WriteOffDocView } from "@/features/inventory/components/stock/views";
+import { WriteOffDocView } from "@/features/inventory/components/stock/views-writeoffs";
 import { stockService } from "@/features/inventory/service";
 import { isUuid, stockCtx } from "../../stock-ctx";
 

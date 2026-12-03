@@ -19,7 +19,6 @@ import { fieldMessage } from "@/lib/actions/error-message";
 import type { QuantityProblem } from "@/lib/money/numerals";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Warning } from "@/lib/actions/result";
-import { OPENING_MAX_ROWS } from "../../schemas";
 import { applyOpeningAction, validateOpeningAction } from "../../actions";
 import { DocWarnings, isConflict, useDocErrors } from "./doc-client";
 import { openingClientErrors, openingRowsPayload } from "./stock-model";
@@ -29,6 +28,8 @@ import { fmtIsoDate, fmtNum } from "./stock-format";
 /** Cost words come from the server-only message namespace (inventoryCost), handed over as props for a member who may see cost. */
 export type OpeningCostLabels = { unitCost: string; /** with {value} */ value: string };
 
+/** opening_stock_* take 1..1000 rows (R28/R29); the action's schema says the same (schemas.ts OPENING_MAX_ROWS). Not imported: zod stays out of the browser. */
+const OPENING_MAX_ROWS = 1000;
 let seq = 0;
 const blank = (warehouseCode: string): OpeningDraft => ({ key: `r${seq++}`, warehouseCode, itemCode: "", unit: "", qty: "", unitCost: "", batchNo: "", expiryDate: "" });
 

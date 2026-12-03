@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { TransferNewView } from "@/features/inventory/components/stock/views";
+import { TransferNewView } from "@/features/inventory/components/stock/views-transfers";
 import { stockService } from "@/features/inventory/service";
 import { defaultWarehouse, stockCtx } from "../../stock-ctx";
 

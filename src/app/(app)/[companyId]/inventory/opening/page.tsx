@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { OpeningListView, OpeningRestrictedView } from "@/features/inventory/components/stock/views";
+import { OpeningListView, OpeningRestrictedView } from "@/features/inventory/components/stock/views-opening";
 import { stockService } from "@/features/inventory/service";
 import { getShell } from "../../shell-data";
 import { stockCtx } from "../stock-ctx";
