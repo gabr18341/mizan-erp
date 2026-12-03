@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { TransferListView } from "@/features/inventory/components/stock/views-transfers";
+import { STOCK_LIST_CAP } from "@/features/inventory/components/stock/stock-model";
 import { stockService } from "@/features/inventory/service";
 import { documentBranchId } from "@/lib/branch/current-branch";
 import { stockCtx, tabOf } from "../stock-ctx";
@@ -18,8 +19,8 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   // without a current branch, a member limited to some branches sees his first branch's outgoing and incoming (minor 3)
   const branch = ctx.branch ?? (loaded.shell.allBranches ? undefined : documentBranchId(null, loaded.shell.branches) ?? undefined);
   const [rows, names] = await Promise.all([
-    stockService.transfers(companyId, tab === "outgoing" ? { sourceBranchId: branch, limit: 100 }
-      : tab === "incoming" ? { destBranchId: branch, status: ["sent", "received"], limit: 100 } : { limit: 100 }),
+    stockService.transfers(companyId, tab === "outgoing" ? { sourceBranchId: branch, limit: STOCK_LIST_CAP }
+      : tab === "incoming" ? { destBranchId: branch, status: ["sent", "received"], limit: STOCK_LIST_CAP } : { limit: STOCK_LIST_CAP }),
     stockService.names(companyId, { itemIds: [], batchIds: [] }),
   ]);
   return <TransferListView ctx={ctx} rows={rows} names={names} tab={tab} />;

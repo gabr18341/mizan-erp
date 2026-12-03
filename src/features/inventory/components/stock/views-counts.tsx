@@ -19,7 +19,7 @@ import type { SheetLine } from "./CountSheet";
 import { CountStart } from "./CountStart";
 import { base, withBranch, covers, words, step } from "./views-common";
 import type { StockCtx } from "./views-common";
-import { qtyDecimals, statusTone } from "./stock-model";
+import { STOCK_LIST_CAP, listIsCapped, qtyDecimals, statusTone } from "./stock-model";
 import { fmtDay, fmtNum, itemLabel, nameOf, unitLabel, warehouseLabel, unbroken } from "./stock-format";
 
 // ====================================================================== counts
@@ -43,6 +43,7 @@ export async function CountListView({ ctx, rows, names, categories, tab }: { ctx
             { key: "date", header: t("columns.date"), cell: (r) => fmtDay(r.startedAt) },
           ]} />
         )}
+        {listIsCapped(rows.length) ? <Text variant="meta" testId="list-capped">{tc("latestOnly", { count: STOCK_LIST_CAP })}</Text> : null}
       </Card>
     </Stack>
   );

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { CountListView } from "@/features/inventory/components/stock/views-counts";
+import { STOCK_LIST_CAP } from "@/features/inventory/components/stock/stock-model";
 import { inventoryService, stockService } from "@/features/inventory/service";
 import { stockCtx, tabOf } from "../stock-ctx";
 
@@ -14,7 +15,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   if (!loaded) return <NoPermission />;
   const tab = tabOf(sp, ["open", "done"] as const, "open");
   const [rows, names, categories] = await Promise.all([
-    stockService.counts(companyId, { branchId: loaded.ctx.branch ?? undefined, status: tab === "open" ? ["in_progress", "submitted"] : ["posted", "cancelled"], limit: 100 }),
+    stockService.counts(companyId, { branchId: loaded.ctx.branch ?? undefined, status: tab === "open" ? ["in_progress", "submitted"] : ["posted", "cancelled"], limit: STOCK_LIST_CAP }),
     stockService.names(companyId, { itemIds: [], batchIds: [] }),
     inventoryService.listCategories(companyId),
   ]);

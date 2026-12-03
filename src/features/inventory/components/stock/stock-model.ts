@@ -25,6 +25,12 @@ export const qtyDecimals = (item: { isWeighed: boolean }): number => (item.isWei
  * equal): a copy, so zod stays out of the browser. */
 export const OPENING_ROWS_CAP = 1000;
 
+/** Stock document lists read the latest STOCK_LIST_CAP documents; a list that comes back full says so on screen. */
+export const STOCK_LIST_CAP = 100;
+/** The opening-stock history reads fewer: one or two per company is normal. */
+export const OPENING_HISTORY_CAP = 50;
+export const listIsCapped = (count: number, cap: number = STOCK_LIST_CAP): boolean => count >= cap;
+
 type QtyIssue = Exclude<QuantityProblem, null>;
 
 // ---------------------------------------------------------------- transfer receipt

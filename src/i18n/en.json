@@ -1430,7 +1430,8 @@
           "other": "System warning: {code}"
         },
         "saveFirst": "Save your changes first: what is on screen differs from the saved draft, and the action works on the saved one.",
-        "otherBranchWarehouse": "A warehouse of another branch"
+        "otherBranchWarehouse": "A warehouse of another branch",
+        "latestOnly": "Showing the latest {count} documents only."
       },
       "approval": {
         "approver": "Approver",

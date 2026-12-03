@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { OpeningListView, OpeningRestrictedView } from "@/features/inventory/components/stock/views-opening";
+import { OPENING_HISTORY_CAP } from "@/features/inventory/components/stock/stock-model";
 import { stockService } from "@/features/inventory/service";
 import { getShell } from "../../shell-data";
 import { stockCtx } from "../stock-ctx";
@@ -19,7 +20,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     return shell?.can.stockOpening ? <OpeningRestrictedView /> : <NoPermission />;
   }
   const [rows, warehouses, cost] = await Promise.all([
-    stockService.openings(companyId, 50), stockService.warehouses(companyId), getTranslations("inventoryCost.opening"),
+    stockService.openings(companyId, OPENING_HISTORY_CAP), stockService.warehouses(companyId), getTranslations("inventoryCost.opening"),
   ]);
   return <OpeningListView ctx={loaded.ctx} rows={rows} warehouses={warehouses} cost={{ unitCost: cost("unitCost"), value: cost.raw("value") as string }} />;
 }

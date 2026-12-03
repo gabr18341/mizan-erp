@@ -46,7 +46,8 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const base = as === "store" ? storeCtx : ownerCtx;
   const ctx = { ...base, branch: currentBranchId(sp, shell.branches) ?? base.branch };
   const SCREENS: Record<string, () => Promise<React.ReactNode> | React.ReactNode> = {
-    transfers: () => TransferListView({ ctx, rows: sampleTransfers, names: sampleNames, tab: "all" }),
+    // ?many=1: a full first page (the cap), to show the «latest 100 only» note
+    transfers: () => TransferListView({ ctx, rows: sp.many === "1" ? Array.from({ length: 100 }, (_, i) => ({ ...sampleTransfers[i % sampleTransfers.length], id: `many-${i}`, number: `TRF-MAIN-${200 - i}` })) : sampleTransfers, names: sampleNames, tab: "all" }),
     "transfer-new": () => TransferNewView({
       ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, destinations: as === "store" ? storeWarehouses : sampleWarehouses, defaultWarehouseId: as === "store" ? W.kh : W.main,
       initial: sp.error ? { sourceWarehouseId: W.main, destWarehouseId: W.kh, staged: false, note: "", lines: linesOf(sampleTransferSent).map((l, i) => (i === 1 ? { ...l, qty: "40,5" } : i === 2 ? { ...l, qty: "60", batchId: "", trackBatches: true } : l)) } : undefined,

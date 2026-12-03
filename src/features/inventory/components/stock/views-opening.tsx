@@ -17,7 +17,7 @@ import { OpeningUndo } from "./OpeningUndo";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { base, words, step } from "./views-common";
 import type { StockCtx } from "./views-common";
-import { statusTone } from "./stock-model";
+import { OPENING_HISTORY_CAP, listIsCapped, statusTone } from "./stock-model";
 import { fmtIsoDate, fmtNum, fmtWhen, itemLabel, nameOf, unitLabel, warehouseLabel } from "./stock-format";
 
 // ====================================================================== opening stock
@@ -46,6 +46,7 @@ export async function OpeningListView({ ctx, rows, warehouses, cost, preview }: 
               { key: "created", header: t("columns.created"), cell: (r) => fmtWhen(r.createdAt) ?? "" },
             ]} />
           )}
+          {listIsCapped(rows.length, OPENING_HISTORY_CAP) ? <Text variant="meta" testId="list-capped">{tc("latestOnly", { count: OPENING_HISTORY_CAP })}</Text> : null}
         </Stack>
       </Card>
     </Stack>

@@ -10,7 +10,7 @@ import { Stack } from "@/components/ui/layout";
 import { Tabs } from "@/components/ui/Tabs";
 import { EmptyState } from "@/components/ui/states";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
-import { Heading, PageHeader } from "@/components/ui/text";
+import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { ApproverOption, DocNames, TransferDetail, TransferRow, WarehouseOption } from "@/types/stock";
 import { TransferActions } from "./TransferActions";
 import { DraftScope } from "./DraftScope";
@@ -19,7 +19,7 @@ import { TransferEditor } from "./TransferEditor";
 import type { TransferDraftValues } from "./TransferEditor";
 import { base, withBranch, covers, words, step, toEditorLines } from "./views-common";
 import type { StockCtx } from "./views-common";
-import { qtyDecimals, statusTone } from "./stock-model";
+import { STOCK_LIST_CAP, listIsCapped, qtyDecimals, statusTone } from "./stock-model";
 import { fmtDay, fmtNum, itemLabel, unitLabel, warehouseLabel, unbroken } from "./stock-format";
 
 // ====================================================================== transfers
@@ -40,6 +40,7 @@ export async function TransferListView({ ctx, rows, names, tab }: { ctx: StockCt
             { key: "date", header: t("columns.date"), cell: (r) => fmtDay(r.sentAt ?? r.createdAt) },
           ]} />
         )}
+        {listIsCapped(rows.length) ? <Text variant="meta" testId="list-capped">{tc("latestOnly", { count: STOCK_LIST_CAP })}</Text> : null}
       </Card>
     </Stack>
   );

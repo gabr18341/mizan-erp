@@ -1430,7 +1430,8 @@
           "other": "تنبيه من النظام: {code}"
         },
         "saveFirst": "احفظ التعديلات أولاً: ما على الشاشة يختلف عن المسودة المحفوظة، والإجراء يعمل على المحفوظ.",
-        "otherBranchWarehouse": "مخزن في فرع آخر"
+        "otherBranchWarehouse": "مخزن في فرع آخر",
+        "latestOnly": "تظهر آخر {count} مستند فقط."
       },
       "approval": {
         "approver": "المعتمِد",
