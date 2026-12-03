@@ -23,7 +23,7 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
   return (
     <Stack gap="lg">
       <PageHeader noPrint eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
-      <LabelsPrint companyId={companyId} priceLists={priceLists} branchId={shell.branches.find((b) => b.isActive)?.id} />
+      <LabelsPrint companyId={companyId} priceLists={priceLists} branches={shell.branches} />
     </Stack>
   );
 }

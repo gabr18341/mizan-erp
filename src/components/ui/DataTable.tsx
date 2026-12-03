@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { ReactNode } from "react";
 
 export type Column<T> = {
@@ -22,13 +23,17 @@ export type Column<T> = {
  * header as its label. Use `cards={false}` for a grid that must stay a grid (prices by list). Wrapped so a wide table scrolls
  * instead of the page.
  */
-export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, cards = true, dense = true, label }: {
+export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowError, footer, cards = true, dense = true, label }: {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string;
   /** `inactive` mutes the row; `bad` tints it. */
   rowState?: (row: T) => "inactive" | "bad" | undefined;
   rowAttrs?: (row: T) => { "data-testid"?: string; "data-bad"?: string };
+  /** A problem with one row, shown under it and announced (a line of a document). */
+  rowError?: (row: T, index: number) => string | undefined;
+  /** Totals, by column key: a row under the table. Columns that are `hidden` are left out here too. */
+  footer?: Record<string, ReactNode>;
   cards?: boolean;
   dense?: boolean;
   /** Accessible name of the table. */
@@ -51,8 +56,10 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, cards 
         <tbody>
           {rows.map((row, i) => {
             const state = rowState?.(row);
+            const error = rowError?.(row, i);
             return (
-              <tr key={rowKey(row)} className={state === "inactive" ? "is-inactive" : state === "bad" ? "is-bad" : undefined} {...rowAttrs?.(row)}>
+              <Fragment key={rowKey(row)}>
+              <tr className={state === "inactive" ? "is-inactive" : state === "bad" ? "is-bad" : undefined} {...rowAttrs?.(row)}>
                 {cols.map((c) => {
                   const tone = c.cellTone?.(row) === "bad" ? " mz-cell-bad" : "";
                   const testId = c.cellTestId?.(row);
@@ -61,15 +68,30 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, cards 
                   const label = c.mobileLabel ?? (typeof c.header === "string" ? c.header : undefined);
                   const cls = (c.kind === "name" ? "mz-col-name" : c.kind === "num" ? "mz-num" : c.kind === "actions" ? "mz-actions-cell" : "") + tone;
                   return (
-                    <td key={c.key} className={cls.trim() || undefined} data-label={c.kind === "name" ? undefined : label} data-testid={testId}>
+                    <td key={c.key} className={cls.trim() || undefined} data-label={c.kind === "name" || c.kind === "actions" ? undefined : label} data-testid={testId}>
                       {c.kind === "actions" ? <div className="mz-actions">{content}</div> : content}
                     </td>
                   );
                 })}
               </tr>
+              {error ? (
+                <tr className="mz-table__error"><td colSpan={cols.length}><span role="alert">{error}</span></td></tr>
+              ) : null}
+              </Fragment>
             );
           })}
         </tbody>
+        {footer ? (
+          <tfoot>
+            <tr className="mz-table__total">
+              {cols.map((c, ci) => {
+                const content = footer[c.key];
+                const cls = c.kind === "num" ? "mz-num" : undefined;
+                return ci === 0 ? <th scope="row" key={c.key}>{content}</th> : <td key={c.key} className={cls} data-label={c.kind === "actions" ? undefined : c.mobileLabel ?? (typeof c.header === "string" ? c.header : undefined)}>{content}</td>;
+              })}
+            </tr>
+          </tfoot>
+        ) : null}
       </table>
     </div>
   );

@@ -1,8 +1,8 @@
 "use client";
 
-import { barcodeModules } from "@/lib/inventory/barcode-encode";
-import { LABEL_LAYOUTS, cellOrigin, labelsPerPage, paginateLabels } from "@/lib/inventory/label-layout";
-import type { LabelLayout } from "@/lib/inventory/label-layout";
+import { QUIET_ZONE_MODULES, barcodeModules } from "@/lib/inventory/barcode-encode";
+import { LABEL_LAYOUTS, NO_OFFSET, applyOffset, cellOrigin, labelsPerPage, paginateLabels } from "@/lib/inventory/label-layout";
+import type { LabelLayout, PrinterOffset } from "@/lib/inventory/label-layout";
 
 export type LabelData = {
   /** What the barcode encodes (the unit's first barcode, else the item code). */
@@ -29,7 +29,7 @@ function Bars({ value }: { value: string }) {
     i = j;
   }
   return (
-    <svg className="mz-label__bars" viewBox={`-6 0 ${modules.length + 12} 1`} preserveAspectRatio="none" role="img" aria-label={value}>
+    <svg className="mz-label__bars" viewBox={`${-QUIET_ZONE_MODULES} 0 ${modules.length + 2 * QUIET_ZONE_MODULES} 1`} preserveAspectRatio="none" role="img" aria-label={value}>
       <path d={d} fill="#000" />
     </svg>
   );
@@ -39,7 +39,7 @@ function Bars({ value }: { value: string }) {
  * The printable sheet: pages of the chosen layout, each label placed by millimetres. Printing uses the page rules injected below
  * (@page size of the layout, no margins); everything outside the sheet is hidden by the print CSS.
  */
-export default function LabelSheet({ layout, labels, skip = 0 }: { layout: LabelLayout; labels: LabelData[]; skip?: number }) {
+export default function LabelSheet({ layout, labels, skip = 0, offset = NO_OFFSET }: { layout: LabelLayout; labels: LabelData[]; skip?: number; offset?: PrinterOffset }) {
   const pages = paginateLabels(labels, layout, skip);
   const small = layout.label.h < 30;
   return (
@@ -49,7 +49,7 @@ export default function LabelSheet({ layout, labels, skip = 0 }: { layout: Label
         <section className="mz-label-page" key={p} style={{ width: `${layout.page.w}mm`, height: `${layout.page.h}mm` }} aria-label={`${p + 1}`}>
           {cells.map((cell, i) => {
             if (!cell) return null;
-            const o = cellOrigin(layout, i);
+            const o = applyOffset(cellOrigin(layout, i), layout.kind === "sheet" ? offset : NO_OFFSET);
             return (
               <div
                 className={`mz-label${small ? " mz-label--small" : ""}`}

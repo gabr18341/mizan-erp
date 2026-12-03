@@ -4,12 +4,18 @@ import { useState } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Amount } from "@/components/ui/Amount";
 import { ApprovalDialog } from "@/components/ui/ApprovalDialog";
+import { DateRange } from "@/components/ui/DateInput";
+import { DownloadLink } from "@/components/ui/DownloadLink";
+import { ItemPicker } from "@/components/ui/ItemPicker";
+import { LineItemsGrid } from "@/components/ui/LineItemsGrid";
+import { QuantityInput } from "@/components/ui/QuantityInput";
+import { Restricted, Warnings } from "@/components/ui/Restricted";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { ConfirmDialog, FormDialog } from "@/components/ui/dialogs";
 import { FileInput } from "@/components/ui/FileInput";
-import { Checkbox, CodeInput, NumberInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
+import { CellCheckbox, CellInput, Checkbox, CodeInput, NumberInput, RadioGroup, Select, Switch, TextInput } from "@/components/ui/inputs";
 import { Actions, Columns, FilterBar, Row, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { Chip, DescriptionList, List, ListItem } from "@/components/ui/List";
@@ -26,12 +32,27 @@ const ITEMS: Item[] = [
   { id: "2", code: "RICE5", name: "أرز بسمتي 5 كيلو", qty: "40", cost: "8200", active: false },
 ];
 
+type Line = { id: string; item: string; qty: string; unit: string };
+const PICKER_ITEMS = [
+  { id: "1", primary: "سكر الأمل 1 كيلو", secondary: "SUG1", meta: "حبة" },
+  { id: "2", primary: "سكر ناعم 2 كيلو", secondary: "SUG2", meta: "حبة" },
+  { id: "3", primary: "أرز بسمتي 5 كيلو", secondary: "RICE5", meta: "حبة" },
+];
+
 /** Every shared component with sample data (design preview only). */
 export function Gallery() {
   const [cost, setCost] = useState(true);
   const [kind, setKind] = useState("stock");
-  const [dialog, setDialog] = useState<"form" | "confirm" | "approve" | null>(null);
+  const [dialog, setDialog] = useState<"form" | "confirm" | "danger" | "approve" | null>(null);
   const [file, setFile] = useState("لم يُختر ملف");
+  const [lines, setLines] = useState<Line[]>([{ id: "a", item: "سكر الأمل 1 كيلو", qty: "12", unit: "كرتونة" }, { id: "b", item: "أرز بسمتي 5 كيلو", qty: "", unit: "حبة" }]);
+  const [query, setQuery] = useState("سك");
+  const [picked, setPicked] = useState("");
+  const [qty, setQty] = useState("2");
+  const [range, setRange] = useState({ from: "2026-12-01", to: "2026-12-31" });
+  const [negative, setNegative] = useState(true);
+  const [perm, setPerm] = useState({ view: true, edit: false });
+  const [reason, setReason] = useState("");
   const close = () => setDialog(null);
   return (
     <Stack gap="lg">
@@ -109,7 +130,41 @@ export function Gallery() {
       </Card>
 
       <Card>
+        <Stack>
+          <Heading>أسطر المستند</Heading>
+          <ItemPicker label="الصنف" query={query} onQueryChange={setQuery} loadingLabel="جارٍ البحث…" emptyLabel="لا نتائج"
+            options={PICKER_ITEMS.filter((o) => o.primary.includes(query.trim()) || o.secondary.toLowerCase().includes(query.trim().toLowerCase()))}
+            onPick={(o) => { setPicked(o.primary); setQuery(o.primary); }} onEnter={(q) => setPicked(q)} hint="يقبل الماسح: Enter يفتح الصنف المطابق" />
+          {picked ? <Text variant="meta">الصنف المختار: {picked}</Text> : null}
+          <LineItemsGrid
+            rows={lines} rowKey={(l) => l.id} addLabel="أضف سطراً" removeLabel={(l) => `احذف ${l.item}`} removeHeader="حذف"
+            onAdd={() => setLines((c) => [...c, { id: String(c.length + 1) + Math.random(), item: "صنف جديد", qty: "1", unit: "حبة" }])}
+            onRemove={(l) => setLines((c) => c.filter((x) => x.id !== l.id))}
+            rowErrors={(l) => (l.qty === "" ? "الكمية مطلوبة" : undefined)}
+            totals={{ item: "الإجمالي", qty: String(lines.reduce((n, l) => n + (Number(l.qty) || 0), 0)) }}
+            columns={[
+              { key: "item", header: "الصنف", kind: "name", cell: (l) => l.item },
+              { key: "unit", header: "الوحدة", cell: (l) => l.unit },
+              { key: "qty", header: "الكمية", kind: "num", cell: (l) => <CellInput label={`الكمية — ${l.item}`} value={l.qty} onChange={(e) => setLines((c) => c.map((x) => (x.id === l.id ? { ...x, qty: e.target.value } : x)))} invalid={l.qty === ""} /> },
+            ]}
+          />
+          <QuantityInput label="الكمية" value={qty} onChange={setQty} units={[{ value: "p", label: "حبة" }, { value: "c", label: "كرتونة" }]} unitValue="c" onUnitChange={() => {}} unitLabel="الوحدة" hint="تقبل الأرقام العربية" />
+          <DateRange from={range.from} to={range.to} onChange={setRange} fromLabel="من تاريخ" toLabel="إلى تاريخ" invalidMessage="تاريخ البداية بعد تاريخ النهاية" />
+          <Switch label="السماح بالمخزون السالب" checked={negative} onChange={setNegative} hint="يؤثر على كل المخازن" />
+          <Row>
+            <Text variant="meta">عرض</Text><CellCheckbox label="المبيعات — عرض" checked={perm.view} onChange={(v) => setPerm((p) => ({ ...p, view: v }))} />
+            <Text variant="meta">تعديل</Text><CellCheckbox label="المبيعات — تعديل" checked={perm.edit} onChange={(v) => setPerm((p) => ({ ...p, edit: v }))} />
+          </Row>
+          <Row><DownloadLink href="/design/components" filename="items.csv" variant="button">نزّل CSV</DownloadLink><DownloadLink href="/design/components" filename="items.csv">أو كرابط</DownloadLink></Row>
+          <Restricted title="التكلفة مخفية">لا تملك صلاحية عرض التكلفة. اطلب من المالك منحك إياها.</Restricted>
+          <Warnings warnings={[{ code: "RATE_STALE", message: "سعر الدولار قديم — حدّثه" }]} unavailable="التنبيهات غير متاحة لأن الطلب أُعيد" />
+          <Warnings warnings={null} unavailable="التنبيهات غير متاحة لأن الطلب أُعيد" />
+        </Stack>
+      </Card>
+
+      <Card>
         <Row>
+          <Button onClick={() => setDialog("danger")}>نافذة خطرة بسبب</Button>
           <Button onClick={() => setDialog("form")}>نافذة نموذج</Button>
           <Button onClick={() => setDialog("confirm")}>نافذة تأكيد</Button>
           <Button onClick={() => setDialog("approve")}>موافقة المدير</Button>
@@ -120,6 +175,10 @@ export function Gallery() {
       </FormDialog>
       <ConfirmDialog open={dialog === "confirm"} title="تحديث جماعي" onClose={close} onConfirm={close} confirmLabel="طبّق التحديث" cancelLabel="إلغاء">
         <Text>سيتغير 38 سعراً بنسبة 10%.</Text>
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog === "danger"} title="عكس القيد" onClose={() => { setReason(""); close(); }} onConfirm={close} confirmLabel="اعكس القيد" cancelLabel="إلغاء" tone="danger"
+        reason={{ label: "سبب العكس", value: reason, onChange: setReason, required: true, hint: "يُحفظ في سجل التدقيق" }}>
+        <Text>سيُنشأ قيد عكسي ولا يمكن حذفه.</Text>
       </ConfirmDialog>
       <ApprovalDialog open={dialog === "approve"} title="موافقة المدير" description="الخصم أعلى من الحد المسموح" pinLabel="الرمز السري" submitLabel="وافق" cancelLabel="إلغاء" onApprove={close} onClose={close} />
     </Stack>

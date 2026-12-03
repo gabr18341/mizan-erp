@@ -6,6 +6,7 @@ import jsxA11y from "eslint-plugin-jsx-a11y";
 import { readFileSync } from "node:fs";
 
 // Files that predate the shared-component rule (see the rule below). Only ever remove lines from this file.
+const RAW = "button|input|select|textarea|table|thead|tbody|tfoot|tr|th|td|dialog|form|label|fieldset|legend|style";
 const legacyUiFiles = JSON.parse(readFileSync(new URL("./eslint-legacy-ui-files.json", import.meta.url), "utf8")).map((f) => f.replace(/[[\]]/g, "\\$&"));
 
 const eslintConfig = defineConfig([
@@ -72,22 +73,43 @@ const eslintConfig = defineConfig([
     },
   },
   // Standing rule (owner, 2026-12-03; docs/trd/05-frontend.md): screens are composed from the shared components in
-  // src/components/ui. Feature and page files may not use raw button/input/select/textarea/table/dialog (and friends) or
-  // className / style; only the shared library may. Existing screens are on the legacy allowlist, which can only shrink
+  // src/components/ui. Every .tsx file under src except the shared library may not use raw form/table/dialog elements,
+  // className / style (also spread in), role="dialog", a raw <style>, dangerouslySetInnerHTML, or createElement of a raw
+  // element; only src/components/ui may. Existing screens are on the legacy allowlist, which can only shrink
   // (src/components/ui/__tests__/ui-rule.test.ts pins it). Migrating them is a dedicated final step.
   {
-    files: ["src/features/**/*.tsx", "src/app/**/*.tsx"],
-    ignores: legacyUiFiles,
+    files: ["src/**/*.tsx"],
+    ignores: [...legacyUiFiles, "src/components/ui/**"],
     rules: {
       "no-restricted-syntax": [
         "error",
         {
-          selector: "JSXOpeningElement[name.name=/^(button|input|select|textarea|table|thead|tbody|tfoot|tr|th|td|dialog|form|label|fieldset|legend)$/]",
-          message: "Use the shared components in src/components/ui instead of raw form, table and dialog elements in feature and page code.",
+          selector: `JSXOpeningElement[name.name=/^(${RAW})$/]`,
+          message: "Use the shared components in src/components/ui instead of raw form, table, dialog and style elements.",
+        },
+        {
+          selector: `JSXOpeningElement[name.type='JSXMemberExpression'][name.property.name=/^(${RAW})$/]`,
+          message: "Use the shared components in src/components/ui instead of raw elements (also through motion.* and similar wrappers).",
+        },
+        {
+          selector: `CallExpression[callee.name='createElement'][arguments.0.value=/^(${RAW})$/], CallExpression[callee.property.name='createElement'][arguments.0.value=/^(${RAW})$/]`,
+          message: "Use the shared components in src/components/ui instead of createElement of a raw element.",
         },
         {
           selector: "JSXAttribute[name.name=/^(className|style)$/]",
           message: "No className or style in feature and page code: variants come from the props of the shared components in src/components/ui.",
+        },
+        {
+          selector: "JSXSpreadAttribute ObjectExpression > Property[key.name=/^(className|style)$/], JSXSpreadAttribute ObjectExpression > Property[key.value=/^(className|style)$/]",
+          message: "No className or style (also spread in): use the props of the shared components in src/components/ui.",
+        },
+        {
+          selector: "JSXAttribute[name.name='role'][value.value=/^(dialog|alertdialog)$/]",
+          message: "Use Dialog, FormDialog or ConfirmDialog from src/components/ui instead of role=\"dialog\".",
+        },
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message: "No dangerouslySetInnerHTML outside src/components/ui.",
         },
       ],
     },

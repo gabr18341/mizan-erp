@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LABEL_LAYOUTS } from "@/lib/inventory/label-layout";
-import { branchesFor, labelSummaryKey, parseCount, repriceEntries } from "../components/labels-model";
+import { branchesFor, labelSummaryKey, normalizeSigned, parseCount, repriceEntries } from "../components/labels-model";
 
 const e = (id: string, price: string | null) => ({ itemUnitId: id, code: id, name: id, unitName: "حبة", barcodes: [], price, qty: "1" });
 
@@ -44,5 +44,15 @@ describe("the summary line", () => {
   it("a roll says labels only; a sheet says labels and pages", () => {
     expect(labelSummaryKey(LABEL_LAYOUTS["roll-50x30"])).toBe("summaryRoll");
     expect(labelSummaryKey(LABEL_LAYOUTS["a4-3x8"])).toBe("summary");
+  });
+});
+
+describe("offset text", () => {
+  it("keeps a leading minus, turns Arabic digits into Latin and keeps one dot", () => {
+    expect(normalizeSigned("-٣٫٥")).toBe("-3.5");
+    expect(normalizeSigned("2")).toBe("2");
+    expect(normalizeSigned("−1.2.3")).toBe("-1.23");
+    expect(normalizeSigned("")).toBe("");
+    expect(normalizeSigned("-")).toBe("-");
   });
 });

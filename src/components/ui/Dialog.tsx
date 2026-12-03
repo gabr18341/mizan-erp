@@ -14,6 +14,7 @@ export function Dialog({
   closeLabel,
   children,
   wide,
+  dismissible = true,
 }: {
   open: boolean;
   onClose: () => void;
@@ -21,6 +22,8 @@ export function Dialog({
   closeLabel: string;
   children: ReactNode;
   wide?: boolean;
+  /** false while a request is in flight: the close button is disabled and Escape does nothing, so the person cannot walk away from an unfinished action. */
+  dismissible?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -38,6 +41,7 @@ export function Dialog({
       className={`mz-dialog${wide ? " mz-dialog--wide" : ""}`}
       aria-labelledby={titleId}
       onClose={onClose}
+      onCancel={dismissible ? undefined : (e) => e.preventDefault()}
     >
       {open ? (
         <div className="mz-stack">
@@ -45,7 +49,7 @@ export function Dialog({
             <h2 id={titleId} className="mz-h-feature">
               {title}
             </h2>
-            <button type="button" className="mz-btn mz-btn--ghost" onClick={onClose}>
+            <button type="button" className="mz-btn mz-btn--ghost" onClick={onClose} disabled={!dismissible}>
               {closeLabel}
             </button>
           </div>

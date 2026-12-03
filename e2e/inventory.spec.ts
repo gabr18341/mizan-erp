@@ -90,14 +90,28 @@ async function startItem(page: Page, companyUrl: string, code: string, name: str
 const COST_LEAK = /avg_cost|last_cost|stock_value|cost_base|avgCost|lastCost|stockValue|متوسط التكلفة|آخر تكلفة|1180\.5|1,180\.5/;
 
 test.describe("inventory catalog screens (no database needed)", () => {
+  test("bulk price update: the unknown-outcome guard survives closing and reopening the dialog, and is lifted only by the review confirmation (N-2)", async ({ page }) => {
+    await page.goto("/design/inventory/price-lists?bulk=uncertain");
+    let dlg = page.getByRole("dialog");
+    await expect(dlg.getByRole("button", { name: "طبّق التحديث" })).toBeDisabled();
+    await dlg.getByRole("button", { name: "ألغِ" }).first().click();
+    await expect(dlg).toHaveCount(0);
+    await page.getByRole("button", { name: "تحديث جماعي للأسعار" }).click();
+    dlg = page.getByRole("dialog");
+    await expect(dlg.getByRole("button", { name: "طبّق التحديث" })).toBeDisabled();
+    await expect(dlg.getByText("لم نتأكد من نتيجة تحديث سابق")).toBeVisible();
+    await dlg.getByRole("button", { name: "راجعت الأسعار وأريد المتابعة" }).click();
+    await expect(dlg.getByRole("button", { name: "طبّق التحديث" })).toBeEnabled();
+  });
+
   test("labels: the branch of the prices is chosen on the screen and named in the summary (N-1)", async ({ page }) => {
     await page.goto("/design/inventory/labels?layout=roll-50x30");
-    const branch = page.getByLabel("الفرع");
+    const branch = page.getByRole("main").getByLabel("الفرع");
     await expect(branch).toBeVisible();
     await expect(branch.locator("option")).toHaveCount(2);
     await expect(page.getByTestId("label-priced-from")).toContainText("الفرع الرئيسي");
-    await branch.selectOption({ label: "فرع بحري" });
-    await expect(page.getByTestId("label-priced-from")).toContainText("فرع بحري");
+    await branch.selectOption({ label: "فرع الخرطوم" });
+    await expect(page.getByTestId("label-priced-from")).toContainText("فرع الخرطوم");
   });
 
   test("labels: the printer offset is kept per browser and moves the labels (m-3)", async ({ page }) => {

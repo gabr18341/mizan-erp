@@ -202,7 +202,7 @@ export function ItemForm({
           <div className="mz-stack">
             <h2 className="mz-h-feature">{t("units")}</h2>
             <p className="mz-body">{t("unitsIntro")}</p>
-            <Field as="select" label={t("baseUnit")} value={f.baseUnitId} onChange={(e) => { setSaved(false); setFactorsBlocked(false); setF((s) => setBaseUnit(s, e.target.value)); }}
+            <Field as="select" label={t("baseUnit")} value={f.baseUnitId} onChange={(e) => { setSaved(false); setFactorsBlocked(false); setF((s) => setBaseUnit(s, e.target.value, original)); }}
               error={err("baseUnitId") ?? inUseAt("base_unit_id")} hint={original && f.baseUnitId !== original.baseUnitId ? t("baseSwitchNote") : undefined}>
               {activeUnits.concat(units.filter((u) => !u.isActive && u.id === f.baseUnitId)).map((u) => <option key={u.id} value={u.id}>{nameOf(u, locale)}</option>)}
             </Field>

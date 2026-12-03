@@ -1223,7 +1223,9 @@
       "bulkDone": "{count, plural, one {# price} other {# prices}} updated",
       "bulkRefused": "The update was not applied: {message}",
       "bulkUncertain": "We do not know whether the update was applied — it may have been applied. Review the prices before trying again; Apply is disabled here so it is not repeated.",
-      "bulkReviewLink": "Review prices in Items"
+      "bulkReviewLink": "Review prices in Items",
+      "bulkReviewed": "I reviewed the prices and want to continue",
+      "bulkLocked": "We could not confirm the result of an earlier update to this list. Open the prices and review them first, then confirm that you did."
     },
     "import": {
       "eyebrow": "Inventory",
@@ -1291,7 +1293,17 @@
       "capped": "At most {max} labels per print — print in batches",
       "print": "Print labels",
       "undrawable": "A barcode cannot be drawn for these items (invalid code): {items}",
-      "failed": "Could not refresh prices — check the connection and try again"
+      "failed": "Could not refresh prices — check the connection and try again",
+      "branch": "Branch",
+      "pricedFromBranch": "Prices from list “{list}” for branch “{branch}” — the branch's own price when it has one",
+      "pricedFromList": "Prices from list “{list}”",
+      "summaryRoll": "{labels, plural, =0 {No labels} one {# label} other {# labels}}",
+      "offsetTop": "Printer offset from the top (mm)",
+      "offsetRight": "Printer offset from the right (mm)",
+      "offsetHint": "If the labels print slightly off, enter the offset in millimetres (kept in this browser)",
+      "tightMargins": "This sheet has almost no margin ({top} mm top and bottom): most printers cut off the edge, so print borderless or set the offset",
+      "tooDense": "The barcode of these items is too long for this size and may not scan: {items} — choose a larger size or a shorter code",
+      "repriceMissing": "{count, plural, one {# item} other {# items}} did not appear in the new price answer — its price was removed, add it again"
     }
   }
 }

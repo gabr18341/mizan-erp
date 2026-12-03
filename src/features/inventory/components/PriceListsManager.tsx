@@ -17,6 +17,8 @@ import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { flattenTree } from "@/lib/inventory/category-tree";
 import type { CategoryRow, PriceListRow } from "@/types/inventory";
 import { bulkPriceAction, savePriceListAction } from "../actions";
+import { emptyGuard, isLocked, lock, release } from "./bulk-guard";
+import type { BulkGuard } from "./bulk-guard";
 import { afterApply, bulkReviewHref, classifyBulk } from "./bulk-model";
 import { fmtNum, nameOf } from "./format";
 
@@ -33,6 +35,9 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
   const [editing, setEditing] = useState<PriceListRow | "new" | null>(null);
   const [bulkOpen, setBulkOpen] = useState(!!preview?.bulk);
   const [notice, setNotice] = useState<string | null>(null);
+  // The "outcome unknown" guard of the bulk update lives here, per price list, not in the dialog: closing and reopening the dialog
+  // (it is remounted each time) must not forget it. It is lifted only when the person confirms they reviewed the prices.
+  const [guard, setGuard] = useState<BulkGuard>(() => (preview?.bulk?.uncertain ? lock(emptyGuard, preview.bulk.listId) : emptyGuard));
 
   async function patch(l: PriceListRow, body: { isDefault?: boolean; isActive?: boolean }, message: string) {
     setNotice(null);
@@ -87,7 +92,8 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
           <ListDialog key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
             onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice(t("saved")); router.refresh(); }} />
           <BulkPriceDialog key={bulkOpen ? "open" : "shut"} companyId={companyId} lists={lists.filter((l) => l.isActive)} categories={categories} open={bulkOpen}
-            initial={preview?.bulk} onClose={() => setBulkOpen(false)} onDone={(n) => { setBulkOpen(false); setNotice(t("bulkDone", { count: n })); router.refresh(); }} />
+            initial={preview?.bulk} guard={guard} onLock={(id) => setGuard((g) => lock(g, id))}
+            onReviewed={(id) => { setGuard((g) => release(g, id)); router.refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n) => { setBulkOpen(false); setNotice(t("bulkDone", { count: n })); router.refresh(); }} />
         </>
       ) : null}
     </div>
@@ -132,9 +138,10 @@ type Step = { kind: "edit" } | { kind: "counting" } | { kind: "confirm"; count: 
  * scope and how many prices will change (counted by reading, before anything is written). item_prices_bulk_update does the work;
  * branch prices are left as they are (stated in the confirmation).
  */
-function BulkPriceDialog({ companyId, lists, categories, open, initial, onClose, onDone }: {
+function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, onLock, onReviewed, onClose, onDone }: {
   companyId: string; lists: PriceListRow[]; categories: CategoryRow[]; open: boolean;
   initial?: { listId: string; categoryId?: string; percent: string; count: number; uncertain?: boolean };
+  guard: BulkGuard; onLock: (listId: string) => void; onReviewed: (listId: string) => void;
   onClose: () => void; onDone: (updated: number) => void;
 }) {
   const t = useTranslations("inventory.priceLists");
@@ -147,11 +154,12 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, onClose,
   const [percent, setPercent] = useState(initial?.percent ?? "");
   const [step, setStep] = useState<Step>(initial ? { kind: "confirm", count: initial.count } : { kind: "edit" });
   const [countError, setCountError] = useState<string | null>(null);
-  // an apply whose outcome is unknown must not be repeated blindly (no request id yet): apply stays off for this dialog instance
-  const [notice, setNotice] = useState<"refused" | "uncertain" | null>(initial?.uncertain ? "uncertain" : null);
-  const [applyOff, setApplyOff] = useState(initial?.uncertain === true);
+  // an apply whose outcome is unknown must not be repeated blindly (no request id yet): the lock is kept per list by the manager
+  const [notice, setNotice] = useState<"refused" | null>(null);
   const list = lists.find((l) => l.id === listId);
   const category = categories.find((x) => x.id === categoryId);
+  const locked = isLocked(guard, listId);
+  const busy = form.pending || step.kind === "counting";
   const edit = () => { setStep({ kind: "edit" }); setCountError(null); };
 
   async function review(e: FormEvent) {
@@ -176,22 +184,23 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, onClose,
     const res = await form.submit({ companyId, priceListId: listId, ...(categoryId ? { categoryId } : {}), percent });
     const next = afterApply(classifyBulk(res));
     if (next.close) { onDone(next.updated ?? 0); return; }
-    setNotice(next.notice);
-    setApplyOff(next.applyDisabled);
+    if (next.applyDisabled) onLock(listId);
+    setNotice(next.notice === "refused" ? "refused" : null);
   }
 
   const pctLabel = fmtNum(percent.replace(/[−–]/g, "-"));
   return (
-    <Dialog open={open} onClose={onClose} title={t("bulkTitle")} closeLabel={c("cancel")}>
+    <Dialog open={open} onClose={onClose} title={t("bulkTitle")} closeLabel={c("cancel")} dismissible={!busy}>
       {step.kind === "confirm" ? (
         <div className="mz-stack">
           {notice === "refused" && form.error ? <Banner tone="error">{t("bulkRefused", { message: form.error })}</Banner> : null}
-          {notice === "uncertain" ? (
+          {locked ? (
             <Banner tone="warn">
               <span>{t("bulkUncertain")} </span>
               <Link className="mz-link" href={bulkReviewHref(companyId, categoryId || undefined)}>{t("bulkReviewLink")}</Link>
             </Banner>
           ) : null}
+          {locked ? <p className="mz-body">{t("bulkLocked")}</p> : null}
           <div className="mz-card mz-card--ice" data-testid="bulk-confirm">
             <p className="mz-body">
               {t("bulkConfirm", { count: step.count, list: list ? nameOf(list, locale) : "", scope: category ? t("bulkScopeCategory", { category: nameOf(category, locale) }) : t("bulkScopeAll"), percent: pctLabel })}
@@ -200,7 +209,8 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, onClose,
             {step.count === 0 ? <p className="mz-body">{t("bulkNone")}</p> : null}
           </div>
           <div className="mz-row">
-            <Button variant="primary" onClick={apply} disabled={form.pending || applyOff || step.count === 0}>{form.pending ? c("loading") : t("bulkApply")}</Button>
+            <Button variant="primary" onClick={apply} disabled={form.pending || locked || step.count === 0}>{form.pending ? c("loading") : t("bulkApply")}</Button>
+            {locked ? <Button onClick={() => onReviewed(listId)}>{t("bulkReviewed")}</Button> : null}
             <Button onClick={edit} disabled={form.pending}>{t("bulkBack")}</Button>
           </div>
         </div>

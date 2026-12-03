@@ -194,7 +194,8 @@ textarea.mz-field__input { min-height: 88px; }
 
 /* T003 Task 9a fix round 1 */
 .mz-price-input { min-width: 96px; }
-.mz-field__input[aria-invalid="true"] { border-color: var(--danger); outline: 1px solid var(--danger); }
+/* invalid price cell (CellInput only: the other fields keep their existing error look) */
+.mz-price-input[aria-invalid="true"] { border-color: var(--danger); outline: 1px solid var(--danger); }
 .mz-file-native { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 .mz-file-native:focus-visible + .mz-btn { outline: 2px solid var(--nile-link); outline-offset: 2px; }
 label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
@@ -225,3 +226,46 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 
 /* Fieldset reset used by the shared Fieldset / RadioGroup components */
 .mz-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+
+/* ---- shared components added in fix round 2 (T003 9a) ---- */
+.mz-banner--success { background: var(--tint); color: var(--nile); border-color: var(--nile-link); }
+.mz-banner--success::before { content: "\2713"; font-weight: 700; margin-inline-end: var(--space-2); }
+
+/* DataTable totals and row errors */
+.mz-table tfoot th, .mz-table tfoot td { border-block-start: 2px solid var(--rule); font-weight: 600; }
+.mz-table__total th { text-align: start; }
+.mz-table__error td { color: var(--danger); background: var(--danger-tint); font-size: 13px; }
+@media (max-width: 760px) {
+  .mz-table--cards tfoot, .mz-table--cards tfoot tr, .mz-table--cards tfoot th, .mz-table--cards tfoot td { display: block; }
+  .mz-table--cards tfoot tr { padding: var(--space-3) var(--space-4); }
+  .mz-table--cards tfoot td { padding: 3px 0; border: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+  .mz-table--cards tfoot td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; font-weight: 400; flex: none; }
+  .mz-table--cards tfoot th { border: 0; padding: 3px 0; }
+  .mz-table--cards tr.mz-table__error { padding-block: var(--space-2); }
+  .mz-table--cards .mz-price-input { min-width: 0; width: 100%; }
+}
+
+/* Switch and cell checkbox */
+.mz-switch { display: inline-flex; align-items: center; gap: var(--space-3); min-height: 44px; cursor: pointer; }
+.mz-switch input { position: absolute; opacity: 0; width: 44px; height: 24px; margin: 0; }
+.mz-switch__track { position: relative; flex: none; width: 44px; height: 24px; border: 1px solid var(--edge); background: var(--paper); border-radius: 12px; }
+.mz-switch__track::after { content: ""; position: absolute; inset-block-start: 2px; inset-inline-start: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); }
+.mz-switch input:checked + .mz-switch__track { background: var(--tint); border-color: var(--nile-link); }
+.mz-switch input:checked + .mz-switch__track::after { inset-inline-start: 22px; background: var(--nile-link); }
+.mz-switch input:focus-visible + .mz-switch__track { box-shadow: var(--shadow-focus); }
+.mz-switch input:disabled + .mz-switch__track { opacity: .5; }
+.mz-cell-check { width: 22px; height: 22px; accent-color: var(--nile-link); }
+
+/* Item picker (combobox) */
+.mz-combo { position: relative; }
+.mz-combo__list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--edge); background: var(--paper); max-height: 280px; overflow-y: auto; }
+.mz-combo__option { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); min-height: 44px; border-block-end: 1px solid var(--rule); cursor: pointer; }
+.mz-combo__option:last-child { border-block-end: 0; }
+.mz-combo__option.is-active, .mz-combo__option:hover { background: var(--tint); }
+.mz-combo__status { padding: var(--space-3) var(--space-4); border: 1px solid var(--rule); background: var(--paper); }
+
+/* Quantity with unit */
+.mz-qty__row { display: flex; gap: var(--space-2); align-items: stretch; }
+.mz-qty__row > .mz-field__input:first-child { flex: 1 1 auto; min-width: 0; }
+.mz-qty__unit { flex: 0 0 auto; width: auto; min-width: 110px; }
+.mz-qty__name { align-self: center; color: var(--muted); white-space: nowrap; }

@@ -43,3 +43,18 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     });
   }
 }
+
+// Fix round 2: the bulk-update guard after the dialog was closed and reopened.
+for (const [size, viewport] of Object.entries(SIZES)) {
+  test(`inventory screenshot 17-bulk-guard-reopened ${size}`, async ({ page }) => {
+    mkdirSync(DIR, { recursive: true });
+    await page.setViewportSize(viewport);
+    await page.goto("/design/inventory/price-lists?bulk=uncertain");
+    await page.getByRole("dialog").getByRole("button", { name: "ألغِ" }).first().click();
+    await page.getByRole("button", { name: "تحديث جماعي للأسعار" }).click();
+    await expect(page.getByTestId("bulk-confirm")).toBeVisible();
+    await expect(page.getByText("لم نتأكد من نتيجة تحديث سابق")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: `${DIR}/17-bulk-guard-reopened-${size}.png`, fullPage: false });
+  });
+}

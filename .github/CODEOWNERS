@@ -3,3 +3,6 @@
 /.github/CODEOWNERS        @gabr18341
 /.github/workflows/ci.yml  @gabr18341
 /supabase/migrations/      @gabr18341
+/eslint-legacy-ui-files.json   @gabr18341
+/src/components/ui/__tests__/ui-rule.test.ts @gabr18341
+/eslint.config.mjs   @gabr18341

@@ -28,7 +28,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
     <AppShell data={sampleShell} rate={sampleRate}>
       <Stack gap="lg">
         <PageHeader noPrint eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
-        <LabelsPrint companyId={sampleShell.company.id} priceLists={samplePriceLists} preview={{ entries: sampleLabelEntries, layoutId: layout }} />
+        <LabelsPrint companyId={sampleShell.company.id} priceLists={samplePriceLists} branches={sampleShell.branches} preview={{ entries: sampleLabelEntries, layoutId: layout }} />
       </Stack>
     </AppShell>
   );

@@ -1,8 +1,11 @@
 # Shared UI components
 
-Every screen is composed from these components. Feature and page files (`src/features/**`, `src/app/**`) may not use raw
-`<button> <input> <select> <textarea> <table> <dialog> <form> <label> <fieldset>`, nor `className` / `style`: that is enforced
-by ESLint (`no-restricted-syntax`, `eslint.config.mjs`) and fails CI. Variants come from props. Texts always come from i18n
+Every screen is composed from these components. Every `.tsx` file under `src` except `src/components/ui` (features, pages, and any new
+file under `src/components` or `src/lib`) may not use raw `<button> <input> <select> <textarea> <table> <dialog> <form> <label>
+<fieldset> <style>`, `createElement` of those, `motion.button` and similar, `role="dialog"`, `dangerouslySetInnerHTML`, nor `className` /
+`style` (also spread in): that is enforced by ESLint (`no-restricted-syntax`, `eslint.config.mjs`) and fails CI. A need the library does not
+meet (a hidden input, a server-action form, a download link, a third-party widget that needs `className`) is met by adding or extending a
+component here (`HiddenInput`, `Form action`, `DownloadLink`, ...), never by an exception in feature code. Variants come from props. Texts always come from i18n
 (`useTranslations`) and are passed in as props; no component here contains a hard-coded sentence.
 
 Existing screens (accounting, platform, the 9a catalog screens) are on the legacy allowlist `eslint-legacy-ui-files.json`; it
@@ -57,7 +60,7 @@ localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }
 - `DataTable<T> { columns, rows, rowKey, rowState?, rowAttrs?, cards? = true, dense?, label? }`. Columns are declared once:
   `{ key, header, kind?: "text"|"name"|"num"|"actions", mobileLabel?, rowHeader?, hidden?, cell, cellTestId?, cellTone? }`.
   On a phone each row is a card (`data-label` from the header). `hidden: true` (use it for permission-based columns such as cost)
-  removes the column completely: its header and cells are never rendered, so the data cannot reach the page.
+  removes the column completely: its header and cells are never rendered, but this does NOT keep data off the page: `rows` passed to a client component are serialized into the page payload whether or not a column renders them. The caller must not select or pass hidden data (cost: read it on the server only when the member may see it).
 - `List { variant?: "plain"|"results"|"chips" }` + `ListItem`, `DescriptionList { items: {term,value}[] }`, `Chip { removeLabel, onRemove, note? }`.
 - `Tree { rows: {id, depth, label, after?, inactive?, actions?}[] }`, `Pagination { firstHref, nextHref, firstLabel, nextLabel }`,
   `EmptyState { action? }`, `LoadingState`, `StatusBadge`, `Amount` (existing).
@@ -70,10 +73,22 @@ localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }
 ```
 
 ## Dialogs (`Dialog.tsx` existing, `dialogs.tsx`, `ApprovalDialog.tsx`; all client)
-- `FormDialog { open, title, onClose, onSubmit, pending?, error?, submitLabel, cancelLabel, wide? }` fields as children, Save/Cancel built in.
-- `ConfirmDialog { open, title, onClose, onConfirm, confirmLabel, cancelLabel, backLabel?, pending?, confirmDisabled?, notices? }` ask before something irreversible; state what will happen and how many as the children.
-- `ApprovalDialog { open, title, description?, pinLabel, submitLabel, cancelLabel, onApprove(pin), onClose, pending?, error?, fieldError? }` manager PIN (password field, numeric keypad, cleared after use). For the 9b discount/void approvals.
+- `Dialog` (existing) gained `dismissible?` (default true; `false` disables the close button and Escape).
+- `FormDialog { open, title, onClose, onSubmit, pending?, error?, submitLabel, cancelLabel, wide? }` fields as children, Save/Cancel built in. While `pending` the submit button is busy and the dialog cannot be dismissed.
+- `ConfirmDialog { open, title, onClose, onConfirm, confirmLabel, cancelLabel, backLabel?, pending?, confirmDisabled?, tone?: "default"|"danger", reason?: { label, value, onChange, required?, error?, hint? }, notices? }` ask before something irreversible; state what will happen as the children. `tone="danger"` styles the button; a required `reason` keeps it off until a non-blank reason is typed. Not dismissible while `pending`.
+- `ApprovalDialog { open, title, description?, pinLabel, requiredMessage?, submitLabel, cancelLabel, onApprove(pin), onClose, pending?, error?, fieldError? }` manager PIN. The PIN is cleared after use, after a refusal and when `onApprove` throws or rejects (`runApproval`). Password managers are told not to save or fill it (`data-1p-ignore`, `data-lpignore`, `data-bwignore`, `data-form-type="other"`, `autocomplete="off"`, no `name`): a PIN is a one-off approval code, not the user's password, and a saved PIN would let anyone at that device approve. TanStack Query keeps mutation variables, so callers using `useActionForm` should reset the mutation after an approval. For the 9b discount/void approvals.
 - Printing: `LabelSheet` (client; barcode labels laid out in millimetres from `src/lib/inventory/label-layout`), lazy-load it with `next/dynamic`.
+
+## Documents, pickers, dates, switches (fix round 2, for stock documents and reports)
+- `LineItemsGrid<T> { rows, rowKey, columns, onAdd, onRemove, addLabel, removeLabel(row,i), removeHeader?, rowErrors?(row,i), totals?, emptyLabel?, maxRows?, disabled?, label? }` the lines of a document: a DataTable of editable cells (cards on a phone), a remove button per line (accessible name from `removeLabel`), an add button, per-line errors under their line (from `lines[i].field` server errors), and a totals row. The grid has no money or quantity logic: totals come from the caller.
+- `DataTable` also takes `footer` (totals by column key; hidden columns are left out) and `rowError`.
+- `ItemPicker { label, query, onQueryChange, options, onPick, onEnter?, loading?, loadingLabel, emptyLabel, hint?, error?, disabled? }` search-as-you-type combobox (ARIA combobox + listbox, arrows, Enter, Escape). It only displays `options` (`{ id, primary, secondary?, meta? }`); the parent owns the query, the debounce and the request to `/api/inventory/lookup`. Scanner safe: Enter never submits the form; with nothing highlighted it calls `onEnter(query)` so the parent can resolve the exact code. Keyboard model: `combobox-model.ts`.
+- `QuantityInput { label, value, onChange, unit? | units+unitValue+onUnitChange+unitLabel, hint?, error? }` Latin or Arabic-Indic digits are accepted and `onChange` always gets Latin text (`normalizeQuantity`); no conversion between units.
+- `DateInput { label, value, onChange, min?, max? }` (ISO yyyy-mm-dd, ltr) and `DateRange { from, to, onChange, fromLabel, toLabel, invalidMessage }`.
+- `Switch { label, checked, onChange, hint? }` (role=switch), `CellCheckbox { label, checked, onChange }` for a permissions matrix, `HiddenInput { name, value }`, `Form { action }` for server actions.
+- `DownloadLink { href, filename?, variant? }` a plain anchor with `download` (never `next/link`, so an export route is not prefetched).
+- `Restricted { title }` what a section shows instead of data the member may not see (it never receives the data); `Warnings { warnings, unavailable }` the warnings of an RPC: `null` (a replayed request) says they are not available, `[]` or `undefined` shows nothing.
+- `Alert tone="success"` now has its own look (a check mark), distinct from info.
 
 ## Tabs
 Not built: nothing in T003 needs it. Add it here, with tests and a README entry, when a screen does.

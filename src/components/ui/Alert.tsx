@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Banner } from "./Banner";
 
-const TONE = { info: "info", success: "info", warning: "warn", error: "error" } as const;
+const TONE = { info: "info", success: "success", warning: "warn", error: "error" } as const;
 
 /**
  * One component for every message to the user: information, success, warning and error (announced to screen readers).

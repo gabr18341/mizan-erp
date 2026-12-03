@@ -99,10 +99,18 @@ function exactQuotient(a: string, b: string): string | null {
  * Changes the base unit without moving anything. Every unit row keeps its own barcodes and prices (prices are keyed by unit): the new
  * base is the row of that unit (a fresh row when the item has none), and every other row, the old base included, becomes an ordinary
  * unit whose factor was relative to the old base and is therefore asked again (blank, which blocks saving until it is given). When the
- * answer follows exactly from the old numbers it is offered as `suggested` and applied only if the person accepts it.
+ * answer follows exactly from the old numbers it is offered as `suggested` and applied only if the person accepts it. Going back to the
+ * saved base (`original`) restores the saved factors.
  */
-export function setBaseUnit(f: ItemFormState, unitId: string): ItemFormState {
+export function setBaseUnit(f: ItemFormState, unitId: string, original?: ItemFormState | null): ItemFormState {
   if (unitId === f.baseUnitId) return f;
+  // back to the saved base: the saved factors are restored for the rows that were saved (nothing to ask again)
+  if (original && unitId === original.baseUnitId) {
+    const saved = new Map(original.units.map((u) => [u.unitId, u.factor]));
+    const units = f.units.map((u): FormUnit => ({ ...u, factor: u.unitId === unitId ? "1" : saved.get(u.unitId) ?? "", suggested: undefined }));
+    const head = units.find((u) => u.unitId === unitId);
+    return { ...f, baseUnitId: unitId, units: head ? [head, ...units.filter((u) => u !== head)] : units };
+  }
   const existing = f.units.find((u) => u.unitId === unitId);
   const head: FormUnit = existing ? { ...existing, factor: "1", suggested: undefined } : { key: newUnitKey(), unitId, factor: "1", barcodes: [] };
   const rest = f.units

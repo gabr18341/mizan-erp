@@ -73,3 +73,27 @@ export function Fieldset({ disabled, gap = "md", children }: { disabled?: boolea
 export function CellInput({ label, invalid, ...rest }: { label: string; invalid?: boolean } & Omit<InputHTMLAttributes<HTMLInputElement>, "aria-label" | "aria-invalid">) {
   return <input className="mz-field__input mz-price-input" aria-label={label} aria-invalid={invalid ? true : undefined} dir="ltr" inputMode="decimal" {...rest} />;
 }
+
+/** A field the person cannot see (an id sent with a server action). */
+export function HiddenInput({ name, value }: { name: string; value: string }) {
+  return <input type="hidden" name={name} value={value} />;
+}
+
+/** An on/off setting that takes effect as a whole (negative stock allowed). Announced as a switch. */
+export function Switch({ label, hint, checked, onChange, disabled }: { label: ReactNode; hint?: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
+  return (
+    <div className="mz-field">
+      <label className="mz-switch">
+        <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        <span className="mz-switch__track" aria-hidden="true" />
+        <span>{label}</span>
+      </label>
+      {hint ? <span className="mz-field__hint">{hint}</span> : null}
+    </div>
+  );
+}
+
+/** A checkbox inside a table cell (a permissions matrix). The accessible name is required because the cell has no visible label. */
+export function CellCheckbox({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
+  return <input type="checkbox" className="mz-cell-check" aria-label={label} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />;
+}
