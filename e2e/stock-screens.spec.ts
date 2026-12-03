@@ -74,6 +74,18 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       if (size === "desktop") {
         const clipped = await page.evaluate(() => [...document.querySelectorAll(".mz-table--edit")].map((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth).filter((d) => d > 1));
         expect(clipped).toEqual([]);
+        // the chosen option of a select in an editable table is readable whole (no «سبب الم»), measured in the select's own font
+        const cut = await page.evaluate(() => {
+          const ctx = document.createElement("canvas").getContext("2d")!;
+          return [...document.querySelectorAll<HTMLSelectElement>(".mz-table--edit select")].flatMap((s) => {
+            const cs = getComputedStyle(s);
+            ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+            const text = s.selectedOptions[0]?.text ?? "";
+            const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+            return ctx.measureText(text).width > room ? [text] : [];
+          });
+        });
+        expect(cut).toEqual([]);
       }
       if (size === "mobile" && !dialog) {
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
