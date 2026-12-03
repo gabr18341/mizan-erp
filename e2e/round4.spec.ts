@@ -145,7 +145,7 @@ test.describe("date field (round 5)", () => {
     await expect(field).toHaveValue("25/12/2026");
   });
 
-  test("after a day is picked, focus is back on the typed field, not on the hidden picker input (m4-5)", async ({ page }) => {
+  test("after a day is picked, focus goes back to the calendar button (the opener), not to the hidden picker input (m4-5, m5-1)", async ({ page }) => {
     await page.goto("/design/components");
     // the page is interactive (hydrated) once a typed date reaches the parent; a fill before that would not reach React
     await page.getByLabel("تاريخ التسليم", { exact: true }).fill("25/12/2026");
@@ -154,7 +154,27 @@ test.describe("date field (round 5)", () => {
     const native = page.getByLabel("تاريخ التسليم", { exact: true }).locator("xpath=..").locator('input[type="date"]');
     await native.fill("2026-12-31");
     await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: 2026-12-31");
-    await expect(page.getByLabel("تاريخ التسليم", { exact: true })).toBeFocused();
+    // the opener keeps the screen-reader position and raises no keyboard on a phone (m5-1)
+    await expect(page.getByRole("button", { name: "اختر من التقويم — تاريخ التسليم" })).toBeFocused();
+  });
+
+  test("m5-1: without showPicker the native control is typed into without focus jumping away; an out-of-range day is refused at once", async ({ page }) => {
+    await page.goto("/design/components");
+    const field = page.getByLabel("تاريخ التسليم", { exact: true });
+    await field.fill("25/12/2026");
+    await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: 2026-12-25");
+    await page.evaluate(() => { Object.defineProperty(HTMLInputElement.prototype, "showPicker", { value: undefined, configurable: true }); });
+    await page.getByRole("button", { name: "اختر من التقويم — تاريخ التسليم" }).click();
+    const native = field.locator("xpath=..").locator('input[type="date"]');
+    await expect(native).toBeFocused();
+    await page.keyboard.type("03152027");
+    await expect(native).toBeFocused();
+    await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: 2027-03-15");
+    // a day after max (2027-12-31) from the picker: shown, refused with the field error, not given to the form
+    await native.fill("2028-01-05");
+    await expect(field).toHaveValue("05/01/2028");
+    await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: —");
+    await expect(page.getByText("التاريخ لا يكون بعد 31/12/2027")).toBeVisible();
   });
 });
 
