@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { nativeCloseAction } from "./dialog-model";
 
@@ -42,12 +42,24 @@ export function Dialog({
     if (!open && el.open) el.close();
   }, [open]);
 
+  // Next keeps a visited page alive but hidden (cacheComponents / Activity) and cleans up its effects: a modal left in the top layer
+  // would keep the next page inert. It is closed quietly (the parent is not told) and the effect above shows it again when the page
+  // is shown (open is still true). Runs on hide and unmount only, not when `open` changes.
+  const quietClose = useRef(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => {
+      if (el?.open) { quietClose.current = true; el.close(); }
+    };
+  }, []);
+
   return (
     <dialog
       ref={ref}
       className={`mz-dialog${wide ? " mz-dialog--wide" : ""}`}
       aria-labelledby={titleId}
       onClose={() => {
+        if (quietClose.current) { quietClose.current = false; return; }
         // Chromium closes a modal dialog on the third Escape and the Android back gesture closes it too, even when `cancel` was
         // prevented: a dialog that must stay open is shown again and the parent is not told it closed (R2-2).
         if (openRef.current && nativeCloseAction(dismissibleRef.current) === "reopen") { ref.current?.showModal(); return; }

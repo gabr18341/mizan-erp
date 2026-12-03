@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { usePrintScope } from "./use-print-scope";
 import { QUIET_ZONE_MODULES, barcodeModules } from "@/lib/inventory/barcode-encode";
 import { LABEL_LAYOUTS, NO_OFFSET, applyOffset, cellOrigin, labelsPerPage, paginateLabels } from "@/lib/inventory/label-layout";
 import type { LabelLayout, PrinterOffset } from "@/lib/inventory/label-layout";
@@ -41,23 +41,18 @@ export const PRINT_LABELS_CLASS = "mz-print-labels";
 
 /**
  * The printable sheet: pages of the chosen layout, each label placed by millimetres. Printing uses the page rules injected below
- * (@page size of the layout, no margins). With `printable` the sheet is what the page prints: on mount it puts PRINT_LABELS_CLASS on
+ * (@page size of the layout, no margins, added by usePrintScope). With `printable` the sheet is what the page prints: on mount it puts PRINT_LABELS_CLASS on
  * <html> (removed on unmount), and the print CSS then hides everything else and shows the sheet alone. Works without :has().
  */
 export default function LabelSheet({ layout, labels, skip = 0, offset = NO_OFFSET, printable = false }: {
   layout: LabelLayout; labels: LabelData[]; skip?: number; offset?: PrinterOffset; printable?: boolean;
 }) {
-  useEffect(() => {
-    if (!printable) return;
-    const root = document.documentElement;
-    root.classList.add(PRINT_LABELS_CLASS);
-    return () => root.classList.remove(PRINT_LABELS_CLASS);
-  }, [printable]);
+  // the class and the layout's @page rule exist only while this page is shown (I4-1: never a rendered style element)
+  usePrintScope(printable ? PRINT_LABELS_CLASS : null, printable ? `size: ${layout.page.w}mm ${layout.page.h}mm; margin: 0;` : null);
   const pages = paginateLabels(labels, layout, skip);
   const small = layout.label.h < 30;
   return (
     <div className="mz-label-sheet" data-testid="label-sheet" data-layout={layout.id} data-pages={pages.length}>
-      <style>{`@media print { @page { size: ${layout.page.w}mm ${layout.page.h}mm; margin: 0; } }`}</style>
       {pages.map((cells, p) => (
         <section className="mz-label-page" key={p} style={{ width: `${layout.page.w}mm`, height: `${layout.page.h}mm` }} aria-label={`${p + 1}`}>
           {cells.map((cell, i) => {
