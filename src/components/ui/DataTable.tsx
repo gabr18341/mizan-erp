@@ -51,7 +51,8 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
   dense?: boolean;
   /** Accessible name of the table. */
   label?: string;
-  /** Cells hold inputs (a document's lines): from tablet up each input column keeps a usable width and the table scrolls sideways. */
+  /** Cells hold inputs (a document's lines): every box keeps its own floor (the column's `size`), and the table is a grid only from
+   *  `gridFrom`, where those floors fit, with cards below it, so it never scrolls sideways (I-8, R48). */
   editable?: boolean;
   /** An editable table is a grid from this width up and cards below it: md 1024, lg 1280 (default), xl 1440.
    *  Choose the width at which every column's floor fits (R48). */

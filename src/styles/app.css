@@ -355,8 +355,15 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 @media (min-width: 1024px) and (max-width: 1439px) {
   .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: var(--space-2) var(--space-4); align-items: end; }
   .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: var(--space-1); }
-  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td.mz-col-name { grid-column: 1 / -1; }
-  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td.mz-actions-cell { align-items: flex-start; }
+  /* the card's heading takes the first line but its last column, where «×» sits: away from the calendar button (round 4); its 44px
+     target reaches into the card's padding and the gap below, so the heading line keeps its height */
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td.mz-col-name { grid-column: 1 / -2; }
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td.mz-actions-cell { grid-row: 1; grid-column: -2 / -1; justify-self: end; align-items: flex-end; margin-block: calc(-1 * var(--space-3)) calc(-1 * var(--space-2)); }
+  /* each box takes its column's width: the date floor (13.5rem) poked 14px out of a 12rem column at 1024 (round 4) */
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td > div { min-width: 0; }
+  /* an error row is tinted as one card, not cell by cell with the gaps between them */
+  .mz-table--cards.mz-table--grid-xl tr.is-bad:not(.mz-table__error) { background: var(--danger-tint); }
+  .mz-table--cards.mz-table--grid-xl tr.is-bad:not(.mz-table__error) > td { background: transparent; }
 }
 @media (min-width: 1024px) and (max-width: 1279px) {
   .mz-table--cards.mz-table--grid-lg, .mz-table--cards.mz-table--grid-lg tbody, .mz-table--cards.mz-table--grid-lg tr, .mz-table--cards.mz-table--grid-lg td { display: block; }
