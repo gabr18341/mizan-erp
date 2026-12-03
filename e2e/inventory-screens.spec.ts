@@ -1,0 +1,41 @@
+import { mkdirSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+
+// T003 Task 9a screenshots for review: the catalog screens from their /design previews (real components, fabricated data).
+// Written to INVENTORY_SHOTS_DIR when set (the review folder), else to Playwright's output dir; never committed.
+const DIR = process.env.INVENTORY_SHOTS_DIR ?? "test-results/screens-inventory";
+const SIZES = { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } } as const;
+
+const SCREENS: [string, string, (p: Page) => Locator][] = [
+  ["01-items-list", "/design/inventory/items", (p) => p.getByRole("columnheader", { name: "متوسط التكلفة" })],
+  ["02-item-form", "/design/inventory/item-form", (p) => p.getByRole("button", { name: "احفظ الصنف" })],
+  ["03-item-form-usd", "/design/inventory/item-form?item=usd", (p) => p.getByTestId("sdg-price-حبة")],
+  ["04-categories", "/design/inventory/categories", (p) => p.getByText("سكر وحلويات").first()],
+  ["05-units", "/design/inventory/units", (p) => p.getByText("كرتونة").first()],
+  ["06-price-lists", "/design/inventory/price-lists", (p) => p.getByRole("button", { name: "تحديث جماعي للأسعار" })],
+  ["07-bulk-price-confirmation", "/design/inventory/price-lists?bulk=1", (p) => p.getByTestId("bulk-confirm")],
+  ["08-import-preview-bad-row", "/design/inventory/import?state=bad", (p) => p.getByTestId("import-row-3")],
+  ["09-import-success", "/design/inventory/import?state=done", (p) => p.getByTestId("import-done")],
+  ["10-lookup-by-barcode", "/design/inventory/items?lookup=6221111111112", (p) => p.getByTestId("lookup-results")],
+  ["11-cashier-items-no-cost", "/design/inventory/items?as=cashier", (p) => p.getByRole("table")],
+];
+
+for (const [size, viewport] of Object.entries(SIZES)) {
+  for (const [name, path, ready] of SCREENS) {
+    test(`inventory screenshot ${name} ${size}`, async ({ page }) => {
+      mkdirSync(DIR, { recursive: true });
+      await page.setViewportSize(viewport);
+      await page.goto(path);
+      await expect(ready(page)).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      // A full-page capture stamps fixed/sticky chrome across the middle of the page: the bottom navigation is hidden and the sticky save
+      // bar is laid out in the flow, so the picture shows the page as one long sheet. The dialog screens are captured as the viewport.
+      const dialog = (await page.getByRole("dialog").count()) > 0;
+      if (!dialog) {
+        await page.addStyleTag({ content: '.mz-sticky-bar { position: static !important; } nav[aria-label="التنقل السفلي"] { display: none !important; }' });
+      }
+      await page.screenshot({ path: `${DIR}/${name}-${size}.png`, fullPage: !dialog });
+    });
+  }
+}

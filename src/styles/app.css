@@ -166,3 +166,26 @@ textarea.mz-field__input { min-height: 88px; }
 }
 .mz-tag { font-size: 12px; font-weight: 500; color: var(--gold-ink); background: var(--sand); padding: 0 6px; border-radius: var(--radius-sm); white-space: nowrap; }
 .mz-table tr.is-mismatch td { background: var(--danger-tint); }
+
+/* ---------- Inventory catalog (T003 Task 9a) ---------- */
+/* A table that becomes a list of cards on a phone: one row = one card, the cell's data-label names each value. */
+@media (max-width: 1023px) {
+  .mz-table--cards, .mz-table--cards tbody, .mz-table--cards tr, .mz-table--cards td { display: block; }
+  .mz-table--cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mz-table--cards tr { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); }
+  .mz-table--cards td { padding: 3px 0; border: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+  .mz-table--cards td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; flex: none; }
+  .mz-table--cards td.mz-col-name { font-weight: 600; min-width: 0; }
+  .mz-table--cards td.mz-col-name::before { content: none; }
+  .mz-table--cards td.mz-actions-cell { justify-content: flex-start; }
+}
+.mz-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.mz-chip { display: inline-flex; align-items: center; gap: var(--space-2); border: 1px solid var(--edge); background: var(--paper); padding-inline-start: var(--space-3); min-height: 36px; }
+.mz-chip button { min-width: 36px; min-height: 36px; border: 0; background: transparent; color: var(--danger); cursor: pointer; font: inherit; }
+.mz-table tr.is-bad td { background: var(--danger-tint); }
+.mz-table td.mz-cell-bad { color: var(--danger); font-weight: 500; }
+.mz-unit-box { border: 1px solid var(--rule); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.mz-results { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); background: var(--paper); }
+.mz-results > li { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); display: flex; flex-direction: column; gap: var(--space-1); }
+.mz-results > li:last-child { border-block-end: 0; }
+.mz-tree-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding-block: var(--space-2); border-block-end: 1px solid var(--rule); }

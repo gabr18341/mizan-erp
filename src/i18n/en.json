@@ -92,7 +92,22 @@
       "too_many_lines": "Too many lines",
       "parent_mismatch": "The account type must match the parent account's type",
       "system": "This is a core chart account the system relies on, so its code and place cannot change — you can rename it",
-      "cash_box_branch": "This is another branch's cash box account — post it on the box's own branch"
+      "cash_box_branch": "This is another branch's cash box account — post it on the box's own branch",
+      "base_factor": "The base unit's factor is always 1",
+      "base_unit_required": "The base unit must be one of the units",
+      "last_default": "There must be at least one default price list",
+      "default_list": "Make another list the default first",
+      "too_many_barcodes": "More barcodes than allowed for a unit",
+      "overflow": "The number is too large",
+      "number_format": "Write the number with a decimal point, not a decimal comma (فاصلة عشرية) — e.g. 3.25 (Arabic digits ٣٫٢٥ are accepted)",
+      "invalid_chars": "The value has characters that are not allowed",
+      "duplicate_row": "Repeated in the file — remove one of the rows",
+      "too_many_rows": "The file is too large — the limit is {max} rows, split it into two files",
+      "too_many_entries": "The file has more units, barcodes and prices than allowed — split it into two files",
+      "ambiguous": "The name matches more than one — write the full name exactly",
+      "no_price_list": "The price list does not exist",
+      "not_in_item": "This unit is not one of the item's units",
+      "parent_inactive": "The parent category is inactive — choose another"
     },
     "limit": {
       "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade",
@@ -104,7 +119,28 @@
       "has_entries": "This account has entries, so it cannot be deactivated",
       "mapped": "This account is mapped to an automatic posting — change the mapping first",
       "has_children": "Active accounts sit under this one — deactivate them first",
-      "balance": "The box balance is not zero — transfer it first, then deactivate"
+      "balance": "The box balance is not zero — transfer it first, then deactivate",
+      "base_unit_id": {
+        "has_moves": "The item has stock movements, so its base unit cannot change"
+      },
+      "track_batches": {
+        "has_moves": "The item has stock movements, so batch tracking cannot change"
+      },
+      "kind": {
+        "has_moves": "The item has stock movements, so its type cannot change"
+      },
+      "units": {
+        "referenced": "One of the units is used in documents or movements, so it cannot be removed or have its factor changed"
+      },
+      "price_currency": {
+        "has_prices": "The item has prices in its current currency — to change the currency send every price again in the new one",
+        "prices_unchanged": "You changed the currency without changing the prices — write the prices in the new currency",
+        "has_branch_prices": "The item has branch-specific prices — delete them first, then change the currency"
+      },
+      "is_active": {
+        "has_items": "This category has items — move or deactivate them first",
+        "has_children": "This category has active sub-categories — deactivate them first"
+      }
     },
     "form": {
       "request_id": {
@@ -178,6 +214,56 @@
         "nothing_to_undo": "No opening balances are applied for this year",
         "incomplete_previous_year": "An opening import of an earlier year stopped before it finished — it must be undone first, and only the owner can undo it",
         "incomplete_import": "This year has an opening-balance import that stopped before it finished ({applied} of {batch_count} batches applied) — ask the owner to undo it from the opening balances screen (reopening January first if it is closed), then close the year"
+      }
+    },
+    "duplicate": {
+      "code": "The code is used by another item — choose a different one",
+      "scale_code": "The scale code is used by another item — choose a different one",
+      "barcode": "The barcode {barcode} is used by another item or unit — choose a different one",
+      "name_ar": "That name already exists — choose a different one"
+    },
+    "fieldAt": {
+      "units": {
+        "factor": {
+          "base_factor": "The base unit's factor is always 1"
+        }
+      },
+      "scale_code": {
+        "required": "A weighed item needs a scale code"
+      },
+      "parent_id": {
+        "cycle": "A category cannot sit under itself or one of its children",
+        "inactive": "The parent category is inactive — choose another"
+      },
+      "import": {
+        "code": {
+          "duplicate": "The code already exists in your items",
+          "duplicate_row": "The code appears twice in the file"
+        },
+        "barcodes": {
+          "duplicate": "One of the barcodes is already used",
+          "duplicate_row": "A barcode appears twice in the file"
+        },
+        "scale_code": {
+          "duplicate": "The scale code is already used",
+          "duplicate_row": "The scale code appears twice in the file"
+        },
+        "name_ar": {
+          "duplicate": "The name already exists in your items"
+        },
+        "base_unit": {
+          "not_found": "The base unit does not exist — write the name of an existing unit",
+          "inactive": "The base unit is inactive"
+        },
+        "category": {
+          "inactive": "The category is inactive — choose another"
+        },
+        "price_retail": {
+          "no_price_list": "There is no retail price list — create it first"
+        },
+        "price_wholesale": {
+          "no_price_list": "There is no wholesale price list — create it first"
+        }
       }
     }
   },
@@ -305,7 +391,8 @@
     "settings": "Settings",
     "admin": "Platform admin",
     "accounting": "Accounting",
-    "expense": "I paid an expense"
+    "expense": "I paid an expense",
+    "inventory": "Inventory"
   },
   "banner": {
     "trial": "Free trial — {days, plural, =0 {ends today} one {ends in # day} other {ends in # days}}",
@@ -898,5 +985,262 @@
     },
     "interbranchWarning": "The inter-branch account (1155) is not zero for the company: {amount} {side} — review the branch reconciliation",
     "interbranchWarningLink": "Branch reconciliation"
+  },
+  "inventoryCost": {
+    "avgColumn": "Average cost",
+    "lastColumn": "Last cost",
+    "title": "Cost",
+    "avg": "Average cost (per {unit})",
+    "last": "Last cost (per {unit})",
+    "none": "No cost yet — it appears after the item's first receipt"
+  },
+  "inventory": {
+    "eyebrow": "Inventory",
+    "title": "Inventory and items",
+    "intro": "Your items, their units and prices in one place. Add an item once, then sell, buy and count it.",
+    "sections": {
+      "items": "Items",
+      "itemsDesc": "Find an item by name, code or barcode; add or edit an item.",
+      "categories": "Categories",
+      "categoriesDesc": "Organise items into categories and sub-categories.",
+      "units": "Units",
+      "unitsDesc": "Piece, carton, kilo… the units you count items in.",
+      "priceLists": "Price lists",
+      "priceListsDesc": "Retail, wholesale and your own lists, and a percentage price update in one go.",
+      "import": "Import items",
+      "importDesc": "Upload an Excel or CSV file to add your items at once."
+    },
+    "lookup": {
+      "title": "Search results",
+      "clear": "Clear search",
+      "searching": "Searching…",
+      "failed": "The search failed — check the connection and try again",
+      "none": "No active item has this name, code or barcode",
+      "noPrice": "No price",
+      "branchPrice": "Branch price",
+      "matchBarcode": "Barcode",
+      "matchCode": "Code",
+      "matchName": "Name",
+      "rateMissing": "There is no dollar rate — enter it so dollar-priced items show a pound price",
+      "rateStale": "The dollar rate is old — update it so pound prices are right",
+      "scaleRejected": "This barcode looks like a scale label but its check digit is wrong — weigh again or type the code"
+    },
+    "items": {
+      "eyebrow": "Inventory",
+      "title": "Items",
+      "add": "New item",
+      "import": "Import from file",
+      "search": "Search by name, code or barcode",
+      "empty": "No items match — add an item or change the filters",
+      "first": "Back to the first page",
+      "next": "Next page",
+      "weighed": "Weighed",
+      "batches": "Batches",
+      "columns": {
+        "code": "Code",
+        "name": "Name",
+        "category": "Category",
+        "unit": "Unit",
+        "price": "Retail price",
+        "status": "Status"
+      },
+      "filters": {
+        "category": "Category",
+        "allCategories": "All categories",
+        "kind": "Type",
+        "allKinds": "All types",
+        "status": "Status"
+      },
+      "kind": {
+        "stock": "Stock",
+        "service": "Service"
+      },
+      "status": {
+        "active": "Active",
+        "inactive": "Inactive",
+        "all": "All"
+      }
+    },
+    "item": {
+      "eyebrow": "Items",
+      "newTitle": "New item",
+      "save": "Save item",
+      "saved": "Item saved",
+      "basics": "Basics",
+      "code": "Code",
+      "nameAr": "Arabic name",
+      "nameEn": "English name",
+      "kind": "Type",
+      "kindStock": "Stock (has a balance)",
+      "kindService": "Service (no balance)",
+      "category": "Category",
+      "noCategory": "No category",
+      "tax": "Tax",
+      "noTax": "No tax",
+      "isActive": "Item is active",
+      "trackBatches": "Track batches and expiry dates",
+      "expiryAlertDays": "Alert before expiry (days)",
+      "minStock": "Minimum stock",
+      "minStockHint": "In {unit} — we warn you when it is reached",
+      "isWeighed": "Weighed item (sold by weight on the scale)",
+      "scaleCode": "Scale code",
+      "scaleHint": "The code the scale prints on its label for this item",
+      "units": "Units and barcodes",
+      "unitsIntro": "The base unit has factor 1. Other units are written as the number of base units in them, e.g. carton = 24 pieces.",
+      "baseUnit": "Base unit",
+      "baseRow": "Unit {n} — base: {unit}",
+      "unitRow": "Unit {n}",
+      "unit": "Unit",
+      "unitN": "Unit {n}",
+      "chooseUnit": "Choose a unit",
+      "factorN": "Factor {n}",
+      "factorBlank": "How many {base} in this unit",
+      "factorHint": "1 {unit} = {factor} {base}",
+      "addUnit": "Add unit",
+      "removeUnit": "Remove unit {n}",
+      "barcodes": "Barcodes",
+      "noBarcodes": "No barcode for this unit yet",
+      "newBarcode": "New barcode for unit {n}",
+      "addBarcode": "Add barcode to unit {n}",
+      "removeBarcode": "Remove barcode {code}",
+      "generate": "Generate a barcode for unit {n}",
+      "generateAfterSave": "Save the item first, then generate the barcode",
+      "generateFailed": "Could not generate the barcode — try again",
+      "generateNetwork": "Could not connect — check the internet and try again",
+      "prices": "Prices",
+      "currency": "Pricing currency",
+      "currencySdg": "Sudanese pound",
+      "currencyUsd": "US dollar",
+      "currencySdgHint": "Prices are written in pounds",
+      "currencyUsdHint": "Prices are written in dollars and the system works out the pound price from today's dollar rate",
+      "currencyChanged": "You changed the pricing currency: write every price again in the new currency before saving.",
+      "priceList": "Price list",
+      "priceLabel": "{list} price — {unit}",
+      "pricesReadOnly": "You cannot edit prices — only the rest of the data is saved",
+      "pricesInvalid": "Check the marked prices and correct them",
+      "sdgTitle": "Pound price now",
+      "sdgIntro": "Worked out by the system from today's dollar rate; it changes when the rate does.",
+      "rateMissing": "There is no dollar rate — enter it first",
+      "rateStale": "The dollar rate is old — update it",
+      "branchPriceTag": "Branch price",
+      "branchPrices": "Branch prices",
+      "branchPricesIntro": "A price for one branch wins over the list price (in {currency}). Leave it empty and save to delete it.",
+      "noBranchPrices": "No branch-specific prices",
+      "branch": "Branch",
+      "branchPrice": "Branch price",
+      "branchPriceHint": "Leave empty to delete the branch price",
+      "saveBranchPrice": "Save branch price",
+      "branchPriceSaved": "Branch price saved",
+      "branchPriceDeleted": "Branch price deleted",
+      "deleteBranchPrice": "Delete"
+    },
+    "categories": {
+      "eyebrow": "Inventory",
+      "title": "Categories",
+      "add": "New category",
+      "addChild": "Add under it",
+      "addTitle": "New category",
+      "edit": "Edit",
+      "editTitle": "Edit category",
+      "empty": "No categories yet — add the first one",
+      "inactive": "Inactive",
+      "nameAr": "Arabic name",
+      "nameEn": "English name",
+      "parent": "Parent category",
+      "noParent": "None (top level)",
+      "stop": "Deactivate",
+      "restart": "Reactivate",
+      "stopped": "Category deactivated",
+      "restarted": "Category reactivated",
+      "saved": "Category saved"
+    },
+    "units": {
+      "eyebrow": "Inventory",
+      "title": "Units",
+      "add": "New unit",
+      "addTitle": "New unit",
+      "edit": "Edit",
+      "editTitle": "Edit unit",
+      "empty": "No units yet",
+      "inactive": "Inactive",
+      "active": "Active",
+      "status": "Status",
+      "actions": "Actions",
+      "nameAr": "Arabic name",
+      "nameEn": "English name",
+      "stop": "Deactivate",
+      "restart": "Reactivate",
+      "stopped": "Unit deactivated",
+      "restarted": "Unit reactivated",
+      "saved": "Unit saved"
+    },
+    "priceLists": {
+      "eyebrow": "Inventory",
+      "title": "Price lists",
+      "add": "New list",
+      "addTitle": "New price list",
+      "edit": "Edit",
+      "editTitle": "Edit list",
+      "nameAr": "Arabic name",
+      "nameEn": "English name",
+      "status": "Status",
+      "actions": "Actions",
+      "default": "Default",
+      "active": "Active",
+      "inactive": "Inactive",
+      "makeDefault": "Make default",
+      "stop": "Deactivate",
+      "restart": "Reactivate",
+      "madeDefault": "The list is now the default",
+      "stopped": "List deactivated",
+      "restarted": "List reactivated",
+      "saved": "List saved",
+      "bulk": "Bulk price update",
+      "bulkTitle": "Bulk price update",
+      "bulkList": "Price list",
+      "bulkCategory": "Category",
+      "bulkScopeAll": "All items",
+      "bulkScopeCategory": "category «{category}» and below",
+      "bulkPercent": "Percent %",
+      "bulkPercentHint": "Positive to raise, negative to lower, from -90 to 500",
+      "bulkReview": "Review the update",
+      "bulkBack": "Go back and edit",
+      "bulkApply": "Apply the update",
+      "bulkConfirm": "{count} prices in list «{list}» ({scope}) will change by {percent}%. It can only be undone by an opposite update.",
+      "bulkBranchNote": "Branch-specific prices do not change.",
+      "bulkNone": "No prices match, so nothing would change.",
+      "bulkDone": "{count} prices updated"
+    },
+    "import": {
+      "eyebrow": "Inventory",
+      "title": "Import items",
+      "intro": "Download the template, fill it in, then upload it. Every row is checked before any item is added, and nothing is added until the file has no errors. Up to {max} rows per file.",
+      "template": "Download the template",
+      "file": "Items file",
+      "fileHint": "An Excel (xlsx) or CSV file",
+      "noPermission": "You cannot manage items",
+      "checking": "Reading and checking the file…",
+      "unreadable": "The file could not be read — make sure it is a valid xlsx or CSV",
+      "problem": {
+        "empty": "The file is empty",
+        "missing": "The column «{column}» is missing from the file",
+        "unknown": "The column «{column}» is not known and will be ignored",
+        "duplicate": "The column «{column}» appears twice in the file"
+      },
+      "clean": "The file is clean: {rows} rows, {items} items ready to add.",
+      "hasErrors": "{count, plural, one {# row has an error} other {# rows have errors}} — correct the file and upload it again.",
+      "truncated": "Only the first errors are shown — correct them and upload again to see the rest.",
+      "col": {
+        "line": "Line",
+        "status": "Status"
+      },
+      "ok": "OK",
+      "apply": "Apply the import",
+      "applyBlocked": "The import is blocked until every marked row is corrected.",
+      "done": "Import done: {items} items added",
+      "doneDetail": "{categories} new categories, {units} new units, {barcodes} barcodes, {prices} prices.",
+      "toItems": "Open items",
+      "another": "Import another file"
+    }
   }
 }

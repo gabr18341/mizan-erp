@@ -1,0 +1,48 @@
+import { getTranslations } from "next-intl/server";
+import Link from "next/link";
+import { Suspense } from "react";
+import { NoPermission } from "@/components/NoPermission";
+import { Card } from "@/components/ui/Card";
+import { Eyebrow } from "@/components/ui/Eyebrow";
+import { getShell } from "../shell-data";
+
+export default function InventoryPage({ params }: PageProps<"/[companyId]/inventory">) {
+  return (
+    <Suspense fallback={null}>
+      <Inventory params={params} />
+    </Suspense>
+  );
+}
+
+async function Inventory({ params }: { params: Promise<{ companyId: string }> }) {
+  const { companyId } = await params;
+  const [t, shell] = await Promise.all([getTranslations("inventory"), getShell(companyId)]);
+  // Links only mirror what the RPCs allow; each page checks again and the database decides.
+  if (!shell?.can.inventory) return <NoPermission />;
+  const sections = [
+    { key: "items", href: "items" },
+    { key: "categories", href: "categories" },
+    { key: "units", href: "units" },
+    { key: "priceLists", href: "price-lists" },
+    ...(shell.can.itemsManage ? [{ key: "import", href: "items/import" }] : []),
+  ];
+  return (
+    <div className="mz-stack mz-stack--lg">
+      <div>
+        <Eyebrow>{t("eyebrow")}</Eyebrow>
+        <h1 className="mz-h-page">{t("title")}</h1>
+        <p className="mz-body">{t("intro")}</p>
+      </div>
+      <div className="mz-grid-2">
+        {sections.map(({ key, href }) => (
+          <Card key={key}>
+            <h2 className="mz-h-feature">
+              <Link className="mz-link" href={`/${companyId}/inventory/${href}`}>{t(`sections.${key}`)}</Link>
+            </h2>
+            <p className="mz-body">{t(`sections.${key}Desc`)}</p>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}

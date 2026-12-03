@@ -76,3 +76,22 @@ describe("template", () => {
     expect(r.rows.some((x) => x.units?.includes(":24"))).toBe(true);
   });
 });
+
+describe("readImportFile", () => {
+  it("reads an .xlsx workbook (numbers and booleans become text) and a CSV file through the same path", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const buf = await readFile(new URL("./fixtures/items.xlsx", import.meta.url));
+    const { readImportFile } = await import("../components/import-parser");
+    const bytes = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+    const r = tableToRows(await readImportFile({ name: "items.xlsx", arrayBuffer: async () => bytes }));
+    expect(r.problems).toEqual([]);
+    expect(r.rows).toEqual([
+      { code: "X1", name_ar: "أرز", base_unit: "حبة", units: "كرتونة:12", price_retail: "1500", is_weighed: "true" },
+      { code: "X2", name_ar: "عدس", base_unit: "حبة", price_retail: "٣٢٥", is_weighed: "false" },
+    ]);
+    expect(r.lines).toEqual([2, 4]);
+    const csv = new TextEncoder().encode("code,name_ar,base_unit\nA,س,حبة\n");
+    const c = tableToRows(await readImportFile({ name: "a.csv", arrayBuffer: async () => csv.buffer as ArrayBuffer }));
+    expect(c.rows).toEqual([{ code: "A", name_ar: "س", base_unit: "حبة" }]);
+  });
+});

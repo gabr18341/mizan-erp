@@ -149,3 +149,10 @@ export type ImportValidation = {
   prices: number;
   truncated: boolean;
 };
+
+/**
+ * The labels of the cost columns and the cost card. They are read on the server only for a member who may see cost and handed to
+ * the client as props: the sentences live in a message namespace that is never sent to the browser, so they are absent from the
+ * page of everyone else (`{unit}` is filled in by the component).
+ */
+export type CostLabels = { avgColumn: string; lastColumn: string; title: string; avg: string; last: string; none: string };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { errorMessage } from "@/lib/actions/error-message";
+import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
 
 const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -25,7 +25,7 @@ export function useErrorMessages() {
     const detail = result.detail as Detail;
     const out: Record<string, string> = {};
     for (const e of detail?.errors ?? []) {
-      const text = t.has(`field.${e.code}`) ? t(`field.${e.code}`) : t("field.invalid");
+      const text = fieldMessage(t, e.field, e.code);
       const field = camel(e.field);
       if (e.line !== undefined) out[`line.${e.line}.${field}`] = text;
       else if (e.row !== undefined) out[`row.${e.row}.${field}`] = text;

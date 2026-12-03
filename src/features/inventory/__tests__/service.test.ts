@@ -52,7 +52,7 @@ describe("items page and cost confidentiality", () => {
   it("a category filter includes its sub-categories", async () => {
     const repo = repoWith();
     await makeInventoryService(repo).itemsPage(C, { categoryId: "food" }, null, { costVisible: false });
-    const arg = repo.listItems.mock.calls[0] as unknown as [string, { categoryIds?: string[] }];
+    const arg = vi.mocked(repo.listItems).mock.calls[0] as unknown as [string, { categoryIds?: string[] }];
     expect((arg[1].categoryIds ?? []).sort()).toEqual(["food", "juice"]);
   });
 });
@@ -61,7 +61,7 @@ describe("lookup", () => {
   const item = (id: string, match: string) => ({ id, code: "X", name_ar: "س", match, units: [], is_weighed: false, scale_code: null });
 
   it("a plain query goes to item_lookup with the caller's first branch", async () => {
-    const repo = repoWith({ itemLookup: vi.fn(async () => ok({ items: [item("i1", "barcode")], warnings: [{ code: "RATE_STALE" }] })) });
+    const repo = repoWith({ itemLookup: vi.fn(async () => ok({ items: [item("i1", "barcode")] }, [{ code: "RATE_STALE" }])) });
     const res = await makeInventoryService(repo).lookup(C, "6221234567893", {});
     expect(repo.itemLookup).toHaveBeenCalledWith(C, "6221234567893", B, undefined);
     expect(res).toMatchObject({ ok: true, data: { items: [{ id: "i1", match: "barcode" }], warnings: [{ code: "RATE_STALE" }] } });

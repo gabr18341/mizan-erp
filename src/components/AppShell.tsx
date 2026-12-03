@@ -50,6 +50,10 @@ export function AppShell({
   if (data.can.accounts || data.can.journal || data.can.reports || data.can.vouchers || data.can.periods) {
     items.push({ id: "accounting", href: `/${company.id}/accounting`, label: t("nav.accounting"), icon: "ledger" });
   }
+  // Inventory: any member who holds an inventory permission (or the till); every page checks again and the RPCs decide.
+  if (data.can.inventory) {
+    items.push({ id: "inventory", href: `/${company.id}/inventory`, label: t("nav.inventory"), icon: "box" });
+  }
   if (data.can.settings || data.can.members || data.can.terminals) {
     items.push({ id: "settings", href: `/${company.id}/settings`, label: t("nav.settings"), icon: "settings" });
   }

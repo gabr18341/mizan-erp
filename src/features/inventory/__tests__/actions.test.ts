@@ -12,7 +12,7 @@ import { bulkPriceAction, importItemsAction, saveItemAction, validateImportActio
 const C = "11111111-1111-4111-8111-111111111111";
 const U = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
 const base = { companyId: C, code: "A", nameAr: "س", kind: "stock", baseUnitId: U, priceCurrency: "SDG", trackBatches: false, isWeighed: false,
-  units: [{ unitId: U, factor: "1", barcodes: [] }] } as const;
+  units: [{ unitId: U, factor: "1", barcodes: [] }] } as Parameters<typeof saveItemAction>[0];
 
 beforeEach(() => vi.resetAllMocks());
 
