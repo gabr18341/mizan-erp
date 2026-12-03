@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { BRANCH_PARAM, branchParams, currentBranchId, documentBranchId, hrefWithBranch, searchWithBranch } from "../current-branch";
+
+const A = "11111111-1111-4111-8111-111111111111";
+const B = "22222222-2222-4222-8222-222222222222";
+const C = "33333333-3333-4333-8333-333333333333";
+const branches = [
+  { id: A, isActive: true },
+  { id: B, isActive: true },
+  { id: C, isActive: false },
+];
+
+describe("branchParams: the one reader of ?branch= (accounting report filters and the shell share it)", () => {
+  it("reads every non-empty value, from URLSearchParams and from a Next searchParams record", () => {
+    expect(BRANCH_PARAM).toBe("branch");
+    expect(branchParams(new URLSearchParams(`branch=${A}&branch=&branch=${B}`))).toEqual([A, B]);
+    expect(branchParams({ branch: [A, "", B] })).toEqual([A, B]);
+    expect(branchParams({ branch: A })).toEqual([A]);
+    expect(branchParams({})).toEqual([]);
+    expect(branchParams({ branch: "" })).toEqual([]);
+  });
+});
+
+describe("currentBranchId: the shell's current branch, or null for 'none chosen' (all branches / default)", () => {
+  it("is the first ?branch= value when it is an active branch the member can see", () => {
+    expect(currentBranchId({ branch: B }, branches)).toBe(B);
+    expect(currentBranchId(new URLSearchParams(`branch=${A}&branch=${B}`), branches)).toBe(A);
+  });
+  it("is null when absent, unknown to the member (another company, out of scope), inactive or malformed — never trusted", () => {
+    expect(currentBranchId({}, branches)).toBeNull();
+    expect(currentBranchId({ branch: "44444444-4444-4444-8444-444444444444" }, branches)).toBeNull();
+    expect(currentBranchId({ branch: C }, branches)).toBeNull();
+    expect(currentBranchId({ branch: "all" }, branches)).toBeNull();
+    expect(currentBranchId({ branch: "x' or 1=1" }, branches)).toBeNull();
+  });
+});
+
+describe("documentBranchId: a document needs ONE branch (never 'all branches')", () => {
+  it("takes the current branch, else the member's first active branch, else null", () => {
+    expect(documentBranchId(B, branches)).toBe(B);
+    expect(documentBranchId(null, branches)).toBe(A);
+    expect(documentBranchId(null, [{ id: C, isActive: false }])).toBeNull();
+    expect(documentBranchId(C, branches)).toBe(A);
+  });
+});
+
+describe("searchWithBranch / hrefWithBranch: the switcher writes ?branch= and keeps every other parameter", () => {
+  it("sets, replaces and removes the branch, keeping the rest in order", () => {
+    expect(searchWithBranch("from=2026-01-01&to=2026-12-31", A)).toBe(`from=2026-01-01&to=2026-12-31&branch=${A}`);
+    expect(searchWithBranch(`branch=${A}&level=2`, B)).toBe(`level=2&branch=${B}`);
+    expect(searchWithBranch(`branch=${A}&branch=${B}&level=2`, null)).toBe("level=2");
+    expect(searchWithBranch("?tab=sent", A)).toBe(`tab=sent&branch=${A}`);
+    expect(searchWithBranch("", null)).toBe("");
+  });
+  it("builds a link that carries the branch (no '?' when nothing is left)", () => {
+    expect(hrefWithBranch("/c/inventory", null)).toBe("/c/inventory");
+    expect(hrefWithBranch("/c/inventory", A)).toBe(`/c/inventory?branch=${A}`);
+    expect(hrefWithBranch("/c/inventory/transfers?tab=incoming", A)).toBe(`/c/inventory/transfers?tab=incoming&branch=${A}`);
+    expect(hrefWithBranch(`/c/x?branch=${B}`, null)).toBe("/c/x");
+  });
+});
