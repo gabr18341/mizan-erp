@@ -54,7 +54,15 @@ const SCREENS: [string, string, (p: Page) => Locator, Prepare?][] = [
       await p.getByRole("button", { name: "افحص السطور" }).click();
     }],
   ["36-transfers-list-capped", `${P}/transfers?many=1`, (p) => p.getByText("تظهر آخر 100 مستند فقط")],
-  ["35-report-filter-branch", "/design/report-branch?branch=22222222-2222-4222-8222-222222222222", (p) => p.locator("#rf-branch")],
+  // R3-1: my own save re-read at its new version (4): the confirmation outlasts the remount, the picker has focus again
+  ["37-write-off-saved-reread", `${P}/write-off-draft?saveOk=1`, (p) => p.locator("dl div:has(> dt:text-is('النسخة')) > dd").getByText("4", { exact: true }),
+    async (p) => {
+      await p.getByLabel(/^الكمية — لبن بودرة/).fill("4");
+      await p.context().addCookies([{ name: "mz-preview-changed", value: "1", url: p.url() }]);
+      await p.getByRole("button", { name: "احفظ المسودة" }).click();
+      await expect(p.getByRole("status").filter({ hasText: /^حُفظت المسودة ADJ-/ })).toBeVisible({ timeout: 10_000 });
+    }],
+  ["35-report-filter-branch","/design/report-branch?branch=22222222-2222-4222-8222-222222222222", (p) => p.locator("#rf-branch")],
 ];
 
 for (const [size, viewport] of Object.entries(SIZES)) {
