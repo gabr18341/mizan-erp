@@ -43,7 +43,7 @@ describe("LineItemsGrid markup", () => {
 
 describe("ItemPicker (m2-5)", () => {
   const opts = [{ id: "1", primary: "سكر" }, { id: "2", primary: "أرز" }];
-  const base = { label: "الصنف", query: "س", onQueryChange: () => {}, options: opts, onPick: () => {}, loadingLabel: "جارٍ البحث", emptyLabel: "لا نتائج", open: true };
+  const base = { label: "الصنف", query: "س", onQueryChange: () => {}, options: opts, onPick: () => {}, loadingLabel: "جارٍ البحث", emptyLabel: "لا نتائج", countLabel: (n: number) => `${n} نتائج`, open: true };
   it("announces how many results there are", () => {
     const out = html(h(ItemPicker, base));
     expect(out).toMatch(/role="status"[^>]*>[^<]*2/);
@@ -70,7 +70,7 @@ describe("DataTable totals and errors (m2-6)", () => {
     expect(foot).not.toContain('data-label="ملاحظة"');
   });
   it("row errors are one summary alert, and each row is described by its own error (not role=alert on every row)", () => {
-    const out = html(h(DataTable, { columns: cols, rows, rowKey: (r: R) => r.id, rowError: () => "مطلوب" }));
+    const out = html(h(DataTable, { columns: cols, rows, rowKey: (r: R) => r.id, rowError: () => "مطلوب", errorSummary: (n: number) => `${n} أخطاء` }));
     expect((out.match(/role="alert"/g) ?? []).length).toBe(1);
     expect((out.match(/<tr[^>]*aria-describedby="[^"]+"/g) ?? []).length).toBe(2);
   });

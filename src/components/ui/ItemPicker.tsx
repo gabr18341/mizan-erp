@@ -15,7 +15,7 @@ export type PickerOption = { id: string; primary: string; secondary?: string; me
  * Scanner-safe: Enter never submits the form. With an option highlighted it picks it; otherwise `onEnter(query)` is called so the
  * parent can resolve the exact typed code (a scanner types the code and presses Enter before any answer arrives).
  */
-export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnter, loading, loadingLabel, emptyLabel, countLabel = (n) => `${n} نتيجة`, hint, error, disabled, open: forcedOpen }: {
+export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnter, loading, loadingLabel, emptyLabel, countLabel, hint, error, disabled, open: forcedOpen }: {
   label: string;
   query: string;
   onQueryChange: (query: string) => void;
@@ -25,8 +25,8 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
   loading?: boolean;
   loadingLabel: string;
   emptyLabel: string;
-  /** Announced politely when results arrive ("3 نتائج"). */
-  countLabel?: (count: number) => string;
+  /** Announced politely when results arrive: useUiMessages().pickerCount (Arabic plurals). */
+  countLabel: (count: number) => string;
   hint?: string;
   error?: string;
   disabled?: boolean;
@@ -55,27 +55,28 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
     else if (a.type === "close") { setOpen(false); setActiveIndex(-1); }
   }
 
+  // one status node, always in the page: screen readers announce a live region when its text changes, not reliably when it is
+  // inserted with its text (m3-7)
+  const status = !open ? "" : loading ? loadingLabel : options.length > 0 ? countLabel(options.length) : emptyLabel;
   let list: ReactNode = null;
   if (open) {
-    list =
-      options.length > 0 ? (
-        <>
-        <p className="mz-sr" role="status">{countLabel(options.length)}</p>
-        <ul className="mz-combo__list" role="listbox" id={listId} aria-label={label}>
-          {options.map((o, i) => (
-            <li key={o.id} id={optionId(i)} role="option" aria-selected={i === active} className={i === active ? "mz-combo__option is-active" : "mz-combo__option"}
-              onMouseDown={(e) => { e.preventDefault(); onPick(o); setOpen(false); setActiveIndex(-1); }}>
-              <span>{o.primary}</span>
-              {o.secondary ? <span className="mz-code">{o.secondary}</span> : null}
-              {o.meta ? <span className="mz-meta">{o.meta}</span> : null}
-            </li>
-          ))}
-        </ul>
-        </>
-      ) : (
-        <p className="mz-combo__status mz-meta" role="status">{loading ? loadingLabel : emptyLabel}</p>
-      );
-    if (options.length > 0 && loading) list = <>{list}<p className="mz-combo__status mz-meta" role="status">{loadingLabel}</p></>;
+    list = (
+      <>
+        {options.length > 0 ? (
+          <ul className="mz-combo__list" role="listbox" id={listId} aria-label={label}>
+            {options.map((o, i) => (
+              <li key={o.id} id={optionId(i)} role="option" aria-selected={i === active} className={i === active ? "mz-combo__option is-active" : "mz-combo__option"}
+                onMouseDown={(e) => { e.preventDefault(); onPick(o); setOpen(false); setActiveIndex(-1); }}>
+                <span>{o.primary}</span>
+                {o.secondary ? <span className="mz-code">{o.secondary}</span> : null}
+                {o.meta ? <span className="mz-meta">{o.meta}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {options.length === 0 || loading ? <p className="mz-combo__status mz-meta" aria-hidden="true">{loading ? loadingLabel : emptyLabel}</p> : null}
+      </>
+    );
   }
 
   return (
@@ -90,6 +91,7 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
       />
+      <p className="mz-sr" role="status" aria-live="polite">{status}</p>
       {list}
       {note ? <span id={`${id}-note`} className="mz-field__hint" role={error ? "alert" : undefined}>{note}</span> : null}
     </div>

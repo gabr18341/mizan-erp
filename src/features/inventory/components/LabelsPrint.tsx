@@ -68,7 +68,7 @@ type BranchOption = { id: string; nameAr: string; nameEn: string | null; isActiv
  */
 export function LabelsPrint({ companyId, priceLists, branches, preview }: {
   companyId: string; priceLists: PriceListRow[]; branches: BranchOption[];
-  preview?: { entries: LabelEntry[]; layoutId: string; found?: LookupResult; failed?: string };
+  preview?: { entries: LabelEntry[]; layoutId: string; found?: LookupResult; failed?: string; live?: boolean };
 }) {
   const t = useTranslations("inventory.labels");
   const locale = useLocale();
@@ -120,7 +120,8 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
     setBranchId(next.branchId);
     setFound(undefined);
     setMissing(0);
-    if (preview || entries.length === 0) { setPricedFor(next); return; }
+    // a design preview has no lookup unless `live` (e2e then answers or fails the request); the real screen always asks the server
+    if ((preview && !preview.live) || entries.length === 0) { setPricedFor(next); return; }
     setBusy(true);
     setFailed(null);
     let ok = false;
@@ -137,7 +138,7 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
       setMissing(r.missing.length);
       ok = true;
     } catch {
-      setFailed(t("failed"));
+      setFailed(t("failedNetwork")); // no answer, a timeout, or an answer that is not JSON (a 5xx page)
     } finally {
       // on failure the selection goes back to what the labels are priced for; the error stays shown
       const after = afterReprice(was, next, ok);
@@ -192,7 +193,14 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
 
       <Card>
         <Stack noPrint>
-          {failed ? <Alert tone="error">{failed}</Alert> : null}
+          {/* m3-8: after a failure the selection is back on what the labels are priced for; the banner names it */}
+          {failed ? (
+            <Alert tone="error">
+              {branch
+                ? t("repriceFailed", { reason: failed, list: listName ? nameOf(listName, locale) : "—", branch: nameOf(branch, locale) })
+                : t("repriceFailedList", { reason: failed, list: listName ? nameOf(listName, locale) : "—" })}
+            </Alert>
+          ) : null}
           {entries.length === 0 ? <Text>{t("empty")}</Text> : (
             <DataTable
               rows={entries}

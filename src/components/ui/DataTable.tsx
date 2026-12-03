@@ -23,23 +23,28 @@ export type Column<T> = {
  * header as its label. Use `cards={false}` for a grid that must stay a grid (prices by list). Wrapped so a wide table scrolls
  * instead of the page.
  */
-export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowError, footer, cards = true, dense = true, label, errorSummary = (n) => (n === 1 ? "في سطر واحد خطأ" : `في ${n} أسطر أخطاء`) }: {
+/** Row errors come with the one alert that announces how many rows have one (useUiMessages().tableErrors, Arabic plurals). */
+type RowErrors<T> =
+  | { rowError?: undefined; errorSummary?: undefined }
+  | {
+      /** A problem with one row, shown under it and announced (a line of a document). */
+      rowError: (row: T, index: number) => string | undefined;
+      errorSummary: (count: number) => string;
+    };
+
+export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowError, footer, cards = true, dense = true, label, errorSummary }: RowErrors<T> & {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string;
   /** `inactive` mutes the row; `bad` tints it. */
   rowState?: (row: T) => "inactive" | "bad" | undefined;
   rowAttrs?: (row: T) => { "data-testid"?: string; "data-bad"?: string };
-  /** A problem with one row, shown under it and announced (a line of a document). */
-  rowError?: (row: T, index: number) => string | undefined;
   /** Totals, by column key: a row under the table. Columns that are `hidden` are left out here too. */
   footer?: Record<string, ReactNode>;
   cards?: boolean;
   dense?: boolean;
   /** Accessible name of the table. */
   label?: string;
-  /** The one alert that announces row errors ("في 3 أسطر أخطاء"); each row is described by its own error text. */
-  errorSummary?: (count: number) => string;
 }) {
   const errorCount = rowError ? rows.filter((r, i) => rowError(r, i)).length : 0;
   const errPrefix = useId();
@@ -47,7 +52,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
   const tableClass = ["mz-table", dense ? "mz-table--dense" : "", cards ? "mz-table--cards" : ""].filter(Boolean).join(" ");
   return (
     <div className="mz-table-wrap">
-      {errorCount > 0 ? <p className="mz-sr" role="alert">{errorSummary(errorCount)}</p> : null}
+      {errorCount > 0 && errorSummary ? <p className="mz-sr" role="alert">{errorSummary(errorCount)}</p> : null}
       <table className={tableClass} aria-label={label}>
         <thead>
           <tr>

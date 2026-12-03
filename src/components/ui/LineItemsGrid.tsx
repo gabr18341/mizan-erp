@@ -19,9 +19,9 @@ const FOCUSABLE = "input:not([disabled]), select:not([disabled]), textarea:not([
  * Keyboard: every cell is a native control, so Tab walks across a line and on to the next; Enter in a cell is left to the cell
  * (a scanner's Enter in ItemPicker never submits the form). Focus follows the action: a new line puts focus on its first control,
  * removing a line puts it on the line that took its place (or the add button when none is left), and a polite live region says what
- * happened ("أُضيف سطر، العدد 3"). Totals: use sumDecimal from "@/lib/money/decimal-sum", never float arithmetic.
+ * happened (useUiMessages().lineAdded). Totals: use sumDecimal from "@/lib/money/decimal-sum", never float arithmetic.
  */
-export function LineItemsGrid<T>({ rows, rowKey, columns, onAdd, onRemove, addLabel, removeLabel, removeHeader, rowErrors, totals, emptyLabel, maxRows, disabled, label, addedMessage = (n) => `أُضيف سطر، العدد ${n}`, removedMessage = (n) => `حُذف سطر، المتبقي ${n}` }: {
+export function LineItemsGrid<T>({ rows, rowKey, columns, onAdd, onRemove, addLabel, removeLabel, removeHeader, rowErrors, totals, emptyLabel, maxRows, disabled, label, addedMessage, removedMessage, errorSummary }: {
   rows: T[];
   rowKey: (row: T) => string;
   columns: Column<T>[];
@@ -39,10 +39,12 @@ export function LineItemsGrid<T>({ rows, rowKey, columns, onAdd, onRemove, addLa
   maxRows?: number;
   disabled?: boolean;
   label?: string;
-  /** Announced after a line is added (given the new count). */
-  addedMessage?: (count: number) => string;
-  /** Announced after a line is removed (given the remaining count). */
-  removedMessage?: (count: number) => string;
+  /** Announced after a line is added (given the new count): useUiMessages().lineAdded. */
+  addedMessage: (count: number) => string;
+  /** Announced after a line is removed (given the remaining count): useUiMessages().lineRemoved. */
+  removedMessage: (count: number) => string;
+  /** The one alert that announces line errors: useUiMessages().tableErrors. */
+  errorSummary: (count: number) => string;
 }) {
   const full = maxRows !== undefined && rows.length >= maxRows;
   const root = useRef<HTMLDivElement>(null);
@@ -83,7 +85,11 @@ export function LineItemsGrid<T>({ rows, rowKey, columns, onAdd, onRemove, addLa
     <div ref={root}>
       <Stack>
         {rows.length === 0 && emptyLabel ? <Text>{emptyLabel}</Text> : null}
-        {rows.length > 0 ? <DataTable columns={all} rows={rows} rowKey={rowKey} rowError={rowErrors} footer={totals} cards label={label} /> : null}
+        {rows.length === 0 ? null : rowErrors ? (
+          <DataTable columns={all} rows={rows} rowKey={rowKey} rowError={rowErrors} errorSummary={errorSummary} footer={totals} cards label={label} />
+        ) : (
+          <DataTable columns={all} rows={rows} rowKey={rowKey} footer={totals} cards label={label} />
+        )}
         <div ref={addBox}>
           <Button onClick={() => { pending.current = { kind: "add", index: rows.length, count: rows.length }; onAdd(); }} disabled={disabled || full}>{addLabel}</Button>
         </div>

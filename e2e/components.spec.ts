@@ -169,7 +169,8 @@ test.describe("shared components gallery (design preview)", () => {
 
 // C3-2 on a phone. The project's Playwright has no WebKit (the Chrome channel only: the browser CDN is unreachable), so this is
 // mobile Chromium emulation (Pixel 7: touch, mobile viewport); the masking itself is covered table-driven in dates.test.ts.
-const { defaultBrowserType: _ignored, ...pixel } = devices["Pixel 7"];
+const { defaultBrowserType, ...pixel } = devices["Pixel 7"];
+void defaultBrowserType; // a describe block may not pick the browser; the project's Chrome channel stays
 test.describe("date field on a phone (mobile Chromium emulation)", () => {
   test.use(pixel);
 

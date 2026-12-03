@@ -141,14 +141,14 @@ export function Gallery() {
         <Stack>
           <Heading>أسطر المستند</Heading>
           <Form onSubmit={(e) => { e.preventDefault(); setSubmits((n) => n + 1); }}>
-          <ItemPicker label="الصنف" query={query} onQueryChange={setQuery} loadingLabel="جارٍ البحث…" emptyLabel="لا نتائج"
+          <ItemPicker label="الصنف" query={query} onQueryChange={setQuery} loadingLabel="جارٍ البحث…" emptyLabel="لا نتائج" countLabel={ui.pickerCount}
             options={PICKER_ITEMS.filter((o) => o.primary.includes(query.trim()) || o.secondary.toLowerCase().includes(query.trim().toLowerCase()))}
             onPick={(o) => { setPicked(o.primary); setQuery(o.primary); }} onEnter={(q) => setPicked(q)} hint="يقبل الماسح: Enter يفتح الصنف المطابق" />
           <Text variant="meta" testId="picker-submits">مرات إرسال النموذج: {submits}</Text>
           </Form>
           {picked ? <Text variant="meta">الصنف المختار: {picked}</Text> : null}
           <LineItemsGrid
-            rows={lines} rowKey={(l) => l.id} addLabel="أضف سطراً" removeLabel={(l) => `احذف ${l.item}`} removeHeader="حذف"
+            rows={lines} rowKey={(l) => l.id} addLabel="أضف سطراً" addedMessage={ui.lineAdded} removedMessage={ui.lineRemoved} errorSummary={ui.tableErrors} removeLabel={(l) => `احذف ${l.item}`} removeHeader="حذف"
             onAdd={() => setLines((c) => [...c, { id: String(c.length + 1) + Math.random(), item: "صنف جديد", qty: "1", unit: "حبة" }])}
             onRemove={(l) => setLines((c) => c.filter((x) => x.id !== l.id))}
             rowErrors={(l) => (l.qty === "" ? "الكمية مطلوبة" : undefined)}
@@ -188,7 +188,7 @@ export function Gallery() {
       <FormDialog open={dialog === "form"} title="وحدة جديدة" onClose={close} onSubmit={(e) => { e.preventDefault(); close(); }} submitLabel="احفظ" cancelLabel="إلغاء">
         <TextInput label="الاسم بالعربية" required />
       </FormDialog>
-      <FormDialog open={dialog === "pending"} title="حفظ قيد التنفيذ" pending onClose={close} onSubmit={(e) => e.preventDefault()} submitLabel="احفظ" cancelLabel="إلغاء">
+      <FormDialog open={dialog === "pending"} title="حفظ قيد التنفيذ" pending stall={{ message: ui.stalled }} onClose={close} onSubmit={(e) => e.preventDefault()} submitLabel="احفظ" cancelLabel="إلغاء">
         <Text>الطلب قيد التنفيذ: لا تُغلق النافذة حتى ينتهي.</Text>
       </FormDialog>
       <ConfirmDialog open={dialog === "confirm"} title="تحديث جماعي" onClose={close} onConfirm={close} confirmLabel="طبّق التحديث" cancelLabel="إلغاء">

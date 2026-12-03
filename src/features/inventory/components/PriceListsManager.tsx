@@ -3,7 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
@@ -14,13 +14,20 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { usePendingStall } from "@/components/ui/use-pending-stall";
 import { flattenTree } from "@/lib/inventory/category-tree";
 import type { CategoryRow, PriceListRow } from "@/types/inventory";
 import { bulkPriceAction, savePriceListAction } from "../actions";
-import { emptyGuard, guardOnClose, isLocked, lock, release } from "./bulk-guard";
+import { emptyGuard, guardOnClose, guardStorageKey, isLocked, lock, mergeGuards, parseGuard, release, storeGuard } from "./bulk-guard";
 import type { BulkGuard } from "./bulk-guard";
 import { afterApply, bulkReviewHref, classifyBulk } from "./bulk-model";
 import { fmtNum, nameOf } from "./format";
+
+const sessionStore = (): Storage | null => { try { return window.sessionStorage; } catch { return null; } };
+const GUARD_EVENT = "mizan-bulk-guard";
+const subscribeGuard = (cb: () => void) => { window.addEventListener(GUARD_EVENT, cb); return () => window.removeEventListener(GUARD_EVENT, cb); };
+const readRawGuard = (companyId: string): string | null => { try { return sessionStore()?.getItem(guardStorageKey(companyId)) ?? null; } catch { return null; } };
 
 /** Price lists (retail, wholesale, your own): add, rename, make default, stop, and the bulk percentage update of a list's prices. */
 export function PriceListsManager({ companyId, lists, categories, canManage, preview }: {
@@ -37,7 +44,16 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
   const [notice, setNotice] = useState<string | null>(null);
   // The "outcome unknown" guard of the bulk update lives here, per price list, not in the dialog: closing and reopening the dialog
   // (it is remounted each time) must not forget it. It is lifted only when the person confirms they reviewed the prices.
-  const [guard, setGuard] = useState<BulkGuard>(() => (preview?.bulk?.uncertain ? lock(emptyGuard, preview.bulk.listId) : emptyGuard));
+  const [local, setLocal] = useState<BulkGuard>(() => (preview?.bulk?.uncertain ? lock(emptyGuard, preview.bulk.listId) : emptyGuard));
+  // m3-6: kept for the tab's session too, so Back, a client navigation or a reload during an unknown outcome does not forget it
+  const storedRaw = useSyncExternalStore(subscribeGuard, () => readRawGuard(companyId), () => null);
+  const guard = storedRaw === null ? local : mergeGuards(local, parseGuard(storedRaw));
+  const updateGuard = (change: (g: BulkGuard) => BulkGuard) => {
+    const next = change(guard);
+    storeGuard(sessionStore(), companyId, next);
+    setLocal(next);
+    window.dispatchEvent(new Event(GUARD_EVENT));
+  };
 
   async function patch(l: PriceListRow, body: { isDefault?: boolean; isActive?: boolean }, message: string) {
     setNotice(null);
@@ -92,8 +108,8 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
           <ListDialog key={editing === null ? "closed" : editing === "new" ? "new" : editing.id} companyId={companyId} editing={editing}
             onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice(t("saved")); router.refresh(); }} />
           <BulkPriceDialog key={bulkOpen ? "open" : "shut"} companyId={companyId} lists={lists.filter((l) => l.isActive)} categories={categories} open={bulkOpen}
-            initial={preview?.bulk} guard={guard} onLock={(id) => setGuard((g) => lock(g, id))}
-            onReviewed={(id) => { setGuard((g) => release(g, id)); router.refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n) => { setBulkOpen(false); setNotice(t("bulkDone", { count: n })); router.refresh(); }} />
+            initial={preview?.bulk} guard={guard} onLock={(id) => updateGuard((g) => lock(g, id))}
+            onReviewed={(id) => { updateGuard((g) => release(g, id)); router.refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n) => { setBulkOpen(false); setNotice(t("bulkDone", { count: n })); router.refresh(); }} />
         </>
       ) : null}
     </div>
@@ -160,6 +176,10 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
   const category = categories.find((x) => x.id === categoryId);
   const locked = isLocked(guard, listId);
   const busy = form.pending || step.kind === "counting";
+  const ui = useUiMessages();
+  // m3-5: no answer after a minute: say so, lock the list as "outcome unknown" when it was the apply, and let the dialog close
+  const stalled = usePendingStall(busy, () => { if (form.pending) onLock(listId); });
+  const locking = busy && !stalled;
   // closed while the apply is still in flight (a native close the dialog could not stop): the outcome is unknown from now on (R2-2)
   const close = () => { if (isLocked(guardOnClose(emptyGuard, listId, form.pending), listId)) onLock(listId); onClose(); };
   const edit = () => { setStep({ kind: "edit" }); setCountError(null); };
@@ -192,7 +212,8 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
 
   const pctLabel = fmtNum(percent.replace(/[−–]/g, "-"));
   return (
-    <Dialog open={open} onClose={close} title={t("bulkTitle")} closeLabel={c("cancel")} dismissible={!busy}>
+    <Dialog open={open} onClose={close} title={t("bulkTitle")} closeLabel={c("cancel")} dismissible={!locking}>
+      {stalled ? <Banner tone="warn">{ui.stalled}</Banner> : null}
       {step.kind === "confirm" ? (
         <div className="mz-stack">
           {notice === "refused" && form.error ? <Banner tone="error">{t("bulkRefused", { message: form.error })}</Banner> : null}
@@ -214,6 +235,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
             <Button variant="primary" onClick={apply} disabled={form.pending || locked || step.count === 0}>{form.pending ? c("loading") : t("bulkApply")}</Button>
             {locked ? <Button onClick={() => onReviewed(listId)}>{t("bulkReviewed")}</Button> : null}
             <Button onClick={edit} disabled={form.pending}>{t("bulkBack")}</Button>
+            {stalled ? <Button onClick={close}>{c("cancel")}</Button> : null}
           </div>
         </div>
       ) : (

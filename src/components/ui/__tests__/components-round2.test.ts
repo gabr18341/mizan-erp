@@ -101,7 +101,7 @@ describe("DataTable: actions header never becomes a card label (m-5), footer row
     expect(out).not.toContain("SECRET-TOTAL");
   });
   it("a row error is shown under its row and announced", () => {
-    const out = html(h(DataTable, { columns, rows, rowKey: (r: R) => r.id, rowError: (r: R) => (r.id === "2" ? "الكمية أكبر من المتاح" : undefined) }));
+    const out = html(h(DataTable, { columns, rows, rowKey: (r: R) => r.id, rowError: (r: R) => (r.id === "2" ? "الكمية أكبر من المتاح" : undefined), errorSummary: (n: number) => `${n} أخطاء` }));
     expect(out).toContain("الكمية أكبر من المتاح");
     expect(out).toContain('role="alert"');
   });
@@ -114,7 +114,7 @@ describe("LineItemsGrid", () => {
     { key: "item", header: "الصنف", kind: "name", cell: (l: L) => l.item },
     { key: "qty", header: "الكمية", kind: "num", cell: (l: L) => l.qty },
   ];
-  const base = { rows: lines, rowKey: (l: L) => l.id, columns: cols, onAdd: () => {}, onRemove: () => {}, addLabel: "أضف سطراً", removeLabel: (l: L) => `احذف ${l.item}`, totals: { item: "الإجمالي", qty: "3" } };
+  const base = { rows: lines, rowKey: (l: L) => l.id, columns: cols, onAdd: () => {}, onRemove: () => {}, addLabel: "أضف سطراً", removeLabel: (l: L) => `احذف ${l.item}`, totals: { item: "الإجمالي", qty: "3" }, removeHeader: "حذف", addedMessage: (n: number) => `أضيف ${n}`, removedMessage: (n: number) => `حذف ${n}`, errorSummary: (n: number) => `${n} أخطاء` };
   it("renders the lines, an accessible remove button per line, the add button and the totals row", () => {
     const out = html(h(LineItemsGrid, base));
     expect(out).toContain("احذف سكر");
@@ -138,7 +138,7 @@ describe("LineItemsGrid", () => {
 });
 
 describe("ItemPicker (combobox)", () => {
-  const base = { label: "الصنف", query: "سك", onQueryChange: () => {}, onPick: () => {}, loadingLabel: "جارٍ البحث…", emptyLabel: "لا نتائج",
+  const base = { label: "الصنف", query: "سك", onQueryChange: () => {}, onPick: () => {}, loadingLabel: "جارٍ البحث…", emptyLabel: "لا نتائج", countLabel: (n: number) => `${n} نتائج`,
     options: [{ id: "1", primary: "سكر الأمل", secondary: "SUG1" }, { id: "2", primary: "سكر ناعم", secondary: "SUG2", meta: "حبة" }] };
   it("is an ARIA combobox bound to a listbox", () => {
     const out = html(h(ItemPicker, { ...base, open: true }));
