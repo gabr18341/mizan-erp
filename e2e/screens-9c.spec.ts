@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { cutBoxes } from "./box-checks";
+import { pdfStats } from "./pdf-stats";
 
 // T003 Task 9c screenshots for review: the reports, the inventory settings, the unit form's switch and a limited member's new transfer,
 // from their /design previews (real components, fabricated data). Written to SHOTS_9C_DIR when set (the review folder), else to
@@ -68,9 +69,22 @@ for (const [n, kind] of [["50", "write-offs"], ["51", "balances"]] as const) {
     const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
     const file = `${DIR}/${n}-${kind}-print.pdf`;
     writeFileSync(file, pdf);
-    // A4 landscape is wider than tall (MediaBox in points)
-    const box = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/.exec(pdf.toString("latin1"));
-    expect(box && Number(box[1]) > Number(box[2])).toBe(true);
-    execFileSync("pdftoppm", ["-png", "-r", "110", "-f", "1", "-l", "1", "-singlefile", file, `${DIR}/${n}-${kind}-print-desktop`]);
+    // what runs everywhere (CI has no poppler): pages exist, every page is A4 landscape (842 x 595 pt), text is drawn on them,
+    // and in print media the report's title and table are visible while the filter form is not
+    const stats = pdfStats(pdf);
+    expect(stats.pages).toBeGreaterThan(0);
+    expect(stats.sizes.length).toBeGreaterThan(0);
+    for (const [w, h] of stats.sizes) { expect(Math.abs(w - 841.89)).toBeLessThan(2); expect(Math.abs(h - 595.28)).toBeLessThan(2); }
+    expect(stats.text).toBeGreaterThan(20);
+    await page.emulateMedia({ media: "print" });
+    // the printed head: «<report> — <company>», the scope line and the printed-at line
+    await expect(page.getByRole("heading", { level: 1, name: `${TITLE[kind]} — بقالة الأمل`, exact: true })).toBeVisible();
+    await expect(page.getByText(/· طُبع في /)).toBeVisible();
+    await expect(page.getByRole("table").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "اعرض" })).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+    // the PNG of page 1 is for the human review only, made where the tool exists
+    if (spawnSync("pdftoppm", ["-v"]).error === undefined)
+      execFileSync("pdftoppm", ["-png", "-r", "110", "-f", "1", "-l", "1", "-singlefile", file, `${DIR}/${n}-${kind}-print-desktop`]);
   });
 }
