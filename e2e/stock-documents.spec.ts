@@ -409,6 +409,43 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByRole("dialog").getByText("تعذّر التحقق من الأرصدة الآن — ما يُعتمد يُحسب عند الاعتماد.")).toBeVisible();
   });
 
+  // I-A: a read after a change elsewhere must show what the server holds. The preview's next read sees the other session's save
+  // once the cookie mz-preview-changed is set; router.refresh() keeps client state, so the editor must follow the read.
+  const savedElsewhere = (page: Page) => page.context().addCookies([{ name: "mz-preview-changed", value: "1", url: page.url() }]);
+
+  test("transfer send refused because another session saved the draft: the editor shows the saved lines and send is offered again (I-A)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/transfer-draft?sendStale=1");
+    await expect(page.getByLabel(/^الكمية — سكر الأمل/)).toHaveValue("10");
+    await savedElsewhere(page);
+    await page.getByRole("button", { name: "أرسل التحويل" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "أرسل التحويل" }).click();
+    await expect(page.getByText(/تغيّرت المسودة بعد أن فتحتها \(حُفظت من جلسة أخرى\)/)).toBeVisible();
+    await expect(page.getByLabel(/^الكمية — سكر الأمل/)).toHaveValue("7");
+    await expect(page.getByText("احفظ التعديلات أولاً")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "أرسل التحويل" })).toBeEnabled();
+  });
+
+  test("a transfer draft re-read after a save elsewhere while I had unsaved edits: the saved lines are shown and the discarded edits are named (I-A)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/transfer-draft?refresh=1");
+    await page.getByLabel(/^الكمية — سكر الأمل/).fill("5");
+    await expect(page.getByText("احفظ التعديلات أولاً").first()).toBeVisible();
+    await savedElsewhere(page);
+    await page.getByRole("button", { name: "حدّث الصفحة (معاينة)" }).click();
+    await expect(page.getByLabel(/^الكمية — سكر الأمل/)).toHaveValue("7");
+    await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "أرسل التحويل" })).toBeEnabled();
+  });
+
+  test("a write-off draft re-read at a new version shows that version's lines, and names discarded edits (I-A, the «version changed» path)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/write-off-draft?refresh=1");
+    await expect(page.getByLabel(/^الكمية — لبن بودرة/)).toHaveValue("6");
+    await page.getByLabel(/^الكمية — لبن بودرة/).fill("9");
+    await savedElsewhere(page);
+    await page.getByRole("button", { name: "حدّث الصفحة (معاينة)" }).click();
+    await expect(page.getByLabel(/^الكمية — لبن بودرة/)).toHaveValue("4");
+    await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toBeVisible();
+  });
+
   test("count: a refused entry blocks sending for review and is not counted as counted (I-2)", async ({ page }) => {
     await page.goto("/design/inventory/stock/count-sheet?error=1");
     await expect(page.getByTestId("count-progress")).toHaveText("عُدّت 3 أسطر من 6");

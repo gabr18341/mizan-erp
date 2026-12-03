@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
@@ -13,10 +14,11 @@ import { currentBranchId } from "@/lib/branch/current-branch";
 import { sampleRate } from "../../../accounting-sample";
 import { sampleCategories } from "../../../inventory-sample";
 import { sampleShell } from "../../../sample";
+import { PreviewRefresh } from "../../../PreviewRefresh";
 import {
   ownerCtx, sampleAdjustments, sampleApprovers, sampleCountOpen, sampleCountPosted, sampleCounts, sampleCountSubmitted, sampleNames, sampleOpening, sampleOpenings,
   sampleReversal, sampleTransferDraft, sampleTransferReceived, sampleTransfers, sampleTransferSent, sampleWarehouses, sampleWriteOffDraft, sampleWriteOffPosted,
-  sampleWriteOffReversed, storeCtx, storeWarehouses, W, sampleCountExpectation,
+  sampleWriteOffReversed, storeCtx, storeWarehouses, W, sampleCountExpectation, sampleTransferDraftChanged, sampleWriteOffDraftChanged,
 } from "../../../stock-sample";
 
 /** Stock document previews with sample data (T003 9b), one per screen and state; see SCREENS for the names. */
@@ -36,7 +38,9 @@ const storeShell: ShellData = {
 };
 
 async function Body({ params, searchParams }: { params: Promise<{ screen: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const [{ screen }, sp] = await Promise.all([params, searchParams]);
+  const [{ screen }, sp, jar] = await Promise.all([params, searchParams, cookies()]);
+  // a change saved elsewhere, as the next read sees it (the preview e2e sets this cookie after the page loaded)
+  const changed = jar.get("mz-preview-changed")?.value === "1";
   const cost = await getTranslations("inventoryCost.opening");
   const costLabels = { unitCost: cost("unitCost"), value: cost.raw("value") as string };
   const linesOf = (d: typeof sampleTransferDraft) => toEditorLines(d.lines, sampleNames, "ar");
@@ -53,7 +57,8 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
       initial: sp.error ? { sourceWarehouseId: W.main, destWarehouseId: W.kh, staged: false, note: "", lines: linesOf(sampleTransferSent).map((l, i) => (i === 1 ? { ...l, qty: "40,5" } : i === 2 ? { ...l, qty: "60", batchId: "", trackBatches: true } : l)) } : undefined,
       preview: sp.error ? { problems: { [sampleTransferSent.lines[1].id]: "comma", [sampleTransferSent.lines[2].id]: "batch" } } : undefined,
     }),
-    "transfer-draft": () => TransferDocView({ ctx, doc: sampleTransferDraft, names: sampleNames, warehouses: sampleWarehouses, destinations: sampleWarehouses, approvers: [] }),
+    "transfer-draft": () => TransferDocView({ ctx, doc: changed ? sampleTransferDraftChanged : sampleTransferDraft, names: sampleNames, warehouses: sampleWarehouses, destinations: sampleWarehouses, approvers: [],
+      preview: sp.sendStale === "1" ? { actions: { sendStale: true } } : undefined }),
     "transfer-receive": () => TransferDocView({
       ctx: storeCtx, doc: sampleTransferSent, names: sampleNames, warehouses: [], destinations: [], approvers: sampleApprovers.slice(0, 1),
       preview: { actions: sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : undefined },
@@ -69,7 +74,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     "write-offs": () => WriteOffListView({ ctx, rows: sampleAdjustments, names: sampleNames, tab: "all" }),
     "write-off-new": () => WriteOffNewView({ ctx, warehouses: sampleWarehouses, defaultWarehouseId: W.main,
       initial: { warehouseId: W.main, reason: "expired", note: "", lines: toEditorLines(sampleWriteOffDraft.lines, sampleNames, "ar", "expired") } }),
-    "write-off-draft": () => WriteOffDocView({ ctx: as === "store" ? { ...storeCtx, branch: null, accessible: new Set([sampleWriteOffDraft.branchId]) } : ctx, doc: sampleWriteOffDraft, names: sampleNames, warehouses: sampleWarehouses, approvers: sampleApprovers,
+    "write-off-draft": () => WriteOffDocView({ ctx: as === "store" ? { ...storeCtx, branch: null, accessible: new Set([sampleWriteOffDraft.branchId]) } : ctx, doc: changed ? sampleWriteOffDraftChanged : sampleWriteOffDraft, names: sampleNames, warehouses: sampleWarehouses, approvers: sampleApprovers,
       preview: { approval: sp.approval === "1" ? "post" : undefined, stale: sp.stale === "1" } }),
     "write-off-posted": () => WriteOffDocView({ ctx, doc: sampleWriteOffPosted, names: sampleNames, warehouses: [], approvers: sampleApprovers, preview: { replayed: sp.replayed === "1" } }),
     "write-off-reversed": () => WriteOffDocView({ ctx, doc: sampleWriteOffReversed, names: sampleNames, warehouses: [], approvers: [] }),
@@ -96,6 +101,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   return (
     <AppShell data={shell} rate={sampleRate}>
       {await render()}
+      {sp.refresh === "1" ? <PreviewRefresh /> : null}
     </AppShell>
   );
 }

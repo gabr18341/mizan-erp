@@ -43,7 +43,8 @@ export function TransferActions({ companyId, transfer, me, canSend, canReceive, 
   names: { lines: string };
   /** The stored lines, shown in the send confirmation (what will leave the warehouse). */
   summary?: ReactNode;
-  preview?: { entries?: Record<string, { text: string; note: string }>; approval?: boolean; tried?: boolean };
+  /** Design previews: sample entries; `sendStale` answers a send with «the draft changed» (another session saved it). */
+  preview?: { entries?: Record<string, { text: string; note: string }>; approval?: boolean; tried?: boolean; sendStale?: boolean };
 }) {
   const t = useTranslations("inventory.stock.transfers");
   const tc = useTranslations("inventory.stock.common");
@@ -70,7 +71,7 @@ export function TransferActions({ companyId, transfer, me, canSend, canReceive, 
   async function act(kind: "send" | "cancel") {
     setPending(true); setError(null);
     try {
-      const res = await (kind === "send" ? sendTransferAction({ companyId, transferId: transfer.id, expectedUpdatedAt: transfer.updatedAt }) : cancelTransferAction({ companyId, transferId: transfer.id, reason })).catch(() => undefined);
+      const res = await (kind === "send" && preview?.sendStale ? Promise.resolve({ ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "version", code: "stale" }] } }) : kind === "send" ? sendTransferAction({ companyId, transferId: transfer.id, expectedUpdatedAt: transfer.updatedAt }) : cancelTransferAction({ companyId, transferId: transfer.id, reason })).catch(() => undefined);
       if (!res) { setError(docErrors(undefined, true).form); return; }
       if (!res.ok) {
         // the draft was saved in another session after this page read it: re-read and let the person look again (m-e)

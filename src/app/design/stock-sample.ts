@@ -75,6 +75,8 @@ export const sampleTransferSent: TransferDetail = {
   shortageApprovedBy: null, updatedAt: "2026-12-02T08:40:00Z", lines: tLines,
 };
 export const sampleTransferDraft: TransferDetail = { ...sampleTransferSent, ...sampleTransfers[1], note: null, sentBy: null, lines: tLines.slice(0, 2) };
+/** The same draft as another session saved it (preview cookie mz-preview-changed): sugar 7 instead of 10, a later updatedAt. */
+export const sampleTransferDraftChanged: TransferDetail = { ...sampleTransferDraft, updatedAt: "2026-12-02T09:15:00Z", lines: [{ ...tLines[0], qty: "7", baseQty: "168" }, tLines[1]] };
 export const sampleTransferReceived: TransferDetail = {
   ...sampleTransferSent, ...sampleTransfers[2], receivedBy: PEOPLE.store, shortageApprovedBy: M.manager,
   lines: tLines.map((l, i) => ({ ...l, qtyReceived: i === 1 ? "38" : l.qty, receiveNote: i === 1 ? "كيسان ممزقان" : null })),
@@ -118,6 +120,8 @@ export const sampleWriteOffDraft: AdjustmentDetail = {
   ...sampleAdjustments[0], note: null, version: 3, makers: [PEOPLE.store], createdBy: PEOPLE.store, updatedBy: PEOPLE.store, postedBy: null, approvedBy: null, selfApproved: false,
   cancelledAt: null, cancelledBy: null, cancelReason: null, reversesId: null, reversedById: null, reversesNumber: null, reversedByNumber: null, reversedAt: null, reversedBy: null, lines: aLines,
 };
+/** The same write-off as another session saved it (version 4: milk 4 instead of 6). */
+export const sampleWriteOffDraftChanged: AdjustmentDetail = { ...sampleWriteOffDraft, version: 4, lines: [{ ...aLines[0], qty: "4", baseQty: "4" }, aLines[1]] };
 export const sampleWriteOffReversed: AdjustmentDetail = {
   ...sampleWriteOffDraft, ...sampleAdjustments[1], version: 1, postedBy: PEOPLE.store, approvedBy: M.manager, reversedById: id(503), reversedByNumber: "ADR-MAIN-2", reversedAt: at("2026-11-29T09:00"), reversedBy: PEOPLE.owner,
 };
