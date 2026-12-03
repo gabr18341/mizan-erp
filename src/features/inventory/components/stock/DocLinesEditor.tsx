@@ -105,7 +105,8 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
           columns={[
             { key: "item", header: tc("item"), kind: "name", cell: (l) => <Stack><Text as="span">{l.itemLabel}</Text><Text variant="code">{l.itemCode}</Text></Stack> },
             {
-              key: "qty", header: tc("qty"), cell: (l) => (
+              // the quantity keeps its box and unit beside it whatever the item names measure (I-8; CI fonts squeezed it to 56px)
+              key: "qty", header: tc("qty"), size: "date" as const, cell: (l) => (
                 <QuantityInput labelHidden label={`${tc("qty")} — ${l.itemLabel}`} value={l.qty} onChange={(v) => update(l.key, { qty: v })} decimals={l.decimals} messages={ui.quantity}
                   units={l.units} unitValue={l.unitId} onUnitChange={(u) => update(l.key, { unitId: u })} unitLabel={`${tc("unit")} — ${l.itemLabel}`} disabled={disabled} />
               ),
