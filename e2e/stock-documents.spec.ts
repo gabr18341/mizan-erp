@@ -508,6 +508,48 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toHaveCount(0);
   });
 
+  test("my own save's confirmation is in view afterwards; with a fine pointer the picker has focus (M4-1, desktop 1280×720)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/design/inventory/stock/write-off-draft?saveOk=1");
+    await page.getByLabel(/^الكمية — لبن بودرة/).fill("4");
+    await savedElsewhere(page);
+    await page.getByRole("button", { name: "احفظ المسودة" }).click();
+    await expect(versionFact(page)).toHaveText("4", { timeout: 10_000 });
+    await expect(savedNotice(page)).toBeInViewport();
+    await expect(page.getByLabel(PICKER)).toBeFocused();
+  });
+
+  test("on a phone the confirmation is in view and takes focus; the picker does not (no keyboard pops up) (M4-1, 390×844 touch)", async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.goto("/design/inventory/stock/write-off-draft?saveOk=1");
+    await page.getByLabel(/^الكمية — لبن بودرة/).fill("4");
+    await ctx.addCookies([{ name: "mz-preview-changed", value: "1", url: page.url() }]);
+    await page.getByRole("button", { name: "احفظ المسودة" }).tap();
+    await expect(versionFact(page)).toHaveText("4", { timeout: 10_000 });
+    await expect(savedNotice(page)).toBeInViewport();
+    await expect(savedNotice(page)).toBeFocused();
+    await expect(page.getByLabel(PICKER)).not.toBeFocused();
+    await ctx.close();
+  });
+
+  test("a re-read that never answers: entry is released after the stall, the confirmation stays and the page says it could not refresh, with a reload (M4-2)", async ({ page }) => {
+    // ?stallMs=1500: the preview's stall comes after 1.5 s instead of 60 s
+    await page.goto("/design/inventory/stock/write-off-draft?saveOk=1&stallMs=1500");
+    const milk = page.getByLabel(/^الكمية — لبن بودرة/);
+    await milk.fill("4");
+    // every re-read (RSC request) hangs from now on
+    await page.route("**/*", (r) => { if (r.request().headers()["rsc"]) return; return r.fallback(); });
+    await page.getByRole("button", { name: "احفظ المسودة" }).click();
+    await expect(milk).toBeDisabled();
+    await expect(savedNotice(page)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/تعذّر تحديث الصفحة بعد الحفظ/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: "أعد تحميل الصفحة" })).toBeVisible();
+    await expect(milk).toBeEnabled();
+    await expect(page.getByRole("button", { name: "احفظ المسودة" })).toBeEnabled();
+    await expect(savedNotice(page)).toBeVisible();
+  });
+
   test("opening card from 1024: every box stays inside its column, «×» heads the card away from the calendar button, an error row is tinted as one (round 3 minors 3–4)", async ({ browser }) => {
     for (const width of [1024, 1100, 1279, 1366]) {
       const ctx = await browser.newContext({ viewport: { width, height: 900 } });
@@ -613,6 +655,60 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByLabel(/^الكمية — /)).toHaveCount(4);
     await expect(page.getByLabel("التشغيلة — حليب مجفف")).toBeVisible({ timeout: 5000 });
     await expect(page.getByLabel(/^الكمية — عدس أحمر/)).toBeVisible();
+  });
+
+  // I-6 residual: a lookup that answers must not wipe a second code typed meanwhile; scans are added in the order they were made
+  const scanItem = (id: string, code: string, name: string) => ({ id, code, nameAr: name, nameEn: null, kind: "stock", priceCurrency: "SDG", isWeighed: false, scaleCode: null,
+    match: "code", matchedItemUnitId: null, units: [{ itemUnitId: `${id}-u`, unitId: "aaaaaaaa-0000-4000-8000-000000000001", nameAr: "حبة", factor: "1", barcodes: [], price: null }] });
+  const SCAN_A = "eeeeeeee-0000-4000-8000-000000000011";
+  const SCAN_B = "eeeeeeee-0000-4000-8000-000000000012";
+  /** AAA's lookup answers when `releaseA` is called; BBB's at once. No batches. */
+  async function slowFirstLookup(page: Page) {
+    let releaseA = () => {};
+    const gate = new Promise<void>((done) => { releaseA = done; });
+    await page.route("**/api/inventory/lookup**", async (r) => {
+      const q = new URL(r.request().url()).searchParams.get("q");
+      if (q === "AAA") await gate;
+      const it = q === "AAA" ? scanItem(SCAN_A, "AAA", "حليب مجفف") : scanItem(SCAN_B, "BBB", "عدس أحمر");
+      return r.fulfill({ json: { ok: true, data: { items: [it], warnings: [] }, warnings: [] } });
+    });
+    await page.route("**/api/inventory/item-stock**", (r) => r.fulfill({ json: { ok: true, data: { itemId: new URL(r.request().url()).searchParams.get("item"), trackBatches: false, baseUnitId: "u", batches: [] }, warnings: [] } }));
+    return () => releaseA();
+  }
+
+  for (const when of ["before", "after"] as const) {
+    test(`a second scan typed before the first lookup answers, its Enter ${when} that answer: both lines, in scan order (I-6)`, async ({ page }) => {
+      const releaseA = await slowFirstLookup(page);
+      await page.goto("/design/inventory/stock/write-off-new");
+      const picker = page.getByLabel("أضف صنفاً بالاسم أو الرمز أو الباركود");
+      const qty = page.getByLabel(/^الكمية — /);
+      await expect(qty).toHaveCount(2);
+      await picker.fill("AAA");
+      await picker.press("Enter");
+      await picker.fill("BBB"); // typed while AAA is still being looked up
+      if (when === "before") { await picker.press("Enter"); releaseA(); }
+      else { releaseA(); await expect(qty).toHaveCount(3); await expect(picker).toHaveValue("BBB"); await picker.press("Enter"); }
+      await expect(qty).toHaveCount(4);
+      await expect(qty.nth(2)).toHaveAccessibleName(/^الكمية — حليب مجفف/);
+      await expect(qty.nth(3)).toHaveAccessibleName(/^الكمية — عدس أحمر/);
+      await expect(picker).toHaveValue("");
+    });
+  }
+
+  test("count sheet: a second off-sheet scan typed before the first lookup answers is kept, both lines in scan order (I-6)", async ({ page }) => {
+    const releaseA = await slowFirstLookup(page);
+    await page.goto("/design/inventory/stock/count-sheet");
+    const picker = page.getByLabel("أضف صنفاً بالاسم أو الرمز أو الباركود");
+    await expect(page.getByTestId("count-progress")).toBeVisible();
+    await picker.fill("AAA");
+    await picker.press("Enter");
+    await picker.fill("BBB");
+    releaseA();
+    await expect(page.getByLabel(/^المعدود — حليب مجفف/)).toHaveCount(1);
+    await expect(picker).toHaveValue("BBB");
+    await picker.press("Enter");
+    await expect(page.getByLabel(/^المعدود — عدس أحمر/)).toHaveCount(1);
+    await expect(picker).toHaveValue("");
   });
 
   test("opening stock from a file: the template downloads, a file is read into rows, a bad row is marked before anything is sent (R45)", async ({ page }) => {

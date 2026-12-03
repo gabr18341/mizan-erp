@@ -20,6 +20,16 @@ test.describe("shared components gallery (design preview)", () => {
     await expect(dlg).toHaveCount(0);
   });
 
+  test("LiveStatus: an empty status line stays in the page and takes no room; a message put into it shows (M4-3)", async ({ page }) => {
+    await page.goto("/design/components");
+    await expect(page.getByRole("heading", { name: "سطر الحالة (LiveStatus)" })).toBeVisible();
+    const status = page.getByTestId("gallery-live-status").getByRole("status");
+    await expect(status).toHaveCount(1);
+    await expect(status).toHaveText("");
+    await page.getByRole("button", { name: "اعرض رسالة الحفظ" }).click();
+    await expect(status).toHaveText("حُفظت المسودة ADJ-MAIN-12.");
+  });
+
   test("item picker inside a form: arrows and Enter pick, and a scanner's Enter resolves the typed code WITHOUT submitting the form", async ({ page }) => {
     await page.goto("/design/components");
     const picker = page.getByRole("combobox", { name: "الصنف" });
