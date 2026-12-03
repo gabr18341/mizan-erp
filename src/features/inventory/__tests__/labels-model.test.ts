@@ -56,3 +56,47 @@ describe("offset text", () => {
     expect(normalizeSigned("-")).toBe("-");
   });
 });
+
+import { afterReprice, canPrint } from "../components/labels-model";
+
+describe("a failed re-pricing never leaves a selection the labels do not match (R2-3)", () => {
+  const was = { listId: "retail", branchId: "khartoum" };
+  const want = { listId: "wholesale", branchId: "khartoum" };
+  it("success: the requested list and branch become both the selection and the priced-for pair", () => {
+    expect(afterReprice(was, want, true)).toEqual({ selected: want, pricedFor: want });
+  });
+  it("failure: the selection reverts to the last successfully priced pair", () => {
+    expect(afterReprice(was, want, false)).toEqual({ selected: was, pricedFor: was });
+  });
+  it("printing is off while busy, with nothing to print, or when the prices are not for the selection shown", () => {
+    expect(canPrint({ total: 3, busy: false, selected: was, pricedFor: was })).toBe(true);
+    expect(canPrint({ total: 3, busy: true, selected: was, pricedFor: was })).toBe(false);
+    expect(canPrint({ total: 0, busy: false, selected: was, pricedFor: was })).toBe(false);
+    expect(canPrint({ total: 3, busy: false, selected: want, pricedFor: was })).toBe(false);
+  });
+});
+
+describe("numbers typed in the label screen (R41: a comma is refused, never guessed)", () => {
+  it.each([
+    ["1,500", 0],
+    ["1,000", 0], // must not become 1
+    ["1,5", 0],
+    ["١٬٥٠٠", 1000], // Arabic thousands separator is stripped: 1500, capped at one print
+    ["١٬٠٠٠", 1000],
+    ["٣٫٥", 3],
+    ["2.9", 2],
+    ["٣", 3],
+    ["۱۲", 12],
+  ])("parseCount(%j) = %i", (text, n) => {
+    expect(parseCount(text)).toBe(n);
+  });
+  it.each([
+    ["-1.5", "-1.5"],
+    ["٣٫٥", "3.5"],
+    ["−2", "-2"],
+    ["1,5", "1,5"], // kept as typed so the field can show the error; never turned into 1.5
+    ["٢٬٥", "25"],
+  ])("normalizeSigned(%j) = %j", (text, out) => {
+    expect(normalizeSigned(text)).toBe(out);
+  });
+});

@@ -25,3 +25,17 @@ describe("the per-price-list guard of the bulk update (N-2)", () => {
     expect(isLocked(g0, "retail")).toBe(false);
   });
 });
+
+import { guardOnClose } from "../components/bulk-guard";
+
+describe("closing the bulk dialog while its request is in flight (R2-2)", () => {
+  it("locks the list the moment the dialog closes while busy: the outcome is unknown until the answer arrives", () => {
+    expect(isLocked(guardOnClose(emptyGuard, "retail", true), "retail")).toBe(true);
+  });
+  it("closing an idle dialog changes nothing", () => {
+    expect(guardOnClose(emptyGuard, "retail", false)).toBe(emptyGuard);
+  });
+  it("locks only that list", () => {
+    expect(isLocked(guardOnClose(emptyGuard, "retail", true), "wholesale")).toBe(false);
+  });
+});
