@@ -722,6 +722,32 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(picker).toHaveValue("");
   });
 
+  // M5-1: an unknown barcode/code stays in the box with the "no item" feedback; it is never cleared silently
+  for (const screen of ["write-off-new", "count-sheet", "count-new"] as const) {
+    test(`${screen}: an unknown code confirmed with Enter stays in the box with the no-item message, nothing is added (M5-1)`, async ({ page }) => {
+      let answered = 0;
+      await page.route("**/api/inventory/lookup**", async (r) => {
+        await r.fulfill({ json: { ok: true, data: { items: [], warnings: [] }, warnings: [] } });
+        answered += 1;
+      });
+      await page.goto(`/design/inventory/stock/${screen}`);
+      if (screen === "count-new") await page.getByRole("radio", { name: "أصناف أختارها" }).check();
+      const picker = page.getByRole("combobox", { name: PICKER });
+      await expect(picker).toBeEnabled();
+      const lines = page.getByLabel(/^(الكمية|المعدود) — /);
+      const chips = page.getByRole("button", { name: /^احذف / });
+      const before = { lines: await lines.count(), chips: await chips.count() };
+      await picker.fill("6290000000999");
+      await picker.press("Enter");
+      // both lookups (the Enter's exact one and the debounced search) have answered: nothing more will touch the box
+      await expect.poll(() => answered).toBeGreaterThanOrEqual(2);
+      await expect(page.getByRole("status").filter({ hasText: "لا صنف بهذا الاسم أو الرمز" })).toHaveCount(1);
+      await expect(picker).toHaveValue("6290000000999");
+      await expect(lines).toHaveCount(before.lines);
+      await expect(chips).toHaveCount(before.chips);
+    });
+  }
+
   test("opening stock from a file: the template downloads, a file is read into rows, a bad row is marked before anything is sent (R45)", async ({ page }) => {
     await page.goto("/design/inventory/stock/opening");
     const download = page.waitForEvent("download");
