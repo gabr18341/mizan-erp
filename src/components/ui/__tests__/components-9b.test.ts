@@ -115,3 +115,27 @@ describe("nativeDatePick (m5-1): a day from the platform's picker is checked lik
     expect(nativeDatePick("", { required: true })).toEqual({ value: "", text: "", problem: "required" });
   });
 });
+
+describe("labelHidden: a field inside a table cell keeps its accessible name, the column header shows it", async () => {
+  const { TextInput } = await import("../inputs");
+  const { QuantityInput } = await import("../QuantityInput");
+  const M = { comma: "c", format: "f", grouping: "g", whole: "w", decimals: () => "d" };
+  it("the label is screen-reader only and still names the control", () => {
+    const out = html(h(TextInput, { label: "ملاحظة — سكر", labelHidden: true, value: "", onChange: () => {} }));
+    expect(out).toMatch(/<label for="([^"]+)" class="mz-sr">ملاحظة — سكر<\/label>/);
+    expect(html(h(QuantityInput, { label: "الكمية — سكر", labelHidden: true, value: "", onChange: () => {}, messages: M }))).toContain('class="mz-sr">الكمية — سكر</label>');
+  });
+  it("without it the markup is what the live screens already render", () => {
+    expect(html(h(TextInput, { label: "الاسم", value: "", onChange: () => {} }))).toMatch(/<label for="[^"]+" class="mz-field__label">الاسم<\/label>/);
+  });
+});
+
+describe("DataTable editable: a document's input columns keep a usable width (opt-in)", async () => {
+  const { DataTable } = await import("../DataTable");
+  const rows = [{ id: "a" }];
+  const columns = [{ key: "n", header: "الصنف", kind: "name" as const, cell: () => "سكر" }];
+  it("adds its own class only when asked", () => {
+    expect(html(h(DataTable, { rows, rowKey: (r: { id: string }) => r.id, columns, editable: true }))).toContain('class="mz-table mz-table--dense mz-table--cards mz-table--edit"');
+    expect(html(h(DataTable, { rows, rowKey: (r: { id: string }) => r.id, columns }))).toContain('class="mz-table mz-table--dense mz-table--cards"');
+  });
+});
