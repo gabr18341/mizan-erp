@@ -81,11 +81,16 @@ for (const [size, viewport] of Object.entries(SIZES)) {
             const cs = getComputedStyle(s);
             ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
             const text = s.selectedOptions[0]?.text ?? "";
-            const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+            // the native arrow (appearance: auto) sits inside the box but outside the padding: keep 24px for it
+            const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 24;
             return ctx.measureText(text).width > room ? [text] : [];
           });
         });
         expect(cut).toEqual([]);
+        // and no box in an editable table is squeezed to a sliver by its neighbours (a quantity box keeps room for 8 digits)
+        const thin = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".mz-table--edit input:not([type=checkbox]):not([type=file]), .mz-table--edit select")]
+          .filter((e) => e.offsetParent !== null && e.clientWidth < 96).map((e) => `${e.getAttribute("aria-label")} ${e.clientWidth}`));
+        expect(thin).toEqual([]);
       }
       if (size === "mobile" && !dialog) {
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
