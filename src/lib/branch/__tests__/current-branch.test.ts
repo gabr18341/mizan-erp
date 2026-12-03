@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BRANCH_PARAM, branchParams, currentBranchId, documentBranchId, hrefWithBranch, searchWithBranch } from "../current-branch";
+import { BRANCH_PARAM, branchParams, currentBranchId, documentBranchId, hrefWithBranch, searchWithBranch, shellBranch } from "../current-branch";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -57,5 +57,25 @@ describe("searchWithBranch / hrefWithBranch: the switcher writes ?branch= and ke
     expect(hrefWithBranch("/c/inventory", A)).toBe(`/c/inventory?branch=${A}`);
     expect(hrefWithBranch("/c/inventory/transfers?tab=incoming", A)).toBe(`/c/inventory/transfers?tab=incoming&branch=${A}`);
     expect(hrefWithBranch(`/c/x?branch=${B}`, null)).toBe("/c/x");
+  });
+});
+
+describe("shellBranch: the ONE rule the shell's switcher and the inventory reports share (I1; accounting reads are unchanged)", () => {
+  const active = branches.filter((b) => b.isActive);
+  it("a chosen branch is that branch for everyone", () => {
+    expect(shellBranch({ branch: B }, { allBranches: false, branches })).toEqual({ current: B, shown: B, scope: "branch", allOption: "mine" });
+    expect(shellBranch({ branch: B }, { allBranches: true, branches })).toEqual({ current: B, shown: B, scope: "branch", allOption: "company" });
+  });
+  it("no parameter: an all-branch member reads the whole company", () => {
+    expect(shellBranch({}, { allBranches: true, branches })).toEqual({ current: null, shown: "all", scope: "company", allOption: "company" });
+  });
+  it("no parameter: a member limited to several branches reads all HIS branches (as the accounting reports do), never his first one", () => {
+    expect(shellBranch({}, { allBranches: false, branches: active })).toEqual({ current: null, shown: "all", scope: "mine", allOption: "mine" });
+  });
+  it("no parameter: a member limited to ONE active branch reads that branch, and there is no «all» to offer", () => {
+    expect(shellBranch({}, { allBranches: false, branches: [{ id: B, isActive: true }, { id: C, isActive: false }] })).toEqual({ current: null, shown: B, scope: "branch", allOption: null });
+  });
+  it("an unknown or inactive ?branch= is ignored and reads as no parameter", () => {
+    expect(shellBranch({ branch: C }, { allBranches: false, branches: active })).toEqual({ current: null, shown: "all", scope: "mine", allOption: "mine" });
   });
 });

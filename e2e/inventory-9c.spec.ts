@@ -200,6 +200,40 @@ test.describe("settings controls: pointer, keyboard, pending, refusal (C1)", () 
   });
 });
 
+// I1 (fix round 1): with no ?branch=, the shell and the report say the same scope — the company, all HIS branches, or his one branch
+test.describe("the shell's switcher and the report agree on the scope (I1)", () => {
+  const B1 = "11111111-1111-4111-8111-111111111111";
+  const B2 = "22222222-2222-4222-8222-222222222222";
+  // the report's own branch line (the filter area's «الفرع» entry): it starts with the scope, then the hint
+  const scope = (page: import("@playwright/test").Page) => page.getByRole("main").getByRole("definition").first();
+  test("a member limited to two branches: the switcher says «كل فروعك» and the report reads all his branches", async ({ page }) => {
+    await page.goto("/design/inventory/reports/balances?as=multi");
+    const sw = page.locator("#branch-switcher");
+    await expect(sw).toHaveValue("all");
+    await expect(sw.locator("option:checked")).toHaveText("كل فروعك");
+    await expect(scope(page)).toHaveText(/^كل فروعك /);
+    await sw.selectOption(B2);
+    await expect(page).toHaveURL(new RegExp(`branch=${B2}`));
+    await expect(scope(page)).toHaveText(/^فرع الخرطوم /);
+    await sw.selectOption("all");
+    await expect(page).toHaveURL(/balances\?as=multi$/);
+  });
+  test("a member limited to one branch: the switcher shows that branch, no «all» option, and the report names it", async ({ page }) => {
+    await page.goto("/design/inventory/reports/balances?as=store");
+    const sw = page.locator("#branch-switcher");
+    await expect(sw).toHaveValue(B2);
+    await expect(sw.locator("option")).toHaveText(["فرع الخرطوم"]);
+    await expect(scope(page)).toHaveText(/^فرع الخرطوم /);
+  });
+  test("an all-branch member: «كل الفروع» in the switcher and the whole company in the report", async ({ page }) => {
+    await page.goto("/design/inventory/reports/balances");
+    await expect(page.locator("#branch-switcher")).toHaveValue("all");
+    await expect(page.locator("#branch-switcher option:checked")).toHaveText("كل الفروع");
+    await expect(scope(page)).toHaveText(/^كل الفروع \(الشركة كلها\) /);
+    void B1;
+  });
+});
+
 test.describe("inventory settings (previews)", () => {
   test("the owner: the five permissions by role, a changed one tagged, the negative-stock switch with its one-sentence effect", async ({ page }) => {
     await page.goto("/design/settings/inventory");

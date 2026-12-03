@@ -341,6 +341,10 @@ test.describe("inventory reports, settings and effective permissions (T003 9c, d
     await store.goto(`${w.url}/inventory/reports/valuation`);
     await expect(store.getByRole("note", { name: "تقييم المخزون" })).toBeVisible();
     await expect(store.getByRole("link", { name: "نزّل Excel (CSV)" })).toHaveCount(0);
+    // I1: his one branch, the same in the shell and in the report's scope
+    await store.goto(`${w.url}/inventory/reports/balances`);
+    await expect(store.locator("#branch-switcher")).toHaveValue(w.kh.branch, { timeout: 20_000 });
+    await expect(store.getByRole("main").getByRole("definition").first()).toHaveText(/^فرع الخرطوم /);
     await store.goto(`${w.url}/inventory/reports/write-offs`);
     await expect(store.getByRole("heading", { name: "الإتلاف", exact: true })).toBeVisible();
     await expect(store.getByRole("columnheader", { name: "القيمة", exact: true })).toHaveCount(0);
