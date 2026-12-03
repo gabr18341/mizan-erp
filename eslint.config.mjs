@@ -3,6 +3,10 @@ import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import boundaries from "eslint-plugin-boundaries";
 import jsxA11y from "eslint-plugin-jsx-a11y";
+import { readFileSync } from "node:fs";
+
+// Files that predate the shared-component rule (see the rule below). Only ever remove lines from this file.
+const legacyUiFiles = JSON.parse(readFileSync(new URL("./eslint-legacy-ui-files.json", import.meta.url), "utf8")).map((f) => f.replace(/[[\]]/g, "\\$&"));
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -63,6 +67,27 @@ const eslintConfig = defineConfig([
           patterns: [
             { group: ["@supabase/*"], message: "Only the Repository layer (lib/supabase, features/*/repository.ts) may import Supabase (TRD 08)." },
           ],
+        },
+      ],
+    },
+  },
+  // Standing rule (owner, 2026-12-03; docs/trd/05-frontend.md): screens are composed from the shared components in
+  // src/components/ui. Feature and page files may not use raw button/input/select/textarea/table/dialog (and friends) or
+  // className / style; only the shared library may. Existing screens are on the legacy allowlist, which can only shrink
+  // (src/components/ui/__tests__/ui-rule.test.ts pins it). Migrating them is a dedicated final step.
+  {
+    files: ["src/features/**/*.tsx", "src/app/**/*.tsx"],
+    ignores: legacyUiFiles,
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXOpeningElement[name.name=/^(button|input|select|textarea|table|thead|tbody|tfoot|tr|th|td|dialog|form|label|fieldset|legend)$/]",
+          message: "Use the shared components in src/components/ui instead of raw form, table and dialog elements in feature and page code.",
+        },
+        {
+          selector: "JSXAttribute[name.name=/^(className|style)$/]",
+          message: "No className or style in feature and page code: variants come from the props of the shared components in src/components/ui.",
         },
       ],
     },

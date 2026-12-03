@@ -12,7 +12,12 @@ const VARIANT: Record<Variant, string> = {
 
 type Common = { variant?: Variant; block?: boolean; children: ReactNode };
 type AsLink = Common & { href: string };
-type AsButton = Common & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & { href?: undefined };
+type AsButton = Common & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
+  href?: undefined;
+  /** Request in flight: the button is disabled (no double submit), marked busy, and shows `pendingLabel` when given. */
+  pending?: boolean;
+  pendingLabel?: string;
+};
 
 /** One primary button per screen (design system). Renders a link when `href` is given. */
 export function Button(props: AsLink | AsButton) {
@@ -25,10 +30,10 @@ export function Button(props: AsLink | AsButton) {
       </Link>
     );
   }
-  const { variant, block, children, ...rest } = props;
+  const { variant, block, children, pending, pendingLabel, disabled, ...rest } = props;
   return (
-    <button type="button" className={cls(variant, block)} {...rest}>
-      {children}
+    <button type="button" className={cls(variant, block)} disabled={disabled || pending} aria-busy={pending ? true : undefined} {...rest}>
+      {pending && pendingLabel ? pendingLabel : children}
     </button>
   );
 }

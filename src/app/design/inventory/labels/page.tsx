@@ -2,7 +2,8 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { DesignGate } from "@/components/DesignGate";
-import { Eyebrow } from "@/components/ui/Eyebrow";
+import { Stack } from "@/components/ui/layout";
+import { PageHeader } from "@/components/ui/text";
 import { LabelsPrint } from "@/features/inventory/components/LabelsPrint";
 import { sampleRate } from "../../accounting-sample";
 import { samplePriceLists, sampleLabelEntries } from "../../inventory-sample";
@@ -25,14 +26,10 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
   const t = await getTranslations("inventory.labels");
   return (
     <AppShell data={sampleShell} rate={sampleRate}>
-      <div className="mz-stack mz-stack--lg">
-        <div className="mz-no-print">
-          <Eyebrow>{t("eyebrow")}</Eyebrow>
-          <h1 className="mz-h-page">{t("title")}</h1>
-          <p className="mz-body">{t("intro")}</p>
-        </div>
+      <Stack gap="lg">
+        <PageHeader noPrint eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
         <LabelsPrint companyId={sampleShell.company.id} priceLists={samplePriceLists} preview={{ entries: sampleLabelEntries, layoutId: layout }} />
-      </div>
+      </Stack>
     </AppShell>
   );
 }

@@ -46,6 +46,7 @@
 - خطوط Alexandria وIBM Plex Sans Arabic بـ `next/font/local` (ملفات woff2 في المستودع، subset عربي + لاتيني).
 - `dir="rtl"` على `<html>`؛ استخدام الخصائص المنطقية (`ms-`, `me-`, `ps-`) فقط؛ فحص lint يمنع `ml-/mr-/pl-/pr-` **[قرار تقني]**.
 - الأرقام `font-variant-numeric: tabular-nums` في الجداول والمبالغ.
+- **قاعدة دائمة (قرار المالك 2026-12-03): كل جزء من الواجهة مكوّن قابل لإعادة الاستخدام.** تُركَّب الشاشات من المكونات المشتركة في `src/components/ui/` فقط (أزرار، حقول، جداول بطاقات على الجوال، قوائم، تنبيهات وأخطاء، نوافذ تأكيد ونماذج، رأس صفحة، ترقيم صفحات، شجرة…). ممنوع في ملفات `src/features/**` و`src/app/**` استخدام `<button>/<input>/<select>/<textarea>/<table>/<dialog>` والنماذج الخام ولا `className` ولا `style`؛ التنويعات تأتي من props المكوّن. تُنفَّذ القاعدة بـ ESLint (`no-restricted-syntax` في `eslint.config.mjs`) وتفشل CI عند المخالفة. الملفات القديمة (المحاسبة والمنصة وشاشات كتالوج المخزون كما هي) في قائمة استثناء `eslint-legacy-ui-files.json` التي **لا يجوز أن تكبر أبداً** (يثبّتها `src/components/ui/__tests__/ui-rule.test.ts`)؛ تُرحَّل في خطوة أخيرة مخصصة ثم تُحذف القائمة. دليل المكونات: `src/components/ui/README.md`، ومعرضها في `/design/components`.
 - مكون `<Money value currency />` و`<MoneyInput />` يعتمدان على `src/lib/money` (decimal.js).
 
 ## 5. الأداء على الإنترنت الضعيف

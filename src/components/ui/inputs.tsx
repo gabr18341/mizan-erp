@@ -1,0 +1,75 @@
+import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { Field } from "./Field";
+
+type Base = { label: string; hint?: string; error?: string };
+
+/** Single-line text with its label, hint and error. */
+export function TextInput(props: Base & Omit<InputHTMLAttributes<HTMLInputElement>, "id">) {
+  return <Field {...props} />;
+}
+
+/** A number, code or Latin text typed left-to-right with the numeric keypad. `integer` uses the integer keypad. */
+export function NumberInput({ integer, ...props }: Base & { integer?: boolean } & Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "inputMode" | "dir">) {
+  return <Field {...props} inputMode={integer ? "numeric" : "decimal"} dir="ltr" />;
+}
+
+/** A Latin-script value (code, barcode, English name) typed left-to-right. */
+export function CodeInput(props: Base & Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "dir">) {
+  return <Field {...props} dir="ltr" />;
+}
+
+/** Choose one from `options`, or pass <option> children for grouped or computed lists. */
+export function Select({ options, children, ...props }: Base & { options?: { value: string; label: string }[]; children?: ReactNode } & Omit<SelectHTMLAttributes<HTMLSelectElement>, "id">) {
+  return (
+    <Field as="select" {...props}>
+      {options ? options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>) : children}
+    </Field>
+  );
+}
+
+export function Textarea(props: Base & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id">) {
+  return <Field as="textarea" {...props} />;
+}
+
+/** A switch the user turns on or off; the sentence is its label. `error` shows under it. */
+export function Checkbox({ label, error, ...rest }: { label: ReactNode; error?: string } & Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "children">) {
+  return (
+    <>
+      <label className="mz-check">
+        <input type="checkbox" {...rest} />
+        <span>{label}</span>
+      </label>
+      {error ? <span className="mz-field__hint" role="alert">{error}</span> : null}
+    </>
+  );
+}
+
+/** Two to four short choices side by side (one stock/service choice). `errors` are shown under the group. */
+export function RadioGroup({ legend, name, value, options, onChange, errors, disabled }: {
+  legend: string; name: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void; errors?: (string | undefined)[]; disabled?: boolean;
+}) {
+  return (
+    <fieldset className="mz-field mz-fieldset" disabled={disabled}>
+      <legend className="mz-field__label">{legend}</legend>
+      <div className="mz-seg">
+        {options.map((o) => (
+          <label key={o.value}>
+            <input type="radio" name={name} checked={value === o.value} onChange={() => onChange(o.value)} />
+            {o.label}
+          </label>
+        ))}
+      </div>
+      {errors?.filter(Boolean).map((e, i) => <span key={i} className="mz-field__hint" role="alert">{e}</span>)}
+    </fieldset>
+  );
+}
+
+/** Related controls that can be switched off together (a read-only section). */
+export function Fieldset({ disabled, gap = "md", children }: { disabled?: boolean; gap?: "md" | "lg"; children: ReactNode }) {
+  return <fieldset className={`mz-fieldset mz-stack${gap === "lg" ? " mz-stack--lg" : ""}`} disabled={disabled}>{children}</fieldset>;
+}
+
+/** A bare input inside a table cell (a price). The label is required because the column header is not read with it. */
+export function CellInput({ label, invalid, ...rest }: { label: string; invalid?: boolean } & Omit<InputHTMLAttributes<HTMLInputElement>, "aria-label" | "aria-invalid">) {
+  return <input className="mz-field__input mz-price-input" aria-label={label} aria-invalid={invalid ? true : undefined} dir="ltr" inputMode="decimal" {...rest} />;
+}

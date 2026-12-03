@@ -185,7 +185,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, onClose,
     <Dialog open={open} onClose={onClose} title={t("bulkTitle")} closeLabel={c("cancel")}>
       {step.kind === "confirm" ? (
         <div className="mz-stack">
-          {notice === "refused" && form.error ? <Banner tone="error">{`${t("bulkRefused")} ${form.error}`}</Banner> : null}
+          {notice === "refused" && form.error ? <Banner tone="error">{t("bulkRefused", { message: form.error })}</Banner> : null}
           {notice === "uncertain" ? (
             <Banner tone="warn">
               <span>{t("bulkUncertain")} </span>

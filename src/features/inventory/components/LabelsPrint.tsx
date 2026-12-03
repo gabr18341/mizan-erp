@@ -3,10 +3,14 @@
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { Banner } from "@/components/ui/Banner";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Field } from "@/components/ui/Field";
+import { DataTable } from "@/components/ui/DataTable";
+import { CellInput, NumberInput, Select, TextInput } from "@/components/ui/inputs";
+import { FilterBar, PrintPreview, Row, Stack } from "@/components/ui/layout";
+import { List, ListItem } from "@/components/ui/List";
+import { SrOnly, Text } from "@/components/ui/text";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { chooseSymbology, labelBarcodeValue } from "@/lib/inventory/barcode-encode";
 import { LABEL_LAYOUTS, MAX_LABELS_PER_PRINT, expandLabels, labelsPerPage } from "@/lib/inventory/label-layout";
@@ -14,10 +18,10 @@ import type { LookupResult, PriceListRow } from "@/types/inventory";
 import type { ActionResult } from "@/lib/actions/result";
 import { fmtNum, nameOf } from "./format";
 import { fetchLookup } from "./lookup-client";
-import type { LabelData } from "./LabelSheet";
+import type { LabelData } from "@/components/ui/LabelSheet";
 
 // The print view (SVG barcodes, sheet geometry) is loaded when the page opens, not with the app's first load.
-const LabelSheet = dynamic(() => import("./LabelSheet"), { ssr: false, loading: () => null });
+const LabelSheet = dynamic(() => import("@/components/ui/LabelSheet"), { ssr: false, loading: () => null });
 
 export type LabelEntry = {
   itemUnitId: string;
@@ -108,92 +112,83 @@ export function LabelsPrint({ companyId, priceLists, branchId, preview }: {
   const pageCount = Math.ceil((total + (layout.kind === "sheet" ? skipN : 0)) / labelsPerPage(layout));
 
   return (
-    <div className="mz-stack mz-stack--lg">
+    <Stack gap="lg">
       <Card>
-        <div className="mz-stack mz-no-print">
-          <Field label={t("search")} type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" dir="auto" />
-          {found && !found.ok ? <Banner tone="error">{message(found)}</Banner> : null}
+        <Stack noPrint>
+          <TextInput label={t("search")} type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" dir="auto" />
+          {found && !found.ok ? <Alert tone="error">{message(found)}</Alert> : null}
           {found?.ok ? (
-            found.data.items.length === 0 ? <p className="mz-body">{t("none")}</p> : (
-              <ul className="mz-results">
+            found.data.items.length === 0 ? <Text>{t("none")}</Text> : (
+              <List variant="results">
                 {entriesOf(found.data, locale).map((e) => (
-                  <li key={e.itemUnitId}>
-                    <div className="mz-row">
+                  <ListItem key={e.itemUnitId}>
+                    <Row>
                       <span>{e.name} — {e.unitName}</span>
-                      <span className="mz-code">{e.code}</span>
+                      <Text variant="code">{e.code}</Text>
                       <Button onClick={() => add(e)} disabled={entries.some((x) => x.itemUnitId === e.itemUnitId)}>
-                        {t("add")}<span className="mz-sr"> {e.name} {e.unitName}</span>
+                        {t("add")}<SrOnly> {e.name} {e.unitName}</SrOnly>
                       </Button>
-                    </div>
-                  </li>
+                    </Row>
+                  </ListItem>
                 ))}
-              </ul>
+              </List>
             )
           ) : null}
-        </div>
+        </Stack>
       </Card>
 
       <Card>
-        <div className="mz-stack mz-no-print">
-          {failed ? <Banner tone="error">{failed}</Banner> : null}
-          {entries.length === 0 ? <p className="mz-body">{t("empty")}</p> : (
-            <div className="mz-table-wrap">
-              <table className="mz-table mz-table--dense mz-table--cards">
-                <thead>
-                  <tr>
-                    <th scope="col">{t("columns.item")}</th>
-                    <th scope="col">{t("columns.unit")}</th>
-                    <th scope="col">{t("columns.price")}</th>
-                    <th scope="col">{t("qty")}</th>
-                    <th scope="col"><span className="mz-sr">{t("remove")}</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {entries.map((e) => (
-                    <tr key={e.itemUnitId}>
-                      <td className="mz-col-name">{e.name} <span className="mz-code">{e.code}</span></td>
-                      <td data-label={t("columns.unit")}>{e.unitName}</td>
-                      <td data-label={t("columns.price")}>{e.price === null ? t("noPrice") : <bdi dir="ltr">{fmtNum(e.price)} SDG</bdi>}</td>
-                      <td data-label={t("qty")}>
-                        <input className="mz-field__input mz-price-input" dir="ltr" inputMode="numeric" aria-label={`${t("qty")} — ${e.name} ${e.unitName}`}
-                          value={e.qty} onChange={(ev) => setEntries((cur) => cur.map((x) => (x.itemUnitId === e.itemUnitId ? { ...x, qty: ev.target.value } : x)))} />
-                      </td>
-                      <td>
-                        <Button variant="ghost" onClick={() => setEntries((cur) => cur.filter((x) => x.itemUnitId !== e.itemUnitId))}>
-                          {t("remove")}<span className="mz-sr"> {e.name} {e.unitName}</span>
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+        <Stack noPrint>
+          {failed ? <Alert tone="error">{failed}</Alert> : null}
+          {entries.length === 0 ? <Text>{t("empty")}</Text> : (
+            <DataTable
+              rows={entries}
+              rowKey={(e) => e.itemUnitId}
+              columns={[
+                { key: "item", header: t("columns.item"), kind: "name", cell: (e) => <>{e.name} <Text variant="code">{e.code}</Text></> },
+                { key: "unit", header: t("columns.unit"), cell: (e) => e.unitName },
+                { key: "price", header: t("columns.price"), cell: (e) => (e.price === null ? t("noPrice") : <bdi dir="ltr">{fmtNum(e.price)} SDG</bdi>) },
+                {
+                  key: "qty", header: t("qty"),
+                  cell: (e) => (
+                    <CellInput label={`${t("qty")} — ${e.name} ${e.unitName}`} inputMode="numeric" value={e.qty}
+                      onChange={(ev) => setEntries((cur) => cur.map((x) => (x.itemUnitId === e.itemUnitId ? { ...x, qty: ev.target.value } : x)))} />
+                  ),
+                },
+                {
+                  key: "remove", header: t("remove"), kind: "actions",
+                  cell: (e) => (
+                    <Button variant="ghost" onClick={() => setEntries((cur) => cur.filter((x) => x.itemUnitId !== e.itemUnitId))}>
+                      {t("remove")}<SrOnly> {e.name} {e.unitName}</SrOnly>
+                    </Button>
+                  ),
+                },
+              ]}
+            />
           )}
-          {undrawable.length > 0 ? <Banner tone="warn">{t("undrawable", { items: undrawable.map((e) => e.name).join("، ") })}</Banner> : null}
-          <div className="mz-filters">
-            <Field as="select" label={t("priceList")} value={listId} onChange={(e) => changeList(e.target.value)} disabled={busy}>
-              {lists.map((l) => <option key={l.id} value={l.id}>{nameOf(l, locale)}</option>)}
-            </Field>
-            <Field as="select" label={t("layout")} value={layoutId} onChange={(e) => setLayoutId(e.target.value)}>
-              {Object.values(LABEL_LAYOUTS).map((l) => <option key={l.id} value={l.id}>{t(`layouts.${l.id}`)}</option>)}
-            </Field>
+          {undrawable.length > 0 ? <Alert tone="warning">{t("undrawable", { items: undrawable.map((e) => e.name).join("، ") })}</Alert> : null}
+          <FilterBar>
+            <Select label={t("priceList")} value={listId} onChange={(e) => changeList(e.target.value)} disabled={busy}
+              options={lists.map((l) => ({ value: l.id, label: nameOf(l, locale) }))} />
+            <Select label={t("layout")} value={layoutId} onChange={(e) => setLayoutId(e.target.value)}
+              options={Object.values(LABEL_LAYOUTS).map((l) => ({ value: l.id, label: t(`layouts.${l.id}`) }))} />
             {layout.kind === "sheet" ? (
-              <Field label={t("skip")} value={skip} onChange={(e) => setSkip(e.target.value)} inputMode="numeric" dir="ltr" hint={t("skipHint", { max: labelsPerPage(layout) - 1 })} />
+              <NumberInput integer label={t("skip")} value={skip} onChange={(e) => setSkip(e.target.value)} hint={t("skipHint", { max: labelsPerPage(layout) - 1 })} />
             ) : null}
-          </div>
-          <p className="mz-body" data-testid="label-summary">{t("summary", { labels: total, pages: pageCount })}</p>
-          {total >= MAX_LABELS_PER_PRINT ? <Banner tone="info">{t("capped", { max: MAX_LABELS_PER_PRINT })}</Banner> : null}
-          <div className="mz-row">
+          </FilterBar>
+          <Text testId="label-summary">{t("summary", { labels: total, pages: pageCount })}</Text>
+          {total >= MAX_LABELS_PER_PRINT ? <Alert tone="info">{t("capped", { max: MAX_LABELS_PER_PRINT })}</Alert> : null}
+          <Row>
             <Button variant="primary" onClick={() => window.print()} disabled={total === 0}>{t("print")}</Button>
-          </div>
-        </div>
+          </Row>
+        </Stack>
       </Card>
 
       {total > 0 ? (
-        <div className="mz-label-preview">
+        <PrintPreview>
           <LabelSheet layout={layout} labels={labels} skip={layout.kind === "sheet" ? skipN : 0} />
-        </div>
+        </PrintPreview>
       ) : null}
-    </div>
+    </Stack>
   );
 }
