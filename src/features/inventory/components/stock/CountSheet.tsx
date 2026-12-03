@@ -85,7 +85,6 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
    * second scan that arrives before the first one's batches does not lose either (I-6).
    */
   async function jump(item: LookupItem | null) {
-    search.setQuery("");
     if (!item) return;
     const label = locale === "en" && item.nameEn ? item.nameEn : item.nameAr;
     const onSheet = lines.filter((l) => l.itemId === item.id);
@@ -205,8 +204,8 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
             <Text testId="count-progress">{t("progress", { counted: progress.counted, total: progress.total })}</Text>
             {editable ? (
               <ItemPicker label={tc("addItem")} hint={tc("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
-                onPick={(o) => void jump(search.byId(o.id))}
-                onEnter={(code) => void search.exact(code).then(jump)}
+                onPick={(o) => { search.setQuery(""); void jump(search.byId(o.id)); }}
+                onEnter={(code) => search.enter(code, (it) => void jump(it))}
                 loading={search.loading} loadingLabel={tc("searching")} emptyLabel={tc("noItem")} countLabel={ui.pickerCount} />
             ) : null}
             <TextInput label={t("find")} type="search" value={filter} onChange={(e) => setFilter(e.target.value)} hint={t("showing", { shown: shown.length, total: matching.length })} />

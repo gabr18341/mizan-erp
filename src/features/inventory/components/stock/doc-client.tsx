@@ -4,7 +4,7 @@
 // ItemPicker, an item's batches in a warehouse, warnings with the "not available" wording of a replay.
 
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { PickerOption } from "@/components/ui/ItemPicker";
@@ -60,7 +60,12 @@ export function DocWarnings({ data, warnings }: { data: unknown; warnings: Warni
 
 /** Debounced item search for ItemPicker (item_lookup through /api/inventory/lookup, scoped to the document's branch). */
 export function useItemSearch(companyId: string, branchId: string | null) {
-  const [query, setQuery] = useState("");
+  const [query, setQueryState] = useState("");
+  // every keystroke (or scanner burst) moves this on: a code's lookup clears the box only if nothing was typed since its Enter (I-6)
+  const typed = useRef(0);
+  const setQuery = useCallback((q: string) => { typed.current += 1; setQueryState(q); }, []);
+  // Enter lookups run at once but hand their items over in the order the codes were entered
+  const queue = useRef<Promise<void>>(Promise.resolve());
   const [items, setItems] = useState<LookupItem[]>([]);
   const [loading, setLoading] = useState(false);
   const locale = useLocale();
@@ -86,7 +91,20 @@ export function useItemSearch(companyId: string, branchId: string | null) {
     if (!r?.ok) return null;
     return r.data.items.find((i) => i.match === "barcode" || i.match === "code") ?? (r.data.items.length === 1 ? r.data.items[0] : null);
   }
-  return { query, setQuery, items: visible, options, loading, exact, byId: (id: string) => items.find((i) => i.id === id) ?? null };
+  /**
+   * A typed or scanned code confirmed with Enter: looked up now; `use` gets the item (or null) after every earlier Enter's item, so two
+   * fast scans are added in scan order. The box is cleared then only if nothing was typed since this Enter: a second code typed meanwhile
+   * stays, to be looked up on its own Enter (I-6).
+   */
+  function enter(code: string, use: (item: LookupItem | null) => void) {
+    const at = typed.current;
+    const found = exact(code);
+    queue.current = queue.current.then(() => found).then((item) => {
+      if (typed.current === at) setQueryState("");
+      use(item);
+    }).catch(() => undefined);
+  }
+  return { query, setQuery, items: visible, options, loading, exact, enter, byId: (id: string) => items.find((i) => i.id === id) ?? null };
 }
 
 /** An item's batches (with quantities) in one warehouse: GET /api/inventory/item-stock. Null when it cannot be read. */

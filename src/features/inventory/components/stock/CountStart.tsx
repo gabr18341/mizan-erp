@@ -86,8 +86,8 @@ export function CountStart({ companyId, warehouses, branchNames, categories, def
         {scope === "items" ? (
           <Stack>
             <ItemPicker label={tc("addItem")} hint={tc("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
-              onPick={(o) => { if (!items.some((i) => i.id === o.id)) setItems([...items, { id: o.id, label: o.primary }]); search.setQuery(""); }}
-              onEnter={(q) => void search.exact(q).then((it) => { if (it && !items.some((i) => i.id === it.id)) setItems([...items, { id: it.id, label: nameOf(it, locale) }]); search.setQuery(""); })}
+              onPick={(o) => { setItems((cur) => (cur.some((i) => i.id === o.id) ? cur : [...cur, { id: o.id, label: o.primary }])); search.setQuery(""); }}
+              onEnter={(q) => search.enter(q, (it) => { if (it) setItems((cur) => (cur.some((i) => i.id === it.id) ? cur : [...cur, { id: it.id, label: nameOf(it, locale) }])); })}
               loading={search.loading} loadingLabel={tc("searching")} emptyLabel={tc("noItem")} countLabel={ui.pickerCount} />
             {items.length ? (
               <List variant="chips">

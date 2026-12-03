@@ -67,7 +67,6 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
   function add(item: LookupItem | null) {
     if (!item) return;
     const line = lineFor(item, locale);
-    search.setQuery("");
     onChange((cur) => [...cur, line]);
     void loadBatches(line.key, item.id, warehouseId);
   }
@@ -100,7 +99,7 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
   return (
     <Stack>
       <ItemPicker label={tc("addItem")} hint={tc("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
-        onPick={(o) => void add(search.byId(o.id))} onEnter={(q) => void search.exact(q).then(add)} loading={search.loading}
+        onPick={(o) => { search.setQuery(""); add(search.byId(o.id)); }} onEnter={(q) => search.enter(q, add)} loading={search.loading}
         loadingLabel={tc("searching")} emptyLabel={tc("noItem")} countLabel={ui.pickerCount} disabled={disabled || !branchId} inputRef={pickerRef} />
       {lines.length > 0 ? (
         <DataTable editable label={label} rows={lines} rowKey={(l) => l.key}
