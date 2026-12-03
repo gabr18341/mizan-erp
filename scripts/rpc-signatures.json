@@ -198,6 +198,12 @@
     "security_definer": true
   },
   {
+    "name": "my_effective_permissions",
+    "args": "p_company_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "onboarding_create_company",
     "args": "p_payload jsonb",
     "returns": "jsonb",
@@ -422,6 +428,12 @@
   {
     "name": "stock_transfer_cancel",
     "args": "p_company_id uuid, p_transfer_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_transfer_destinations",
+    "args": "p_company_id uuid",
     "returns": "jsonb",
     "security_definer": true
   },

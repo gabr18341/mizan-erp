@@ -1428,14 +1428,14 @@ isOneToOne: false
                   ]
                 },"units": {
                   Row: {
-                    "company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"updated_at": string,"updated_by": string | null
+                    "allows_fractions": boolean,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "allows_fractions"?: boolean,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "allows_fractions"?: boolean,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1703,6 +1703,9 @@ isOneToOne: false
 "member_update":
 { Args: { "p_company_id": string,"p_member_id": string,"p_patch": Json }; Returns: Json
                            },
+"my_effective_permissions":
+{ Args: { "p_company_id": string }; Returns: Json
+                           },
 "onboarding_create_company":
 { Args: { "p_payload": Json }; Returns: Json
                            },
@@ -1816,6 +1819,9 @@ isOneToOne: false
                            },
 "stock_transfer_cancel":
 { Args: { "p_company_id": string,"p_reason"?: string,"p_transfer_id": string }; Returns: Json
+                           },
+"stock_transfer_destinations":
+{ Args: { "p_company_id": string }; Returns: Json
                            },
 "stock_transfer_receive":
 { Args: { "p_approval"?: Json,"p_company_id": string,"p_lines": Json,"p_transfer_id": string }; Returns: Json

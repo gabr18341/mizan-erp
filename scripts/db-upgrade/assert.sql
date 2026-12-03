@@ -466,6 +466,17 @@ begin
     raise exception 'upgrade: the write-off tables should be empty after an upgrade (nothing is backfilled)';
   end if;
 
+  -- T003 Task 9c (O22, BACKFILL T003-12): the seeded continuous units allow fractions, piece and carton do not (the company has no stored
+  -- quantity, so no other unit is switched on); the backfill writes one audited update per switched unit
+  if (select string_agg(name_ar || '=' || allows_fractions::text, ',' order by name_ar) from public.units where company_id = v_c)
+     is distinct from 'جرام=true,حبة=false,كرتونة=false,كيلو=true,لتر=true' then
+    raise exception 'upgrade: units.allows_fractions after the backfill: %',
+      (select string_agg(name_ar || '=' || allows_fractions::text, ',' order by name_ar) from public.units where company_id = v_c);
+  end if;
+  if (select count(*) from audit.log where company_id = v_c and table_name = 'units' and action = 'update') <> 3 then
+    raise exception 'upgrade: the allows_fractions backfill should be 3 audited unit updates';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
@@ -479,5 +490,5 @@ select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::t
            || coalesce((select string_agg(id::text || rate::text, ',' order by id) from public.exchange_rates), '')
            || coalesce((select string_agg(id::text || name_ar || is_default::text || is_active::text, ',' order by id)
                           from public.price_lists), '')
-           || coalesce((select string_agg(id::text || name_ar || company_id::text, ',' order by id) from public.units), '')
+           || coalesce((select string_agg(id::text || name_ar || company_id::text || allows_fractions::text, ',' order by id) from public.units), '')
            || (select count(*)::text from audit.log)) as fingerprint;

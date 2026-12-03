@@ -188,16 +188,18 @@ end $$;
 create or replace function tests.test_ur_08_transfer_destinations()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.ur_new('ur8@x.test'); c uuid := tests.tr_k(r, 'company'); v jsonb; v_x uuid;
+  r jsonb := tests.ur_new('ur8@x.test'); c uuid := tests.tr_k(r, 'company'); v jsonb; v_x uuid; v_s uuid := tests.create_user('ur8.stranger@x.test'); v_exp text;
 begin
   perform tests.set_claims(tests.tr_k(r, 'user'));
   v_x := (public.warehouse_upsert(c, jsonb_build_object('branch_id', tests.tr_k(r, 'b'), 'code', 'WX', 'name_ar', 'مخزن موقوف')) ->> 'id')::uuid;
   perform public.warehouse_upsert(c, jsonb_build_object('id', v_x, 'branch_id', tests.tr_k(r, 'b'), 'code', 'WX', 'name_ar', 'مخزن موقوف', 'is_active', false));
+  perform tests.as_postgres();
+  select string_agg(w.code, ',' order by w.code) into v_exp from public.warehouses w where w.company_id = c and w.kind = 'normal' and w.is_active;
   -- the storekeeper limited to the main branch sees the warehouse of branch B (RLS does not show it to him)
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   v := public.stock_transfer_destinations(c);
   return next is((select string_agg(x ->> 'code', ',' order by x ->> 'code') from jsonb_array_elements(v -> 'warehouses') x),
-    (select string_agg(w.code, ',' order by w.code) from public.warehouses w where w.company_id = c and w.kind = 'normal' and w.is_active),
+    v_exp,
     'a branch-limited storekeeper gets every active normal warehouse of the company (no transit, no inactive)');
   return next ok(exists (select 1 from jsonb_array_elements(v -> 'warehouses') x where x ->> 'id' = tests.tr_k(r, 'wb')::text and x ->> 'branch_name' = 'فرع ب'),
     '... including WB of branch B with its branch name');
@@ -207,7 +209,7 @@ begin
   perform tests.as_user(tests.tr_k(r, 'cash_u'));
   return next is(tests.inv_err(format($q$select public.stock_transfer_destinations(%L)$q$, c)) ->> 'code', 'INSUFFICIENT_PERMISSION',
     'a cashier (no inventory.transfer) is refused');
-  perform tests.as_user(tests.create_user('ur8.stranger@x.test'));
+  perform tests.as_user(v_s);
   return next is(tests.inv_err(format($q$select public.stock_transfer_destinations(%L)$q$, c)) ->> 'code', 'NOT_A_MEMBER', 'a stranger is refused');
 end $$;
 
@@ -215,7 +217,7 @@ end $$;
 create or replace function tests.test_ur_09_my_effective_permissions()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.ur_new('ur9@x.test'); c uuid := tests.tr_k(r, 'company'); v jsonb;
+  r jsonb := tests.ur_new('ur9@x.test'); c uuid := tests.tr_k(r, 'company'); v jsonb; v_s uuid := tests.create_user('ur9.stranger@x.test');
 begin
   perform tests.set_claims(tests.tr_k(r, 'user'));
   perform public.role_override_set(c, 'branch_manager', 'inventory.items.manage', true);
@@ -228,6 +230,7 @@ begin
   return next ok((v -> 'permissions') ? 'inventory.items.manage', 'a granted override is in');
   return next ok(not ((v -> 'permissions') ? 'inventory.cost.view'), 'a revoked default is out');
   return next ok((v -> 'permissions') ? 'inventory.adjust', 'role defaults are in');
+  perform tests.as_postgres();
   return next is((select count(*)::int from jsonb_array_elements_text(v -> 'permissions') x
                    where not private.role_grants(c, 'branch_manager', x)), 0, 'every key is one the role holds after overrides');
   return next is(jsonb_array_length(v -> 'permissions'),
@@ -237,6 +240,6 @@ begin
   v := public.my_effective_permissions(c);
   return next is(v -> 'all_branches', 'false'::jsonb, 'a branch-limited member: all_branches false');
   return next is(v -> 'branch_ids', jsonb_build_array(tests.tr_k(r, 'main')), '... and his one branch');
-  perform tests.as_user(tests.create_user('ur9.stranger@x.test'));
+  perform tests.as_user(v_s);
   return next is(tests.inv_err(format($q$select public.my_effective_permissions(%L)$q$, c)) ->> 'code', 'NOT_A_MEMBER', 'a stranger is refused');
 end $$;
