@@ -32,6 +32,9 @@ async function Inventory({ params, searchParams }: { params: Promise<{ companyId
     ...(canOpen(shell, "transfers") ? [{ key: "transfers", href: "transfers" }, { key: "writeOffs", href: "write-offs" }] : []),
     ...(canOpen(shell, "counts") ? [{ key: "counts", href: "counts" }] : []),
     ...(canOpen(shell, "opening") ? [{ key: "opening", href: "opening" }] : []),
+    // the inventory reports (T003 9c): quantities for every inventory member, the valuation only with inventory.cost.view (its page decides)
+    { key: "reports", href: "reports" },
+    { key: "settings", href: `/${companyId}/settings/inventory` },
   ];
   return (
     <div className="mz-stack mz-stack--lg">
@@ -44,7 +47,7 @@ async function Inventory({ params, searchParams }: { params: Promise<{ companyId
         {sections.map(({ key, href }) => (
           <Card key={key}>
             <h2 className="mz-h-feature">
-              <Link className="mz-link" href={hrefWithBranch(`/${companyId}/inventory/${href}`, currentBranchId(sp, shell.branches))}>{t(`sections.${key}`)}</Link>
+              <Link className="mz-link" href={hrefWithBranch(href.startsWith("/") ? href : `/${companyId}/inventory/${href}`, currentBranchId(sp, shell.branches))}>{t(`sections.${key}`)}</Link>
             </h2>
             <p className="mz-body">{t(`sections.${key}Desc`)}</p>
           </Card>

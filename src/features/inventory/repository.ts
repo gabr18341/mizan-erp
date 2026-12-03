@@ -4,6 +4,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
+import type { ReportRpc } from "@/lib/inventory/reports";
 import type {
   BranchPriceDetail, CategoryRow, Currency, ItemCost, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemListRow, ItemPriceDetail,
   ItemUnitDetail, PriceListRow, TaxOption, UnitRow,
@@ -621,3 +622,63 @@ function scopeOf(raw: unknown): CountScope {
 }
 
 export type StockRepo = typeof stockRepo;
+
+// ====================================================================== inventory reports (T003 Task 9c)
+// The ten report RPCs of migration 11, one call each with (p_company_id, p_filters). The RPC authorizes, scopes the branches to the
+// caller and drops the cost keys for a member without inventory.cost.view; the valuation is not called for him at all (service).
+export const reportRepo = {
+  run: (rpc: ReportRpc, companyId: string, filters: Json) => call((db) => db.rpc(rpc, { p_company_id: companyId, p_filters: filters })),
+
+  /** The item of a code typed in a report filter (case-insensitive, exact): id and names, read under RLS. */
+  async itemByCode(companyId: string, code: string): Promise<{ id: string; code: string; nameAr: string; nameEn: string | null } | null> {
+    const db = await createServerClient();
+    const pattern = code.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const { data, error } = await db.from("items").select("id,code,name_ar,name_en").eq("company_id", companyId).ilike("code", pattern).limit(2);
+    if (error) readFailed("items", error);
+    const hit = (data ?? []).find((i) => i.code.toLowerCase() === code.toLowerCase());
+    return hit ? { id: hit.id, code: hit.code, nameAr: hit.name_ar, nameEn: hit.name_en } : null;
+  },
+
+  /** companies.settings.allow_negative_stock (absent = true, D2): every member reads the company row under RLS. */
+  async negativeStockAllowed(companyId: string): Promise<boolean> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("settings").eq("id", companyId).maybeSingle();
+    if (error) readFailed("companies", error);
+    return (data?.settings as { allow_negative_stock?: unknown } | null)?.allow_negative_stock !== false;
+  },
+};
+export type ReportRepo = typeof reportRepo;
+
+// ====================================================================== inventory settings (T003 9c)
+/** The five permissions a company may override per role (role_override_set's whitelist, owner only). */
+export const OVERRIDABLE_PERMISSIONS = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve"] as const;
+
+export const settingsRepo = {
+  /**
+   * The roles, their default grant of each overridable permission, and the company's overrides. The overrides are readable only with
+   * settings.manage (RLS): call this for such a member only (another member would read the defaults alone and be misled).
+   */
+  async permissionMatrix(companyId: string): Promise<{ roles: { code: string; nameAr: string; nameEn: string | null }[]; defaults: { role: string; permission: string }[]; overrides: { role: string; permission: string; granted: boolean }[] }> {
+    const db = await createServerClient();
+    const keys = [...OVERRIDABLE_PERMISSIONS];
+    const [roles, defaults, overrides] = await Promise.all([
+      db.from("roles").select("code,name_ar,name_en"),
+      db.from("role_permissions").select("role_code,permission").in("permission", keys),
+      db.from("company_role_overrides").select("role_code,permission,granted").eq("company_id", companyId).in("permission", keys),
+    ]);
+    if (roles.error) readFailed("roles", roles.error);
+    if (defaults.error) readFailed("role_permissions", defaults.error);
+    if (overrides.error) readFailed("company_role_overrides", overrides.error);
+    return {
+      roles: (roles.data ?? []).map((r) => ({ code: r.code, nameAr: r.name_ar, nameEn: r.name_en })),
+      defaults: (defaults.data ?? []).map((d) => ({ role: d.role_code, permission: d.permission })),
+      overrides: (overrides.data ?? []).map((o) => ({ role: o.role_code, permission: o.permission, granted: o.granted })),
+    };
+  },
+  roleOverrideSet: (companyId: string, role: string, permission: string, granted: boolean) =>
+    call((db) => db.rpc("role_override_set", { p_company_id: companyId, p_role: role, p_permission: permission, p_granted: granted })),
+  /** companies.settings.allow_negative_stock through company_update_settings (validated key, owner only, audited by the companies trigger). */
+  setNegativeStock: (companyId: string, allowed: boolean) =>
+    call((db) => db.rpc("company_update_settings", { p_company_id: companyId, p_settings: { allow_negative_stock: allowed } })),
+};
+export type SettingsRepo = typeof settingsRepo;

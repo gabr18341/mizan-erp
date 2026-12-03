@@ -28,6 +28,7 @@ All components are RTL-correct (logical CSS properties), keep 44 px touch target
 | `FilterBar` | | filter controls in an auto-fit grid |
 | `StickyBar` | | save bar kept in view above the bottom nav |
 | `NoPrint` / `PrintPreview` | | hide on paper / scaled on-screen preview of a print layout |
+| `PrintOnly` | | shown on paper only (a report's print header); hidden on screen (`mz-print-only`) |
 
 ```tsx
 <Stack gap="lg"><PageHeader title="…" /><Card><Row><Button variant="primary">…</Button></Row></Card></Stack>
@@ -120,3 +121,21 @@ localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }
 ## Formatting, one place each
 Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/one/two/few/many/other). Money: `Amount`
 (client-safe, strings only). Numbers and quantities: `fmtNum` / `fmtRate` (`format-lite`), never `decimal.js` in a client bundle.
+
+## Reports and settings (T003 9c)
+- `DateFilter { label, name, defaultValue, hint?, error?, min?, max? }` (client): a date of a GET filter form. It starts from the URL's value
+  (ISO) and keeps its own state; the visible field is submitted under `name` as typed (day/month/year), so the form works before
+  JavaScript loads and the URL keeps the filter. The server reads the text with `filterDate` (`@/lib/inventory/reports`: ISO or
+  day/month/year, Arabic-Indic digits too). Gallery: «تصفية تقرير (DateFilter) وطباعته (PrintAction)».
+- `DateInput` gained `textName?` (the visible field carries the name; no hidden ISO input; exclusive with `name`) and the m5-3 fix:
+  the typed text is shown while it is there (`shown = typed ? typed.text : isoToDisplay(value)`), so a parent that applies `onChange`
+  later (a transition, a URL-driven filter) does not bring the old date back meanwhile; a different value from the parent still
+  replaces the typed text. Gallery: «تاريخ بأب متأخر». Default behaviour otherwise unchanged.
+- `PrintAction { label, pageCss? }` (client): the print button of a report page. While the page is shown it puts `mz-print-report` on
+  `<html>` and one `@page` rule (A4 landscape, `REPORT_PAGE_CSS`) through `usePrintScope`, removed when the page is hidden or unmounted,
+  so nothing leaks into another page's printout. Print-only styles live under `html.mz-print-report` (src/styles/app.css).
+- Report screens: `Form action={path}` (a GET form), `FilterBar` of shared inputs with `defaultValue` + `name`, `HiddenInput` for the
+  shell's `?branch=`, `DataTable footer` for the server's totals, `Pagination` for `after`, `DownloadLink` for the CSV route,
+  `Restricted` for the cost-only report, `EmptyState` / `LoadingState`, `Alert` for the cap («تظهر أول N سطر»).
+- Settings: `CellCheckbox` (one per role and permission, accessible name «permission — role»), `Switch`, `Tag` («معدّلة لشركتك»),
+  `LiveStatus` (the confirmation), `Restricted` (the roles table for a member who may not read the overrides).

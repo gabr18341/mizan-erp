@@ -569,7 +569,69 @@
       "revoke": "Revoke",
       "revokeConfirm": "Revoke this device? It cannot sell until it is registered again.",
       "revoked": "Device revoked"
-    }
+    },
+    "inventory": {
+      "title": "Inventory settings",
+      "eyebrow": "Settings",
+      "intro": "Who sees cost and manages items and prices in your company, and whether stock may go below zero.",
+      "ownerOnly": "Only the owner changes these settings. Every change is kept in the audit log.",
+      "permissions": {
+        "title": "Permissions by role",
+        "intro": "Tick a box to give the role the permission in your company. The owner always holds every permission.",
+        "restricted": "The role permissions table is shown to the owner only.",
+        "changed": "Changed for your company",
+        "notApplicable": "—",
+        "cell": "{permission} — {role}",
+        "saved": "{granted, select, true {Granted} other {Removed}} “{permission}” {granted, select, true {to} other {from}} {role}.",
+        "perms": {
+          "inventory_cost_view": {
+            "label": "See cost",
+            "desc": "Cost and value in items and reports."
+          },
+          "inventory_items_manage": {
+            "label": "Manage items",
+            "desc": "Items, units, categories and import (branch manager only)."
+          },
+          "inventory_prices_manage": {
+            "label": "Manage prices",
+            "desc": "Price lists, branch prices and percentage updates (branch manager only)."
+          },
+          "pos_price_override": {
+            "label": "Change the price at the till",
+            "desc": "Sell at another price than the list's."
+          },
+          "sales_discount_approve": {
+            "label": "Approve discounts",
+            "desc": "A discount above the allowed limit."
+          }
+        }
+      },
+      "negative": {
+        "title": "Negative stock",
+        "label": "Allow negative stock",
+        "hint": "When off, any issue (a sale, a transfer, a write-off) above the stock on hand is refused with “not enough stock”; counts and undoing opening stock are not affected.",
+        "on": "Allowed: stock is issued even beyond the balance, with a warning.",
+        "off": "Not allowed: an issue beyond the balance is refused.",
+        "savedOn": "Negative stock is now allowed.",
+        "savedOff": "Negative stock is now not allowed."
+      },
+      "mine": {
+        "title": "Your inventory permissions",
+        "none": "Your role has no inventory permission.",
+        "intro": "What your role may do in your company now (after the owner's changes).",
+        "keys": {
+          "inventory_transfer": "Transfers and write-off drafts",
+          "inventory_count": "Counts",
+          "inventory_count_post": "Post counts",
+          "inventory_adjust": "Approve write-offs and shortages",
+          "inventory_opening": "Opening stock",
+          "inventory_cost_view": "See cost",
+          "inventory_items_manage": "Manage items",
+          "inventory_prices_manage": "Manage prices"
+        }
+      }
+    },
+    "inventoryDesc": "Who sees cost and manages items and prices in your company, and whether stock may go below zero."
   },
   "admin": {
     "eyebrow": "Platform admin",
@@ -1059,6 +1121,24 @@
     "opening": {
       "unitCost": "Unit cost",
       "value": "Opening stock value: SDG {value}"
+    },
+    "reports": {
+      "valuationTitle": "Stock valuation at cost",
+      "avgCost": "Average cost",
+      "value": "Value",
+      "unitCost": "Unit cost",
+      "costAmount": "Cost",
+      "costDiff": "Cost difference",
+      "rounding": "Rounding",
+      "totalValue": "Stock value",
+      "inTransitValue": "In transit (outside the items' value): SDG {value}",
+      "exact": "The value equals the inventory account's balance in the books (every warehouse of the company).",
+      "approx": "A partial scope: value = quantity × average cost, rounded — not the account balance.",
+      "now": "The value now — valuation as of a past date is not available.",
+      "gainValue": "Gain value",
+      "lossValue": "Loss value",
+      "netValue": "Net",
+      "woValue": "Net written-off value"
     }
   },
   "inventory": {
@@ -1085,7 +1165,11 @@
       "writeOffs": "Write-offs",
       "writeOffsDesc": "Damaged, expired and lost, with approval",
       "opening": "Opening stock",
-      "openingDesc": "Starting quantities and their cost"
+      "openingDesc": "Starting quantities and their cost",
+      "reports": "Reports",
+      "reportsDesc": "Balances, item card, expiry, slow-moving, count differences and write-offs.",
+      "settings": "Inventory settings",
+      "settingsDesc": "Who sees cost and manages items and prices, and whether stock may go negative."
     },
     "lookup": {
       "title": "Search results",
@@ -1842,6 +1926,212 @@
     },
     "dialog": {
       "stalled": "No answer yet. The request may or may not have gone through: you can close this window, and check the result before you try again."
+    }
+  },
+  "inventoryReports": {
+    "eyebrow": "Inventory",
+    "title": "Inventory reports",
+    "intro": "Stock balances, item movements and alerts in one place. Each report shows your branches only, exports to Excel and prints.",
+    "open": "Open the report",
+    "kinds": {
+      "balances": {
+        "title": "Stock balances",
+        "desc": "The quantity of each item in each warehouse and batch, in the base and display units."
+      },
+      "valuation": {
+        "title": "Stock valuation",
+        "desc": "The value of the stock now, per item and in total."
+      },
+      "item-card": {
+        "title": "Item card",
+        "desc": "Every movement of one item in a period, with the balance after each."
+      },
+      "low-stock": {
+        "title": "Below minimum",
+        "desc": "Items whose stock fell below their minimum, and by how much."
+      },
+      "expiry": {
+        "title": "Expiry",
+        "desc": "Expired batches and batches close to expiry, the earliest first."
+      },
+      "negative-stock": {
+        "title": "Negative balances",
+        "desc": "Where more was sold or issued than there was, per warehouse and batch."
+      },
+      "in-transit": {
+        "title": "Goods in transit",
+        "desc": "Sent transfers not yet received, and their quantities by item."
+      },
+      "slow-moving": {
+        "title": "Slow-moving items",
+        "desc": "Items in stock that have not sold for a number of days."
+      },
+      "count-differences": {
+        "title": "Count differences",
+        "desc": "Gains and losses of posted counts."
+      },
+      "write-offs": {
+        "title": "Write-offs",
+        "desc": "What was written off and what was reversed, by reason."
+      }
+    },
+    "filters": {
+      "label": "Filters",
+      "branch": "Branch",
+      "branchAll": "All branches (the whole company)",
+      "branchMine": "All your branches",
+      "branchHint": "Change the branch with the choice at the top of the page.",
+      "warehouse": "Warehouse",
+      "warehouseAll": "All warehouses",
+      "warehouseInactive": "{name} (stopped)",
+      "category": "Category",
+      "categoryAll": "All categories",
+      "categoryHint": "Includes its sub-categories.",
+      "item": "Item code",
+      "itemHint": "Type the item's code as on its card.",
+      "itemRequiredHint": "The item card is for one item: type its code.",
+      "from": "From",
+      "to": "To",
+      "windowHint": "Without dates: from the start of the fiscal year to today.",
+      "days": "Days",
+      "daysExpiryHint": "Empty: each item's own alert days (30 by default).",
+      "daysSlowHint": "90 days by default.",
+      "reason": "Reason",
+      "reasonAll": "All reasons",
+      "includeZero": "Show zero balances too",
+      "show": "Show",
+      "reset": "Clear filters",
+      "csv": "Download Excel (CSV)",
+      "print": "Print",
+      "invalid": "Invalid value — correct or clear it",
+      "itemNotFound": "No item with the code “{code}” — check the code",
+      "needItem": "Type an item code and press Show to see its card."
+    },
+    "states": {
+      "loading": "Loading the report…",
+      "capped": "{count, plural, one {Only the first line is shown} other {Only the first # lines are shown}} — narrow it by warehouse, category or item, or download the file.",
+      "pagedCapped": "{count, plural, one {One line on this page} other {# lines on this page}} and the report has more — go to the next page or narrow it.",
+      "csvCapped": "The file does not hold every line: narrow the report and export again.",
+      "next": "Next page",
+      "first": "First page",
+      "pages": "Report pages",
+      "restricted": "This report is shown only to members who may see cost.",
+      "error": "The report could not be loaded"
+    },
+    "empty": {
+      "balances": "No stock in this scope.",
+      "item-card": "No movements of this item in this period.",
+      "low-stock": "No item is below its minimum.",
+      "expiry": "No expired or soon-expiring batch.",
+      "negative-stock": "No negative balance.",
+      "in-transit": "Nothing is in transit.",
+      "slow-moving": "No slow-moving item for this period.",
+      "count-differences": "No count differences in this period.",
+      "write-offs": "No write-offs in this period.",
+      "valuation": "No stock in this scope."
+    },
+    "notes": {
+      "lowItemLevel": "An item's minimum is compared with the whole company's stock, so it shows for members who see every branch without a warehouse filter. A warehouse minimum shows in any scope.",
+      "slowSales": "Sales are counted from sale movements: a cancelled or reversed sale invoice still counts as a sale here. Until sales start, every item in stock shows.",
+      "transitItems": "The totals by item cover every sent, unreceived transfer in scope, not only the lines shown.",
+      "countWindow": "The period is by the day the count was posted.",
+      "writeOffPair": "A reversed write-off names its reversal; a reversal names the write-off it reverses.",
+      "negativeBatch": "“In warehouse” is the item's total there: a negative batch of an item whose total is positive means a sale was booked to the wrong batch.",
+      "baseUnit": "Quantities are in the item's base unit."
+    },
+    "columns": {
+      "code": "Code",
+      "item": "Item",
+      "warehouse": "Warehouse",
+      "batch": "Batch",
+      "expiry": "Expiry",
+      "qty": "Quantity",
+      "baseUnit": "Base unit",
+      "displayQty": "In display unit",
+      "displayUnit": "Display unit",
+      "level": "Level",
+      "minStock": "Minimum",
+      "shortage": "Short by",
+      "status": "Status",
+      "daysLeft": "Days left",
+      "warehouseQty": "In warehouse",
+      "number": "Document",
+      "from": "From",
+      "to": "To",
+      "sentAt": "Sent",
+      "daysInTransit": "Days in transit",
+      "lines": "Lines",
+      "lastSale": "Last sale",
+      "daysSince": "Days since last sale",
+      "date": "Date",
+      "moveType": "Movement",
+      "balance": "Balance",
+      "postedAt": "Posted",
+      "book": "Book",
+      "movesAfter": "Moved after start",
+      "counted": "Counted",
+      "diff": "Difference",
+      "kind": "Type",
+      "reason": "Reason",
+      "pairNumber": "Counterpart",
+      "writtenOff": "Written off",
+      "reversed": "Reversed"
+    },
+    "values": {
+      "levelItem": "Item (company)",
+      "levelWarehouse": "Warehouse",
+      "expired": "Expired",
+      "near": "Soon",
+      "gain": "Gain",
+      "loss": "Loss",
+      "write_off": "Write-off",
+      "reversal": "Reversal",
+      "expiredReason": "Expired",
+      "damaged": "Damaged",
+      "lost": "Lost",
+      "other": "Other",
+      "neverSold": "Never sold",
+      "noBatch": "—",
+      "daysLeft": "{days, plural, =0 {today} one {# day} other {# days}}",
+      "daysAgo": "{days, plural, =0 {today} one {# day ago} other {# days ago}}"
+    },
+    "moveTypes": {
+      "purchase_receipt": "Purchase receipt",
+      "purchase_return": "Purchase return",
+      "sale": "Sale",
+      "sale_return": "Sale return",
+      "transfer_out": "Transfer out",
+      "transfer_in": "Transfer in",
+      "count_adjust": "Count adjustment",
+      "opening": "Opening stock",
+      "write_off": "Write-off",
+      "opening_reversal": "Opening undone",
+      "write_off_reversal": "Write-off reversed"
+    },
+    "totals": {
+      "label": "Total",
+      "opening": "Opening balance",
+      "in": "In",
+      "out": "Out",
+      "closing": "Closing balance",
+      "gains": "{count, plural, =0 {No gains} one {One gain line} other {# gain lines}}",
+      "losses": "{count, plural, =0 {No losses} one {One loss line} other {# loss lines}}",
+      "writtenOff": "{count, plural, =0 {No write-offs} one {One write-off} other {# write-offs}}",
+      "reversed": "{count, plural, =0 {No reversals} one {One reversal} other {# reversals}}",
+      "byReason": "By reason",
+      "byItem": "Totals by item",
+      "allTransfers": "All transfers",
+      "items": "{count, plural, =0 {No items} one {One item} other {# items}}",
+      "netLines": "Net",
+      "gainsShort": "Gains",
+      "lossesShort": "Losses",
+      "net": "Net"
+    },
+    "window": "From {from} to {to}",
+    "print": {
+      "title": "{report} — {company}",
+      "printedAt": "Printed {when}",
+      "scope": "Scope: {scope}"
     }
   }
 }

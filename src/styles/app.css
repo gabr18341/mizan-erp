@@ -404,3 +404,12 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
    accessibility tree, so the text put into it is announced once. */
 .mz-live { margin: 0; }
 .mz-live:empty { position: absolute; }
+
+/* ---- report print (T003 9c): the print header of a report; the scope class is on <html> only while a report page is shown ---- */
+.mz-print-only { display: none; }
+@media print {
+  .mz-print-only { display: block; margin-block-end: 6mm; }
+  html.mz-print-report .mz-print-only { border-block-end: 1px solid #000; padding-block-end: 3mm; }
+  html.mz-print-report .mz-table-wrap { overflow: visible; }
+  html.mz-print-report .mz-table { font-size: 10pt; }
+}

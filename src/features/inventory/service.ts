@@ -7,8 +7,10 @@ import { scaleLabelRejected } from "@/lib/inventory/ean13";
 import { subtreeIds } from "@/lib/inventory/category-tree";
 import type { Json } from "@/types/database";
 import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, LookupItem, LookupResult, PriceListRow } from "@/types/inventory";
-import { inventoryRepo, stockRepo } from "./repository";
-import type { InventoryRepo, StockRepo } from "./repository";
+import { OVERRIDABLE_PERMISSIONS, inventoryRepo, reportRepo, settingsRepo, stockRepo } from "./repository";
+import type { InventoryRepo, ReportRepo, SettingsRepo, StockRepo } from "./repository";
+import { CSV_LIST_LIMIT, CSV_ROWS_CAP, LIST_LIMIT, REPORT_DEFS, SCREEN_LIMIT, rpcFilters, toView } from "@/lib/inventory/reports";
+import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
 import type { DocNames, WarehouseOption } from "@/types/stock";
 import type {
   BarcodeInput, BranchPriceInput, BulkPriceInput, CategoryInput, ImportApplyInput, ImportValidateInput, ItemInput, PriceListInput, UnitInput,
@@ -209,6 +211,8 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     me: (companyId: string) => repo.me(companyId),
     names,
     warehouses: (companyId: string) => repo.warehouses(companyId),
+    /** Every normal warehouse the member can see, stopped ones too (report filters: stock can sit in a stopped warehouse). */
+    warehousesWithInactive: (companyId: string) => repo.warehouses(companyId, true),
     /**
      * Where a transfer may go (I-4, O21): every active normal warehouse of the company, names only (stock_transfer_destinations), so a
      * member limited to one branch can send to another branch. Sending still needs the permission over the SOURCE branch, receiving
@@ -381,3 +385,96 @@ function openingRows(rows: OpeningValidateInput["rows"]): Json {
 
 export const stockService = makeStockService(stockRepo, inventoryRepo);
 export type StockService = typeof stockService;
+
+// ====================================================================== inventory reports (T003 Task 9c)
+export type ReportRead =
+  | { status: "ok"; view: ReportView; item: { code: string; nameAr: string; nameEn: string | null } | null; capped: boolean }
+  /** the cost-only report for a member without inventory.cost.view (never asked), or the RPC's cost_restricted */
+  | { status: "restricted" }
+  /** the item card without an item code */
+  | { status: "needItem" }
+  | { status: "itemNotFound"; code: string }
+  | { status: "error"; result: ActionResult<unknown> };
+
+export function makeReportService(repo: ReportRepo) {
+  async function once(kind: InventoryReport, companyId: string, q: ReportQuery, o: { branchId: string | null; costView: boolean; limit: number }): Promise<ReportRead> {
+    const def = REPORT_DEFS[kind];
+    // hide by not fetching: the valuation is not asked for a member without the permission (owner decision)
+    if (def.cost === "only" && !o.costView) return { status: "restricted" };
+    let item: { id: string; code: string; nameAr: string; nameEn: string | null } | null = null;
+    if (def.filters.includes("item") && q.itemCode) {
+      item = await repo.itemByCode(companyId, q.itemCode);
+      if (!item) return { status: "itemNotFound", code: q.itemCode };
+    }
+    if (def.itemRequired && !item) return { status: "needItem" };
+    const res = await repo.run(def.rpc, companyId, rpcFilters(kind, q, { branchId: o.branchId, itemId: item?.id, limit: o.limit }) as Json);
+    if (!res.ok) {
+      if (res.code === "INSUFFICIENT_PERMISSION" && (res.detail as { code?: string } | undefined)?.code === "cost_restricted") return { status: "restricted" };
+      return { status: "error", result: res };
+    }
+    const view = toView(kind, res.data, o.costView);
+    return { status: "ok", view, item: item && { code: item.code, nameAr: item.nameAr, nameEn: item.nameEn }, capped: view.truncated };
+  }
+
+  return {
+    /** One page for the screen: paged reports SCREEN_LIMIT rows with a next page, the exception lists LIST_LIMIT rows (cap shown). */
+    read: (kind: InventoryReport, companyId: string, q: ReportQuery, o: { branchId: string | null; costView: boolean }) =>
+      once(kind, companyId, q, { ...o, limit: REPORT_DEFS[kind].paged ? SCREEN_LIMIT : LIST_LIMIT }),
+
+    /**
+     * The export: a paged report follows its `next` from the first page (the page's own `after` is ignored) up to CSV_ROWS_CAP rows; an
+     * exception list is one answer of CSV_LIST_LIMIT rows. `capped` = the export does not hold everything (said in the file).
+     */
+    csv: async (kind: InventoryReport, companyId: string, q: ReportQuery, o: { branchId: string | null; costView: boolean }): Promise<ReportRead> => {
+      const def = REPORT_DEFS[kind];
+      if (!def.paged) return once(kind, companyId, q, { ...o, limit: CSV_LIST_LIMIT });
+      const first = await once(kind, companyId, { ...q, after: undefined }, { ...o, limit: 5000 });
+      if (first.status !== "ok") return first;
+      let view = first.view;
+      let last: ReportView = first.view;
+      while (last.truncated && "next" in last && last.next && view.rows.length < CSV_ROWS_CAP) {
+        const page = await once(kind, companyId, { ...q, after: last.next }, { ...o, limit: 5000 });
+        if (page.status !== "ok") return page;
+        last = page.view;
+        view = { ...view, rows: [...view.rows, ...last.rows] } as ReportView;
+      }
+      return { status: "ok", view: { ...view, truncated: last.truncated } as ReportView, item: first.item, capped: last.truncated };
+    },
+    negativeStockAllowed: (companyId: string) => repo.negativeStockAllowed(companyId),
+  };
+}
+
+export const reportService = makeReportService(reportRepo);
+export type ReportService = typeof reportService;
+
+// ====================================================================== inventory settings (T003 9c)
+/** Which roles each overridable permission may be set for (role_override_set: never the owner; items/prices manage for branch managers only). */
+export const OVERRIDE_ROLES: Record<(typeof OVERRIDABLE_PERMISSIONS)[number], readonly string[]> = {
+  "inventory.cost.view": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
+  "inventory.items.manage": ["branch_manager"],
+  "inventory.prices.manage": ["branch_manager"],
+  "pos.price.override": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
+  "sales.discount.approve": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
+};
+export type PermissionCell = { role: string; permission: string; granted: boolean; byDefault: boolean; overridden: boolean };
+
+export function makeSettingsService(repo: SettingsRepo) {
+  return {
+    /** The effective grant of each (role, overridable permission) pair the RPC accepts: the override when there is one, else the default. */
+    permissionMatrix: async (companyId: string) => {
+      const m = await repo.permissionMatrix(companyId);
+      const cells: PermissionCell[] = [];
+      for (const permission of OVERRIDABLE_PERMISSIONS) {
+        for (const role of OVERRIDE_ROLES[permission]) {
+          const byDefault = m.defaults.some((d) => d.role === role && d.permission === permission);
+          const o = m.overrides.find((x) => x.role === role && x.permission === permission);
+          cells.push({ role, permission, byDefault, granted: o ? o.granted : byDefault, overridden: !!o && o.granted !== byDefault });
+        }
+      }
+      return { roles: m.roles.filter((r) => r.code !== "owner"), cells };
+    },
+    setPermission: (i: { companyId: string; role: string; permission: string; granted: boolean }) => repo.roleOverrideSet(i.companyId, i.role, i.permission, i.granted),
+    setNegativeStock: (i: { companyId: string; allowed: boolean }) => repo.setNegativeStock(i.companyId, i.allowed),
+  };
+}
+export const settingsService = makeSettingsService(settingsRepo);

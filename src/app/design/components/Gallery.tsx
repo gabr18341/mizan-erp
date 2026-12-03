@@ -6,6 +6,8 @@ import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Amount } from "@/components/ui/Amount";
 import { ApprovalDialog } from "@/components/ui/ApprovalDialog";
 import { DateInput, DateRange } from "@/components/ui/DateInput";
+import { DateFilter } from "@/components/ui/DateFilter";
+import { PrintAction } from "@/components/ui/PrintAction";
 import { Form } from "@/components/ui/Form";
 import { DownloadLink } from "@/components/ui/DownloadLink";
 import { ItemPicker } from "@/components/ui/ItemPicker";
@@ -18,7 +20,7 @@ import { DataTable } from "@/components/ui/DataTable";
 import { ConfirmDialog, FormDialog } from "@/components/ui/dialogs";
 import { FileInput } from "@/components/ui/FileInput";
 import { CellCheckbox, CellInput, Checkbox, CodeInput, NumberInput, RadioGroup, Select, Switch, TextInput } from "@/components/ui/inputs";
-import { Actions, Columns, FilterBar, Row, Stack } from "@/components/ui/layout";
+import { Actions, Columns, FilterBar, PrintOnly, Row, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { Chip, DescriptionList, List, ListItem } from "@/components/ui/List";
 import { Pagination } from "@/components/ui/Pagination";
@@ -67,6 +69,8 @@ export function Gallery() {
   const [negative, setNegative] = useState(true);
   const [perm, setPerm] = useState({ view: true, edit: false });
   const [reason, setReason] = useState("");
+  // m5-3: a parent that applies the change later (a URL-driven filter, a transition): the field keeps what is typed meanwhile
+  const [lateDate, setLateDate] = useState("2026-12-03");
   const close = () => setDialog(null);
   return (
     <Stack gap="lg">
@@ -234,6 +238,21 @@ export function Gallery() {
         </Stack>
       </Card>
 
+      <Card data-testid="gallery-report-filter">
+        <Stack>
+          <Heading>تصفية تقرير (DateFilter) وطباعته (PrintAction)</Heading>
+          <Form action="/design/components">
+            <FilterBar>
+              <DateFilter label="من تاريخ" name="gfrom" defaultValue="2026-11-01" />
+              <DateFilter label="إلى تاريخ" name="gto" defaultValue="" />
+            </FilterBar>
+            <Row><Button type="submit" variant="primary">اعرض</Button><PrintAction label="اطبع" /></Row>
+          </Form>
+          <PrintOnly><Text>رأس الطباعة: يظهر على الورق فقط</Text></PrintOnly>
+          <DateInput label="تاريخ بأب متأخر" value={lateDate} onChange={(v) => { setTimeout(() => setLateDate(v), 1000); }} messages={ui.date}
+            hint={`القيمة عند الأب: ${lateDate || "—"}`} />
+        </Stack>
+      </Card>
       <Card>
         <Row>
           <Button onClick={() => setDialog("approver")}>موافقة باختيار المعتمِد</Button>

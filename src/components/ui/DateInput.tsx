@@ -23,16 +23,20 @@ const problemText = (p: DateProblem, m: DateMessages, min?: string, max?: string
  * not exist (31/02) and a date outside `min`..`max` (ISO) get the Arabic field error, linked by aria-describedby.
  *
  * The calendar button opens the platform's own date picker (iOS Safari, Android Chrome, desktop) on a hidden native date input and
- * writes the chosen day back. `name` adds a hidden input carrying the ISO value for a native form submit. `defaultToday` (an IANA zone,
+ * writes the chosen day back. `name` adds a hidden input carrying the ISO value for a native form submit. `textName` instead gives the
+ * visible field itself that name (it submits the day/month/year as typed): a GET filter form then works before JavaScript loads, and
+ * the server reads the text (a report's filterDate). The two are exclusive. `defaultToday` (an IANA zone,
  * the company's) fills an empty field with the company's calendar day on mount, never the UTC day. Texts come from `messages`
  * (useUiMessages().date).
  */
-export function DateInput({ label, value, onChange, messages, hint, error, disabled, required, defaultToday, min, max, name, refuse, labelHidden }: {
+export function DateInput({ label, value, onChange, messages, hint, error, disabled, required, defaultToday, min, max, name, textName, refuse, labelHidden }: {
   label: string; value: string; onChange: (value: string) => void; messages: DateMessages;
   hint?: string; error?: string; disabled?: boolean; required?: boolean; defaultToday?: string;
   /** ISO limits, also given to the native picker. */
   min?: string; max?: string;
   name?: string;
+  /** The visible field is submitted under this name as typed (GET filter forms that work before JavaScript); no hidden input. */
+  textName?: string;
   /** A rule of the caller that refuses the current value (DateRange: the end before the start); shown at once. */
   refuse?: string;
   /** Screen-reader-only label (a field in a table cell). */
@@ -55,7 +59,9 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
     setSeen(value);
     if (!typed || typed.for !== value) { setTyped(null); setShownError(undefined); }
   }
-  const shown = typed && typed.for === value ? typed.text : isoToDisplay(value);
+  // m5-3: the typed text wins while it is there; a value from the parent that is not what was typed already dropped it above (the `seen`
+  // block), so a parent that applies onChange later (a transition, a URL-driven filter) does not bring the old date back meanwhile
+  const shown = typed ? typed.text : isoToDisplay(value);
   const problemOf = (text: string) => problemText(dateProblem(text, { required, min, max }), messages, min, max);
   const current = useRef({ shown, problemOf });
   useEffect(() => { current.current = { shown, problemOf }; });
@@ -119,7 +125,7 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
       <label htmlFor={id} className={labelHidden ? "mz-sr" : "mz-field__label"}>{label}</label>
       <div className="mz-date__row">
         <input
-          ref={input} id={id} type="text" className="mz-field__input" inputMode="numeric" dir="ltr" autoComplete="off" enterKeyHint="next"
+          ref={input} id={id} type="text" name={textName} className="mz-field__input" inputMode="numeric" dir="ltr" autoComplete="off" enterKeyHint="next"
           placeholder={messages.placeholder} value={shown} disabled={disabled} required={required}
           aria-invalid={fieldError ? true : undefined} aria-describedby={note ? noteId : undefined}
           onChange={(e) => {
@@ -154,7 +160,7 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
           onBlur={(e) => { e.currentTarget.setAttribute("aria-hidden", "true"); e.currentTarget.tabIndex = -1; typingNative.current = false; }}
         />
       </div>
-      {name ? <input type="hidden" name={name} value={value} /> : null}
+      {name && !textName ? <input type="hidden" name={name} value={value} /> : null}
       {note ? <span id={noteId} className="mz-field__hint" role={fieldError ? "alert" : undefined}>{note}</span> : null}
     </div>
   );

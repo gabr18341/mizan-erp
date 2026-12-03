@@ -251,3 +251,10 @@ export const openingUndoSchema = z.object({ companyId: z.uuid(), openingId: z.uu
 export type OpeningUndoInput = z.infer<typeof openingUndoSchema>;
 
 export const itemStockQuerySchema = z.object({ company: z.uuid(), item: z.uuid(), warehouse: z.uuid() });
+
+// ---------------------------------------------------------------- inventory settings (T003 9c)
+export const OVERRIDABLE = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve"] as const;
+export const permissionOverrideSchema = z.object({
+  companyId: z.uuid(), role: z.string().regex(/^[a-z_]{1,40}$/), permission: z.enum(OVERRIDABLE), granted: z.boolean(),
+});
+export const negativeStockSchema = z.object({ companyId: z.uuid(), allowed: z.boolean() });

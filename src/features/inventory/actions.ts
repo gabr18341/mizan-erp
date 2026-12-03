@@ -4,9 +4,9 @@ import type { z } from "zod";
 import { fail, ok, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
-import { inventoryService, stockService } from "./service";
+import { inventoryService, settingsService, stockService } from "./service";
 import {
-  barcodeSchema, branchPriceSchema, bulkPriceSchema, categorySchema, importApplySchema, importValidateSchema, itemSchema, priceListSchema, unitSchema,
+  barcodeSchema, branchPriceSchema, bulkPriceSchema, categorySchema, importApplySchema, importValidateSchema, itemSchema, priceListSchema, unitSchema, negativeStockSchema, permissionOverrideSchema,
 } from "./schemas";
 import {
   adjustmentCancelSchema, adjustmentPostSchema, adjustmentReverseSchema, adjustmentSaveSchema, approvalRequestSchema, countCancelSchema, countIdSchema,
@@ -111,4 +111,12 @@ export async function undoOpeningAction(input: z.input<typeof openingUndoSchema>
 /** The count review preview (R46): what the post will change, read again just before posting. Quantities only. */
 export async function countPreviewAction(input: z.input<typeof countIdSchema>) {
   return run(countIdSchema, input, async (i) => ok(await stockService.countPreview(i.companyId, i.countId)));
+}
+
+// ---------------------------------------------------------------- inventory settings (T003 9c): owner only, the RPCs decide and audit
+export async function setInventoryPermissionAction(input: z.input<typeof permissionOverrideSchema>) {
+  return run(permissionOverrideSchema, input, settingsService.setPermission);
+}
+export async function setNegativeStockAction(input: z.input<typeof negativeStockSchema>) {
+  return run(negativeStockSchema, input, settingsService.setNegativeStock);
 }

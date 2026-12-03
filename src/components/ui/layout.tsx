@@ -48,6 +48,11 @@ export function NoPrint({ children }: { children: ReactNode }) {
   return <div className="mz-no-print">{children}</div>;
 }
 
+/** Shown on paper only (a report's print header: company, report, scope, when); hidden on screen. */
+export function PrintOnly({ children }: { children: ReactNode }) {
+  return <div className="mz-print-only">{children}</div>;
+}
+
 /** Shows a print layout on screen as a scaled preview (the sheet itself prints at full size). */
 export function PrintPreview({ children }: { children: ReactNode }) {
   return <div className="mz-label-preview">{children}</div>;

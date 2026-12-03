@@ -1,0 +1,34 @@
+import { getLocale } from "next-intl/server";
+import { Suspense } from "react";
+import { NoPermission } from "@/components/NoPermission";
+import { InventorySettings } from "@/features/inventory/components/settings/InventorySettings";
+import { myInventoryPermissions } from "@/features/inventory/components/settings/settings-data";
+import { OVERRIDABLE } from "@/features/inventory/schemas";
+import { reportService, settingsService } from "@/features/inventory/service";
+import { getShell } from "../../shell-data";
+
+export default function Page({ params }: PageProps<"/[companyId]/settings/inventory">) {
+  return <Suspense fallback={null}><Body params={params} /></Suspense>;
+}
+
+async function Body({ params }: { params: Promise<{ companyId: string }> }) {
+  const { companyId } = await params;
+  const shell = await getShell(companyId);
+  // every inventory member reads this section; only the owner changes it (the RPCs refuse anyone else)
+  if (!shell?.can.inventory && !shell?.can.settings) return <NoPermission />;
+  const [locale, negativeAllowed, matrix] = await Promise.all([
+    getLocale(),
+    reportService.negativeStockAllowed(companyId),
+    // the company's overrides are readable only with settings.manage (RLS): nobody else is shown a roles table that would omit them
+    shell.can.settings ? settingsService.permissionMatrix(companyId) : Promise.resolve(null),
+  ]);
+  return (
+    <InventorySettings data={{
+      companyId, isOwner: shell.role === "owner", negativeAllowed, mine: myInventoryPermissions(shell.can),
+      matrix: matrix && {
+        roles: matrix.roles.filter((r) => matrix.cells.some((c) => c.role === r.code)).map((r) => ({ code: r.code, name: locale === "en" && r.nameEn ? r.nameEn : r.nameAr })),
+        permissions: [...OVERRIDABLE], cells: matrix.cells,
+      },
+    }} />
+  );
+}
