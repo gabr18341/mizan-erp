@@ -222,12 +222,12 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
       const r = await repo.transferDestinations(companyId);
       return r.ok ? r.data : repo.warehouses(companyId);
     },
-    /** A transfer's names with the destinations of other branches added (the member's sent transfers name where they went). */
-    withDestinationNames: async (companyId: string, names: DocNames): Promise<DocNames> => {
-      const r = await repo.transferDestinations(companyId);
-      if (!r.ok) return names;
-      return { ...names, warehouses: { ...Object.fromEntries(r.data.map((w) => [w.id, w])), ...names.warehouses } };
-    },
+    /**
+     * A transfer's names with the destinations of other branches added (the member's sent transfers name where they went), from the
+     * list the page already read with transferDestinations: one read per page (R53). A name the page has wins.
+     */
+    withDestinationNames: (names: DocNames, destinations: readonly WarehouseOption[]): DocNames =>
+      destinations.length ? { ...names, warehouses: { ...Object.fromEntries(destinations.map((w) => [w.id, w])), ...names.warehouses } } : names,
     /**
      * Who may be asked for a PIN: role grants inventory.adjust over the branch, minus everyone the RPC refuses for this document and
      * that the caller can know: the caller, the draft's makers, and on a reversal the original poster and approver (R37 m-2). Whether

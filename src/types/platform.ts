@@ -64,6 +64,8 @@ export type ShellData = {
   allBranches: boolean;
   branches: Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive">[];
   can: ShellPermissions;
+  /** true when the effective permissions could not be read: every hint is false (the most restrictive menu) and the shell says so */
+  permissionsUnavailable?: true;
 };
 
 /** Permission hints from the caller's EFFECTIVE permissions (role defaults + company overrides; UX only, the RPCs authorize every call). */

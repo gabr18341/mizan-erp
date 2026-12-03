@@ -22,6 +22,8 @@
 --  C. public.my_effective_permissions(p_company_id): the CALLER's own effective permission keys (role defaults with the company's
 --     overrides, exactly private.role_grants), his role and branch scope; nothing about other members. Membership only, read-only companies
 --     read. The shell's permission hints use it.
+--  A and C are STABLE with statement_timeout 15s (R53): PostgREST runs them in a read-only transaction, so they write nothing and the
+--     rate-limit hook never counts them against the caller's rpc:* budget (no user-keyed rule names them; invariant 13 holds).
 -- Every redefined function is the latest earlier body (named at each) plus the lines marked "T003 9c (O22)"; signatures, security definer,
 -- search_path, statement_timeout, grants (create or replace keeps them), authorization order, locks and audit are unchanged.
 set local lock_timeout = '5s';
@@ -1911,10 +1913,12 @@ begin
 end $$;
 
 -- ================================================================ A. stock_transfer_destinations (O21)
+-- STABLE (R53): a read; PostgREST runs it read-only, so the rate-limit hook does not count it (no user-keyed rule names it,
+-- invariant 13). private.authorize(..., p_write => false) writes nothing (it only sets the transaction-local mizan.member_id).
 -- Result {warehouses:[{id, code, name_ar, name_en, branch_id, branch_name, branch_name_en}]} ordered by branch code, warehouse code.
 create or replace function public.stock_transfer_destinations(p_company_id uuid)
 returns jsonb
-language plpgsql security definer set search_path = '' set statement_timeout = '15s'
+language plpgsql stable security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
   v_result jsonb;
@@ -1933,11 +1937,12 @@ revoke execute on function public.stock_transfer_destinations(uuid) from public,
 grant execute on function public.stock_transfer_destinations(uuid) to authenticated;
 
 -- ================================================================ C. my_effective_permissions
+-- STABLE (I3, R53): the shell calls it on every page; read-only under PostgREST, so it never spends the caller's rpc:* budget.
 -- Result {role, permissions:[keys, sorted], all_branches, branch_ids:[the branches the caller covers, by code]}. permissions = every key
 -- the role holds after the company's overrides (the same answer private.authorize gives for each key).
 create or replace function public.my_effective_permissions(p_company_id uuid)
 returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql stable security definer set search_path = '' set statement_timeout = '15s'
 as $$
 declare
   v_member uuid;

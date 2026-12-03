@@ -448,7 +448,8 @@
     "nav": "Main navigation",
     "mobileNav": "Bottom navigation",
     "main": "Content",
-    "logoutFailed": "Could not sign out — try again"
+    "logoutFailed": "Could not sign out — try again",
+    "permissionsUnavailable": "Your permissions could not be loaded right now — the menus are reduced. Reload the page in a moment."
   },
   "nav": {
     "home": "Home",

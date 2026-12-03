@@ -20,7 +20,9 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const [rows, names] = await Promise.all([
     stockService.transfers(companyId, tab === "outgoing" ? { sourceBranchIds: branches, limit: STOCK_LIST_CAP }
       : tab === "incoming" ? { destBranchIds: branches, status: ["sent", "received"], limit: STOCK_LIST_CAP } : { limit: STOCK_LIST_CAP }),
-    stockService.names(companyId, { itemIds: [], batchIds: [] }).then((n) => (ctx.can.transfer ? stockService.withDestinationNames(companyId, n) : n)),
+    ctx.can.transfer
+      ? Promise.all([stockService.names(companyId, { itemIds: [], batchIds: [] }), stockService.transferDestinations(companyId)]).then(([n, d]) => stockService.withDestinationNames(n, d))
+      : stockService.names(companyId, { itemIds: [], batchIds: [] }),
   ]);
   return <TransferListView ctx={ctx} rows={rows} names={names} tab={tab} />;
 }

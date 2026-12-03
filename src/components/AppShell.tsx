@@ -132,6 +132,8 @@ export function AppShell({
             {banner ? (
               <Banner tone={banner.tone}>{t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}</Banner>
             ) : null}
+            {/* I3: the permissions could not be read; the menus show only Home until a reload reads them */}
+            {data.permissionsUnavailable ? <Banner tone="warn">{t("shell.permissionsUnavailable")}</Banner> : null}
             {rate?.stale ? (
               <Banner
                 tone="warn"

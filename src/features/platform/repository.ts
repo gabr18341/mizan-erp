@@ -265,9 +265,11 @@ export const platformRepo = {
     if (!company.data || !member.data) return null;
     // The caller's EFFECTIVE permissions (role defaults with the company's overrides, migration 12): the one place the menus,
     // buttons and routes take their hints from. company_role_overrides itself is readable only with settings.manage.
+    // If they cannot be read (a timeout, a refused call), the shell still opens: no hint at all (the most restrictive menu) and a
+    // visible notice, never an error page; the RPCs authorize every call either way (I3).
     const perms = await db.rpc("my_effective_permissions", { p_company_id: companyId });
-    if (perms.error) readFailed("permissions", perms.error);
-    const keys = (perms.data as { permissions?: unknown } | null)?.permissions;
+    if (perms.error) console.error("read failed", { what: "permissions", code: perms.error.code });
+    const keys = perms.error ? [] : (perms.data as { permissions?: unknown } | null)?.permissions;
     const has = new Set(Array.isArray(keys) ? keys.filter((k): k is string => typeof k === "string") : []);
     return {
       userId,
@@ -306,6 +308,7 @@ export const platformRepo = {
         stockAdjust: has.has("inventory.adjust"),
         stockOpening: has.has("inventory.opening"),
       },
+      ...(perms.error ? { permissionsUnavailable: true as const } : {}),
     };
   },
 
