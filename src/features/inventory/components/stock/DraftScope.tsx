@@ -22,7 +22,7 @@ export function discardedEdits(last: { version: string; current: string; saved: 
 }
 
 export function DraftScope({ version, children }: { version: string; children: ReactNode }) {
-  const t = useTranslations("inventory.stock.common");
+  const tc = useTranslations("inventory.stock.common");
   const [dirty, setDirty] = useState(false);
   const [discarded, setDiscarded] = useState(false);
   const versionRef = useRef(version);
@@ -40,7 +40,7 @@ export function DraftScope({ version, children }: { version: string; children: R
   const release = useCallback(() => setDirty(false), []);
   return (
     <Ctx.Provider value={{ dirty, report, release }}>
-      {discarded ? <Alert tone="warning">{t("editsDiscarded")}</Alert> : null}
+      {discarded ? <Alert tone="warning">{tc("editsDiscarded")}</Alert> : null}
       {children}
     </Ctx.Provider>
   );
