@@ -65,7 +65,7 @@ describe("DataTable totals and errors (m2-6)", () => {
   const rows: R[] = [{ id: "1", a: "x", b: "1" }, { id: "2", a: "y", b: "2" }];
   it("a totals cell with no content has no mobile label (no label printed for an empty cell)", () => {
     const out = html(h(DataTable, { columns: cols, rows, rowKey: (r: R) => r.id, footer: { a: "الإجمالي", b: "3" } }));
-    const foot = out.slice(out.indexOf("<tfoot>"));
+    const foot = out.slice(out.indexOf("<tfoot"));
     expect(foot).toContain('data-label="الكمية"');
     expect(foot).not.toContain('data-label="ملاحظة"');
   });

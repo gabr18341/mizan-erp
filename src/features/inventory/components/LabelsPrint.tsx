@@ -247,7 +247,7 @@ export function LabelsPrint({ companyId, priceLists, branches, preview }: {
 
       {total > 0 ? (
         <PrintPreview>
-          <LabelSheet layout={layout} labels={labels} skip={skipN} offset={offset} />
+          <LabelSheet layout={layout} labels={labels} skip={skipN} offset={offset} printable />
         </PrintPreview>
       ) : null}
     </Stack>

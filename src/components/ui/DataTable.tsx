@@ -87,7 +87,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
           })}
         </tbody>
         {footer ? (
-          <tfoot>
+          <tfoot className="mz-table__foot">
             <tr className="mz-table__total">
               {cols.map((c, ci) => {
                 const content = footer[c.key];

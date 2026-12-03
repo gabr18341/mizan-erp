@@ -215,12 +215,15 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-label--small .mz-label__code { font-size: 6.5pt; }
 .mz-label-preview { overflow: auto; max-width: 100%; border: 1px solid var(--rule); background: var(--sand); padding: var(--space-3); }
 @media (max-width: 760px) { .mz-label-preview .mz-label-sheet { zoom: .42; } }
+/* Printing labels (C3-1). The labels page puts .mz-print-labels on <html> while it is mounted (LabelSheet printable), so these rules
+   never reach another page and need no :has(). The show rules (0,2,1) outrank the hide rule (0,1,2) for the sheet and all it holds. */
 @media print {
-  body:has(.mz-label-sheet) * { visibility: hidden; }
-  .mz-label-sheet, .mz-label-sheet * { visibility: visible; }
-  .mz-label-sheet { position: absolute; inset: 0 auto auto 0; display: block; zoom: 1 !important; }
+  html.mz-print-labels body * { visibility: hidden; }
+  html.mz-print-labels .mz-label-sheet, html.mz-print-labels .mz-label-sheet * { visibility: visible; }
+  html.mz-print-labels .mz-label-sheet { position: absolute; inset: 0 auto auto 0; display: block; gap: 0; zoom: 1 !important; }
   .mz-label-preview { border: 0; padding: 0; overflow: visible; background: none; }
   .mz-label-page { border: 0; margin: 0; }
+  .mz-label-page:last-child { break-after: auto; }
   .mz-label { outline: 0; }
 }
 
@@ -231,17 +234,21 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-banner--success { background: var(--tint); color: var(--nile); border-color: var(--nile-link); }
 .mz-banner--success::before { content: "\2713"; font-weight: 700; margin-inline-end: var(--space-2); }
 
-/* DataTable totals and row errors */
-.mz-table__total th, .mz-table__total td { border-block-start: 2px solid var(--rule); font-weight: 600; }
-.mz-table__total th { text-align: start; }
+/* DataTable totals and row errors. The footer has its own class (m3-1): one rule for th and td, the same 1px ink line as the
+   accounting reports' totals, and it outranks both .mz-table th and .mz-table tfoot td of components.css. */
+.mz-table__foot .mz-table__total th, .mz-table__foot .mz-table__total td { border-block-start: 1px solid var(--ink); border-block-end: 0; font-weight: 600; color: inherit; }
+.mz-table__foot .mz-table__total th { text-align: start; }
 .mz-table__error td { color: var(--danger); background: var(--danger-tint); font-size: 13px; }
-@media (max-width: 760px) {
-  .mz-table--cards .mz-table__total, .mz-table--cards .mz-table__total th, .mz-table--cards .mz-table__total td { display: block; }
-  .mz-table--cards .mz-table__total { padding: var(--space-3) var(--space-4); }
-  .mz-table--cards .mz-table__total td { padding: 3px 0; border: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+/* on a phone (the same 1023px breakpoint as the cards) the footer is one more full-width card */
+@media (max-width: 1023px) {
+  .mz-table--cards .mz-table__foot, .mz-table--cards .mz-table__total, .mz-table--cards .mz-table__total th, .mz-table--cards .mz-table__total td { display: block; }
+  .mz-table--cards .mz-table__total { padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--ink); }
+  .mz-table--cards .mz-table__foot .mz-table__total td { padding: 3px 0; border: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
   .mz-table--cards .mz-table__total td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; font-weight: 400; flex: none; }
-  .mz-table--cards .mz-table__total th { border: 0; padding: 3px 0; }
+  .mz-table--cards .mz-table__foot .mz-table__total th { border: 0; padding: 3px 0; }
   .mz-table--cards tr.mz-table__error { padding-block: var(--space-2); }
+}
+@media (max-width: 760px) {
   .mz-table--cards .mz-price-input { min-width: 0; width: 100%; }
 }
 

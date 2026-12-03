@@ -93,7 +93,7 @@ describe("DataTable: actions header never becomes a card label (m-5), footer row
   it("a footer row renders the totals under their columns, with the first cell as the row title", () => {
     const out = html(h(DataTable, { columns, rows, rowKey: (r: R) => r.id, footer: { n: "الإجمالي", q: "8" } }));
     expect(out).toContain("<tfoot");
-    expect(out).toMatch(/<tfoot>.*الإجمالي.*8/);
+    expect(out).toMatch(/<tfoot class="mz-table__foot">.*الإجمالي.*8/);
   });
   it("a hidden column is also absent from the footer", () => {
     const cols = [...columns.slice(0, 1), { key: "q", header: "الكمية", kind: "num", hidden: true, cell: (r: R) => String(r.q) }];
@@ -120,7 +120,7 @@ describe("LineItemsGrid", () => {
     expect(out).toContain("احذف سكر");
     expect(out).toContain("احذف أرز");
     expect(out).toContain("أضف سطراً");
-    expect(out).toMatch(/<tfoot>.*الإجمالي.*3/);
+    expect(out).toMatch(/<tfoot class="mz-table__foot">.*الإجمالي.*3/);
   });
   it("shows a per-line error under that line", () => {
     const out = html(h(LineItemsGrid, { ...base, rowErrors: (l: L) => (l.id === "b" ? "الصنف مطلوب" : undefined) }));
