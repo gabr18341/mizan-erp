@@ -51,7 +51,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
   label?: string;
   /** Cells hold inputs (a document's lines): from tablet up each input column keeps a usable width and the table scrolls sideways. */
   editable?: boolean;
-  /** An editable table is a grid from this width up and cards below it: md 1024, lg 1200 (default), xl 1360.
+  /** An editable table is a grid from this width up and cards below it: md 1024, lg 1280 (default), xl 1440.
    *  Choose the width at which every column's floor fits (R48). */
   gridFrom?: "md" | "lg" | "xl";
 }) {
