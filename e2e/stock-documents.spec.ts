@@ -402,6 +402,13 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByText("سطر واحد لم يُحفظ بعد")).toBeVisible();
   });
 
+  test("count post: when the balances cannot be re-read now, the dialog says so instead of opening silently (m-g)", async ({ page }) => {
+    // the preview has no session: the re-check fails, like a dropped line
+    await page.goto("/design/inventory/stock/count-review");
+    await page.getByRole("button", { name: "اعتمد الجرد" }).click();
+    await expect(page.getByRole("dialog").getByText("تعذّر التحقق من الأرصدة الآن — ما يُعتمد يُحسب عند الاعتماد.")).toBeVisible();
+  });
+
   test("count: a refused entry blocks sending for review and is not counted as counted (I-2)", async ({ page }) => {
     await page.goto("/design/inventory/stock/count-sheet?error=1");
     await expect(page.getByTestId("count-progress")).toHaveText("عُدّت 3 أسطر من 6");

@@ -158,7 +158,7 @@ describe("stockService payloads", () => {
   });
   it("count review preview: per line the current book and the difference that WILL be posted (counted − current), and whether it moved (I-5)", async () => {
     const r = repoWith({
-      countLinesForPreview: vi.fn(async () => ({ warehouseId: "w", lines: [
+      countLinesForPreview: vi.fn(async () => ({ status: "submitted", warehouseId: "w", lines: [
         { id: "l1", itemId: "i1", batchId: null, bookQty: "240", countedQty: "236" },
         { id: "l2", itemId: "i2", batchId: "b1", bookQty: "3", countedQty: "0" },
         { id: "l3", itemId: "i3", batchId: null, bookQty: "18", countedQty: null },
@@ -174,6 +174,19 @@ describe("stockService payloads", () => {
       { lineId: "l3", currentQty: "0", diffQty: null, moved: true },
       { lineId: "l4", currentQty: "8", diffQty: "-0.75", moved: false },
     ]);
+  });
+  it("the review figures are read only once the count is submitted: never while counting is blind (m-h)", async () => {
+    const balances = vi.fn(async () => []);
+    const r = repoWith({ countLinesForPreview: vi.fn(async () => ({ status: "in_progress", warehouseId: "w", lines: [{ id: "l1", itemId: "i1", batchId: null, bookQty: "240", countedQty: "236" }] })), balances });
+    expect(await svc(r).countPreview(C, T)).toEqual([]);
+    expect(balances).not.toHaveBeenCalled();
+  });
+  it("send refuses a draft that changed since the page read it (another session saved it), before any send (m-e)", async () => {
+    const r = repoWith({ transferUpdatedAt: vi.fn(async () => "2026-12-03T10:00:01Z") });
+    expect(await svc(r).sendTransfer({ companyId: C, transferId: T, expectedUpdatedAt: "2026-12-03T10:00:00Z" })).toMatchObject({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "version", code: "stale" }] } });
+    expect(r.transferSend).not.toHaveBeenCalled();
+    expect(await svc(r).sendTransfer({ companyId: C, transferId: T, expectedUpdatedAt: "2026-12-03T10:00:01Z" })).toMatchObject({ ok: true });
+    expect(r.transferSend).toHaveBeenCalledTimes(1);
   });
   it("a retried step that already happened is reported as done: count submit/post/cancel, opening undo (minor 1)", async () => {
     const nd = (status: string) => vi.fn(async () => ({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status } }));

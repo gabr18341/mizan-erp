@@ -122,3 +122,22 @@ describe("opening stock quantities keep 3 decimals at most, typed or from a file
     expect(openingValidateSchema.safeParse({ companyId, rows: [{ ...base, qty: "1.234" }] }).success).toBe(true);
   });
 });
+
+describe("round 2 minors", async () => {
+  const m = await import("../components/stock/stock-model");
+  it("m-f: a line reason equal to the document's is the same draft as «same as the document»", () => {
+    const head = { w: "a", reason: "damaged", note: "" };
+    expect(docSignature(head, [line({ reason: "damaged" })])).toBe(docSignature(head, [line({ reason: "" })]));
+    expect(docSignature(head, [line({ reason: "expired" })])).not.toBe(docSignature(head, [line({ reason: "" })]));
+  });
+  it("m-j: a retried count step that had already happened says so, never «no balance changed»", () => {
+    expect(m.countStepMessage("post", { alreadyDone: true })).toEqual({ key: "alreadyDone.post" });
+    expect(m.countStepMessage("post", { adjusted: 2 })).toEqual({ key: "posted", values: { adjusted: 2 } });
+    expect(m.countStepMessage("submit", { alreadyDone: true })).toEqual({ key: "alreadyDone.submit" });
+    expect(m.countStepMessage("cancel", {})).toEqual({ key: "cancelled" });
+  });
+  it("m-l: quantities keep 3 decimals for every item until the per-unit flag (O22)", () => {
+    expect(m.qtyDecimals({ isWeighed: false })).toBe(3);
+    expect(m.QTY_DECIMALS).toBe(3);
+  });
+});
