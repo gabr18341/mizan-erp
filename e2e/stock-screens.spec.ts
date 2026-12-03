@@ -87,9 +87,18 @@ for (const [size, viewport] of Object.entries(SIZES)) {
           });
         });
         expect(cut).toEqual([]);
-        // and no box in an editable table is squeezed to a sliver by its neighbours (a quantity box keeps room for 8 digits)
-        const thin = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".mz-table--edit input:not([type=checkbox]):not([type=file]), .mz-table--edit select")]
-          .filter((e) => e.offsetParent !== null && e.clientWidth < 96).map((e) => `${e.getAttribute("aria-label")} ${e.clientWidth}`));
+        // and no box in an editable table is squeezed by its neighbours: each keeps room for «1500.5», the example our own number hint gives
+        // (the native date input behind the picker button is excluded: it is a helper, not a box the user types in)
+        const thin = await page.evaluate(() => {
+          const ctx = document.createElement("canvas").getContext("2d")!;
+          return [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement>(".mz-table--edit input:not([type=checkbox]):not([type=file]):not([type=date]), .mz-table--edit select")]
+            .filter((e) => e.offsetParent !== null).flatMap((e) => {
+              const cs = getComputedStyle(e);
+              ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+              const room = e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - (e.tagName === "SELECT" ? 24 : 0);
+              return ctx.measureText("1500.5").width > room ? [`${e.labels?.[0]?.textContent ?? e.getAttribute("aria-label")} ${e.clientWidth}`] : [];
+            });
+        });
         expect(thin).toEqual([]);
       }
       if (size === "mobile" && !dialog) {
