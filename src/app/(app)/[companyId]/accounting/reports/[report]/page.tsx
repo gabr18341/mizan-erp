@@ -61,6 +61,7 @@ async function Report({ params, searchParams }: {
       })}`;
     }
   }
+  // R44: keyed on the branch filter, so a branch chosen in the shell (?branch=) is what the form shows and «اعرض» keeps
   return (
     <div className="mz-stack mz-stack--lg">
       <div>
@@ -68,7 +69,7 @@ async function Report({ params, searchParams }: {
         <h1 className="mz-h-page">{t(`reports.kinds.${report}`)}</h1>
         <p className="mz-meta">{t("reports.inSdg")}</p>
       </div>
-      <ReportFilters kind={report} companyId={companyId} filters={filters} branches={shell.branches} accounts={accounts}
+      <ReportFilters key={(filters.branchIds ?? []).join(",")} kind={report} companyId={companyId} filters={filters} branches={shell.branches} accounts={accounts}
         exportHref={exportHref} />
       {needsAccount ? <p className="mz-body">{t("reports.chooseAccount")}</p> : null}
       {res && !res.ok ? <ReportError text={errorMessage(te, res) ?? te(res.code)} /> : null}
