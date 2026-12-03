@@ -184,12 +184,36 @@ export function openingClientErrors(rows: OpeningDraft[]): Record<string, string
 
 // ---------------------------------------------------------------- unsaved edits (I-1)
 /**
+ * A typed quantity as the server stores it and reads it back (I4-1): the parsed plain decimal (R41a), then numeric's text without
+ * leading zeros ("06" -> "6", "00.5" -> "0.5") and plain() without trailing zeros ("6.500" -> "6.5"). An unreadable one is kept
+ * apart ("?" + as typed), so it never equals a saved figure.
+ */
+export function storedQty(v: string): string {
+  const q = parseQuantity(v);
+  if (!q.ok) return `?${v}`;
+  return q.value.replace(/^0+(?=\d)/, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+
+/** The head fields of a write-off draft that its signature compares (the server trims the note; docSignature trims strings). */
+export const writeOffHead = (x: { warehouseId: string; reason: string; note: string }) => ({ w: x.warehouseId, reason: x.reason, note: x.note });
+
+/**
+ * The head fields of a transfer draft as the server stores them (I4-1): `staged` is kept only between warehouses of one branch;
+ * between branches auto_receive is always false, so the draft reads back staged. `branchOf` gives a warehouse's branch.
+ */
+export function transferHead(x: { sourceWarehouseId: string; destWarehouseId: string; staged: boolean; note: string }, branchOf: (warehouseId: string) => string | undefined) {
+  const src = branchOf(x.sourceWarehouseId);
+  const same = !!src && src === branchOf(x.destWarehouseId);
+  return { src: x.sourceWarehouseId, dst: x.destWarehouseId, staged: same ? x.staged : true, note: x.note };
+}
+
+/**
  * What a draft holds, as text: equal for the same content however it was typed (digits read by R41a, notes trimmed, line keys and
  * display-only fields ignored). The editor compares it with the saved draft's; while they differ the draft has unsaved edits and
  * nothing may act on the stored version. An unreadable quantity is kept as typed, so it never equals a saved figure.
  */
 export function docSignature(head: Record<string, string | boolean | null | undefined>, lines: LineDraft[]): string {
-  const norm = (v: string) => { const q = parseQuantity(v); return q.ok ? q.value.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") : `?${v}`; };
+  const norm = storedQty;
   const h = Object.keys(head).sort().map((k) => [k, typeof head[k] === "string" ? (head[k] as string).trim() : head[k] ?? null]);
   // a line reason equal to the document's is «same as the document» (the saved draft reads it back as ""), m-f
   const docReason = typeof head.reason === "string" ? head.reason : "";

@@ -18,7 +18,7 @@ import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from "./doc-client";
 import type { DocErrors } from "./doc-client";
-import { docSignature, linePayloads } from "./stock-model";
+import { docSignature, linePayloads, transferHead } from "./stock-model";
 import { useOwnSave, useReportDraft } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
@@ -61,7 +61,9 @@ export function TransferEditor({ companyId, warehouses, destinations, crossBranc
 
   const src = warehouses.find((w) => w.id === v.sourceWarehouseId);
   const dst = destinations.find((w) => w.id === v.destWarehouseId);
-  const head = (x: TransferDraftValues) => ({ src: x.sourceWarehouseId, dst: x.destWarehouseId, staged: x.staged, note: x.note });
+  // staged as the server stores it: between branches a draft always reads back staged (I4-1)
+  const branchOf = (id: string) => (warehouses.find((w) => w.id === id) ?? destinations.find((w) => w.id === id))?.branchId;
+  const head = (x: TransferDraftValues) => transferHead(x, branchOf);
   const savedSig = docSignature(head(initial), initial.lines);
   // a new document has nothing stored yet: nothing to compare
   useReportDraft(initial.id ? docSignature(head(v), v.lines) : savedSig, savedSig);

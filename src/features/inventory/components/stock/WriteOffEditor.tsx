@@ -19,7 +19,7 @@ import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from "./doc-client";
 import type { DocErrors } from "./doc-client";
-import { docSignature, linePayloads } from "./stock-model";
+import { docSignature, linePayloads, writeOffHead } from "./stock-model";
 import { useOwnSave, useReportDraft } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
@@ -54,7 +54,7 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
   // the confirmation and the picker's focus outlast the remount (R3-1, round 3 minor 1)
   const own = useOwnSave(busy, focusPicker);
   const wh = warehouses.find((w) => w.id === v.warehouseId);
-  const head = (x: WriteOffDraftValues) => ({ w: x.warehouseId, reason: x.reason, note: x.note });
+  const head = writeOffHead;
   const savedSig = docSignature(head(initial), initial.lines);
   // a new document has nothing stored yet: nothing to compare
   useReportDraft(initial.id ? docSignature(head(v), v.lines) : savedSig, savedSig);
