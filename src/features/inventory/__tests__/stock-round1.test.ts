@@ -102,3 +102,23 @@ describe("after a count save, only what was sent and acknowledged is cleared (N-
     expect(keepUnsent({}, { a: "5" })).toEqual({});
   });
 });
+
+describe("opening stock quantities keep 3 decimals at most, typed or from a file (N-3, R47)", async () => {
+  const { openingClientErrors } = await import("../components/stock/stock-model");
+  const { openingValidateSchema } = await import("../schemas");
+  const row = { key: "k", warehouseCode: "MAIN", itemCode: "SUG1", unit: "حبة", qty: "1.2345", unitCost: "26500.123456", batchNo: "", expiryDate: "" };
+  it("a typed row with 4 decimals is refused before the server; the cost keeps its 6", () => {
+    expect(openingClientErrors([row])).toEqual({ "1.qty": "decimals" });
+    expect(openingClientErrors([{ ...row, qty: "1.234" }])).toEqual({});
+  });
+  it("a file row goes through the same check", () => {
+    const r = openingTableToRows([["warehouse_code", "item_code", "unit", "qty", "unit_cost"], ["MAIN", "SUG1", "حبة", "١٫٢٣٤٥", "10"]]);
+    expect(openingClientErrors(r.rows)).toEqual({ "1.qty": "decimals" });
+  });
+  it("the server's input schema refuses it too", () => {
+    const base = { warehouse_code: "MAIN", item_code: "SUG1", unit: "حبة", unit_cost: "1" };
+    const companyId = "11111111-1111-4111-8111-111111111111";
+    expect(openingValidateSchema.safeParse({ companyId, rows: [{ ...base, qty: "1.2345" }] }).success).toBe(false);
+    expect(openingValidateSchema.safeParse({ companyId, rows: [{ ...base, qty: "1.234" }] }).success).toBe(true);
+  });
+});
