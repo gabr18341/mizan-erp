@@ -8,7 +8,7 @@ import type { ErrorsTranslator } from "@/lib/actions/error-message";
 const db = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({ rpc: db.rpc, from: db.from }) }));
 
-import { inventoryRepo, stockRepo } from "../repository";
+import { inventoryRepo, reportRepo, settingsRepo, stockRepo } from "../repository";
 import { makeInventoryService, makeStockService } from "../service";
 import type { InventoryRepo, StockRepo } from "../repository";
 import { outgoingBranches, qtyDecimalsFor } from "../components/stock/stock-model";
@@ -133,5 +133,17 @@ describe("year close: the unfinished-import sentence agrees in number (9c wordin
     expect(msg(2, 3)).toContain("طُبّقت دفعتان من أصل 3 دفعات");
     expect(msg(5, 11)).toContain("طُبّقت 5 دفعات من أصل 11 دفعة");
     expect(msg(1, 2)).not.toContain("2 دفعات");
+  });
+});
+
+describe("9c RPC arguments (signatures never change)", () => {
+  it("reports, the override write and the negative-stock key", async () => {
+    db.rpc.mockResolvedValue({ data: {}, error: null });
+    await reportRepo.run("report_write_offs", C, { limit: 1 });
+    expect(db.rpc).toHaveBeenLastCalledWith("report_write_offs", { p_company_id: C, p_filters: { limit: 1 } });
+    await settingsRepo.roleOverrideSet(C, "storekeeper", "inventory.cost.view", true);
+    expect(db.rpc).toHaveBeenLastCalledWith("role_override_set", { p_company_id: C, p_role: "storekeeper", p_permission: "inventory.cost.view", p_granted: true });
+    await settingsRepo.setNegativeStock(C, false);
+    expect(db.rpc).toHaveBeenLastCalledWith("company_update_settings", { p_company_id: C, p_settings: { allow_negative_stock: false } });
   });
 });

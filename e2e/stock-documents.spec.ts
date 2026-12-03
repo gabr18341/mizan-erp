@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
@@ -310,6 +311,77 @@ test.describe("stock documents with the database", () => {
   });
 });
 
+test.describe("inventory reports, settings and effective permissions (T003 9c, database)", () => {
+  test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
+
+  test("the owner reads balances and the valuation (the server's total) and downloads the CSV; a storekeeper of another branch gets no valuation, no cost anywhere, and can send to the main branch (O21)", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    // balances: the item's 50 pieces in the main warehouse
+    await page.goto(`${w.url}/inventory/reports/balances`);
+    const row = page.getByRole("row").filter({ has: page.getByText(w.code, { exact: true }) });
+    await expect(row).toHaveCount(1, { timeout: 20_000 });
+    await expect(row.getByRole("cell", { name: "50 حبة", exact: true }).first()).toBeVisible();
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name: "نزّل Excel (CSV)" }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/^inventory-balances-\d{4}-\d{2}-\d{2}\.csv$/);
+    const text = (await readFile((await file.path())!)).toString("utf8");
+    expect(text.charCodeAt(0)).toBe(0xfeff);
+    expect(text.split("\r\n").filter((l) => l.startsWith(`${w.code},`))).toHaveLength(1);
+    // valuation: 50 x 7350.25 = 367,512.50, the row and the server's total
+    await page.goto(`${w.url}/inventory/reports/valuation`);
+    await expect(page.locator("bdi.mz-amount").filter({ hasText: /^SDG367,512\.50$/ })).toHaveCount(2, { timeout: 20_000 });
+
+    const store = await storekeeperOf(page, browser, w, "فرع الخرطوم");
+    const responses = capture(store);
+    await store.goto(`${w.url}/inventory/reports`);
+    await expect(store.getByRole("link", { name: "أرصدة المخزون", exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(store.getByRole("link", { name: "تقييم المخزون بالتكلفة", exact: true })).toHaveCount(0);
+    await store.goto(`${w.url}/inventory/reports/valuation`);
+    await expect(store.getByRole("note", { name: "تقييم المخزون" })).toBeVisible();
+    await expect(store.getByRole("link", { name: "نزّل Excel (CSV)" })).toHaveCount(0);
+    await store.goto(`${w.url}/inventory/reports/write-offs`);
+    await expect(store.getByRole("heading", { name: "الإتلاف", exact: true })).toBeVisible();
+    await expect(store.getByRole("columnheader", { name: "القيمة", exact: true })).toHaveCount(0);
+    // O21: the Khartoum storekeeper chooses the main branch's warehouse as a destination
+    const main = (await w.db.from("warehouses").select("name_ar").eq("id", w.main.warehouse).single()).data as { name_ar: string };
+    await store.goto(`${w.url}/inventory/transfers/new`);
+    await expect(store.getByRole("combobox", { name: "إلى مخزن" }).getByRole("option", { name: `${main.name_ar} — الفرع الرئيسي`, exact: true })).toHaveCount(1, { timeout: 20_000 });
+    await expect(store.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")).toHaveCount(0);
+    expect(await responses()).not.toMatch(COST_LEAK);
+    expect(await responses()).not.toMatch(/367,?512/);
+  });
+
+  test("the owner grants cost to storekeepers in the inventory settings: the storekeeper's menus follow his EFFECTIVE permissions (the valuation appears); negative stock is switched off", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    const store = await storekeeperOf(page, browser, w, "الفرع الرئيسي");
+    await store.goto(`${w.url}/inventory/reports`);
+    await expect(store.getByRole("link", { name: "أرصدة المخزون", exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(store.getByRole("link", { name: "تقييم المخزون بالتكلفة", exact: true })).toHaveCount(0);
+    await page.goto(`${w.url}/settings/inventory`);
+    const cell = page.getByRole("checkbox", { name: "رؤية التكلفة — أمين مخزن", exact: true });
+    await expect(cell).not.toBeChecked({ timeout: 20_000 });
+    await cell.check();
+    await expect(page.getByRole("status").filter({ hasText: /^مُنحت «رؤية التكلفة» لدور أمين مخزن\.$/ })).toHaveCount(1, { timeout: 20_000 });
+    await expect(cell).toBeChecked();
+    const neg = page.getByRole("switch", { name: "السماح بالرصيد السالب" });
+    await expect(neg).toBeChecked();
+    await neg.uncheck();
+    await expect(page.getByRole("status").filter({ hasText: /^صار الرصيد السالب غير مسموح\.$/ })).toHaveCount(1, { timeout: 20_000 });
+    await expect(neg).not.toBeChecked();
+    // the storekeeper's shell reads my_effective_permissions: the valuation is offered now
+    await store.goto(`${w.url}/inventory/reports`);
+    await expect(store.getByRole("link", { name: "تقييم المخزون بالتكلفة", exact: true })).toBeVisible({ timeout: 20_000 });
+    // he reads the settings but changes nothing: no roles table, the switch is off and disabled
+    await store.goto(`${w.url}/settings/inventory`);
+    await expect(store.getByRole("note", { name: "الصلاحيات حسب الدور" })).toBeVisible({ timeout: 20_000 });
+    await expect(store.getByRole("switch", { name: "السماح بالرصيد السالب" })).toBeDisabled();
+    await expect(store.getByRole("switch", { name: "السماح بالرصيد السالب" })).not.toBeChecked();
+  });
+});
+
 test.describe("live report page and the current branch (R44, database)", () => {
   test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
   test("the trial balance's branch filter shows the shell's branch; with no parameter it is all branches as before", async ({ page }) => {
@@ -362,9 +434,10 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByText("التنبيهات غير متاحة لهذه المرة")).toBeVisible();
   });
 
-  test("a member limited to one branch is told why no other branch is offered as a destination (I-4); the restricted opening screen holds no cost word", async ({ page }) => {
+  test("a member limited to one branch is offered the other branches' warehouses (O21, migration 12) and no 'needs both branches' notice; the restricted opening screen holds no cost word", async ({ page }) => {
     await page.goto("/design/inventory/stock/transfer-new?as=store");
-    await expect(page.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "إلى مخزن" }).getByRole("option", { name: "المخزن الرئيسي — الفرع الرئيسي", exact: true })).toHaveCount(1);
+    await expect(page.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")).toHaveCount(0);
     await page.goto("/design/inventory/stock/transfer-new");
     await expect(page.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")).toHaveCount(0);
     await page.goto("/design/inventory/stock/opening-restricted");

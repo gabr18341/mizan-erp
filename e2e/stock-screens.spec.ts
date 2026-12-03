@@ -42,7 +42,8 @@ const SCREENS: [string, string, (p: Page) => Locator, Prepare?][] = [
   ["28-opening-document", `${P}/opening-doc`, (p) => p.getByRole("button", { name: "تراجع عن هذا المخزون الافتتاحي" })],
   ["29-opening-undo-refused", `${P}/opening-doc?undo=1&refused=1`, (p) => p.getByRole("dialog").getByText("لا يمكن التراجع")],
   ["30-opening-restricted", `${P}/opening-restricted`, (p) => p.getByRole("note")],
-  ["31-limited-member-new-transfer", `${P}/transfer-new?as=store`, (p) => p.getByText("التحويل إلى فرع آخر يحتاج من يعمل على الفرعين")],
+  // O21 (9c): the limited member is offered the other branches' warehouses, with their branch
+  ["31-limited-member-new-transfer", `${P}/transfer-new?as=store`, (p) => p.getByRole("button", { name: "احفظ المسودة" })],
   ["32-transfer-draft-unsaved", `${P}/transfer-draft`, (p) => p.getByText("احفظ التعديلات أولاً").first(),
     async (p) => { await p.getByLabel(/^الكمية — سكر الأمل/).fill("5"); }],
   ["33-count-submit-blocked", `${P}/count-sheet?error=1`, (p) => p.getByText(/صحّح الأرقام المرفوضة/),

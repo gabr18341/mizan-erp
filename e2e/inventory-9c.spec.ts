@@ -61,3 +61,114 @@ test.describe("O22: a quantity box takes its decimals from the unit", () => {
     await expect(page.getByRole("switch", { name: "تقبل الكسور" })).toBeChecked();
   });
 });
+
+// ---------------------------------------------------------------- reports (previews: the same view and mapping as the pages)
+// the cost labels of inventoryCost.reports and the sample's cost figures (write-offs, counts, valuation, item card)
+const COST_WORDS = /متوسط التكلفة|تكلفة الوحدة|فرق التكلفة|قيمة الإتلاف|قيمة الزيادة|قيمة النقص|قيمة المخزون|11,100\.00|39,750|16,400|928,025|324,625|265,000|avgCost|avg_cost|cost_amount|costDiff/;
+
+test.describe("inventory reports (previews)", () => {
+  test("the hub lists ten reports for the owner and nine for a member without cost (no valuation link)", async ({ page }) => {
+    await page.goto("/design/inventory/reports");
+    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(10);
+    await expect(page.getByRole("link", { name: "تقييم المخزون بالتكلفة", exact: true })).toHaveCount(1);
+    await page.goto("/design/inventory/reports?as=store");
+    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(9);
+    await expect(page.getByRole("link", { name: "تقييم المخزون بالتكلفة", exact: true })).toHaveCount(0);
+  });
+
+  test("a member without cost: the valuation is the restricted note (no filters, no export), and no cost value, key or label reaches the page", async ({ page }) => {
+    const res = await page.goto("/design/inventory/reports/valuation?as=store");
+    await expect(page.getByRole("note", { name: "تقييم المخزون" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "اعرض" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "نزّل Excel (CSV)" })).toHaveCount(0);
+    expect(await res!.text()).not.toMatch(COST_WORDS);
+    for (const kind of ["write-offs", "count-differences", "item-card"]) {
+      const r = await page.goto(`/design/inventory/reports/${kind}?as=store`);
+      await expect(page.getByRole("button", { name: "اعرض" })).toBeVisible();
+      expect(await r!.text(), kind).not.toMatch(COST_WORDS);
+      await expect(page.getByRole("columnheader", { name: "القيمة", exact: true })).toHaveCount(0);
+    }
+  });
+
+  test("the owner sees the cost columns and the server's totals of the mixed reports", async ({ page }) => {
+    await page.goto("/design/inventory/reports/write-offs");
+    await expect(page.getByRole("columnheader", { name: "القيمة", exact: true })).toHaveCount(2);
+    await expect(page.getByRole("definition").filter({ hasText: /^SDG11,100\.00$/ })).toHaveCount(1);
+    await page.goto("/design/inventory/reports/valuation");
+    await expect(page.locator("tfoot bdi.mz-amount").filter({ hasText: /^SDG928,025\.00$/ })).toHaveCount(1);
+  });
+
+  test("a capped answer says how many lines are shown and how to narrow; a paged report links its next page", async ({ page }) => {
+    await page.goto("/design/inventory/reports/expiry?state=capped");
+    await expect(page.getByText("يظهر أول 40 سطراً فقط — ضيّق النتائج بالمخزن أو التصنيف أو الصنف، أو نزّل الملف.", { exact: true })).toBeVisible();
+    await page.goto("/design/inventory/reports/balances?state=capped");
+    await expect(page.getByRole("navigation", { name: "صفحات التقرير" }).getByRole("link", { name: "الصفحة التالية" })).toHaveAttribute("href", /after=/);
+  });
+
+  test("an empty answer has its own sentence", async ({ page }) => {
+    await page.goto("/design/inventory/reports/negative-stock?state=empty");
+    await expect(page.getByText("لا أرصدة سالبة.", { exact: true })).toBeVisible();
+  });
+
+  test("the filters are a plain GET form: before JavaScript a typed day/month/year and a reason reach the URL and come back", async ({ browser }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto("/design/inventory/reports/write-offs");
+    await page.getByLabel("من", { exact: true }).fill("01/11/2026");
+    await page.getByLabel("السبب").selectOption({ label: "تالف" });
+    await page.getByRole("button", { name: "اعرض" }).click();
+    await expect(page).toHaveURL(/from=01%2F11%2F2026/);
+    await expect(page).toHaveURL(/reason=damaged/);
+    await expect(page.getByLabel("من", { exact: true })).toHaveValue("01/11/2026");
+    await expect(page.getByLabel("السبب")).toHaveValue("damaged");
+    await context.close();
+  });
+
+  test("the print scope is on <html> only while a report page is shown (nothing leaks to the next page)", async ({ page }) => {
+    await page.goto("/design/inventory/reports");
+    await expect(page.locator("html")).not.toHaveClass(/mz-print-report/);
+    await page.getByRole("link", { name: "أرصدة المخزون", exact: true }).click();
+    await expect(page.getByRole("button", { name: "اطبع" })).toBeVisible();
+    await expect(page.locator("html")).toHaveClass(/(^|\s)mz-print-report(\s|$)/);
+    await expect(page.locator("style#mz-print-scope-page")).toHaveCount(1);
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "تقارير المخزون", level: 1 })).toBeVisible();
+    await expect(page.locator("html")).not.toHaveClass(/mz-print-report/);
+    await expect(page.locator("style#mz-print-scope-page")).toHaveCount(0);
+  });
+});
+
+test.describe("inventory settings (previews)", () => {
+  test("the owner: the five permissions by role, a changed one tagged, the negative-stock switch with its one-sentence effect", async ({ page }) => {
+    await page.goto("/design/settings/inventory");
+    await expect(page.getByRole("row")).toHaveCount(6);
+    await expect(page.getByRole("checkbox", { name: "إدارة الأصناف — مدير فرع", exact: true })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "رؤية التكلفة — محاسب", exact: true })).toBeEnabled();
+    await expect(page.getByRole("checkbox", { name: "إدارة الأسعار — كاشير", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("switch", { name: "السماح بالرصيد السالب" })).toBeEnabled();
+    await expect(page.getByText(/^عند إيقافه يُرفض كل صرف/)).toHaveCount(1);
+  });
+  test("another member: no roles table (the note), the switch disabled, his own permissions listed", async ({ page }) => {
+    await page.goto("/design/settings/inventory?as=store");
+    await expect(page.getByRole("note", { name: "الصلاحيات حسب الدور" })).toBeVisible();
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+    await expect(page.getByRole("switch", { name: "السماح بالرصيد السالب" })).toBeDisabled();
+    await expect(page.getByRole("listitem").filter({ hasText: /^الجرد$/ })).toHaveCount(1);
+  });
+});
+
+test.describe("shared components of 9c (gallery)", () => {
+  test("m5-3: a parent that applies the change later does not bring the old date back while typing", async ({ page }) => {
+    await page.goto("/design/components");
+    const field = page.getByLabel("تاريخ بأب متأخر", { exact: true });
+    await expect(field).toHaveValue("03/12/2026");
+    await field.click();
+    await field.press("End");
+    await field.press("Backspace");
+    // read at once, before the parent's late update (1 s): the field shows what was typed, not the old date
+    expect(await field.inputValue()).toBe("03/12/202");
+    await field.pressSequentially("5");
+    await expect(field).toHaveValue("03/12/2025");
+    await expect(page.getByText("القيمة عند الأب: 2025-12-03", { exact: true })).toBeVisible();
+  });
+});
