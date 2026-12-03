@@ -508,6 +508,16 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toHaveCount(0);
   });
 
+  test("a quantity typed with a leading zero («04») and saved: the re-read («4») is my save, so the confirmation stays and nothing is named discarded (I4-1)", async ({ page }) => {
+    await page.goto("/design/inventory/stock/write-off-draft?saveOk=1");
+    await page.getByLabel(/^الكمية — لبن بودرة/).fill("04");
+    await savedElsewhere(page); // the re-read is version 4 with milk 4: what «04» is stored as
+    await page.getByRole("button", { name: "احفظ المسودة" }).click();
+    await expect(versionFact(page)).toHaveText("4", { timeout: 10_000 });
+    await expect(savedNotice(page)).toBeVisible();
+    await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toHaveCount(0);
+  });
+
   test("my own save's confirmation is in view afterwards; with a fine pointer the picker has focus (M4-1, desktop 1280×720)", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto("/design/inventory/stock/write-off-draft?saveOk=1");
