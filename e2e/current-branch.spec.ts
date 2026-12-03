@@ -46,3 +46,21 @@ test.describe("current branch in the shell (R42)", () => {
     await expect(page.getByRole("main").getByLabel("الفرع", { exact: true })).toHaveValue(B1);
   });
 });
+
+// Ruling R44: a report narrowed by the shell's branch shows that branch in its own filter, so «اعرض» does not widen it again.
+test.describe("report filter follows the current branch (R44)", () => {
+  test("no parameter: the filter says all branches; choosing a branch in the shell shows it in the filter; back to all", async ({ page }) => {
+    await page.goto("/design/report-branch");
+    await expect(page.locator("#rf-branch")).toHaveValue("");
+    await page.locator("#branch-switcher").selectOption(B2);
+    await expect(page).toHaveURL(new RegExp(`branch=${B2}`));
+    await expect(page.locator("#rf-branch")).toHaveValue(B2);
+    await page.locator("#branch-switcher").selectOption("all");
+    await expect(page.locator("#rf-branch")).toHaveValue("");
+  });
+  test("a filter changed in the form is not undone by the shell (the form is the person's until submitted)", async ({ page }) => {
+    await page.goto(`/design/report-branch?branch=${B1}`);
+    await expect(page.locator("#rf-branch")).toHaveValue(B1);
+    await expect(page.locator("#branch-switcher")).toHaveValue(B1);
+  });
+});

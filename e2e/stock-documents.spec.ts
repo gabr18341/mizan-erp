@@ -296,6 +296,19 @@ test.describe("stock documents with the database", () => {
   });
 });
 
+test.describe("live report page and the current branch (R44, database)", () => {
+  test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
+  test("the trial balance's branch filter shows the shell's branch; with no parameter it is all branches as before", async ({ page }) => {
+    test.setTimeout(120_000);
+    const w = await world(page);
+    await page.goto(`${w.url}/accounting/reports/trial-balance`);
+    await expect(page.locator("#rf-branch")).toHaveValue("");
+    await page.locator("#branch-switcher").selectOption(w.kh.branch);
+    await expect(page).toHaveURL(new RegExp(`branch=${w.kh.branch}`));
+    await expect(page.locator("#rf-branch")).toHaveValue(w.kh.branch);
+  });
+});
+
 test.describe("stock documents (previews, no database)", () => {
   test("receipt: every line must be confirmed; «every line arrived in full» fills them; nothing is sent before", async ({ page }) => {
     await page.goto("/design/inventory/stock/transfer-receive");
