@@ -1431,7 +1431,8 @@
         },
         "saveFirst": "Save your changes first: what is on screen differs from the saved draft, and the action works on the saved one.",
         "otherBranchWarehouse": "A warehouse of another branch",
-        "latestOnly": "Showing the latest {count} documents only."
+        "latestOnly": "Showing the latest {count} documents only.",
+        "editsDiscarded": "The draft changed on the server (saved here or in another session), so it now shows what is saved. Your unsaved edits to it were discarded — type again what you still need."
       },
       "approval": {
         "approver": "Approver",

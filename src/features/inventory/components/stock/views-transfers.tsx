@@ -93,12 +93,13 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
     ]} />
   );
   return (
-    <DraftScope>
+    <DraftScope version={doc.updatedAt}>
     <Stack gap="lg">
       <DocumentHeader eyebrow={t("eyebrow")} title={doc.number} status={{ tone: statusTone("transfer", doc.status), label: t(`status.${doc.status}`) }}
         meta={meta} timeline={timeline} timelineLabel={tc("timeline")} links={[{ label: t("title"), href: base(ctx, "transfers") }]} />
       {editing ? (
-        <TransferEditor companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} crossBranchHidden={!ctx.allBranches} branchNames={ctx.branchNames} canSave
+        // keyed on the stored version: a read after a save here or elsewhere starts the editor from what the server holds (I-A)
+        <TransferEditor key={doc.updatedAt} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} crossBranchHidden={!ctx.allBranches} branchNames={ctx.branchNames} canSave
           initial={{ id: doc.id, sourceWarehouseId: doc.sourceWarehouseId, destWarehouseId: doc.destWarehouseId, staged: !doc.autoReceive, note: doc.note ?? "", lines: toEditorLines(doc.lines, names, locale) }} />
       ) : doc.status === "sent" && canReceive ? null : (
         <Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>

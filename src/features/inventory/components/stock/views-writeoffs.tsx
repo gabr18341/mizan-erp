@@ -87,7 +87,7 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
   );
   const editing = doc.status === "draft" && doc.kind === "write_off" && ctx.can.transfer && covers(ctx, doc.branchId);
   return (
-    <DraftScope>
+    <DraftScope version={String(doc.version)}>
     <Stack gap="lg">
       <DocumentHeader eyebrow={t(`kind.${doc.kind}`)} title={doc.number} status={{ tone: statusTone("writeOff", doc.status), label: t(`status.${doc.status}`) }}
         meta={[
@@ -99,7 +99,8 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
         ]}
         timeline={timeline} timelineLabel={tc("timeline")} links={links} />
       {editing ? (
-        <WriteOffEditor companyId={ctx.companyId} warehouses={warehouses} branchNames={ctx.branchNames} canSave
+        // keyed on the stored version: a read at a new version starts the editor from it (I-A, the «version changed» path)
+        <WriteOffEditor key={doc.version} companyId={ctx.companyId} warehouses={warehouses} branchNames={ctx.branchNames} canSave
           initial={{ id: doc.id, warehouseId: doc.warehouseId, reason: doc.reason, note: doc.note ?? "", lines: toEditorLines(doc.lines, names, locale, doc.reason) }} />
       ) : (
         <Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>

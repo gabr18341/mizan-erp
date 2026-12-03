@@ -19,7 +19,7 @@ import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, useDocErrors, useIntentKey } from "./doc-client";
 import type { DocErrors } from "./doc-client";
 import { docSignature, linePayloads } from "./stock-model";
-import { useReportDirty } from "./DraftScope";
+import { useReportDraft } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 
@@ -54,7 +54,9 @@ export function TransferEditor({ companyId, warehouses, destinations, crossBranc
   const src = warehouses.find((w) => w.id === v.sourceWarehouseId);
   const dst = destinations.find((w) => w.id === v.destWarehouseId);
   const head = (x: TransferDraftValues) => ({ src: x.sourceWarehouseId, dst: x.destWarehouseId, staged: x.staged, note: x.note });
-  useReportDirty(!!initial.id && docSignature(head(v), v.lines) !== docSignature(head(initial), initial.lines));
+  const savedSig = docSignature(head(initial), initial.lines);
+  // a new document has nothing stored yet: nothing to compare
+  useReportDraft(initial.id ? docSignature(head(v), v.lines) : savedSig, savedSig);
   const sameBranch = !!src && !!dst && src.branchId === dst.branchId;
   const whOption = (w: WarehouseOption) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` });
 

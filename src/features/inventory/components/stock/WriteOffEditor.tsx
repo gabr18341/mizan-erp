@@ -20,7 +20,7 @@ import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, useDocErrors, useIntentKey } from "./doc-client";
 import type { DocErrors } from "./doc-client";
 import { docSignature, linePayloads } from "./stock-model";
-import { useReportDirty } from "./DraftScope";
+import { useReportDraft } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 
@@ -47,7 +47,9 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
   const [saved, setSaved] = useState<string | null>(null);
   const wh = warehouses.find((w) => w.id === v.warehouseId);
   const head = (x: WriteOffDraftValues) => ({ w: x.warehouseId, reason: x.reason, note: x.note });
-  useReportDirty(!!initial.id && docSignature(head(v), v.lines) !== docSignature(head(initial), initial.lines));
+  const savedSig = docSignature(head(initial), initial.lines);
+  // a new document has nothing stored yet: nothing to compare
+  useReportDraft(initial.id ? docSignature(head(v), v.lines) : savedSig, savedSig);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

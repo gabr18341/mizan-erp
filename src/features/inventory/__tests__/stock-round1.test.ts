@@ -141,3 +141,14 @@ describe("round 2 minors", async () => {
     expect(m.QTY_DECIMALS).toBe(3);
   });
 });
+
+describe("a draft re-read at a new version: unsaved edits that were dropped are named, our own save is not (I-A)", async () => {
+  const { discardedEdits } = await import("../components/stock/DraftScope");
+  it("names edits dropped by a save elsewhere, not a save of those very edits, and nothing without edits", () => {
+    expect(discardedEdits({ version: "v1", current: "mine", saved: "old" }, "v2", "theirs")).toBe(true);
+    expect(discardedEdits({ version: "v1", current: "mine", saved: "old" }, "v2", "mine")).toBe(false);
+    expect(discardedEdits({ version: "v1", current: "old", saved: "old" }, "v2", "theirs")).toBe(false);
+    expect(discardedEdits({ version: "v1", current: "mine", saved: "old" }, "v1", "old")).toBe(false);
+    expect(discardedEdits(null, "v2", "theirs")).toBe(false);
+  });
+});
