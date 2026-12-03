@@ -4,12 +4,16 @@ type Result = { data: unknown; error: { code: string } | null };
 const db = vi.hoisted(() => ({
   claims: vi.fn(),
   tables: {} as Record<string, Result>,
+  rpcs: {} as Record<string, Result>,
+  rpcCalls: [] as { name: string; args: unknown }[],
+  read: [] as string[],
   verifyOtp: vi.fn(),
   signOut: vi.fn(),
 }));
 
 // Chainable stand-in for the PostgREST builder: every table resolves to the configured result.
 function builder(table: string) {
+  db.read.push(table);
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "order"]) b[m] = () => b;
   b.maybeSingle = () => {
@@ -23,6 +27,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createServerClient: async () => ({
     auth: { getClaims: db.claims, verifyOtp: db.verifyOtp, signOut: db.signOut },
     from: builder,
+    rpc: (name: string, args: unknown) => { db.rpcCalls.push({ name, args }); return Promise.resolve(db.rpcs[name] ?? { data: null, error: { code: "PGRST202" } }); },
   }),
 }));
 
@@ -36,14 +41,19 @@ function seed(over: Partial<Record<string, Result>> = {}) {
     companies: ok([{ id: C, name: "الأمل", status: "trial", trial_ends_at: "2026-12-01T00:00:00Z" }]),
     company_members: ok([{ role: "cashier", all_branches: false }]),
     branches: ok([{ id: "b1", code: "MAIN", name_ar: "الرئيسي", name_en: null, is_active: true }]),
-    role_permissions: ok([{ permission: "pos.use" }]),
     ...over,
   } as Record<string, Result>;
+  db.rpcs = { my_effective_permissions: ok({ role: "cashier", permissions: ["pos.use"], all_branches: false, branch_ids: ["b1"] }) };
+}
+/** The caller's effective permissions as my_effective_permissions answers them (role defaults with the company's overrides). */
+function perms(...keys: string[]) {
+  db.rpcs = { my_effective_permissions: ok({ role: "x", permissions: keys, all_branches: true, branch_ids: [] }) };
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
   db.claims.mockResolvedValue({ data: { claims: { sub: "u1" } }, error: null });
+  db.read = []; db.rpcCalls = [];
   seed();
 });
 
@@ -74,11 +84,8 @@ describe("platformRepo.shellData", () => {
     expect(cashier?.branches).toEqual([{ id: "b1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, isActive: true }]);
     expect(cashier?.allBranches).toBe(false);
 
-    seed({
-      company_members: ok([{ role: "owner", all_branches: true }]),
-      role_permissions: ok([{ permission: "settings.manage" }, { permission: "members.manage" }, { permission: "terminals.manage" },
-        { permission: "cash.expense.post" }, { permission: "rates.manage" }, { permission: "reports.profit.view" }]),
-    });
+    seed({ company_members: ok([{ role: "owner", all_branches: true }]) });
+    perms("settings.manage", "members.manage", "terminals.manage", "cash.expense.post", "rates.manage", "reports.profit.view");
     expect((await platformRepo.shellData(C))?.can).toMatchObject({
       settings: true, members: true, terminals: true, expense: true, rates: true, reports: true, journal: false,
       inventory: false, itemsManage: false, pricesManage: false, costView: false,
@@ -86,35 +93,43 @@ describe("platformRepo.shellData", () => {
   });
 
   it("derives the inventory hints from inventory.* permissions (T003 Task 9)", async () => {
-    seed({
-      company_members: ok([{ role: "branch_manager", all_branches: true }]),
-      role_permissions: ok([{ permission: "inventory.cost.view" }, { permission: "inventory.transfer" }]),
-    });
+    seed({ company_members: ok([{ role: "branch_manager", all_branches: true }]) });
+    perms("inventory.cost.view", "inventory.transfer");
     expect((await platformRepo.shellData(C))?.can).toMatchObject({
       inventory: true, itemsManage: false, pricesManage: false, costView: true,
     });
-    seed({
-      company_members: ok([{ role: "owner", all_branches: true }]),
-      role_permissions: ok([{ permission: "inventory.items.manage" }, { permission: "inventory.prices.manage" }]),
-    });
+    seed({ company_members: ok([{ role: "owner", all_branches: true }]) });
+    perms("inventory.items.manage", "inventory.prices.manage");
     expect((await platformRepo.shellData(C))?.can).toMatchObject({
       inventory: true, itemsManage: true, pricesManage: true, costView: false,
     });
   });
 
   it("derives the stock document hints (T003 Task 9b): one flag per permission, opening needs inventory.opening", async () => {
-    seed({
-      company_members: ok([{ role: "storekeeper", all_branches: false }]),
-      role_permissions: ok([{ permission: "inventory.transfer" }, { permission: "inventory.count" }]),
-    });
+    seed({ company_members: ok([{ role: "storekeeper", all_branches: false }]) });
+    perms("inventory.transfer", "inventory.count");
     expect((await platformRepo.shellData(C))?.can).toMatchObject({
       inventory: true, costView: false, stockTransfer: true, stockCount: true, stockCountPost: false, stockAdjust: false, stockOpening: false,
     });
-    seed({
-      company_members: ok([{ role: "owner", all_branches: true }]),
-      role_permissions: ok([{ permission: "inventory.adjust" }, { permission: "inventory.count.post" }, { permission: "inventory.opening" }]),
-    });
+    seed({ company_members: ok([{ role: "owner", all_branches: true }]) });
+    perms("inventory.adjust", "inventory.count.post", "inventory.opening");
     expect((await platformRepo.shellData(C))?.can).toMatchObject({ stockAdjust: true, stockCountPost: true, stockOpening: true, stockTransfer: false });
+  });
+
+  it("takes the caller's EFFECTIVE permissions from my_effective_permissions, never the role's defaults (9c carry)", async () => {
+    seed({ company_members: ok([{ role: "branch_manager", all_branches: false }]) });
+    // the owner granted items.manage to branch managers and took cost.view away from them
+    perms("inventory.items.manage", "inventory.transfer", "inventory.adjust");
+    const can = (await platformRepo.shellData(C))?.can;
+    expect(can).toMatchObject({ itemsManage: true, costView: false, stockTransfer: true, stockAdjust: true, inventory: true });
+    expect(db.rpcCalls).toEqual([{ name: "my_effective_permissions", args: { p_company_id: C } }]);
+    expect(db.read).not.toContain("role_permissions");
+  });
+
+  it("throws a generic error when the effective permissions cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    db.rpcs = { my_effective_permissions: { data: null, error: { code: "42501" } } };
+    await expect(platformRepo.shellData(C)).rejects.toThrow("read failed: permissions");
   });
 
   it("throws a generic error (no details) when a read fails", async () => {

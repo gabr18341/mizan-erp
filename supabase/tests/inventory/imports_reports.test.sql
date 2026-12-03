@@ -707,7 +707,8 @@ begin
   perform tests.set_claims(u);
   a := public.unit_upsert(c, '{"name_ar":"صندوق","name_en":"Box"}'::jsonb);
   x := (a ->> 'id')::uuid;
-  return next is(a - 'id', '{"name_ar":"صندوق","name_en":"Box","is_active":true,"created":true}'::jsonb, 'create: {id, name_ar, name_en, is_active, created}');
+  -- migration 12 (O22) adds allows_fractions to the answer (false by default)
+  return next is(a - 'id', '{"name_ar":"صندوق","name_en":"Box","is_active":true,"allows_fractions":false,"created":true}'::jsonb, 'create: {id, name_ar, name_en, is_active, allows_fractions, created}');
   e := tests.inv_err(format($q$select public.unit_upsert(%L, '{"name_ar":"صندوق"}'::jsonb)$q$, c));
   return next is(e, jsonb_build_object('code', 'DUPLICATE', 'detail', jsonb_build_object('field', 'name_ar')), 'a second unit with that name: DUPLICATE {name_ar}');
   e := tests.inv_err(format($q$select public.unit_upsert(%L, '{"name_ar":"حبة"}'::jsonb)$q$, c));
