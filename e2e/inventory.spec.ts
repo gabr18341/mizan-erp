@@ -328,7 +328,10 @@ test.describe("inventory catalog flows (need the database)", () => {
     expect(flight.length, `no RSC response captured; saw:\n${bodies.map((b) => b.type + " " + b.url).join("\n")}`).toBeGreaterThan(0);
     const forItem = flight.filter((b) => new URL(b.url).pathname === itemPath);
     expect(forItem.length, `no RSC response for ${itemPath}; RSC responses:\n${seen}`).toBeGreaterThan(0);
-    expect(forItem.some((b) => b.body.includes("صنف للتكلفة")), `the item's flight payloads do not contain its name (blind capture?):\n${seen}`).toBe(true);
+    // the name as flight carries it: raw, or JSON \u-escaped
+    const nameVariants = ["صنف للتكلفة", JSON.stringify("صنف للتكلفة").slice(1, -1), [..."صنف للتكلفة"].map((c) => (c === " " ? " " : "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"))).join("")];
+    const sample = forItem.map((b) => { const i = b.body.indexOf("C1"); return `[${b.body.length}B] ${i < 0 ? b.body.slice(0, 300) : b.body.slice(Math.max(0, i - 150), i + 250)}`; }).join("\n---\n");
+    expect(forItem.some((b) => nameVariants.some((v) => b.body.includes(v))), `the item's flight payloads do not contain its name (blind capture?):\n${seen}\nsamples:\n${sample}`).toBe(true);
     expect(flight.every((b) => !COST_LEAK.test(b.body))).toBe(true);
     // the document loads too, and the pages carry the item the cashier may see
     expect(bodies.filter((b) => /html/.test(b.type)).length).toBeGreaterThan(0);
