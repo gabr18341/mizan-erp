@@ -1,6 +1,6 @@
 // The item form's state and its translation to the action input (T003 Task 9a). Pure and browser-safe. Nothing here decides a rule:
 // the form only shapes what the person typed (Arabic digits, blanks) into what item_upsert takes; the RPC validates and refuses.
-import { parseAmountInput } from "@/lib/money";
+import { parseAmountInput } from "@/lib/money/parse";
 import type { Currency, ItemDetail, ItemKind } from "@/types/inventory";
 import type { ItemInput } from "../schemas";
 
@@ -12,6 +12,8 @@ export type FormUnit = {
   barcodes: string[];
   /** Set for a unit the item already has (needed by barcode_generate and branch prices). */
   itemUnitId?: string;
+  /** After a base-unit change: the factor that follows exactly from the old one, offered to the person, never applied by itself. */
+  suggested?: string;
 };
 
 export type ItemFormState = {
@@ -68,11 +70,70 @@ export function formFromDetail(d: ItemDetail): ItemFormState {
   };
 }
 
-/** Changes the base unit: row 0 takes it (factor 1) and another row of the same unit is dropped. */
+const SCALE = 6;
+const ZERO = BigInt(0);
+const ONE = BigInt(1000000);
+
+/** "24" / "0.25" as an integer count of millionths; null when it is not a plain decimal of at most 6 places. */
+function toMicro(v: string): bigint | null {
+  const m = /^(\d+)(?:\.(\d{1,6}))?$/.exec(v.trim());
+  if (!m) return null;
+  return BigInt(m[1]) * ONE + BigInt((m[2] ?? "").padEnd(SCALE, "0"));
+}
+
+/** a / b as plain decimal text when the quotient has at most 6 decimals and is positive; null when it does not divide exactly. */
+function exactQuotient(a: string, b: string): string | null {
+  const x = toMicro(a);
+  const y = toMicro(b);
+  if (x === null || y === null || x === ZERO || y === ZERO) return null;
+  const num = x * ONE;
+  if (num % y !== ZERO) return null;
+  const q = num / y;
+  if (q === ZERO) return null;
+  const whole = q / ONE;
+  const frac = (q % ONE).toString().padStart(SCALE, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : `${whole}`;
+}
+
+/**
+ * Changes the base unit without moving anything. Every unit row keeps its own barcodes and prices (prices are keyed by unit): the new
+ * base is the row of that unit (a fresh row when the item has none), and every other row, the old base included, becomes an ordinary
+ * unit whose factor was relative to the old base and is therefore asked again (blank, which blocks saving until it is given). When the
+ * answer follows exactly from the old numbers it is offered as `suggested` and applied only if the person accepts it.
+ */
 export function setBaseUnit(f: ItemFormState, unitId: string): ItemFormState {
-  const [first, ...rest] = f.units;
-  const head = { ...(first ?? { key: newUnitKey(), barcodes: [] }), unitId, factor: "1" } as FormUnit;
-  return { ...f, baseUnitId: unitId, units: [head, ...rest.filter((u) => u.unitId !== unitId)] };
+  if (unitId === f.baseUnitId) return f;
+  const existing = f.units.find((u) => u.unitId === unitId);
+  const head: FormUnit = existing ? { ...existing, factor: "1", suggested: undefined } : { key: newUnitKey(), unitId, factor: "1", barcodes: [] };
+  const rest = f.units
+    .filter((u) => u !== existing)
+    .map((u): FormUnit => {
+      const old = u.unitId === f.baseUnitId ? "1" : u.factor;
+      const suggested = existing ? exactQuotient(old, existing.factor) : null;
+      return { ...u, factor: "", suggested: suggested ?? undefined };
+    });
+  return { ...f, baseUnitId: unitId, units: [head, ...rest] };
+}
+
+/** Keys of the non-base unit rows whose factor is still blank (after a base change): saving waits until each is given. */
+export function unitFactorProblems(f: ItemFormState): string[] {
+  const base = f.units.find((u) => u.unitId === f.baseUnitId) ?? f.units[0];
+  return f.units.filter((u) => u !== base && u.factor.trim() === "").map((u) => u.key);
+}
+
+/** Item prices can be written only with both permissions: item_upsert needs items.manage for the item and prices.manage for prices. */
+export const pricesEditable = (canManage: boolean, canPrices: boolean) => canManage && canPrices;
+
+/** The price cells an `prices[i].price` error points at (i counts the payload rows, see priceRows). */
+export function priceErrorKeys(f: ItemFormState, errors: Record<string, string>): Set<string> {
+  const rows = priceRows(f);
+  const out = new Set<string>();
+  for (const key of Object.keys(errors)) {
+    const m = /^prices\[(\d+)\]\.price$/.exec(key) ?? /^prices\.(\d+)\.price$/.exec(key);
+    const row = m ? rows[Number(m[1])] : undefined;
+    if (row) out.add(priceKey(row.priceListId, row.unitId));
+  }
+  return out;
 }
 
 /** Typed text as the plain decimal the schema takes ("٢٤" -> "24", "1,500" -> "1500"); unparsable text is kept so the form shows it. */

@@ -44,7 +44,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         <h1 className="mz-h-page">{nameOf(item, locale)}</h1>
       </div>
       <ItemForm companyId={companyId} detail={item} categories={categories} units={units} priceLists={priceLists} taxes={taxes}
-        branches={shell.branches} canManage={shell.can.itemsManage} canPrices={shell.can.pricesManage} costVisible={costVisible}
+        branches={shell.branches.filter((b) => b.isActive)} canManage={shell.can.itemsManage} canPrices={shell.can.pricesManage} costVisible={costVisible}
         costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT("avg"), last: costT("last"), none: costT("none") } : undefined}
         sdg={sdg} justSaved={sp.saved === "1"} />
     </div>

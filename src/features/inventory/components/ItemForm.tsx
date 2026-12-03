@@ -15,7 +15,9 @@ import { flattenTree } from "@/lib/inventory/category-tree";
 import type { CategoryRow, CostLabels, Currency, ItemDetail, PriceListRow, TaxOption, UnitRow } from "@/types/inventory";
 import { generateBarcodeAction, saveItemAction, setBranchPriceAction } from "../actions";
 import { fmtNum, nameOf } from "./format";
-import { buildItemInput, emptyForm, formFromDetail, newUnitKey, priceKey, setBaseUnit } from "./item-form-model";
+import {
+  buildItemInput, emptyForm, formFromDetail, newUnitKey, priceErrorKeys, priceKey, pricesEditable, setBaseUnit, unitFactorProblems,
+} from "./item-form-model";
 import type { ItemFormState } from "./item-form-model";
 
 type Branch = { id: string; nameAr: string; nameEn: string | null };
@@ -59,6 +61,15 @@ export function ItemForm({
   const [barcodeDraft, setBarcodeDraft] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(justSaved === true);
   const [genError, setGenError] = useState<string | null>(null);
+  const [factorsBlocked, setFactorsBlocked] = useState(false);
+  // after a successful save the form takes the saved item (new unit rows get their ids, so "generate" works at once)
+  const [seen, setSeen] = useState(detail);
+  const [reseed, setReseed] = useState(false);
+  if (reseed && detail !== seen) {
+    setSeen(detail);
+    setReseed(false);
+    if (detail) setF(formFromDetail(detail));
+  }
 
   const unitById = new Map(units.map((u) => [u.id, u]));
   const unitLabel = (id: string) => (unitById.get(id) ? nameOf(unitById.get(id)!, locale) : "—");
@@ -104,13 +115,23 @@ export function ItemForm({
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    // after a base-unit change every other unit's factor is asked again: nothing is sent until each is given
+    if (unitFactorProblems(f).length > 0) { setFactorsBlocked(true); return; }
+    setFactorsBlocked(false);
     const res = await form.submit(buildItemInput(companyId, f, original));
     if (res?.ok) {
       const id = (res.data as { id?: string } | null)?.id;
       if (!editing && id) router.push(`/${companyId}/inventory/items/${id}?saved=1`);
-      else { setSaved(true); router.refresh(); }
+      else { setSaved(true); setReseed(true); router.refresh(); }
     }
   }
+
+  // IN_USE answers about a field (base unit, batch tracking, kind after stock moves) are shown at that field, not only on top
+  const inUse = form.result && !form.result.ok && form.result.code === "IN_USE" ? (form.result.detail as { field?: string } | undefined) : undefined;
+  const inUseAt = (field: string) => (inUse?.field === field ? form.error ?? undefined : undefined);
+  const topError = inUse?.field && ["base_unit_id", "track_batches", "kind"].includes(inUse.field) ? null : form.error;
+  const priceEdit = pricesEditable(canManage, canPrices);
+  const badCells = priceErrorKeys(f, form.fields);
 
   const currencyChanged = editing && !!detail?.prices.length && f.priceCurrency !== original?.priceCurrency;
   const catOptions = flattenTree(categories.filter((x) => x.isActive || x.id === f.categoryId));
@@ -125,7 +146,8 @@ export function ItemForm({
     <>
     <form onSubmit={onSubmit} className="mz-stack mz-stack--lg" noValidate>
       {saved ? <Banner tone="info">{t("saved")}</Banner> : null}
-      {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+      {topError ? <Banner tone="error">{topError}</Banner> : null}
+      {!canManage ? <Banner tone="info">{t("readOnly")}</Banner> : null}
 
       <fieldset disabled={!canManage} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }} className="mz-stack mz-stack--lg">
         <Card>
@@ -153,12 +175,13 @@ export function ItemForm({
                 <label><input type="radio" name="kind" checked={f.kind === "service"} onChange={() => setF((s) => ({ ...s, kind: "service", trackBatches: false }))} />{t("kindService")}</label>
               </div>
               {err("kind") ? <span className="mz-field__hint" role="alert">{err("kind")}</span> : null}
+              {inUseAt("kind") ? <span className="mz-field__hint" role="alert">{inUseAt("kind")}</span> : null}
             </fieldset>
             <label className="mz-check">
               <input type="checkbox" checked={f.trackBatches} disabled={f.kind === "service"} onChange={(e) => set("trackBatches", e.target.checked)} />
               <span>{t("trackBatches")}</span>
             </label>
-            {err("trackBatches") ? <span className="mz-field__hint" role="alert">{err("trackBatches")}</span> : null}
+            {err("trackBatches") ?? inUseAt("track_batches") ? <span className="mz-field__hint" role="alert">{err("trackBatches") ?? inUseAt("track_batches")}</span> : null}
             <label className="mz-check">
               <input type="checkbox" checked={f.isWeighed} onChange={(e) => set("isWeighed", e.target.checked)} />
               <span>{t("isWeighed")}</span>
@@ -179,13 +202,14 @@ export function ItemForm({
           <div className="mz-stack">
             <h2 className="mz-h-feature">{t("units")}</h2>
             <p className="mz-body">{t("unitsIntro")}</p>
-            <Field as="select" label={t("baseUnit")} value={f.baseUnitId} onChange={(e) => { setSaved(false); setF((s) => setBaseUnit(s, e.target.value)); }} error={err("baseUnitId")}>
+            <Field as="select" label={t("baseUnit")} value={f.baseUnitId} onChange={(e) => { setSaved(false); setFactorsBlocked(false); setF((s) => setBaseUnit(s, e.target.value)); }}
+              error={err("baseUnitId") ?? inUseAt("base_unit_id")} hint={original && f.baseUnitId !== original.baseUnitId ? t("baseSwitchNote") : undefined}>
               {activeUnits.concat(units.filter((u) => !u.isActive && u.id === f.baseUnitId)).map((u) => <option key={u.id} value={u.id}>{nameOf(u, locale)}</option>)}
             </Field>
             {err("units") ? <Banner tone="error">{err("units")}</Banner> : null}
             {f.units.map((u, i) => {
               const n = i + 1;
-              const factorErr = err(`units[${i}].factor`, `units.${i}.factor`);
+              const factorErr = err(`units[${i}].factor`, `units.${i}.factor`) ?? (factorsBlocked && u.factor.trim() === "" ? t("factorPending") : undefined);
               const unitErr = err(`units[${i}].unitId`, `units[${i}].unit_id`, `units.${i}.unitId`);
               return (
                 <div className="mz-unit-box" key={u.key}>
@@ -208,7 +232,15 @@ export function ItemForm({
                       </Field>
                       <Field label={t("factorN", { n })} value={u.factor} inputMode="decimal" dir="ltr" error={factorErr}
                         hint={u.unitId && u.factor ? t("factorHint", { unit: unitLabel(u.unitId), factor: u.factor, base: baseName }) : t("factorBlank", { base: baseName })}
-                        onChange={(e) => { setSaved(false); setF((s) => ({ ...s, units: s.units.map((x) => (x.key === u.key ? { ...x, factor: e.target.value } : x)) })); }} />
+                        onChange={(e) => { setSaved(false); setF((s) => ({ ...s, units: s.units.map((x) => (x.key === u.key ? { ...x, factor: e.target.value, suggested: undefined } : x)) })); }} />
+                      {u.suggested && u.factor === "" ? (
+                        <div className="mz-row">
+                          <span className="mz-meta">{t("factorSuggest", { value: u.suggested })}</span>
+                          <Button variant="ghost" onClick={() => { setSaved(false); setF((s) => ({ ...s, units: s.units.map((x) => (x.key === u.key ? { ...x, factor: u.suggested ?? "", suggested: undefined } : x)) })); }}>
+                            {t("factorApply")}<span className="mz-sr"> {unitLabel(u.unitId)}</span>
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                   <div className="mz-stack">
@@ -249,7 +281,7 @@ export function ItemForm({
       </fieldset>
 
       <Card>
-        <fieldset disabled={!canPrices} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }} className="mz-stack">
+        <fieldset disabled={!priceEdit} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }} className="mz-stack">
           <h2 className="mz-h-feature">{t("prices")}</h2>
           <Field as="select" label={t("currency")} value={f.priceCurrency} onChange={(e) => changeCurrency(e.target.value as Currency)} error={err("priceCurrency")}
             hint={f.priceCurrency === "USD" ? t("currencyUsdHint") : t("currencySdgHint")}>
@@ -257,13 +289,14 @@ export function ItemForm({
             <option value="USD">{t("currencyUsd")}</option>
           </Field>
           {currencyChanged ? <Banner tone="warn">{t("currencyChanged")}</Banner> : null}
-          {!canPrices && canManage ? <p className="mz-meta">{t("pricesReadOnly")}</p> : null}
+          {canManage && !canPrices ? <p className="mz-meta">{t("pricesReadOnly")}</p> : null}
+          {!canManage && canPrices ? <p className="mz-meta">{t("pricesNeedItems")}</p> : null}
           <div className="mz-table-wrap">
             <table className="mz-table mz-table--dense">
               <thead>
                 <tr>
                   <th scope="col">{t("unit")}</th>
-                  {lists.map((l) => <th scope="col" key={l.id} className="mz-num">{nameOf(l, locale)}</th>)}
+                  {lists.map((l) => <th scope="col" key={l.id} className="mz-num">{nameOf(l, locale)} <span className="mz-meta">({f.priceCurrency})</span></th>)}
                 </tr>
               </thead>
               <tbody>
@@ -274,10 +307,10 @@ export function ItemForm({
                       const k = priceKey(l.id, u.unitId);
                       return (
                         <td key={l.id} className="mz-num">
-                          <input className="mz-field__input" dir="ltr" inputMode="decimal" aria-label={t("priceLabel", { list: nameOf(l, locale), unit: unitLabel(u.unitId) })}
+                          <input className="mz-field__input mz-price-input" dir="ltr" inputMode="decimal" aria-label={t("priceLabel", { list: nameOf(l, locale), unit: unitLabel(u.unitId) })}
+                            aria-invalid={badCells.has(k) ? true : undefined}
                             value={f.prices[k] ?? ""}
                             onChange={(e) => { setSaved(false); setF((s) => ({ ...s, prices: { ...s.prices, [k]: e.target.value } })); }} />
-                          <span className="mz-meta">{f.priceCurrency}</span>
                         </td>
                       );
                     })}
@@ -294,10 +327,10 @@ export function ItemForm({
         <Card>
           <div className="mz-stack">
             <h2 className="mz-h-feature">{t("sdgTitle")}</h2>
-            <p className="mz-body">{t("sdgIntro")}</p>
+            <p className="mz-body">{detail!.isActive ? t("sdgIntro") : t("sdgInactive")}</p>
             {sdg?.warnings.some((w) => w.code === "RATE_MISSING") ? <Banner tone="warn">{t("rateMissing")}</Banner> : null}
             {sdg?.warnings.some((w) => w.code === "RATE_STALE") ? <Banner tone="warn">{t("rateStale")}</Banner> : null}
-            <div className="mz-table-wrap">
+            {detail!.isActive ? <div className="mz-table-wrap">
               <table className="mz-table mz-table--dense">
                 <thead>
                   <tr>
@@ -322,7 +355,7 @@ export function ItemForm({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </div> : null}
           </div>
         </Card>
       ) : null}
@@ -396,7 +429,7 @@ function BranchPrices({ companyId, detail, priceLists, branches, unitLabel }: {
               <li key={`${p.branchId}${p.priceListId}${p.itemUnitId}`}>
                 <span>{branchName.get(p.branchId) ?? "—"} · {listName.get(p.priceListId) ?? "—"} · {unitLabel(unitOfItemUnit.get(p.itemUnitId) ?? "")}</span>
                 <span><Amount value={fmtNum(p.price)} currency={detail.priceCurrency} />{" "}
-                  <Button variant="ghost" onClick={() => submit({ branchId: p.branchId, listId: p.priceListId, itemUnitId: p.itemUnitId, price: "" }, t("branchPriceDeleted"))}>
+                  <Button variant="ghost" disabled={form.pending} onClick={() => submit({ branchId: p.branchId, listId: p.priceListId, itemUnitId: p.itemUnitId, price: "" }, t("branchPriceDeleted"))}>
                     {t("deleteBranchPrice")}
                   </Button>
                 </span>

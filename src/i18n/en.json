@@ -1008,7 +1008,9 @@
       "priceLists": "Price lists",
       "priceListsDesc": "Retail, wholesale and your own lists, and a percentage price update in one go.",
       "import": "Import items",
-      "importDesc": "Upload an Excel or CSV file to add your items at once."
+      "importDesc": "Upload an Excel or CSV file to add your items at once.",
+      "labels": "Barcode labels",
+      "labelsDesc": "Print item labels with price and barcode on A4 paper or a label printer."
     },
     "lookup": {
       "title": "Search results",
@@ -1023,7 +1025,8 @@
       "matchName": "Name",
       "rateMissing": "There is no dollar rate — enter it so dollar-priced items show a pound price",
       "rateStale": "The dollar rate is old — update it so pound prices are right",
-      "scaleRejected": "This barcode looks like a scale label but its check digit is wrong — weigh again or type the code"
+      "scaleRejected": "This barcode looks like a scale label but its check digit is wrong — weigh again or type the code",
+      "noneHint": "Search covers active items only — if the item is stopped, find it in Items with the Stopped or All filter."
     },
     "items": {
       "eyebrow": "Inventory",
@@ -1059,7 +1062,8 @@
         "active": "Active",
         "inactive": "Inactive",
         "all": "All"
-      }
+      },
+      "labels": "Print labels"
     },
     "item": {
       "eyebrow": "Items",
@@ -1132,7 +1136,14 @@
       "saveBranchPrice": "Save branch price",
       "branchPriceSaved": "Branch price saved",
       "branchPriceDeleted": "Branch price deleted",
-      "deleteBranchPrice": "Delete"
+      "deleteBranchPrice": "Delete",
+      "readOnly": "You have the prices permission only — prices are read-only here. Editing the item needs the manage items permission.",
+      "pricesNeedItems": "Saving prices needs both manage items and manage prices — prices are read-only.",
+      "factorPending": "Enter this unit's factor in the new base unit before saving",
+      "factorSuggest": "Suggested factor: {value}",
+      "factorApply": "Use suggestion",
+      "baseSwitchNote": "Barcodes and prices stay with their own unit. The previous base unit is now an ordinary unit — enter its factor before saving.",
+      "sdgInactive": "This item is priced in dollars and is stopped, so no pound price is computed now."
     },
     "categories": {
       "eyebrow": "Inventory",
@@ -1206,10 +1217,13 @@
       "bulkReview": "Review the update",
       "bulkBack": "Go back and edit",
       "bulkApply": "Apply the update",
-      "bulkConfirm": "{count} prices in list «{list}» ({scope}) will change by {percent}%. It can only be undone by an opposite update.",
+      "bulkConfirm": "{count, plural, one {# price} other {# prices}} in list “{list}” ({scope}) will change by {percent}%. This cannot be undone automatically — to go back you would have to edit the prices yourself.",
       "bulkBranchNote": "Branch-specific prices do not change.",
       "bulkNone": "No prices match, so nothing would change.",
-      "bulkDone": "{count} prices updated"
+      "bulkDone": "{count, plural, one {# price} other {# prices}} updated",
+      "bulkRefused": "The update was not applied: {message}",
+      "bulkUncertain": "We do not know whether the update was applied — it may have been applied. Review the prices before trying again; Apply is disabled here so it is not repeated.",
+      "bulkReviewLink": "Review prices in Items"
     },
     "import": {
       "eyebrow": "Inventory",
@@ -1225,9 +1239,11 @@
         "empty": "The file is empty",
         "missing": "The column «{column}» is missing from the file",
         "unknown": "The column «{column}» is not known and will be ignored",
-        "duplicate": "The column «{column}» appears twice in the file"
+        "duplicate": "The column «{column}» appears twice in the file",
+        "tooLarge": "The file is larger than {max} MB — split it into smaller files",
+        "wrongType": "This file type is not supported — use xlsx or CSV (save an old xls file as xlsx)"
       },
-      "clean": "The file is clean: {rows} rows, {items} items ready to add.",
+      "clean": "The file is clean: {rows, plural, one {# row} other {# rows}}, {items, plural, one {# item} other {# items}} ready to add.",
       "hasErrors": "{count, plural, one {# row has an error} other {# rows have errors}} — correct the file and upload it again.",
       "truncated": "Only the first errors are shown — correct them and upload again to see the rest.",
       "col": {
@@ -1237,10 +1253,45 @@
       "ok": "OK",
       "apply": "Apply the import",
       "applyBlocked": "The import is blocked until every marked row is corrected.",
-      "done": "Import done: {items} items added",
-      "doneDetail": "{categories} new categories, {units} new units, {barcodes} barcodes, {prices} prices.",
+      "done": "Import finished: {items, plural, one {# item} other {# items}} added",
+      "doneDetail": "{categories, plural, =0 {no new categories} one {# new category} other {# new categories}}, {units, plural, =0 {no new units} one {# new unit} other {# new units}}, {barcodes, plural, =0 {no new barcodes} one {# barcode} other {# barcodes}}, {prices, plural, =0 {no prices} one {# price} other {# prices}}.",
       "toItems": "Open items",
-      "another": "Import another file"
+      "another": "Import another file",
+      "choose": "Choose a file",
+      "chosen": "Chosen file: {name}",
+      "loading": "Getting the page ready… file choosing turns on in a moment"
+    },
+    "labels": {
+      "eyebrow": "Inventory",
+      "title": "Barcode labels",
+      "intro": "Choose items, quantities, the price list and the size, check the sheet, then print.",
+      "search": "Search an item by name, code or barcode",
+      "none": "No active item matches this search",
+      "add": "Add",
+      "remove": "Remove",
+      "empty": "No items chosen yet — search and add the units you want labels for",
+      "qty": "Labels",
+      "noPrice": "No price",
+      "columns": {
+        "item": "Item",
+        "unit": "Unit",
+        "price": "Price"
+      },
+      "priceList": "Price list",
+      "layout": "Size",
+      "skip": "Labels already used on the first sheet",
+      "skipHint": "0 to {max} — for a sheet that was partly used",
+      "layouts": {
+        "a4-3x8": "A4 sheet — 24 labels (70×37 mm)",
+        "a4-4x11": "A4 sheet — 44 labels (48.5×25.4 mm)",
+        "roll-50x30": "Label printer — 50×30 mm",
+        "roll-40x25": "Label printer — 40×25 mm"
+      },
+      "summary": "{labels, plural, =0 {No labels} one {# label} other {# labels}} on {pages, plural, =0 {no sheets} one {# sheet} other {# sheets}}",
+      "capped": "At most {max} labels per print — print in batches",
+      "print": "Print labels",
+      "undrawable": "A barcode cannot be drawn for these items (invalid code): {items}",
+      "failed": "Could not refresh prices — check the connection and try again"
     }
   }
 }

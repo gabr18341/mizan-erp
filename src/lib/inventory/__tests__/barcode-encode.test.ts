@@ -21,8 +21,8 @@ describe("EAN-13 modules", () => {
     expect(m.join("")).toBe(expectedEan("4006381333931"));
   });
   it("encodes a barcode_generate style code (prefix 04) and a 6221 code", () => {
-    expect(ean13Modules("0400000000014").join("")).toBe(expectedEan("0400000000014"));
-    expect(ean13Modules("6221111111114").join("")).toBe(expectedEan("6221111111114"));
+    expect(ean13Modules("0400000000015").join("")).toBe(expectedEan("0400000000015"));
+    expect(ean13Modules("6221111111117").join("")).toBe(expectedEan("6221111111117"));
   });
   it("refuses a wrong check digit, a wrong length and non-digits", () => {
     expect(() => ean13Modules("4006381333932")).toThrow();
@@ -53,7 +53,7 @@ describe("Code 128 (set B)", () => {
 
 describe("which symbology and which value a label prints", () => {
   it("a valid EAN-13 is printed as EAN-13, anything else printable as Code 128", () => {
-    expect(chooseSymbology("6221111111114")).toBe("ean13");
+    expect(chooseSymbology("6221111111117")).toBe("ean13");
     expect(chooseSymbology("6221111111111")).toBe("code128"); // wrong check digit is not an EAN
     expect(chooseSymbology("SUG-1")).toBe("code128");
     expect(chooseSymbology("12345678")).toBe("code128");

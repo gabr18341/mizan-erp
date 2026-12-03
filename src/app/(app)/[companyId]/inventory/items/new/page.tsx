@@ -32,7 +32,7 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
         <h1 className="mz-h-page">{t("newTitle")}</h1>
       </div>
       <ItemForm companyId={companyId} detail={null} categories={categories} units={units} priceLists={priceLists} taxes={taxes}
-        branches={shell.branches} canManage canPrices={shell.can.pricesManage} costVisible={false} />
+        branches={shell.branches.filter((b) => b.isActive)} canManage canPrices={shell.can.pricesManage} costVisible={false} />
     </div>
   );
 }

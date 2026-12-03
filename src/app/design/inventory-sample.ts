@@ -112,3 +112,11 @@ export function sampleImport(state: "bad" | "ok" | "done"): ImportPreview {
   if (state === "bad") return { ...base, validation: { ...counts, valid: false, errors: [{ row: 3, field: "price_retail", code: "number_format" }] } };
   return { ...base, validation: { ...counts, valid: true, errors: [] }, ...(state === "done" ? { done: { items: 3, categories: 0, units: 1, barcodes: 0, prices: 3 } } : {}) };
 }
+
+/** Labels preview: five labels chosen (sugar piece and carton, rice, oil, a weighed item without a drawable code). */
+export const sampleLabelEntries: import("@/features/inventory/components/LabelsPrint").LabelEntry[] = [
+  { itemUnitId: id(201), code: "SUG1", name: "سكر الأمل 1 كيلو", unitName: "حبة", barcodes: ["6221111111117"], price: "1600", qty: "2" },
+  { itemUnitId: id(202), code: "SUG1", name: "سكر الأمل 1 كيلو", unitName: "كرتونة", barcodes: ["6221111111124"], price: "34000", qty: "1" },
+  { itemUnitId: id(203), code: "RICE5", name: "أرز بسمتي 5 كيلو", unitName: "حبة", barcodes: [], price: "9800", qty: "1" },
+  { itemUnitId: id(204), code: "OIL1", name: "زيت طعام 1 لتر", unitName: "حبة", barcodes: ["0400000000015"], price: null, qty: "1" },
+];

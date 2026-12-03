@@ -24,6 +24,7 @@ async function Inventory({ params }: { params: Promise<{ companyId: string }> })
     { key: "categories", href: "categories" },
     { key: "units", href: "units" },
     { key: "priceLists", href: "price-lists" },
+    { key: "labels", href: "labels" },
     ...(shell.can.itemsManage ? [{ key: "import", href: "items/import" }] : []),
   ];
   return (

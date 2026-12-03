@@ -36,7 +36,7 @@ async function Body({ searchParams }: { searchParams: Promise<Record<string, str
       <div className="mz-stack mz-stack--lg">
         <Heading />
         <PriceListsManager companyId={sampleShell.company.id} lists={samplePriceLists} categories={sampleCategories} canManage
-          preview={sp.bulk === "1" ? { bulk: { listId: L.retail, categoryId: CAT.food, percent: "10", count: 38 } } : undefined} />
+          preview={sp.bulk ? { bulk: { listId: L.retail, categoryId: CAT.food, percent: "10", count: 38, uncertain: sp.bulk === "uncertain" } } : undefined} />
       </div>
     </AppShell>
   );

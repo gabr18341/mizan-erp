@@ -3,11 +3,10 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useState, useSyncExternalStore } from "react";
 import type { ChangeEvent } from "react";
-import { useRequestId } from "@/features/accounting/components/request-id";
+import { useRequestId } from "@/lib/hooks/useRequestId";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Field } from "@/components/ui/Field";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { fieldMessage } from "@/lib/actions/error-message";
 import { useActionForm } from "@/lib/hooks/useActionForm";
@@ -15,6 +14,8 @@ import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import type { ImportRowError, ImportValidation } from "@/types/inventory";
 import { importItemsAction, validateImportAction } from "../actions";
 import { HEADERS, IMPORT_KEYS } from "./import-columns";
+import { checkImportFile } from "./import-file";
+import type { FileProblem } from "./import-file";
 import type { ImportRow } from "./import-columns";
 import { IMPORT_MAX_ROWS, buildTemplateCsv, fileLineOfRow, readImportFile, tableToRows } from "./import-parser";
 import type { TableProblem } from "./import-parser";
@@ -52,11 +53,13 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
   const [validateError, setValidateError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(preview?.done ?? null);
   const [reading, setReading] = useState(false);
+  const [picked, setPicked] = useState<string | null>(preview?.fileName ?? null);
+  const [fileProblem, setFileProblem] = useState<FileProblem | null>(null);
   // The file box stays disabled until the page is interactive: a file chosen before hydration would be dropped without a word.
   const ready = useSyncExternalStore(() => () => {}, () => true, () => false);
 
   function reset() {
-    setLoaded(null); setProblems([]); setReadError(null); setValidation(null); setCapErrors([]); setValidateError(null); setDone(null);
+    setLoaded(null); setProblems([]); setReadError(null); setValidation(null); setCapErrors([]); setValidateError(null); setDone(null); setFileProblem(null);
     ids.reset();
   }
 
@@ -75,6 +78,10 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
     e.target.value = "";
     if (!file) return;
     reset();
+    setPicked(file.name);
+    // refuse before reading a single byte: a huge or wrong file would freeze a phone
+    const bad = checkImportFile(file);
+    if (bad) { setFileProblem(bad); return; }
     setReading(true);
     try {
       const table = await readImportFile(file);
@@ -155,10 +162,23 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
             <Button onClick={downloadTemplate}>{t("template")}</Button>
           </div>
           {canManage ? (
-            <Field label={t("file")} type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              onChange={onFile} disabled={!ready || reading || validate.pending || apply.pending} hint={t("fileHint")} />
+            <div className="mz-field">
+              <label className="mz-field__label" htmlFor="items-file">{t("file")}</label>
+              <div className="mz-row">
+                <input id="items-file" type="file" className="mz-file-native" accept=".xlsx,.csv" onChange={onFile}
+                  disabled={!ready || reading || validate.pending || apply.pending} />
+                <label htmlFor="items-file" className={`mz-btn${!ready || reading || validate.pending || apply.pending ? " is-disabled" : ""}`}>{t("choose")}</label>
+                <span className="mz-meta" data-testid="import-file-name">{picked ? t("chosen", { name: picked }) : t("fileHint")}</span>
+              </div>
+              {!ready ? <span className="mz-field__hint">{t("loading")}</span> : null}
+            </div>
           ) : <Banner tone="info">{t("noPermission")}</Banner>}
           {reading || validate.pending ? <p className="mz-body" role="status">{t("checking")}</p> : null}
+          {fileProblem ? (
+            <Banner tone="error">
+              {fileProblem.code === "too_large" ? t("problem.tooLarge", { max: fileProblem.max }) : fileProblem.code === "wrong_type" ? t("problem.wrongType") : t("problem.empty")}
+            </Banner>
+          ) : null}
           {readError ? <Banner tone="error">{readError}</Banner> : null}
           {problems.length > 0 ? (
             <Banner tone="error"><ul className="mz-list">{problems.map((p, i) => <li key={i}>{problemText(p)}</li>)}</ul></Banner>

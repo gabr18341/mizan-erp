@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -16,13 +17,14 @@ import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { flattenTree } from "@/lib/inventory/category-tree";
 import type { CategoryRow, PriceListRow } from "@/types/inventory";
 import { bulkPriceAction, savePriceListAction } from "../actions";
+import { afterApply, bulkReviewHref, classifyBulk } from "./bulk-model";
 import { fmtNum, nameOf } from "./format";
 
 /** Price lists (retail, wholesale, your own): add, rename, make default, stop, and the bulk percentage update of a list's prices. */
 export function PriceListsManager({ companyId, lists, categories, canManage, preview }: {
   companyId: string; lists: PriceListRow[]; categories: CategoryRow[]; canManage: boolean;
   /** Design preview only: open the bulk dialog already at the confirmation step with this count. */
-  preview?: { bulk?: { listId: string; categoryId?: string; percent: string; count: number } };
+  preview?: { bulk?: { listId: string; categoryId?: string; percent: string; count: number; uncertain?: boolean } };
 }) {
   const t = useTranslations("inventory.priceLists");
   const locale = useLocale();
@@ -132,7 +134,7 @@ type Step = { kind: "edit" } | { kind: "counting" } | { kind: "confirm"; count: 
  */
 function BulkPriceDialog({ companyId, lists, categories, open, initial, onClose, onDone }: {
   companyId: string; lists: PriceListRow[]; categories: CategoryRow[]; open: boolean;
-  initial?: { listId: string; categoryId?: string; percent: string; count: number };
+  initial?: { listId: string; categoryId?: string; percent: string; count: number; uncertain?: boolean };
   onClose: () => void; onDone: (updated: number) => void;
 }) {
   const t = useTranslations("inventory.priceLists");
@@ -145,6 +147,9 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, onClose,
   const [percent, setPercent] = useState(initial?.percent ?? "");
   const [step, setStep] = useState<Step>(initial ? { kind: "confirm", count: initial.count } : { kind: "edit" });
   const [countError, setCountError] = useState<string | null>(null);
+  // an apply whose outcome is unknown must not be repeated blindly (no request id yet): apply stays off for this dialog instance
+  const [notice, setNotice] = useState<"refused" | "uncertain" | null>(initial?.uncertain ? "uncertain" : null);
+  const [applyOff, setApplyOff] = useState(initial?.uncertain === true);
   const list = lists.find((l) => l.id === listId);
   const category = categories.find((x) => x.id === categoryId);
   const edit = () => { setStep({ kind: "edit" }); setCountError(null); };
@@ -166,9 +171,13 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, onClose,
   }
 
   async function apply() {
+    setNotice(null);
+    // when this RPC gets a request id it is one more field here (and in the action): the outcome handling below stays
     const res = await form.submit({ companyId, priceListId: listId, ...(categoryId ? { categoryId } : {}), percent });
-    if (res?.ok) onDone(Number((res.data as { updated?: number } | null)?.updated ?? 0));
-    else edit();
+    const next = afterApply(classifyBulk(res));
+    if (next.close) { onDone(next.updated ?? 0); return; }
+    setNotice(next.notice);
+    setApplyOff(next.applyDisabled);
   }
 
   const pctLabel = fmtNum(percent.replace(/[−–]/g, "-"));
@@ -176,7 +185,13 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, onClose,
     <Dialog open={open} onClose={onClose} title={t("bulkTitle")} closeLabel={c("cancel")}>
       {step.kind === "confirm" ? (
         <div className="mz-stack">
-          {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+          {notice === "refused" && form.error ? <Banner tone="error">{`${t("bulkRefused")} ${form.error}`}</Banner> : null}
+          {notice === "uncertain" ? (
+            <Banner tone="warn">
+              <span>{t("bulkUncertain")} </span>
+              <Link className="mz-link" href={bulkReviewHref(companyId, categoryId || undefined)}>{t("bulkReviewLink")}</Link>
+            </Banner>
+          ) : null}
           <div className="mz-card mz-card--ice" data-testid="bulk-confirm">
             <p className="mz-body">
               {t("bulkConfirm", { count: step.count, list: list ? nameOf(list, locale) : "", scope: category ? t("bulkScopeCategory", { category: nameOf(category, locale) }) : t("bulkScopeAll"), percent: pctLabel })}
@@ -185,7 +200,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, onClose,
             {step.count === 0 ? <p className="mz-body">{t("bulkNone")}</p> : null}
           </div>
           <div className="mz-row">
-            <Button variant="primary" onClick={apply} disabled={form.pending || step.count === 0}>{t("bulkApply")}</Button>
+            <Button variant="primary" onClick={apply} disabled={form.pending || applyOff || step.count === 0}>{form.pending ? c("loading") : t("bulkApply")}</Button>
             <Button onClick={edit} disabled={form.pending}>{t("bulkBack")}</Button>
           </div>
         </div>

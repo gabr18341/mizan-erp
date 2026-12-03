@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
 
-const tr = (ns: string) => createTranslator({ locale: "ar", messages: ar as never, namespace: ns }) as (k: string, v?: Record<string, number | string>) => string;
+const tr = (ns: string) => createTranslator({ locale: "ar", messages: ar as never, namespace: ns } as never) as unknown as (k: string, v?: Record<string, number | string>) => string;
 
 describe("Arabic number agreement in every count message", () => {
   it("import success: صنف واحد / صنفان / أصناف / صنفاً", () => {
@@ -36,12 +36,6 @@ describe("Arabic number agreement in every count message", () => {
     expect(t("bulkDone", { count: 1 })).toContain("سعر واحد");
     expect(t("bulkDone", { count: 3 })).toContain("3 أسعار");
   });
-  it("the e2e wording stays: «1 سعر» in the confirmation and «حُدّث 1 سعر»", () => {
-    // the e2e (a DB spec) reads these two sentences for one price; they must keep a digit form
-    const t = tr("inventory.priceLists");
-    expect(t("bulkConfirm", { list: "قطاعي", scope: "x", percent: "10", count: 1 })).toContain("1 سعر");
-    expect(t("bulkDone", { count: 1 })).toContain("حُدّث 1 سعر");
-  });
   it("reversal copy does not promise an opposite percentage restores the prices", () => {
     expect(ar.inventory.priceLists.bulkConfirm).not.toContain("تحديث عكسي");
     expect(ar.inventory.priceLists.bulkConfirm).toContain("لا يمكن التراجع عنه تلقائياً");
@@ -51,7 +45,7 @@ describe("Arabic number agreement in every count message", () => {
 
 describe("messages the round added exist in both languages", () => {
   const keys = [
-    "inventory.lookup.denied", "inventory.lookup.noneHint", "inventory.import.choose", "inventory.import.chosen", "inventory.import.loading",
+    "inventory.lookup.noneHint", "inventory.import.choose", "inventory.import.chosen", "inventory.import.loading",
     "inventory.import.problem.tooLarge", "inventory.priceLists.bulkUncertain", "inventory.priceLists.bulkReviewLink", "inventory.priceLists.bulkRefused",
     "inventory.item.readOnly", "inventory.item.pricesNeedItems", "inventory.item.factorPending", "inventory.item.factorSuggest", "inventory.item.factorApply",
     "inventory.item.baseSwitchNote", "inventory.item.sdgInactive", "inventory.labels.title", "inventory.labels.print", "inventory.labels.layout",

@@ -235,10 +235,10 @@ test.describe("inventory catalog flows (need the database)", () => {
     const dialog = page.getByRole("dialog", { name: "تحديث جماعي للأسعار" });
     await dialog.getByLabel("النسبة %").fill("10");
     await dialog.getByRole("button", { name: "راجع التحديث" }).click();
-    await expect(dialog.getByTestId("bulk-confirm")).toContainText("1 سعر");
+    await expect(dialog.getByTestId("bulk-confirm")).toContainText("سعر واحد");
     await expect(dialog.getByTestId("bulk-confirm")).toContainText("قطاعي");
     await dialog.getByRole("button", { name: "طبّق التحديث" }).click();
-    await expect(page.getByText("حُدّث 1 سعر")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("حُدّث سعر واحد")).toBeVisible({ timeout: 20_000 });
   });
 
   test("the cashier sees the catalog but no cost: not in the pages, not in any response of the whole flow", async ({ page, browser }) => {

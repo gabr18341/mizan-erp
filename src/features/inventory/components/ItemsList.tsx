@@ -1,20 +1,23 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Amount } from "@/components/ui/Amount";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { flattenTree } from "@/lib/inventory/category-tree";
 import type { ActionResult } from "@/lib/actions/result";
 import type { CategoryRow, CostLabels, ItemListRow, LookupResult, UnitRow } from "@/types/inventory";
+import { enterTarget } from "./enter-target";
 import { fmtNum, itemHref, nameOf } from "./format";
+import { fetchLookup } from "./lookup-client";
 import { LookupResults } from "./LookupResults";
 
 export type ItemsListFilters = { category: string; kind: string; status: string };
@@ -56,16 +59,13 @@ export function ItemsList({
     return () => clearTimeout(id);
   }, [query]);
 
-  const lookup = useQuery({
-    queryKey: ["inventory", "lookup", companyId, branchId ?? "", debounced],
-    enabled: debounced !== "" && !preview,
-    queryFn: async (): Promise<ActionResult<LookupResult>> => {
-      const sp = new URLSearchParams({ company: companyId, q: debounced });
-      if (branchId) sp.set("branch", branchId);
-      const res = await fetch(`/api/inventory/lookup?${sp}`, { headers: { Accept: "application/json" } });
-      return (await res.json()) as ActionResult<LookupResult>;
-    },
-  });
+  const queryClient = useQueryClient();
+  const { message } = useErrorMessages();
+  const latestQuery = useRef("");
+  const lookupKey = (q: string) => ["inventory", "lookup", companyId, branchId ?? "", q];
+  const lookupFn = (q: string) => ({ signal }: { signal?: AbortSignal }) => fetchLookup(companyId, q, { branchId, signal });
+  // a new key cancels the request of the old one (the signal), and its answer is never shown for the new text
+  const lookup = useQuery({ queryKey: lookupKey(debounced), enabled: debounced !== "" && !preview, queryFn: lookupFn(debounced) });
   const answer: ActionResult<LookupResult> | undefined = preview && debounced !== "" ? { ok: true, data: preview.result, warnings: [] } : lookup.data;
   const catName = new Map(categories.map((c) => [c.id, nameOf(c, locale)]));
   const unitName = new Map(units.map((u) => [u.id, nameOf(u, locale)]));
@@ -79,12 +79,19 @@ export function ItemsList({
     router.push(`${baseHref}${sp.size ? `?${sp}` : ""}`);
   }
 
-  function onEnter(e: React.KeyboardEvent<HTMLInputElement>) {
+  async function onEnter(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    const items = answer?.ok ? answer.data.items : [];
-    // a scanner ends a barcode with Enter: open the item the barcode or code names
-    if (items.length === 1 || items[0]?.match === "barcode" || items[0]?.match === "code") router.push(itemHref(companyId, items[0].id));
+    const q = query.trim();
+    if (q === "") return;
+    // a scanner types the code and presses Enter at once: ask for exactly this text now (not the debounced one) and open the item
+    // only if the box still holds it when the answer arrives
+    const res = preview
+      ? ({ ok: true, data: preview.result, warnings: [] } as ActionResult<LookupResult>)
+      : await queryClient.fetchQuery({ queryKey: lookupKey(q), queryFn: lookupFn(q), staleTime: 5_000 }).catch(() => undefined);
+    if (latestQuery.current !== q) return;
+    const id = enterTarget(q, res?.ok ? { query: q, items: res.data.items } : undefined);
+    if (id) router.push(itemHref(companyId, id));
   }
 
   const searching = debounced !== "";
@@ -92,7 +99,7 @@ export function ItemsList({
     <div className="mz-stack mz-stack--lg">
       <div className="mz-row">
         <div style={{ flex: "1 1 280px" }}>
-          <Field label={t("search")} type="search" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onEnter} autoComplete="off" />
+          <Field label={t("search")} type="search" value={query} onChange={(e) => { latestQuery.current = e.target.value.trim(); setQuery(e.target.value); }} onKeyDown={onEnter} autoComplete="off" dir="auto" />
         </div>
         {canManage ? (
           <>
@@ -100,6 +107,7 @@ export function ItemsList({
             <Button href={`/${companyId}/inventory/items/import`}>{t("import")}</Button>
           </>
         ) : null}
+        <Button href={`/${companyId}/inventory/labels`}>{t("labels")}</Button>
       </div>
 
       {searching ? (
@@ -111,7 +119,7 @@ export function ItemsList({
             </div>
             {!answer && lookup.isError ? <Banner tone="error">{l("failed")}</Banner> : null}
             {!answer && !lookup.isError ? <p className="mz-body">{l("searching")}</p> : null}
-            {answer && !answer.ok ? <Banner tone="error">{l(answer.code === "INSUFFICIENT_PERMISSION" || answer.code === "BRANCH_OUT_OF_SCOPE" ? "denied" : "failed")}</Banner> : null}
+            {answer && !answer.ok ? <Banner tone="error">{message(answer)}</Banner> : null}
             {answer?.ok ? <LookupResults companyId={companyId} result={answer.data} /> : null}
           </div>
         </Card>

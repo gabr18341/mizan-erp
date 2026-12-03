@@ -25,7 +25,12 @@ export function LookupResults({ companyId, result, onPick }: { companyId: string
       ) : null}
       {warn("RATE_MISSING") ? <Banner tone="warn">{t("rateMissing")}</Banner> : null}
       {warn("RATE_STALE") ? <Banner tone="warn">{t("rateStale")}</Banner> : null}
-      {result.items.length === 0 && !result.scaleRejected ? <p className="mz-body">{t("none")}</p> : null}
+      {result.items.length === 0 && !result.scaleRejected ? (
+        <div className="mz-stack">
+          <p className="mz-body">{t("none")}</p>
+          <p className="mz-meta">{t("noneHint")}</p>
+        </div>
+      ) : null}
       {result.items.length > 0 ? (
         <ul className="mz-results">
           {result.items.map((it) => {
@@ -42,9 +47,10 @@ export function LookupResults({ companyId, result, onPick }: { companyId: string
                 <ul className="mz-chips">
                   {shown.map((u) => (
                     <li key={u.itemUnitId} className="mz-meta">
-                      {u.nameAr}
-                      {u.factor !== "1" && u.factor !== "1.000000" ? <> ({fmtNum(u.factor)})</> : null}
-                      {" — "}
+                      <span>
+                        {u.nameAr}
+                        {u.factor !== "1" && u.factor !== "1.000000" ? <> ({fmtNum(u.factor)})</> : null}
+                      </span>
                       {u.price && u.price.amount !== null ? <Amount value={fmtNum(u.price.amount)} currency="SDG" /> : <span>{t("noPrice")}</span>}
                       {u.price?.source === "branch" ? <span className="mz-tag">{t("branchPrice")}</span> : null}
                     </li>
