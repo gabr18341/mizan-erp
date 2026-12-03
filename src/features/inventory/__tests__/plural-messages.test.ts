@@ -56,3 +56,13 @@ describe("messages the round added exist in both languages", () => {
     expect(keys.filter((k) => typeof get(k) !== "string")).toEqual([]);
   });
 });
+
+describe("labels: a failed re-pricing says what the labels are still priced from (m3-8)", () => {
+  it.each([["ar", "تعذّر تحديث الأسعار", "بقيت الأسعار من قائمة «قطاعي» لفرع «الفرع الرئيسي»"], ["en", "could not", "«قطاعي»"]] as const)("%s", (locale, a, b) => {
+    const t = createTranslator({ locale, messages: (locale === "ar" ? ar : en) as never, namespace: "inventory.labels" } as never) as unknown as (k: string, v?: Record<string, string>) => string;
+    const text = t("repriceFailed", { reason: "x", list: "قطاعي", branch: "الفرع الرئيسي" });
+    expect(text.toLowerCase()).toContain(a.toLowerCase());
+    expect(text).toContain(b);
+    expect(t("repriceFailedList", { reason: "x", list: "قطاعي" })).toContain("«قطاعي»");
+  });
+});
