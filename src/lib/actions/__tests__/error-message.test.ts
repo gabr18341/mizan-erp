@@ -2,7 +2,7 @@ import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
-import { errorMessage } from "../error-message";
+import { errorMessage, fieldMessage } from "../error-message";
 import type { ErrorsTranslator } from "../error-message";
 
 /** A translator over the real "errors" namespace (what next-intl gives client and server code). */
@@ -90,5 +90,32 @@ describe("errorMessage", () => {
     const en1 = errorMessage(icu(en.errors), res)!;
     expect(en1).toContain("1 of 2 batches applied");
     expect(en1).not.toMatch(/finish the import/i);
+  });
+
+  it("fractions in use and fractional factors (O22, R52): the counts agree in number in Arabic, and the items are named", () => {
+    const icu = (m: unknown) => createTranslator({ locale: "ar", messages: { errors: m } as never, namespace: "errors" } as never) as unknown as ErrorsTranslator;
+    const t = icu(ar.errors);
+    const docs = (n: number) => errorMessage(t, { ok: false, code: "IN_USE",
+      detail: { field: "allows_fractions", reason: "fractions_in_use", documents: Array.from({ length: n }, (_, i) => `TRF-${i + 1}`), balances: 0 } })!;
+    expect(docs(1)).toContain("مستند مفتوح واحد TRF-1");
+    expect(docs(2)).toContain("مستندان مفتوحان TRF-1, TRF-2");
+    expect(docs(3)).toContain("3 مستندات مفتوحة");
+    expect(docs(11)).toContain("11 مستنداً مفتوحاً");
+    const f = errorMessage(t, { ok: false, code: "IN_USE", detail: { field: "allows_fractions", reason: "fractional_factors", items: ["BX1", "BX2"] } })!;
+    expect(f).toContain("BX1, BX2");
+    expect(f).not.toBe(t("IN_USE"));
+    const fe = errorMessage(icu(en.errors), { ok: false, code: "IN_USE", detail: { field: "allows_fractions", reason: "fractional_factors", items: ["BX1"] } })!;
+    expect(fe).toContain("BX1");
+  });
+  it("a non-integer factor on a whole-only base says to make the smallest unit the base (R52), at the factor and on an import row", () => {
+    for (const m of [ar, en]) {
+      const t = createTranslator({ locale: m === ar ? "ar" : "en", messages: { errors: m.errors } as never, namespace: "errors" } as never) as unknown as ErrorsTranslator;
+      const atFactor = fieldMessage(t, "units[1].factor", "fraction_base");
+      const atRow = fieldMessage(t, "units", "fraction_base");
+      expect(atFactor).not.toBe(t("field.invalid"));
+      expect(atRow).not.toBe(t("field.invalid"));
+      expect(atFactor).toMatch(m === ar ? /أصغر وحدة/ : /smallest unit/);
+      expect(atRow).toMatch(m === ar ? /أصغر وحدة/ : /smallest unit/);
+    }
   });
 });

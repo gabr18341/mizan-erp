@@ -273,6 +273,23 @@ test.describe("permissions unavailable (I3)", () => {
   });
 });
 
+// R52 (fix round 1): a non-integer factor needs a base unit that takes fractions; the form says so at the factor and sends nothing
+test.describe("item form: a factor smaller than the whole-only base (R52)", () => {
+  test("the sugar (piece base, whole): a carton factor of 0.5 is refused at its factor field with the advice, nothing is sent", async ({ page }) => {
+    const posts: string[] = [];
+    page.on("request", (r) => { if (r.method() === "POST") posts.push(r.url()); });
+    await page.goto("/design/inventory/item-form");
+    const factor = page.getByLabel("المعامل 2", { exact: true });
+    await factor.fill("0.5");
+    await expect(factor).toHaveAccessibleDescription(/أصغر وحدة/);
+    await page.getByRole("button", { name: "احفظ الصنف" }).click();
+    await expect(factor).toHaveAttribute("aria-invalid", "true");
+    expect(posts).toHaveLength(0);
+    await factor.fill("24");
+    await expect(factor).not.toHaveAttribute("aria-invalid", "true");
+  });
+});
+
 test.describe("inventory settings (previews)", () => {
   test("the owner: the five permissions by role, a changed one tagged, the negative-stock switch with its one-sentence effect", async ({ page }) => {
     await page.goto("/design/settings/inventory");

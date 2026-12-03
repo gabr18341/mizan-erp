@@ -280,3 +280,137 @@ begin
   return next is(v_err, 'UR10_ROLLBACK', 'both answered inside a read-only transaction: they write nothing');
   return next ok(v_p ? 'permissions' and v_d ? 'warehouses', '... with their usual answers');
 end $$;
+
+-- ------------------------------------------------------------------ 11 R52: a non-integer factor needs a base unit that takes fractions
+-- (owner ruling on review I-1 (c)): a whole-only base unit can never hold a fractional balance through a unit factor, so a count in the base
+-- unit can always record what is there. The smallest unit is made the base (piece base, carton 24), or the base unit allows fractions.
+create or replace function tests.test_ur_11_item_factor_needs_fractional_base()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur11@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); k uuid := tests.tr_k(r, 'carton');
+  kg uuid := tests.tr_k(r, 'kg'); v_g uuid; v_i uuid;
+begin
+  perform tests.as_postgres();
+  select id into v_g from public.units where company_id = c and name_ar = 'جرام';
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  -- carton base (whole), piece factor 1/24
+  return next is(tests.inv_verrs(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('F0', k, jsonb_build_object('units', jsonb_build_array(
+           jsonb_build_object('unit_id', k, 'factor', 1), jsonb_build_object('unit_id', p, 'factor', 0.041667)))))),
+    '[{"field":"units[1].factor","code":"fraction_base"}]'::jsonb,
+    'a carton-based item cannot have a piece of factor 0.041667: VALIDATION_FAILED at units[1].factor (fraction_base)');
+  -- the other way round is the rule's answer: piece base, carton 24
+  v_i := (public.item_upsert(c, tests.inv_item('F1', p, jsonb_build_object('units', jsonb_build_array(
+           jsonb_build_object('unit_id', p, 'factor', 1), jsonb_build_object('unit_id', k, 'factor', 24))))) ->> 'id')::uuid;
+  return next ok(v_i is not null, 'piece base with a carton of 24 is saved');
+  -- a base unit that takes fractions may have any factor
+  return next ok((public.item_upsert(c, tests.inv_item('F2', kg, jsonb_build_object('units', jsonb_build_array(
+           jsonb_build_object('unit_id', kg, 'factor', 1), jsonb_build_object('unit_id', v_g, 'factor', 0.001))))) ->> 'id') is not null,
+    'a kilo base with a gram of factor 0.001 is saved (kilo allows fractions)');
+  -- changing the base into a whole-only unit while a factor is not whole
+  return next is(tests.inv_verrs(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, jsonb_build_object('id', (select id from public.items where company_id = c and code = 'F2'),
+           'base_unit_id', p, 'units', jsonb_build_array(jsonb_build_object('unit_id', p, 'factor', 1), jsonb_build_object('unit_id', kg, 'factor', 0.5))))),
+    '[{"field":"units[1].factor","code":"fraction_base"}]'::jsonb,
+    'moving an item to a whole-only base while it keeps a factor of 0.5 is refused at that factor');
+  return next is((select string_agg(u.name_ar, ',') from public.items i join public.units u on u.id = i.base_unit_id where i.company_id = c and i.code = 'F2'),
+    'كيلو', '... and the item keeps its kilo base');
+end $$;
+
+-- ------------------------------------------------------------------ 12 R52: unit_upsert refuses turning fractions off on a base with such factors
+create or replace function tests.test_ur_12_unit_off_with_fractional_factors()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur12@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); v_b uuid; e jsonb; v jsonb;
+begin
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  v_b := (public.unit_upsert(c, '{"name_ar":"صندوق","allows_fractions":true}'::jsonb) ->> 'id')::uuid;
+  perform public.item_upsert(c, tests.inv_item('BX1', v_b, jsonb_build_object('units', jsonb_build_array(
+            jsonb_build_object('unit_id', v_b, 'factor', 1), jsonb_build_object('unit_id', p, 'factor', 0.25)))));
+  perform public.item_upsert(c, tests.inv_item('BX2', v_b));
+  e := tests.inv_err(format($q$select public.unit_upsert(%L, '{"id":"%s","allows_fractions":false}'::jsonb)$q$, c, v_b));
+  return next is(e ->> 'code', 'IN_USE', 'turning fractions off on the base of an item with a factor of 0.25 is refused');
+  return next is(e -> 'detail' ->> 'reason', 'fractional_factors', '... reason fractional_factors');
+  return next is(e -> 'detail' -> 'items', '["BX1"]'::jsonb, '... naming that item (not BX2, whose units are whole)');
+  perform public.item_upsert(c, jsonb_build_object('id', (select id from public.items where company_id = c and code = 'BX1'),
+            'units', jsonb_build_array(jsonb_build_object('unit_id', v_b, 'factor', 1), jsonb_build_object('unit_id', p, 'factor', 4))));
+  v := public.unit_upsert(c, jsonb_build_object('id', v_b, 'allows_fractions', false));
+  return next is(v -> 'allows_fractions', 'false'::jsonb, 'once the factor is whole, it is turned off');
+end $$;
+
+-- ------------------------------------------------------------------ 13 R52: the item import follows the same rule
+create or replace function tests.test_ur_13_import_factor_needs_fractional_base()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur13@x.test'); c uuid := tests.tr_k(r, 'company'); v jsonb;
+begin
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  v := public.import_items_validate(c, jsonb_build_array(
+         tests.ii_row('IM1', 'كرتونة', '{"units":"حبة:0.5"}'::jsonb),
+         tests.ii_row('IM2', 'حبة', '{"units":"كرتونة:24"}'::jsonb),
+         tests.ii_row('IM3', 'كيلو', '{"units":"جرام:0.001"}'::jsonb),
+         tests.ii_row('IM4', 'علبة جديدة', '{"units":"حبة:0.25"}'::jsonb)));
+  return next is((select jsonb_agg(x order by (x ->> 'row')::int) from jsonb_array_elements(v -> 'errors') x),
+    '[{"row":1,"field":"units","code":"fraction_base"},{"row":4,"field":"units","code":"fraction_base"}]'::jsonb,
+    'rows 1 (carton base, piece 0.5) and 4 (a new base unit is whole-only) are refused at units; piece base and kilo base pass');
+end $$;
+
+-- ------------------------------------------------------------------ 14 the weighed-item rule, explicit
+-- A weighed item takes at most 3 decimals in its BASE unit, always (the scale's grams), even when that unit allows more; in any other unit
+-- the unit's own flag decides.
+create or replace function tests.test_ur_14_weighed_rule()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur14@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); kg uuid := tests.tr_k(r, 'kg');
+  v_g uuid; v_wk uuid; e jsonb;
+begin
+  perform tests.as_postgres();
+  select id into v_g from public.units where company_id = c and name_ar = 'جرام';
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  v_wk := (public.item_upsert(c, tests.inv_item('WK1', kg, jsonb_build_object('is_weighed', true, 'scale_code', '78', 'units', jsonb_build_array(
+             jsonb_build_object('unit_id', kg, 'factor', 1), jsonb_build_object('unit_id', v_g, 'factor', 0.001))))) ->> 'id')::uuid;
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  e := tests.inv_err(format($q$select public.stock_transfer_save_draft(%L, %L::jsonb)$q$, c, tests.tr_pl(r, 'w', 'w2', jsonb_build_array(
+         tests.tr_line(v_wk, kg, 1.2345)))));
+  return next is(tests.ur_frac_errs(e), '[{"line":1,"field":"qty","code":"fraction_not_allowed"}]'::jsonb,
+    'a weighed item: 1.2345 kg in its base unit is refused although kilo allows fractions (3 decimals at most)');
+  e := tests.inv_err(format($q$select public.stock_transfer_save_draft(%L, %L::jsonb)$q$, c, tests.tr_pl(r, 'w', 'w2', jsonb_build_array(
+         tests.tr_line(v_wk, kg, 1.234)))));
+  return next is(e, null, '... 1.234 kg passes');
+  e := tests.inv_err(format($q$select public.stock_transfer_save_draft(%L, %L::jsonb)$q$, c, tests.tr_pl(r, 'w', 'w2', jsonb_build_array(
+         tests.tr_line(v_wk, v_g, 12.5)))));
+  return next is(e, null, '... and 12.5 g in another unit is the unit flag''s decision (gram allows fractions)');
+  e := tests.ad_derr(r, 'km_u', tests.ad_pl(r, 'w', 'damaged', jsonb_build_array(tests.ad_l(tests.tr_k(r, 'wg'), p, 0.0005))));
+  return next is(tests.ur_frac_errs(e), '[{"line":1,"field":"qty","code":"fraction_not_allowed"}]'::jsonb,
+    'a weighed piece-based item: 0.0005 in a write-off is refused (4 decimals)');
+end $$;
+
+-- ------------------------------------------------------------------ 15 IN_USE through a count, a write-off draft and a SENT transfer; anon and signed-out callers
+create or replace function tests.test_ur_15_in_use_paths_and_callers()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur15@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); e jsonb; t uuid; k uuid; v_adj jsonb;
+begin
+  perform tests.ur_frac(p, true);
+  perform tests.tr_stock(r, 'w', 'a', 10, 4);
+  -- a sent transfer of 1.5 pieces
+  t := tests.tr_draft(r, 'user', 'w', 'wb', jsonb_build_array(tests.tr_line(tests.tr_k(r, 'a'), p, 1.5)));
+  perform public.stock_transfer_send(c, t);
+  -- a write-off draft of 0.5 pieces
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  v_adj := public.stock_adjustment_save_draft(c, tests.ad_pl(r, 'w', 'damaged', jsonb_build_array(tests.ad_l(tests.tr_k(r, 'a'), p, 0.5))));
+  -- a count with 2.5 counted (piece is the base of A)
+  k := tests.cn_start(r, 'user');
+  perform tests.cn_rec(r, 'user', k, jsonb_build_array(tests.cn_l(tests.tr_k(r, 'ci'), 2.5)));
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.unit_upsert(%L, '{"id":"%s","allows_fractions":false}'::jsonb)$q$, c, p));
+  return next is(e -> 'detail' ->> 'reason', 'fractions_in_use', 'open fractions in a sent transfer, a write-off draft and a count refuse turning the flag off');
+  return next is(jsonb_array_length(e -> 'detail' -> 'documents'), 3, '... the three documents are named');
+  -- the two reads: anon has no EXECUTE, a signed-out caller is NOT_AUTHENTICATED
+  perform tests.as_postgres();
+  return next is(has_function_privilege('anon', 'public.my_effective_permissions(uuid)', 'execute')
+                 or has_function_privilege('anon', 'public.stock_transfer_destinations(uuid)', 'execute'), false, 'anon cannot execute the two reads');
+  perform set_config('request.jwt.claims', '', true);
+  perform set_config('role', 'authenticated', true);
+  return next is(tests.inv_err(format($q$select public.my_effective_permissions(%L)$q$, c)) ->> 'code', 'NOT_AUTHENTICATED', 'no session: NOT_AUTHENTICATED');
+  return next is(tests.inv_err(format($q$select public.stock_transfer_destinations(%L)$q$, c)) ->> 'code', 'NOT_AUTHENTICATED', '... for both');
+  perform tests.as_postgres();
+end $$;
