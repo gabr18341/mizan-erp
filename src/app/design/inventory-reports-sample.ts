@@ -89,11 +89,22 @@ function stripCost(v: unknown): unknown {
 }
 
 /** The sample answer of a report: `cost` as a holder of inventory.cost.view; `state` empty (no rows) or capped (the RPC's cap reached). */
-export function sampleReport(kind: InventoryReport, o: { cost: boolean; state?: "empty" | "capped" }): unknown {
+export function sampleReport(kind: InventoryReport, o: { cost: boolean; state?: "empty" | "capped"; warehouse?: string }): unknown {
   let raw = JSON.parse(JSON.stringify(RAW[kind])) as Record<string, unknown>;
+  // a member limited to one branch: the RPC answers for his warehouses only
+  // (a sample whose rows are all elsewhere keeps them, so the screenshot still shows the layout without cost)
+  if (o.warehouse && Array.isArray(raw.rows)) {
+    const mine = (raw.rows as Record<string, unknown>[]).filter((r) => !("warehouse_code" in r) || r.warehouse_code === o.warehouse);
+    if (mine.length) raw.rows = mine;
+  }
   if (o.state === "empty") {
     raw = { ...raw, rows: [], transfers: [], items: [], truncated: false, next: null };
-    if (raw.totals && typeof raw.totals === "object") raw.totals = { ...(raw.totals as object), lines: 0, gains: 0, losses: 0, written_off: 0, reversed: 0, by_reason: [], items: 0 };
+    // an empty answer has empty totals too (the RPC's sums over nothing)
+    if (raw.totals && typeof raw.totals === "object") {
+      const t = raw.totals as Record<string, unknown>;
+      raw.totals = Object.fromEntries(Object.entries(t).map(([k, v]) => [k, Array.isArray(v) ? [] : typeof v === "number" ? 0 : v]));
+    }
+    if (raw.opening && typeof raw.opening === "object") raw.opening = { qty: 0 };
   }
   if (o.state === "capped") {
     const rows = Array.isArray(raw.rows) ? (raw.rows as Record<string, unknown>[]) : [];

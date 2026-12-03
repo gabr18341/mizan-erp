@@ -110,17 +110,20 @@ test.describe("inventory reports (previews)", () => {
     await expect(page.getByText("لا أرصدة سالبة.", { exact: true })).toBeVisible();
   });
 
-  test("the filters are a plain GET form: before JavaScript a typed day/month/year and a reason reach the URL and come back", async ({ browser }) => {
-    const context = await browser.newContext({ javaScriptEnabled: false });
+  test("the filters are a plain GET form: before JavaScript loads a typed day/month/year and a reason reach the URL and come back", async ({ browser }) => {
+    // the app's code never arrives (the streamed HTML's inline swap scripts still run, as they do before the bundles load), so nothing
+    // hydrates: what is tested is the browser's own form submit
+    const context = await browser.newContext();
+    await context.route(/\/_next\/static\/.*\.js(\?|$)/, (r) => r.abort());
     const page = await context.newPage();
     await page.goto("/design/inventory/reports/write-offs");
     await page.getByLabel("من", { exact: true }).fill("01/11/2026");
-    await page.getByLabel("السبب").selectOption({ label: "تالف" });
+    await page.getByRole("combobox", { name: "السبب", exact: true }).selectOption({ label: "تالف" });
     await page.getByRole("button", { name: "اعرض" }).click();
     await expect(page).toHaveURL(/from=01%2F11%2F2026/);
     await expect(page).toHaveURL(/reason=damaged/);
     await expect(page.getByLabel("من", { exact: true })).toHaveValue("01/11/2026");
-    await expect(page.getByLabel("السبب")).toHaveValue("damaged");
+    await expect(page.getByRole("combobox", { name: "السبب", exact: true })).toHaveValue("damaged");
     await context.close();
   });
 

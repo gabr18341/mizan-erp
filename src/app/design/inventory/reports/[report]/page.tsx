@@ -30,15 +30,17 @@ async function Body({ params, searchParams }: { params: Promise<{ report: string
   if (state === "loading") return <AppShell data={shell} rate={sampleRate}><ReportLoadingView /></AppShell>;
   const { query, errors } = queryFromSearch(report, sp);
   if (report === "item-card" && !query.itemCode && state !== "needItem") query.itemCode = "SUG1";
-  const read: ReportRead = def.cost === "only" && !ctx.costView ? { status: "restricted" }
+  // as the page: a refused filter value is shown at its field and nothing is read
+  const read: ReportRead | null = def.cost === "only" && !ctx.costView ? { status: "restricted" }
+    : Object.keys(errors).length ? null
     : state === "needItem" ? { status: "needItem" }
     : state === "itemNotFound" ? { status: "itemNotFound", code: query.itemCode ?? "ZZ9" }
     : state === "error" ? { status: "error", message: "طلبات كثيرة في وقت قصير — انتظر دقيقة ثم أعد المحاولة" }
     : (() => {
-        const view = toView(report, sampleReport(report, { cost: ctx.costView, state: state === "empty" || state === "capped" ? state : undefined }), ctx.costView);
+        const view = toView(report, sampleReport(report, { cost: ctx.costView, state: state === "empty" || state === "capped" ? state : undefined, warehouse: sp.as === "store" ? "KH" : undefined }), ctx.costView);
         return { status: "ok" as const, view, item: report === "item-card" ? { code: "SUG1", nameAr: "سكر الأمل 1 كيلو", nameEn: null } : null, capped: view.truncated };
       })();
-  const next = read.status === "ok" && "next" in read.view && read.view.truncated && read.view.next ? read.view.next : null;
+  const next = read?.status === "ok" && "next" in read.view && read.view.truncated && read.view.next ? read.view.next : null;
   return (
     <AppShell data={shell} rate={sampleRate}>
       <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} read={read}

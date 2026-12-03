@@ -14,7 +14,7 @@ import { DateFilter } from "@/components/ui/DateFilter";
 import { DownloadLink } from "@/components/ui/DownloadLink";
 import { Form } from "@/components/ui/Form";
 import { Checkbox, CodeInput, HiddenInput, NumberInput, Select } from "@/components/ui/inputs";
-import { Columns, FilterBar, PrintOnly, Row, Stack } from "@/components/ui/layout";
+import { Columns, FilterBar, NoPrint, PrintOnly, Row, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { DescriptionList } from "@/components/ui/List";
 import { Pagination } from "@/components/ui/Pagination";
@@ -138,6 +138,7 @@ function Filters({ kind, ctx, query, errors, warehouses, categories, csvHref, cs
   const err = (k: string) => (errors[k] ? t("filters.invalid") : undefined);
   const scoped = ctx.branchId ? warehouses.filter((w) => w.branchId === ctx.branchId) : warehouses;
   return (
+    <NoPrint>
     <Card>
       {/* keyed on the URL: a new search (Back, a link) starts the fields from the URL again */}
       <Form key={ctx.search} action={ctx.path}>
@@ -186,6 +187,7 @@ function Filters({ kind, ctx, query, errors, warehouses, categories, csvHref, cs
         </Row>
       </Form>
     </Card>
+    </NoPrint>
   );
 }
 
@@ -379,7 +381,7 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
             <Card><DataTable label={label} rows={view.rows} rowKey={(r) => r.key} columns={[
               { key: "item", header: col("item"), kind: "name", cell: (r) => <Stack><Text as="span">{r.name}</Text>{code(r.code)}</Stack> },
               { key: "number", header: col("number"), cell: (r) => <Stack>{code(r.number)}<Text variant="meta" as="span">{fmtWhen(r.postedAt)}</Text></Stack> },
-              { key: "warehouse", header: col("warehouse"), cell: (r) => <>{code(r.warehouse)}{r.batch ? <> · {code(r.batch)}</> : null}</> },
+              { key: "warehouse", header: col("warehouse"), cell: (r) => <Stack>{code(r.warehouse)}{r.batch ? code(r.batch) : null}</Stack> },
               { key: "book", header: col("book"), kind: "num", cell: (r) => <Q v={r.book} /> },
               { key: "after", header: col("movesAfter"), kind: "num", cell: (r) => <Q v={r.movesAfter} /> },
               { key: "counted", header: col("counted"), kind: "num", cell: (r) => <Q v={r.counted} /> },
@@ -419,7 +421,7 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
               { key: "date", header: col("date"), cell: (r) => fmtIsoDate(r.date) },
               { key: "number", header: col("number"), cell: (r) => <Stack>{code(r.number)}<Text variant="meta" as="span">{t(`values.${r.kind}`)}</Text></Stack> },
               { key: "reason", header: col("reason"), cell: (r) => t(`values.${reasonKey(r.reason)}`) },
-              { key: "warehouse", header: col("warehouse"), cell: (r) => <>{code(r.warehouse)}{r.batch ? <> · {code(r.batch)}</> : null}</> },
+              { key: "warehouse", header: col("warehouse"), cell: (r) => <Stack>{code(r.warehouse)}{r.batch ? code(r.batch) : null}</Stack> },
               { key: "qty", header: col("qty"), kind: "num", cell: (r) => <Q v={r.qty} /> },
               { key: "pair", header: col("pairNumber"), cell: (r) => (r.pairNumber ? code(r.pairNumber) : "—") },
               { key: "value", header: cost ? tc("value") : "", kind: "num", hidden: !cost, cell: (r) => (r.value !== undefined ? <M v={r.value} /> : "—") },
