@@ -11,12 +11,12 @@ export const L = { retail: id(11), wholesale: id(12) };
 export const CAT = { food: id(21), sugar: id(22), drinks: id(23), old: id(24) };
 
 export const sampleUnits: UnitRow[] = [
-  { id: U.piece, nameAr: "حبة", nameEn: "Piece", isActive: true },
-  { id: U.carton, nameAr: "كرتونة", nameEn: "Carton", isActive: true },
-  { id: U.kilo, nameAr: "كيلو", nameEn: "Kilo", isActive: true },
-  { id: U.gram, nameAr: "جرام", nameEn: "Gram", isActive: true },
-  { id: U.litre, nameAr: "لتر", nameEn: "Litre", isActive: true },
-  { id: id(6), nameAr: "ربطة", nameEn: null, isActive: false },
+  { id: U.piece, nameAr: "حبة", nameEn: "Piece", isActive: true, allowsFractions: false },
+  { id: U.carton, nameAr: "كرتونة", nameEn: "Carton", isActive: true, allowsFractions: false },
+  { id: U.kilo, nameAr: "كيلو", nameEn: "Kilo", isActive: true, allowsFractions: true },
+  { id: U.gram, nameAr: "جرام", nameEn: "Gram", isActive: true, allowsFractions: true },
+  { id: U.litre, nameAr: "لتر", nameEn: "Litre", isActive: true, allowsFractions: true },
+  { id: id(6), nameAr: "ربطة", nameEn: null, isActive: false, allowsFractions: false },
 ];
 
 export const samplePriceLists: PriceListRow[] = [

@@ -5,11 +5,15 @@ export type ErrorsTranslator = { (key: string, values?: Record<string, string | 
 
 type Detail = { errors?: ({ field: string; code: string } & Record<string, unknown>)[]; reason?: string; code?: string; field?: string } & Record<string, unknown> | undefined;
 
-/** The extra keys of an error (e.g. applied, batch_count) as message values: strings and numbers only. */
+/**
+ * The extra keys of an error (e.g. applied, batch_count) as message values: strings and numbers; a list of strings (e.g. the document
+ * numbers of IN_USE fractions_in_use) as `<key>` joined with ", " and `<key>_count`.
+ */
 function valuesOf(e: Record<string, unknown>): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(e)) {
     if (k !== "field" && k !== "code" && (typeof v === "string" || typeof v === "number")) out[k] = v;
+    else if (Array.isArray(v) && v.every((x) => typeof x === "string")) { out[k] = v.join(", "); out[`${k}_count`] = v.length; }
   }
   return out;
 }
@@ -30,7 +34,7 @@ export function errorMessage(t: ErrorsTranslator, result: ActionResult<unknown> 
   // T003 Task 9a: the catalog's IN_USE answers carry {field, reason}; a sentence for the pair wins over one for the reason alone
   // (a category's has_children is not an account's).
   if (result.code === "IN_USE" && detail?.field && detail?.reason && t.has(`inUse.${detail.field}.${detail.reason}`)) {
-    return t(`inUse.${detail.field}.${detail.reason}`);
+    return t(`inUse.${detail.field}.${detail.reason}`, valuesOf(detail));
   }
   if (result.code === "IN_USE" && detail?.reason && t.has(`inUse.${detail.reason}`)) return t(`inUse.${detail.reason}`);
   // DUPLICATE names what clashed (code, scale code, barcode, name) when the field has a sentence.

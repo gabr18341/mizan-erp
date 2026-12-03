@@ -1,3 +1,4 @@
+import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
@@ -77,13 +78,16 @@ describe("errorMessage", () => {
   it("closing a year that holds an unfinished opening import says what to do (T002C, periods screen)", () => {
     const res = { ok: false as const, code: "VALIDATION_FAILED" as const,
       detail: { errors: [{ field: "opening", code: "incomplete_import", applied: 1, batch_count: 2 }] } };
-    const ar1 = errorMessage(translator(ar.errors), res)!;
+    // the sentence counts with ICU plurals (9c), so it is read through next-intl's own formatter
+    const icu = (m: unknown) => createTranslator({ locale: "ar", messages: { errors: m } as never, namespace: "errors" } as never) as unknown as ErrorsTranslator;
+    const ar1 = errorMessage(icu(ar.errors), res)!;
     // T002D: no "finish the import" (a past year's import cannot be finished): the counts, the owner's undo, then close
-    expect(ar1).toContain("طُبّقت 1 من 2 دفعات");
+    // 9c: the counts agree in number («دفعة واحدة من أصل دفعتين», never «2 دفعات»)
+    expect(ar1).toContain("طُبّقت دفعة واحدة من أصل دفعتين");
     expect(ar1).toContain("اطلب من المالك التراجع عنه من صفحة الأرصدة الافتتاحية");
     expect(ar1).toContain("ثم أقفل السنة");
     expect(ar1).not.toContain("أكمل");
-    const en1 = errorMessage(translator(en.errors), res)!;
+    const en1 = errorMessage(icu(en.errors), res)!;
     expect(en1).toContain("1 of 2 batches applied");
     expect(en1).not.toMatch(/finish the import/i);
   });

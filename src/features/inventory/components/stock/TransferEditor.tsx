@@ -31,12 +31,12 @@ export type TransferDraftValues = { id?: string; sourceWarehouseId: string; dest
  * company-level state, not a warehouse). Saving creates or replaces the draft (stock_transfer_save_draft); nothing moves until it is
  * sent. The source defaults to a warehouse of the shell's current branch (R42).
  */
-export function TransferEditor({ companyId, warehouses, destinations, crossBranchHidden, branchNames, initial, canSave, preview }: {
+export function TransferEditor({ companyId, warehouses, destinations, fractions, branchNames, initial, canSave, preview }: {
   companyId: string; warehouses: WarehouseOption[];
-  /** Where it may go (stockService.transferDestinations: the integration point of migration 12's names-only read). */
+  /** Where it may go: every active normal warehouse of the company, names only (stockService.transferDestinations, O21). */
   destinations: WarehouseOption[];
-  /** The member is limited to some branches, so other branches' warehouses are not listed (I-4): say so. */
-  crossBranchHidden: boolean;
+  /** O22: unit id -> allows_fractions. */
+  fractions: Record<string, boolean>;
   branchNames: Record<string, string>; initial: TransferDraftValues; canSave: boolean;
   /** Design previews: `saveAs` answers a save «saved» (PREVIEW_SAVE_MS later) with this number instead of calling the server;
    *  `stallMs` shortens the stall time of the re-read. */
@@ -72,7 +72,9 @@ export function TransferEditor({ companyId, warehouses, destinations, crossBranc
   // a new document has nothing stored yet: nothing to compare
   useReportDraft(initial.id ? docSignature(head(v), v.lines) : savedSig, savedSig);
   const sameBranch = !!src && !!dst && src.branchId === dst.branchId;
-  const whOption = (w: WarehouseOption) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` });
+  // a destination in a branch the member does not cover carries its branch name from the destinations read (O21)
+  const branchName = (w: WarehouseOption) => branchNames[w.branchId] ?? (locale === "en" && w.branchNameEn ? w.branchNameEn : w.branchName) ?? "";
+  const whOption = (w: WarehouseOption) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchName(w)}` });
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -117,7 +119,6 @@ export function TransferEditor({ companyId, warehouses, destinations, crossBranc
               {destinations.filter((w) => w.id !== v.sourceWarehouseId).map((w) => { const o = whOption(w); return <option key={o.value} value={o.value}>{o.label}</option>; })}
             </Select>
           </Columns>
-          {crossBranchHidden ? <Alert tone="info">{t("crossBranchHidden")}</Alert> : null}
           {sameBranch ? (
             <Stack>
               <Text variant="meta">{t("sameBranchHint")}</Text>
@@ -130,7 +131,7 @@ export function TransferEditor({ companyId, warehouses, destinations, crossBranc
       <Card>
         <Stack>
           <Heading>{tc("lines")}</Heading>
-          <DocLinesEditor companyId={companyId} branchId={src?.branchId ?? null} warehouseId={v.sourceWarehouseId} lines={v.lines}
+          <DocLinesEditor companyId={companyId} branchId={src?.branchId ?? null} warehouseId={v.sourceWarehouseId} fractions={fractions} lines={v.lines}
             onChange={(update) => setV((cur) => ({ ...cur, lines: update(cur.lines) }))} problems={problems} serverErrors={errors.lines} disabled={!canSave || busy} label={tc("lines")} pickerRef={pickerRef} />
         </Stack>
       </Card>

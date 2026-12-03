@@ -15,23 +15,24 @@ import type { LookupItem } from "@/types/inventory";
 import type { BatchOption } from "@/types/stock";
 import { ADJUSTMENT_REASONS } from "@/types/stock";
 import { fetchItemStock, useItemSearch } from "./doc-client";
-import { qtyDecimals } from "./stock-model";
+import { qtyDecimalsFor } from "./stock-model";
 import type { LineDraft, LineProblem } from "./stock-model";
 import { fmtIsoDate, fmtNum } from "./stock-format";
 
-export type EditorLine = LineDraft & { itemLabel: string; itemCode: string; units: { value: string; label: string }[]; batches: BatchOption[] };
+export type EditorLine = LineDraft & { itemLabel: string; itemCode: string; units: { value: string; label: string }[]; batches: BatchOption[]; isWeighed: boolean; baseUnitId: string | null };
 
 let seq = 0;
 const newKey = () => `l${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /** A line for a picked item: the unit the barcode named (a carton) or the base unit; batches come from the warehouse. */
-export function lineFor(item: LookupItem, locale: string): EditorLine {
+export function lineFor(item: LookupItem, locale: string, fractions: Record<string, boolean>): EditorLine {
   const base = item.units.find((u) => u.factor === "1") ?? item.units[0];
   const matched = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? base;
   return {
     key: newKey(), itemId: item.id, itemLabel: locale === "en" && item.nameEn ? item.nameEn : item.nameAr, itemCode: item.code,
     unitId: matched?.unitId ?? "", units: item.units.map((u) => ({ value: u.unitId, label: u.nameAr })) /* item_lookup names units in Arabic only (minor 9) */, qty: "", batchId: "", trackBatches: false,
-    batches: [], decimals: qtyDecimals(item), note: "", reason: "",
+    batches: [], isWeighed: item.isWeighed, baseUnitId: base?.unitId ?? null,
+    decimals: qtyDecimalsFor({ isWeighed: item.isWeighed, baseUnitId: base?.unitId ?? null }, matched?.unitId ?? "", fractions), note: "", reason: "",
   };
 }
 
@@ -40,8 +41,10 @@ export function lineFor(item: LookupItem, locale: string): EditorLine {
  * tracked item, a line reason (write-offs) and a note. Per-line problems come from the screen (`problems`) or the server (`serverErrors`
  * by line number). No arithmetic: the server converts units.
  */
-export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChange, problems, serverErrors, withReason, disabled, label, pickerRef }: {
+export function DocLinesEditor({ companyId, branchId, warehouseId, fractions, lines, onChange, problems, serverErrors, withReason, disabled, label, pickerRef }: {
   companyId: string; branchId: string | null; warehouseId: string; lines: EditorLine[];
+  /** O22: unit id -> allows_fractions: a line's quantity box takes 0 or 3 decimals from its unit (and follows a unit change). */
+  fractions: Record<string, boolean>;
   /** Always given an update of the CURRENT lines: a late answer (a batch list) must not overwrite lines added meanwhile (I-6). */
   onChange: (update: (lines: EditorLine[]) => EditorLine[]) => void;
   problems: Record<string, LineProblem>; serverErrors: Record<number, string>; withReason?: boolean; disabled?: boolean; label: string;
@@ -66,7 +69,7 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
 
   function add(item: LookupItem | null) {
     if (!item) return;
-    const line = lineFor(item, locale);
+    const line = lineFor(item, locale, fractions);
     onChange((cur) => [...cur, line]);
     void loadBatches(line.key, item.id, warehouseId);
   }
@@ -110,7 +113,7 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
               // the quantity keeps its box and unit beside it (I-8, R48: the width is on the box, not the cell)
               key: "qty", header: tc("qty"), size: "qty" as const, cell: (l) => (
                 <QuantityInput labelHidden label={`${tc("qty")} — ${l.itemLabel}`} value={l.qty} onChange={(v) => update(l.key, { qty: v })} decimals={l.decimals} messages={ui.quantity}
-                  units={l.units} unitValue={l.unitId} onUnitChange={(u) => update(l.key, { unitId: u })} unitLabel={`${tc("unit")} — ${l.itemLabel}`} disabled={disabled} />
+                  units={l.units} unitValue={l.unitId} onUnitChange={(u) => update(l.key, { unitId: u, decimals: qtyDecimalsFor(l, u, fractions) })} unitLabel={`${tc("unit")} — ${l.itemLabel}`} disabled={disabled} />
               ),
             },
             {

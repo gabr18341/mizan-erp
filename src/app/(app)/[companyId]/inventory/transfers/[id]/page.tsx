@@ -17,7 +17,8 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const doc = await stockService.transfer(companyId, id);
   if (!doc) notFound();
   const [names, warehouses, destinations, approvers] = await Promise.all([
-    stockService.names(companyId, { itemIds: doc.lines.map((l) => l.itemId), batchIds: doc.lines.flatMap((l) => (l.batchId ? [l.batchId] : [])) }),
+    stockService.names(companyId, { itemIds: doc.lines.map((l) => l.itemId), batchIds: doc.lines.flatMap((l) => (l.batchId ? [l.batchId] : [])) })
+      .then((n) => (loaded.ctx.can.transfer ? stockService.withDestinationNames(companyId, n) : n)),
     doc.status === "draft" ? stockService.warehouses(companyId) : Promise.resolve([]),
     doc.status === "draft" ? stockService.transferDestinations(companyId) : Promise.resolve([]),
     // a shortage is approved by someone over the SOURCE branch (the one that bears it), never the receiver

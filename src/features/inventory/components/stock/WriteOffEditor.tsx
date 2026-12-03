@@ -31,8 +31,8 @@ export type WriteOffDraftValues = { id?: string; warehouseId: string; reason: Ad
  * A write-off draft (stock_adjustment_save_draft): warehouse, reason (a line may have its own), note, lines. A draft moves nothing and
  * stock is not checked until it is carried out. Each save that changes the content makes a new version (an approval covers one version).
  */
-export function WriteOffEditor({ companyId, warehouses, branchNames, initial, canSave, preview }: {
-  companyId: string; warehouses: WarehouseOption[]; branchNames: Record<string, string>; initial: WriteOffDraftValues; canSave: boolean;
+export function WriteOffEditor({ companyId, warehouses, fractions, branchNames, initial, canSave, preview }: {
+  companyId: string; warehouses: WarehouseOption[]; fractions: Record<string, boolean>; branchNames: Record<string, string>; initial: WriteOffDraftValues; canSave: boolean;
   /** Design previews: `saveAs` answers a save «saved» (PREVIEW_SAVE_MS later) with this number instead of calling the server;
    *  `stallMs` shortens the stall time of the re-read. */
   preview?: { problems?: Record<string, LineProblem>; errors?: DocErrors; saveAs?: string; stallMs?: number };
@@ -109,7 +109,7 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
       <Card>
         <Stack>
           <Heading>{tc("lines")}</Heading>
-          <DocLinesEditor companyId={companyId} branchId={wh?.branchId ?? null} warehouseId={v.warehouseId} lines={v.lines} withReason
+          <DocLinesEditor companyId={companyId} branchId={wh?.branchId ?? null} warehouseId={v.warehouseId} fractions={fractions} lines={v.lines} withReason
             onChange={(update) => setV((cur) => ({ ...cur, lines: update(cur.lines) }))} problems={problems} serverErrors={errors.lines} disabled={!canSave || busy} label={tc("lines")} pickerRef={pickerRef} />
         </Stack>
       </Card>

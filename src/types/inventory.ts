@@ -19,6 +19,8 @@ export type UnitRow = {
   nameAr: string;
   nameEn: string | null;
   isActive: boolean;
+  /** O22: a quantity in this unit may have decimals (kilo, litre); otherwise it is a whole number (a piece, a carton). */
+  allowsFractions: boolean;
 };
 
 export type PriceListRow = {

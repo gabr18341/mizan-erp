@@ -102,9 +102,9 @@ export const inventoryRepo = {
 
   async listUnits(companyId: string): Promise<UnitRow[]> {
     const db = await createServerClient();
-    const { data, error } = await db.from("units").select("id,name_ar,name_en,is_active").eq("company_id", companyId).order("name_ar");
+    const { data, error } = await db.from("units").select("id,name_ar,name_en,is_active,allows_fractions").eq("company_id", companyId).order("name_ar");
     if (error) readFailed("units", error);
-    return (data ?? []).map((u) => ({ id: u.id, nameAr: u.name_ar, nameEn: u.name_en, isActive: u.is_active }));
+    return (data ?? []).map((u) => ({ id: u.id, nameAr: u.name_ar, nameEn: u.name_en, isActive: u.is_active, allowsFractions: u.allows_fractions }));
   },
 
   async listPriceLists(companyId: string): Promise<PriceListRow[]> {
@@ -413,12 +413,24 @@ export const stockRepo = {
   },
 
   // ---------------------------------------------------------------- transfers
-  async transfers(companyId: string, opts: { sourceBranchId?: string; destBranchId?: string; status?: TransferStatus[]; limit: number }): Promise<TransferRow[]> {
+  /**
+   * O21 (migration 12): every active normal warehouse of the company, names only, for the destination of a transfer (a member limited to
+   * some branches cannot read the others' warehouses through RLS). Needs inventory.transfer.
+   */
+  transferDestinations: async (companyId: string): Promise<ActionResult<WarehouseOption[]>> => {
+    const r = await call((db) => db.rpc("stock_transfer_destinations", { p_company_id: companyId }));
+    if (!r.ok) return r;
+    const raw = (r.data as { warehouses?: { id: string; code: string; name_ar: string; name_en: string | null; branch_id: string; branch_name: string; branch_name_en: string | null }[] } | null)?.warehouses ?? [];
+    return ok(raw.map((w) => ({ id: w.id, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, branchId: w.branch_id, branchName: w.branch_name, branchNameEn: w.branch_name_en })));
+  },
+
+  async transfers(companyId: string, opts: { sourceBranchIds?: string[]; destBranchIds?: string[]; status?: TransferStatus[]; limit: number }): Promise<TransferRow[]> {
     const db = await createServerClient();
     let q = db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,created_at,sent_at,received_at,cancelled_at")
       .eq("company_id", companyId);
-    if (opts.sourceBranchId) q = q.eq("source_branch_id", opts.sourceBranchId);
-    if (opts.destBranchId) q = q.eq("dest_branch_id", opts.destBranchId);
+    // m-k: the branch SET a member covers (or the one chosen in the shell); none = every transfer RLS shows
+    if (opts.sourceBranchIds) q = q.in("source_branch_id", opts.sourceBranchIds);
+    if (opts.destBranchIds) q = q.in("dest_branch_id", opts.destBranchIds);
     if (opts.status) q = q.in("status", opts.status);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit);
     if (error) readFailed("stock_transfers", error);

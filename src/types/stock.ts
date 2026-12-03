@@ -3,7 +3,8 @@
 // (stock_transfer_line_costs, stock_adjustment_line_costs, stock_move_costs, item_costs), so cost cannot reach any member's page.
 // The one figure of value is the opening stock apply result (`value`), returned by the RPC only to a member who holds inventory.cost.view.
 
-export type WarehouseOption = { id: string; code: string; nameAr: string; nameEn: string | null; branchId: string };
+/** branchName / branchNameEn: given by stock_transfer_destinations (O21) for a warehouse of a branch the member does not cover. */
+export type WarehouseOption = { id: string; code: string; nameAr: string; nameEn: string | null; branchId: string; branchName?: string; branchNameEn?: string | null };
 
 /** A person in a document's history: the user id of the action, shown as their e-mail (or the role when there is none). */
 export type Person = { userId: string; memberId: string; email: string | null; role: string };
@@ -19,7 +20,7 @@ export type BatchOption = { id: string; batchNo: string; expiryDate: string | nu
 export type ItemStock = { itemId: string; trackBatches: boolean; baseUnitId: string; batches: BatchOption[] };
 
 export type ItemRef = { id: string; code: string; nameAr: string; nameEn: string | null; baseUnitId: string; trackBatches: boolean; isWeighed: boolean };
-export type UnitRef = { id: string; nameAr: string; nameEn: string | null };
+export type UnitRef = { id: string; nameAr: string; nameEn: string | null; allowsFractions?: boolean };
 
 // ---------------------------------------------------------------- transfers
 export type TransferStatus = "draft" | "sent" | "received" | "cancelled";

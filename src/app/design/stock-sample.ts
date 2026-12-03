@@ -30,7 +30,8 @@ export const sampleNames: DocNames = {
     [I.flour]: { id: I.flour, code: "FLR25", nameAr: "دقيق 25 كيلو", nameEn: "Flour 25 kg", baseUnitId: U.piece, trackBatches: false, isWeighed: false },
   },
   units: {
-    [U.piece]: { id: U.piece, nameAr: "حبة", nameEn: "Piece" }, [U.carton]: { id: U.carton, nameAr: "كرتونة", nameEn: "Carton" }, [U.kilo]: { id: U.kilo, nameAr: "كيلو", nameEn: "Kilo" },
+    [U.piece]: { id: U.piece, nameAr: "حبة", nameEn: "Piece", allowsFractions: false }, [U.carton]: { id: U.carton, nameAr: "كرتونة", nameEn: "Carton", allowsFractions: false },
+    [U.kilo]: { id: U.kilo, nameAr: "كيلو", nameEn: "Kilo", allowsFractions: true },
   },
   batches: { [BT.milkA]: { batchNo: "LB-2611", expiryDate: "2027-03-31" }, [BT.milkB]: { batchNo: "LB-2702", expiryDate: "2027-08-31" } },
   warehouses: Object.fromEntries(sampleWarehouses.map((w) => [w.id, w])),
@@ -47,14 +48,19 @@ export const sampleApprovers: ApproverOption[] = [
 ];
 
 const branchNames = Object.fromEntries(sampleShell.branches.map((b) => [b.id, b.nameAr]));
+/** O22: piece and carton are whole numbers, kilo takes 3 decimals. */
+export const sampleFractions: Record<string, boolean> = { [U.piece]: false, [U.carton]: false, [U.kilo]: true };
 const all = { transfer: true, count: true, countPost: true, adjust: true, opening: true, costView: true };
-export const ownerCtx: StockCtx = { companyId: sampleShell.company.id, me: { userId: PEOPLE.owner, memberId: M.owner, role: "owner" }, branch: null, branchNames, accessible: new Set([B1, B2]), allBranches: true, can: all };
+export const ownerCtx: StockCtx = { companyId: sampleShell.company.id, me: { userId: PEOPLE.owner, memberId: M.owner, role: "owner" }, branch: null, branchNames, accessible: new Set([B1, B2]), allBranches: true, can: all, fractions: sampleFractions };
 /** A storekeeper limited to the Khartoum branch, without inventory.cost.view nor inventory.adjust. */
 export const storeCtx: StockCtx = {
   companyId: sampleShell.company.id, me: { userId: PEOPLE.store, memberId: M.store, role: "storekeeper" }, branch: B2, branchNames: { [B2]: branchNames[B2] },
   accessible: new Set([B2]), allBranches: false, can: { transfer: true, count: true, countPost: false, adjust: false, opening: false, costView: false },
+  fractions: sampleFractions,
 };
 export const storeWarehouses = sampleWarehouses.filter((w) => w.branchId === B2);
+/** O21: what stock_transfer_destinations gives the limited storekeeper: every active warehouse of the company, with its branch name. */
+export const sampleDestinations: WarehouseOption[] = sampleWarehouses.map((w) => ({ ...w, branchName: branchNames[w.branchId], branchNameEn: null }));
 
 const at = (d: string) => `${d}:00+02:00`;
 

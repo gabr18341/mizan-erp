@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compareDecimal } from "@/lib/money/decimal-sum";
 import {
-  countChunks, countKey, countProgress, linePayloads, openingClientErrors, openingRowsPayload, postPath, qtyDecimals, receivePlan, reversePath,
+  countChunks, countKey, countProgress, linePayloads, openingClientErrors, openingRowsPayload, postPath, qtyDecimalsFor, receivePlan, reversePath,
   shortagePath, statusTone, writeOffContext,
 } from "../components/stock/stock-model";
 
@@ -24,10 +24,10 @@ describe("statusTone: one badge colour family per state (the word always shown w
   });
 });
 
-describe("qtyDecimals (R41a: decimals per unit)", () => {
-  it("a weighed item takes 3 places; every other item is capped at 3 too for now (ruling R47)", () => {
-    expect(qtyDecimals({ isWeighed: true })).toBe(3);
-    expect(qtyDecimals({ isWeighed: false })).toBe(3);
+describe("qtyDecimalsFor (O22 replaces the interim R47 cap where the unit is known)", () => {
+  it("a weighed item takes 3 places in its base unit; other units follow their flag", () => {
+    expect(qtyDecimalsFor({ isWeighed: true, baseUnitId: "kg" }, "kg", { kg: false })).toBe(3);
+    expect(qtyDecimalsFor({ isWeighed: false, baseUnitId: "p" }, "p", { p: false })).toBe(0);
   });
 });
 

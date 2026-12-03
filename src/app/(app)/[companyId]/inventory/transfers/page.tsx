@@ -1,9 +1,8 @@
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { TransferListView } from "@/features/inventory/components/stock/views-transfers";
-import { STOCK_LIST_CAP } from "@/features/inventory/components/stock/stock-model";
+import { STOCK_LIST_CAP, outgoingBranches } from "@/features/inventory/components/stock/stock-model";
 import { stockService } from "@/features/inventory/service";
-import { documentBranchId } from "@/lib/branch/current-branch";
 import { stockCtx, tabOf } from "../stock-ctx";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/transfers">) {
@@ -16,12 +15,12 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   if (!loaded) return <NoPermission />;
   const { ctx } = loaded;
   const tab = tabOf(sp, ["outgoing", "incoming", "all"] as const, "outgoing");
-  // without a current branch, a member limited to some branches sees his first branch's outgoing and incoming (minor 3)
-  const branch = ctx.branch ?? (loaded.shell.allBranches ? undefined : documentBranchId(null, loaded.shell.branches) ?? undefined);
+  // without a current branch, a member limited to some branches sees the outgoing and incoming of EVERY branch he covers (m-k)
+  const branches = outgoingBranches(ctx.branch, loaded.shell.allBranches, loaded.shell.branches);
   const [rows, names] = await Promise.all([
-    stockService.transfers(companyId, tab === "outgoing" ? { sourceBranchId: branch, limit: STOCK_LIST_CAP }
-      : tab === "incoming" ? { destBranchId: branch, status: ["sent", "received"], limit: STOCK_LIST_CAP } : { limit: STOCK_LIST_CAP }),
-    stockService.names(companyId, { itemIds: [], batchIds: [] }),
+    stockService.transfers(companyId, tab === "outgoing" ? { sourceBranchIds: branches, limit: STOCK_LIST_CAP }
+      : tab === "incoming" ? { destBranchIds: branches, status: ["sent", "received"], limit: STOCK_LIST_CAP } : { limit: STOCK_LIST_CAP }),
+    stockService.names(companyId, { itemIds: [], batchIds: [] }).then((n) => (ctx.can.transfer ? stockService.withDestinationNames(companyId, n) : n)),
   ]);
   return <TransferListView ctx={ctx} rows={rows} names={names} tab={tab} />;
 }

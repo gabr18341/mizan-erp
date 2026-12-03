@@ -19,6 +19,7 @@ import {
   ownerCtx, sampleAdjustments, sampleApprovers, sampleCountOpen, sampleCountPosted, sampleCounts, sampleCountSubmitted, sampleNames, sampleOpening, sampleOpenings,
   sampleReversal, sampleTransferDraft, sampleTransferReceived, sampleTransfers, sampleTransferSent, sampleWarehouses, sampleWriteOffDraft, sampleWriteOffPosted,
   sampleWriteOffReversed, storeCtx, storeWarehouses, W, sampleCountExpectation, sampleTransferDraftChanged, sampleWriteOffDraftChanged,
+  sampleFractions, sampleDestinations,
 } from "../../../stock-sample";
 
 /** Stock document previews with sample data (T003 9b), one per screen and state; see SCREENS for the names. */
@@ -45,7 +46,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const stallMs = typeof sp.stallMs === "string" && /^\d{3,5}$/.test(sp.stallMs) ? Number(sp.stallMs) : undefined;
   const cost = await getTranslations("inventoryCost.opening");
   const costLabels = { unitCost: cost("unitCost"), value: cost.raw("value") as string };
-  const linesOf = (d: typeof sampleTransferDraft) => toEditorLines(d.lines, sampleNames, "ar");
+  const linesOf = (d: typeof sampleTransferDraft) => toEditorLines(d.lines, sampleNames, "ar", sampleFractions);
   const as = sp.as === "store" ? "store" : "owner";
   const shell = as === "store" ? storeShell : sampleShell;
   // the current branch of the preview comes from ?branch= like a real page (R42)
@@ -55,7 +56,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     // ?many=1: a full first page (the cap), to show the «latest 100 only» note
     transfers: () => TransferListView({ ctx, rows: sp.many === "1" ? Array.from({ length: 100 }, (_, i) => ({ ...sampleTransfers[i % sampleTransfers.length], id: `many-${i}`, number: `TRF-MAIN-${200 - i}` })) : sampleTransfers, names: sampleNames, tab: "all" }),
     "transfer-new": () => TransferNewView({
-      ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, destinations: as === "store" ? storeWarehouses : sampleWarehouses, defaultWarehouseId: as === "store" ? W.kh : W.main,
+      ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, destinations: as === "store" ? sampleDestinations : sampleWarehouses, defaultWarehouseId: as === "store" ? W.kh : W.main,
       initial: sp.error ? { sourceWarehouseId: W.main, destWarehouseId: W.kh, staged: false, note: "", lines: linesOf(sampleTransferSent).map((l, i) => (i === 1 ? { ...l, qty: "40,5" } : i === 2 ? { ...l, qty: "60", batchId: "", trackBatches: true } : l)) } : undefined,
       preview: sp.error ? { problems: { [sampleTransferSent.lines[1].id]: "comma", [sampleTransferSent.lines[2].id]: "batch" } } : undefined,
     }),
@@ -76,7 +77,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     "count-posted": () => CountDocView({ ctx, doc: sampleCountPosted, names: sampleNames, categories: sampleCategories }),
     "write-offs": () => WriteOffListView({ ctx, rows: sampleAdjustments, names: sampleNames, tab: "all" }),
     "write-off-new": () => WriteOffNewView({ ctx, warehouses: sampleWarehouses, defaultWarehouseId: W.main,
-      initial: { warehouseId: W.main, reason: "expired", note: "", lines: toEditorLines(sampleWriteOffDraft.lines, sampleNames, "ar", "expired") } }),
+      initial: { warehouseId: W.main, reason: "expired", note: "", lines: toEditorLines(sampleWriteOffDraft.lines, sampleNames, "ar", sampleFractions, "expired") } }),
     "write-off-draft": () => WriteOffDocView({ ctx: as === "store" ? { ...storeCtx, branch: null, accessible: new Set([sampleWriteOffDraft.branchId]) } : ctx, doc: changed ? sampleWriteOffDraftChanged : sampleWriteOffDraft, names: sampleNames, warehouses: sampleWarehouses, approvers: sampleApprovers,
       preview: { approval: sp.approval === "1" ? "post" : undefined, stale: sp.stale === "1" }, editorPreview: sp.saveOk === "1" ? { saveAs: sampleWriteOffDraft.number, stallMs } : undefined }),
     "write-off-posted": () => WriteOffDocView({ ctx, doc: sampleWriteOffPosted, names: sampleNames, warehouses: [], approvers: sampleApprovers, preview: { replayed: sp.replayed === "1" } }),

@@ -64,6 +64,7 @@ export const unitSchema = z.object({
   nameAr: text(60),
   nameEn: nullableText(60),
   isActive: z.boolean().optional(),
+  allowsFractions: z.boolean().optional(),
 });
 export type UnitInput = z.infer<typeof unitSchema>;
 

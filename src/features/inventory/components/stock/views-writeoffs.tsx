@@ -53,7 +53,7 @@ export async function WriteOffNewView({ ctx, warehouses, defaultWarehouseId, ini
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("newTitle")} intro={t("intro")} />
-      <WriteOffEditor companyId={ctx.companyId} warehouses={warehouses} branchNames={ctx.branchNames} canSave={ctx.can.transfer} preview={preview}
+      <WriteOffEditor companyId={ctx.companyId} warehouses={warehouses} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave={ctx.can.transfer} preview={preview}
         initial={initial ?? { warehouseId: defaultWarehouseId, reason: "damaged", note: "", lines: [] }} />
     </Stack>
   );
@@ -103,8 +103,8 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
       {editing ? (
         <>
           {/* keyed on the stored version: a read at a new version starts the editor from it (I-A, the «version changed» path) */}
-          <WriteOffEditor key={doc.version} companyId={ctx.companyId} warehouses={warehouses} branchNames={ctx.branchNames} canSave preview={editorPreview}
-            initial={{ id: doc.id, warehouseId: doc.warehouseId, reason: doc.reason, note: doc.note ?? "", lines: toEditorLines(doc.lines, names, locale, doc.reason) }} />
+          <WriteOffEditor key={doc.version} companyId={ctx.companyId} warehouses={warehouses} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave preview={editorPreview}
+            initial={{ id: doc.id, warehouseId: doc.warehouseId, reason: doc.reason, note: doc.note ?? "", lines: toEditorLines(doc.lines, names, locale, ctx.fractions, doc.reason) }} />
           {/* outside the key: my own save's confirmation outlasts the remount its re-read causes (R3-1) */}
           <DraftSavedNotice />
         </>

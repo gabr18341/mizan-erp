@@ -135,8 +135,8 @@ describe("round 2 minors", async () => {
     expect(m.countStepMessage("submit", { alreadyDone: true })).toEqual({ key: "alreadyDone.submit" });
     expect(m.countStepMessage("cancel", {})).toEqual({ key: "cancelled" });
   });
-  it("m-l: quantities keep 3 decimals for every item until the per-unit flag (O22)", () => {
-    expect(m.qtyDecimals({ isWeighed: false })).toBe(3);
+  it("m-l: a unit the page does not know keeps the one fallback of 3 decimals (O22 decides the rest)", () => {
+    expect(m.qtyDecimalsFor({ isWeighed: false, baseUnitId: null }, "unknown", {})).toBe(3);
     expect(m.QTY_DECIMALS).toBe(3);
   });
 });

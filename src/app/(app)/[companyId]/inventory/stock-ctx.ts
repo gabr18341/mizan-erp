@@ -2,7 +2,7 @@ import { getLocale } from "next-intl/server";
 import { z } from "zod";
 import { nameOf } from "@/features/inventory/components/format";
 import type { StockCtx } from "@/features/inventory/components/stock/views-common";
-import { stockService } from "@/features/inventory/service";
+import { inventoryService, stockService } from "@/features/inventory/service";
 import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
 import type { ShellData } from "@/types/platform";
 import type { WarehouseOption } from "@/types/stock";
@@ -23,7 +23,7 @@ export function canOpen(shell: ShellData, area: Area): boolean {
 export async function stockCtx(companyId: string, sp: Sp, area: Area): Promise<{ shell: ShellData; ctx: StockCtx } | null> {
   const shell = await getShell(companyId);
   if (!shell || !canOpen(shell, area)) return null;
-  const [me, locale] = await Promise.all([stockService.me(companyId), getLocale()]);
+  const [me, locale, units] = await Promise.all([stockService.me(companyId), getLocale(), inventoryService.listUnits(companyId)]);
   const c = shell.can;
   return {
     shell,
@@ -32,6 +32,7 @@ export async function stockCtx(companyId: string, sp: Sp, area: Area): Promise<{
       branchNames: Object.fromEntries(shell.branches.map((b) => [b.id, nameOf(b, locale)])),
       accessible: new Set(shell.branches.filter((b) => b.isActive).map((b) => b.id)),
       can: { transfer: c.stockTransfer, count: c.stockCount, countPost: c.stockCountPost, adjust: c.stockAdjust, opening: c.stockOpening, costView: c.costView },
+      fractions: Object.fromEntries(units.map((u) => [u.id, u.allowsFractions])),
     },
   };
 }

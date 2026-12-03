@@ -18,7 +18,7 @@ import type { Warning } from "@/lib/actions/result";
 import type { BatchOption } from "@/types/stock";
 import { cancelCountAction, countPreviewAction, postCountAction, recordCountAction, submitCountAction } from "../../actions";
 import { DocWarnings, fetchItemStock, isConflict, PREVIEW_SAVE_MS, useDocErrors, useItemSearch } from "./doc-client";
-import { QTY_DECIMALS, countChunks, countKey, countProgress, countStepMessage, keepUnsent, qtyDecimals } from "./stock-model";
+import { QTY_DECIMALS, countChunks, countKey, countProgress, countStepMessage, keepUnsent, qtyDecimalsFor } from "./stock-model";
 import type { LookupItem } from "@/types/inventory";
 import type { CountEntry } from "./stock-model";
 import { fmtIsoDate, fmtNum } from "./stock-format";
@@ -33,8 +33,10 @@ const SHOWN = 100;
  * with its own request id (safe to retry). Book quantities are not shown while counting. An item in the count's scope but not on the
  * sheet can be added; the server decides whether it belongs.
  */
-export function CountSheet({ companyId, count, lines, canCount, canPost, expected, preview }: {
+export function CountSheet({ companyId, fractions, count, lines, canCount, canPost, expected, preview }: {
   companyId: string;
+  /** O22: unit id -> allows_fractions; a count is entered in the item's base unit. */
+  fractions: Record<string, boolean>;
   count: { id: string; number: string; status: "in_progress" | "submitted" | "posted" | "cancelled"; branchId: string; warehouseId: string };
   lines: SheetLine[]; canCount: boolean; canPost: boolean;
   /** At review: the difference per line the page showed (counted − current book); checked again when posting is asked (R46). */
@@ -89,8 +91,9 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
     const label = locale === "en" && item.nameEn ? item.nameEn : item.nameAr;
     const onSheet = lines.filter((l) => l.itemId === item.id);
     if (onSheet.length) { setFilter(item.code); setTimeout(() => inputs.current.get(onSheet[0].key)?.querySelector("input")?.focus(), 0); return; }
-    const unit = (item.units.find((u) => u.factor === "1") ?? item.units[0])?.nameAr ?? "";
-    const base = { itemId: item.id, item: label, code: item.code, unit, decimals: qtyDecimals(item), counted: null as string | null, batch: null as string | null };
+    const baseUnit = item.units.find((u) => u.factor === "1") ?? item.units[0];
+    const unit = baseUnit?.nameAr ?? "";
+    const base = { itemId: item.id, item: label, code: item.code, unit, decimals: qtyDecimalsFor({ isWeighed: item.isWeighed, baseUnitId: baseUnit?.unitId ?? null }, baseUnit?.unitId ?? "", fractions), counted: null as string | null, batch: null as string | null };
     setFilter(item.code);
     const stock = await fetchItemStock(companyId, item.id, count.warehouseId);
     setExtra((cur) => {

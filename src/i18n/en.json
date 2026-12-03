@@ -112,7 +112,8 @@
       "already_opened": "This item already has opening stock in this warehouse",
       "stale": "The draft changed — refresh and check it",
       "not_reversible": "This document cannot be undone",
-      "period_closed": "This date's period is closed"
+      "period_closed": "This date's period is closed",
+      "fraction_not_allowed": "This unit does not take fractions — enter a whole number"
     },
     "limit": {
       "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade",
@@ -145,6 +146,9 @@
       "is_active": {
         "has_items": "This category has items — move or deactivate them first",
         "has_children": "This category has active sub-categories — deactivate them first"
+      },
+      "allows_fractions": {
+        "fractions_in_use": "Fractions cannot be turned off for this unit yet: it still has fractional quantities{documents_count, plural, =0 {} other { in the open documents {documents}}}{balances, plural, =0 {} one { and in the balance of one item} other { and in the balances of # items}} — finish or cancel those documents and correct the balances with a count, then try again"
       }
     },
     "form": {
@@ -221,7 +225,7 @@
       "opening": {
         "nothing_to_undo": "No opening balances are applied for this year",
         "incomplete_previous_year": "An opening import of an earlier year stopped before it finished — it must be undone first, and only the owner can undo it",
-        "incomplete_import": "This year has an opening-balance import that stopped before it finished ({applied} of {batch_count} batches applied) — ask the owner to undo it from the opening balances screen (reopening January first if it is closed), then close the year"
+        "incomplete_import": "This year has an opening-balance import that stopped before it finished ({applied} of {batch_count, plural, one {# batch} other {# batches}} applied) — ask the owner to undo it from the opening balances screen (reopening January first if it is closed), then close the year"
       },
       "version": {
         "stale": "The draft changed after you opened it — we reloaded it; check it and ask for approval again"
@@ -1254,7 +1258,9 @@
       "restart": "Reactivate",
       "stopped": "Unit deactivated",
       "restarted": "Unit reactivated",
-      "saved": "Unit saved"
+      "saved": "Unit saved",
+      "allowsFractions": "Takes fractions",
+      "allowsFractionsHint": "Such as 1.5 kg or 0.25 L. Turn it off for units you count (piece, carton): they take whole numbers only. Weighed items always take 3 decimals in their own unit."
     },
     "priceLists": {
       "eyebrow": "Inventory",
@@ -1531,7 +1537,6 @@
           "cancelReason": "Cancel reason"
         },
         "editTitle": "Edit the draft",
-        "crossBranchHidden": "Sending to another branch needs someone who works on both branches (or the owner): other branches' warehouses are not shown to your account.",
         "changed": "The draft changed after you opened it (saved in another session) — we reloaded it; check its lines, then send it."
       },
       "counts": {

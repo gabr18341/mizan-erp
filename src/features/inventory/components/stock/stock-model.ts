@@ -19,9 +19,28 @@ const TONES: Record<DocKind, Record<string, Tone>> = {
 export const statusTone = (kind: DocKind, status: string): Tone => TONES[kind][status] ?? "neutral";
 
 /** Decimal places a quantity may have: weighed items 3 (kg to the gram); every other item is capped at 3 too for now (ruling R47). */
-/** R47: every quantity keeps 3 decimals for now; O22 (migration 12) brings a per-unit "allows fractions" flag. */
+/** The decimals of a quantity in a unit the page does not know (the server decides, O22). */
 export const QTY_DECIMALS = 3;
-export const qtyDecimals = (item: { isWeighed: boolean }): number => (item.isWeighed ? QTY_DECIMALS : QTY_DECIMALS);
+/**
+ * O22: the decimals a quantity box takes in a unit — 0 when the unit does not allow fractions (a piece, a carton), 3 when it does
+ * (kilo, litre); a weighed item takes 3 in its base unit whatever the flag. `fractions` maps unit id -> allows_fractions; a unit that is
+ * not in it keeps QTY_DECIMALS (the server's fraction_not_allowed is the rule).
+ */
+export function qtyDecimalsFor(item: { isWeighed: boolean; baseUnitId: string | null }, unitId: string, fractions: Record<string, boolean>): number {
+  if (item.isWeighed && item.baseUnitId === unitId) return 3;
+  if (!(unitId in fractions)) return QTY_DECIMALS;
+  return fractions[unitId] ? 3 : 0;
+}
+
+/**
+ * m-k: the branches a transfer list is read for. The shell's branch when one is chosen; for a member limited to some branches, every
+ * active branch he covers (not only the first); an all-branch member without a chosen branch is not filtered (RLS shows him all).
+ */
+export function outgoingBranches(current: string | null, allBranches: boolean, branches: { id: string; isActive: boolean }[]): string[] | undefined {
+  if (current) return [current];
+  if (allBranches) return undefined;
+  return branches.filter((b) => b.isActive).map((b) => b.id);
+}
 
 /** opening_stock_* take 1..1000 rows (R28/R29). The action schema says the same (schemas.ts OPENING_MAX_ROWS; a unit test keeps them
  * equal): a copy, so zod stays out of the browser. */

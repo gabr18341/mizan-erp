@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Switch } from "@/components/ui/inputs";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { UnitRow } from "@/types/inventory";
 import { saveUnitAction } from "../actions";
@@ -87,12 +88,14 @@ function UnitDialog({ companyId, editing, onClose, onSaved }: { companyId: strin
   const unit = editing && editing !== "new" ? editing : null;
   const [nameAr, setNameAr] = useState(unit?.nameAr ?? "");
   const [nameEn, setNameEn] = useState(unit?.nameEn ?? "");
+  const [fractions, setFractions] = useState(unit?.allowsFractions ?? false);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const res = await form.submit({
       companyId, ...(unit ? { id: unit.id } : {}), nameAr,
       nameEn: unit ? (nameEn.trim() === "" ? null : nameEn) : nameEn.trim() || undefined,
+      allowsFractions: fractions,
     });
     if (res?.ok) onSaved();
   }
@@ -102,6 +105,7 @@ function UnitDialog({ companyId, editing, onClose, onSaved }: { companyId: strin
         {form.error ? <Banner tone="error">{form.error}</Banner> : null}
         <Field label={t("nameAr")} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required error={form.fields.nameAr} maxLength={60} />
         <Field label={t("nameEn")} value={nameEn} onChange={(e) => setNameEn(e.target.value)} dir="ltr" error={form.fields.nameEn} maxLength={60} />
+        <Switch label={t("allowsFractions")} hint={t("allowsFractionsHint")} checked={fractions} onChange={setFractions} />
         <div className="mz-row">
           <Button variant="primary" type="submit" disabled={form.pending}>{c("save")}</Button>
           <Button onClick={onClose}>{c("cancel")}</Button>

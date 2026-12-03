@@ -9,7 +9,7 @@ import type { Json } from "@/types/database";
 import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, LookupItem, LookupResult, PriceListRow } from "@/types/inventory";
 import { inventoryRepo, stockRepo } from "./repository";
 import type { InventoryRepo, StockRepo } from "./repository";
-import type { DocNames } from "@/types/stock";
+import type { DocNames, WarehouseOption } from "@/types/stock";
 import type {
   BarcodeInput, BranchPriceInput, BulkPriceInput, CategoryInput, ImportApplyInput, ImportValidateInput, ItemInput, PriceListInput, UnitInput,
 } from "./schemas";
@@ -159,7 +159,7 @@ export function makeInventoryService(repo: InventoryRepo) {
 
     saveCategory: (i: CategoryInput): Res =>
       repo.itemCategoryUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, parent_id: i.parentId, is_active: i.isActive })),
-    saveUnit: (i: UnitInput): Res => repo.unitUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_active: i.isActive })),
+    saveUnit: (i: UnitInput): Res => repo.unitUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_active: i.isActive, allows_fractions: i.allowsFractions })),
     savePriceList: (i: PriceListInput): Res =>
       repo.priceListUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_default: i.isDefault, is_active: i.isActive })),
 
@@ -198,7 +198,7 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     ]);
     return {
       items: Object.fromEntries(items.map((i) => [i.id, i])),
-      units: Object.fromEntries(units.map((u) => [u.id, { id: u.id, nameAr: u.nameAr, nameEn: u.nameEn }])),
+      units: Object.fromEntries(units.map((u) => [u.id, { id: u.id, nameAr: u.nameAr, nameEn: u.nameEn, allowsFractions: u.allowsFractions }])),
       batches: Object.fromEntries(batches.map((b) => [b.id, { batchNo: b.batchNo, expiryDate: b.expiryDate }])),
       warehouses: Object.fromEntries(warehouses.map((w) => [w.id, w])),
       people: Object.fromEntries(people.flatMap((p) => [[p.userId, p], [p.memberId, p]])),
@@ -210,12 +210,20 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     names,
     warehouses: (companyId: string) => repo.warehouses(companyId),
     /**
-     * INTEGRATION POINT (I-4, migration 12): where a transfer may go. Today: the warehouses the caller can see (RLS on warehouses), so a
-     * member limited to one branch has no destination in another branch. The owner-approved names-only read of the company's
-     * warehouses (stock_transfer_destinations, migration 12, next sub-task) replaces this one line; the editor already tells such a
-     * member why (TransferEditor `crossBranchHidden`).
+     * Where a transfer may go (I-4, O21): every active normal warehouse of the company, names only (stock_transfer_destinations), so a
+     * member limited to one branch can send to another branch. Sending still needs the permission over the SOURCE branch, receiving
+     * over the destination (the RPCs decide). If the read is refused, the warehouses the member can see.
      */
-    transferDestinations: (companyId: string) => repo.warehouses(companyId),
+    transferDestinations: async (companyId: string): Promise<WarehouseOption[]> => {
+      const r = await repo.transferDestinations(companyId);
+      return r.ok ? r.data : repo.warehouses(companyId);
+    },
+    /** A transfer's names with the destinations of other branches added (the member's sent transfers name where they went). */
+    withDestinationNames: async (companyId: string, names: DocNames): Promise<DocNames> => {
+      const r = await repo.transferDestinations(companyId);
+      if (!r.ok) return names;
+      return { ...names, warehouses: { ...Object.fromEntries(r.data.map((w) => [w.id, w])), ...names.warehouses } };
+    },
     /**
      * Who may be asked for a PIN: role grants inventory.adjust over the branch, minus everyone the RPC refuses for this document and
      * that the caller can know: the caller, the draft's makers, and on a reversal the original poster and approver (R37 m-2). Whether

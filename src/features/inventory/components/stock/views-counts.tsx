@@ -19,7 +19,7 @@ import type { SheetLine } from "./CountSheet";
 import { CountStart } from "./CountStart";
 import { base, withBranch, covers, words, step } from "./views-common";
 import type { StockCtx } from "./views-common";
-import { STOCK_LIST_CAP, listIsCapped, qtyDecimals, statusTone } from "./stock-model";
+import { STOCK_LIST_CAP, listIsCapped, qtyDecimalsFor, statusTone } from "./stock-model";
 import { fmtDay, fmtNum, itemLabel, nameOf, unitLabel, warehouseLabel, unbroken } from "./stock-format";
 
 // ====================================================================== counts
@@ -77,7 +77,7 @@ export async function CountDocView({ ctx, doc, names, categories, expectation, p
   const unit = (itemId: string) => unitLabel(names, names.items[itemId]?.baseUnitId, locale);
   const sheet: SheetLine[] = doc.lines.map((l) => ({
     key: `${l.itemId}:${l.batchId ?? ""}`, itemId: l.itemId, batchId: l.batchId, item: itemLabel(names, l.itemId, locale), code: names.items[l.itemId]?.code ?? "",
-    batch: l.batchId ? names.batches[l.batchId]?.batchNo ?? null : null, unit: unit(l.itemId), decimals: qtyDecimals({ isWeighed: !!names.items[l.itemId]?.isWeighed }), counted: l.countedQty,
+    batch: l.batchId ? names.batches[l.batchId]?.batchNo ?? null : null, unit: unit(l.itemId), decimals: qtyDecimalsFor({ isWeighed: !!names.items[l.itemId]?.isWeighed, baseUnitId: names.items[l.itemId]?.baseUnitId ?? null }, names.items[l.itemId]?.baseUnitId ?? "", ctx.fractions), counted: l.countedQty,
   }));
   const review = doc.status === "submitted" || doc.status === "posted";
   const exp = new Map((expectation ?? []).map((e) => [e.lineId, e]));
@@ -95,7 +95,7 @@ export async function CountDocView({ ctx, doc, names, categories, expectation, p
           ...(doc.cancelReason ? [{ term: t("facts.cancelReason"), value: doc.cancelReason }] : []),
         ]}
         timeline={timeline} timelineLabel={tc("timeline")} links={[{ label: t("title"), href: base(ctx, "counts") }]} />
-      <CountSheet companyId={ctx.companyId} lines={sheet} expected={expectation ? Object.fromEntries(expectation.map((e) => [e.lineId, e.diffQty])) : undefined} canCount={ctx.can.count && covers(ctx, doc.branchId)} canPost={ctx.can.countPost && covers(ctx, doc.branchId)} preview={preview}
+      <CountSheet companyId={ctx.companyId} fractions={ctx.fractions} lines={sheet} expected={expectation ? Object.fromEntries(expectation.map((e) => [e.lineId, e.diffQty])) : undefined} canCount={ctx.can.count && covers(ctx, doc.branchId)} canPost={ctx.can.countPost && covers(ctx, doc.branchId)} preview={preview}
         count={{ id: doc.id, number: doc.number, status: doc.status, branchId: doc.branchId, warehouseId: doc.warehouseId }} />
       {review ? (
         <Card>

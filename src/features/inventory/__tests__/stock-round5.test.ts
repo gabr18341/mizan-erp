@@ -46,7 +46,7 @@ function transferRoundTrip(v: TransferValues): TransferValues {
     staged: sameBranch ? v.staged : undefined, lines: p.lines });
   const auto = sameBranch && !(input.staged ?? false);
   const stored = input.lines.map((l, i) => ({ id: `l${i}`, itemId: l.itemId, unitId: l.unitId, qty: plain(numericText(l.qty))!, batchId: l.batchId ?? null, note: nullif(l.note) }));
-  return { sourceWarehouseId: v.sourceWarehouseId, destWarehouseId: v.destWarehouseId, staged: !auto, note: nullif(input.note) ?? "", lines: toEditorLines(stored, names, "ar") };
+  return { sourceWarehouseId: v.sourceWarehouseId, destWarehouseId: v.destWarehouseId, staged: !auto, note: nullif(input.note) ?? "", lines: toEditorLines(stored, names, "ar", {}) };
 }
 
 type WriteOffValues = { warehouseId: string; reason: "expired" | "damaged" | "lost" | "other"; note: string; lines: EditorLine[] };
@@ -57,7 +57,7 @@ function writeOffRoundTrip(v: WriteOffValues): WriteOffValues {
     lines: p.lines.map((l) => ({ ...l, reason: l.reason || undefined })) });
   const stored = input.lines.map((l, i) => ({ id: `l${i}`, itemId: l.itemId, unitId: l.unitId, qty: plain(numericText(l.qty))!, batchId: l.batchId ?? null,
     note: nullif(l.note), reason: l.reason ?? input.reason }));
-  return { warehouseId: v.warehouseId, reason: input.reason, note: nullif(input.note) ?? "", lines: toEditorLines(stored, names, "ar", input.reason) };
+  return { warehouseId: v.warehouseId, reason: input.reason, note: nullif(input.note) ?? "", lines: toEditorLines(stored, names, "ar", {}, input.reason) };
 }
 
 const tSig = (v: TransferValues) => docSignature(transferHead(v, branchOf), v.lines);

@@ -4,7 +4,7 @@ import type { TimelineStep } from "@/components/ui/DocumentHeader";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { DocNames, Me } from "@/types/stock";
 import type { EditorLine } from "./DocLinesEditor";
-import { qtyDecimals } from "./stock-model";
+import { qtyDecimalsFor } from "./stock-model";
 import { fmtWhen, itemLabel, personLabel, unitLabel } from "./stock-format";
 
 /** What every document page knows about the caller and the company. */
@@ -13,6 +13,8 @@ export type StockCtx = {
   /** The member works on every branch (otherwise other branches' warehouses and names are not readable). */
   allBranches: boolean;
   can: { transfer: boolean; count: boolean; countPost: boolean; adjust: boolean; opening: boolean; costView: boolean };
+  /** O22: unit id -> allows_fractions (the decimals of a quantity box in that unit). */
+  fractions: Record<string, boolean>;
 };
 
 export const base = (ctx: StockCtx, path: string) => hrefWithBranch(`/${ctx.companyId}/inventory/${path}`, ctx.branch);
@@ -29,14 +31,15 @@ export function step(key: string, label: string, names: DocNames, by: string | n
   return { key, label, who: personLabel(names, by, ctx.me, who), when: fmtWhen(at) };
 }
 
-export function toEditorLines(lines: { id: string; itemId: string; unitId: string; qty: string; batchId: string | null; note: string | null; reason?: string }[], names: DocNames, locale: string, docReason?: string): EditorLine[] {
+export function toEditorLines(lines: { id: string; itemId: string; unitId: string; qty: string; batchId: string | null; note: string | null; reason?: string }[], names: DocNames, locale: string, fractions: Record<string, boolean>, docReason?: string): EditorLine[] {
   return lines.map((l) => {
     const item = names.items[l.itemId];
     return {
       key: l.id, itemId: l.itemId, itemLabel: itemLabel(names, l.itemId, locale), itemCode: item?.code ?? "", unitId: l.unitId,
       units: [{ value: l.unitId, label: unitLabel(names, l.unitId, locale) }], qty: l.qty, batchId: l.batchId ?? "", trackBatches: !!item?.trackBatches,
       batches: l.batchId ? [{ id: l.batchId, batchNo: names.batches[l.batchId]?.batchNo ?? "", expiryDate: names.batches[l.batchId]?.expiryDate ?? null, qty: null }] : [],
-      decimals: qtyDecimals({ isWeighed: !!item?.isWeighed }), note: l.note ?? "", reason: l.reason && l.reason !== docReason ? l.reason : "",
+      isWeighed: !!item?.isWeighed, baseUnitId: item?.baseUnitId ?? null,
+      decimals: qtyDecimalsFor({ isWeighed: !!item?.isWeighed, baseUnitId: item?.baseUnitId ?? null }, l.unitId, fractions), note: l.note ?? "", reason: l.reason && l.reason !== docReason ? l.reason : "",
     };
   });
 }
