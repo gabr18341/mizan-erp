@@ -64,8 +64,10 @@ localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }
 - `List { variant?: "plain"|"results"|"chips" }` + `ListItem`, `DescriptionList { items: {term,value}[] }`, `Chip { removeLabel, onRemove, note? }`.
 - `Tree { rows: {id, depth, label, after?, inactive?, actions?}[] }`, `Pagination { firstHref, nextHref, firstLabel, nextLabel }`,
   `EmptyState { action? }`, `LoadingState`, `StatusBadge`, `Amount` (existing).
-- `LiveStatus { children? }`: a polite status line that stays mounted (empty, it takes no room), so a message put into it later is
-  announced once. Place it outside anything that remounts (a draft's confirmation outside the editor keyed on the stored version).
+- `LiveStatus { children?, statusRef?, focusable? }`: a polite status line that stays mounted (empty, it takes no room), so a message put
+  into it later is announced once. Place it outside anything that remounts (a draft's confirmation outside the editor keyed on the stored
+  version). `statusRef` lets the parent scroll it into view; `focusable` (tabIndex -1, never in the Tab order) lets a script focus it
+  instead of a text box on a touch screen. Gallery: «سطر الحالة (LiveStatus)».
 
 ```tsx
 <DataTable rows={items} rowKey={(r) => r.id} columns={[

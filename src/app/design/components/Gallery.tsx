@@ -22,7 +22,7 @@ import { Actions, Columns, FilterBar, Row, Stack } from "@/components/ui/layout"
 import { Link } from "@/components/ui/Link";
 import { Chip, DescriptionList, List, ListItem } from "@/components/ui/List";
 import { Pagination } from "@/components/ui/Pagination";
-import { EmptyState, LoadingState } from "@/components/ui/states";
+import { EmptyState, LiveStatus, LoadingState } from "@/components/ui/states";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tag } from "@/components/ui/Tag";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
@@ -54,6 +54,7 @@ export function Gallery() {
   const [lines, setLines] = useState<Line[]>([{ id: "a", item: "سكر الأمل 1 كيلو", qty: "12", unit: "كرتونة" }, { id: "b", item: "أرز بسمتي 5 كيلو", qty: "", unit: "حبة" }]);
   const [query, setQuery] = useState("سك");
   const [picked, setPicked] = useState("");
+  const [liveMessage, setLiveMessage] = useState<string | null>(null);
   const [qty, setQty] = useState("2");
   const [qtyUnit, setQtyUnit] = useState("p");
   const [lineQty, setLineQty] = useState("12");
@@ -154,6 +155,18 @@ export function Gallery() {
           <FilterBar><Select label="الحالة" options={[{ value: "a", label: "نشط" }]} /><Select label="النوع" options={[{ value: "a", label: "الكل" }]} /></FilterBar>
           <EmptyState action={<Button variant="primary">أضف صنفاً</Button>}>لا أصناف بعد</EmptyState>
           <LoadingState>جارٍ البحث…</LoadingState>
+        </Stack>
+      </Card>
+
+      <Card data-testid="gallery-live-status">
+        <Stack>
+          <Heading>سطر الحالة (LiveStatus)</Heading>
+          <Text variant="meta">يبقى في الصفحة فارغاً ولا يأخذ مكاناً؛ ما يُكتب فيه يُعلَن لقارئ الشاشة مرة واحدة (تأكيد الحفظ خارج المحرّر).</Text>
+          <Row>
+            <Button onClick={() => setLiveMessage("حُفظت المسودة ADJ-MAIN-12.")}>اعرض رسالة الحفظ</Button>
+            <Button variant="ghost" onClick={() => setLiveMessage(null)}>أفرغ السطر</Button>
+          </Row>
+          <LiveStatus focusable>{liveMessage}</LiveStatus>
         </Stack>
       </Card>
 
