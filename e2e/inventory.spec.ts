@@ -122,7 +122,7 @@ test.describe("inventory catalog flows (need the database)", () => {
     await page.getByLabel("سعر قطاعي — كرتونة").fill("34000");
     await page.getByRole("button", { name: "احفظ الصنف" }).click();
     await expect(page.getByText("حُفظ الصنف")).toBeVisible({ timeout: 20_000 });
-    await expect(page).toHaveURL(/\/inventory\/items\/[0-9a-f-]{36}$/);
+    await expect(page).toHaveURL(/\/inventory\/items\/[0-9a-f-]{36}(\?saved=1)?$/);
 
     await page.goto(`${company}/inventory/items`);
     await page.getByLabel("ابحث بالاسم أو الرمز أو الباركود").fill("6221111111112");
@@ -166,6 +166,7 @@ test.describe("inventory catalog flows (need the database)", () => {
     await page.goto(`${company}/inventory/items/import`);
     const head = "الرمز,الاسم,الوحدة الأساسية,الوحدات,سعر القطاعي\n";
     const bad = head + 'IMP1,أرز,حبة,كرتونة:12,100\nIMP2,عدس,حبة,,"3,25"\n';
+    await expect(page.getByLabel("ملف الأصناف")).toBeEnabled();
     await page.getByLabel("ملف الأصناف").setInputFiles({ name: "items.csv", mimeType: "text/csv", buffer: Buffer.from("﻿" + bad) });
     const row = page.getByTestId("import-row-2");
     await expect(row).toHaveAttribute("data-bad", "true", { timeout: 15_000 });
@@ -177,6 +178,7 @@ test.describe("inventory catalog flows (need the database)", () => {
 
     await page.goto(`${company}/inventory/items/import`);
     const good = head + 'IMP1,أرز,حبة,كرتونة:12,100\nIMP2,عدس,حبة,,٣٫٢٥\n';
+    await expect(page.getByLabel("ملف الأصناف")).toBeEnabled();
     await page.getByLabel("ملف الأصناف").setInputFiles({ name: "items.csv", mimeType: "text/csv", buffer: Buffer.from("﻿" + good) });
     await expect(page.getByRole("button", { name: "طبّق الاستيراد" })).toBeEnabled({ timeout: 15_000 });
     await page.getByRole("button", { name: "طبّق الاستيراد" }).click();

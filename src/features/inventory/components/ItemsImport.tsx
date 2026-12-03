@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { ChangeEvent } from "react";
 import { useRequestId } from "@/features/accounting/components/request-id";
 import { Banner } from "@/components/ui/Banner";
@@ -52,6 +52,8 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
   const [validateError, setValidateError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(preview?.done ?? null);
   const [reading, setReading] = useState(false);
+  // The file box stays disabled until the page is interactive: a file chosen before hydration would be dropped without a word.
+  const ready = useSyncExternalStore(() => () => {}, () => true, () => false);
 
   function reset() {
     setLoaded(null); setProblems([]); setReadError(null); setValidation(null); setCapErrors([]); setValidateError(null); setDone(null);
@@ -154,7 +156,7 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
           </div>
           {canManage ? (
             <Field label={t("file")} type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              onChange={onFile} disabled={reading || validate.pending || apply.pending} hint={t("fileHint")} />
+              onChange={onFile} disabled={!ready || reading || validate.pending || apply.pending} hint={t("fileHint")} />
           ) : <Banner tone="info">{t("noPermission")}</Banner>}
           {reading || validate.pending ? <p className="mz-body" role="status">{t("checking")}</p> : null}
           {readError ? <Banner tone="error">{readError}</Banner> : null}
