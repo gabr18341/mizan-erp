@@ -297,8 +297,9 @@ test.describe("inventory catalog flows (need the database)", () => {
       if (!/html|json|x-component|text\/plain/.test(type)) return;
       // a flight (RSC) response is recognised by its content type AND by the request that asked for it (the RSC header or the _rsc parameter)
       const rsc = /text\/x-component/.test(type) && (r.request().headers()["rsc"] === "1" || /[?&]_rsc=/.test(r.url()));
-      // decoded as UTF-8 explicitly: a flight response has no charset, and text() would decode the Arabic as Latin-1 (the old "blind" capture)
-      pending.push(r.body().then((buf) => ({ url: r.url(), type, body: buf.toString("utf8"), rsc })));
+      // a flight response carries no charset, so the browser's devtools protocol hands the body over decoded as Latin-1 (Arabic arrives as
+      // mojibake: the old "blind" capture). When every character is one byte, the bytes are re-read as UTF-8.
+      pending.push(r.text().then((text) => ({ url: r.url(), type, body: /^[\u0000-\u00ff]*$/.test(text) ? Buffer.from(text, "latin1").toString("utf8") : text, rsc })));
     });
     await cashier.goto(`${company}/inventory/items`);
     await expect(cashier.getByText("صنف للتكلفة")).toBeVisible();
