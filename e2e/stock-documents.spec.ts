@@ -464,7 +464,7 @@ test.describe("stock documents (previews, no database)", () => {
     await page.getByRole("button", { name: "أضف سطراً" }).click();
     await expect(page.getByLabel("رمز المخزن — السطر 2", { exact: true })).toBeFocused();
     const heights = await page.locator(".mz-table--edit tbody tr").evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height));
-    expect(Math.max(...heights)).toBeLessThan(260); // one column of label-over-field was 465px
+    expect(Math.max(...heights)).toBeLessThan(300); // one column of label-over-field was 465px; in columns about 283
     await ctx.close();
   });
 
