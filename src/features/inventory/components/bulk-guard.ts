@@ -16,3 +16,6 @@ export function release(g: BulkGuard, listId: string): BulkGuard {
   delete next[listId];
   return next;
 }
+
+/** The dialog closed. If its request was still in flight the outcome is unknown from this moment: lock the list now, not only when the request ends. */
+export const guardOnClose = (g: BulkGuard, listId: string, busy: boolean): BulkGuard => (busy && listId !== "" ? lock(g, listId) : g);

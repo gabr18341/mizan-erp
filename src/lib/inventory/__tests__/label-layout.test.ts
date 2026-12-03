@@ -70,7 +70,7 @@ describe("sheet margins and printer offset (m-3)", () => {
   it("a roll has no margins", () => {
     expect(sheetMargins(LABEL_LAYOUTS["roll-50x30"])).toEqual({ top: 0, bottom: 0, left: 0, right: 0 });
   });
-  it("offset: positive top moves down, positive right moves toward the right edge (x is measured from the left)", () => {
+  it("offset: positive top moves down, positive right moves the label left (x - right, x is measured from the left edge)", () => {
     expect(applyOffset({ x: 10, y: 20 }, { top: 2, right: 3 })).toEqual({ x: 7, y: 22 });
     expect(applyOffset({ x: 10, y: 20 }, { top: 0, right: 0 })).toEqual({ x: 10, y: 20 });
   });

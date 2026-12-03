@@ -216,7 +216,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-label-preview { overflow: auto; max-width: 100%; border: 1px solid var(--rule); background: var(--sand); padding: var(--space-3); }
 @media (max-width: 760px) { .mz-label-preview .mz-label-sheet { zoom: .42; } }
 @media print {
-  body * { visibility: hidden; }
+  body:has(.mz-label-sheet) * { visibility: hidden; }
   .mz-label-sheet, .mz-label-sheet * { visibility: visible; }
   .mz-label-sheet { position: absolute; inset: 0 auto auto 0; display: block; zoom: 1 !important; }
   .mz-label-preview { border: 0; padding: 0; overflow: visible; background: none; }
@@ -232,15 +232,15 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-banner--success::before { content: "\2713"; font-weight: 700; margin-inline-end: var(--space-2); }
 
 /* DataTable totals and row errors */
-.mz-table tfoot th, .mz-table tfoot td { border-block-start: 2px solid var(--rule); font-weight: 600; }
+.mz-table__total th, .mz-table__total td { border-block-start: 2px solid var(--rule); font-weight: 600; }
 .mz-table__total th { text-align: start; }
 .mz-table__error td { color: var(--danger); background: var(--danger-tint); font-size: 13px; }
 @media (max-width: 760px) {
-  .mz-table--cards tfoot, .mz-table--cards tfoot tr, .mz-table--cards tfoot th, .mz-table--cards tfoot td { display: block; }
-  .mz-table--cards tfoot tr { padding: var(--space-3) var(--space-4); }
-  .mz-table--cards tfoot td { padding: 3px 0; border: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
-  .mz-table--cards tfoot td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; font-weight: 400; flex: none; }
-  .mz-table--cards tfoot th { border: 0; padding: 3px 0; }
+  .mz-table--cards .mz-table__total, .mz-table--cards .mz-table__total th, .mz-table--cards .mz-table__total td { display: block; }
+  .mz-table--cards .mz-table__total { padding: var(--space-3) var(--space-4); }
+  .mz-table--cards .mz-table__total td { padding: 3px 0; border: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+  .mz-table--cards .mz-table__total td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; font-weight: 400; flex: none; }
+  .mz-table--cards .mz-table__total th { border: 0; padding: 3px 0; }
   .mz-table--cards tr.mz-table__error { padding-block: var(--space-2); }
   .mz-table--cards .mz-price-input { min-width: 0; width: 100%; }
 }

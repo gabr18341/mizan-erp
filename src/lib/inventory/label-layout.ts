@@ -72,12 +72,14 @@ export type PrinterOffset = { top: number; right: number };
 export const NO_OFFSET: PrinterOffset = { top: 0, right: 0 };
 const MAX_OFFSET_MM = 10;
 
-/** Moves a label origin by the printer's own offset: positive `top` moves down, positive `right` moves toward the right edge. */
+/** Moves a label origin by the printer's own offset: positive `top` moves down, positive `right` moves the label toward the left edge (x - right). */
 export function applyOffset(o: { x: number; y: number }, off: PrinterOffset): { x: number; y: number } {
   return { x: o.x - off.right, y: o.y + off.top };
 }
 
-const LATIN = (t: string) => t.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x6f0)).replace(/[\u066B\u066C,]/g, ".").replace(/\u2212/g, "-");
+// R41: Arabic-Indic and Persian digits are accepted, U+066C is stripped, U+066B and "." are the decimal point; an ASCII comma stays a comma
+// (so the number is not valid and counts as 0): it is never guessed as a decimal or a thousands separator.
+const LATIN = (t: string) => t.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x6f0)).replace(/\u066C/g, "").replace(/\u066B/g, ".").replace(/\u2212/g, "-");
 
 /** The offset a person typed (text, Arabic digits allowed) as numbers: junk is 0 and each value is kept within +-10 mm. */
 export function normalizeOffset(raw: { top: string; right: string }): PrinterOffset {
