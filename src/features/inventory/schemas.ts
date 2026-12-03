@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseAmountInput } from "@/lib/money";
+import { parseQuantity } from "@/lib/money/numerals";
 
 // Light UX-level validation shared by forms and Actions (TRD 08 §2). The RPCs stay the authority. Decimal fields are typed text:
 // Arabic digits are accepted ("٢٤" -> "24") and the parsed value travels as an ASCII decimal string.
@@ -234,7 +235,8 @@ const openingRow = z.object({
   warehouse_code: z.string().trim().max(60),
   item_code: z.string().trim().max(60),
   unit: z.string().trim().max(60),
-  qty: z.string().trim().max(40),
+  // R47: 3 decimals for every unit until O22 (the RPC itself allows 6); read by R41a like the screen
+  qty: z.string().trim().max(40).refine((v) => v === "" || parseQuantity(v, { decimals: 3 }).ok, { message: "decimals" }),
   unit_cost: z.string().trim().max(40),
   batch_no: z.string().trim().max(60).optional(),
   expiry_date: z.string().trim().max(10).optional(),

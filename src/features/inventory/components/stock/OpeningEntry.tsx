@@ -26,7 +26,7 @@ import { DocWarnings, isConflict, useDocErrors } from "./doc-client";
 import { checkImportFile } from "../import-file";
 import { readImportFile } from "../import-parser";
 import { OPENING_HEADERS, buildOpeningTemplateCsv, openingTableToRows } from "./opening-import";
-import { OPENING_ROWS_CAP, openingClientErrors, openingRowsPayload } from "./stock-model";
+import { OPENING_COST_DECIMALS, OPENING_QTY_DECIMALS, OPENING_ROWS_CAP, openingClientErrors, openingRowsPayload } from "./stock-model";
 import type { OpeningDraft } from "./stock-model";
 import { fmtIsoDate, fmtNum, unbroken } from "./stock-format";
 
@@ -125,7 +125,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
 
   const cell = (r: OpeningDraft, i: number, field: string) => {
     const c = client[`${i + 1}.${field}`];
-    if (c) return c === "required" ? te("field.required") : c === "invalid" ? tc("problems.qty") : quantityMessage(c as Exclude<QuantityProblem, null>, ui.quantity);
+    if (c) return c === "required" ? te("field.required") : c === "invalid" ? tc("problems.qty") : quantityMessage(c as Exclude<QuantityProblem, null>, ui.quantity, field === "unit_cost" ? OPENING_COST_DECIMALS : OPENING_QTY_DECIMALS);
     return check?.signature === signature ? check.errors[i + 1]?.[field] : undefined;
   };
   const rowError = (r: OpeningDraft, i: number) => {
@@ -219,8 +219,8 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
               },
               { key: "item", header: t("itemCode"), size: "s", cell: (r, i) => <CodeInput labelHidden label={`${t("itemCode")} — ${t("rowN", { n: i + 1 })}`} value={r.itemCode} onChange={(e) => set(r.key, { itemCode: e.target.value })} /> },
               { key: "unit", header: t("unit"), size: "s", cell: (r, i) => <TextInput labelHidden label={`${t("unit")} — ${t("rowN", { n: i + 1 })}`} value={r.unit} onChange={(e) => set(r.key, { unit: e.target.value })} /> },
-              { key: "qty", header: t("qty"), size: "s", cell: (r, i) => <QuantityInput labelHidden label={`${t("qty")} — ${t("rowN", { n: i + 1 })}`} value={r.qty} onChange={(v) => set(r.key, { qty: v })} messages={ui.quantity} decimals={3} /> },
-              { key: "cost", header: cost.unitCost, size: "s", cell: (r, i) => <QuantityInput labelHidden label={`${cost.unitCost} — ${t("rowN", { n: i + 1 })}`} value={r.unitCost} onChange={(v) => set(r.key, { unitCost: v })} messages={ui.quantity} decimals={6} /> },
+              { key: "qty", header: t("qty"), size: "s", cell: (r, i) => <QuantityInput labelHidden label={`${t("qty")} — ${t("rowN", { n: i + 1 })}`} value={r.qty} onChange={(v) => set(r.key, { qty: v })} messages={ui.quantity} decimals={OPENING_QTY_DECIMALS} /> },
+              { key: "cost", header: cost.unitCost, size: "s", cell: (r, i) => <QuantityInput labelHidden label={`${cost.unitCost} — ${t("rowN", { n: i + 1 })}`} value={r.unitCost} onChange={(v) => set(r.key, { unitCost: v })} messages={ui.quantity} decimals={OPENING_COST_DECIMALS} /> },
               {
                 // batch and expiry share one column, one under the other: the line keeps its width on a laptop screen (I-8)
                 key: "batch", header: t("batchAndExpiry"), size: "date", cell: (r, i) => (

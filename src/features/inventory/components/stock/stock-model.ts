@@ -24,6 +24,9 @@ export const qtyDecimals = (item: { isWeighed: boolean }): number => (item.isWei
 /** opening_stock_* take 1..1000 rows (R28/R29). The action schema says the same (schemas.ts OPENING_MAX_ROWS; a unit test keeps them
  * equal): a copy, so zod stays out of the browser. */
 export const OPENING_ROWS_CAP = 1000;
+/** R47: quantities keep 3 decimals for every unit until the per-unit flag (O22, migration 12); a unit cost keeps 6. */
+export const OPENING_QTY_DECIMALS = 3;
+export const OPENING_COST_DECIMALS = 6;
 
 /** Stock document lists read the latest STOCK_LIST_CAP documents; a list that comes back full says so on screen. */
 export const STOCK_LIST_CAP = 100;
@@ -166,11 +169,11 @@ export function openingClientErrors(rows: OpeningDraft[]): Record<string, string
     if (!r.warehouseCode.trim()) out[`${n}.warehouse`] = "required";
     if (!r.itemCode.trim()) out[`${n}.item`] = "required";
     if (!r.unit.trim()) out[`${n}.unit`] = "required";
-    const q = parseQuantity(r.qty);
+    const q = parseQuantity(r.qty, { decimals: OPENING_QTY_DECIMALS });
     if (r.qty.trim() === "") out[`${n}.qty`] = "required";
     else if (!q.ok) out[`${n}.qty`] = q.problem;
     else if (compareDecimal(q.value, "0") !== 1) out[`${n}.qty`] = "invalid";
-    const c = parseQuantity(r.unitCost);
+    const c = parseQuantity(r.unitCost, { decimals: OPENING_COST_DECIMALS });
     if (r.unitCost.trim() === "") out[`${n}.unit_cost`] = "required";
     else if (!c.ok) out[`${n}.unit_cost`] = c.problem;
   });
