@@ -27,7 +27,7 @@ const problemText = (p: DateProblem, m: DateMessages, min?: string, max?: string
  * the company's) fills an empty field with the company's calendar day on mount, never the UTC day. Texts come from `messages`
  * (useUiMessages().date).
  */
-export function DateInput({ label, value, onChange, messages, hint, error, disabled, required, defaultToday, min, max, name, refuse }: {
+export function DateInput({ label, value, onChange, messages, hint, error, disabled, required, defaultToday, min, max, name, refuse, labelHidden }: {
   label: string; value: string; onChange: (value: string) => void; messages: DateMessages;
   hint?: string; error?: string; disabled?: boolean; required?: boolean; defaultToday?: string;
   /** ISO limits, also given to the native picker. */
@@ -35,6 +35,8 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
   name?: string;
   /** A rule of the caller that refuses the current value (DateRange: the end before the start); shown at once. */
   refuse?: string;
+  /** Screen-reader-only label (a field in a table cell). */
+  labelHidden?: boolean;
 }) {
   const id = useId();
   const noteId = `${id}-note`;
@@ -107,7 +109,7 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
 
   return (
     <div className={`mz-field mz-date${fieldError ? " mz-field--error" : ""}`}>
-      <label htmlFor={id} className="mz-field__label">{label}</label>
+      <label htmlFor={id} className={labelHidden ? "mz-sr" : "mz-field__label"}>{label}</label>
       <div className="mz-date__row">
         <input
           ref={input} id={id} type="text" className="mz-field__input" inputMode="numeric" dir="ltr" autoComplete="off" enterKeyHint="next"

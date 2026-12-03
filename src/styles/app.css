@@ -309,3 +309,11 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 @media (max-width: 760px) {
   .mz-timeline { flex-direction: column; }
 }
+
+/* DataTable editable: input columns keep a usable width from tablet up (the wrapper scrolls sideways) */
+@media (min-width: 761px) {
+  .mz-table--edit td { min-width: 120px; vertical-align: top; }
+  .mz-table--edit td.mz-col-name { min-width: 140px; }
+  .mz-table--edit td.mz-actions-cell { min-width: 0; }
+  .mz-table--edit td .mz-field { min-width: 100%; }
+}

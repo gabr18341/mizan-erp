@@ -2,7 +2,7 @@ import { useId } from "react";
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { Field } from "./Field";
 
-type Base = { label: string; hint?: string; error?: string };
+type Base = { label: string; hint?: string; error?: string; /** Screen-reader-only label (a field in a table cell). */ labelHidden?: boolean };
 
 /** Single-line text with its label, hint and error. */
 export function TextInput(props: Base & Omit<InputHTMLAttributes<HTMLInputElement>, "id">) {

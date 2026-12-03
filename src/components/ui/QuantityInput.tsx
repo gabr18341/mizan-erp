@@ -23,17 +23,18 @@ export function quantityMessage(problem: QuantityProblem, m: QuantityMessages, d
  * characters are refused, never reshaped; `decimals` is how many decimal places the unit allows (0 for pieces, 3 for kg). Each problem
  * shows its field error from `messages` (useUiMessages().quantity).
  */
-export function QuantityInput({ label, value, onChange, unit, units, unitValue, onUnitChange, unitLabel, hint, error: serverError, disabled, decimals, messages }: {
+export function QuantityInput({ label, value, onChange, unit, units, unitValue, onUnitChange, unitLabel, hint, error: serverError, disabled, decimals, messages, labelHidden }: {
   label: string; value: string; onChange: (value: string) => void;
   unit?: string; units?: { value: string; label: string }[]; unitValue?: string; onUnitChange?: (unit: string) => void; unitLabel?: string;
   hint?: string; error?: string; disabled?: boolean; decimals?: number; messages: QuantityMessages;
+  /** Screen-reader-only label (inside a table cell, whose column header shows it). */ labelHidden?: boolean;
 }) {
   const id = useId();
   const error = serverError ?? quantityMessage(quantityProblem(value, decimals), messages, decimals);
   const note = error ?? hint;
   return (
     <div className={`mz-field mz-qty${error ? " mz-field--error" : ""}`}>
-      <label htmlFor={id} className="mz-field__label">{label}</label>
+      <label htmlFor={id} className={labelHidden ? "mz-sr" : "mz-field__label"}>{label}</label>
       <div className="mz-qty__row">
         <input id={id} className="mz-field__input" inputMode="decimal" dir="ltr" autoComplete="off" value={value} disabled={disabled}
           aria-invalid={error ? true : undefined} aria-describedby={note ? `${id}-note` : undefined}

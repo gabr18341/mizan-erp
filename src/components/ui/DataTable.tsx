@@ -32,7 +32,7 @@ type RowErrors<T> =
       errorSummary: (count: number) => string;
     };
 
-export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowError, footer, cards = true, dense = true, label, errorSummary }: RowErrors<T> & {
+export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowError, footer, cards = true, dense = true, label, errorSummary, editable }: RowErrors<T> & {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string;
@@ -45,11 +45,13 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
   dense?: boolean;
   /** Accessible name of the table. */
   label?: string;
+  /** Cells hold inputs (a document's lines): from tablet up each input column keeps a usable width and the table scrolls sideways. */
+  editable?: boolean;
 }) {
   const errorCount = rowError ? rows.filter((r, i) => rowError(r, i)).length : 0;
   const errPrefix = useId();
   const cols = columns.filter((c) => !c.hidden);
-  const tableClass = ["mz-table", dense ? "mz-table--dense" : "", cards ? "mz-table--cards" : ""].filter(Boolean).join(" ");
+  const tableClass = ["mz-table", dense ? "mz-table--dense" : "", cards ? "mz-table--cards" : "", editable ? "mz-table--edit" : ""].filter(Boolean).join(" ");
   return (
     <div className="mz-table-wrap">
       {errorCount > 0 && errorSummary ? <p className="mz-sr" role="alert">{errorSummary(errorCount)}</p> : null}
