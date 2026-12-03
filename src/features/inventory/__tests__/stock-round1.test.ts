@@ -94,3 +94,11 @@ describe("stock lists read the latest documents only, and say so when the page i
     expect(src).toMatch(/"latestOnly"/);
   });
 });
+
+describe("after a count save, only what was sent and acknowledged is cleared (N-2)", async () => {
+  const { keepUnsent } = await import("../components/stock/stock-model");
+  it("keeps a line typed while the save was in flight, and a line edited again since it was sent", () => {
+    expect(keepUnsent({ a: "5", b: "3", c: "7" }, { a: "5", c: "6" })).toEqual({ b: "3", c: "7" });
+    expect(keepUnsent({}, { a: "5" })).toEqual({});
+  });
+});

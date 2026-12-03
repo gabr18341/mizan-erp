@@ -386,6 +386,17 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByRole("button", { name: "نفّذ الإتلاف" })).toBeDisabled();
   });
 
+  test("count: a line typed while a save is in flight is kept and still marked unsaved after the save (N-2)", async ({ page }) => {
+    // ?slowSave=1: the preview's save answers «saved» after 1.5 s, like a slow line
+    await page.goto("/design/inventory/stock/count-sheet?slowSave=1");
+    await expect(page.getByTestId("count-progress")).toBeVisible();
+    await page.getByRole("button", { name: "احفظ العدّ" }).click();
+    await page.getByLabel(/^المعدود — دقيق 25 كيلو/).fill("4");
+    await expect(page.getByText("حُفظ سطر واحد.")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByLabel(/^المعدود — دقيق 25 كيلو/)).toHaveValue("4");
+    await expect(page.getByText("سطر واحد لم يُحفظ بعد")).toBeVisible();
+  });
+
   test("count: a refused entry blocks sending for review and is not counted as counted (I-2)", async ({ page }) => {
     await page.goto("/design/inventory/stock/count-sheet?error=1");
     await expect(page.getByTestId("count-progress")).toHaveText("عُدّت 3 أسطر من 6");
