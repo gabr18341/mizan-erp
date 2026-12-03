@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import {
+  INVENTORY_REPORTS, REPORT_DEFS, csvFileName, decodeAfter, encodeAfter, filterDate, isInventoryReport, queryFromSearch, reportsFor, rpcFilters,
+  searchOf, toCsv, toTable, toView,
+} from "../reports";
+import type { CsvWords } from "../reports";
+
+const W = "11111111-1111-4111-8111-111111111111";
+const B = "22222222-2222-4222-8222-222222222222";
+const words: CsvWords = { moveType: (t) => `mt:${t}`, status: (s) => `st:${s}`, reason: (r) => `rs:${r}`, level: (l) => `lv:${l}`, kind: (k) => `k:${k}`, neverSold: "never" };
+const COST_KEY = /cost|value|avg|rounding/i;
+
+describe("the ten report definitions (migration 11)", () => {
+  it("names every report RPC once; valuation is the only cost-only report", () => {
+    expect(INVENTORY_REPORTS).toHaveLength(10);
+    expect(new Set(Object.values(REPORT_DEFS).map((d) => d.rpc)).size).toBe(10);
+    expect(INVENTORY_REPORTS.filter((k) => REPORT_DEFS[k].cost === "only")).toEqual(["valuation"]);
+    expect(INVENTORY_REPORTS.filter((k) => REPORT_DEFS[k].cost === "mixed")).toEqual(["item-card", "count-differences", "write-offs"]);
+    expect(isInventoryReport("balances")).toBe(true);
+    expect(isInventoryReport("trial-balance")).toBe(false);
+  });
+  it("a member without inventory.cost.view is not offered the valuation", () => {
+    expect(reportsFor(false)).not.toContain("valuation");
+    expect(reportsFor(false)).toHaveLength(9);
+    expect(reportsFor(true)).toHaveLength(10);
+  });
+});
+
+describe("URL filters -> RPC filters", () => {
+  it("dates: ISO or day/month/year as typed (a GET form before JavaScript), Arabic digits too; a non-date is an error", () => {
+    expect(filterDate("2026-12-03")).toBe("2026-12-03");
+    expect(filterDate("3/12/2026")).toBe("2026-12-03");
+    expect(filterDate("٠٣/١٢/٢٠٢٦")).toBe("2026-12-03");
+    expect(filterDate("31/02/2026")).toBeNull();
+    expect(filterDate("x")).toBeNull();
+    expect(filterDate(undefined)).toBeUndefined();
+  });
+  it("only the keys the report has; the branch is the shell's (one id), never 'all' when none is chosen", () => {
+    const { query, errors } = queryFromSearch("balances", { warehouse: W, category: W, item: "SUG1", zero: "1", from: "2026-01-01", days: "9", reason: "lost" });
+    expect(errors).toEqual({});
+    expect(query).toEqual({ warehouseId: W, categoryId: W, itemCode: "SUG1", zero: true });
+    expect(rpcFilters("balances", query, { branchId: B, itemId: W, limit: 500 })).toEqual({
+      limit: 500, branch_ids: [B], warehouse_ids: [W], category_id: W, item_id: W, include_zero: true });
+    expect(rpcFilters("balances", {}, { branchId: null, limit: 500 })).toEqual({ limit: 500 });
+  });
+  it("in transit takes the warehouse only; write-offs take the window and the reason", () => {
+    expect(rpcFilters("in-transit", queryFromSearch("in-transit", { warehouse: W, category: W, item: "X" }).query, { branchId: null, itemId: W, limit: 1000 }))
+      .toEqual({ limit: 1000, warehouse_ids: [W] });
+    const q = queryFromSearch("write-offs", { from: "01/11/2026", to: "2026-11-30", reason: "damaged" }).query;
+    expect(rpcFilters("write-offs", q, { branchId: B, limit: 1000 })).toEqual({ limit: 1000, branch_ids: [B], from: "2026-11-01", to: "2026-11-30", reason: "damaged" });
+  });
+  it("bad values become field errors and are not sent", () => {
+    expect(queryFromSearch("expiry", { days: "-1", warehouse: "nope" }).errors).toEqual({ days: "invalid", warehouse: "invalid" });
+    expect(queryFromSearch("slow-moving", { days: "0" }).errors).toEqual({ days: "invalid" });
+    expect(queryFromSearch("expiry", { days: "0" }).query.days).toBe(0);
+    expect(queryFromSearch("write-offs", { reason: "theft" }).errors).toEqual({ reason: "invalid" });
+    expect(queryFromSearch("count-differences", { to: "2026-13-01" }).errors).toEqual({ to: "invalid" });
+  });
+  it("the keyset of a page travels as one URL parameter and back", () => {
+    const next = { code: "سكر-1", warehouse_code: "MAIN", batch_no: "" };
+    const v = encodeAfter(next);
+    expect(v).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(decodeAfter(v)).toEqual(next);
+    expect(queryFromSearch("balances", { after: v }).query.after).toEqual(next);
+    expect(queryFromSearch("balances", { after: "!!" }).errors).toEqual({ after: "invalid" });
+    expect(queryFromSearch("low-stock", { after: v }).query.after).toBeUndefined();
+  });
+  it("searchOf keeps the filters, replaces and drops keys", () => {
+    expect(searchOf({ branch: B, warehouse: W, after: "x" }, { format: "csv" }, ["after"])).toBe(`branch=${B}&warehouse=${W}&format=csv`);
+  });
+});
+
+describe("answers -> views: cost only when allowed AND returned", () => {
+  it("valuation without cost.view holds no value at all (the page never asks; a stray answer is dropped)", () => {
+    const v = toView("valuation", { exact: true, rows: [{ item_id: "i", code: "A", name_ar: "أ", qty: 2, avg_cost_base: 1.5, value: 3 }], totals: { value: 3, items: 1, in_transit_value: 9 } }, false);
+    expect(JSON.stringify(v)).not.toMatch(/"(avgCost|value)":"\d/);
+    expect(v.kind === "valuation" && v.rows).toEqual([]);
+  });
+  it("valuation with cost.view: the server's totals, never re-summed", () => {
+    const v = toView("valuation", { exact: false, rows: [{ item_id: "i", code: "A", name_ar: "أ", qty: "2.000000", avg_cost_base: 1.5, value: 3 }], totals: { value: 999.5, items: 7 } }, true);
+    expect(v).toMatchObject({ exact: false, totals: { value: "999.5", items: 7, inTransit: null }, rows: [{ qty: "2", avgCost: "1.5", value: "3" }] });
+  });
+  it("item card: the four cost keys only with cost_visible and cost.view", () => {
+    const raw = { item: { code: "A", name_ar: "أ", base_unit: "حبة" }, from: "2026-01-01", to: "2026-12-03", opening: { qty: 5 }, cost_visible: true,
+      rows: [{ move_id: "m", move_date: "2026-02-01T10:00:00Z", move_type: "sale", warehouse_code: "MAIN", batch_no: null, qty: -2, balance: 3, source_type: "x",
+        unit_cost_base: 1.5, cost_amount: -3, cost_diff_amount: 0, rounding_amount: 0 }], totals: { in: 0, out: 2, closing: 3 } };
+    const a = toView("item-card", raw, true);
+    expect(a.kind === "item-card" && a.rows[0].cost).toEqual({ unitCost: "1.5", amount: "-3", diff: "0", rounding: "0" });
+    const b = toView("item-card", { ...raw, cost_visible: false }, true);
+    expect(JSON.stringify(b)).not.toContain("unitCost");
+    const c = toView("item-card", raw, false);
+    expect(JSON.stringify(c)).not.toContain("unitCost");
+    expect(toTable(c, words, (x) => x).columns.some((k) => k.cost)).toBe(false);
+  });
+  it("count differences and write-offs: value columns and totals only when the RPC gave them", () => {
+    const noCost = toView("count-differences", { from: "a", to: "b", rows: [{ count_id: "c", number: "CNT-1", posted_at: "t", warehouse_code: "W", item_id: "i", code: "A", name_ar: "أ",
+      batch_no: null, book_qty: 5, moves_after_qty: 0, counted_qty: 4, diff_qty: -1, status: "loss" }], totals: { lines: 1, gains: 0, losses: 1 } }, true);
+    expect(noCost.kind === "count-differences" && noCost.costVisible).toBe(false);
+    const t = toTable(noCost, words, (x) => x);
+    expect(t.columns.map((c) => c.key).join(",")).not.toMatch(COST_KEY);
+    const wo = toView("write-offs", { from: "a", to: "b", rows: [{ move_id: "m", date: "2026-11-05", number: "ADJ-1", kind: "write_off", reason: "damaged", code: "A", name_ar: "أ",
+      warehouse_code: "W", batch_no: null, qty: 2, pair_number: null, value: 30 }], totals: { written_off: 1, reversed: 0, value: 30, by_reason: [{ reason: "damaged", written_off: 1, reversed: 0, value: 30 }] } }, true);
+    expect(wo.kind === "write-offs" && wo.totals.value).toBe("30");
+    expect(toTable(wo, words, (x) => x).rows[0].at(-1)).toBe("30");
+    const woNo = toView("write-offs", { from: "a", to: "b", rows: [{ move_id: "m", date: "2026-11-05", number: "ADJ-1", kind: "write_off", reason: "damaged", code: "A", name_ar: "أ",
+      warehouse_code: "W", batch_no: null, qty: 2, pair_number: null, value: 30 }], totals: { written_off: 1, reversed: 0, value: 30, by_reason: [] } }, false);
+    expect(JSON.stringify(woNo)).not.toContain('"value"');
+  });
+  it("in transit: the by-item summary is the server's (all transfers), separate from the capped list", () => {
+    const v = toView("in-transit", { transfers: [{ id: "t", number: "TRF-1", source_warehouse_code: "A", dest_warehouse_code: "B", sent_at: "s", days_in_transit: 3,
+      lines: [{ code: "X", name_ar: "س", batch_no: null, base_qty: 2 }] }], items: [{ code: "X", name_ar: "س", qty: 50 }], truncated: true }, false);
+    expect(v).toMatchObject({ truncated: true, items: [{ qty: "50" }], rows: [{ lines: [{ qty: "2" }] }] });
+  });
+  it("slow moving: never sold reads as such in the export", () => {
+    const v = toView("slow-moving", { days: 90, rows: [{ item_id: "i", code: "A", name_ar: "أ", qty: 3, last_sale_date: null, days_since: null }] }, false);
+    expect(toTable(v, words, (x) => x).rows[0]).toEqual(["A", "أ", "3", "never", null]);
+  });
+});
+
+describe("CSV", () => {
+  it("BOM, CRLF, formula-like text neutralised, plain numbers (negative too) kept", () => {
+    const csv = toCsv(["الصنف", "الكمية"], [["=HYPERLINK(\"x\")", "-2.5"], ["+1 فرع", "3"], [null, "@x"]]);
+    expect(csv.startsWith("﻿")).toBe(true);
+    expect(csv).toContain("\"'=HYPERLINK(\"\"x\"\")\",-2.5\r\n");
+    expect(csv).toContain("'+1 فرع,3\r\n");
+    expect(csv).toContain(",'@x\r\n");
+  });
+  it("an ASCII file name", () => {
+    expect(csvFileName("write-offs", "2026-12-03")).toBe("inventory-write-offs-2026-12-03.csv");
+    expect(/^[\x20-\x7e]+$/.test(csvFileName("item-card", "2026-12-03"))).toBe(true);
+  });
+});
