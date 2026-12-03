@@ -63,7 +63,7 @@ opening_import_batches company_id, fiscal_year_id, import_id, batch_no, batch_co
 ```text
 item_categories     company_id, parent_id→item_categories, name_ar, name_en, is_active
                     unique nulls not distinct (company_id, parent_id, name_ar)
-units               company_id, name_ar, name_en, is_active              -- حبة، كرتونة، كيلو...
+units               company_id, name_ar, name_en, is_active              -- حبة، كرتونة، كيلو... (الاسم فريد بلا اعتبار للحالة بعد القص)
                     unique(company_id, name_ar)
 items               company_id, code, name_ar, name_en, category_id, kind ('stock','service'),
                     base_unit_id→units, price_currency ('SDG','USD'), tax_id null→taxes,
@@ -239,9 +239,10 @@ import_jobs         id, company_id, kind, file_name (≤ 200)، row_count, statu
                     created_at, created_by                          -- unique (company_id, id)
 ```
 - الواجهة تقرأ الملف وترسل صفوفاً JSON إلى `import_<kind>_validate` ثم `import_<kind>_apply`. **[قرار تقني]** حد الصفوف يتبع نوع الاستيراد: استيراد الأصناف `import_items_*` حتى **2000 صف و30000 «مدخل»** (أصناف + وحدات + باركودات + أسعار) للاستدعاء الواحد، لأن كل صف مكتوب يُدقَّق (~0.1 مللي ثانية) ويجب أن يكتمل التطبيق بثوانٍ قليلة (TRD 03 §5.7)؛ الملف الأكبر يُقسَّم على استدعاءات.
-- صف واحد في `import_jobs` لكل استيراد **مطبَّق** (`kind = 'import_items'`)؛ التحقق (`validate`) لا يكتب. `unique (company_id, kind, client_request_id)` للمفتاح الاختياري (إعادة إرسال بلا تكرار). `result` أعداد فقط (صفوف، أصناف، تصنيفات، وحدات، باركودات، أسعار) بلا أي رقم تكلفة.
+- صف واحد في `import_jobs` لكل استيراد **مطبَّق** (`kind = 'items'`؛ الحالتان `validated` و`failed` والعمود `errors` محجوزة لمراحل لاحقة ولا يكتبها الاستيراد الحالي)؛ التحقق (`validate`) لا يكتب. `unique (company_id, kind, client_request_id)` للمفتاح الاختياري (إعادة إرسال بلا تكرار). `result` أعداد فقط (صفوف، أصناف، تصنيفات، وحدات، باركودات، أسعار) بلا أي رقم تكلفة.
 - RLS مفروضة (`force`): القراءة لمن له `inventory.items.manage`؛ لا منح كتابة مباشرة (الكتابة من الـRPC فقط)؛ مشغّل التدقيق مفعّل، وحدث `import_items_apply` يذكر الأعداد فقط.
-- فهارس T003 Task 8 الجزئية للتقارير: `stock_transfers_sent_idx (company_id, sent_at, id) where status = 'sent'` (البضاعة في الطريق)، `batches_company_expiry_idx (company_id, expiry_date) where expiry_date is not null` (الصلاحية)، `stock_balances_negative_idx (company_id, warehouse_id, item_id) where qty < 0` (المخزون السالب).
+- فهارس T003 Task 8 الجزئية للتقارير: `stock_transfers_sent_idx (company_id, sent_at, id) where status = 'sent'` (البضاعة في الطريق)، `batches_company_expiry_idx (company_id, expiry_date) where expiry_date is not null` (الصلاحية)، `stock_balances_negative_idx (company_id, warehouse_id, item_id) where qty < 0` (المخزون السالب)، و(R39) `stock_moves_sale_idx (company_id, item_id, move_date desc) include (warehouse_id) where move_type = 'sale'` (الراكد) و`stock_moves_writeoff_idx (company_id, move_date) where move_type in ('write_off','write_off_reversal')` (الإتلاف). تفرّد اسم الوحدة: `units_company_name_ci_uq on units (company_id, lower(btrim(name_ar)))`.
+- **حجم التدقيق (m-13):** يُسجَّل صف تدقيق تقريباً لكل صف كتالوج مكتوب (استيراد بالحدّين الأقصيين ≈ 24 ألف صف؛ استيراد ثانٍ ضعفها) فيجب أن يشمل تخطيط الإطلاق نمو `audit.log` وسياسة الاحتفاظ.
 
 ## 8. الفهارس الإلزامية (فحص في CI)
 - كل `company_id` (غالباً كأول عمود في فهرس مركّب).

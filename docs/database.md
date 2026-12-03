@@ -167,9 +167,9 @@ erDiagram
     import_jobs {
         uuid id PK
         uuid company_id FK
-        text kind "import_items (T003 Task 8)"
+        text kind "items (T003 Task 8)"
         text file_name "اختياري، حتى 200 حرف"
-        text status "validated / applied / failed"
+        text status "applied (validated / failed محجوزتان)"
         int row_count
         text rows_hash "md5 للصفوف (إعادة الإرسال)"
         uuid client_request_id "request_id (فريد لكل شركة ونوع)"
