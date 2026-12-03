@@ -237,6 +237,9 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 /* DataTable totals and row errors. The footer has its own class (m3-1): one rule for th and td, the same 1px ink line as the
    accounting reports' totals, and it outranks both .mz-table th and .mz-table tfoot td of components.css. */
 .mz-table__foot .mz-table__total th, .mz-table__foot .mz-table__total td { border-block-start: 1px solid var(--ink); border-block-end: 0; font-weight: 600; color: inherit; }
+/* m4-7: in collapsed borders the row above wins a same-width border conflict (an error row's light bottom line would hide the totals
+   line), so the ink line is also drawn inside the cell. */
+.mz-table__foot .mz-table__total th, .mz-table__foot .mz-table__total td { box-shadow: inset 0 1px 0 var(--ink); }
 .mz-table__foot .mz-table__total th { text-align: start; }
 .mz-table__error td { color: var(--danger); background: var(--danger-tint); font-size: 13px; }
 /* on a phone (the same 1023px breakpoint as the cards) the footer is one more full-width card */
@@ -246,6 +249,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   .mz-table--cards .mz-table__foot .mz-table__total td { padding: 3px 0; border: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
   .mz-table--cards .mz-table__total td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; font-weight: 400; flex: none; }
   .mz-table--cards .mz-table__foot .mz-table__total th { border: 0; padding: 3px 0; }
+  .mz-table--cards .mz-table__foot .mz-table__total th, .mz-table--cards .mz-table__foot .mz-table__total td { box-shadow: none; }
   .mz-table--cards tr.mz-table__error { padding-block: var(--space-2); }
 }
 @media (max-width: 760px) {

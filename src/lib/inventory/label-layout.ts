@@ -79,8 +79,8 @@ export function applyOffset(o: { x: number; y: number }, off: PrinterOffset): { 
   return { x: o.x - off.right, y: o.y + off.top };
 }
 
-// R41: Arabic-Indic and Persian digits are accepted, U+066C is stripped, U+066B and "." are the decimal point; an ASCII comma stays a comma
-// (so the number is not valid and counts as 0): it is never guessed as a decimal or a thousands separator.
+// R41a (parseQuantity, signed): Arabic-Indic and Persian digits are accepted, U+066C only in strict 3-digit groups, U+066B and "." are
+// the decimal point; a comma, a loose U+066C or any stray character makes the value invalid (it counts as 0): never guessed.
 
 /** The offset a person typed (text, Arabic digits allowed) as numbers: junk is 0 and each value is kept within +-10 mm. */
 export function normalizeOffset(raw: { top: string; right: string }): PrinterOffset {

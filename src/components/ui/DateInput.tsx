@@ -40,32 +40,51 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
   const noteId = `${id}-note`;
   const input = useRef<HTMLInputElement>(null);
   const native = useRef<HTMLInputElement>(null);
-  const [typed, setTyped] = useState<string | null>(null); // what is in the field while it is not (yet) the value's own display
-  const [checked, setChecked] = useState(false); // the person left the field or submitted the form: problems are shown from now on
+  // what is in the field while it is not (yet) the value's own display, and the value it was sent as: a different value from the
+  // parent (a reset filter, a loaded draft) replaces it (m4-1)
+  const [typed, setTyped] = useState<{ text: string; for: string } | null>(null);
+  // the problem shown: set when the person leaves the field or submits, cleared at once when fixed, never set while typing (m4-2)
+  const [shownError, setShownError] = useState<string | undefined>(undefined);
+  const [seen, setSeen] = useState(value);
+  if (value !== seen) {
+    setSeen(value);
+    if (!typed || typed.for !== value) { setTyped(null); setShownError(undefined); }
+  }
+  const shown = typed && typed.for === value ? typed.text : isoToDisplay(value);
+  const problemOf = (text: string) => problemText(dateProblem(text, { required, min, max }), messages, min, max);
+  const current = useRef({ shown, problemOf });
+  useEffect(() => { current.current = { shown, problemOf }; });
+
+  const defaulted = useRef(false);
   useEffect(() => {
+    // once per mount, not again when Next shows a hidden page again: a person who cleared the field means it
+    if (defaulted.current) return;
+    defaulted.current = true;
     if (defaultToday && value === "") onChange(todayIso(defaultToday));
-    // only on mount: a person who clears the field means it
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // a submit of the surrounding form shows the problems too (the app's forms are noValidate: the server validates)
+  // a submit of the surrounding form shows the problem too (the app's forms are noValidate: the server validates); a reset forgets
+  // what was typed and the shown problem
   useEffect(() => {
     const form = input.current?.form;
     if (!form) return;
-    const onSubmit = () => setChecked(true);
+    const onSubmit = () => setShownError(current.current.problemOf(current.current.shown));
+    const onReset = () => { setTyped(null); setShownError(undefined); };
     form.addEventListener("submit", onSubmit, true);
-    return () => form.removeEventListener("submit", onSubmit, true);
+    form.addEventListener("reset", onReset);
+    return () => { form.removeEventListener("submit", onSubmit, true); form.removeEventListener("reset", onReset); };
   }, []);
 
-  const shown = typed ?? isoToDisplay(value);
-  const local = checked ? problemText(dateProblem(shown, { required, min, max }), messages, min, max) : undefined;
-  const fieldError = error ?? refuse ?? local;
+  const fieldError = error ?? refuse ?? shownError;
   const note = fieldError ?? hint;
 
   function take(text: string) {
     const iso = displayToIso(text);
     const ok = iso !== null && dateProblem(text, { min, max }) === null;
-    setTyped(ok && isoToDisplay(iso) === text ? null : text);
-    onChange(ok ? iso : "");
+    const next = ok ? iso : "";
+    setTyped(ok && isoToDisplay(iso) === text ? null : { text, for: next });
+    if (problemOf(text) === undefined) setShownError(undefined);
+    onChange(next);
   }
 
   function openPicker() {
@@ -73,7 +92,11 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
     if (!el) return;
     try {
       if (typeof el.showPicker === "function") { el.showPicker(); return; }
-    } catch { /* not allowed here (an old browser, a cross-origin frame): fall back to focusing the native input */ }
+    } catch { /* not allowed here (a cross-origin frame): fall back to the native input itself */ }
+    // no showPicker (Safari < 16): the native input is made reachable for the moment (focusable, not hidden from screen readers), so
+    // the platform's own date control can be used; it goes back to hidden when it loses focus (m4-5)
+    el.removeAttribute("aria-hidden");
+    el.tabIndex = 0;
     el.focus();
     el.click();
   }
@@ -88,14 +111,14 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
           aria-invalid={fieldError ? true : undefined} aria-describedby={note ? noteId : undefined}
           onChange={(e) => {
             const el = e.target;
+            // an input method is still composing (m4-4): keep its text as it is, reshape when the composition ends
+            if ((e.nativeEvent as InputEvent).isComposing) { setTyped({ text: el.value, for: value }); return; }
             // reshape only when the caret is at the end: an edit in the middle is kept as typed and checked on blur
             const atEnd = el.selectionStart === null || el.selectionStart === el.value.length;
             take(atEnd ? maskDateInput(el.value) : el.value);
           }}
-          onBlur={() => {
-            setChecked(true);
-            if (typed !== null) take(maskDateInput(typed));
-          }}
+          onCompositionEnd={(e) => take(maskDateInput(e.currentTarget.value))}
+          onBlur={() => setShownError(problemOf(shown))}
         />
         <button type="button" className="mz-btn mz-date__pick" onClick={openPicker} disabled={disabled} aria-label={`${messages.pick} — ${label}`}>
           <Icon name="calendar" />
@@ -103,7 +126,8 @@ export function DateInput({ label, value, onChange, messages, hint, error, disab
         <input
           ref={native} type="date" className="mz-date__native" tabIndex={-1} aria-hidden="true" value={value} min={min} max={max} disabled={disabled}
           onClick={() => { try { native.current?.showPicker?.(); } catch { /* the platform opened its picker itself (iOS, Android) */ } }}
-          onChange={(e) => { setTyped(null); setChecked(true); onChange(e.target.value); }}
+          onChange={(e) => { setTyped(null); setShownError(undefined); onChange(e.target.value); input.current?.focus(); }}
+          onBlur={(e) => { e.currentTarget.setAttribute("aria-hidden", "true"); e.currentTarget.tabIndex = -1; }}
         />
       </div>
       {name ? <input type="hidden" name={name} value={value} /> : null}

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { compareSpecificity as cmp, cssRules, specificity, withoutFunctional, stripComments } from "./css-rules";
+import { compareSpecificity as cmp, cssRules, siblingEscapes, specificity, stripComments, withoutFunctional } from "./css-rules";
 
 const css = readFileSync("src/styles/app.css", "utf8");
 const MARKER = "/* ---------- Inventory catalog (T003 Task 9a) ----------";

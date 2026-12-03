@@ -104,11 +104,10 @@ test.describe("date field (round 5)", () => {
     await page.getByRole("button", { name: "ضع تاريخاً من الخارج" }).click();
     await expect(field).toHaveValue("01/07/2026");
     await expect(page.getByText("اكتب التاريخ هكذا")).toHaveCount(0);
-    await field.fill("3");
-    await field.blur();
+    await field.fill("25/12/2026");
     await page.getByRole("button", { name: "امسح التاريخ" }).click();
     await expect(field).toHaveValue("");
-    await expect(page.getByText("اكتب التاريخ هكذا")).toHaveCount(0);
+    await expect(page.getByTestId("due-date-value")).toHaveText("القيمة: —");
     await field.fill("31/02/2026");
     await field.blur();
     await expect(page.getByText("هذا التاريخ غير موجود")).toBeVisible();

@@ -19,7 +19,12 @@ export function cssRules(source: string): CssRule[] {
     const prelude = css.slice(i, open).trim();
     if (prelude.startsWith("@")) {
       if (prelude.startsWith("@media")) { media.push(prelude.replace(/^@media\s*/, "").trim()); i = open + 1; continue; }
-      // another at-rule with a block (@page, @font-face, @keyframes): skip the whole block
+      // any other grouping at-rule (@supports, @layer, @container, @scope, ...) holds style rules: read them too (m4-6); they keep
+      // the enclosing @media context
+      if (!/^@(page|font-face|keyframes|-webkit-keyframes|property|counter-style|font-feature-values)\b/.test(prelude)) {
+        media.push(media[media.length - 1] ?? ""); i = open + 1; continue;
+      }
+      // a block that holds no selectors (@page, @font-face, @keyframes): skip it whole
       let depth = 1; let j = open + 1;
       while (j < css.length && depth > 0) { if (css[j] === "{") depth++; else if (css[j] === "}") depth--; j++; }
       i = j; continue;
@@ -46,6 +51,16 @@ function splitTop(selector: string): string[] {
  * does not scope the rule (td:not(.mz-chip) matches every other td on every screen). */
 export function withoutFunctional(selector: string): string {
   return selector.replace(/:(?:not|is|where|has|matches)\((?:[^()]|\([^()]*\))*\)/g, "");
+}
+
+/**
+ * True when a sibling combinator (+ or ~) leads to a compound without a class: ".mz-chip ~ *" or ".mz-chip + td" style whatever
+ * happens to follow a component, i.e. the rest of the page (m4-6). ".mz-file-native + .mz-btn" names what it reaches.
+ */
+export function siblingEscapes(selector: string): boolean {
+  const s = withoutFunctional(selector);
+  for (const m of s.matchAll(/[~+]\s*([^\s>~+]+)/g)) if (!/\.[\w-]/.test(m[1])) return true;
+  return false;
 }
 
 /** [ids, classes/attributes/pseudo-classes, types/pseudo-elements]. :is/:not/:has count their argument; :where counts nothing. */

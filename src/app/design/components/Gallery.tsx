@@ -161,8 +161,15 @@ export function Gallery() {
           />
           <QuantityInput label="الكمية" value={qty} onChange={setQty} units={[{ value: "p", label: "حبة" }, { value: "k", label: "كيلو" }]} unitValue={qtyUnit} onUnitChange={setQtyUnit} unitLabel="الوحدة" decimals={qtyUnit === "p" ? 0 : 3} messages={ui.quantity} hint="تقبل الأرقام العربية" />
           <DateInput label="تاريخ المستند" value={docDate} onChange={setDocDate} messages={ui.date} defaultToday="Africa/Khartoum" hint="يوم/شهر/سنة — اليوم بتوقيت الشركة" />
-          <DateInput label="تاريخ التسليم" value={dueDate} onChange={setDueDate} messages={ui.date} name="due" min="2026-01-01" max="2027-12-31" hint="اكتب الأرقام فقط (25122026) أو اختر من التقويم" />
-          <Text variant="meta" testId="due-date-value">القيمة: {dueDate || "—"}</Text>
+          <Form onSubmit={(e) => e.preventDefault()}>
+            <DateInput label="تاريخ التسليم" value={dueDate} onChange={setDueDate} messages={ui.date} name="due" min="2026-01-01" max="2027-12-31" hint="اكتب الأرقام فقط (25122026) أو اختر من التقويم" />
+            <Text variant="meta" testId="due-date-value">القيمة: {dueDate || "—"}</Text>
+            <Row>
+              <Button onClick={() => setDueDate("2026-07-01")}>ضع تاريخاً من الخارج</Button>
+              <Button onClick={() => setDueDate("")}>امسح التاريخ</Button>
+              <Button type="reset" onClick={() => setDueDate("")}>أعد النموذج</Button>
+            </Row>
+          </Form>
           <DateRange from={range.from} to={range.to} onChange={setRange} messages={ui.date} fromLabel="من تاريخ" toLabel="إلى تاريخ" invalidMessage="تاريخ البداية بعد تاريخ النهاية" />
           <Switch label="السماح بالمخزون السالب" checked={negative} onChange={setNegative} hint="يؤثر على كل المخازن" />
           <Row>
