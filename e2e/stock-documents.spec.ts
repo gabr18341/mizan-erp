@@ -261,7 +261,9 @@ test.describe("stock documents with the database", () => {
     expect(bodies).not.toMatch(COST_LEAK);
 
     await page.goto(countUrl);
-    await expect(page.getByRole("columnheader", { name: "الدفتري" })).toBeVisible();
+    // the review shows the book now and the difference that will be posted (I-5), re-read when it opens
+    await expect(page.getByRole("columnheader", { name: "الدفتري الآن" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "الفرق عند الاعتماد" })).toBeVisible();
     await page.getByRole("button", { name: "اعتمد الجرد" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "اعتمد الجرد" }).click();
     await expect(page.getByText("اعتُمد الجرد: تغيّر رصيد سطر واحد.")).toBeVisible({ timeout: 20_000 });
