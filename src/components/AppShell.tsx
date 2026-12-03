@@ -18,7 +18,7 @@ import { Icon } from "./ui/Icon";
 import { SideNav } from "./ui/SideNav";
 import type { NavItem } from "./ui/nav";
 import { BrandLogo } from "@/components/brand/BrandLogo";
-import { currentBranchId, searchWithBranch } from "@/lib/branch/current-branch";
+import { searchWithBranch, shellBranch } from "@/lib/branch/current-branch";
 
 /**
  * Desktop: SideNav on the right + top bar. Mobile: top bar + BottomNav (PRD 08 section 6).
@@ -42,8 +42,9 @@ export function AppShell({
   // The current branch (R42) lives in ?branch= so server pages can read it; no parameter = the same default as before.
   const pathname = usePathname();
   const search = useSearchParams();
-  const current = currentBranchId(search, data.branches);
-  const branchId = current ?? (data.allBranches ? "all" : (data.branches[0]?.id ?? "all"));
+  // one rule with the inventory reports (shellBranch): no parameter is the company, all of a limited member's branches, or his one branch
+  const scope = shellBranch(search, data);
+  const branchId = scope.shown;
   const setBranchId = (id: string) => {
     const next = searchWithBranch(search.toString(), id === "all" ? null : id);
     router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
@@ -98,7 +99,7 @@ export function AppShell({
             {t("shell.branch")}
           </label>
           <select id="branch-switcher" className="mz-field__input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {data.allBranches ? <option value="all">{t("shell.allBranches")}</option> : null}
+            {scope.allOption ? <option value="all">{scope.allOption === "company" ? t("shell.allBranches") : t("shell.allMyBranches")}</option> : null}
             {data.branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {locale === "en" && b.nameEn ? b.nameEn : b.nameAr}
@@ -124,7 +125,7 @@ export function AppShell({
             {t("auth.logout")}
           </button>
         </header>
-        <SideNav items={items} label={t("shell.nav")} branchId={current} />
+        <SideNav items={items} label={t("shell.nav")} branchId={scope.current} />
         <main id="main" className="mz-main">
           <div className="mz-stack mz-stack--lg">
             {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
@@ -148,7 +149,7 @@ export function AppShell({
             {children}
           </div>
         </main>
-        <BottomNav items={items} label={t("shell.mobileNav")} branchId={current} />
+        <BottomNav items={items} label={t("shell.mobileNav")} branchId={scope.current} />
       </div>
     </AudienceProvider>
   );

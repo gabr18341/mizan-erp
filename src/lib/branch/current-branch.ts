@@ -26,6 +26,29 @@ export function currentBranchId(
   return branches.some((b) => b.id === first && b.isActive) ? first : null;
 }
 
+/**
+ * What "no branch chosen" means, as ONE rule for the shell's switcher and the inventory reports (I1). It never changes a read: the
+ * pages still pass currentBranchId (null when none is chosen) and the RPCs scope null to the member's branches, as the accounting
+ * reports always did. It says what that read covers, so the switcher and a report's scope line say the same thing:
+ * - a chosen branch: that branch;
+ * - none, all-branch member: the whole company («كل الفروع»);
+ * - none, member limited to several active branches: all HIS branches («كل فروعك»), never his first one;
+ * - none, member limited to one active branch: that branch, and there is no «all» to offer.
+ * shown: the switcher's value ("all" or a branch id); allOption: which «all» entry the switcher lists, if any.
+ */
+export function shellBranch(
+  sp: URLSearchParams | Record<string, string | string[] | undefined>,
+  member: { allBranches: boolean; branches: readonly { id: string; isActive: boolean }[] },
+): { current: string | null; shown: string; scope: "branch" | "company" | "mine"; allOption: "company" | "mine" | null } {
+  const current = currentBranchId(sp, member.branches);
+  const active = member.branches.filter((b) => b.isActive);
+  const allOption = member.allBranches ? "company" : active.length > 1 ? "mine" : null;
+  if (current) return { current, shown: current, scope: "branch", allOption };
+  if (member.allBranches) return { current, shown: "all", scope: "company", allOption };
+  if (active.length === 1) return { current, shown: active[0].id, scope: "branch", allOption };
+  return { current, shown: "all", scope: "mine", allOption };
+}
+
 /** The default branch of a document field: the current branch, else the member's first active branch. Never "all branches". */
 export function documentBranchId(current: string | null, branches: readonly { id: string; isActive: boolean }[]): string | null {
   if (current && branches.some((b) => b.id === current && b.isActive)) return current;
