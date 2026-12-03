@@ -234,6 +234,34 @@ test.describe("the shell's switcher and the report agree on the scope (I1)", () 
   });
 });
 
+// I2 + minor (fix round 1): a refused filter value stays in its field with the error, and a choice outside the loaded list is refused
+test.describe("refused filter values (I2)", () => {
+  const MAIN_WH = "bbbbbbbb-0000-4000-8000-000000000001"; // المخزن الرئيسي (main branch)
+  const B2 = "22222222-2222-4222-8222-222222222222";
+  test("a warehouse of another branch: the field keeps it, says it is not in this branch, and nothing is read", async ({ page }) => {
+    await page.goto(`/design/inventory/reports/balances?branch=${B2}&warehouse=${MAIN_WH}`);
+    const field = page.getByLabel("المخزن", { exact: true });
+    await expect(field).toHaveValue(MAIN_WH);
+    await expect(field).toHaveAccessibleDescription(/ليس من مخازن الفرع الحالي/);
+    await expect(page.getByRole("table")).toHaveCount(0);
+  });
+  test("an unknown category id is kept in its field with the error", async ({ page }) => {
+    const bogus = "99999999-9999-4999-8999-999999999999";
+    await page.goto(`/design/inventory/reports/balances?category=${bogus}`);
+    await expect(page.getByLabel("التصنيف", { exact: true })).toHaveValue(bogus);
+    await expect(page.getByLabel("التصنيف", { exact: true })).toHaveAccessibleDescription(/ليس في القائمة/);
+    await expect(page.getByRole("table")).toHaveCount(0);
+  });
+  test("a malformed days and date come back as typed, each with its error", async ({ page }) => {
+    await page.goto("/design/inventory/reports/slow-moving?days=abc");
+    await expect(page.getByLabel("عدد الأيام", { exact: true })).toHaveValue("abc");
+    await expect(page.getByLabel("عدد الأيام", { exact: true })).toHaveAttribute("aria-invalid", "true");
+    await page.goto("/design/inventory/reports/write-offs?from=99/99/2026");
+    await expect(page.getByLabel("من", { exact: true })).toHaveValue("99/99/2026");
+    await expect(page.getByLabel("من", { exact: true })).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
 test.describe("inventory settings (previews)", () => {
   test("the owner: the five permissions by role, a changed one tagged, the negative-stock switch with its one-sentence effect", async ({ page }) => {
     await page.goto("/design/settings/inventory");

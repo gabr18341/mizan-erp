@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  INVENTORY_REPORTS, REPORT_DEFS, csvFileName, decodeAfter, encodeAfter, filterDate, isInventoryReport, queryFromSearch, reportsFor, rpcFilters,
+  INVENTORY_REPORTS, REPORT_DEFS, checkChoices, csvFileName, decodeAfter, encodeAfter, filterDate, isInventoryReport, queryFromSearch, reportsFor, rpcFilters,
   searchOf, toCsv, toTable, toView,
 } from "../reports";
 import type { CsvWords } from "../reports";
@@ -128,5 +128,25 @@ describe("CSV", () => {
   it("an ASCII file name", () => {
     expect(csvFileName("write-offs", "2026-12-03")).toBe("inventory-write-offs-2026-12-03.csv");
     expect(/^[\x20-\x7e]+$/.test(csvFileName("item-card", "2026-12-03"))).toBe(true);
+  });
+});
+
+describe("refused filter values come back as typed, and a choice must be in the loaded list (I2, minor)", () => {
+  it("queryFromSearch keeps the raw text of every refused value, for the field to show it with its error", () => {
+    const r = queryFromSearch("slow-moving", { warehouse: "nope", days: "abc", from: "99/99/2026" });
+    expect(r.errors).toEqual({ warehouse: "invalid", days: "invalid", from: "invalid" });
+    expect(r.raw).toEqual({ warehouse: "nope", days: "abc", from: "99/99/2026" });
+    expect(queryFromSearch("balances", { warehouse: W }).raw).toEqual({});
+  });
+  it("checkChoices: a warehouse outside the current branch's list, or a category outside the company's, is not_in_list", () => {
+    const whs = [{ id: W, branchId: B }];
+    const q = { warehouseId: W, categoryId: B };
+    expect(checkChoices(q, { warehouses: whs, categories: [{ id: B }], branchId: B })).toEqual({});
+    expect(checkChoices(q, { warehouses: whs, categories: [{ id: B }], branchId: null })).toEqual({});
+    expect(checkChoices(q, { warehouses: whs, categories: [{ id: B }], branchId: "33333333-3333-4333-8333-333333333333" })).toEqual({ warehouse: "not_in_list" });
+    expect(checkChoices(q, { warehouses: [], categories: [], branchId: null })).toEqual({ warehouse: "not_in_list", category: "not_in_list" });
+    // a list that was not loaded (the report has no such filter) checks nothing
+    expect(checkChoices(q, { warehouses: null, categories: null, branchId: null })).toEqual({});
+    expect(checkChoices({}, { warehouses: [], categories: [], branchId: null })).toEqual({});
   });
 });
