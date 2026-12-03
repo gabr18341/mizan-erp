@@ -42,7 +42,11 @@
 #  13. (T003 Task 8) the item import and the catalog writers from two sessions: (a) one import request_id from two sessions: one job, the
 #      other session replays it, (b) the same codes without a request_id: the second is refused row by row (duplicate), nothing doubles,
 #      (c) an import racing item_upsert for one code (the unique index decides): exactly one item, the loser gets DUPLICATE {field:'code'},
-#      (d) two category moves racing into a cycle (A under B, B under A): one wins, the other is refused parent_id/cycle.
+#      (d) two category moves racing into a cycle (A under B, B under A): one wins, the other is refused parent_id/cycle,
+#      (e) (R39 I-2) the three-node race: C under B exists, A is moved under C while B is moved under A: the row locks do not meet, only the
+#      company-wide category lock stops the second (cycle); shown red by removing the lock (both commit and the tree has a cycle),
+#      (f) (R39 m-2) item_upsert into a category racing its deactivation, the item_upsert paused between its check and its insert: the
+#      deactivation waits for the row lock the check took and is refused IN_USE has_items (without it the item lands in an inactive category).
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1179,3 +1183,44 @@ wait $p1; r1=$?; wait $p2; r2=$?
 grep -q cycle "$T/c2.err" || fail "13d: the loser should be parent_id/cycle: $(cat "$T/c2.err")"
 [ "$("${P[@]}" -c "select count(*) from public.item_categories where company_id = '$IC' and parent_id is not null")" = "1" ] || fail "13d: exactly one of the two has a parent"
 echo "ok - 13d: two category moves into a cycle: one wins, the other is refused (cycle)"
+# 13e. (R39 I-2) the THREE-node race: C is under B; one session moves A under C while another moves B under A. Each move alone is fine, both
+# together close the loop A -> C -> B -> A. The two row locks do not meet (no row is written by both), only the company-wide category lock
+# makes the second session see the first one's move and refuse parent_id/cycle. (13d alone does not guard that lock: the row locks serialise it.)
+EA=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', '{\"name_ar\":\"EA\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+EB=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', '{\"name_ar\":\"EB\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+EC=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('name_ar','EC','parent_id','$EB')) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$EA" ] && [ -n "$EB" ] && [ -n "$EC" ] || fail "13e: categories"
+"${P[@]}" -c "begin; $ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('id','$EA','parent_id','$EC'))::text; select pg_sleep(1.5); commit;" >"$T/e1.out" 2>"$T/e1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('id','$EB','parent_id','$EA'))::text; commit;" >"$T/e2.out" 2>"$T/e2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "13e: the first move must win and the second be refused (exit $r1/$r2): $(cat "$T/e1.err" "$T/e2.err")"
+grep -q cycle "$T/e2.err" || fail "13e: the loser should be parent_id/cycle: $(cat "$T/e2.err")"
+[ "$("${P[@]}" -c "with recursive d as (select id from public.item_categories where id = '$EA' union select c.id from public.item_categories c join d on c.parent_id = d.id) select count(*) from d where id = '$EA' and exists (select 1 from public.item_categories x where x.id = '$EA' and x.parent_id is not null and x.parent_id in (select id from d where id <> '$EA')) ")" = "0" ] || fail "13e: the tree has a cycle"
+[ "$("${P[@]}" -c "select count(*) from public.item_categories where id in ('$EA','$EB') and parent_id is not null")" = "1" ] || fail "13e: exactly one of A and B was moved"
+echo "ok - 13e: three categories (C under B; A under C and B under A at once): one move wins, the other is refused (cycle), the tree stays a tree"
+# 13f. (R39 m-2) item_upsert vs the deactivation of the category it references: the item_upsert reads is_active FOR SHARE, then (paused by a fixture
+# trigger before the insert) writes. The deactivation (row FOR UPDATE) waits for it and then finds the active item: IN_USE has_items. Without the
+# share lock the deactivation commits during the pause and the item lands in an inactive category (shown red by removing the lock).
+"${P[@]}" <<'SQL' || fail "13f fixture"
+create or replace function public.zz_pause_item() returns trigger language plpgsql as $f$
+begin
+  if current_setting('zz.pause_item', true) = '1' then perform pg_sleep(1.5); end if;
+  return new;
+end $f$;
+drop trigger if exists zz_pause_item on public.items;
+create trigger zz_pause_item before insert on public.items for each row execute function public.zz_pause_item();
+SQL
+FK=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', '{\"name_ar\":\"FK\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$FK" ] || fail "13f: category"
+IUPS6="public.item_upsert('$IC', jsonb_build_object('code','IM6','name_ar','x','base_unit_id','$IU','category_id','$FK','units',jsonb_build_array(jsonb_build_object('unit_id','$IU','factor',1))))"
+"${P[@]}" -c "begin; $ICLAIMS select set_config('zz.pause_item', '1', true); select $IUPS6::text; commit;" >"$T/f1.out" 2>"$T/f1.err" & p1=$!
+sleep 0.5
+"${P[@]}" -c "begin; $ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('id','$FK','is_active',false))::text; commit;" >"$T/f2.out" 2>"$T/f2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+"${P[@]}" -c "drop trigger if exists zz_pause_item on public.items; drop function if exists public.zz_pause_item();"
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "13f: the item_upsert must win and the deactivation be refused (exit $r1/$r2): $(cat "$T/f1.err" "$T/f2.err")"
+grep -q IN_USE "$T/f2.err" && grep -q has_items "$T/f2.err" || fail "13f: the deactivation should be IN_USE has_items: $(cat "$T/f2.err")"
+[ "$("${P[@]}" -c "select is_active from public.item_categories where id = '$FK'")" = "t" ] || fail "13f: the category must still be active"
+[ "$("${P[@]}" -c "select count(*) from public.items where company_id = '$IC' and code = 'IM6' and category_id = '$FK'")" = "1" ] || fail "13f: the item must exist in the category"
+echo "ok - 13f: item_upsert into a category vs its deactivation: the deactivation waits for the item and is refused (IN_USE has_items), no active item in an inactive category"

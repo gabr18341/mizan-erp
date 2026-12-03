@@ -258,6 +258,12 @@
     "security_definer": true
   },
   {
+    "name": "report_count_differences",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_expiry",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -312,6 +318,12 @@
     "security_definer": true
   },
   {
+    "name": "report_slow_moving",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_stock_balances",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -331,6 +343,12 @@
   },
   {
     "name": "report_trial_balance",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_write_offs",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true

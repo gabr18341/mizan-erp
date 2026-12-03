@@ -1733,6 +1733,9 @@ isOneToOne: false
 "report_cash_movement":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"report_count_differences":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "report_expiry":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
@@ -1760,6 +1763,9 @@ isOneToOne: false
 "report_negative_stock":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"report_slow_moving":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "report_stock_balances":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
@@ -1770,6 +1776,9 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_trial_balance":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_write_offs":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "role_override_set":

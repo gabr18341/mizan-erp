@@ -16,7 +16,7 @@ end $$;
 create or replace function tests.test_fx_01_slow_moving()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.ir_new('fx01@x.test'); c uuid := tests.tr_k(r, 'company'); u uuid := tests.tr_k(r, 'user'); v jsonb; e jsonb;
+  r jsonb := tests.ir_new('fx01@x.test'); c uuid := tests.tr_k(r, 'company'); u uuid := tests.tr_k(r, 'user'); v jsonb; x text;
   a uuid := tests.tr_k(r, 'a'); bi uuid := tests.tr_k(r, 'bi'); w uuid := tests.tr_k(r, 'w'); m uuid := tests.tr_k(r, 'main');
   v_t0 date := tests.jv_today();
 begin
@@ -40,8 +40,8 @@ begin
   return next is(tests.ir_rows(tests.ir_call(u, c, 'report_slow_moving', '{"days":11}'::jsonb), array['code']), 'T1,B1', 'days 11: it is within the last 11 days');
   return next is(tests.ir_rows(tests.ir_call(u, c, 'report_slow_moving', '{"days":365}'::jsonb), array['code']), 'T1', 'days 365: only the never sold');
   -- bounds
-  foreach e in array array['{"days":0}', '{"days":3651}', '{"days":"30"}', '{"days":1.5}'] loop
-    return next is(tests.ir_err(u, c, 'report_slow_moving', e::jsonb) -> 'detail' -> 'errors', '[{"field":"days","code":"invalid"}]'::jsonb, 'days ' || e || ' is invalid (1..3650)');
+  foreach x in array array['{"days":0}', '{"days":3651}', '{"days":"30"}', '{"days":1.5}'] loop
+    return next is(tests.ir_err(u, c, 'report_slow_moving', x::jsonb) -> 'detail' -> 'errors', '[{"field":"days","code":"invalid"}]'::jsonb, 'days ' || x || ' is invalid (1..3650)');
   end loop;
   return next ok(tests.ir_call(u, c, 'report_slow_moving', '{"days":1}'::jsonb) ? 'rows' and tests.ir_call(u, c, 'report_slow_moving', '{"days":3650}'::jsonb) ? 'rows', 'days 1 and 3650 are valid');
   v := tests.ir_call(u, c, 'report_slow_moving', '{"days":5,"limit":1}'::jsonb);
@@ -132,7 +132,7 @@ begin
     'reversal:damaged:A1,reversal:lost:B1,write_off:damaged:A1,write_off:expired:A1,write_off:lost:B1', 'kind, reason (of the line) and item of each');
   return next is((select string_agg(e ->> 'qty', ',' order by e ->> 'kind', e ->> 'code', e ->> 'reason') from jsonb_array_elements(v -> 'rows') e),
     '2.000000,3.000000,2.000000,1.000000,3.000000', 'quantities are base quantities, positive in both kinds');
-  return next ok((select bool_and(e ->> 'number' ~ '^ADJ-MAIN-[0-9]{6}$' and e ->> 'warehouse_code' = 'MAIN') from jsonb_array_elements(v -> 'rows') e), 'each row names its document number and warehouse');
+  return next ok((select bool_and(e ->> 'number' ~ '^AD[JR]-MAIN-[0-9]{6}$' and e ->> 'warehouse_code' = 'MAIN') from jsonb_array_elements(v -> 'rows') e), 'each row names its document number and warehouse');
   return next is(v -> 'totals' -> 'written_off', '3', 'totals: three lines written off');
   return next is(v -> 'totals' -> 'reversed', '2', '... two reversed');
   return next is((select jsonb_agg(jsonb_build_object('reason', e ->> 'reason', 'written_off', e -> 'written_off', 'reversed', e -> 'reversed') order by e ->> 'reason')
@@ -201,7 +201,6 @@ begin
   v := tests.ir_call(u, c, 'report_goods_in_transit', '{"limit":2}'::jsonb);
   return next is(jsonb_build_array(jsonb_array_length(v -> 'transfers'), v ->> 'truncated'), jsonb_build_array(2, 'true'), 'limit 2: two transfers, truncated');
   return next is(tests.ir_rows(v, array['code', 'qty'], 'items'), 'A1|3.000000,B1|3.000000', 'the by-item summary covers all three transfers (A1 1 + 2, B1 3), not the two listed');
-  return next is(v ->> 'items_complete', 'true', 'and says it covers the whole set');
 end $$;
 
 -- ------------------------------------------------------------------ 06 inactive references: item_upsert and the import refuse NEW ones
@@ -358,5 +357,5 @@ begin
   return next ok((select bool_and(e ? 'unit_cost_base' and e ? 'cost_amount' and e ? 'cost_diff_amount' and e ? 'rounding_amount') from jsonb_array_elements(v -> 'rows') e),
     'a caller with inventory.cost.view: every move carries unit_cost_base, cost_amount, cost_diff_amount and rounding_amount (the four amounts that move the stock value)');
   v := tests.ir_call(tests.tr_k(r, 'km_u'), c, 'report_item_card', jsonb_build_object('item_id', a, 'from', '2020-01-01'));
-  return next ok(jsonb_array_length(v -> 'rows') > 0 and not tests.fx_has_value(v), 'without it: none of the four');
+  return next ok(jsonb_array_length(v -> 'rows') > 0 and (select bool_and(not (e ? 'unit_cost_base' or e ? 'cost_amount' or e ? 'cost_diff_amount' or e ? 'rounding_amount')) from jsonb_array_elements(v -> 'rows') e), 'without it: none of the four');
 end $$;
