@@ -53,11 +53,14 @@ describe("O21 transfer destinations (migration 12)", () => {
     const repo = { transferDestinations: vi.fn().mockResolvedValue({ ok: true, data: dest, warnings: [] }) } as unknown as StockRepo;
     const svc = makeStockService(repo, {} as InventoryRepo);
     const names = { items: {}, units: {}, batches: {}, people: {}, warehouses: { w1: { id: "w1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, branchId: "b1" } } } as DocNames;
-    const out = await svc.withDestinationNames(C, names);
+    // R53/I3: one read per page — the page reads the destinations once and the names take them from that list (no second call)
+    const out = svc.withDestinationNames(names, await svc.transferDestinations(C));
+    expect(repo.transferDestinations).toHaveBeenCalledTimes(1);
     expect(Object.keys(out.warehouses).sort()).toEqual(["w1", "w2"]);
     expect(out.warehouses.w2.nameAr).toBe("مخزن أمدرمان");
-    (repo.transferDestinations as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, code: "INSUFFICIENT_PERMISSION" });
-    expect(await svc.withDestinationNames(C, names)).toBe(names);
+    // a name the page already has wins
+    expect(svc.withDestinationNames(names, [{ ...dest[0], id: "w1", nameAr: "غيره" }]).warehouses.w1.nameAr).toBe("الرئيسي");
+    expect(svc.withDestinationNames(names, [])).toEqual(names);
   });
 });
 

@@ -245,3 +245,38 @@ begin
   perform tests.as_user(v_s);
   return next is(tests.inv_err(format($q$select public.my_effective_permissions(%L)$q$, c)) ->> 'code', 'NOT_A_MEMBER', 'a stranger is refused');
 end $$;
+
+-- ------------------------------------------------------------------ 10 the two reads write nothing (I3, R53)
+-- PostgREST runs a STABLE function in a READ ONLY transaction, where the rate-limit hook returns before counting: the shell's
+-- my_effective_permissions (every page) and the transfer screens' stock_transfer_destinations must not spend the caller's rpc:*
+-- budget. Both are STABLE with a statement timeout like their siblings, no user-keyed rule names them (invariant 13 holds), and both
+-- answer inside a read-only transaction (anything they wrote would fail there with 25006).
+create or replace function tests.test_ur_10_reads_are_read_only()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur10@x.test'); c uuid := tests.tr_k(r, 'company'); v_p jsonb; v_d jsonb; v_err text;
+begin
+  perform tests.as_postgres();
+  return next is((select string_agg(p.proname || '=' || p.provolatile::text, ',' order by p.proname) from pg_proc p
+                   where p.pronamespace = 'public'::regnamespace and p.proname in ('my_effective_permissions', 'stock_transfer_destinations')),
+    'my_effective_permissions=s,stock_transfer_destinations=s', 'both reads are STABLE (run read-only, never counted by the rate limit)');
+  return next is((select count(*)::int from pg_proc p
+                   where p.pronamespace = 'public'::regnamespace and p.proname in ('my_effective_permissions', 'stock_transfer_destinations')
+                     and p.proconfig @> array['statement_timeout=15s']), 2, '... each with a statement timeout of 15s');
+  return next is((select count(*)::int from private.rate_limit_rules rr
+                   where rr.key_type = 'user' and rr.scope <> 'rpc:*'
+                     and (('rpc:my_effective_permissions') like replace(replace(replace(rr.scope, '\', '\\'), '_', '\_'), '*', '%')
+                       or ('rpc:stock_transfer_destinations') like replace(replace(replace(rr.scope, '\', '\\'), '_', '\_'), '*', '%'))),
+    0, '... and no user-keyed rate rule names them');
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  begin
+    perform set_config('transaction_read_only', 'on', true);
+    v_p := public.my_effective_permissions(c);
+    v_d := public.stock_transfer_destinations(c);
+    raise exception using errcode = 'P0001', message = 'UR10_ROLLBACK';
+  exception when others then
+    v_err := sqlerrm;
+  end;
+  return next is(v_err, 'UR10_ROLLBACK', 'both answered inside a read-only transaction: they write nothing');
+  return next ok(v_p ? 'permissions' and v_d ? 'warehouses', '... with their usual answers');
+end $$;

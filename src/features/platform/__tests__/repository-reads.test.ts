@@ -126,10 +126,18 @@ describe("platformRepo.shellData", () => {
     expect(db.read).not.toContain("role_permissions");
   });
 
-  it("throws a generic error when the effective permissions cannot be read", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    db.rpcs = { my_effective_permissions: { data: null, error: { code: "42501" } } };
-    await expect(platformRepo.shellData(C)).rejects.toThrow("read failed: permissions");
+  it("when the effective permissions cannot be read, the shell still opens with the MOST restrictive hints and says so (I3)", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.rpcs = { my_effective_permissions: { data: null, error: { code: "57014" } } };
+    const shell = await platformRepo.shellData(C);
+    expect(shell).not.toBeNull();
+    expect(shell!.permissionsUnavailable).toBe(true);
+    expect(Object.values(shell!.can).every((v) => v === false)).toBe(true);
+    expect(err).toHaveBeenCalled(); // logged (code only) for the operators
+  });
+  it("a normal read says nothing about unavailable permissions", async () => {
+    perms("inventory.transfer");
+    expect((await platformRepo.shellData(C))!.permissionsUnavailable).toBeUndefined();
   });
 
   it("throws a generic error (no details) when a read fails", async () => {

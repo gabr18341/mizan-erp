@@ -262,6 +262,17 @@ test.describe("refused filter values (I2)", () => {
   });
 });
 
+// I3 (fix round 1): when the shell cannot read the caller's permissions, it opens with the most restrictive menu and says so
+test.describe("permissions unavailable (I3)", () => {
+  test("the shell shows only Home, a visible notice, and the page itself still renders", async ({ page }) => {
+    await page.goto("/design/dashboard?perms=unavailable");
+    const nav = page.getByRole("navigation", { name: "التنقل الرئيسي" });
+    await expect(nav.getByRole("link")).toHaveText(["الرئيسية"]);
+    await expect(page.getByRole("status").filter({ hasText: "تعذّر تحميل صلاحياتك الآن" })).toBeVisible();
+    await expect(page.getByRole("main")).toBeVisible();
+  });
+});
+
 test.describe("inventory settings (previews)", () => {
   test("the owner: the five permissions by role, a changed one tagged, the negative-stock switch with its one-sentence effect", async ({ page }) => {
     await page.goto("/design/settings/inventory");
