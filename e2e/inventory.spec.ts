@@ -87,9 +87,29 @@ async function startItem(page: Page, companyUrl: string, code: string, name: str
 }
 
 // Cost words, keys and the known figure: none may appear anywhere for a member without inventory.cost.view.
-const COST_LEAK = /avg_cost|last_cost|stock_value|cost_base|متوسط التكلفة|آخر تكلفة|1180\.5|1,180\.5/;
+const COST_LEAK = /avg_cost|last_cost|stock_value|cost_base|avgCost|lastCost|stockValue|متوسط التكلفة|آخر تكلفة|1180\.5|1,180\.5/;
 
 test.describe("inventory catalog screens (no database needed)", () => {
+  test("labels: the branch of the prices is chosen on the screen and named in the summary (N-1)", async ({ page }) => {
+    await page.goto("/design/inventory/labels?layout=roll-50x30");
+    const branch = page.getByLabel("الفرع");
+    await expect(branch).toBeVisible();
+    await expect(branch.locator("option")).toHaveCount(2);
+    await expect(page.getByTestId("label-priced-from")).toContainText("الفرع الرئيسي");
+    await branch.selectOption({ label: "فرع بحري" });
+    await expect(page.getByTestId("label-priced-from")).toContainText("فرع بحري");
+  });
+
+  test("labels: the printer offset is kept per browser and moves the labels (m-3)", async ({ page }) => {
+    await page.goto("/design/inventory/labels?layout=a4-3x8");
+    const first = page.getByTestId("label").first();
+    const before = await first.evaluate((el) => (el as HTMLElement).style.top);
+    await page.getByLabel("إزاحة الطباعة من الأعلى (مم)").fill("2");
+    await expect.poll(() => first.evaluate((el) => (el as HTMLElement).style.top)).not.toBe(before);
+    await page.reload();
+    await expect(page.getByLabel("إزاحة الطباعة من الأعلى (مم)")).toHaveValue("2");
+  });
+
   test("labels: the A4 sheet and the roll layout print the chosen labels", async ({ page }) => {
     await page.goto("/design/inventory/labels?layout=a4-3x8");
     const sheet = page.getByTestId("label-sheet");
@@ -255,11 +275,13 @@ test.describe("inventory catalog flows (need the database)", () => {
     await expect(page.getByRole("row", { name: /C1/ })).toContainText("1,180.5");
 
     const cashier = await memberOf(page, browser, company, "cashier");
-    const bodies: { url: string; body: string }[] = [];
-    cashier.on("response", async (r) => {
+    // every response body is awaited before anything is asserted (a late prefetch cannot slip past), and a body that cannot be read fails the test
+    const pending: Promise<{ url: string; type: string; body: string }>[] = [];
+    cashier.on("response", (r) => {
+      if (r.status() >= 300 && r.status() < 400) return; // redirects carry no body
       const type = r.headers()["content-type"] ?? "";
       if (!/html|json|x-component|text\/plain/.test(type)) return;
-      bodies.push({ url: r.url(), body: await r.text().catch(() => "") });
+      pending.push(r.text().then((body) => ({ url: r.url(), type, body })));
     });
     await cashier.goto(`${company}/inventory/items`);
     await expect(cashier.getByText("صنف للتكلفة")).toBeVisible();
@@ -273,11 +295,18 @@ test.describe("inventory catalog flows (need the database)", () => {
     await cashier.goto(`${company}/inventory`);
     await cashier.goto(`${company}/inventory/items/new`);
 
+    await cashier.waitForLoadState("networkidle");
     const dom = await cashier.content();
+    const bodies = await Promise.all(pending);
     for (const text of [dom, ...bodies.map((b) => b.body)]) {
       expect(text).not.toMatch(COST_LEAK);
     }
     expect(bodies.some((b) => b.url.includes("/api/inventory/lookup"))).toBe(true);
-    expect(bodies.some((b) => /x-component|_rsc|inventory\/items/.test(b.url))).toBe(true);
+    // the flight (RSC) payloads of the client navigations really were captured: by content type, not by the page URL
+    const flight = bodies.filter((b) => /text\/x-component/.test(b.type));
+    expect(flight.length).toBeGreaterThan(0);
+    expect(flight.some((b) => b.body.includes("صنف للتكلفة"))).toBe(true);
+    // the document loads too, and the pages carry the item the cashier may see
+    expect(bodies.filter((b) => /html/.test(b.type)).length).toBeGreaterThan(0);
   });
 });

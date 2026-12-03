@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
@@ -99,6 +100,15 @@ describe("shared-component lint rule: legacy allowlist", () => {
   it("only contains files that were already on the pinned list", () => {
     expect(allowlist.filter((f) => !PINNED.has(f))).toEqual([]);
   });
+  it("lists only files that already existed at the commit that introduced the rule (7baeb83): a new file can never be added, even if PINNED is edited too (m-13)", () => {
+    let available = true;
+    try { execFileSync("git", ["cat-file", "-e", "7baeb83^{commit}"], { stdio: "ignore" }); } catch { available = false; }
+    if (!available) return; // a shallow checkout: the pin above and the CODEOWNERS entry still apply
+    const missing = allowlist.filter((f) => {
+      try { execFileSync("git", ["cat-file", "-e", `7baeb83:${f}`], { stdio: "ignore" }); return false; } catch { return true; }
+    });
+    expect(missing).toEqual([]);
+  });
   it("lists only files that exist", () => {
     for (const f of allowlist) expect(() => readFileSync(f, "utf8"), f).not.toThrow();
   });
@@ -134,5 +144,36 @@ describe("shared-component lint rule: new files", () => {
   });
   it("does not stop a legacy file that is on the allowlist", async () => {
     expect(await lint("export const A = () => <button type=\"button\">x</button>;\n", allowlist[0])).toEqual([]);
+  });
+});
+
+describe("false negatives closed (m-11)", () => {
+  const NEW = "src/features/inventory/components/BrandNewScreen.tsx";
+  const bad: [string, string][] = [
+    ["createElement of a raw element", 'import { createElement } from "react";\nexport const A = () => createElement("button", null, "x");\n'],
+    ["React.createElement of a raw element", 'import React from "react";\nexport const A = () => React.createElement("input");\n'],
+    ["motion.button", 'export const A = () => <motion.button>x</motion.button>;\n'],
+    ["a spread className", 'export const A = () => <div {...{ className: "mz-stack" }}>x</div>;\n'],
+    ["a spread style", 'export const A = () => <div {...{ style: { color: "red" } }}>x</div>;\n'],
+    ['role="dialog"', 'export const A = () => <div role="dialog">x</div>;\n'],
+    ['role="alertdialog"', 'export const A = () => <div role="alertdialog">x</div>;\n'],
+    ["a raw <style>", 'export const A = () => <style>{"a{}"}</style>;\n'],
+    ["dangerouslySetInnerHTML", 'export const A = () => <div dangerouslySetInnerHTML={{ __html: "x" }} />;\n'],
+  ];
+  it.each(bad)("fails %s in a feature file", async (_n, code) => {
+    expect((await lint(code, NEW)).length).toBeGreaterThan(0);
+  });
+  it("fails a raw button in a new file under src/components outside src/components/ui", async () => {
+    expect((await lint('export const A = () => <button type="button">x</button>;\n', "src/components/inventory/RawWrap.tsx")).length).toBeGreaterThan(0);
+  });
+  it("fails a raw button in a new file under src/lib", async () => {
+    expect((await lint('export const A = () => <button type="button">x</button>;\n', "src/lib/hooks/NewThing.tsx")).length).toBeGreaterThan(0);
+  });
+  it.each(bad)("does not fail %s inside src/components/ui itself", async (_n, code) => {
+    expect(await lint(code, "src/components/ui/Whatever.tsx")).toEqual([]);
+  });
+  it("still passes a feature file that only composes shared components", async () => {
+    const code = 'import { Stack } from "@/components/ui/layout";\nexport const A = () => <Stack><p>x</p></Stack>;\n';
+    expect(await lint(code, NEW)).toEqual([]);
   });
 });

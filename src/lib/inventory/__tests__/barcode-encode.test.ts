@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chooseSymbology, code128Modules, code128Values, ean13Modules, labelBarcodeValue } from "../barcode-encode";
+import { LABEL_PADDING_MM, MIN_MODULE_MM, QUIET_ZONE_MODULES, barcodeModules, chooseSymbology, code128Modules, code128Values, ean13Modules, labelBarcodeProblem, labelBarcodeValue, moduleWidthMm } from "../barcode-encode";
+import { LABEL_LAYOUTS } from "../label-layout";
 
 // Independent tables, written from the EAN-13 standard, so the test does not repeat the implementation.
 const L = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"];
@@ -63,5 +64,59 @@ describe("which symbology and which value a label prints", () => {
   it("the unit's first barcode, else the item code", () => {
     expect(labelBarcodeValue({ barcodes: ["111", "222"], code: "SUG1" })).toBe("111");
     expect(labelBarcodeValue({ barcodes: [], code: "SUG1" })).toBe("SUG1");
+  });
+});
+
+describe("Code 128 set C for runs of digits (known vectors)", () => {
+  // checksum = (start + sum(value * position)) mod 103, switch symbols count as symbols
+  it("all-digit even message: start C, pairs, check", () => {
+    expect(code128Values("123456")).toEqual([105, 12, 34, 56, 44, 106]);
+    expect(code128Values("12345678")).toEqual([105, 12, 34, 56, 78, 47, 106]);
+    expect(code128Values("12")).toEqual([105, 12, 14, 106]);
+  });
+  it("letters then four digits at the end: B, switch to C (99)", () => {
+    expect(code128Values("AB1234")).toEqual([104, 33, 34, 99, 12, 34, 102, 106]);
+  });
+  it("odd digit run: the first digit in B, then C for the even rest", () => {
+    expect(code128Values("12345")).toEqual([104, 17, 99, 23, 45, 53, 106]);
+  });
+  it("a short digit run stays in set B (no switch)", () => {
+    expect(code128Values("A12B")).toEqual(code128Values("A12B"));
+    expect(code128Values("A12B")).not.toContain(99);
+    expect(code128Values("SUG1")).toEqual([104, 51, 53, 39, 17, 34, 106]);
+  });
+  it("a long digit run in the middle switches to C and back to B (100)", () => {
+    const v = code128Values("AB123456CD");
+    expect(v.slice(0, 4)).toEqual([104, 33, 34, 99]);
+    expect(v).toContain(100);
+    expect(v[v.length - 1]).toBe(106);
+  });
+  it("a 12-digit code is much shorter than in set B", () => {
+    expect(code128Modules("400638133393").length).toBe(11 * 9 + 2);
+  });
+});
+
+describe("quiet zone and scannable module width", () => {
+  it("quiet zone is at least 10 modules on each side", () => {
+    expect(QUIET_ZONE_MODULES).toBeGreaterThanOrEqual(10);
+  });
+  it("module width = printable width / (modules + both quiet zones)", () => {
+    const l = LABEL_LAYOUTS["roll-40x25"];
+    const n = barcodeModules("6221111111117")!.modules.length;
+    expect(moduleWidthMm(l, n)).toBeCloseTo((40 - LABEL_PADDING_MM) / (n + 2 * QUIET_ZONE_MODULES), 6);
+  });
+  it("an EAN-13 and a 12-digit code scan on every layout", () => {
+    for (const l of Object.values(LABEL_LAYOUTS)) {
+      expect(labelBarcodeProblem("6221111111117", l), l.id).toBeNull();
+      expect(labelBarcodeProblem("400638133393", l), l.id).toBeNull();
+    }
+  });
+  it("a long alphanumeric code is too dense for a small label, but fits a wide one", () => {
+    const code = "SUGAR-WHITE-1KG-AMAL-0001-XL";
+    expect(labelBarcodeProblem(code, LABEL_LAYOUTS["roll-40x25"])).toBe("tooDense");
+    expect(MIN_MODULE_MM).toBeGreaterThan(0.2);
+  });
+  it("an Arabic code cannot be drawn", () => {
+    expect(labelBarcodeProblem("سكر", LABEL_LAYOUTS["a4-3x8"])).toBe("unencodable");
   });
 });

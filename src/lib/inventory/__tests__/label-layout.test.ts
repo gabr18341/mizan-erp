@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LABEL_LAYOUTS, cellOrigin, expandLabels, labelsPerPage, paginateLabels } from "../label-layout";
+import { LABEL_LAYOUTS, applyOffset, cellOrigin, clampSkip, expandLabels, labelsPerPage, normalizeOffset, pageCountFor, paginateLabels, sheetMargins } from "../label-layout";
 
 describe("label layouts", () => {
   it("supports two A4 sheets and two label-printer rolls", () => {
@@ -59,5 +59,43 @@ describe("expanding and paginating labels", () => {
   });
   it("nothing to print gives no pages", () => {
     expect(paginateLabels([], LABEL_LAYOUTS["a4-3x8"])).toEqual([]);
+  });
+});
+
+describe("sheet margins and printer offset (m-3)", () => {
+  it("states the margins of the A4 sheets: 3x8 of 70x37 fills the width and leaves 0.5 mm above and below", () => {
+    expect(sheetMargins(LABEL_LAYOUTS["a4-3x8"])).toEqual({ top: 0.5, bottom: 0.5, left: 0, right: 0 });
+    expect(sheetMargins(LABEL_LAYOUTS["a4-4x11"])).toEqual({ top: 8.8, bottom: 8.8, left: 8, right: 8 });
+  });
+  it("a roll has no margins", () => {
+    expect(sheetMargins(LABEL_LAYOUTS["roll-50x30"])).toEqual({ top: 0, bottom: 0, left: 0, right: 0 });
+  });
+  it("offset: positive top moves down, positive right moves toward the right edge (x is measured from the left)", () => {
+    expect(applyOffset({ x: 10, y: 20 }, { top: 2, right: 3 })).toEqual({ x: 7, y: 22 });
+    expect(applyOffset({ x: 10, y: 20 }, { top: 0, right: 0 })).toEqual({ x: 10, y: 20 });
+  });
+  it("normalizeOffset reads text (Arabic digits too), clamps to +-10 mm and treats junk as 0", () => {
+    expect(normalizeOffset({ top: "٢", right: "-3.5" })).toEqual({ top: 2, right: -3.5 });
+    expect(normalizeOffset({ top: "99", right: "-99" })).toEqual({ top: 10, right: -10 });
+    expect(normalizeOffset({ top: "abc", right: "" })).toEqual({ top: 0, right: 0 });
+  });
+});
+
+describe("skip and page count", () => {
+  it("clampSkip keeps a sheet's skip inside 0..per-1 and ignores it on a roll", () => {
+    expect(clampSkip(LABEL_LAYOUTS["a4-3x8"], 50)).toBe(23);
+    expect(clampSkip(LABEL_LAYOUTS["a4-3x8"], -3)).toBe(0);
+    expect(clampSkip(LABEL_LAYOUTS["a4-3x8"], 2.9)).toBe(2);
+    expect(clampSkip(LABEL_LAYOUTS["roll-50x30"], 5)).toBe(0);
+  });
+  it("pageCountFor matches paginateLabels for every skip", () => {
+    for (const id of ["a4-3x8", "roll-40x25"]) {
+      for (const skip of [0, 5, 23, 50]) {
+        for (const n of [0, 1, 5, 24, 30]) {
+          const l = LABEL_LAYOUTS[id];
+          expect(pageCountFor(n, l, skip), `${id} n=${n} skip=${skip}`).toBe(paginateLabels(Array(n).fill(1), l, skip).length);
+        }
+      }
+    }
   });
 });

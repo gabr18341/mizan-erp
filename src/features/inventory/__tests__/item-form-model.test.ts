@@ -180,3 +180,15 @@ describe("price cells and who may edit them", () => {
     expect(pricesEditable(false, false)).toBe(false);
   });
 });
+
+describe("switching the base unit back restores the saved factors (m-16)", () => {
+  it("piece -> carton -> piece gives the original factor of the carton again", () => {
+    const original = formFromDetail(DETAIL);
+    const g = setBaseUnit(setBaseUnit(original, CARTON, original), original.baseUnitId, original);
+    expect(g.baseUnitId).toBe(original.baseUnitId);
+    const carton = g.units.find((u) => u.unitId === CARTON)!;
+    const was = original.units.find((u) => u.unitId === CARTON)!;
+    expect(carton.factor).toBe(was.factor);
+    expect(unitFactorProblems(g)).toEqual([]);
+  });
+});
