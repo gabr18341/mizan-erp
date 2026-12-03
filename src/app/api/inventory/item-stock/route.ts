@@ -13,7 +13,12 @@ export async function GET(request: NextRequest) {
   if (!parsed.success) return Response.json({ ok: false, code: "VALIDATION_FAILED" }, { status: 400, headers: PRIVATE });
   if (!(await inventoryService.currentUserId())) return Response.json({ ok: false, code: "NOT_AUTHENTICATED" }, { status: 401, headers: PRIVATE });
   const { company, item, warehouse } = parsed.data;
-  const data = await stockService.itemStock(company, item, warehouse);
+  let data;
+  try {
+    data = await stockService.itemStock(company, item, warehouse);
+  } catch {
+    return Response.json({ ok: false, code: "UNKNOWN" }, { status: 500, headers: PRIVATE });
+  }
   if (!data) return Response.json({ ok: false, code: "NOT_FOUND" }, { status: 404, headers: PRIVATE });
   return Response.json({ ok: true, data, warnings: [] }, { headers: PRIVATE });
 }

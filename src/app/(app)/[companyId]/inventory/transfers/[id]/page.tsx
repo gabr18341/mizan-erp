@@ -20,7 +20,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     stockService.names(companyId, { itemIds: doc.lines.map((l) => l.itemId), batchIds: doc.lines.flatMap((l) => (l.batchId ? [l.batchId] : [])) }),
     doc.status === "draft" ? stockService.warehouses(companyId) : Promise.resolve([]),
     // a shortage is approved by someone over the SOURCE branch (the one that bears it), never the receiver
-    doc.status === "sent" && loaded.ctx.me?.role !== "owner" ? stockService.approvers(companyId, doc.sourceBranchId, loaded.ctx.me?.userId) : Promise.resolve([]),
+    doc.status === "sent" && loaded.ctx.me?.role !== "owner" ? stockService.approvers(companyId, doc.sourceBranchId, { userIds: loaded.ctx.me ? [loaded.ctx.me.userId] : [] }) : Promise.resolve([]),
   ]);
   return <TransferDocView ctx={loaded.ctx} doc={doc} names={names} warehouses={warehouses} approvers={approvers} />;
 }

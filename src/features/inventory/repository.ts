@@ -430,7 +430,7 @@ export const stockRepo = {
 
   async transfer(companyId: string, id: string): Promise<TransferDetail | null> {
     const db = await createServerClient();
-    const { data: t, error } = await db.from("stock_transfers").select("*").eq("company_id", companyId).eq("id", id).maybeSingle();
+    const { data: t, error } = await db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,note,auto_receive,created_at,created_by,sent_at,sent_by,received_at,received_by,cancelled_at,cancelled_by,cancel_reason,shortage_approved_by").eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("stock_transfers", error);
     if (!t) return null;
     const lines = await allPages((from, to) => db.from("stock_transfer_lines")
@@ -464,7 +464,7 @@ export const stockRepo = {
   /** A count and its lines. `withBook`: the book quantity is read only once the count waits for review (counters count blind). */
   async count(companyId: string, id: string): Promise<CountDetail | null> {
     const db = await createServerClient();
-    const { data: c, error } = await db.from("stock_counts").select("*").eq("company_id", companyId).eq("id", id).maybeSingle();
+    const { data: c, error } = await db.from("stock_counts").select("id,number,status,warehouse_id,branch_id,scope,note,started_at,started_by,submitted_at,submitted_by,posted_at,posted_by,cancelled_at,cancelled_by,cancel_reason").eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("stock_counts", error);
     if (!c) return null;
     const withBook = c.status === "submitted" || c.status === "posted";
@@ -481,6 +481,30 @@ export const stockRepo = {
         countedQty: plain(l.counted_qty as string | null), movesAfterQty: plain(l.moves_after_qty as string | null), diffQty: plain(l.diff_qty as string | null),
       })),
     };
+  },
+
+  /** The counted keys of a count with their book at start (for the review preview; book is shown only once submitted). */
+  async countLinesForPreview(companyId: string, countId: string): Promise<{ warehouseId: string; lines: { id: string; itemId: string; batchId: string | null; bookQty: string; countedQty: string | null }[] } | null> {
+    const db = await createServerClient();
+    const head = await db.from("stock_counts").select("warehouse_id").eq("company_id", companyId).eq("id", countId).maybeSingle();
+    if (head.error) readFailed("stock_counts", head.error);
+    if (!head.data) return null;
+    const lines = await allPages((from, to) => db.from("stock_count_lines").select("id,item_id,batch_id,book_qty_at_start,counted_qty")
+      .eq("company_id", companyId).eq("count_id", countId).order("line_no").range(from, to), "stock_count_lines");
+    return { warehouseId: head.data.warehouse_id, lines: lines.map((l) => ({ id: l.id, itemId: l.item_id, batchId: l.batch_id, bookQty: plain(l.book_qty_at_start) ?? "0", countedQty: plain(l.counted_qty) })) };
+  },
+
+  /** Current quantities (base unit) of some items in one warehouse, per batch. Quantities only, under RLS (the warehouse's branch). */
+  async balances(companyId: string, warehouseId: string, itemIds: string[]): Promise<{ itemId: string; batchId: string | null; qty: string }[]> {
+    if (itemIds.length === 0) return [];
+    const db = await createServerClient();
+    const out: { itemId: string; batchId: string | null; qty: string }[] = [];
+    for (let i = 0; i < itemIds.length; i += 200) {
+      const rows = await allPages((from, to) => db.from("stock_balances").select("item_id,batch_id,qty").eq("company_id", companyId)
+        .eq("warehouse_id", warehouseId).in("item_id", itemIds.slice(i, i + 200)).order("id").range(from, to), "stock_balances");
+      for (const b of rows) out.push({ itemId: b.item_id, batchId: b.batch_id, qty: plain(b.qty) ?? "0" });
+    }
+    return out;
   },
 
   // ---------------------------------------------------------------- write-offs

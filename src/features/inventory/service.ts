@@ -1,4 +1,5 @@
 import "server-only";
+import Decimal from "decimal.js";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import { scaleLabelRejected } from "@/lib/inventory/ean13";
@@ -207,10 +208,40 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     me: (companyId: string) => repo.me(companyId),
     names,
     warehouses: (companyId: string) => repo.warehouses(companyId),
-    approvers: async (companyId: string, branchId: string, exceptUserId?: string) => {
+    /**
+     * INTEGRATION POINT (I-4, migration 12): where a transfer may go. Today: the warehouses the caller can see (RLS on warehouses), so a
+     * member limited to one branch has no destination in another branch. The owner-approved names-only read of the company's
+     * warehouses (stock_transfer_destinations, migration 12, next sub-task) replaces this one line; the editor already tells such a
+     * member why (TransferEditor `crossBranchHidden`).
+     */
+    transferDestinations: (companyId: string) => repo.warehouses(companyId),
+    /**
+     * Who may be asked for a PIN: role grants inventory.adjust over the branch, minus everyone the RPC refuses for this document and
+     * that the caller can know: the caller, the draft's makers, and on a reversal the original poster and approver (R37 m-2). Whether
+     * an approver has set a PIN is not readable (company_members.pin_hash has no column grant): that refusal reads as a wrong PIN.
+     */
+    approvers: async (companyId: string, branchId: string, exclude: { userIds?: string[]; memberIds?: string[] } = {}) => {
       const people = await repo.people(companyId);
-      const mine = new Set(people.filter((p) => p.userId === exceptUserId).map((p) => p.memberId));
-      return (await repo.approvers(companyId, branchId, "inventory.adjust")).filter((a) => !mine.has(a.memberId));
+      const users = new Set(exclude.userIds ?? []);
+      const out = new Set([...(exclude.memberIds ?? []), ...people.filter((p) => users.has(p.userId)).map((p) => p.memberId)]);
+      return (await repo.approvers(companyId, branchId, "inventory.adjust")).filter((a) => !out.has(a.memberId));
+    },
+
+    /**
+     * The count review preview (R46): per line the current book of its key and the difference the post WILL make (counted − current,
+     * which is the RPC's counted − (book at start + moves after), since the balance is book at start plus those moves); `moved` says the
+     * book changed since the count started. Quantities only; the post computes the final figure again under its locks.
+     */
+    async countPreview(companyId: string, countId: string): Promise<{ lineId: string; currentQty: string; diffQty: string | null; moved: boolean }[]> {
+      const doc = await repo.countLinesForPreview(companyId, countId);
+      if (!doc) return [];
+      const bal = await repo.balances(companyId, doc.warehouseId, [...new Set(doc.lines.map((l) => l.itemId))]);
+      const now = new Map(bal.map((b) => [`${b.itemId}:${b.batchId ?? ""}`, b.qty]));
+      return doc.lines.map((l) => {
+        const current = now.get(`${l.itemId}:${l.batchId ?? ""}`) ?? "0";
+        const diff = l.countedQty === null ? null : new Decimal(l.countedQty).minus(current);
+        return { lineId: l.id, currentQty: plainDecimal(new Decimal(current)), diffQty: diff === null ? null : plainDecimal(diff), moved: !new Decimal(current).eq(l.bookQty) };
+      });
     },
     itemStock: (companyId: string, itemId: string, warehouseId: string) => repo.itemStock(companyId, itemId, warehouseId),
 
@@ -255,9 +286,9 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
       repo.countRecord(i.companyId, i.countId, {
         request_id: i.requestId, lines: i.lines.map((l) => compact({ item_id: l.itemId, batch_id: l.batchId, counted_qty: l.countedQty })),
       }),
-    submitCount: (i: CountIdInput): Res => repo.countSubmit(i.companyId, i.countId),
-    postCount: (i: CountIdInput): Res => repo.countPost(i.companyId, i.countId),
-    cancelCount: (i: CountCancelInput): Res => repo.countCancel(i.companyId, i.countId, i.reason ?? null),
+    submitCount: async (i: CountIdInput): Res => doneIf(await repo.countSubmit(i.companyId, i.countId), i.countId, ["submitted", "posted"]),
+    postCount: async (i: CountIdInput): Res => doneIf(await repo.countPost(i.companyId, i.countId), i.countId, ["posted"]),
+    cancelCount: async (i: CountCancelInput): Res => doneIf(await repo.countCancel(i.companyId, i.countId, i.reason ?? null), i.countId, ["cancelled"]),
 
     // ---------------------------------------------------------------- write-offs
     saveAdjustment: (i: AdjustmentSaveInput): Res =>
@@ -292,9 +323,19 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     // ---------------------------------------------------------------- opening stock
     validateOpening: (i: OpeningValidateInput): Res => repo.openingStockValidate(i.companyId, openingRows(i.rows)),
     applyOpening: (i: OpeningApplyInput): Res => repo.openingStockApply(i.companyId, { request_id: i.requestId, rows: openingRows(i.rows) }),
-    undoOpening: (i: OpeningUndoInput): Res => repo.openingStockUndo(i.companyId, i.openingId, i.reason),
+    undoOpening: async (i: OpeningUndoInput): Res => doneIf(await repo.openingStockUndo(i.companyId, i.openingId, i.reason), i.openingId, ["undone"]),
   };
 }
+
+/** A status step retried after an unknown outcome: DOCUMENT_NOT_DRAFT with the status the step leads to means it already happened. */
+function doneIf(res: ActionResult<Json>, id: string, statuses: string[]): ActionResult<Json> {
+  const st = !res.ok ? (res.detail as { status?: string } | undefined)?.status : undefined;
+  if (!res.ok && res.code === "DOCUMENT_NOT_DRAFT" && st && statuses.includes(st)) return ok({ id, status: st, alreadyDone: true });
+  return res;
+}
+
+/** A decimal as plain text without trailing zeros: 240.000000 -> "240", -0.750 -> "-0.75". */
+const plainDecimal = (d: Decimal) => d.toFixed().replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 
 /** Empty optional cells are left out (the RPC reads a present key as given). */
 function openingRows(rows: OpeningValidateInput["rows"]): Json {

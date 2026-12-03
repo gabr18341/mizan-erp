@@ -18,14 +18,16 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const doc = await stockService.adjustment(companyId, id);
   if (!doc) notFound();
   const needApprovers = (doc.status === "draft" || doc.status === "posted") && doc.kind === "write_off";
+  // everyone the RPC refuses for this document is left out (I-7): the caller and the makers; on a reversal also whoever posted or
+  // approved the original (R37 m-2)
+  const exclude = {
+    userIds: [...(loaded.ctx.me ? [loaded.ctx.me.userId] : []), ...doc.makers, ...(doc.status === "posted" && doc.postedBy ? [doc.postedBy] : [])],
+    memberIds: doc.status === "posted" && doc.approvedBy ? [doc.approvedBy] : [],
+  };
   const [names, warehouses, approvers] = await Promise.all([
     stockService.names(companyId, { itemIds: doc.lines.map((l) => l.itemId), batchIds: doc.lines.flatMap((l) => (l.batchId ? [l.batchId] : [])) }),
     doc.status === "draft" ? stockService.warehouses(companyId) : Promise.resolve([]),
-    needApprovers ? stockService.approvers(companyId, doc.branchId, loaded.ctx.me?.userId) : Promise.resolve([]),
+    needApprovers ? stockService.approvers(companyId, doc.branchId, exclude) : Promise.resolve([]),
   ]);
-  // makers cannot approve their own content (the RPC refuses their token too): leave them out of the list
-  const makers = new Set(doc.makers);
-  const people = Object.values(names.people);
-  const approverList = approvers.filter((a) => !people.some((p) => p.memberId === a.memberId && makers.has(p.userId)));
-  return <WriteOffDocView ctx={loaded.ctx} doc={doc} names={names} warehouses={warehouses} approvers={approverList} />;
+  return <WriteOffDocView ctx={loaded.ctx} doc={doc} names={names} warehouses={warehouses} approvers={approvers} />;
 }

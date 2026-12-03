@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { TransferListView } from "@/features/inventory/components/stock/views-transfers";
 import { stockService } from "@/features/inventory/service";
+import { documentBranchId } from "@/lib/branch/current-branch";
 import { stockCtx, tabOf } from "../stock-ctx";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/transfers">) {
@@ -14,7 +15,8 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   if (!loaded) return <NoPermission />;
   const { ctx } = loaded;
   const tab = tabOf(sp, ["outgoing", "incoming", "all"] as const, "outgoing");
-  const branch = ctx.branch ?? undefined;
+  // without a current branch, a member limited to some branches sees his first branch's outgoing and incoming (minor 3)
+  const branch = ctx.branch ?? (loaded.shell.allBranches ? undefined : documentBranchId(null, loaded.shell.branches) ?? undefined);
   const [rows, names] = await Promise.all([
     stockService.transfers(companyId, tab === "outgoing" ? { sourceBranchId: branch, limit: 100 }
       : tab === "incoming" ? { destBranchId: branch, status: ["sent", "received"], limit: 100 } : { limit: 100 }),

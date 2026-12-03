@@ -18,8 +18,12 @@ const TONES: Record<DocKind, Record<string, Tone>> = {
 };
 export const statusTone = (kind: DocKind, status: string): Tone => TONES[kind][status] ?? "neutral";
 
-/** Decimal places a quantity of this item may have: weighed items 3 (kg to the gram), others the database's 6. */
-export const qtyDecimals = (item: { isWeighed: boolean }): number => (item.isWeighed ? 3 : 6);
+/** Decimal places a quantity may have: weighed items 3 (kg to the gram); every other item is capped at 3 too for now (ruling R47). */
+export const qtyDecimals = (item: { isWeighed: boolean }): number => (item.isWeighed ? 3 : 3);
+
+/** opening_stock_* take 1..1000 rows (R28/R29). The action schema says the same (schemas.ts OPENING_MAX_ROWS; a unit test keeps them
+ * equal): a copy, so zod stays out of the browser. */
+export const OPENING_ROWS_CAP = 1000;
 
 type QtyIssue = Exclude<QuantityProblem, null>;
 
