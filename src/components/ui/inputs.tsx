@@ -80,13 +80,19 @@ export function HiddenInput({ name, value }: { name: string; value: string }) {
   return <input type="hidden" name={name} value={value} />;
 }
 
-/** An on/off setting that takes effect as a whole (negative stock allowed). Announced as a switch. */
-export function Switch({ label, hint, checked, onChange, disabled }: { label: ReactNode; hint?: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
+/**
+ * An on/off setting that takes effect as a whole (negative stock allowed). Announced as a switch. The visible track is the input's
+ * own hit area (the input lies over it), so a pointer on the track, on the label text or Space on the focused switch all toggle it.
+ * pending: the asked state is shown at once and announced busy (aria-busy) until the caller settles it; a change while pending is
+ * ignored, and the control stays focusable (not disabled) so the keyboard does not lose its place.
+ */
+export function Switch({ label, hint, checked, onChange, disabled, pending }: { label: ReactNode; hint?: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean; pending?: boolean }) {
   const hintId = useId();
   return (
     <div className="mz-field">
       <label className="mz-switch">
-        <input type="checkbox" role="switch" checked={checked} disabled={disabled} aria-describedby={hint ? hintId : undefined} onChange={(e) => onChange(e.target.checked)} />
+        <input type="checkbox" role="switch" checked={checked} disabled={disabled} aria-busy={pending ? true : undefined} aria-describedby={hint ? hintId : undefined}
+          onChange={(e) => { if (!pending) onChange(e.target.checked); }} />
         <span className="mz-switch__track" aria-hidden="true" />
         <span>{label}</span>
       </label>
@@ -95,7 +101,11 @@ export function Switch({ label, hint, checked, onChange, disabled }: { label: Re
   );
 }
 
-/** A checkbox inside a table cell (a permissions matrix). The accessible name is required because the cell has no visible label. */
-export function CellCheckbox({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
-  return <input type="checkbox" className="mz-cell-check" aria-label={label} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />;
+/**
+ * A checkbox inside a table cell (a permissions matrix). The accessible name is required because the cell has no visible label.
+ * pending: as Switch — the asked state shows at once, aria-busy until settled, changes ignored meanwhile, still focusable.
+ */
+export function CellCheckbox({ label, checked, onChange, disabled, pending }: { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean; pending?: boolean }) {
+  return <input type="checkbox" className="mz-cell-check" aria-label={label} checked={checked} disabled={disabled} aria-busy={pending ? true : undefined}
+    onChange={(e) => { if (!pending) onChange(e.target.checked); }} />;
 }

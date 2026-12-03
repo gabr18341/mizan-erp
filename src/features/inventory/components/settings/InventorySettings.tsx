@@ -29,6 +29,7 @@ export type SettingsData = {
 };
 
 const key = (p: string) => p.replace(/\./g, "_");
+const without = <T,>(o: Record<string, T>, id: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id)) as Record<string, T>;
 
 /**
  * The inventory section of the settings (T003 9c): the five overridable permissions per role with the company's overrides
@@ -40,24 +41,31 @@ export function InventorySettings({ data }: { data: SettingsData }) {
   const router = useRouter();
   const perm = useActionForm(setInventoryPermissionAction);
   const neg = useActionForm(setNegativeStockAction);
-  const [busy, setBusy] = useState<string | null>(null);
+  // the asked states not yet confirmed by a fresh read: shown at once; dropped (reverted) on a refusal; dropped when the page's data
+  // comes back after router.refresh(), so what stays on screen is the server's answer
+  // (kept with the data they were asked over: a new read of the page's data makes them stale, with no effect needed)
+  const [askedOver, setAskedOver] = useState<{ of: SettingsData; v: Record<string, boolean> }>({ of: data, v: {} });
+  const asked = askedOver.of === data ? askedOver.v : {};
+  const setAsked = (f: (a: Record<string, boolean>) => Record<string, boolean>) => setAskedOver((a) => ({ of: data, v: f(a.of === data ? a.v : {}) }));
+  const [inFlight, setInFlight] = useState<Record<string, true>>({});
   const [status, setStatus] = useState<string | null>(null);
   const label = (p: string) => t(`permissions.perms.${key(p)}.label`);
 
-  async function toggle(c: MatrixCell, role: string, granted: boolean) {
+  async function change(id: string, value: boolean, send: () => Promise<{ ok: boolean } | undefined>, saved: () => string) {
     setStatus(null);
-    setBusy(`${c.role}:${c.permission}`);
-    const res = await perm.submit({ companyId: data.companyId, role: c.role, permission: c.permission as never, granted });
-    setBusy(null);
-    if (res?.ok) { setStatus(t("permissions.saved", { granted: String(granted), permission: label(c.permission), role })); router.refresh(); }
+    setAsked((a) => ({ ...a, [id]: value }));
+    setInFlight((f) => ({ ...f, [id]: true }));
+    const res = await send();
+    setInFlight((f) => without(f, id));
+    if (res?.ok) { setStatus(saved()); router.refresh(); }
+    else setAsked((a) => without(a, id));
   }
-  async function setNegative(allowed: boolean) {
-    setStatus(null);
-    setBusy("negative");
-    const res = await neg.submit({ companyId: data.companyId, allowed });
-    setBusy(null);
-    if (res?.ok) { setStatus(allowed ? t("negative.savedOn") : t("negative.savedOff")); router.refresh(); }
-  }
+  const toggle = (c: MatrixCell, role: string, granted: boolean) =>
+    change(`${c.role}:${c.permission}`, granted, () => perm.submit({ companyId: data.companyId, role: c.role, permission: c.permission as never, granted }),
+      () => t("permissions.saved", { granted: String(granted), permission: label(c.permission), role }));
+  const setNegative = (allowed: boolean) =>
+    change("negative", allowed, () => neg.submit({ companyId: data.companyId, allowed }), () => (allowed ? t("negative.savedOn") : t("negative.savedOff")));
+  const negShown = asked.negative ?? data.negativeAllowed;
 
   const m = data.matrix;
   return (
@@ -69,7 +77,7 @@ export function InventorySettings({ data }: { data: SettingsData }) {
       <Card>
         <Stack>
           <Heading>{t("negative.title")}</Heading>
-          <Switch label={t("negative.label")} hint={t("negative.hint")} checked={data.negativeAllowed} disabled={!data.isOwner || busy !== null}
+          <Switch label={t("negative.label")} hint={t("negative.hint")} checked={negShown} disabled={!data.isOwner} pending={Boolean(inFlight.negative)}
             onChange={(v) => void setNegative(v)} />
           <Text variant="meta">{data.negativeAllowed ? t("negative.on") : t("negative.off")}</Text>
         </Stack>
@@ -87,8 +95,8 @@ export function InventorySettings({ data }: { data: SettingsData }) {
                   if (!c) return <Text variant="meta" as="span">{t("permissions.notApplicable")}</Text>;
                   return (
                     <Stack>
-                      <CellCheckbox label={t("permissions.cell", { permission: label(p), role: r.name })} checked={c.granted}
-                        disabled={!data.isOwner || busy !== null} onChange={(v) => void toggle(c, r.name, v)} />
+                      <CellCheckbox label={t("permissions.cell", { permission: label(p), role: r.name })} checked={asked[`${c.role}:${p}`] ?? c.granted}
+                        disabled={!data.isOwner} pending={Boolean(inFlight[`${c.role}:${p}`])} onChange={(v) => void toggle(c, r.name, v)} />
                       {c.overridden ? <Tag>{t("permissions.changed")}</Tag> : null}
                     </Stack>
                   );
