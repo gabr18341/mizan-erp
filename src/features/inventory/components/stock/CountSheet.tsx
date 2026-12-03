@@ -52,6 +52,8 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
   const [error, setError] = useState<string | null>(null);
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState<{ text: string; data?: unknown; warnings?: Warning[] } | null>(preview?.done ? { text: preview.done } : null);
+  // what the last save did; unlike `done` it does not end the counting
+  const [savedNote, setSavedNote] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"submit" | "post" | "cancel" | null>(null);
   const [reason, setReason] = useState("");
   const ids = useRef(new Map<string, string>());
@@ -85,7 +87,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
   }
 
   async function save(): Promise<boolean> {
-    setError(null);
+    setError(null); setSavedNote(null);
     if (Object.keys(problems).length) return false;
     if (extra.some((l) => l.key.endsWith(":?"))) { setError(tc("problems.batch")); return false; }
     setPending(true);
@@ -108,7 +110,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
         saved += chunk.length;
       }
       setLineErrors({});
-      if (saved) setDone({ text: t("savedN", { count: saved }) });
+      if (saved) setSavedNote(t("savedN", { count: saved }));
       setTexts({}); setExtra([]);
       router.refresh();
       return true;
@@ -143,6 +145,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
     <Stack>
       {done ? <Alert tone="success">{done.text}</Alert> : null}
       {done ? <DocWarnings data={done.data} warnings={done.warnings} /> : null}
+      {savedNote && !done ? <Alert tone="success">{savedNote}</Alert> : null}
       {count.status === "in_progress" ? (
         <Card>
           <Stack>

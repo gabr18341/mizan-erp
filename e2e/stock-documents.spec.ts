@@ -105,6 +105,9 @@ function capture(page: Page) {
   const pending: Promise<string>[] = [];
   page.on("response", (r: Response) => {
     if (r.status() >= 300 && r.status() < 400) return;
+    // code, styles and fonts are the same for every member (they name keys such as unit_cost in the opening screen's code); what is
+    // checked is what the server answers for THIS member: documents, RSC flight, server actions and route handlers
+    if (/\/_next\/static\/|\.(woff2?|png|ico|svg|css)(\?|$)/.test(r.url())) return;
     pending.push(r.text().then(fromWindows1252, () => ""));
   });
   return async () => (await Promise.all(pending)).join("\n");
@@ -266,10 +269,10 @@ test.describe("stock documents with the database", () => {
     const code = `RICE${stamp().slice(-5)}`;
     await w.db.rpc("item_upsert", { p_company_id: w.companyId, p_item: { code, name_ar: "أرز بسمتي 5 كيلو", kind: "stock", base_unit_id: unit.data!.id, price_currency: "SDG", track_batches: false, is_weighed: false, units: [{ unit_id: unit.data!.id, factor: 1, barcodes: [] }] } });
     await page.goto(`${w.url}/inventory/opening`);
-    await page.getByLabel("رمز الصنف — السطر 1").fill(code);
-    await page.getByLabel("الوحدة — السطر 1").fill("حبة");
-    await page.getByLabel("الكمية — السطر 1").fill("40");
-    await page.getByLabel("تكلفة الوحدة — السطر 1").fill("8200");
+    await page.getByLabel("رمز الصنف — السطر 1", { exact: true }).fill(code);
+    await page.getByLabel("الوحدة — السطر 1", { exact: true }).fill("حبة");
+    await page.getByLabel("الكمية — السطر 1", { exact: true }).fill("40");
+    await page.getByLabel("تكلفة الوحدة — السطر 1", { exact: true }).fill("8200");
     await expect(page.getByRole("button", { name: "طبّق المخزون الافتتاحي" })).toBeDisabled();
     await page.getByRole("button", { name: "افحص السطور" }).click();
     await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
@@ -289,7 +292,7 @@ test.describe("stock documents with the database", () => {
     await store.goto(`${w.url}/inventory`);
     await expect(store.getByRole("link", { name: "المخزون الافتتاحي" })).toHaveCount(0);
     await store.goto(`${w.url}/inventory/opening`);
-    await expect(store.getByLabel("تكلفة الوحدة — السطر 1")).toHaveCount(0);
+    await expect(store.getByLabel("تكلفة الوحدة — السطر 1", { exact: true })).toHaveCount(0);
   });
 });
 
