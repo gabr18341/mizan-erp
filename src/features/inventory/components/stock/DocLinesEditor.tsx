@@ -91,6 +91,9 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
     return undefined; // a malformed number is shown under its own field (QuantityInput)
   };
 
+  const noteInput = (l: EditorLine) => (
+    <TextInput labelHidden label={`${tc("note")} — ${l.itemLabel}`} value={l.note} maxLength={400} onChange={(e) => update(l.key, { note: e.target.value })} disabled={disabled} />
+  );
   return (
     <Stack>
       <ItemPicker label={tc("addItem")} hint={tc("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
@@ -108,7 +111,7 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
               ),
             },
             {
-              key: "batch", header: tc("batch"), size: "xl" as const, cell: (l) => l.trackBatches ? (
+              key: "batch", header: tc("batch"), size: withReason ? ("xl" as const) : undefined, cell: (l) => l.trackBatches ? (
                 <Select labelHidden label={`${tc("batch")} — ${l.itemLabel}`} value={l.batchId} onChange={(e) => update(l.key, { batchId: e.target.value })} disabled={disabled}>
                   <option value="">{tc("chooseBatch")}</option>
                   {l.batches.map((b) => (
@@ -119,13 +122,16 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
                 </Select>
               ) : <Text variant="meta" as="span">—</Text>,
             },
-            ...(withReason ? [{
-              key: "reason", header: tw("lineReason"), size: "l" as const, cell: (l: EditorLine) => (
-                <Select labelHidden label={`${tw("lineReason")} — ${l.itemLabel}`} value={l.reason} onChange={(e) => update(l.key, { reason: e.target.value })} disabled={disabled}
-                  options={[{ value: "", label: tw("sameAsDoc") }, ...ADJUSTMENT_REASONS.map((r) => ({ value: r, label: tw(`reasons.${r}`) }))]} />
+            // a write-off line stacks its reason over its note in one column, so the batch keeps room at 1280 (I-8)
+            withReason ? {
+              key: "reasonNote", header: tw("reasonAndNote"), size: "l" as const, cell: (l: EditorLine) => (
+                <Stack>
+                  <Select labelHidden label={`${tw("lineReason")} — ${l.itemLabel}`} value={l.reason} onChange={(e) => update(l.key, { reason: e.target.value })} disabled={disabled}
+                    options={[{ value: "", label: tw("sameAsDoc") }, ...ADJUSTMENT_REASONS.map((r) => ({ value: r, label: tw(`reasons.${r}`) }))]} />
+                  {noteInput(l)}
+                </Stack>
               ),
-            }] : []),
-            { key: "note", header: tc("note"), size: "s" as const, cell: (l) => <TextInput labelHidden label={`${tc("note")} — ${l.itemLabel}`} value={l.note} maxLength={400} onChange={(e) => update(l.key, { note: e.target.value })} disabled={disabled} /> },
+            } : { key: "note", header: tc("note"), cell: (l: EditorLine) => noteInput(l) },
             {
               key: "remove", header: tc("remove"), kind: "actions", cell: (l) => (
                 <Button variant="ghost" disabled={disabled} onClick={() => onChange((cur) => cur.filter((x) => x.key !== l.key))}>×<SrOnly>{tc("removeLine", { item: l.itemLabel })}</SrOnly></Button>

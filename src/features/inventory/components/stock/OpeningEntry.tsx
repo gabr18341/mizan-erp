@@ -212,7 +212,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
             columns={fromFile ? fileColumns : [
               { key: "n", header: t("line"), kind: "name", mobileOnly: true, cell: (_r, i) => t("rowN", { n: i + 1 }) },
               {
-                key: "wh", header: t("warehouseCode"), size: "s", cell: (r, i) => (
+                key: "wh", header: t("warehouseCode"), size: "l", cell: (r, i) => (
                   <Select labelHidden label={`${t("warehouseCode")} — ${t("rowN", { n: i + 1 })}`} value={r.warehouseCode} onChange={(e) => set(r.key, { warehouseCode: e.target.value })}
                     options={warehouseCodes.map((w) => ({ value: w.code, label: w.code }))} />
                 ),

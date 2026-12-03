@@ -1646,6 +1646,7 @@
         },
         "reason": "Reason",
         "lineReason": "Line reason",
+        "reasonAndNote": "Line reason and note",
         "sameAsDoc": "Document's reason",
         "reasons": {
           "expired": "Expired",

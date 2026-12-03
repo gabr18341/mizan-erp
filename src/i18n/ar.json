@@ -1646,6 +1646,7 @@
         },
         "reason": "السبب",
         "lineReason": "سبب السطر",
+        "reasonAndNote": "سبب السطر وملاحظته",
         "sameAsDoc": "سبب المستند",
         "reasons": {
           "expired": "منتهي الصلاحية",
