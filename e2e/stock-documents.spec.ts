@@ -15,6 +15,7 @@ const testEmail = (tag: string) => {
   const [local, domain] = E2E_EMAIL.split("@");
   return `${local}+e2e-${tag}${stamp()}@${domain}`;
 };
+// the item picker: found by its combobox role, because its open result list (a listbox) carries the same name
 const PICKER = "أضف صنفاً بالاسم أو الرمز أو الباركود";
 
 // Cost words, keys and the fixture's figure: none may reach a member without inventory.cost.view, in any response.
@@ -116,7 +117,7 @@ function capture(page: Page) {
 }
 
 async function addLine(page: Page, code: string, qty: string) {
-  const picker = page.getByLabel(PICKER);
+  const picker = page.getByRole("combobox", { name: PICKER });
   await picker.fill(code);
   await picker.press("Enter");
   const q = page.getByLabel(/^الكمية — سكر الأمل/).last();
@@ -249,7 +250,7 @@ test.describe("stock documents with the database", () => {
     }
     const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(wide).toBeLessThanOrEqual(1);
-    const picker = phone.getByLabel(PICKER);
+    const picker = phone.getByRole("combobox", { name: PICKER });
     await picker.fill(w.code);
     await picker.press("Enter");
     const counted = phone.getByLabel(/^المعدود — سكر الأمل/);
@@ -462,7 +463,7 @@ test.describe("stock documents (previews, no database)", () => {
     // minor 2: nothing typed now could be dropped by the re-read
     await expect(page.getByRole("button", { name: "يحفظ…" })).toBeDisabled();
     await expect(milk).toBeDisabled();
-    await expect(page.getByLabel(PICKER)).toBeDisabled();
+    await expect(page.getByRole("combobox", { name: PICKER })).toBeDisabled();
     await expect(versionFact(page)).toHaveText("4", { timeout: 10_000 });
     // the editor was remounted at version 4: the confirmation is still there, once, and no edits are named discarded
     await expect(savedNotice(page)).toHaveCount(1);
@@ -470,7 +471,7 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toHaveCount(0);
     await expect(milk).toBeEnabled();
     // minor 1: the next scan lands in the picker
-    await expect(page.getByLabel(PICKER)).toBeFocused();
+    await expect(page.getByRole("combobox", { name: PICKER })).toBeFocused();
     await page.waitForTimeout(1500);
     await expect(savedNotice(page)).toBeVisible();
     // the next edit ends it
@@ -489,7 +490,7 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(page.getByRole("button", { name: "أرسل التحويل" })).toBeEnabled({ timeout: 10_000 });
     await expect(savedNotice(page)).toBeVisible();
     await expect(sugar).toHaveValue("7");
-    await expect(page.getByLabel(PICKER)).toBeFocused();
+    await expect(page.getByRole("combobox", { name: PICKER })).toBeFocused();
     await expect(page.getByText(/أُهملت تعديلاتك غير المحفوظة/)).toHaveCount(0);
     await page.waitForTimeout(1500);
     await expect(savedNotice(page)).toBeVisible();
@@ -526,7 +527,7 @@ test.describe("stock documents (previews, no database)", () => {
     await page.getByRole("button", { name: "احفظ المسودة" }).click();
     await expect(versionFact(page)).toHaveText("4", { timeout: 10_000 });
     await expect(savedNotice(page)).toBeInViewport();
-    await expect(page.getByLabel(PICKER)).toBeFocused();
+    await expect(page.getByRole("combobox", { name: PICKER })).toBeFocused();
   });
 
   test("on a phone the confirmation is in view and takes focus; the picker does not (no keyboard pops up) (M4-1, 390×844 touch)", async ({ browser }) => {
@@ -539,7 +540,7 @@ test.describe("stock documents (previews, no database)", () => {
     await expect(versionFact(page)).toHaveText("4", { timeout: 10_000 });
     await expect(savedNotice(page)).toBeInViewport();
     await expect(savedNotice(page)).toBeFocused();
-    await expect(page.getByLabel(PICKER)).not.toBeFocused();
+    await expect(page.getByRole("combobox", { name: PICKER })).not.toBeFocused();
     await ctx.close();
   });
 
@@ -656,7 +657,7 @@ test.describe("stock documents (previews, no database)", () => {
       return r.fulfill({ json: { ok: true, data: { itemId: id, trackBatches: id === A, baseUnitId: "u", batches: id === A ? [{ id: "bbbbbbbb-0000-4000-8000-000000000099", batchNo: "LB-9", expiryDate: null, qty: "4" }] : [] }, warnings: [] } });
     });
     await page.goto("/design/inventory/stock/write-off-new");
-    const picker = page.getByLabel("أضف صنفاً بالاسم أو الرمز أو الباركود");
+    const picker = page.getByRole("combobox", { name: PICKER });
     await expect(page.getByLabel(/^الكمية — /)).toHaveCount(2);
     await picker.fill("AAA");
     await picker.press("Enter");
@@ -690,7 +691,7 @@ test.describe("stock documents (previews, no database)", () => {
     test(`a second scan typed before the first lookup answers, its Enter ${when} that answer: both lines, in scan order (I-6)`, async ({ page }) => {
       const releaseA = await slowFirstLookup(page);
       await page.goto("/design/inventory/stock/write-off-new");
-      const picker = page.getByLabel("أضف صنفاً بالاسم أو الرمز أو الباركود");
+      const picker = page.getByRole("combobox", { name: PICKER });
       const qty = page.getByLabel(/^الكمية — /);
       await expect(qty).toHaveCount(2);
       await picker.fill("AAA");
@@ -708,7 +709,7 @@ test.describe("stock documents (previews, no database)", () => {
   test("count sheet: a second off-sheet scan typed before the first lookup answers is kept, both lines in scan order (I-6)", async ({ page }) => {
     const releaseA = await slowFirstLookup(page);
     await page.goto("/design/inventory/stock/count-sheet");
-    const picker = page.getByLabel("أضف صنفاً بالاسم أو الرمز أو الباركود");
+    const picker = page.getByRole("combobox", { name: PICKER });
     await expect(page.getByTestId("count-progress")).toBeVisible();
     await picker.fill("AAA");
     await picker.press("Enter");
