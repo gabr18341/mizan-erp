@@ -200,10 +200,24 @@ describe("QuantityInput", () => {
   it("normalizeQuantity turns Arabic-Indic digits and separators into Latin and drops junk", () => {
     expect(normalizeQuantity("٣٫٥")).toBe("3.5");
     expect(normalizeQuantity("۱۲")).toBe("12");
-    expect(normalizeQuantity("1,5")).toBe("1.5");
+    expect(normalizeQuantity("1,5")).toBe("1,5"); // R41: a comma is kept so it can be refused, never read as a point
     expect(normalizeQuantity("1.2.3")).toBe("1.23");
     expect(normalizeQuantity("abc7")).toBe("7");
     expect(normalizeQuantity("")).toBe("");
+  });
+  it("refuses an ASCII comma with an Arabic field error that says how to write the number (R41)", () => {
+    const out = html(h(QuantityInput, { label: "الكمية", value: "1,500", onChange: () => {} }));
+    expect(out).toContain('aria-invalid="true"');
+    expect(out).toContain("بلا فاصلة");
+    expect(html(h(QuantityInput, { label: "الكمية", value: "1500", onChange: () => {} }))).not.toContain("aria-invalid");
+  });
+  it("rejects more decimals than the unit allows, per unit (0 for pieces, 3 for kg)", () => {
+    expect(html(h(QuantityInput, { label: "الكمية", value: "2.5", decimals: 0, onChange: () => {} }))).toContain("aria-invalid=\"true\"");
+    expect(html(h(QuantityInput, { label: "الكمية", value: "2.5", decimals: 3, onChange: () => {} }))).not.toContain("aria-invalid");
+    expect(html(h(QuantityInput, { label: "الكمية", value: "2.5555", decimals: 3, onChange: () => {} }))).toContain("aria-invalid=\"true\"");
+  });
+  it("an explicit error from the server wins over the typed-text problem", () => {
+    expect(html(h(QuantityInput, { label: "الكمية", value: "1,5", error: "خطأ الخادم", onChange: () => {} }))).toContain("خطأ الخادم");
   });
   it("renders the number ltr with the decimal keypad and a unit name beside it", () => {
     const out = html(h(QuantityInput, { label: "الكمية", value: "2", onChange: () => {}, unit: "كرتونة" }));
@@ -223,10 +237,9 @@ describe("QuantityInput", () => {
 });
 
 describe("DateInput and DateRange", () => {
-  it("DateInput is a labelled date field, left-to-right, with min and max", () => {
-    const out = html(h(DateInput, { label: "التاريخ", value: "2026-12-03", onChange: () => {}, min: "2026-01-01", max: "2026-12-31" }));
-    expect(out).toContain('type="date"');
-    expect(out).toContain('min="2026-01-01"');
+  it("DateInput is a labelled field, left-to-right, showing day/month/year", () => {
+    const out = html(h(DateInput, { label: "التاريخ", value: "2026-12-03", onChange: () => {} }));
+    expect(out).toContain('value="03/12/2026"');
     expect(out).toContain('dir="ltr"');
   });
   it("isRangeInvalid: from after to is invalid; empty or equal is fine", () => {
@@ -236,7 +249,7 @@ describe("DateInput and DateRange", () => {
   });
   it("DateRange shows two fields and the invalid-range message under the end date", () => {
     const out = html(h(DateRange, { from: "2026-12-05", to: "2026-12-01", onChange: () => {}, fromLabel: "من", toLabel: "إلى", invalidMessage: "تاريخ البداية بعد النهاية" }));
-    expect(out.match(/type="date"/g)).toHaveLength(2);
+    expect(out.match(/placeholder=/g)).toHaveLength(2);
     expect(out).toContain("تاريخ البداية بعد النهاية");
     expect(out).toContain('aria-invalid="true"');
   });
