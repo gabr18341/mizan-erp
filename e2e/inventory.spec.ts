@@ -89,6 +89,20 @@ async function startItem(page: Page, companyUrl: string, code: string, name: str
 // Cost words, keys and the known figure: none may appear anywhere for a member without inventory.cost.view.
 const COST_LEAK = /avg_cost|last_cost|stock_value|cost_base|avgCost|lastCost|stockValue|متوسط التكلفة|آخر تكلفة|1180\.5|1,180\.5/;
 
+// Windows-1252 maps 0x80-0x9F to these characters; everything else up to 0xFF is itself.
+const CP1252 = "\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178";
+function fromWindows1252(text: string): string {
+  const bytes: number[] = [];
+  for (const ch of text) {
+    const code = ch.codePointAt(0)!;
+    const i = CP1252.indexOf(ch);
+    if (i >= 0) bytes.push(0x80 + i);
+    else if (code <= 0xff) bytes.push(code);
+    else return text; // a real character outside Windows-1252: the body was already decoded correctly
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
 test.describe("inventory catalog screens (no database needed)", () => {
   test("bulk price update: the unknown-outcome guard survives closing and reopening the dialog, and is lifted only by the review confirmation (N-2)", async ({ page }) => {
     await page.goto("/design/inventory/price-lists?bulk=uncertain");
@@ -297,9 +311,9 @@ test.describe("inventory catalog flows (need the database)", () => {
       if (!/html|json|x-component|text\/plain/.test(type)) return;
       // a flight (RSC) response is recognised by its content type AND by the request that asked for it (the RSC header or the _rsc parameter)
       const rsc = /text\/x-component/.test(type) && (r.request().headers()["rsc"] === "1" || /[?&]_rsc=/.test(r.url()));
-      // a flight response carries no charset, so the browser's devtools protocol hands the body over decoded as Latin-1 (Arabic arrives as
-      // mojibake: the old "blind" capture). When every character is one byte, the bytes are re-read as UTF-8.
-      pending.push(r.text().then((text) => ({ url: r.url(), type, body: /^[\u0000-\u00ff]*$/.test(text) ? Buffer.from(text, "latin1").toString("utf8") : text, rsc })));
+      // a flight response carries no charset, so the body arrives decoded as Windows-1252 (Arabic as mojibake: the old "blind" capture);
+      // when the text is made only of such characters, the bytes are re-read as UTF-8
+      pending.push(r.text().then((text) => ({ url: r.url(), type, body: fromWindows1252(text), rsc })));
     });
     await cashier.goto(`${company}/inventory/items`);
     await expect(cashier.getByText("صنف للتكلفة")).toBeVisible();
