@@ -41,6 +41,8 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const [{ screen }, sp, jar] = await Promise.all([params, searchParams, cookies()]);
   // a change saved elsewhere, as the next read sees it (the preview e2e sets this cookie after the page loaded)
   const changed = jar.get("mz-preview-changed")?.value === "1";
+  // ?stallMs=: the editors' re-read stall time, shorter than the shared 60 s, so the preview e2e can see it (M4-2)
+  const stallMs = typeof sp.stallMs === "string" && /^\d{3,5}$/.test(sp.stallMs) ? Number(sp.stallMs) : undefined;
   const cost = await getTranslations("inventoryCost.opening");
   const costLabels = { unitCost: cost("unitCost"), value: cost.raw("value") as string };
   const linesOf = (d: typeof sampleTransferDraft) => toEditorLines(d.lines, sampleNames, "ar");
@@ -59,7 +61,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     }),
     "transfer-draft": () => TransferDocView({ ctx, doc: changed ? sampleTransferDraftChanged : sampleTransferDraft, names: sampleNames, warehouses: sampleWarehouses, destinations: sampleWarehouses, approvers: [],
       // ?saveOk=1: the editor's save answers «saved» (3 s later) instead of calling the server; the cookie decides what the re-read holds
-      preview: { actions: sp.sendStale === "1" ? { sendStale: true } : undefined, editor: sp.saveOk === "1" ? { saveAs: sampleTransferDraft.number } : undefined } }),
+      preview: { actions: sp.sendStale === "1" ? { sendStale: true } : undefined, editor: sp.saveOk === "1" ? { saveAs: sampleTransferDraft.number, stallMs } : undefined } }),
     "transfer-receive": () => TransferDocView({
       ctx: storeCtx, doc: sampleTransferSent, names: sampleNames, warehouses: [], destinations: [], approvers: sampleApprovers.slice(0, 1),
       preview: { actions: sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : undefined },
@@ -76,7 +78,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     "write-off-new": () => WriteOffNewView({ ctx, warehouses: sampleWarehouses, defaultWarehouseId: W.main,
       initial: { warehouseId: W.main, reason: "expired", note: "", lines: toEditorLines(sampleWriteOffDraft.lines, sampleNames, "ar", "expired") } }),
     "write-off-draft": () => WriteOffDocView({ ctx: as === "store" ? { ...storeCtx, branch: null, accessible: new Set([sampleWriteOffDraft.branchId]) } : ctx, doc: changed ? sampleWriteOffDraftChanged : sampleWriteOffDraft, names: sampleNames, warehouses: sampleWarehouses, approvers: sampleApprovers,
-      preview: { approval: sp.approval === "1" ? "post" : undefined, stale: sp.stale === "1" }, editorPreview: sp.saveOk === "1" ? { saveAs: sampleWriteOffDraft.number } : undefined }),
+      preview: { approval: sp.approval === "1" ? "post" : undefined, stale: sp.stale === "1" }, editorPreview: sp.saveOk === "1" ? { saveAs: sampleWriteOffDraft.number, stallMs } : undefined }),
     "write-off-posted": () => WriteOffDocView({ ctx, doc: sampleWriteOffPosted, names: sampleNames, warehouses: [], approvers: sampleApprovers, preview: { replayed: sp.replayed === "1" } }),
     "write-off-reversed": () => WriteOffDocView({ ctx, doc: sampleWriteOffReversed, names: sampleNames, warehouses: [], approvers: [] }),
     reversal: () => WriteOffDocView({ ctx, doc: sampleReversal, names: sampleNames, warehouses: [], approvers: [] }),

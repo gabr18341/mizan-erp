@@ -2,9 +2,10 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useCallback, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import { usePendingStall } from "@/components/ui/use-pending-stall";
 import type { FormEvent } from "react";
-import { ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
@@ -32,8 +33,9 @@ export type WriteOffDraftValues = { id?: string; warehouseId: string; reason: Ad
  */
 export function WriteOffEditor({ companyId, warehouses, branchNames, initial, canSave, preview }: {
   companyId: string; warehouses: WarehouseOption[]; branchNames: Record<string, string>; initial: WriteOffDraftValues; canSave: boolean;
-  /** Design previews: `saveAs` answers a save «saved» (PREVIEW_SAVE_MS later) with this number instead of calling the server. */
-  preview?: { problems?: Record<string, LineProblem>; errors?: DocErrors; saveAs?: string };
+  /** Design previews: `saveAs` answers a save «saved» (PREVIEW_SAVE_MS later) with this number instead of calling the server;
+   *  `stallMs` shortens the stall time of the re-read. */
+  preview?: { problems?: Record<string, LineProblem>; errors?: DocErrors; saveAs?: string; stallMs?: number };
 }) {
   const t = useTranslations("inventory.stock.writeOffs");
   const tc = useTranslations("inventory.stock.common");
@@ -48,11 +50,13 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
   // the re-read (or the move to the new document) that follows a save: until it is in, entry waits, so nothing typed meanwhile is
   // dropped by the remount it causes (round 3 minor 2)
   const [rereading, startReread] = useTransition();
-  const busy = pending || rereading;
+  // a re-read that never answers (a stalled line) must not hold entry forever: after the shared stall time entry is released and the
+  // page says it could not refresh, with a reload; the save itself was confirmed (M4-2)
+  const rereadStalled = usePendingStall(rereading, undefined, preview?.stallMs);
+  const busy = pending || (rereading && !rereadStalled);
   const pickerRef = useRef<HTMLInputElement>(null);
-  const focusPicker = useCallback(() => pickerRef.current?.focus(), []);
-  // the confirmation and the picker's focus outlast the remount (R3-1, round 3 minor 1)
-  const own = useOwnSave(busy, focusPicker);
+  // the confirmation, the focus and the scroll to it outlast the remount (R3-1, round 3 minor 1, M4-1)
+  const own = useOwnSave(busy, pickerRef);
   const wh = warehouses.find((w) => w.id === v.warehouseId);
   const head = writeOffHead;
   const savedSig = docSignature(head(initial), initial.lines);
@@ -110,6 +114,7 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
         </Stack>
       </Card>
       <ErrorAlert error={errors.form} />
+      {rereadStalled ? <Alert tone="warning" action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</Alert> : null}
       {canSave ? (
         <StickyBar>
           <Row><Button variant="primary" type="submit" pending={busy} pendingLabel={t("saving")} disabled={v.lines.length === 0}>{t("save")}</Button></Row>

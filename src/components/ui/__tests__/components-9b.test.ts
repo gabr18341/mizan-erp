@@ -160,6 +160,9 @@ describe("LiveStatus: a polite status line that stays in the page (R3-1)", () =>
   it("is in the page even when empty, so a message put into it later is announced once", () => {
     expect(html(h(LiveStatus, {}))).toBe('<p class="mz-body mz-live" role="status" aria-live="polite"></p>');
   });
+  it("can take focus from a script only (tabIndex -1), never from Tab (M4-1)", () => {
+    expect(html(h(LiveStatus, { focusable: true }))).toBe('<p class="mz-body mz-live" role="status" aria-live="polite" tabindex="-1"></p>');
+  });
   it("shows its message", () => {
     expect(html(h(LiveStatus, {}, "حُفظت المسودة ADJ-MAIN-12."))).toBe('<p class="mz-body mz-live" role="status" aria-live="polite">حُفظت المسودة ADJ-MAIN-12.</p>');
   });

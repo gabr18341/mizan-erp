@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { LiveStatus } from "@/components/ui/states";
 
@@ -14,13 +14,17 @@ import { LiveStatus } from "@/components/ui/states";
 // What must outlast that remount lives here, outside the keyed editor (R3-1): the confirmation of my own save («حُفظت المسودة …»,
 // shown by <DraftSavedNotice/>), and the request to give the item picker focus again once the re-read is in (round 3 minor 1).
 type Report = (current: string, saved: string) => void;
+type Refocus = "picker" | "status" | null;
 type Scope = {
   dirty: boolean; report: Report; release: () => void;
   notice: string | null; setNotice: (message: string | null) => void;
-  refocus: boolean; requestRefocus: () => void; refocused: () => void;
+  /** Where focus goes once my save's re-read is in (decided when the save succeeded, kept across the remount). */
+  refocus: Refocus; requestRefocus: (to: Exclude<Refocus, null>) => void; refocused: () => void;
+  /** The confirmation's status line, to scroll it into view and to focus it on a touch screen (M4-1). */
+  statusRef: RefObject<HTMLParagraphElement | null>;
 };
 const noop = () => {};
-const Ctx = createContext<Scope>({ dirty: false, report: noop, release: noop, notice: null, setNotice: noop, refocus: false, requestRefocus: noop, refocused: noop });
+const Ctx = createContext<Scope>({ dirty: false, report: noop, release: noop, notice: null, setNotice: noop, refocus: null, requestRefocus: noop, refocused: noop, statusRef: { current: null } });
 
 type Last = { version: string; current: string; saved: string } | null;
 
@@ -45,7 +49,8 @@ export function DraftScope({ version, children }: { version: string; children: R
   const [dirty, setDirty] = useState(false);
   const [discarded, setDiscarded] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [refocus, setRefocus] = useState(false);
+  const [refocus, setRefocus] = useState<Refocus>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   const versionRef = useRef(version);
   // the version the editor's next report belongs to: layout effects run before every passive effect of the same commit
   useLayoutEffect(() => { versionRef.current = version; }, [version]);
@@ -61,9 +66,9 @@ export function DraftScope({ version, children }: { version: string; children: R
   }, []);
   // an editor that goes away (the draft was sent or cancelled) leaves nothing unsaved behind; `last` is kept for a remount
   const release = useCallback(() => setDirty(false), []);
-  const requestRefocus = useCallback(() => setRefocus(true), []);
-  const refocused = useCallback(() => setRefocus(false), []);
-  const value = useMemo(() => ({ dirty, report, release, notice, setNotice, refocus, requestRefocus, refocused }), [dirty, report, release, notice, refocus, requestRefocus, refocused]);
+  const requestRefocus = useCallback((to: Exclude<Refocus, null>) => setRefocus(to), []);
+  const refocused = useCallback(() => setRefocus(null), []);
+  const value = useMemo(() => ({ dirty, report, release, notice, setNotice, refocus, requestRefocus, refocused, statusRef }), [dirty, report, release, notice, refocus, requestRefocus, refocused]);
   return (
     <Ctx.Provider value={value}>
       {discarded ? <Alert tone="warning">{tc("editsDiscarded")}</Alert> : null}
@@ -82,23 +87,52 @@ export function useReportDraft(current: string, saved: string) {
   useEffect(() => release, [release]);
 }
 
+/** True when the page is driven by a mouse or trackpad (a scanner too): there, focusing the search box opens no on-screen keyboard. */
+const finePointer = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: fine)").matches === true;
+const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+
 /**
  * The editor's side of its own save: `saved(message)` shows the confirmation (outside the editor, so the remount that the re-read
- * causes does not wipe it) and asks for the picker's focus back; `clear()` before a new attempt. Once the editor is not busy any more
- * (the save and its re-read are done, in this editor or in the one the re-read mounted), `focus` is called once.
+ * causes does not wipe it); `clear()` before a new attempt. Once the editor is not busy any more (the save and its re-read are done,
+ * in this editor or in the one the re-read mounted), once (M4-1):
+ * - focus returns to the item picker when the device has a fine pointer or the picker was the last field used before the save (the
+ *   next scan lands there); otherwise (a touch phone) to the confirmation, so no keyboard opens. Focus is moved only if it is not
+ *   somewhere else the person went meanwhile (the page body or inside the editor), and without scrolling;
+ * - the confirmation is scrolled into view when it is outside the viewport (smoothly, unless reduced motion is asked for).
  */
-export function useOwnSave(busy: boolean, focus: () => void) {
-  const { setNotice, refocus, requestRefocus, refocused } = useContext(Ctx);
+export function useOwnSave(busy: boolean, picker: RefObject<HTMLInputElement | null>) {
+  const { setNotice, refocus, requestRefocus, refocused, statusRef } = useContext(Ctx);
+  // the last field used (buttons such as «احفظ المسودة» do not count) was the picker
+  const pickerWasLast = useRef(false);
   useEffect(() => {
-    if (refocus && !busy) { focus(); refocused(); }
-  }, [refocus, busy, focus, refocused]);
+    const onFocusIn = (e: FocusEvent) => { if (!(e.target instanceof HTMLButtonElement)) pickerWasLast.current = e.target === picker.current; };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, [picker]);
+  useEffect(() => {
+    if (!refocus || busy) return;
+    const status = statusRef.current;
+    const box = picker.current;
+    const active = document.activeElement;
+    const editor = box?.closest("form");
+    if (!active || active === document.body || (editor && editor.contains(active))) {
+      if (refocus === "picker" && box && !box.disabled) box.focus({ preventScroll: true });
+      else status?.focus({ preventScroll: true });
+    }
+    if (status && status.textContent) {
+      const r = status.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > window.innerHeight) status.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+    }
+    refocused();
+  }, [refocus, busy, picker, statusRef, refocused]);
   return useMemo(() => ({
-    saved: (message: string) => { setNotice(message); requestRefocus(); },
+    saved: (message: string) => { setNotice(message); requestRefocus(finePointer() || pickerWasLast.current ? "picker" : "status"); },
     clear: () => setNotice(null),
   }), [setNotice, requestRefocus]);
 }
 
 /** My own save's confirmation: place it next to the keyed editor, never inside it. Always mounted, so it is announced once. */
 export function DraftSavedNotice() {
-  return <LiveStatus>{useContext(Ctx).notice}</LiveStatus>;
+  const { notice, statusRef } = useContext(Ctx);
+  return <LiveStatus statusRef={statusRef} focusable>{notice}</LiveStatus>;
 }

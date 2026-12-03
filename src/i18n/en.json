@@ -1435,7 +1435,9 @@
         "saveFirst": "Save your changes first: what is on screen differs from the saved draft, and the action works on the saved one.",
         "otherBranchWarehouse": "A warehouse of another branch",
         "latestOnly": "Showing the latest {count} documents only.",
-        "editsDiscarded": "The draft changed on the server (saved here or in another session), so it now shows what is saved. Your unsaved edits to it were discarded — type again what you still need."
+        "editsDiscarded": "The draft changed on the server (saved here or in another session), so it now shows what is saved. Your unsaved edits to it were discarded — type again what you still need.",
+        "rereadStalled": "The page could not refresh after the save, so what you see may not be what is stored. Reload the page before you edit or save again.",
+        "reload": "Reload the page"
       },
       "approval": {
         "approver": "Approver",
