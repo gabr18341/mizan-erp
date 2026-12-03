@@ -124,6 +124,13 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
     }
   }
 
+  /** A new row, and its first field takes focus (in cards the new card appears above the button). */
+  function addRow() {
+    const n = rows.length + 1;
+    setRows((cur) => [...cur, blank(cur[cur.length - 1]?.warehouseCode ?? first)]);
+    setTimeout(() => focusLabelled(`${t("warehouseCode")} — ${t("rowN", { n })}`), 0);
+  }
+
   const cell = (r: OpeningDraft, i: number, field: string) => {
     const c = client[`${i + 1}.${field}`];
     if (c) return c === "required" ? te("field.required") : c === "invalid" ? tc("problems.qty") : quantityMessage(c as Exclude<QuantityProblem, null>, ui.quantity, field === "unit_cost" ? OPENING_COST_DECIMALS : OPENING_QTY_DECIMALS);
@@ -240,7 +247,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
           {fromFile ? (
             <Row><Button onClick={() => { setFromFile(null); setRows([blank(first)]); setCheck(null); }}>{t("backToGrid")}</Button></Row>
           ) : (
-            <Row><Button onClick={() => setRows((cur) => [...cur, blank(cur[cur.length - 1]?.warehouseCode ?? first)])} disabled={rows.length >= OPENING_ROWS_CAP}>{t("addRow")}</Button></Row>
+            <Row><Button onClick={addRow} disabled={rows.length >= OPENING_ROWS_CAP}>{t("addRow")}</Button></Row>
           )}
           {check?.signature === signature && check.valid ? (
             <Alert tone="success">{t("valid", { rows: check.rows, items: check.items })} {check.entryDate ? `(${fmtIsoDate(check.entryDate)})` : ""}</Alert>
@@ -265,4 +272,10 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
       </ConfirmDialog>
     </Stack>
   );
+}
+
+/** Focuses the control a visible label names (the labels of a grid's cells are hidden, but they name their control). */
+function focusLabelled(text: string) {
+  const label = [...document.querySelectorAll("label")].find((l) => l.textContent === text);
+  (label?.control as HTMLElement | null | undefined)?.focus();
 }

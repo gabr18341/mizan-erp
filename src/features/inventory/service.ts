@@ -1,6 +1,7 @@
 import "server-only";
 import Decimal from "decimal.js";
 import { fail, ok } from "@/lib/actions/result";
+import { parseQuantity } from "@/lib/money/numerals";
 import type { ActionResult } from "@/lib/actions/result";
 import { scaleLabelRejected } from "@/lib/inventory/ean13";
 import { subtreeIds } from "@/lib/inventory/category-tree";
@@ -327,8 +328,17 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     },
 
     // ---------------------------------------------------------------- opening stock
-    validateOpening: (i: OpeningValidateInput): Res => repo.openingStockValidate(i.companyId, openingRows(i.rows)),
-    applyOpening: (i: OpeningApplyInput): Res => repo.openingStockApply(i.companyId, { request_id: i.requestId, rows: openingRows(i.rows) }),
+    validateOpening(i: OpeningValidateInput): Res {
+      const errors = openingDecimals(i.rows);
+      // answered in the RPC's own shape, so the screen marks the rows the same way
+      if (errors.length) return Promise.resolve(ok({ valid: false, errors, rows: i.rows.length, items: 0, entry_date: null, truncated: false }));
+      return repo.openingStockValidate(i.companyId, openingRows(i.rows));
+    },
+    applyOpening(i: OpeningApplyInput): Res {
+      const errors = openingDecimals(i.rows);
+      if (errors.length) return Promise.resolve(fail("VALIDATION_FAILED", { errors }));
+      return repo.openingStockApply(i.companyId, { request_id: i.requestId, rows: openingRows(i.rows) });
+    },
     undoOpening: async (i: OpeningUndoInput): Res => doneIf(await repo.openingStockUndo(i.companyId, i.openingId, i.reason), i.openingId, ["undone"]),
   };
 }
@@ -344,6 +354,16 @@ function doneIf(res: ActionResult<Json>, id: string, statuses: string[]): Action
 const plainDecimal = (d: Decimal) => d.toFixed().replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 
 /** Empty optional cells are left out (the RPC reads a present key as given). */
+/**
+ * R47: opening quantities keep 3 decimals for every unit until O22 (the RPC itself allows 6). Only that rule is checked here,
+ * per row (rows from 1, as the RPC names them); a malformed number is left to the RPC to name.
+ */
+function openingDecimals(rows: OpeningValidateInput["rows"]): { row: number; field: string; code: string }[] {
+  return rows.flatMap((r, i) => {
+    const q = parseQuantity(r.qty, { decimals: 3 });
+    return !q.ok && q.problem === "decimals" ? [{ row: i + 1, field: "qty", code: "decimals" }] : [];
+  });
+}
 function openingRows(rows: OpeningValidateInput["rows"]): Json {
   return rows.map((r) => compact({
     warehouse_code: r.warehouse_code, item_code: r.item_code, unit: r.unit, qty: r.qty, unit_cost: r.unit_cost,

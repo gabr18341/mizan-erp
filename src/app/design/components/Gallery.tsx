@@ -56,6 +56,8 @@ export function Gallery() {
   const [picked, setPicked] = useState("");
   const [qty, setQty] = useState("2");
   const [qtyUnit, setQtyUnit] = useState("p");
+  const [lineQty, setLineQty] = useState("12");
+  const [lineUnit, setLineUnit] = useState("p");
   const [submits, setSubmits] = useState(0);
   const [docDate, setDocDate] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -120,6 +122,21 @@ export function Gallery() {
             ]}
           />
           <Pagination firstHref="#first" nextHref="#next" firstLabel="العودة إلى الأول" nextLabel="الصفحة التالية" />
+        </Stack>
+      </Card>
+
+      <Card>
+        <Stack>
+          <Heading>جدول قابل للتحرير (gridFrom)</Heading>
+          <Text variant="meta">editable: لكل صندوق حد أدنى على الصندوق نفسه (size: s، m، l، xl، date، qty). gridFrom يحدد العرض الذي يصير منه الجدول شبكة: md 1024، lg 1280، xl 1440؛ وتحته بطاقات. qty: الكمية فوق وحدتها.</Text>
+          <DataTable editable gridFrom="md" label="سطور مثال" rows={[{ id: "1", name: "سكر الأمل 1 كيلو" }]} rowKey={(r) => r.id}
+            columns={[
+              { key: "name", header: "الصنف", kind: "name", cell: (r) => r.name },
+              { key: "qty", header: "الكمية", size: "qty", cell: () => (
+                <QuantityInput labelHidden label="الكمية — سكر الأمل" value={lineQty} onChange={setLineQty} units={[{ value: "p", label: "حبة" }, { value: "c", label: "كرتونة" }]} unitValue={lineUnit} onUnitChange={setLineUnit} unitLabel="الوحدة — سكر الأمل" decimals={3} messages={ui.quantity} />
+              ) },
+              { key: "note", header: "ملاحظة", size: "l", cell: () => <TextInput labelHidden label="ملاحظة — سكر الأمل" value="" onChange={() => {}} /> },
+            ]} />
         </Stack>
       </Card>
 

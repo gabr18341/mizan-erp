@@ -104,7 +104,7 @@ localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }
 - `ApprovalDialog` gained `approver?: { label, options, value, onChange, error?, emptyMessage? }` (who approves; no option shows
   `emptyMessage` and turns approving off) and `children` (what is being approved, shown before the PIN). `FormDialog` gained
   `submitDisabled?` (default off: unchanged markup).
-- `DataTable` column `size?: "s"|"m"|"l"|"xl"|"date"` (the width the box in that column keeps in an `editable` table from 1200px; set on the box, not the cell — R48; below 1200px editable tables are cards) and
+- `DataTable` column `size?: "s"|"m"|"l"|"xl"|"date"|"qty"` (the floor of the box in that column of an `editable` table: its control's room plus 40px, set on the box, never on the cell — R48; `qty` is a quantity over its unit select) and `gridFrom?: "md"|"lg"|"xl"` (an editable table is a grid from 1024 / 1280 (default) / 1440 px and cards below; pick the width where its floors leave ≥40px spare, `e2e/editable-widths.spec.ts` measures it; gallery: «جدول قابل للتحرير») and
   `mobileOnly?` (a line title shown only in the phone's cards).
 - **Behaviour changes of shared components (9b):** `DateInput` (m5-1, below) now returns focus to the calendar button after a pick
   and its hidden native input is uncontrolled; `Field`/inputs/`QuantityInput`/`DateInput` gained `labelHidden`; `DataTable` gained

@@ -244,8 +244,9 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, expecte
                 <Row>
                   <Button variant="primary" onClick={() => void save()} pending={pending} pendingLabel={t("saving")} disabled={unsaved === 0}>{t("save")}</Button>
                   {unsaved ? <Text variant="meta" as="span">{t("unsaved", { count: unsaved })}</Text> : null}
-                  <Button onClick={askSubmit}>{t("submit")}</Button>
-                  <Button variant="danger" onClick={() => setDialog("cancel")}>{t("cancel")}</Button>
+                  {/* they wait for a save in flight: its result decides what is sent (minor 2) */}
+                  <Button onClick={askSubmit} disabled={pending}>{t("submit")}</Button>
+                  <Button variant="danger" onClick={() => setDialog("cancel")} disabled={pending}>{t("cancel")}</Button>
                 </Row>
               </StickyBar>
             ) : null}

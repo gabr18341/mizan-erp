@@ -348,7 +348,16 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 @media (min-width: 1024px) {
   .mz-table:not(.mz-table--edit) td.mz-col-mobile, .mz-table:not(.mz-table--edit) th.mz-col-mobile { display: none; }
 }
+/* Small phones (360px): an editable card gives its boxes 16px more (the batch option «LB-2611 · تنتهي 31/03/2027» fits). */
+@media (max-width: 400px) { .mz-table--cards.mz-table--edit tr { padding-inline: var(--space-2); } }
 /* Cards up to the grid's width (the phone's rules): lg tables below 1280px, xl tables below 1440px. */
+/* A wide table's card from 1024 lays its fields out in columns, label over field, so a row is not a tall single column (opening). */
+@media (min-width: 1024px) and (max-width: 1439px) {
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: var(--space-2) var(--space-4); align-items: end; }
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: var(--space-1); }
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td.mz-col-name { grid-column: 1 / -1; }
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td.mz-actions-cell { align-items: flex-start; }
+}
 @media (min-width: 1024px) and (max-width: 1279px) {
   .mz-table--cards.mz-table--grid-lg, .mz-table--cards.mz-table--grid-lg tbody, .mz-table--cards.mz-table--grid-lg tr, .mz-table--cards.mz-table--grid-lg td { display: block; }
   .mz-table--cards.mz-table--grid-lg thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -320,6 +320,9 @@
       },
       "expiry_date": {
         "conflict": "This batch has another expiry date"
+      },
+      "qty": {
+        "decimals": "At most 3 decimal places"
       }
     }
   },

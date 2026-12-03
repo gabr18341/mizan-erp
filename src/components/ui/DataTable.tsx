@@ -16,7 +16,9 @@ export type Column<T> = {
   cellTestId?: (row: T) => string | undefined;
   /** `bad` marks a cell with a problem (red). */
   cellTone?: (row: T) => "bad" | undefined;
-  /** In an `editable` table: the width the column keeps from tablet up (`s` 104, `m` 120, `l` 150, `date` 190 px). */
+  /** In an `editable` table: the floor of the box in this column from 1024px (rem, on the box): `s` a number or code, `m` a short
+   *  select, `l` a select with words or a number with its unit name, `xl` the batch select, `date` a date and its picker,
+   *  `qty` a quantity over its unit select. Values in src/styles/app.css (R48). */
   size?: "s" | "m" | "l" | "xl" | "date" | "qty";
   /** Shown only in the phone's cards (a line's title such as «السطر 3»), not as a column on wider screens. */
   mobileOnly?: boolean;

@@ -495,7 +495,8 @@ export const stockRepo = {
     const db = await createServerClient();
     const head = await db.from("stock_counts").select("warehouse_id,status").eq("company_id", companyId).eq("id", countId).maybeSingle();
     if (head.error) readFailed("stock_counts", head.error);
-    if (!head.data) return null;
+    // book quantities are read only once the count is sent for review (blind counting): not even fetched before (m-h)
+    if (!head.data || head.data.status !== "submitted") return null;
     const lines = await allPages((from, to) => db.from("stock_count_lines").select("id,item_id,batch_id,book_qty_at_start,counted_qty")
       .eq("company_id", companyId).eq("count_id", countId).order("line_no").range(from, to), "stock_count_lines");
     return { status: head.data.status, warehouseId: head.data.warehouse_id, lines: lines.map((l) => ({ id: l.id, itemId: l.item_id, batchId: l.batch_id, bookQty: plain(l.book_qty_at_start) ?? "0", countedQty: plain(l.counted_qty) })) };
