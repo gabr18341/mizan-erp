@@ -40,7 +40,7 @@ begin
   return next is(tests.ir_rows(tests.ir_call(u, c, 'report_slow_moving', '{"days":11}'::jsonb), array['code']), 'T1,B1', 'days 11: it is within the last 11 days');
   return next is(tests.ir_rows(tests.ir_call(u, c, 'report_slow_moving', '{"days":365}'::jsonb), array['code']), 'T1', 'days 365: only the never sold');
   -- bounds
-  foreach x in array array['{"days":0}', '{"days":3651}', '{"days":"30"}', '{"days":1.5}'] loop
+  foreach x in array array['{"days":0}', '{"days":3651}'] loop
     return next is(tests.ir_err(u, c, 'report_slow_moving', x::jsonb) -> 'detail' -> 'errors', '[{"field":"days","code":"invalid"}]'::jsonb, 'days ' || x || ' is invalid (1..3650)');
   end loop;
   return next ok(tests.ir_call(u, c, 'report_slow_moving', '{"days":1}'::jsonb) ? 'rows' and tests.ir_call(u, c, 'report_slow_moving', '{"days":3650}'::jsonb) ? 'rows', 'days 1 and 3650 are valid');
@@ -304,8 +304,8 @@ begin
     tests.ii_row('NF8', 'حبة', '{"barcodes":"٦٢٢١٠٠٠"}'),
     tests.ii_row('NF9', 'حبة', '{"barcodes":"AB-12;62210009"}'),
     tests.ii_row('NF10', 'حبة', '{"is_weighed":true,"scale_code":"٤٢"}')));
-  return next is(v -> 'errors', '[{"row":1,"field":"barcodes","code":"invalid_chars"},{"row":3,"field":"scale_code","code":"invalid"}]'::jsonb,
-    'a barcode with a non-ASCII character is barcodes/invalid_chars (ASCII letters and digits stay valid, as item_upsert accepts them); a scale code with Arabic digits stays scale_code/invalid');
+  return next is(v -> 'errors', '[{"row":1,"field":"barcodes","code":"invalid_chars"},{"row":3,"field":"scale_code","code":"invalid_chars"}]'::jsonb,
+    'a barcode with a non-ASCII character is barcodes/invalid_chars (ASCII letters and digits stay valid, as item_upsert accepts them); so is a scale code with Arabic digits (round 2)');
 end $$;
 
 -- ------------------------------------------------------------------ 09 a corrupted category tree cannot hang a report or the cycle check

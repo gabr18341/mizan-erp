@@ -46,7 +46,8 @@
 #      (e) (R39 I-2) the three-node race: C under B exists, A is moved under C while B is moved under A: the row locks do not meet, only the
 #      company-wide category lock stops the second (cycle); shown red by removing the lock (both commit and the tree has a cycle),
 #      (f) (R39 m-2) item_upsert into a category racing its deactivation, the item_upsert paused between its check and its insert: the
-#      deactivation waits for the row lock the check took and is refused IN_USE has_items (without it the item lands in an inactive category).
+#      deactivation waits for the row lock the check took and is refused IN_USE has_items (without it the item lands in an inactive category),
+#      (g) (R39 round 2, I-A) the item import vs the deactivation of the unit or category it names, in both orders (unit and category).
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1224,3 +1225,57 @@ grep -q IN_USE "$T/f2.err" && grep -q has_items "$T/f2.err" || fail "13f: the de
 [ "$("${P[@]}" -c "select is_active from public.item_categories where id = '$FK'")" = "t" ] || fail "13f: the category must still be active"
 [ "$("${P[@]}" -c "select count(*) from public.items where company_id = '$IC' and code = 'IM6' and category_id = '$FK'")" = "1" ] || fail "13f: the item must exist in the category"
 echo "ok - 13f: item_upsert into a category vs its deactivation: the deactivation waits for the item and is refused (IN_USE has_items), no active item in an inactive category"
+# 13g. (R39 round 2, I-A) the IMPORT vs the deactivation of the unit or category it names, in both orders. The import locks the rows it
+# references FOR SHARE after its row checks, and counts the inactive ones ABOVE the lock (a filter inside the locked subquery is pushed below
+# the lock by the planner, so no active row is ever locked and neither order is protected: shown red against that text).
+#  (1) the deactivation holds the row first: the import waits for it, then sees `inactive` and writes nothing;
+#  (2) the import is paused before its first item insert, the deactivation arrives: it waits, then finds the item (IN_USE has_items).
+"${P[@]}" <<'SQL' || fail "13g fixture"
+create or replace function public.zz_pause_item() returns trigger language plpgsql as $f$
+begin
+  if current_setting('zz.pause_item', true) = '1' then perform pg_sleep(1.5); end if;
+  return new;
+end $f$;
+drop trigger if exists zz_pause_item on public.items;
+create trigger zz_pause_item before insert on public.items for each row execute function public.zz_pause_item();
+SQL
+# G13_ALL=1 reports every failing case instead of stopping at the first (used to show all four red against the old text)
+g13f() { if [ -n "${G13_ALL:-}" ]; then echo "RED: $1"; else fail "$1"; fi; }
+g13() {   # $1 = u | c, $2 = 1 | 2 (the order), $3 = name
+  local kind=$1 ord=$2 nm=$3 ref id code="IG$1$2" row deact
+  "${P[@]}" -c "delete from private.rate_hits where key like 'c:$IC:%'" >/dev/null
+  if [ "$kind" = u ]; then
+    id=$("${P[@]}" -c "$ICLAIMS select public.unit_upsert('$IC', jsonb_build_object('name_ar','$nm')) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+    row="jsonb_build_object('code','$code','name_ar','x','base_unit','$nm')"
+    deact="public.unit_upsert('$IC', jsonb_build_object('id','$id','is_active',false))"
+  else
+    id=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('name_ar','$nm')) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+    row="jsonb_build_object('code','$code','name_ar','x','base_unit','حبة','category','$nm')"
+    deact="public.item_category_upsert('$IC', jsonb_build_object('id','$id','is_active',false))"
+  fi
+  [ -n "$id" ] || { g13f "13g($kind$ord): fixture row"; return 0; }
+  local imp="public.import_items_apply('$IC', jsonb_build_array($row))"
+  rm -f "$T"/g1.* "$T"/g2.*
+  if [ "$ord" = 1 ]; then
+    "${P[@]}" -c "begin; $ICLAIMS select $deact::text; select pg_sleep(1.5); commit;" >"$T/g1.out" 2>"$T/g1.err" & p1=$!
+    sleep 0.4
+    "${P[@]}" -c "begin; $ICLAIMS select $imp::text; commit;" >"$T/g2.out" 2>"$T/g2.err" & p2=$!
+    wait $p1; r1=$?; wait $p2; r2=$?
+    [ $r1 -eq 0 ] && [ $r2 -ne 0 ] || { g13f "13g($kind$ord): the deactivation (first) must win and the import be refused (exit $r1/$r2): $(cat "$T/g1.err" "$T/g2.err")"; return 0; }
+    grep -q inactive "$T/g2.err" || { g13f "13g($kind$ord): the import should be refused rows/inactive: $(cat "$T/g2.err")"; return 0; }
+    [ "$("${P[@]}" -c "select count(*) from public.items where company_id = '$IC' and code = '$code'")" = "0" ] || { g13f "13g($kind$ord): no item may be written"; return 0; }
+  else
+    "${P[@]}" -c "begin; $ICLAIMS select set_config('zz.pause_item', '1', true); select $imp::text; commit;" >"$T/g1.out" 2>"$T/g1.err" & p1=$!
+    sleep 0.6
+    "${P[@]}" -c "begin; $ICLAIMS select $deact::text; commit;" >"$T/g2.out" 2>"$T/g2.err" & p2=$!
+    wait $p1; r1=$?; wait $p2; r2=$?
+    [ $r1 -eq 0 ] && [ $r2 -ne 0 ] || { g13f "13g($kind$ord): the import (first) must win and the deactivation be refused (exit $r1/$r2): $(cat "$T/g1.err" "$T/g2.err")"; return 0; }
+    grep -q IN_USE "$T/g2.err" && grep -q has_items "$T/g2.err" || { g13f "13g($kind$ord): the deactivation should be IN_USE has_items: $(cat "$T/g2.err")"; return 0; }
+    [ "$("${P[@]}" -c "select count(*) from public.items where company_id = '$IC' and code = '$code'")" = "1" ] || { g13f "13g($kind$ord): the item exists"; return 0; }
+  fi
+  # never an active item on an inactive unit or category
+  [ "$("${P[@]}" -c "select count(*) from public.items i where i.company_id = '$IC' and i.is_active and (exists (select 1 from public.units u where u.id = i.base_unit_id and not u.is_active) or exists (select 1 from public.item_categories c where c.id = i.category_id and not c.is_active))")" = "0" ] || { g13f "13g($kind$ord): an active item references an inactive unit or category"; return 0; }
+}
+g13 u 1 G1U; g13 u 2 G2U; g13 c 1 G3C; g13 c 2 G4C
+"${P[@]}" -c "drop trigger if exists zz_pause_item on public.items; drop function if exists public.zz_pause_item();"
+echo "ok - 13g: item import vs the deactivation of a unit and of a category, both orders: the import is refused (inactive) or the deactivation is refused (IN_USE has_items); no active item on an inactive row"
