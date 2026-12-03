@@ -53,17 +53,27 @@
 --     unit row FOR UPDATE (an item_upsert that adds the unit waits, then sees the answer). is_active is a picker flag (R39 m-2): item_upsert and
 --     the import refuse a NEW reference to an inactive category or unit ('inactive'); an item that already references one keeps saving.
 --     The race with a deactivation is closed by reading is_active FOR SHARE in item_upsert and in the import apply, while the deactivating
---     writers take the row FOR UPDATE before they look for active users: one of the two waits and then sees the other. Unit names are
---     unique per company case-insensitively and trimmed (units_company_name_ci_uq; unit_upsert and the import check it too).
+--     writers take the row FOR UPDATE before they look for active users: one of the two waits and then sees the other. item_upsert: proven
+--     by 13f. The import apply: proven by 13g since round 2 (round 1 claimed it was closed and was not: the inactive rows were filtered by a
+--     WHERE outside the locked subquery, which the planner pushes below the lock, so no active row was ever locked; the inactive rows are now
+--     counted by an aggregate FILTER above it). A unit the item already holds is not a new reference (making it the base unit is allowed).
+--     Unit names are unique per company case-insensitively and trimmed of every Unicode blank and bidi mark (private.trim_ws;
+--     units_company_name_ci_uq; unit_upsert, item_category_upsert and the import check or store the trimmed name; the import trims every
+--     value it reads the same way). «كرتونة» and «كرتونه» stay two units: no Arabic letter normalisation is done (a decision, not an oversight).
 --  F. REPORTS (p_company_id, p_filters jsonb default '{}'), VOLATILE (rate rule rpc:report_* is user keyed, invariant 13), security
 --     definer, `set statement_timeout = '15s'`, p_write = false (a read-only company reads). Authorization: membership for the quantity
 --     reports (the quantities are readable by every member through RLS); the valuation needs inventory.cost.view (INSUFFICIENT_PERMISSION
---     {code:'cost_restricted'}, nothing else in the error); the stock card carries unit_cost_base and cost_amount per move only for a
---     caller with inventory.cost.view and OMITS those keys otherwise (cost_visible says which). No cost in any other report or in errors.
+--     {code:'cost_restricted'}, nothing else in the error); the stock card carries unit_cost_base, cost_amount, cost_diff_amount and
+--     rounding_amount per move only for a caller with inventory.cost.view and OMITS those keys otherwise (cost_visible says which). Two more
+--     reports carry value keys, again ONLY with inventory.cost.view and absent otherwise (also from their totals): report_count_differences
+--     (value, cost_diff_amount, rounding_amount per line; gain/loss/net value) and report_write_offs (value; per reason and in total). No
+--     cost in any other report or in errors.
 --     Filters (all optional): branch_ids, warehouse_ids (intersected with the caller's branches; the others are silently dropped, as the
 --     accounting reports do), warehouse_id (card), item_id, category_id (the category and its descendants), from / to (card, 'YYYY-MM-DD',
---     company time; to defaults to today, from to the start of the fiscal year of `to`), days (expiry, 0..3650), include_zero (balances),
---     limit (1..5000), after (the cursor a truncated result returns in `next`). Errors VALIDATION_FAILED {errors:[{field, code}]}:
+--     company time; to defaults to today, from to the start of the fiscal year of `to`), days (expiry 0..3650; slow moving 1..3650, default 90), reason (write-offs),
+--     include_zero (balances), limit (1..5000), after (the cursor a truncated result returns in `next`). An integer filter (days, limit) is a
+--     JSON integer literal: a string, a boolean, an array, 90.0 or 1.5 is {field:'filters', code:'invalid', key} (round 2: 90.0 used to
+--     raise 22P02); an integer out of range is {field:<key>, code:'invalid'}. Errors VALIDATION_FAILED {errors:[{field, code}]}:
 --     filters / branch_ids / warehouse_ids / warehouse_id / item_id / category_id / from / to / days / limit / include_zero / after
 --     (invalid), item_id / category_id / warehouse_id (not_found), item_id (required, card), from (after_to). STOCK = the NORMAL warehouses
 --     (the transit warehouse is a company-level quantity and has its own report); the scope of a report = the normal warehouses of the
@@ -81,7 +91,8 @@
 --     the opening's date, a write-off reversal the day it is made), so created_at, which the engine stamps with clock_timestamp(), is what
 --     puts a reversal after what it reverses. Running balance over the scope; opening = the quantity before `from`; paging by keyset
 --     {move_date, created_at, id} with the running balance computed over the whole window (the cost grows with the requested window, never
---     with the company's history: the moves come through stock_moves_item_date_idx, the opening quantity from the item's own earlier moves).
+--     with the company's history: the window's moves come through stock_moves_warehouse_idx (company, warehouse, item, move_date), the opening
+--     quantity from the item's own earlier moves through stock_moves_item_date_idx).
 --  I. LOW STOCK: the minimum of an item (items.min_stock, a COMPANY figure) is compared with the item's stock in every normal warehouse
 --     and only for a caller whose scope is the whole company (G: a part of the stock cannot be judged by the company minimum); the
 --     minimum of a warehouse (item_warehouse_settings) is compared with that warehouse's stock, in any scope. Strictly below the minimum;
@@ -96,15 +107,24 @@
 --  L. (R39) SLOW MOVING: items with stock (> 0) in the scope and no `sale` stock move in the scope within the last `days` days (default 90,
 --     1..3650); last_sale_date (null = never) and the quantity on hand; quantity only, never a cost. Until the sales task posts sale
 --     moves every stocked item qualifies (said in TRD 03 §10). Index: stock_moves_sale_idx (a lateral max(move_date) per item).
+--     A voided or reversed sale keeps its `sale` move and still counts as a sale (T004 must post a distinct move type, or this report must net
+--     it, once a sale can be voided); stock only in transit is not on hand; inactive items are listed.
 --  M. (R39) COUNT DIFFERENCES (posted counts, window on posted_at, lines with diff_qty <> 0: book, moves_after, counted, diff, gain|loss)
 --     and WRITE-OFFS (write_off and write_off_reversal moves with the document number and the line reason; value = minus the move's cost
 --     amount). Quantities for every caller in scope; value columns and value totals ONLY with inventory.cost.view, the keys are ABSENT
---     otherwise. Not stored: a reason per count line, and the cost difference / rounding of a count line.
+--     otherwise. Count lines have no reason (a count line stores no reason column), so none is shown. The cost difference and rounding of a
+--     count line ARE stored (stock_move_costs of the line's count_adjust move; only outside the count's entry): the report shows them, per
+--     line, to a cost-view caller. The cost lookup of the count report is ONE join on the move's source_line_id (stock_moves_line_idx), not a
+--     probe per line over the count's moves (round 1 walked all the moves of the count for every line: quadratic, 11 s at 56 counts of 2000
+--     lines). report_write_offs pairs every row with its counterpart: pair_move_id and pair_number (a write-off row names the reversal
+--     that reversed it, a reversal row the write-off it reverses; null when there is none); the original document names its reversal
+--     (reversed_by_id) and the reversal its original (reverses_id), so the pairing is a primary key and an index probe per row.
 --  N. (R39) every report refuses an unknown key of p_filters ({field:'filters', code:'unknown_key', key}); report_goods_in_transit's by-item
 --     summary covers every matching transfer (the lines are cut at `limit`, the summary is not); report_negative_stock adds warehouse_qty
 --     (the item's total in the scope); the stock card's cost keys are unit_cost_base, cost_amount, cost_diff_amount and rounding_amount.
 --     The import normalises Arabic-Indic and Persian digits and the Arabic decimal separator to ASCII; a decimal COMMA is refused with
---     number_format; barcodes accept printable ASCII only (barcodes/invalid_chars). Every recursive category query uses UNION (cycle-safe).
+--     number_format; barcodes accept printable ASCII only (barcodes/invalid_chars), and so do
+--     scale codes (scale_code/invalid_chars for Arabic-Indic or Persian digits; other garbage stays scale_code/invalid). Every recursive category query uses UNION (cycle-safe).
 
 -- ================================================================ import_jobs
 create table public.import_jobs (
@@ -134,8 +154,27 @@ create policy import_jobs_select on public.import_jobs for select to authenticat
 create trigger audit_import_jobs after insert or update or delete on public.import_jobs
   for each row execute function private.audit_trigger();
 
--- unit names: unique per company without regard to case or surrounding blanks (R39 m-3; units_company_id_name_ar_key stays)
-create unique index units_company_name_ci_uq on public.units (company_id, lower(btrim(name_ar)));
+-- private.trim_ws: a name or a number from a file or a phone has more kinds of blank at its ends than btrim() (U+0020 only) knows: no-break
+-- space, tab, the Unicode spaces, LRM/RLM, the Arabic letter mark, ZWSP/ZWNJ/ZWJ, the bidi embeddings and isolates, the word joiner, the soft
+-- hyphen and the BOM. IMMUTABLE so that the unit name index can use it; used for every name stored by the catalog writers of this migration and
+-- for every value the import reads (R39 round 2, m-3).
+create or replace function private.trim_ws(p_text text)
+returns text
+language sql immutable parallel safe set search_path = ''
+as $$
+  select pg_catalog.regexp_replace(p_text,
+    '^[\s\u00a0\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+|[\s\u00a0\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+$',
+    '', 'g')
+$$;
+revoke execute on function private.trim_ws(text) from public, anon, authenticated;   -- callers are security definer functions and an index
+
+-- unit names: unique per company without regard to case or surrounding blanks and marks (R39 m-3 / round 2; units_company_id_name_ar_key stays)
+create unique index units_company_name_ci_uq on public.units (company_id, lower(private.trim_ws(name_ar)));
+
+-- the moves of one document line: a count_adjust (count line), a write_off and a write_off_reversal (the reversal document posts a copy of the
+-- original's lines). The cost lookup of report_count_differences and the pairing of report_write_offs probe it (R39 round 2, I-B).
+create index stock_moves_line_idx on public.stock_moves (company_id, source_line_id)
+  where move_type in ('count_adjust', 'write_off', 'write_off_reversal');
 
 -- slow moving: the last sale of an item (R39 I-1), the sale moves only; the warehouse comes along so that a scope can be applied from the index
 create index stock_moves_sale_idx on public.stock_moves (company_id, item_id, move_date desc) include (warehouse_id) where move_type = 'sale';
@@ -199,6 +238,7 @@ declare
   v_wbad boolean;
   v_scale text;
   v_sbad boolean;
+  v_schars boolean;
   v_base_name text;
   v_base_id uuid;
   v_base_key text;
@@ -227,8 +267,8 @@ declare
   v_fmt boolean;
   v_bchars boolean;
 begin
-  -- units by lower(btrim(name_ar)) (one unit per such name: units_company_name_ci_uq) and by lower(name_en): {id, a (is_active)}
-  select coalesce(jsonb_object_agg(lower(btrim(u.name_ar)), jsonb_build_object('id', u.id, 'a', u.is_active)), '{}'::jsonb) into v_uar
+  -- units by lower(private.trim_ws(name_ar)) (one unit per such name: units_company_name_ci_uq) and by lower(name_en): {id, a (is_active)}
+  select coalesce(jsonb_object_agg(lower(private.trim_ws(u.name_ar)), jsonb_build_object('id', u.id, 'a', u.is_active)), '{}'::jsonb) into v_uar
     from public.units u where u.company_id = p_company;
   select coalesce(jsonb_object_agg(x.k, x.j), '{}'::jsonb) into v_uen
     from (select lower(u.name_en) as k, (array_agg(jsonb_build_object('id', u.id, 'a', u.is_active) order by u.created_at, u.id))[1] as j
@@ -251,7 +291,7 @@ begin
     v_n0 := cardinality(v_errs);
     -- every per-row variable starts empty: nothing of an earlier row may leak into this one
     v_code := null; v_name := null; v_cat_txt := null; v_cat_id := null; v_tax_txt := null; v_tax_id := null; v_cur := 'SDG';
-    v_min := null; v_ret := null; v_who := null; v_track := false; v_weighed := false; v_wbad := false; v_scale := null; v_sbad := false;
+    v_min := null; v_ret := null; v_who := null; v_track := false; v_weighed := false; v_wbad := false; v_scale := null; v_sbad := false; v_schars := false;
     v_base_name := null; v_base_id := null; v_base_key := null; v_base_listed := false; v_seen := '{}'; v_uinv := false; v_udup := false;
     v_ubase := false; v_ents := '{}'; v_btok := '{}'; v_binv := false; v_uinact := false; v_ufmt := false; v_bchars := false;
 
@@ -271,7 +311,7 @@ begin
     if v_t in ('boolean', 'array', 'object') then
       v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'code', 'code', 'invalid'));
     else
-      v_code := case when v_t in ('string', 'number') then nullif(btrim(v_row ->> 'code'), '') end;
+      v_code := case when v_t in ('string', 'number') then nullif(private.trim_ws(v_row ->> 'code'), '') end;
       if v_code is null then
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'code', 'code', 'required'));
       elsif char_length(v_code) > 60 then
@@ -282,7 +322,7 @@ begin
     if v_t in ('boolean', 'array', 'object') then
       v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'name_ar', 'code', 'invalid'));
     else
-      v_name := case when v_t in ('string', 'number') then nullif(btrim(v_row ->> 'name_ar'), '') end;
+      v_name := case when v_t in ('string', 'number') then nullif(private.trim_ws(v_row ->> 'name_ar'), '') end;
       if v_name is null then
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'name_ar', 'code', 'required'));
       elsif char_length(v_name) > 200 then
@@ -295,7 +335,7 @@ begin
     if v_t in ('boolean', 'array', 'object') then
       v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'category', 'code', 'invalid'));
     else
-      v_cat_txt := case when v_t in ('string', 'number') then nullif(btrim(v_row ->> 'category'), '') end;
+      v_cat_txt := case when v_t in ('string', 'number') then nullif(private.trim_ws(v_row ->> 'category'), '') end;
       if v_cat_txt is not null then
         if char_length(v_cat_txt) > 120 then
           v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'category', 'code', 'invalid'));
@@ -318,7 +358,7 @@ begin
     if v_t in ('boolean', 'array', 'object') then
       v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'tax', 'code', 'invalid'));
     else
-      v_tax_txt := case when v_t in ('string', 'number') then nullif(btrim(v_row ->> 'tax'), '') end;
+      v_tax_txt := case when v_t in ('string', 'number') then nullif(private.trim_ws(v_row ->> 'tax'), '') end;
       if v_tax_txt is not null then
         if not (v_taxes ? v_tax_txt) then
           v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'tax', 'code', 'not_found'));
@@ -334,8 +374,8 @@ begin
     v_t := jsonb_typeof(v_row -> 'price_currency');
     if v_t in ('boolean', 'array', 'object', 'number') then
       v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'price_currency', 'code', 'invalid'));
-    elsif v_t = 'string' and btrim(v_row ->> 'price_currency') <> '' then
-      v_cur := upper(btrim(v_row ->> 'price_currency'));
+    elsif v_t = 'string' and private.trim_ws(v_row ->> 'price_currency') <> '' then
+      v_cur := upper(private.trim_ws(v_row ->> 'price_currency'));
       if v_cur not in ('SDG', 'USD') then
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'price_currency', 'code', 'invalid'));
         v_cur := 'SDG';
@@ -347,7 +387,7 @@ begin
       v_num := null; v_txt := null; v_bad := false; v_fmt := false;
       v_t := jsonb_typeof(v_row -> v_k);
       if v_t in ('string', 'number') then
-        v_txt := nullif(btrim(v_row ->> v_k), '');
+        v_txt := nullif(private.trim_ws(v_row ->> v_k), '');
       elsif v_t in ('boolean', 'array', 'object') then
         v_bad := true;
       end if;
@@ -394,7 +434,7 @@ begin
       v_bad := false;
       v_t := jsonb_typeof(v_row -> v_k);
       if v_t in ('boolean', 'number', 'string') then
-        v_txt := lower(btrim(v_row ->> v_k));
+        v_txt := lower(private.trim_ws(v_row ->> v_k));
         if v_txt in ('true', '1', 'yes', 'y', 'نعم') then
           if v_k = 'track_batches' then v_track := true; else v_weighed := true; end if;
         elsif v_txt not in ('', 'false', '0', 'no', 'n', 'لا') then
@@ -413,16 +453,18 @@ begin
     v_t := jsonb_typeof(v_row -> 'scale_code');
     if v_t in ('boolean', 'array', 'object') then
       v_sbad := true;
-    elsif v_t in ('string', 'number') and btrim(v_row ->> 'scale_code') <> '' then
-      v_txt := btrim(v_row ->> 'scale_code');
-      if v_txt !~ '^[0-9]{1,12}$' then
+    elsif v_t in ('string', 'number') and private.trim_ws(v_row ->> 'scale_code') <> '' then
+      v_txt := private.trim_ws(v_row ->> 'scale_code');
+      if v_txt ~ '[^\x01-\x7F]' then
+        v_sbad := true; v_schars := true;        -- Arabic-Indic or Persian digits, a mark inside the code: invalid_chars, as for a barcode
+      elsif v_txt !~ '^[0-9]{1,12}$' then
         v_sbad := true;
       else
         v_scale := regexp_replace(v_txt, '^0+(?=[0-9])', '');
       end if;
     end if;
     if v_sbad then
-      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'scale_code', 'code', 'invalid'));
+      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'scale_code', 'code', case when v_schars then 'invalid_chars' else 'invalid' end));
     elsif not v_wbad then
       if v_weighed and v_scale is null then
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'scale_code', 'code', 'required'));
@@ -436,7 +478,7 @@ begin
     if v_t in ('boolean', 'array', 'object') then
       v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'base_unit', 'code', 'invalid'));
     else
-      v_base_name := case when v_t in ('string', 'number') then nullif(btrim(v_row ->> 'base_unit'), '') end;
+      v_base_name := case when v_t in ('string', 'number') then nullif(private.trim_ws(v_row ->> 'base_unit'), '') end;
       if v_base_name is null then
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'base_unit', 'code', 'required'));
       elsif char_length(v_base_name) > 60 then
@@ -460,13 +502,13 @@ begin
     v_t := jsonb_typeof(v_row -> 'units');
     if v_t in ('boolean', 'array', 'object') then
       v_uinv := true;
-    elsif v_t in ('string', 'number') and btrim(v_row ->> 'units') <> '' then
-      foreach v_part in array regexp_split_to_array(btrim(v_row ->> 'units'), '\s*[;؛]\s*') loop
-        v_part := btrim(v_part);
+    elsif v_t in ('string', 'number') and private.trim_ws(v_row ->> 'units') <> '' then
+      foreach v_part in array regexp_split_to_array(private.trim_ws(v_row ->> 'units'), '\s*[;؛]\s*') loop
+        v_part := private.trim_ws(v_part);
         if v_part = '' then continue; end if;
         if v_part !~ '^[^:]+:[^:]+$' then v_uinv := true; continue; end if;
-        v_uname := btrim(split_part(v_part, ':', 1));
-        v_ftxt := btrim(split_part(v_part, ':', 2));
+        v_uname := private.trim_ws(split_part(v_part, ':', 1));
+        v_ftxt := private.trim_ws(split_part(v_part, ':', 2));
         if v_ftxt ~ '[,،٬]' then v_ufmt := true; continue; end if;
         v_ftxt := translate(v_ftxt, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫', '01234567890123456789.');
         if v_uname = '' or char_length(v_uname) > 60 or v_ftxt !~ '^[0-9]+([.][0-9]{1,6})?$' then
@@ -509,9 +551,9 @@ begin
     v_t := jsonb_typeof(v_row -> 'barcodes');
     if v_t in ('boolean', 'array', 'object') then
       v_binv := true;
-    elsif v_t in ('string', 'number') and btrim(v_row ->> 'barcodes') <> '' then
-      foreach v_part in array regexp_split_to_array(btrim(v_row ->> 'barcodes'), '\s*[;؛]\s*') loop
-        v_part := btrim(v_part);
+    elsif v_t in ('string', 'number') and private.trim_ws(v_row ->> 'barcodes') <> '' then
+      foreach v_part in array regexp_split_to_array(private.trim_ws(v_row ->> 'barcodes'), '\s*[;؛]\s*') loop
+        v_part := private.trim_ws(v_part);
         if v_part = '' then continue; end if;
         if v_part !~ '^[^[:space:][:cntrl:]]{1,64}$' then
           v_binv := true;
@@ -563,19 +605,19 @@ begin
         select x.n::int as n, x.v from jsonb_array_elements(p_rows) with ordinality x(v, n)
          where x.n <= v_last and jsonb_typeof(x.v) = 'object'),
       c as (
-        select r.n, lower(btrim(r.v ->> 'code')) as k from r
-         where jsonb_typeof(r.v -> 'code') in ('string', 'number') and btrim(r.v ->> 'code') <> '' and char_length(btrim(r.v ->> 'code')) <= 60),
+        select r.n, lower(private.trim_ws(r.v ->> 'code')) as k from r
+         where jsonb_typeof(r.v -> 'code') in ('string', 'number') and private.trim_ws(r.v ->> 'code') <> '' and char_length(private.trim_ws(r.v ->> 'code')) <= 60),
       cx as (select c.n, c.k, row_number() over (partition by c.k order by c.n) as rn from c),
       b as (
-        select r.n, btrim(t.tok) as tok
+        select r.n, private.trim_ws(t.tok) as tok
           from r, lateral regexp_split_to_table(case when jsonb_typeof(r.v -> 'barcodes') in ('string', 'number')
-                                                     then btrim(r.v ->> 'barcodes') else '' end, '\s*[;؛]\s*') t(tok)
-         where btrim(t.tok) ~ '^[\x21-\x7E]{1,64}$'),
+                                                     then private.trim_ws(r.v ->> 'barcodes') else '' end, '\s*[;؛]\s*') t(tok)
+         where private.trim_ws(t.tok) ~ '^[\x21-\x7E]{1,64}$'),
       bx as (select b.n, b.tok, row_number() over (partition by b.tok order by b.n) as rn from b),
       s as (
-        select r.n, regexp_replace(btrim(r.v ->> 'scale_code'), '^0+(?=[0-9])', '') as k from r
-         where jsonb_typeof(r.v -> 'scale_code') in ('string', 'number') and btrim(r.v ->> 'scale_code') ~ '^[0-9]{1,12}$'
-           and lower(btrim(coalesce(r.v ->> 'is_weighed', ''))) in ('true', '1', 'yes', 'y', 'نعم')),
+        select r.n, regexp_replace(private.trim_ws(r.v ->> 'scale_code'), '^0+(?=[0-9])', '') as k from r
+         where jsonb_typeof(r.v -> 'scale_code') in ('string', 'number') and private.trim_ws(r.v ->> 'scale_code') ~ '^[0-9]{1,12}$'
+           and lower(private.trim_ws(coalesce(r.v ->> 'is_weighed', ''))) in ('true', '1', 'yes', 'y', 'نعم')),
       sx as (select s.n, s.k, row_number() over (partition by s.k order by s.n) as rn from s)
       select distinct n, o, e from (
         select c.n, 1 as o, jsonb_build_object('row', c.n, 'field', 'code', 'code', 'duplicate') as e from c
@@ -667,8 +709,8 @@ begin
   -- prices need their own permission (as item_upsert)
   if exists (select 1 from jsonb_array_elements(v_rows) r
               where jsonb_typeof(r) = 'object'
-                and ((jsonb_typeof(r -> 'price_retail') in ('string', 'number', 'boolean', 'array', 'object') and btrim(r ->> 'price_retail') <> '')
-                  or (jsonb_typeof(r -> 'price_wholesale') in ('string', 'number', 'boolean', 'array', 'object') and btrim(r ->> 'price_wholesale') <> ''))) then
+                and ((jsonb_typeof(r -> 'price_retail') in ('string', 'number', 'boolean', 'array', 'object') and private.trim_ws(r ->> 'price_retail') <> '')
+                  or (jsonb_typeof(r -> 'price_wholesale') in ('string', 'number', 'boolean', 'array', 'object') and private.trim_ws(r ->> 'price_wholesale') <> ''))) then
     perform private.authorize(p_company_id, 'inventory.prices.manage', null, false);
   end if;
 
@@ -743,7 +785,7 @@ begin
       if jsonb_typeof(p_rows -> 'file_name') <> 'string' or char_length(p_rows ->> 'file_name') > 200 then
         v_errors := v_errors || jsonb_build_object('field', 'file_name', 'code', 'invalid');
       else
-        v_file := nullif(btrim(p_rows ->> 'file_name'), '');
+        v_file := nullif(private.trim_ws(p_rows ->> 'file_name'), '');
       end if;
     end if;
     if jsonb_array_length(v_errors) > 0 then
@@ -764,8 +806,8 @@ begin
   -- prices need their own permission (as item_upsert); asked before the replay so a replay never shows a result the caller may not create
   if exists (select 1 from jsonb_array_elements(v_rows) r
               where jsonb_typeof(r) = 'object'
-                and ((jsonb_typeof(r -> 'price_retail') in ('string', 'number', 'boolean', 'array', 'object') and btrim(r ->> 'price_retail') <> '')
-                  or (jsonb_typeof(r -> 'price_wholesale') in ('string', 'number', 'boolean', 'array', 'object') and btrim(r ->> 'price_wholesale') <> ''))) then
+                and ((jsonb_typeof(r -> 'price_retail') in ('string', 'number', 'boolean', 'array', 'object') and private.trim_ws(r ->> 'price_retail') <> '')
+                  or (jsonb_typeof(r -> 'price_wholesale') in ('string', 'number', 'boolean', 'array', 'object') and private.trim_ws(r ->> 'price_wholesale') <> ''))) then
     perform private.authorize(p_company_id, 'inventory.prices.manage');
   end if;
 
@@ -804,18 +846,21 @@ begin
   -- (R39 I-2 / m-2) A deactivation (item_category_upsert, unit_upsert) takes the row FOR UPDATE and so waits for this transaction, and then
   -- finds the new active items (IN_USE); one that committed first is seen here: this statement reads the locked rows' current version.
   -- Ordered by id so two imports cannot lock in opposite orders.
-  select count(*) into v_n from (
+  -- (Round 2, I-A) The inactive rows are counted by an aggregate FILTER ABOVE the locked subquery. A `where not s.is_active` outside it is
+  -- pushed down by the planner INTO the scan, below the lock (LockRows -> Sort -> Seq Scan Filter: NOT is_active): the active rows are then
+  -- never locked, and the race with a deactivation stays open in both orders. An aggregate filter cannot be pushed down.
+  select count(*) filter (where not s.is_active) into v_n from (
     select c.is_active from public.item_categories c
      where c.company_id = p_company_id
        and c.id = any (array(select (e ->> 'cat_id')::uuid from jsonb_array_elements(v_res -> 'items') e where e ->> 'cat_id' is not null))
-     order by c.id for share) s where not s.is_active;
+     order by c.id for share) s;
   if v_n = 0 then
-    select count(*) into v_n from (
+    select count(*) filter (where not s.is_active) into v_n from (
       select u.is_active from public.units u
        where u.company_id = p_company_id
          and u.id = any (array(select (e ->> 'base_unit_id')::uuid from jsonb_array_elements(v_res -> 'items') e where e ->> 'base_unit_id' is not null)
                          || array(select (e ->> 'unit_id')::uuid from jsonb_array_elements(v_res -> 'units') e where e ->> 'unit_id' is not null))
-       order by u.id for share) s where not s.is_active;
+       order by u.id for share) s;
   end if;
   if v_n > 0 then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
@@ -835,10 +880,10 @@ begin
       from public.item_categories c
      where c.company_id = p_company_id and c.parent_id is null
        and c.name_ar = any (array(select jsonb_array_elements_text(v_res -> 'new_categories')));
-    select coalesce(jsonb_object_agg(lower(btrim(u.name_ar)), u.id), '{}'::jsonb) into v_umap
+    select coalesce(jsonb_object_agg(lower(private.trim_ws(u.name_ar)), u.id), '{}'::jsonb) into v_umap
       from public.units u
      where u.company_id = p_company_id
-       and lower(btrim(u.name_ar)) = any (array(select lower(btrim(n)) from jsonb_array_elements_text(v_res -> 'new_units') n));
+       and lower(private.trim_ws(u.name_ar)) = any (array(select lower(private.trim_ws(n)) from jsonb_array_elements_text(v_res -> 'new_units') n));
 
     insert into public.items (company_id, code, name_ar, category_id, kind, base_unit_id, price_currency, tax_id, track_batches,
                               is_weighed, scale_code, min_stock, created_by, updated_by)
@@ -955,7 +1000,7 @@ begin
 
   if v_new or p_category ? 'name_ar' then
     v_name_ar := null;
-    if jsonb_typeof(p_category -> 'name_ar') = 'string' then v_name_ar := btrim(p_category ->> 'name_ar'); end if;
+    if jsonb_typeof(p_category -> 'name_ar') = 'string' then v_name_ar := private.trim_ws(p_category ->> 'name_ar'); end if;
     if v_name_ar is null or v_name_ar = '' or char_length(v_name_ar) > 120 then
       v_errors := v_errors || jsonb_build_object('field', 'name_ar', 'code', 'invalid');
     end if;
@@ -963,7 +1008,7 @@ begin
   if p_category ? 'name_en' then
     v_name_en := null;
     if jsonb_typeof(p_category -> 'name_en') = 'string' then
-      v_name_en := nullif(btrim(p_category ->> 'name_en'), '');
+      v_name_en := nullif(private.trim_ws(p_category ->> 'name_en'), '');
       if char_length(v_name_en) > 120 then
         v_errors := v_errors || jsonb_build_object('field', 'name_en', 'code', 'invalid');
       end if;
@@ -1101,7 +1146,7 @@ begin
 
   if v_new or p_unit ? 'name_ar' then
     v_name_ar := null;
-    if jsonb_typeof(p_unit -> 'name_ar') = 'string' then v_name_ar := btrim(p_unit ->> 'name_ar'); end if;
+    if jsonb_typeof(p_unit -> 'name_ar') = 'string' then v_name_ar := private.trim_ws(p_unit ->> 'name_ar'); end if;
     if v_name_ar is null or v_name_ar = '' or char_length(v_name_ar) > 60 then
       v_errors := v_errors || jsonb_build_object('field', 'name_ar', 'code', 'invalid');
     end if;
@@ -1109,7 +1154,7 @@ begin
   if p_unit ? 'name_en' then
     v_name_en := null;
     if jsonb_typeof(p_unit -> 'name_en') = 'string' then
-      v_name_en := nullif(btrim(p_unit ->> 'name_en'), '');
+      v_name_en := nullif(private.trim_ws(p_unit ->> 'name_en'), '');
       if char_length(v_name_en) > 60 then
         v_errors := v_errors || jsonb_build_object('field', 'name_en', 'code', 'invalid');
       end if;
@@ -1128,7 +1173,7 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
-  if exists (select 1 from public.units u where u.company_id = p_company_id and lower(btrim(u.name_ar)) = lower(v_name_ar) and u.id is distinct from v_id) then
+  if exists (select 1 from public.units u where u.company_id = p_company_id and lower(private.trim_ws(u.name_ar)) = lower(v_name_ar) and u.id is distinct from v_id) then
     raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'name_ar')::text;
   end if;
   if not v_new and v_cur.is_active and not v_active then
@@ -1400,7 +1445,10 @@ begin
         v_tmp := (p_item ->> 'base_unit_id')::uuid;
         if exists (select 1 from public.units u where u.company_id = p_company_id and u.id = v_tmp) then
           v_base := v_tmp;
-          if v_tmp is distinct from v_cur.base_unit_id then      -- T003 Task 8 (R39 m-2), as the category above (unit_upsert locks the row FOR UPDATE)
+          -- T003 Task 8 (R39 m-2), as the category above (unit_upsert locks the row FOR UPDATE). A unit the item ALREADY holds in item_units is
+          -- not a new reference (round 2): making it the base unit is allowed even when it has been deactivated since.
+          if v_tmp is distinct from v_cur.base_unit_id
+             and not exists (select 1 from public.item_units iu where iu.company_id = p_company_id and iu.item_id = v_cur.id and iu.unit_id = v_tmp) then
             select u.is_active into v_ref_active from public.units u where u.company_id = p_company_id and u.id = v_tmp for share;
             if not v_ref_active then
               v_errors := v_errors || jsonb_build_object('field', 'base_unit_id', 'code', 'inactive');
@@ -1841,6 +1889,7 @@ declare
   v_from date;
   v_to date;
   v_days int;
+  v_days_bad boolean := false;
   v_zero boolean := false;
   v_limit int := 1000;
   v_after jsonb;
@@ -1975,15 +2024,20 @@ begin
     end if;
   end if;
 
+  -- An integer filter is a JSON integer literal (-?[0-9]+). A string, a boolean, an array, 90.0 or 1.5 is {field:'filters', code:'invalid', key}
+  -- (round 2: 90.0 used to pass the numeric test and then raise 22P02 at the integer cast); an integer out of range is {field:<key>, code:'invalid'}.
   if p_kind in ('exp', 'slow') and v_f ? 'days' and jsonb_typeof(v_f -> 'days') <> 'null' then
-    if jsonb_typeof(v_f -> 'days') = 'number' and (v_f ->> 'days')::numeric = trunc((v_f ->> 'days')::numeric)
-       and (v_f ->> 'days')::numeric >= (case when p_kind = 'slow' then 1 else 0 end) and (v_f ->> 'days')::numeric <= 3650 then
+    if jsonb_typeof(v_f -> 'days') <> 'number' or (v_f ->> 'days') !~ '^-?[0-9]+$' then
+      v_errs := v_errs || jsonb_build_object('field', 'filters', 'code', 'invalid', 'key', 'days');
+      v_days_bad := true;
+    elsif (v_f ->> 'days')::numeric >= (case when p_kind = 'slow' then 1 else 0 end) and (v_f ->> 'days')::numeric <= 3650 then
       v_days := (v_f ->> 'days')::int;
     else
       v_errs := v_errs || jsonb_build_object('field', 'days', 'code', 'invalid');
+      v_days_bad := true;
     end if;
   end if;
-  if p_kind = 'slow' and v_days is null and not (v_errs @> '[{"field":"days"}]'::jsonb) then
+  if p_kind = 'slow' and v_days is null and not v_days_bad then
     v_days := 90;
   end if;
 
@@ -1996,8 +2050,9 @@ begin
   end if;
 
   if v_f ? 'limit' and jsonb_typeof(v_f -> 'limit') <> 'null' then
-    if jsonb_typeof(v_f -> 'limit') = 'number' and (v_f ->> 'limit')::numeric = trunc((v_f ->> 'limit')::numeric)
-       and (v_f ->> 'limit')::numeric between 1 and 5000 then
+    if jsonb_typeof(v_f -> 'limit') <> 'number' or (v_f ->> 'limit') !~ '^-?[0-9]+$' then
+      v_errs := v_errs || jsonb_build_object('field', 'filters', 'code', 'invalid', 'key', 'limit');
+    elsif (v_f ->> 'limit')::numeric between 1 and 5000 then
       v_limit := (v_f ->> 'limit')::int;
     else
       v_errs := v_errs || jsonb_build_object('field', 'limit', 'code', 'invalid');
@@ -2560,10 +2615,10 @@ grant execute on function public.report_slow_moving(uuid, jsonb) to authenticate
 -- warehouses of his branches (quantities); the value keys exist ONLY for a caller with inventory.cost.view and are absent otherwise.
 -- Result {from, to, rows:[{count_id, number, posted_at, warehouse_code, item_id, code, name_ar, batch_no, book_qty (at the start),
 --   moves_after_qty (what moved in the warehouse after the start), counted_qty, diff_qty (counted - (book + moves after)), status: gain | loss
---   [, value (the engine's cost_amount of the count_adjust move: + gain, - loss)]}], totals:{lines, gains, losses [, gain_value, loss_value,
+--   [, value (the engine's cost_amount of the count_adjust move: + gain, - loss), cost_diff_amount, rounding_amount (stock_move_costs of that move)]}], totals:{lines, gains, losses [, gain_value, loss_value,
 --   net_value]}, truncated}, ordered by posting time, count number, item code, batch number. The totals cover every difference of the
 -- filters, not the page. Not stored by the documents, hence not shown: a reason per line (a count line has none; the count has a note
--- only) and the cost difference/rounding the engine may post with the move (value is the move's cost_amount, as the count's entry).
+-- only). The cost difference and rounding the engine posted with the move are stored (stock_move_costs) and shown to a cost-view caller.
 create or replace function public.report_count_differences(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
 returns jsonb
 language plpgsql security definer set search_path = '' set statement_timeout = '15s'
@@ -2591,18 +2646,18 @@ begin
 
   with q as (
     select k.id as count_id, k.number, k.posted_at, w.code as wcode, i.id as item_id, i.code, i.name_ar, b.batch_no,
-           l.book_qty_at_start, l.moves_after_qty, l.counted_qty, l.diff_qty, coalesce(c.cost_amount, 0) as val
+           l.book_qty_at_start, l.moves_after_qty, l.counted_qty, l.diff_qty, coalesce(c.cost_amount, 0) as val,
+           coalesce(c.cost_diff_amount, 0) as cdiff, coalesce(c.rounding_amount, 0) as rnd
       from public.stock_counts k
       join public.stock_count_lines l on l.company_id = k.company_id and l.count_id = k.id and l.diff_qty <> 0
       join public.items i on i.company_id = l.company_id and i.id = l.item_id
       join public.warehouses w on w.company_id = k.company_id and w.id = k.warehouse_id
       left join public.batches b on b.company_id = l.company_id and b.item_id = l.item_id and b.id = l.batch_id
-      left join lateral (select kc.cost_amount
-                           from public.stock_moves m
-                           join public.stock_move_costs kc on kc.company_id = m.company_id and kc.move_id = m.id
-                          where v_cost and m.company_id = k.company_id and m.source_type = 'stock_count' and m.source_id = k.id
-                            and m.source_line_id = l.id and m.move_type = 'count_adjust'
-                          limit 1) c on true
+      left join (select m.source_line_id, kc.cost_amount, kc.cost_diff_amount, kc.rounding_amount
+                   from public.stock_moves m
+                   join public.stock_move_costs kc on kc.company_id = m.company_id and kc.move_id = m.id
+                  where v_cost and m.company_id = p_company_id and m.move_type = 'count_adjust' and m.source_type = 'stock_count') c
+        on c.source_line_id = l.id
      where k.company_id = p_company_id and k.status = 'posted' and k.warehouse_id = any (v_a.o_wh)
        and k.posted_at >= v_from_ts and k.posted_at < v_to_ts
        and (v_a.o_item is null or l.item_id = v_a.o_item) and (v_a.o_cats is null or i.category_id = any (v_a.o_cats))),
@@ -2611,7 +2666,7 @@ begin
                      'item_id', r.item_id, 'code', r.code, 'name_ar', r.name_ar, 'batch_no', r.batch_no,
                      'book_qty', r.book_qty_at_start, 'moves_after_qty', r.moves_after_qty, 'counted_qty', r.counted_qty,
                      'diff_qty', r.diff_qty, 'status', case when r.diff_qty > 0 then 'gain' else 'loss' end)
-                   || case when v_cost then jsonb_build_object('value', r.val) else '{}'::jsonb end
+                   || case when v_cost then jsonb_build_object('value', r.val, 'cost_diff_amount', r.cdiff, 'rounding_amount', r.rnd) else '{}'::jsonb end
                    order by r.ord) filter (where r.ord <= v_a.o_limit), '[]'::jsonb),
          count(*) > v_a.o_limit, count(*), count(*) filter (where r.diff_qty > 0), count(*) filter (where r.diff_qty < 0),
          coalesce(sum(r.val) filter (where r.val > 0), 0), coalesce(sum(r.val) filter (where r.val < 0), 0)
@@ -2634,7 +2689,8 @@ grant execute on function public.report_count_differences(uuid, jsonb) to authen
 -- caller's warehouses, with the document, reason, item, warehouse and batch. Quantities for every member of the branch; value keys only for a
 -- caller with inventory.cost.view, absent otherwise (also in totals and by_reason).
 -- Result {from, to, rows:[{move_id, date, number (of the write-off, or of the reversal document), kind: write_off | reversal, reason, item_id,
---   code, name_ar, warehouse_code, batch_no, qty (base unit, positive in both kinds) [, value (the engine's cost: positive for a write-off,
+--   code, name_ar, warehouse_code, batch_no, qty (base unit, positive in both kinds), pair_move_id, pair_number (the counterpart: the
+--   reversal move and document of a reversed write-off, the write-off move and document of a reversal; null when none) [, value (the engine's cost: positive for a write-off,
 --   negative for its reversal)]}], totals:{written_off (lines), reversed (lines), by_reason:[{reason, written_off, reversed [, value]}]
 --   [, value (net: what is still written off)]}, truncated}, ordered by move date, creation time, id. Totals cover the whole filtered set.
 create or replace function public.report_write_offs(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
@@ -2663,7 +2719,7 @@ begin
 
   with q as materialized (
     select m.id as move_id, m.move_date, m.created_at, m.move_type, abs(m.qty) as qty, a.number, l.reason, i.id as item_id, i.code, i.name_ar,
-           w.code as wcode, b.batch_no, - coalesce(kc.cost_amount, 0) as val
+           w.code as wcode, b.batch_no, - coalesce(kc.cost_amount, 0) as val, pr.id as pair_id, pr.number as pair_number
       from public.stock_moves m
       join public.stock_adjustment_lines l on l.company_id = m.company_id and l.id = m.source_line_id
       join public.stock_adjustments a on a.company_id = m.company_id and a.id = m.source_id
@@ -2671,6 +2727,18 @@ begin
       join public.warehouses w on w.company_id = m.company_id and w.id = m.warehouse_id
       left join public.batches b on b.company_id = m.company_id and b.item_id = m.item_id and b.id = m.batch_id
       left join public.stock_move_costs kc on v_cost and kc.company_id = m.company_id and kc.move_id = m.id
+      -- the counterpart (R39 round 2): a reversal posts a COPY of the document's lines, and the original document names its reversal
+      -- (reversed_by_id) and the reversal its original (reverses_id), so the line of the same line_no in the other document and its move are
+      -- primary key / index probes (stock_moves_line_idx). Looked up outside the window and the filters: a reversal made next month still
+      -- names the write-off it reverses.
+      left join lateral (select p.id, d.number
+                           from public.stock_adjustments d
+                           join public.stock_adjustment_lines dl on dl.company_id = d.company_id and dl.adjustment_id = d.id and dl.line_no = l.line_no
+                           join public.stock_moves p on p.company_id = d.company_id and p.source_line_id = dl.id
+                                                    and p.move_type in ('write_off', 'write_off_reversal') and p.move_type <> m.move_type
+                          where d.company_id = m.company_id
+                            and d.id = (case when m.move_type = 'write_off' then a.reversed_by_id else a.reverses_id end)
+                          limit 1) pr on true
      where m.company_id = p_company_id and m.move_type in ('write_off', 'write_off_reversal') and m.warehouse_id = any (v_a.o_wh)
        and m.move_date >= v_from_ts and m.move_date < v_to_ts
        and (v_a.o_reason is null or l.reason = v_a.o_reason)
@@ -2678,7 +2746,8 @@ begin
   r as (select q.*, row_number() over (order by q.move_date, q.created_at, q.move_id) as ord from q)
   select coalesce(jsonb_agg(jsonb_build_object('move_id', r.move_id, 'date', (r.move_date at time zone v_a.o_tz)::date, 'number', r.number,
                      'kind', case when r.move_type = 'write_off' then 'write_off' else 'reversal' end, 'reason', r.reason, 'item_id', r.item_id,
-                     'code', r.code, 'name_ar', r.name_ar, 'warehouse_code', r.wcode, 'batch_no', r.batch_no, 'qty', r.qty::numeric(20, 6))
+                     'code', r.code, 'name_ar', r.name_ar, 'warehouse_code', r.wcode, 'batch_no', r.batch_no, 'qty', r.qty::numeric(20, 6),
+                     'pair_move_id', r.pair_id, 'pair_number', r.pair_number)
                    || case when v_cost then jsonb_build_object('value', r.val) else '{}'::jsonb end
                    order by r.ord) filter (where r.ord <= v_a.o_limit), '[]'::jsonb),
          count(*) > v_a.o_limit, count(*) filter (where r.move_type = 'write_off'), count(*) filter (where r.move_type = 'write_off_reversal'),
