@@ -104,7 +104,7 @@ localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }
 - `ApprovalDialog` gained `approver?: { label, options, value, onChange, error?, emptyMessage? }` (who approves; no option shows
   `emptyMessage` and turns approving off) and `children` (what is being approved, shown before the PIN). `FormDialog` gained
   `submitDisabled?` (default off: unchanged markup).
-- `DataTable` column `size?: "s"|"m"|"l"|"date"` (the width a column keeps in an `editable` table from tablet up) and
+- `DataTable` column `size?: "s"|"m"|"l"|"xl"|"date"` (the width a column keeps in an `editable` table from tablet up) and
   `mobileOnly?` (a line title shown only in the phone's cards).
 - **Behaviour changes of shared components (9b):** `DateInput` (m5-1, below) now returns focus to the calendar button after a pick
   and its hidden native input is uncontrolled; `Field`/inputs/`QuantityInput`/`DateInput` gained `labelHidden`; `DataTable` gained

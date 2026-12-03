@@ -17,7 +17,7 @@ export type Column<T> = {
   /** `bad` marks a cell with a problem (red). */
   cellTone?: (row: T) => "bad" | undefined;
   /** In an `editable` table: the width the column keeps from tablet up (`s` 104, `m` 120, `l` 150, `date` 190 px). */
-  size?: "s" | "m" | "l" | "date";
+  size?: "s" | "m" | "l" | "xl" | "date";
   /** Shown only in the phone's cards (a line's title such as «السطر 3»), not as a column on wider screens. */
   mobileOnly?: boolean;
 };
