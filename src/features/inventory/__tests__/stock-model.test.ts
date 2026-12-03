@@ -25,9 +25,9 @@ describe("statusTone: one badge colour family per state (the word always shown w
 });
 
 describe("qtyDecimals (R41a: decimals per unit)", () => {
-  it("a weighed item takes 3 places, anything else the database's 6", () => {
+  it("a weighed item takes 3 places; every other item is capped at 3 too for now (ruling R47)", () => {
     expect(qtyDecimals({ isWeighed: true })).toBe(3);
-    expect(qtyDecimals({ isWeighed: false })).toBe(6);
+    expect(qtyDecimals({ isWeighed: false })).toBe(3);
   });
 });
 

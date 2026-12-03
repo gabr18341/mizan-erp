@@ -58,3 +58,11 @@ describe("stock document actions: zod first, then the session, then one service 
     expect(await validateOpeningAction({ companyId: C, rows: [row] })).toMatchObject({ ok: true });
   });
 });
+
+describe("opening stock row cap", () => {
+  it("the browser's copy of the cap equals the action schema's (zod stays out of the browser)", async () => {
+    const { OPENING_MAX_ROWS } = await import("../schemas");
+    const { OPENING_ROWS_CAP } = await import("../components/stock/stock-model");
+    expect(OPENING_ROWS_CAP).toBe(OPENING_MAX_ROWS);
+  });
+});

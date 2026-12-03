@@ -64,6 +64,10 @@ describe("cost confidentiality: the document layer never reads a cost table", ()
     const code = stock.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join("\n");
     expect(code).not.toMatch(/line_costs|stock_move_costs|item_costs|cost_amount|avg_cost|last_cost|stock_value/);
   });
+  it("document reads name their columns (no select(\"*\")): a future column cannot reach a page unchecked (minor 4)", () => {
+    const src = readFileSync("src/features/inventory/repository.ts", "utf8");
+    expect(src.slice(src.indexOf("stock documents (T003 Task 9b)"))).not.toMatch(/select\("\*"\)/);
+  });
   it("the view models have no cost field", () => {
     const types = readFileSync("src/types/stock.ts", "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
     expect(types).not.toMatch(/\bcost\w*\s*[?]?:/i);
@@ -137,9 +141,48 @@ describe("stockService payloads", () => {
     expect(await svc(bad).requestApproval({ companyId: C, approverMemberId: "m2", pin: "0000", context: { type: "stock_write_off", id: T, reason: "post-v1" } }))
       .toEqual({ ok: false, code: "INVALID_APPROVER", detail: { locked_until: "2026-12-03T10:05:00Z" } });
   });
-  it("the approver list leaves out the caller (a maker cannot approve their own document with their own PIN)", async () => {
-    const r = repoWith();
-    expect((await svc(r).approvers(C, "b", "u1")).map((a) => a.memberId)).toEqual(["m2"]);
+  it("the approver list leaves out the caller and everyone the RPC refuses for this document (I-7)", async () => {
+    const r = repoWith({
+      approvers: vi.fn(async () => [
+        { memberId: "m1", email: "me@x", role: "branch_manager" }, { memberId: "m2", email: "boss@x", role: "owner" },
+        { memberId: "m3", email: "poster@x", role: "branch_manager" }, { memberId: "m4", email: "appr@x", role: "branch_manager" },
+      ]),
+      people: vi.fn(async () => [
+        { userId: "u1", memberId: "m1", email: "me@x", role: "branch_manager" }, { userId: "u3", memberId: "m3", email: "poster@x", role: "branch_manager" },
+        { userId: "u4", memberId: "m4", email: "appr@x", role: "branch_manager" },
+      ]),
+    });
+    expect((await svc(r).approvers(C, "b", { userIds: ["u1"] })).map((a) => a.memberId)).toEqual(["m2", "m3", "m4"]);
+    // a reversal: the makers, the poster (user id) and the original approver (member id) took part
+    expect((await svc(r).approvers(C, "b", { userIds: ["u1", "u3"], memberIds: ["m4"] })).map((a) => a.memberId)).toEqual(["m2"]);
+  });
+  it("count review preview: per line the current book and the difference that WILL be posted (counted − current), and whether it moved (I-5)", async () => {
+    const r = repoWith({
+      countLinesForPreview: vi.fn(async () => ({ warehouseId: "w", lines: [
+        { id: "l1", itemId: "i1", batchId: null, bookQty: "240", countedQty: "236" },
+        { id: "l2", itemId: "i2", batchId: "b1", bookQty: "3", countedQty: "0" },
+        { id: "l3", itemId: "i3", batchId: null, bookQty: "18", countedQty: null },
+        { id: "l4", itemId: "i4", batchId: null, bookQty: "8", countedQty: "7.25" },
+      ] })),
+      balances: vi.fn(async () => [
+        { itemId: "i1", batchId: null, qty: "238" }, { itemId: "i2", batchId: "b1", qty: "3" }, { itemId: "i4", batchId: null, qty: "8" },
+      ]),
+    });
+    expect(await svc(r).countPreview(C, T)).toEqual([
+      { lineId: "l1", currentQty: "238", diffQty: "-2", moved: true },
+      { lineId: "l2", currentQty: "3", diffQty: "-3", moved: false },
+      { lineId: "l3", currentQty: "0", diffQty: null, moved: true },
+      { lineId: "l4", currentQty: "8", diffQty: "-0.75", moved: false },
+    ]);
+  });
+  it("a retried step that already happened is reported as done: count submit/post/cancel, opening undo (minor 1)", async () => {
+    const nd = (status: string) => vi.fn(async () => ({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status } }));
+    expect(await svc(repoWith({ countSubmit: nd("submitted") })).submitCount({ companyId: C, countId: T })).toMatchObject({ ok: true, data: { alreadyDone: true } });
+    expect(await svc(repoWith({ countSubmit: nd("posted") })).submitCount({ companyId: C, countId: T })).toMatchObject({ ok: true });
+    expect(await svc(repoWith({ countPost: nd("posted") })).postCount({ companyId: C, countId: T })).toMatchObject({ ok: true, data: { alreadyDone: true } });
+    expect(await svc(repoWith({ countPost: nd("cancelled") })).postCount({ companyId: C, countId: T })).toMatchObject({ ok: false });
+    expect(await svc(repoWith({ countCancel: nd("cancelled") })).cancelCount({ companyId: C, countId: T, reason: undefined })).toMatchObject({ ok: true });
+    expect(await svc(repoWith({ openingStockUndo: nd("undone") })).undoOpening({ companyId: C, openingId: T, reason: "x" })).toMatchObject({ ok: true, data: { alreadyDone: true } });
   });
   it("count record sends the object form with its request id; counted quantities stay text", async () => {
     const r = repoWith();
