@@ -94,13 +94,14 @@ export function useItemSearch(companyId: string, branchId: string | null) {
   /**
    * A typed or scanned code confirmed with Enter: looked up now; `use` gets the item (or null) after every earlier Enter's item, so two
    * fast scans are added in scan order. The box is cleared then only if nothing was typed since this Enter: a second code typed meanwhile
-   * stays, to be looked up on its own Enter (I-6).
+   * stays, to be looked up on its own Enter (I-6). An unknown code is never cleared: it stays in the box with the picker's "no item"
+   * feedback, so a mistyped or unknown barcode does not vanish silently (M5-1).
    */
   function enter(code: string, use: (item: LookupItem | null) => void) {
     const at = typed.current;
     const found = exact(code);
     queue.current = queue.current.then(() => found).then((item) => {
-      if (typed.current === at) setQueryState("");
+      if (item && typed.current === at) setQueryState("");
       use(item);
     }).catch(() => undefined);
   }
