@@ -240,7 +240,12 @@ test.describe("stock documents with the database", () => {
     await phone.getByRole("button", { name: "ابدأ الجرد" }).click();
     await expect(phone).toHaveURL(/\/inventory\/counts\/[0-9a-f-]{36}/, { timeout: 20_000 });
     const countUrl = phone.url().split("?")[0];
-    await expect(phone.getByText("الدفتري")).toHaveCount(0); // counting blind
+    // counting blind: wait for the sheet itself, then no book column (exact names: the blind hint «الأرصدة الدفترية…» is not one)
+    await expect(phone.getByTestId("count-progress")).toBeVisible({ timeout: 20_000 });
+    await expect(phone.getByText(/الأرصدة الدفترية تظهر بعد إرسال الجرد/)).toBeVisible();
+    for (const name of ["الدفتري", "الدفتري الآن", "الدفتري عند البدء", "الفرق عند الاعتماد"]) {
+      await expect(phone.getByRole("columnheader", { name, exact: true })).toHaveCount(0);
+    }
     const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(wide).toBeLessThanOrEqual(1);
     const picker = phone.getByLabel(PICKER);
@@ -252,7 +257,7 @@ test.describe("stock documents with the database", () => {
     await counted.fill("47");
     await phone.getByRole("button", { name: "احفظ العدّ" }).click();
     await expect(phone.getByText("حُفظ سطر واحد.")).toBeVisible({ timeout: 20_000 });
-    await expect(phone.getByTestId("count-progress")).toContainText("عُدّ سطر واحد من 1");
+    await expect(phone.getByTestId("count-progress")).toContainText("عُدّ سطر واحد من 1", { timeout: 20_000 }); // after the re-read
     await phone.getByRole("button", { name: "أرسل للمراجعة" }).click();
     await phone.getByRole("dialog").getByRole("button", { name: "أرسل للمراجعة" }).click();
     await expect(phone.getByText("أُرسل الجرد للمراجعة.")).toBeVisible({ timeout: 20_000 });
