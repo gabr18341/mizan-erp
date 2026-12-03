@@ -1,0 +1,168 @@
+// Pure rules of the stock document screens (T003 Task 9b). They decide what the SCREEN does (which lines are complete, whether to ask
+// for a PIN, what to send); every rule of the documents themselves (stock, scope, versions, who may approve) stays the RPCs'.
+// No float arithmetic: quantities are read with parseQuantity (R41a) and compared with compareDecimal.
+
+import { compareDecimal } from "@/lib/money/decimal-sum";
+import { parseQuantity } from "@/lib/money/numerals";
+import type { QuantityProblem } from "@/lib/money/numerals";
+import type { Me } from "@/types/stock";
+
+export type Tone = "draft" | "posted" | "cancelled" | "neutral";
+export type DocKind = "transfer" | "count" | "writeOff" | "opening";
+
+const TONES: Record<DocKind, Record<string, Tone>> = {
+  transfer: { draft: "draft", sent: "neutral", received: "posted", cancelled: "cancelled" },
+  count: { in_progress: "draft", submitted: "neutral", posted: "posted", cancelled: "cancelled" },
+  writeOff: { draft: "draft", posted: "posted", reversed: "cancelled", cancelled: "cancelled" },
+  opening: { posted: "posted", undone: "cancelled" },
+};
+export const statusTone = (kind: DocKind, status: string): Tone => TONES[kind][status] ?? "neutral";
+
+/** Decimal places a quantity of this item may have: weighed items 3 (kg to the gram), others the database's 6. */
+export const qtyDecimals = (item: { isWeighed: boolean }): number => (item.isWeighed ? 3 : 6);
+
+type QtyIssue = Exclude<QuantityProblem, null>;
+
+// ---------------------------------------------------------------- transfer receipt
+export type ReceiveProblem = "missing" | "exceeds" | "noteRequired" | QtyIssue;
+export type ReceiveLine = { lineId: string; qtyReceived: string; note?: string };
+
+/**
+ * One final receipt (TRD 03 §5.4 m-5): EVERY line must carry the quantity actually received (0 allowed); a line received short needs a
+ * note and is a shortage. Nothing is sent until every line is confirmed and valid.
+ */
+export function receivePlan(
+  lines: { lineId: string; sent: string; decimals: number }[],
+  entries: Record<string, { text: string; note: string } | undefined>,
+): { ok: true; lines: ReceiveLine[]; short: string[]; problems: Record<string, never> } | { ok: false; problems: Record<string, ReceiveProblem>; short: string[] } {
+  const problems: Record<string, ReceiveProblem> = {};
+  const out: ReceiveLine[] = [];
+  const short: string[] = [];
+  for (const l of lines) {
+    const e = entries[l.lineId];
+    if (!e || e.text.trim() === "") { problems[l.lineId] = "missing"; continue; }
+    const q = parseQuantity(e.text, { decimals: l.decimals });
+    if (!q.ok) { problems[l.lineId] = q.problem; continue; }
+    const cmp = compareDecimal(q.value, l.sent);
+    if (cmp === 1) { problems[l.lineId] = "exceeds"; continue; }
+    const note = e.note.trim();
+    if (cmp === -1) {
+      short.push(l.lineId);
+      if (!note) { problems[l.lineId] = "noteRequired"; continue; }
+    }
+    out.push(note ? { lineId: l.lineId, qtyReceived: q.value, note } : { lineId: l.lineId, qtyReceived: q.value });
+  }
+  if (Object.keys(problems).length > 0) return { ok: false, problems, short };
+  return { ok: true, lines: out, short, problems: {} };
+}
+
+// ---------------------------------------------------------------- who approves (hints; the RPC decides and its refusal is shown)
+export type ApprovalPath = "self" | "approval";
+
+/** Posting a write-off: the owner (O16) or an approver who is not a maker posts from his own session; anyone else needs a PIN. */
+export function postPath(me: Me, doc: { makers: string[] }, canAdjust: boolean): ApprovalPath {
+  if (me.role === "owner") return "self";
+  return canAdjust && !doc.makers.includes(me.userId) ? "self" : "approval";
+}
+
+/** Reversing: anyone who took part in the original (maker, poster, approver; R37 m-2) needs another approver, except the owner. */
+export function reversePath(me: Me, doc: { makers: string[]; postedBy: string | null; approvedBy: string | null }, canAdjust: boolean): ApprovalPath {
+  if (me.role === "owner") return "self";
+  const tookPart = doc.makers.includes(me.userId) || doc.postedBy === me.userId || doc.approvedBy === me.memberId;
+  return canAdjust && !tookPart ? "self" : "approval";
+}
+
+/** A transfer shortage: the owner approves it himself (O16); anyone else needs a holder of inventory.adjust over the SOURCE branch. */
+export const shortagePath = (me: Me): ApprovalPath => (me.role === "owner" ? "self" : "approval");
+
+/** The context a write-off token is bound to: the version shown with the lines (post-v<n>), or the reversal. */
+export function writeOffContext(id: string, what: { post: number } | "reverse") {
+  return { type: "stock_write_off" as const, id, reason: what === "reverse" ? "reverse" : `post-v${what.post}` };
+}
+export const shortageContext = (id: string) => ({ type: "stock_transfer" as const, id, reason: "transfer_shortage" as const });
+
+// ---------------------------------------------------------------- document lines (transfer, write-off)
+export type LineDraft = {
+  key: string; itemId: string; unitId: string; qty: string; batchId: string; trackBatches: boolean; decimals: number; note: string;
+  /** write-off only: a line's own reason ("" = the document's) */
+  reason: string;
+};
+export type LineProblem = "item" | "qty" | "batch" | QtyIssue;
+export type LinePayload = { itemId: string; unitId: string; qty: string; batchId?: string; note?: string; reason?: string };
+
+export function linePayloads(lines: LineDraft[]): { ok: true; lines: LinePayload[]; problems: Record<string, never> } | { ok: false; problems: Record<string, LineProblem> } {
+  const problems: Record<string, LineProblem> = {};
+  const out: LinePayload[] = [];
+  for (const l of lines) {
+    if (!l.itemId || !l.unitId) { problems[l.key] = "item"; continue; }
+    if (l.qty.trim() === "") { problems[l.key] = "qty"; continue; }
+    const q = parseQuantity(l.qty, { decimals: l.decimals });
+    if (!q.ok) { problems[l.key] = q.problem; continue; }
+    if (compareDecimal(q.value, "0") !== 1) { problems[l.key] = "qty"; continue; }
+    if (l.trackBatches && !l.batchId) { problems[l.key] = "batch"; continue; }
+    const p: LinePayload = { itemId: l.itemId, unitId: l.unitId, qty: q.value };
+    if (l.batchId) p.batchId = l.batchId;
+    if (l.note.trim()) p.note = l.note.trim();
+    if (l.reason) p.reason = l.reason;
+    out.push(p);
+  }
+  return Object.keys(problems).length ? { ok: false, problems } : { ok: true, lines: out, problems: {} };
+}
+
+// ---------------------------------------------------------------- count entry
+export const countKey = (itemId: string, batchId: string | null) => `${itemId}:${batchId ?? ""}`;
+export type CountEntry = { itemId: string; batchId: string | null; text: string; saved: string | null };
+export type CountPayload = { itemId: string; batchId?: string; countedQty: string };
+export const RECORD_CHUNK = 500;
+
+/** The entries to save: changed and valid, in chunks of at most 500 (stock_count_record's limit). Malformed ones are problems. */
+export function countChunks(entries: Record<string, CountEntry>, decimalsOf: (itemId: string) => number): { chunks: CountPayload[][]; problems: Record<string, QtyIssue> } {
+  const problems: Record<string, QtyIssue> = {};
+  const all: CountPayload[] = [];
+  for (const [key, e] of Object.entries(entries)) {
+    if (e.text.trim() === "") continue;
+    const q = parseQuantity(e.text, { decimals: decimalsOf(e.itemId) });
+    if (!q.ok) { problems[key] = q.problem; continue; }
+    if (e.saved !== null && compareDecimal(q.value, e.saved) === 0) continue;
+    all.push(e.batchId ? { itemId: e.itemId, batchId: e.batchId, countedQty: q.value } : { itemId: e.itemId, countedQty: q.value });
+  }
+  const chunks: CountPayload[][] = [];
+  for (let i = 0; i < all.length; i += RECORD_CHUNK) chunks.push(all.slice(i, i + RECORD_CHUNK));
+  return { chunks, problems };
+}
+
+export const countProgress = (lines: { countedQty: string | null }[]) => ({ counted: lines.filter((l) => l.countedQty !== null).length, total: lines.length });
+
+// ---------------------------------------------------------------- opening stock
+export type OpeningDraft = { key: string; warehouseCode: string; itemCode: string; unit: string; qty: string; unitCost: string; batchNo: string; expiryDate: string };
+
+export function openingRowsPayload(rows: OpeningDraft[]) {
+  return rows.map((r) => {
+    const out: { warehouse_code: string; item_code: string; unit: string; qty: string; unit_cost: string; batch_no?: string; expiry_date?: string } = {
+      warehouse_code: r.warehouseCode.trim(), item_code: r.itemCode.trim(), unit: r.unit.trim(), qty: plainOr(r.qty), unit_cost: plainOr(r.unitCost),
+    };
+    if (r.batchNo.trim()) out.batch_no = r.batchNo.trim();
+    if (r.expiryDate) out.expiry_date = r.expiryDate;
+    return out;
+  });
+}
+const plainOr = (text: string) => { const q = parseQuantity(text); return q.ok ? q.value : text.trim(); };
+
+/** Problems the screen finds before asking the server, keyed "<row>.<field>" with the RPC's field names (row from 1). */
+export function openingClientErrors(rows: OpeningDraft[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  rows.forEach((r, i) => {
+    const n = i + 1;
+    if (!r.warehouseCode.trim()) out[`${n}.warehouse`] = "required";
+    if (!r.itemCode.trim()) out[`${n}.item`] = "required";
+    if (!r.unit.trim()) out[`${n}.unit`] = "required";
+    const q = parseQuantity(r.qty);
+    if (r.qty.trim() === "") out[`${n}.qty`] = "required";
+    else if (!q.ok) out[`${n}.qty`] = q.problem;
+    else if (compareDecimal(q.value, "0") !== 1) out[`${n}.qty`] = "invalid";
+    const c = parseQuantity(r.unitCost);
+    if (r.unitCost.trim() === "") out[`${n}.unit_cost`] = "required";
+    else if (!c.ok) out[`${n}.unit_cost`] = c.problem;
+  });
+  return out;
+}
