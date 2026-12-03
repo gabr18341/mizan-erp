@@ -10,6 +10,11 @@ declare
   r jsonb := tests.acc_new_company(p_email);
   c uuid := (r ->> 'company')::uuid;
 begin
+  -- O22 (migration 12): a piece does not allow fractions; the quantities of the stock fixtures are fractional on purpose (cost rounding),
+  -- so their piece unit allows them. The rule itself is tested in ui_reads.test.sql, which sets the flag explicitly.
+  if exists (select 1 from pg_attribute a where a.attrelid = 'public.units'::regclass and a.attname = 'allows_fractions' and not a.attisdropped) then
+    execute 'update public.units set allows_fractions = true where company_id = $1 and name_ar = ''حبة''' using c;
+  end if;
   return r || jsonb_build_object(
     'retail', (select id from public.price_lists where company_id = c and name_ar = 'قطاعي'),
     'wholesale', (select id from public.price_lists where company_id = c and name_ar = 'جملة'),

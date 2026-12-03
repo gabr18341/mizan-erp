@@ -1,0 +1,242 @@
+-- T003 Task 9c, migration 20261218000012_inv_ui_reads.sql:
+--  * O21 stock_transfer_destinations: the company's active normal warehouses (names only) for the destination of a transfer;
+--  * O22 units.allows_fractions: a quantity in a unit that does not allow fractions is a whole number (weighed items: up to 3 decimals in
+--    their base unit), on every path that takes a quantity in a unit (opening stock, transfer save and receive, count record, write-off
+--    save); unit_upsert writes the flag and refuses turning it off while fractions of the unit are open (documents) or on hand (balances);
+--  * my_effective_permissions: the caller's own effective permissions (role + company overrides) and branch scope.
+-- Uses tests.tr_* (transfers.test.sql), tests.cn_* (counts.test.sql), tests.ad_* (adjustments.test.sql), tests.os_* (opening_stock.test.sql),
+-- tests.inv_* (catalog.test.sql), tests.stk_* (stock_engine.test.sql). The fixtures of those files set the piece unit to allow fractions
+-- (their numbers are fractional on purpose); every test here sets the flag it needs explicitly. plpgsql helpers: the file loads before the
+-- migration exists (RED run).
+
+-- ------------------------------------------------------------------ helpers (not test_-prefixed)
+-- set a unit's flag as postgres (keeps the caller's role and claims)
+create or replace function tests.ur_frac(p_unit uuid, p_on boolean)
+returns void language plpgsql as $$
+declare v_role text := current_setting('role'); v_claims text := current_setting('request.jwt.claims', true);
+begin
+  reset role;
+  execute 'update public.units set allows_fractions = $1 where id = $2' using p_on, p_unit;
+  perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
+  if v_role is not null and v_role <> 'none' then perform set_config('role', v_role, true); end if;
+end $$;
+
+-- the {line|row, field, code} entries of a validation error that carry code fraction_not_allowed
+create or replace function tests.ur_frac_errs(p_err jsonb)
+returns jsonb language sql immutable as $$
+  select coalesce(jsonb_agg(e order by coalesce((e ->> 'line')::int, (e ->> 'row')::int)), '[]'::jsonb)
+    from jsonb_array_elements(coalesce(p_err -> 'detail' -> 'errors', '[]'::jsonb)) e where e ->> 'code' = 'fraction_not_allowed' $$;
+
+-- a transfer company with the piece unit NOT allowing fractions and a kg item K1 (base kg, allows fractions) and a weighed item WG1 (base piece)
+create or replace function tests.ur_new(p_email text)
+returns jsonb language plpgsql as $$
+declare
+  r jsonb := tests.tr_new(p_email);
+  c uuid := tests.tr_k(r, 'company'); u uuid := tests.tr_k(r, 'user'); p uuid := tests.tr_k(r, 'piece'); v_kg uuid; v_k uuid; v_wg uuid;
+begin
+  perform tests.as_postgres();
+  select id into v_kg from public.units where company_id = c and name_ar = 'كيلو';
+  perform tests.ur_frac(p, false);
+  perform tests.set_claims(u);
+  v_k := (public.item_upsert(c, tests.inv_item('K1', v_kg)) ->> 'id')::uuid;
+  v_wg := (public.item_upsert(c, tests.inv_item('WG1', p, '{"is_weighed":true,"scale_code":"77"}'::jsonb)) ->> 'id')::uuid;
+  return r || jsonb_build_object('kg', v_kg, 'k', v_k, 'wg', v_wg);
+end $$;
+
+-- ------------------------------------------------------------------ 01 the column and what onboarding creates
+create or replace function tests.test_ur_01_column_and_onboarding()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.acc_new_company('ur1@x.test'); c uuid := (r ->> 'company')::uuid;
+begin
+  perform tests.as_postgres();
+  return next ok((select a.attnotnull from pg_attribute a where a.attrelid = 'public.units'::regclass and a.attname = 'allows_fractions'),
+    'units.allows_fractions exists and is not null');
+  return next is((select pg_get_expr(d.adbin, d.adrelid) from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+                   where d.adrelid = 'public.units'::regclass and a.attname = 'allows_fractions'), 'false', '... default false');
+  return next is((select string_agg(u.name_ar || '=' || u.allows_fractions::text, ',' order by u.name_ar)
+                    from public.units u where u.company_id = c and u.name_ar in ('حبة', 'كرتونة', 'كيلو', 'جرام', 'لتر')),
+    'جرام=true,حبة=false,كرتونة=false,كيلو=true,لتر=true',
+    'a new company: kilo, gram and litre allow fractions, piece and carton do not');
+end $$;
+
+-- ------------------------------------------------------------------ 02 transfer save
+create or replace function tests.test_ur_02_transfer_save()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur2@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); e jsonb;
+begin
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  e := tests.inv_err(format($q$select public.stock_transfer_save_draft(%L, %L::jsonb)$q$, c, tests.tr_pl(r, 'w', 'w2', jsonb_build_array(
+         tests.tr_line(tests.tr_k(r, 'a'), p, 2), tests.tr_line(tests.tr_k(r, 'k'), tests.tr_k(r, 'kg'), 2.75),
+         tests.tr_line(tests.tr_k(r, 'bi'), tests.tr_k(r, 'carton'), 1.5), tests.tr_line(tests.tr_k(r, 'ci'), p, 0.5)))));
+  return next is(e ->> 'code', 'VALIDATION_FAILED', 'a half piece and a half carton are refused');
+  return next is(tests.ur_frac_errs(e), '[{"line":3,"field":"qty","code":"fraction_not_allowed"},{"line":4,"field":"qty","code":"fraction_not_allowed"}]'::jsonb,
+    '... at their lines (qty / fraction_not_allowed); a whole piece and 2.75 kg pass');
+  e := tests.inv_err(format($q$select public.stock_transfer_save_draft(%L, %L::jsonb)$q$, c, tests.tr_pl(r, 'w', 'w2', jsonb_build_array(
+         tests.tr_line(tests.tr_k(r, 'wg'), p, 1.234)))));
+  return next is(e, null, 'a weighed item takes 3 decimals in its base unit, although that unit does not allow fractions');
+  e := tests.inv_err(format($q$select public.stock_transfer_save_draft(%L, %L::jsonb)$q$, c, tests.tr_pl(r, 'w', 'w2', jsonb_build_array(
+         tests.tr_line(tests.tr_k(r, 'wg'), p, 1.2345)))));
+  return next is(tests.ur_frac_errs(e), '[{"line":1,"field":"qty","code":"fraction_not_allowed"}]'::jsonb, '... but not 4');
+  perform tests.ur_frac(p, true);
+  e := tests.inv_err(format($q$select public.stock_transfer_save_draft(%L, %L::jsonb)$q$, c, tests.tr_pl(r, 'w', 'w2', jsonb_build_array(
+         tests.tr_line(tests.tr_k(r, 'ci'), p, 0.5)))));
+  return next is(e, null, 'once the unit allows fractions, half a piece is saved');
+end $$;
+
+-- ------------------------------------------------------------------ 03 transfer receive
+create or replace function tests.test_ur_03_transfer_receive()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur3@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); t uuid; e jsonb;
+begin
+  perform tests.tr_stock_a(r);
+  t := tests.tr_draft(r, 'user', 'w', 'wb', jsonb_build_array(tests.tr_line(tests.tr_k(r, 'a'), p, 3)));
+  perform public.stock_transfer_send(c, t);
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  e := tests.inv_err(format($q$select public.stock_transfer_receive(%L, %L, %L::jsonb)$q$, c, t, jsonb_build_array(tests.tr_rl(t, 1, 2.5, 'كسر'))));
+  return next is(tests.ur_frac_errs(e), '[{"line":1,"field":"qty_received","code":"fraction_not_allowed"}]'::jsonb,
+    'receiving 2.5 pieces is refused at the line (qty_received / fraction_not_allowed)');
+  return next is(tests.tr_status(t), 'sent', '... and nothing is received');
+end $$;
+
+-- ------------------------------------------------------------------ 04 count record (the count is in the base unit)
+create or replace function tests.test_ur_04_count_record()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur4@x.test'); k uuid; e jsonb; v jsonb;
+begin
+  perform tests.tr_stock_a(r);
+  k := tests.cn_start(r, 'user');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.stock_count_record(%L, %L, %L::jsonb)$q$, tests.tr_k(r, 'company'), k,
+         jsonb_build_array(tests.cn_l(tests.tr_k(r, 'ci'), 4), tests.cn_l(tests.tr_k(r, 'a'), 12.5), tests.cn_l(tests.tr_k(r, 'k'), 0.125))));
+  return next is(tests.ur_frac_errs(e), '[{"line":2,"field":"counted_qty","code":"fraction_not_allowed"}]'::jsonb,
+    '12.5 pieces counted are refused at line 2 (counted_qty); 4 pieces and 0.125 kg pass the rule');
+  v := tests.cn_rec(r, 'user', k, jsonb_build_array(tests.cn_l(tests.tr_k(r, 'a'), 12), tests.cn_l(tests.tr_k(r, 'wg'), 0.75)));
+  return next ok(v ? 'lines_counted', 'whole pieces and a weighed item''s 0.75 are recorded');
+end $$;
+
+-- ------------------------------------------------------------------ 05 write-off save
+create or replace function tests.test_ur_05_write_off_save()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur5@x.test'); p uuid := tests.tr_k(r, 'piece'); e jsonb;
+begin
+  e := tests.ad_derr(r, 'km_u', tests.ad_pl(r, 'w', 'damaged', jsonb_build_array(tests.ad_l(tests.tr_k(r, 'k'), tests.tr_k(r, 'kg'), 0.5),
+         tests.ad_l(tests.tr_k(r, 'a'), p, 1.5))));
+  return next is(tests.ur_frac_errs(e), '[{"line":2,"field":"qty","code":"fraction_not_allowed"}]'::jsonb, 'a write-off of 1.5 pieces is refused at line 2');
+  e := tests.ad_derr(r, 'km_u', tests.ad_pl(r, 'w', 'damaged', jsonb_build_array(tests.ad_l(tests.tr_k(r, 'a'), p, 2))));
+  return next is(e, null, '... 2 pieces are saved');
+end $$;
+
+-- ------------------------------------------------------------------ 06 opening stock (validate and apply share the row checks)
+create or replace function tests.test_ur_06_opening_stock()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.os_new('ur6@x.test'); c uuid := (r ->> 'company')::uuid; wc text := r ->> 'whcode'; v jsonb; e jsonb;
+begin
+  perform tests.ur_frac((r ->> 'piece')::uuid, false);
+  perform tests.set_claims((r ->> 'user')::uuid);
+  v := public.opening_stock_validate(c, jsonb_build_array(tests.os_row(wc, 'A1', 'حبة', 10, 12.345), tests.os_row(wc, 'B1', 'كرتونة', 2.5, 30.55),
+         tests.os_row(wc, 'T1', 'حبة', 7.25, 3.3333, jsonb_build_object('batch_no', 'L-7'))));
+  return next is(v -> 'valid', 'false'::jsonb, 'validate: rows with 2.5 cartons and 7.25 pieces are not valid');
+  return next is((select jsonb_agg(x order by (x ->> 'row')::int) from jsonb_array_elements(v -> 'errors') x where x ->> 'code' = 'fraction_not_allowed'),
+    '[{"row":2,"field":"qty","code":"fraction_not_allowed"},{"row":3,"field":"qty","code":"fraction_not_allowed"}]'::jsonb, '... at rows 2 and 3 (qty)');
+  e := tests.inv_err(format($q$select public.opening_stock_apply(%L, %L::jsonb)$q$, c, jsonb_build_array(tests.os_row(wc, 'A1', 'حبة', 0.5, 1))));
+  return next is(e ->> 'code', 'VALIDATION_FAILED', 'apply refuses half a piece too');
+end $$;
+
+-- ------------------------------------------------------------------ 07 unit_upsert: the flag, and turning it off while fractions are open
+create or replace function tests.test_ur_07_unit_upsert()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur7@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); v jsonb; e jsonb; v_m uuid; t uuid;
+begin
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  v := public.unit_upsert(c, '{"name_ar":"متر","allows_fractions":true}'::jsonb);
+  return next is(v -> 'allows_fractions', 'true'::jsonb, 'a new unit can allow fractions (returned)');
+  v_m := (v ->> 'id')::uuid;
+  v := public.unit_upsert(c, '{"name_ar":"علبة"}'::jsonb);
+  return next is(v -> 'allows_fractions', 'false'::jsonb, '... and does not by default');
+  return next is(tests.inv_verrs(format($q$select public.unit_upsert(%L, '{"id":"%s","allows_fractions":"yes"}'::jsonb)$q$, c, v_m)),
+    '[{"field":"allows_fractions","code":"invalid"}]'::jsonb, 'a non-boolean flag is invalid');
+  v := public.unit_upsert(c, jsonb_build_object('id', v_m, 'name_ar', 'متر طولي'));
+  return next is(v -> 'allows_fractions', 'true'::jsonb, 'an update without the key keeps the flag');
+  -- fractions of the piece in an open draft and on hand
+  perform tests.ur_frac(p, true);
+  perform tests.tr_stock(r, 'w', 'ci', 2.5, 4);
+  t := tests.tr_draft(r, 'user', 'w', 'w2', jsonb_build_array(tests.tr_line(tests.tr_k(r, 'a'), p, 1.5)));
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.unit_upsert(%L, '{"id":"%s","allows_fractions":false}'::jsonb)$q$, c, p));
+  return next is(e ->> 'code', 'IN_USE', 'turning fractions off while they are open is refused (IN_USE)');
+  return next is(e -> 'detail' ->> 'field', 'allows_fractions', '... on the field allows_fractions');
+  return next is(e -> 'detail' ->> 'reason', 'fractions_in_use', '... reason fractions_in_use');
+  return next is(e -> 'detail' -> 'documents', jsonb_build_array((select number from public.stock_transfers where id = t)), '... naming the open draft');
+  return next is(e -> 'detail' -> 'balances', '1'::jsonb, '... and the one item with a fractional balance');
+  perform public.stock_transfer_cancel(c, t);
+  perform tests.tr_stock(r, 'w', 'ci', 0.5, 4);
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  v := public.unit_upsert(c, jsonb_build_object('id', p, 'allows_fractions', false));
+  return next is(v -> 'allows_fractions', 'false'::jsonb, 'once the draft is cancelled and the balance is whole, it is turned off');
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  return next is(tests.inv_err(format($q$select public.unit_upsert(%L, '{"id":"%s","allows_fractions":true}'::jsonb)$q$, c, p)) ->> 'code',
+    'INSUFFICIENT_PERMISSION', 'a storekeeper cannot change it (inventory.items.manage)');
+end $$;
+
+-- ------------------------------------------------------------------ 08 stock_transfer_destinations (O21)
+create or replace function tests.test_ur_08_transfer_destinations()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur8@x.test'); c uuid := tests.tr_k(r, 'company'); v jsonb; v_x uuid;
+begin
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  v_x := (public.warehouse_upsert(c, jsonb_build_object('branch_id', tests.tr_k(r, 'b'), 'code', 'WX', 'name_ar', 'مخزن موقوف')) ->> 'id')::uuid;
+  perform public.warehouse_upsert(c, jsonb_build_object('id', v_x, 'branch_id', tests.tr_k(r, 'b'), 'code', 'WX', 'name_ar', 'مخزن موقوف', 'is_active', false));
+  -- the storekeeper limited to the main branch sees the warehouse of branch B (RLS does not show it to him)
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  v := public.stock_transfer_destinations(c);
+  return next is((select string_agg(x ->> 'code', ',' order by x ->> 'code') from jsonb_array_elements(v -> 'warehouses') x),
+    (select string_agg(w.code, ',' order by w.code) from public.warehouses w where w.company_id = c and w.kind = 'normal' and w.is_active),
+    'a branch-limited storekeeper gets every active normal warehouse of the company (no transit, no inactive)');
+  return next ok(exists (select 1 from jsonb_array_elements(v -> 'warehouses') x where x ->> 'id' = tests.tr_k(r, 'wb')::text and x ->> 'branch_name' = 'فرع ب'),
+    '... including WB of branch B with its branch name');
+  return next is((select string_agg(k, ',' order by k) from (select distinct jsonb_object_keys(x) k from jsonb_array_elements(v -> 'warehouses') x) s),
+    'branch_id,branch_name,branch_name_en,code,id,name_ar,name_en', '... names only: no balance, cost or member key');
+  return next is((select string_agg(k, ',' order by k) from jsonb_object_keys(v) k), 'warehouses', 'the result is {warehouses}');
+  perform tests.as_user(tests.tr_k(r, 'cash_u'));
+  return next is(tests.inv_err(format($q$select public.stock_transfer_destinations(%L)$q$, c)) ->> 'code', 'INSUFFICIENT_PERMISSION',
+    'a cashier (no inventory.transfer) is refused');
+  perform tests.as_user(tests.create_user('ur8.stranger@x.test'));
+  return next is(tests.inv_err(format($q$select public.stock_transfer_destinations(%L)$q$, c)) ->> 'code', 'NOT_A_MEMBER', 'a stranger is refused');
+end $$;
+
+-- ------------------------------------------------------------------ 09 my_effective_permissions
+create or replace function tests.test_ur_09_my_effective_permissions()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ur_new('ur9@x.test'); c uuid := tests.tr_k(r, 'company'); v jsonb;
+begin
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  perform public.role_override_set(c, 'branch_manager', 'inventory.items.manage', true);
+  perform public.role_override_set(c, 'branch_manager', 'inventory.cost.view', false);
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  v := public.my_effective_permissions(c);
+  return next is((select string_agg(k, ',' order by k) from jsonb_object_keys(v) k), 'all_branches,branch_ids,permissions,role',
+    'the result is {role, permissions, all_branches, branch_ids}: nothing about other members');
+  return next is(v ->> 'role', 'branch_manager', 'the caller''s role');
+  return next ok((v -> 'permissions') ? 'inventory.items.manage', 'a granted override is in');
+  return next ok(not ((v -> 'permissions') ? 'inventory.cost.view'), 'a revoked default is out');
+  return next ok((v -> 'permissions') ? 'inventory.adjust', 'role defaults are in');
+  return next is((select count(*)::int from jsonb_array_elements_text(v -> 'permissions') x
+                   where not private.role_grants(c, 'branch_manager', x)), 0, 'every key is one the role holds after overrides');
+  return next is(jsonb_array_length(v -> 'permissions'),
+    (select count(*)::int from (select permission from public.role_permissions union select permission from public.company_role_overrides where company_id = c) p
+      where private.role_grants(c, 'branch_manager', p.permission)), '... and every such key is listed');
+  perform tests.as_user(tests.tr_k(r, 'km_u'));
+  v := public.my_effective_permissions(c);
+  return next is(v -> 'all_branches', 'false'::jsonb, 'a branch-limited member: all_branches false');
+  return next is(v -> 'branch_ids', jsonb_build_array(tests.tr_k(r, 'main')), '... and his one branch');
+  perform tests.as_user(tests.create_user('ur9.stranger@x.test'));
+  return next is(tests.inv_err(format($q$select public.my_effective_permissions(%L)$q$, c)) ->> 'code', 'NOT_A_MEMBER', 'a stranger is refused');
+end $$;
