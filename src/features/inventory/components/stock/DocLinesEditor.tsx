@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { ItemPicker } from "@/components/ui/ItemPicker";
@@ -28,7 +29,7 @@ export function lineFor(item: LookupItem, locale: string): EditorLine {
   const matched = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? base;
   return {
     key: newKey(), itemId: item.id, itemLabel: locale === "en" && item.nameEn ? item.nameEn : item.nameAr, itemCode: item.code,
-    unitId: matched?.unitId ?? "", units: item.units.map((u) => ({ value: u.unitId, label: u.nameAr })), qty: "", batchId: "", trackBatches: false,
+    unitId: matched?.unitId ?? "", units: item.units.map((u) => ({ value: u.unitId, label: u.nameAr })) /* item_lookup names units in Arabic only (minor 9) */, qty: "", batchId: "", trackBatches: false,
     batches: [], decimals: qtyDecimals(item), note: "", reason: "",
   };
 }
@@ -39,7 +40,9 @@ export function lineFor(item: LookupItem, locale: string): EditorLine {
  * by line number). No arithmetic: the server converts units.
  */
 export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChange, problems, serverErrors, withReason, disabled, label }: {
-  companyId: string; branchId: string | null; warehouseId: string; lines: EditorLine[]; onChange: (lines: EditorLine[]) => void;
+  companyId: string; branchId: string | null; warehouseId: string; lines: EditorLine[];
+  /** Always given an update of the CURRENT lines: a late answer (a batch list) must not overwrite lines added meanwhile (I-6). */
+  onChange: (update: (lines: EditorLine[]) => EditorLine[]) => void;
   problems: Record<string, LineProblem>; serverErrors: Record<number, string>; withReason?: boolean; disabled?: boolean; label: string;
 }) {
   const tc = useTranslations("inventory.stock.common");
@@ -48,17 +51,38 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
   const ui = useUiMessages();
   const search = useItemSearch(companyId, branchId);
 
-  const update = (key: string, patch: Partial<EditorLine>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const update = (key: string, patch: Partial<EditorLine>) => onChange((cur) => cur.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
-  async function add(item: LookupItem | null) {
+  /** A line's batches in the warehouse, patched into THAT line when they arrive (by key, on the current lines). */
+  async function loadBatches(key: string, itemId: string, wh: string) {
+    const stock = wh ? await fetchItemStock(companyId, itemId, wh) : null;
+    if (!stock) return;
+    onChange((cur) => cur.map((l) => (l.key === key ? { ...l, trackBatches: stock.trackBatches, batches: stock.batches,
+      batchId: stock.batches.some((b) => b.id === l.batchId) ? l.batchId : "" } : l)));
+  }
+
+  function add(item: LookupItem | null) {
     if (!item) return;
     const line = lineFor(item, locale);
     search.setQuery("");
-    const next = [...lines, line];
-    onChange(next);
-    const stock = warehouseId ? await fetchItemStock(companyId, item.id, warehouseId) : null;
-    if (stock?.trackBatches) onChange(next.map((l) => (l.key === line.key ? { ...l, trackBatches: true, batches: stock.batches } : l)));
+    onChange((cur) => [...cur, line]);
+    void loadBatches(line.key, item.id, warehouseId);
   }
+
+  // a saved draft's tracked lines know only their own batch: read the warehouse's batches once (with their quantities)
+  useEffect(() => {
+    for (const l of lines) if (l.trackBatches && l.batches.every((b) => b.qty === null)) void loadBatches(l.key, l.itemId, warehouseId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // another warehouse: the tracked lines' batch lists (and their quantities) are read again for it (minor 10)
+  const lastWarehouse = useRef(warehouseId);
+  useEffect(() => {
+    if (lastWarehouse.current === warehouseId) return;
+    lastWarehouse.current = warehouseId;
+    for (const l of lines) if (l.trackBatches) void loadBatches(l.key, l.itemId, warehouseId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warehouseId]);
 
   const problemText = (l: EditorLine): string | undefined => {
     const p = problems[l.key];
@@ -89,7 +113,7 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
                   <option value="">{tc("chooseBatch")}</option>
                   {l.batches.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {tc("batchQty", { batch: b.batchNo, qty: fmtNum(b.qty ?? "0") })}{b.expiryDate ? ` · ${tc("batchExpiry", { date: fmtIsoDate(b.expiryDate) })}` : ""}
+                      {b.qty === null ? b.batchNo : tc("batchQty", { batch: b.batchNo, qty: fmtNum(b.qty) })}{b.expiryDate ? ` · ${tc("batchExpiry", { date: fmtIsoDate(b.expiryDate) })}` : ""}
                     </option>
                   ))}
                 </Select>
@@ -104,7 +128,7 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, lines, onChan
             { key: "note", header: tc("note"), cell: (l) => <TextInput labelHidden label={`${tc("note")} — ${l.itemLabel}`} value={l.note} maxLength={400} onChange={(e) => update(l.key, { note: e.target.value })} disabled={disabled} /> },
             {
               key: "remove", header: tc("remove"), kind: "actions", cell: (l) => (
-                <Button variant="ghost" disabled={disabled} onClick={() => onChange(lines.filter((x) => x.key !== l.key))}>×<SrOnly>{tc("removeLine", { item: l.itemLabel })}</SrOnly></Button>
+                <Button variant="ghost" disabled={disabled} onClick={() => onChange((cur) => cur.filter((x) => x.key !== l.key))}>×<SrOnly>{tc("removeLine", { item: l.itemLabel })}</SrOnly></Button>
               ),
             },
           ]} />

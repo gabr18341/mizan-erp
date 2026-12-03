@@ -19,7 +19,8 @@ import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, useDocErrors, useIntentKey } from "./doc-client";
 import type { DocErrors } from "./doc-client";
-import { linePayloads } from "./stock-model";
+import { docSignature, linePayloads } from "./stock-model";
+import { useReportDirty } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 
@@ -45,6 +46,8 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const wh = warehouses.find((w) => w.id === v.warehouseId);
+  const head = (x: WriteOffDraftValues) => ({ w: x.warehouseId, reason: x.reason, note: x.note });
+  useReportDirty(!!initial.id && docSignature(head(v), v.lines) !== docSignature(head(initial), initial.lines));
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -80,20 +83,20 @@ export function WriteOffEditor({ companyId, warehouses, branchNames, initial, ca
       <Card>
         <Stack>
           <Columns>
-            <Select label={tc("warehouse")} value={v.warehouseId} disabled={!canSave} error={errors.fields.warehouse_id} onChange={(e) => setV({ ...v, warehouseId: e.target.value })}
+            <Select label={tc("warehouse")} value={v.warehouseId} disabled={!canSave} error={errors.fields.warehouse_id} onChange={(e) => setV((cur) => ({ ...cur, warehouseId: e.target.value }))}
               options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
-            <Select label={t("reason")} value={v.reason} disabled={!canSave} error={errors.fields.reason} onChange={(e) => setV({ ...v, reason: e.target.value as AdjustmentReason })}
+            <Select label={t("reason")} value={v.reason} disabled={!canSave} error={errors.fields.reason} onChange={(e) => setV((cur) => ({ ...cur, reason: e.target.value as AdjustmentReason }))}
               options={ADJUSTMENT_REASONS.map((r) => ({ value: r, label: t(`reasons.${r}`) }))} />
           </Columns>
           <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave} error={errors.fields.note}
-            hint={v.reason === "other" ? t("otherNote") : undefined} onChange={(e) => setV({ ...v, note: e.target.value })} />
+            hint={v.reason === "other" ? t("otherNote") : undefined} onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />
         </Stack>
       </Card>
       <Card>
         <Stack>
           <Heading>{tc("lines")}</Heading>
           <DocLinesEditor companyId={companyId} branchId={wh?.branchId ?? null} warehouseId={v.warehouseId} lines={v.lines} withReason
-            onChange={(lines) => setV({ ...v, lines })} problems={problems} serverErrors={errors.lines} disabled={!canSave} label={tc("lines")} />
+            onChange={(update) => setV((cur) => ({ ...cur, lines: update(cur.lines) }))} problems={problems} serverErrors={errors.lines} disabled={!canSave} label={tc("lines")} />
         </Stack>
       </Card>
       <ErrorAlert error={errors.form} />

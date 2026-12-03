@@ -28,7 +28,7 @@ export async function stockCtx(companyId: string, sp: Sp, area: Area): Promise<{
   return {
     shell,
     ctx: {
-      companyId, me, branch: currentBranchId(sp, shell.branches),
+      companyId, me, branch: currentBranchId(sp, shell.branches), allBranches: shell.allBranches,
       branchNames: Object.fromEntries(shell.branches.map((b) => [b.id, nameOf(b, locale)])),
       accessible: new Set(shell.branches.filter((b) => b.isActive).map((b) => b.id)),
       can: { transfer: c.stockTransfer, count: c.stockCount, countPost: c.stockCountPost, adjust: c.stockAdjust, opening: c.stockOpening, costView: c.costView },

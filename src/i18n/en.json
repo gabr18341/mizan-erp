@@ -1428,7 +1428,9 @@
           "ZERO_COST": "Stock rose for an item that has no cost yet",
           "RATE_STALE": "The dollar rate is old",
           "other": "System warning: {code}"
-        }
+        },
+        "saveFirst": "Save your changes first: what is on screen differs from the saved draft, and the action works on the saved one.",
+        "otherBranchWarehouse": "A warehouse of another branch"
       },
       "approval": {
         "approver": "Approver",
@@ -1439,9 +1441,13 @@
         "none": "Nobody else in this branch may approve — ask the owner.",
         "required": "Enter the PIN",
         "locked": "This approver's PIN is locked after wrong attempts — wait until {time} and try again",
-        "wrongPin": "Wrong PIN — type it again",
+        "wrongPin": "Wrong PIN, or this approver has not set one yet — check it or choose another approver",
         "stale": "The draft changed after you opened it — we reloaded it; check it and ask for approval again.",
-        "shownVersion": "Version {version}"
+        "shownVersion": "Version {version}",
+        "refusal": {
+          "notAllowed": "This approver may not approve this document because they took part in it — choose another approver",
+          "expired": "The approval expired (two minutes) or was used — ask for it again"
+        }
       },
       "transfers": {
         "eyebrow": "Inventory",
@@ -1479,7 +1485,7 @@
         "sendTitle": "Send the transfer",
         "sent": "The transfer was sent and is in transit.",
         "autoReceived": "The transfer was sent and received at once (same branch).",
-        "alreadyDone": "This transfer had already been sent (the first request arrived): the page was refreshed.",
+        "alreadyDone": "This transfer had already been sent — the page was refreshed.",
         "cancel": "Cancel the transfer",
         "cancelTitle": "Cancel the transfer",
         "cancelReason": "Reason (optional)",
@@ -1517,7 +1523,8 @@
           "staged": "Two steps",
           "cancelReason": "Cancel reason"
         },
-        "editTitle": "Edit the draft"
+        "editTitle": "Edit the draft",
+        "crossBranchHidden": "Sending to another branch needs someone who works on both branches (or the owner): other branches' warehouses are not shown to your account."
       },
       "counts": {
         "eyebrow": "Inventory",
@@ -1598,7 +1605,15 @@
           "cancelReason": "Cancel reason"
         },
         "find": "Search the sheet",
-        "showing": "{shown} of {total}"
+        "showing": "{shown} of {total}",
+        "submitBlocked": "Fix the refused numbers and save the count before sending: {items}",
+        "diffsChanged": "{count, plural, one {One line's difference} other {# lines' differences}} changed since you opened the page, because stock moved — the figures were refreshed; check them before posting.",
+        "bookAtStart": "Book at start",
+        "bookNow": "Book now",
+        "diffToPost": "Difference on posting",
+        "movedHeader": "Note",
+        "moved": "Stock moved since the count started",
+        "previewNote": "\"Difference on posting\" = counted − book now (it includes what was sold or received during the count). It is computed again at posting."
       },
       "writeOffs": {
         "eyebrow": "Inventory",
@@ -1748,7 +1763,33 @@
           "negative_before": "One of its items was below zero before it — it cannot be undone",
           "other": "This document cannot be undone"
         },
-        "yearClosed": "This document's fiscal year is closed for good, so it cannot be undone"
+        "yearClosed": "This document's fiscal year is closed for good, so it cannot be undone",
+        "line": "Line",
+        "batchAndExpiry": "Batch and expiry",
+        "backToGrid": "Drop the file and go back to typing",
+        "fileLine": "Line {line} of the file",
+        "openDocument": "Open the document",
+        "fromFile": "From a file",
+        "fileHint": "A CSV or Excel file with the template's columns, at most 1000 lines and 5 MB. Every line is checked, then exactly what was checked is applied once.",
+        "template": "Download the template",
+        "fileLabel": "Opening stock file",
+        "chooseFile": "Choose a file",
+        "noFile": "No file chosen",
+        "reading": "Reading the file…",
+        "fileLoading": "Wait a moment until the page is ready",
+        "readRows": "Read {count, plural, one {one line} other {# lines}} from the file. Check them before applying.",
+        "restrictedTitle": "You do not have access to this screen",
+        "file": {
+          "wrong_type": "Choose a CSV or Excel (.xlsx) file",
+          "too_large": "The file is larger than {max} MB — split it",
+          "empty": "The file is empty",
+          "empty_file": "The file has no lines",
+          "missing_column": "Column «{column}» is missing",
+          "unknown_column": "Unknown column «{column}» — use the template's columns",
+          "duplicate_column": "Column «{column}» appears twice",
+          "too_many_rows": "The file has more than {max} lines — split it over several rounds",
+          "read_failed": "The file could not be read — save it as CSV (UTF-8) or Excel and try again"
+        }
       }
     }
   },

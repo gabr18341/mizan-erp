@@ -317,3 +317,12 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   .mz-table--edit td.mz-actions-cell { min-width: 0; }
   .mz-table--edit td .mz-field { min-width: 100%; }
 }
+
+/* DataTable column sizes (editable tables) and phone-only columns (T003 9b fix round 1) */
+@media (min-width: 761px) {
+  .mz-table--edit td.mz-col--s, .mz-table--edit th.mz-col--s { min-width: 104px; }
+  .mz-table--edit td.mz-col--m, .mz-table--edit th.mz-col--m { min-width: 120px; }
+  .mz-table--edit td.mz-col--l, .mz-table--edit th.mz-col--l { min-width: 150px; }
+  .mz-table--edit td.mz-col--date, .mz-table--edit th.mz-col--date { min-width: 190px; }
+  .mz-table td.mz-col-mobile, .mz-table th.mz-col-mobile { display: none; }
+}

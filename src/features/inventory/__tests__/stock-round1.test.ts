@@ -46,9 +46,9 @@ describe("opening stock from a file (R45)", () => {
     ]);
     expect(r.problems).toEqual([]);
     expect(r.lines).toEqual([2, 4]);
-    expect(r.rows.map(({ key: _k, ...x }) => x)).toEqual([
-      { warehouseCode: "MAIN", itemCode: "SUG1", unit: "كرتونة", qty: "10", unitCost: "26500", batchNo: "", expiryDate: "" },
-      { warehouseCode: "MAIN", itemCode: "MLK1", unit: "حبة", qty: "60", unitCost: "1850", batchNo: "LB-2611", expiryDate: "2027-03-31" },
+    expect(r.rows.map((x) => ({ ...x, key: undefined }))).toEqual([
+      { key: undefined, warehouseCode: "MAIN", itemCode: "SUG1", unit: "كرتونة", qty: "10", unitCost: "26500", batchNo: "", expiryDate: "" },
+      { key: undefined, warehouseCode: "MAIN", itemCode: "MLK1", unit: "حبة", qty: "60", unitCost: "1850", batchNo: "LB-2611", expiryDate: "2027-03-31" },
     ]);
     expect(openingTableToRows([["warehouse_code", "item_code", "unit", "qty", "unit_cost"], ["KH", "A", "Piece", "1", "0"]]).rows[0]).toMatchObject({ warehouseCode: "KH", unitCost: "0" });
   });

@@ -9,13 +9,14 @@ import { OpeningDocView, OpeningListView, OpeningRestrictedView } from "@/featur
 import { TransferDocView, TransferListView, TransferNewView } from "@/features/inventory/components/stock/views-transfers";
 import { WriteOffDocView, WriteOffListView, WriteOffNewView } from "@/features/inventory/components/stock/views-writeoffs";
 import type { ShellData } from "@/types/platform";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { sampleRate } from "../../../accounting-sample";
 import { sampleCategories } from "../../../inventory-sample";
 import { sampleShell } from "../../../sample";
 import {
   ownerCtx, sampleAdjustments, sampleApprovers, sampleCountOpen, sampleCountPosted, sampleCounts, sampleCountSubmitted, sampleNames, sampleOpening, sampleOpenings,
   sampleReversal, sampleTransferDraft, sampleTransferReceived, sampleTransfers, sampleTransferSent, sampleWarehouses, sampleWriteOffDraft, sampleWriteOffPosted,
-  sampleWriteOffReversed, storeCtx, storeWarehouses, W,
+  sampleWriteOffReversed, storeCtx, storeWarehouses, W, sampleCountExpectation,
 } from "../../../stock-sample";
 
 /** Stock document previews with sample data (T003 9b), one per screen and state; see SCREENS for the names. */
@@ -41,26 +42,28 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const linesOf = (d: typeof sampleTransferDraft) => toEditorLines(d.lines, sampleNames, "ar");
   const as = sp.as === "store" ? "store" : "owner";
   const shell = as === "store" ? storeShell : sampleShell;
-  const ctx = as === "store" ? storeCtx : ownerCtx;
+  // the current branch of the preview comes from ?branch= like a real page (R42)
+  const base = as === "store" ? storeCtx : ownerCtx;
+  const ctx = { ...base, branch: currentBranchId(sp, shell.branches) ?? base.branch };
   const SCREENS: Record<string, () => Promise<React.ReactNode> | React.ReactNode> = {
     transfers: () => TransferListView({ ctx, rows: sampleTransfers, names: sampleNames, tab: "all" }),
     "transfer-new": () => TransferNewView({
-      ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, defaultWarehouseId: as === "store" ? W.kh : W.main,
+      ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, destinations: as === "store" ? storeWarehouses : sampleWarehouses, defaultWarehouseId: as === "store" ? W.kh : W.main,
       initial: sp.error ? { sourceWarehouseId: W.main, destWarehouseId: W.kh, staged: false, note: "", lines: linesOf(sampleTransferSent).map((l, i) => (i === 1 ? { ...l, qty: "40,5" } : i === 2 ? { ...l, qty: "60", batchId: "", trackBatches: true } : l)) } : undefined,
       preview: sp.error ? { problems: { [sampleTransferSent.lines[1].id]: "comma", [sampleTransferSent.lines[2].id]: "batch" } } : undefined,
     }),
-    "transfer-draft": () => TransferDocView({ ctx, doc: sampleTransferDraft, names: sampleNames, warehouses: sampleWarehouses, approvers: [] }),
+    "transfer-draft": () => TransferDocView({ ctx, doc: sampleTransferDraft, names: sampleNames, warehouses: sampleWarehouses, destinations: sampleWarehouses, approvers: [] }),
     "transfer-receive": () => TransferDocView({
-      ctx: storeCtx, doc: sampleTransferSent, names: sampleNames, warehouses: [], approvers: sampleApprovers.slice(0, 1),
+      ctx: storeCtx, doc: sampleTransferSent, names: sampleNames, warehouses: [], destinations: [], approvers: sampleApprovers.slice(0, 1),
       preview: { actions: sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : undefined },
     }),
-    "transfer-received": () => TransferDocView({ ctx, doc: sampleTransferReceived, names: sampleNames, warehouses: [], approvers: [] }),
+    "transfer-received": () => TransferDocView({ ctx, doc: sampleTransferReceived, names: sampleNames, warehouses: [], destinations: [], approvers: [] }),
     counts: () => CountListView({ ctx, rows: sampleCounts, names: sampleNames, categories: sampleCategories, tab: "open" }),
     "count-new": () => CountNewView({ ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, categories: sampleCategories, defaultWarehouseId: as === "store" ? W.kh : W.main,
       preview: sp.error ? { scope: "category", errors: { form: null, fields: { scope: "في النطاق صنف على جرد آخر مفتوح في هذا المخزن — اعتمد ذلك الجرد أو ألغِه، أو غيّر النطاق" }, lines: {}, rows: {} } } : undefined }),
     "count-sheet": () => CountDocView({ ctx: storeCtx, doc: sampleCountOpen, names: sampleNames, categories: sampleCategories,
       preview: sp.error ? { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7,25" }, problems: true } : { entries: { [`${sampleCountOpen.lines[4].itemId}:`]: "7.250" } } }),
-    "count-review": () => CountDocView({ ctx, doc: sampleCountSubmitted, names: sampleNames, categories: sampleCategories }),
+    "count-review": () => CountDocView({ ctx, doc: sampleCountSubmitted, names: sampleNames, categories: sampleCategories, expectation: sampleCountExpectation }),
     "count-posted": () => CountDocView({ ctx, doc: sampleCountPosted, names: sampleNames, categories: sampleCategories }),
     "write-offs": () => WriteOffListView({ ctx, rows: sampleAdjustments, names: sampleNames, tab: "all" }),
     "write-off-new": () => WriteOffNewView({ ctx, warehouses: sampleWarehouses, defaultWarehouseId: W.main,

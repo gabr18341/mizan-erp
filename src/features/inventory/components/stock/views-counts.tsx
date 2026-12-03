@@ -11,15 +11,16 @@ import { Tabs } from "@/components/ui/Tabs";
 import { EmptyState } from "@/components/ui/states";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { CategoryRow } from "@/types/inventory";
-import { Heading, PageHeader } from "@/components/ui/text";
+import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { CountDetail, CountRow, DocNames, WarehouseOption } from "@/types/stock";
 import { CountSheet } from "./CountSheet";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { SheetLine } from "./CountSheet";
 import { CountStart } from "./CountStart";
 import { base, withBranch, covers, words, step } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { qtyDecimals, statusTone } from "./stock-model";
-import { fmtDay, fmtNum, itemLabel, nameOf, unitLabel, warehouseLabel } from "./stock-format";
+import { fmtDay, fmtNum, itemLabel, nameOf, unitLabel, warehouseLabel, unbroken } from "./stock-format";
 
 // ====================================================================== counts
 export async function CountListView({ ctx, rows, names, categories, tab }: { ctx: StockCtx; rows: CountRow[]; names: DocNames; categories: CategoryRow[]; tab: "open" | "done" }) {
@@ -38,7 +39,7 @@ export async function CountListView({ ctx, rows, names, categories, tab }: { ctx
             { key: "number", header: t("columns.number"), kind: "name", cell: (r) => <Link href={base(ctx, `counts/${r.id}`)}>{r.number}</Link> },
             { key: "warehouse", header: t("columns.warehouse"), cell: (r) => warehouseLabel(names, r.warehouseId, locale) },
             { key: "scope", header: t("columns.scope"), cell: scopeText },
-            { key: "status", header: t("columns.status"), cell: (r) => t(`status.${r.status}`) },
+            { key: "status", header: t("columns.status"), cell: (r) => <StatusBadge tone={statusTone("count", r.status)}>{t(`status.${r.status}`)}</StatusBadge> },
             { key: "date", header: t("columns.date"), cell: (r) => fmtDay(r.startedAt) },
           ]} />
         )}
@@ -59,8 +60,11 @@ export async function CountNewView({ ctx, warehouses, categories, defaultWarehou
   );
 }
 
-export async function CountDocView({ ctx, doc, names, categories, preview }: {
-  ctx: StockCtx; doc: CountDetail; names: DocNames; categories: CategoryRow[]; preview?: Parameters<typeof CountSheet>[0]["preview"];
+export async function CountDocView({ ctx, doc, names, categories, expectation, preview }: {
+  ctx: StockCtx; doc: CountDetail; names: DocNames; categories: CategoryRow[];
+  /** At review (R46): per line the current book and the difference the post will make (stockService.countPreview). */
+  expectation?: { lineId: string; currentQty: string; diffQty: string | null; moved: boolean }[];
+  preview?: Parameters<typeof CountSheet>[0]["preview"];
 }) {
   const [t, { locale, tc, who }] = await Promise.all([getTranslations("inventory.stock.counts"), words()]);
   const timeline: TimelineStep[] = [step("started", t("steps.started"), names, doc.startedBy, doc.startedAt, ctx, who)];
@@ -75,6 +79,11 @@ export async function CountDocView({ ctx, doc, names, categories, preview }: {
     batch: l.batchId ? names.batches[l.batchId]?.batchNo ?? null : null, unit: unit(l.itemId), decimals: qtyDecimals({ isWeighed: !!names.items[l.itemId]?.isWeighed }), counted: l.countedQty,
   }));
   const review = doc.status === "submitted" || doc.status === "posted";
+  const exp = new Map((expectation ?? []).map((e) => [e.lineId, e]));
+  // posted: the difference the post made; at review: the one it WILL make (counted − current book), refreshed on every read
+  const diffOf = (l: CountDetail["lines"][number]) => (doc.status === "posted" ? l.diffQty : exp.get(l.id)?.diffQty ?? null);
+  // a figure with its unit, kept left-to-right so "-2" never reads "2-" (minor 22)
+  const qtyOf = (v: string | null, itemId: string) => (v === null ? "—" : <bdi dir="ltr">{`${fmtNum(v)} ${unit(itemId)}`}</bdi>);
   return (
     <Stack gap="lg">
       <DocumentHeader eyebrow={t("eyebrow")} title={doc.number} status={{ tone: statusTone("count", doc.status), label: t(`status.${doc.status}`) }}
@@ -85,19 +94,22 @@ export async function CountDocView({ ctx, doc, names, categories, preview }: {
           ...(doc.cancelReason ? [{ term: t("facts.cancelReason"), value: doc.cancelReason }] : []),
         ]}
         timeline={timeline} timelineLabel={tc("timeline")} links={[{ label: t("title"), href: base(ctx, "counts") }]} />
-      <CountSheet companyId={ctx.companyId} lines={sheet} canCount={ctx.can.count && covers(ctx, doc.branchId)} canPost={ctx.can.countPost && covers(ctx, doc.branchId)} preview={preview}
+      <CountSheet companyId={ctx.companyId} lines={sheet} expected={expectation ? Object.fromEntries(expectation.map((e) => [e.lineId, e.diffQty])) : undefined} canCount={ctx.can.count && covers(ctx, doc.branchId)} canPost={ctx.can.countPost && covers(ctx, doc.branchId)} preview={preview}
         count={{ id: doc.id, number: doc.number, status: doc.status, branchId: doc.branchId, warehouseId: doc.warehouseId }} />
       {review ? (
         <Card>
           <Stack>
             <Heading>{tc("lines")}</Heading>
-            <DataTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} rowState={(l) => (l.diffQty && l.diffQty !== "0" ? "bad" : undefined)} columns={[
+            {doc.status === "submitted" ? <Text variant="meta">{t("previewNote")}</Text> : null}
+            <DataTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} rowState={(l) => (diffOf(l) && diffOf(l) !== "0" ? "bad" : undefined)} columns={[
               { key: "item", header: tc("item"), kind: "name", cell: (l) => itemLabel(names, l.itemId, locale) },
-              { key: "batch", header: tc("batch"), cell: (l) => (l.batchId ? names.batches[l.batchId]?.batchNo ?? "—" : "—") },
-              { key: "book", header: t("book"), kind: "num", cell: (l) => `${fmtNum(l.bookQty ?? null)} ${unit(l.itemId)}` },
-              { key: "counted", header: t("counted"), kind: "num", cell: (l) => (l.countedQty === null ? t("notCounted") : `${fmtNum(l.countedQty)} ${unit(l.itemId)}`) },
-              { key: "after", header: t("movesAfter"), kind: "num", hidden: doc.status !== "posted", cell: (l) => fmtNum(l.movesAfterQty) },
-              { key: "diff", header: t("diff"), kind: "num", hidden: doc.status !== "posted", cell: (l) => fmtNum(l.diffQty) },
+              { key: "batch", header: tc("batch"), cell: (l) => (l.batchId ? <bdi>{unbroken(names.batches[l.batchId]?.batchNo ?? "—")}</bdi> : "—") },
+              { key: "book", header: t("bookAtStart"), kind: "num", cell: (l) => qtyOf(l.bookQty ?? null, l.itemId) },
+              { key: "now", header: t("bookNow"), kind: "num", hidden: doc.status !== "submitted", cell: (l) => qtyOf(exp.get(l.id)?.currentQty ?? null, l.itemId) },
+              { key: "counted", header: t("counted"), kind: "num", cell: (l) => (l.countedQty === null ? t("notCounted") : qtyOf(l.countedQty, l.itemId)) },
+              { key: "after", header: t("movesAfter"), kind: "num", hidden: doc.status !== "posted", cell: (l) => qtyOf(l.movesAfterQty, l.itemId) },
+              { key: "diff", header: doc.status === "posted" ? t("diff") : t("diffToPost"), kind: "num", cell: (l) => qtyOf(diffOf(l), l.itemId) },
+              { key: "moved", header: t("movedHeader"), hidden: doc.status !== "submitted", cell: (l) => (exp.get(l.id)?.moved ? t("moved") : "—") },
             ]} />
           </Stack>
         </Card>

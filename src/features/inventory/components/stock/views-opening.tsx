@@ -14,6 +14,7 @@ import type { DocNames, OpeningDetail, OpeningRow, WarehouseOption } from "@/typ
 import { OpeningEntry } from "./OpeningEntry";
 import type { OpeningCostLabels } from "./OpeningEntry";
 import { OpeningUndo } from "./OpeningUndo";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import { base, words, step } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { statusTone } from "./stock-model";
@@ -22,7 +23,7 @@ import { fmtIsoDate, fmtNum, fmtWhen, itemLabel, nameOf, unitLabel, warehouseLab
 // ====================================================================== opening stock
 export async function OpeningRestrictedView() {
   const t = await getTranslations("inventory.stock.opening");
-  return <Stack gap="lg"><PageHeader eyebrow={t("eyebrow")} title={t("title")} /><Restricted title={t("title")}>{t("restricted")}</Restricted></Stack>;
+  return <Stack gap="lg"><PageHeader eyebrow={t("eyebrow")} title={t("title")} /><Restricted title={t("restrictedTitle")}>{t("restricted")}</Restricted></Stack>;
 }
 
 export async function OpeningListView({ ctx, rows, warehouses, cost, preview }: {
@@ -41,7 +42,7 @@ export async function OpeningListView({ ctx, rows, warehouses, cost, preview }: 
             <DataTable label={t("listTitle")} rows={rows} rowKey={(r) => r.id} columns={[
               { key: "date", header: t("columns.date"), kind: "name", cell: (r) => <Link href={base(ctx, `opening/${r.id}`)}>{fmtIsoDate(r.entryDate)}</Link> },
               { key: "rows", header: t("columns.rows"), kind: "num", cell: (r) => String(r.rowCount) },
-              { key: "status", header: t("columns.status"), cell: (r) => t(`status.${r.status}`) },
+              { key: "status", header: t("columns.status"), cell: (r) => <StatusBadge tone={statusTone("opening", r.status)}>{t(`status.${r.status}`)}</StatusBadge> },
               { key: "created", header: t("columns.created"), cell: (r) => fmtWhen(r.createdAt) ?? "" },
             ]} />
           )}

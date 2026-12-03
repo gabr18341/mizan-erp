@@ -21,24 +21,31 @@ import type { Warning } from "@/lib/actions/result";
 import type { ApproverOption, Me } from "@/types/stock";
 import { cancelTransferAction, receiveTransferAction, sendTransferAction } from "../../actions";
 import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
-import { receivePlan, shortageContext, shortagePath } from "./stock-model";
+import { approvalRefusal, receivePlan, shortageContext, shortagePath } from "./stock-model";
+import { useDraftDirty } from "./DraftScope";
+import { isolated, unbroken } from "./stock-format";
+import type { ReactNode } from "react";
 import type { ReceiveProblem } from "./stock-model";
 import { fmtNum } from "./stock-format";
 
 const StockApproval = dynamic(() => import("./StockApproval").then((m) => m.StockApproval), { ssr: false });
 
-export type ReceiveRow = { lineId: string; lineNo: number; item: string; unit: string; sent: string; decimals: number };
+export type ReceiveRow = { lineId: string; lineNo: number; item: string; batch: string | null; unit: string; sent: string; decimals: number };
 
 /** Draft: send / cancel. Sent: cancel (source side) and the receipt (destination side). Every button relies on the RPC's refusal. */
-export function TransferActions({ companyId, transfer, me, canSend, canReceive, rows, approvers, names, preview }: {
+export function TransferActions({ companyId, transfer, me, canSend, canReceive, rows, approvers, names, summary, preview }: {
   companyId: string;
   transfer: { id: string; number: string; status: "draft" | "sent" | "received" | "cancelled"; from: string; to: string; lineCount: number };
   me: Me | null; canSend: boolean; canReceive: boolean; rows: ReceiveRow[]; approvers: ApproverOption[];
   names: { lines: string };
+  /** The stored lines, shown in the send confirmation (what will leave the warehouse). */
+  summary?: ReactNode;
   preview?: { entries?: Record<string, { text: string; note: string }>; approval?: boolean; tried?: boolean };
 }) {
   const t = useTranslations("inventory.stock.transfers");
   const tc = useTranslations("inventory.stock.common");
+  const ta = useTranslations("inventory.stock.approval");
+  const dirty = useDraftDirty();
   const ui = useUiMessages();
   const router = useRouter();
   const docErrors = useDocErrors();
@@ -82,6 +89,8 @@ export function TransferActions({ companyId, transfer, me, canSend, canReceive, 
       if (!res.ok) {
         if (isConflict(res)) { intent.reset(); return tc("requestConflict"); }
         if (res.code === "APPROVAL_REQUIRED" && !token) { setApproval(true); return null; }
+        const why = token ? approvalRefusal(res, "token") : null;
+        if (why === "notAllowed" || why === "expired") return ta(`refusal.${why}`);
         const e = docErrors(res);
         setLineErrors(Object.fromEntries(Object.entries(e.lines).map(([n, m]) => [Number(n), m])));
         return e.form;
@@ -116,9 +125,10 @@ export function TransferActions({ companyId, transfer, me, canSend, canReceive, 
     <Stack>
       {done ? <Alert tone="success">{done.text}</Alert> : null}
       {done ? <DocWarnings data={done.data} warnings={done.warnings} /> : null}
+      {!done && transfer.status === "draft" && canSend && dirty ? <Alert tone="warning">{tc("saveFirst")}</Alert> : null}
       {!done && transfer.status === "draft" && canSend ? (
         <Row>
-          <Button variant="primary" onClick={() => { setError(null); setDialog("send"); }}>{t("send")}</Button>
+          <Button variant="primary" disabled={dirty} onClick={() => { setError(null); setDialog("send"); }}>{t("send")}</Button>
           <Button variant="danger" onClick={() => { setError(null); setDialog("cancel"); }}>{t("cancel")}</Button>
         </Row>
       ) : null}
@@ -136,17 +146,17 @@ export function TransferActions({ companyId, transfer, me, canSend, canReceive, 
             <DataTable editable label={t("receiveTitle")} rows={rows} rowKey={(r) => r.lineId}
               rowError={(r) => problemText(r.lineId) ?? lineErrors[r.lineNo]} errorSummary={ui.tableErrors}
               columns={[
-                { key: "item", header: tc("item"), kind: "name", cell: (r) => r.item },
+                { key: "item", header: tc("item"), kind: "name", cell: (r) => <>{r.item}{r.batch ? <> · <bdi>{unbroken(r.batch)}</bdi></> : null}</> },
                 { key: "sent", header: t("sentQty"), kind: "num", cell: (r) => `${fmtNum(r.sent)} ${r.unit}` },
                 {
                   key: "received", header: t("receivedQty"), cell: (r) => (
-                    <QuantityInput labelHidden label={`${t("receivedQty")} — ${r.item}`} value={entries[r.lineId]?.text ?? ""} unit={r.unit} decimals={r.decimals} messages={ui.quantity}
+                    <QuantityInput labelHidden label={`${t("receivedQty")} — ${r.item}${r.batch ? ` ${r.batch}` : ""}`} value={entries[r.lineId]?.text ?? ""} unit={r.unit} decimals={r.decimals} messages={ui.quantity}
                       onChange={(text) => setEntries({ ...entries, [r.lineId]: { text, note: entries[r.lineId]?.note ?? "" } })} />
                   ),
                 },
                 {
                   key: "note", header: tc("note"), cell: (r) => (
-                    <TextInput labelHidden label={`${tc("note")} — ${r.item}`} value={entries[r.lineId]?.note ?? ""} maxLength={400}
+                    <TextInput labelHidden label={`${tc("note")} — ${r.item}${r.batch ? ` ${r.batch}` : ""}`} value={entries[r.lineId]?.note ?? ""} maxLength={400}
                       onChange={(e) => setEntries({ ...entries, [r.lineId]: { text: entries[r.lineId]?.text ?? "", note: e.target.value } })} />
                   ),
                 },
@@ -168,6 +178,7 @@ export function TransferActions({ companyId, transfer, me, canSend, canReceive, 
       <ConfirmDialog open={dialog === "send"} title={t("sendTitle")} onClose={() => setDialog(null)} onConfirm={() => void act("send")} confirmLabel={t("send")}
         cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}>
         <Text>{t("sendConfirm", { lines: names.lines, from: transfer.from, to: transfer.to })}</Text>
+        {summary}
       </ConfirmDialog>
       <ConfirmDialog open={dialog === "cancel"} title={t("cancelTitle")} onClose={() => { setDialog(null); setReason(""); }} onConfirm={() => void act("cancel")}
         confirmLabel={t("cancel")} cancelLabel={tc("back")} tone="danger" pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}
@@ -175,12 +186,12 @@ export function TransferActions({ companyId, transfer, me, canSend, canReceive, 
         <Text>{transfer.status === "sent" ? t("cancelSent", { from: transfer.from }) : t("cancelDraft")}</Text>
       </ConfirmDialog>
       {approval ? (
-        <StockApproval open title={t("approveShortage", { number: transfer.number })} companyId={companyId} approvers={approvers}
+        <StockApproval open title={t("approveShortage", { number: isolated(transfer.number) })} companyId={companyId} approvers={approvers}
           context={shortageContext(transfer.id)} onToken={(token) => receive(token)} onClose={() => setApproval(false)}>
           <Text>{t("shortIntro", { lines: tc("lineCount", { count: shortRows.length }), from: transfer.from })}</Text>
           <List>
             {shortRows.map((r) => (
-              <ListItem key={r.lineId}>{t("shortLine", { item: r.item, sent: fmtNum(r.sent), unit: r.unit, received: fmtNum(entries[r.lineId]?.text ?? "0") })}{entries[r.lineId]?.note ? ` — ${entries[r.lineId]?.note}` : ""}</ListItem>
+              <ListItem key={r.lineId}>{t("shortLine", { item: r.batch ? `${r.item} ${r.batch}` : r.item, sent: fmtNum(r.sent), unit: r.unit, received: fmtNum((plan.ok ? plan.lines.find((l) => l.lineId === r.lineId)?.qtyReceived : undefined) ?? entries[r.lineId]?.text ?? "0") })}{entries[r.lineId]?.note ? ` — ${entries[r.lineId]?.note}` : ""}</ListItem>
             ))}
           </List>
         </StockApproval>

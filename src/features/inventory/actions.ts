@@ -1,7 +1,7 @@
 "use server";
 
 import type { z } from "zod";
-import { fail, validationFailed } from "@/lib/actions/result";
+import { fail, ok, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
 import { inventoryService, stockService } from "./service";
@@ -107,4 +107,8 @@ export async function applyOpeningAction(input: z.input<typeof openingApplySchem
 }
 export async function undoOpeningAction(input: z.input<typeof openingUndoSchema>) {
   return run(openingUndoSchema, input, stockService.undoOpening);
+}
+/** The count review preview (R46): what the post will change, read again just before posting. Quantities only. */
+export async function countPreviewAction(input: z.input<typeof countIdSchema>) {
+  return run(countIdSchema, input, async (i) => ok(await stockService.countPreview(i.companyId, i.countId)));
 }

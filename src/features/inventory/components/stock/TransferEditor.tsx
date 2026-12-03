@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
@@ -18,7 +18,8 @@ import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, useDocErrors, useIntentKey } from "./doc-client";
 import type { DocErrors } from "./doc-client";
-import { linePayloads } from "./stock-model";
+import { docSignature, linePayloads } from "./stock-model";
+import { useReportDirty } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 
@@ -29,8 +30,13 @@ export type TransferDraftValues = { id?: string; sourceWarehouseId: string; dest
  * company-level state, not a warehouse). Saving creates or replaces the draft (stock_transfer_save_draft); nothing moves until it is
  * sent. The source defaults to a warehouse of the shell's current branch (R42).
  */
-export function TransferEditor({ companyId, warehouses, branchNames, initial, canSave, preview }: {
-  companyId: string; warehouses: WarehouseOption[]; branchNames: Record<string, string>; initial: TransferDraftValues; canSave: boolean;
+export function TransferEditor({ companyId, warehouses, destinations, crossBranchHidden, branchNames, initial, canSave, preview }: {
+  companyId: string; warehouses: WarehouseOption[];
+  /** Where it may go (stockService.transferDestinations: the integration point of migration 12's names-only read). */
+  destinations: WarehouseOption[];
+  /** The member is limited to some branches, so other branches' warehouses are not listed (I-4): say so. */
+  crossBranchHidden: boolean;
+  branchNames: Record<string, string>; initial: TransferDraftValues; canSave: boolean;
   preview?: { problems?: Record<string, LineProblem>; errors?: DocErrors };
 }) {
   const t = useTranslations("inventory.stock.transfers");
@@ -46,7 +52,9 @@ export function TransferEditor({ companyId, warehouses, branchNames, initial, ca
   const [saved, setSaved] = useState<string | null>(null);
 
   const src = warehouses.find((w) => w.id === v.sourceWarehouseId);
-  const dst = warehouses.find((w) => w.id === v.destWarehouseId);
+  const dst = destinations.find((w) => w.id === v.destWarehouseId);
+  const head = (x: TransferDraftValues) => ({ src: x.sourceWarehouseId, dst: x.destWarehouseId, staged: x.staged, note: x.note });
+  useReportDirty(!!initial.id && docSignature(head(v), v.lines) !== docSignature(head(initial), initial.lines));
   const sameBranch = !!src && !!dst && src.branchId === dst.branchId;
   const whOption = (w: WarehouseOption) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` });
 
@@ -85,28 +93,29 @@ export function TransferEditor({ companyId, warehouses, branchNames, initial, ca
         <Stack>
           <Columns>
             <Select label={tc("fromWarehouse")} value={v.sourceWarehouseId} disabled={!canSave} error={errors.fields.source_warehouse_id}
-              onChange={(e) => setV({ ...v, sourceWarehouseId: e.target.value, destWarehouseId: v.destWarehouseId === e.target.value ? "" : v.destWarehouseId })}
+              onChange={(e) => setV((cur) => ({ ...cur, sourceWarehouseId: e.target.value, destWarehouseId: cur.destWarehouseId === e.target.value ? "" : cur.destWarehouseId }))}
               options={warehouses.map(whOption)} />
             <Select label={tc("toWarehouse")} value={v.destWarehouseId} disabled={!canSave} error={errors.fields.dest_warehouse_id}
-              onChange={(e) => setV({ ...v, destWarehouseId: e.target.value })}>
+              onChange={(e) => setV((cur) => ({ ...cur, destWarehouseId: e.target.value }))}>
               <option value="">—</option>
-              {warehouses.filter((w) => w.id !== v.sourceWarehouseId).map((w) => { const o = whOption(w); return <option key={o.value} value={o.value}>{o.label}</option>; })}
+              {destinations.filter((w) => w.id !== v.sourceWarehouseId).map((w) => { const o = whOption(w); return <option key={o.value} value={o.value}>{o.label}</option>; })}
             </Select>
           </Columns>
+          {crossBranchHidden ? <Alert tone="info">{t("crossBranchHidden")}</Alert> : null}
           {sameBranch ? (
             <Stack>
               <Text variant="meta">{t("sameBranchHint")}</Text>
-              <Checkbox label={t("staged")} checked={v.staged} disabled={!canSave} onChange={(e) => setV({ ...v, staged: e.target.checked })} />
+              <Checkbox label={t("staged")} checked={v.staged} disabled={!canSave} onChange={(e) => setV((cur) => ({ ...cur, staged: e.target.checked }))} />
             </Stack>
           ) : null}
-          <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave} error={errors.fields.note} onChange={(e) => setV({ ...v, note: e.target.value })} />
+          <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave} error={errors.fields.note} onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />
         </Stack>
       </Card>
       <Card>
         <Stack>
           <Heading>{tc("lines")}</Heading>
           <DocLinesEditor companyId={companyId} branchId={src?.branchId ?? null} warehouseId={v.sourceWarehouseId} lines={v.lines}
-            onChange={(lines) => setV({ ...v, lines })} problems={problems} serverErrors={errors.lines} disabled={!canSave} label={tc("lines")} />
+            onChange={(update) => setV((cur) => ({ ...cur, lines: update(cur.lines) }))} problems={problems} serverErrors={errors.lines} disabled={!canSave} label={tc("lines")} />
         </Stack>
       </Card>
       <ErrorAlert error={errors.form} />

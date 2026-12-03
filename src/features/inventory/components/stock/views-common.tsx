@@ -10,6 +10,8 @@ import { fmtWhen, itemLabel, personLabel, unitLabel } from "./stock-format";
 /** What every document page knows about the caller and the company. */
 export type StockCtx = {
   companyId: string; me: Me | null; branch: string | null; branchNames: Record<string, string>; accessible: Set<string> | "all";
+  /** The member works on every branch (otherwise other branches' warehouses and names are not readable). */
+  allBranches: boolean;
   can: { transfer: boolean; count: boolean; countPost: boolean; adjust: boolean; opening: boolean; costView: boolean };
 };
 

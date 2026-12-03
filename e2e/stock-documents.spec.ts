@@ -164,7 +164,7 @@ test.describe("stock documents with the database", () => {
     await expect(dlg.getByText(/سكر الأمل 1 كيلو: أُرسل 10 حبة، وصل 8/)).toBeVisible();
     await dlg.getByLabel("رمز PIN للمعتمِد").fill("0000");
     await dlg.getByRole("button", { name: "وافق" }).click();
-    await expect(dlg.getByText("رمز PIN غير صحيح — أعد كتابته")).toBeVisible({ timeout: 20_000 });
+    await expect(dlg.getByText(/^رمز PIN غير صحيح، أو لم يضبط هذا المعتمِد رمزه بعد/)).toBeVisible({ timeout: 20_000 });
     await expect(dlg.getByLabel("رمز PIN للمعتمِد")).toHaveValue(""); // never kept after a refusal
     expect(store.url()).not.toContain("0000");
     await dlg.getByLabel("رمز PIN للمعتمِد").fill(PIN);

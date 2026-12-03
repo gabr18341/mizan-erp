@@ -13,12 +13,14 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { Heading, PageHeader } from "@/components/ui/text";
 import type { ApproverOption, DocNames, TransferDetail, TransferRow, WarehouseOption } from "@/types/stock";
 import { TransferActions } from "./TransferActions";
+import { DraftScope } from "./DraftScope";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import { TransferEditor } from "./TransferEditor";
 import type { TransferDraftValues } from "./TransferEditor";
 import { base, withBranch, covers, words, step, toEditorLines } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { qtyDecimals, statusTone } from "./stock-model";
-import { fmtDay, fmtNum, itemLabel, unitLabel, warehouseLabel } from "./stock-format";
+import { fmtDay, fmtNum, itemLabel, unitLabel, warehouseLabel, unbroken } from "./stock-format";
 
 // ====================================================================== transfers
 export async function TransferListView({ ctx, rows, names, tab }: { ctx: StockCtx; rows: TransferRow[]; names: DocNames; tab: "outgoing" | "incoming" | "all" }) {
@@ -32,9 +34,9 @@ export async function TransferListView({ ctx, rows, names, tab }: { ctx: StockCt
         {rows.length === 0 ? <EmptyState>{tc("empty")}</EmptyState> : (
           <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `transfer-${r.number}` })} columns={[
             { key: "number", header: t("columns.number"), kind: "name", cell: (r) => <Link href={base(ctx, `transfers/${r.id}`)}>{r.number}</Link> },
-            { key: "from", header: t("columns.from"), cell: (r) => warehouseLabel(names, r.sourceWarehouseId, locale) },
-            { key: "to", header: t("columns.to"), cell: (r) => warehouseLabel(names, r.destWarehouseId, locale) },
-            { key: "status", header: t("columns.status"), cell: (r) => t(`status.${r.status}`) },
+            { key: "from", header: t("columns.from"), cell: (r) => warehouseLabel(names, r.sourceWarehouseId, locale, tc("otherBranchWarehouse")) },
+            { key: "to", header: t("columns.to"), cell: (r) => warehouseLabel(names, r.destWarehouseId, locale, tc("otherBranchWarehouse")) },
+            { key: "status", header: t("columns.status"), cell: (r) => <StatusBadge tone={statusTone("transfer", r.status)}>{t(`status.${r.status}`)}</StatusBadge> },
             { key: "date", header: t("columns.date"), cell: (r) => fmtDay(r.sentAt ?? r.createdAt) },
           ]} />
         )}
@@ -43,30 +45,31 @@ export async function TransferListView({ ctx, rows, names, tab }: { ctx: StockCt
   );
 }
 
-export async function TransferNewView({ ctx, warehouses, defaultWarehouseId, initial, preview }: {
-  ctx: StockCtx; warehouses: WarehouseOption[]; defaultWarehouseId: string; initial?: TransferDraftValues; preview?: Parameters<typeof TransferEditor>[0]["preview"];
+export async function TransferNewView({ ctx, warehouses, destinations, defaultWarehouseId, initial, preview }: {
+  ctx: StockCtx; warehouses: WarehouseOption[]; destinations: WarehouseOption[]; defaultWarehouseId: string; initial?: TransferDraftValues; preview?: Parameters<typeof TransferEditor>[0]["preview"];
 }) {
   const t = await getTranslations("inventory.stock.transfers");
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("newTitle")} />
-      <TransferEditor companyId={ctx.companyId} warehouses={warehouses} branchNames={ctx.branchNames} canSave={ctx.can.transfer} preview={preview}
+      <TransferEditor companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} crossBranchHidden={!ctx.allBranches} branchNames={ctx.branchNames} canSave={ctx.can.transfer} preview={preview}
         initial={initial ?? { sourceWarehouseId: defaultWarehouseId, destWarehouseId: "", staged: false, note: "", lines: [] }} />
     </Stack>
   );
 }
 
-export async function TransferDocView({ ctx, doc, names, warehouses, approvers, preview }: {
-  ctx: StockCtx; doc: TransferDetail; names: DocNames; warehouses: WarehouseOption[]; approvers: ApproverOption[];
+export async function TransferDocView({ ctx, doc, names, warehouses, destinations, approvers, preview }: {
+  ctx: StockCtx; doc: TransferDetail; names: DocNames; warehouses: WarehouseOption[]; destinations: WarehouseOption[]; approvers: ApproverOption[];
   preview?: { actions?: Parameters<typeof TransferActions>[0]["preview"] };
 }) {
   const [t, { locale, tc, who }] = await Promise.all([getTranslations("inventory.stock.transfers"), words()]);
-  const from = warehouseLabel(names, doc.sourceWarehouseId, locale);
-  const to = warehouseLabel(names, doc.destWarehouseId, locale);
+  // a warehouse of a branch the member cannot see has no readable name (until migration 12's names-only read, I-4)
+  const from = warehouseLabel(names, doc.sourceWarehouseId, locale, tc("otherBranchWarehouse"));
+  const to = warehouseLabel(names, doc.destWarehouseId, locale, tc("otherBranchWarehouse"));
   const timeline: TimelineStep[] = [step("created", t("steps.created"), names, doc.createdBy, doc.createdAt, ctx, who)];
   if (doc.sentAt) timeline.push(step("sent", t("steps.sent"), names, doc.sentBy, doc.sentAt, ctx, who));
   if (doc.receivedAt) timeline.push(step("received", t("steps.received"), names, doc.receivedBy, doc.receivedAt, ctx, who));
-  if (doc.shortageApprovedBy) timeline.push(step("short", t("steps.shortApproved"), names, doc.shortageApprovedBy, null, ctx, who));
+  if (doc.shortageApprovedBy) timeline.push(step("short", t("steps.shortApproved"), names, doc.shortageApprovedBy, doc.receivedAt, ctx, who));
   if (doc.cancelledAt) timeline.push(step("cancelled", t("steps.cancelled"), names, doc.cancelledBy, doc.cancelledAt, ctx, who));
   const meta = [
     { term: t("facts.from"), value: withBranch(from, ctx, doc.sourceBranchId) },
@@ -79,35 +82,35 @@ export async function TransferDocView({ ctx, doc, names, warehouses, approvers, 
   const unitOf = (l: TransferDetail["lines"][number]) => unitLabel(names, l.unitId, locale);
   const batchOf = (id: string | null) => (id ? names.batches[id]?.batchNo ?? "" : "");
   const editing = doc.status === "draft" && canSend;
+  const linesTable = (
+    <DataTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} columns={[
+      { key: "item", header: tc("item"), kind: "name", cell: (l) => itemLabel(names, l.itemId, locale) },
+      { key: "batch", header: tc("batch"), cell: (l) => (l.batchId ? <bdi>{unbroken(batchOf(l.batchId))}</bdi> : "—") },
+      { key: "sent", header: t("sentQty"), kind: "num", cell: (l) => <bdi dir="ltr">{`${fmtNum(l.qty)} ${unitOf(l)}`}</bdi> },
+      { key: "received", header: t("receivedQty"), kind: "num", hidden: doc.status !== "received", cell: (l) => <bdi dir="ltr">{`${fmtNum(l.qtyReceived)} ${unitOf(l)}`}</bdi> },
+      { key: "note", header: tc("note"), cell: (l) => [l.note, l.receiveNote].filter(Boolean).join(" — ") || "—" },
+    ]} />
+  );
   return (
+    <DraftScope>
     <Stack gap="lg">
       <DocumentHeader eyebrow={t("eyebrow")} title={doc.number} status={{ tone: statusTone("transfer", doc.status), label: t(`status.${doc.status}`) }}
         meta={meta} timeline={timeline} timelineLabel={tc("timeline")} links={[{ label: t("title"), href: base(ctx, "transfers") }]} />
       {editing ? (
-        <TransferEditor companyId={ctx.companyId} warehouses={warehouses} branchNames={ctx.branchNames} canSave
+        <TransferEditor companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} crossBranchHidden={!ctx.allBranches} branchNames={ctx.branchNames} canSave
           initial={{ id: doc.id, sourceWarehouseId: doc.sourceWarehouseId, destWarehouseId: doc.destWarehouseId, staged: !doc.autoReceive, note: doc.note ?? "", lines: toEditorLines(doc.lines, names, locale) }} />
       ) : doc.status === "sent" && canReceive ? null : (
-        <Card>
-          <Stack>
-            <Heading>{tc("lines")}</Heading>
-            <DataTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} columns={[
-              { key: "item", header: tc("item"), kind: "name", cell: (l) => itemLabel(names, l.itemId, locale) },
-              { key: "batch", header: tc("batch"), cell: (l) => batchOf(l.batchId) || "—" },
-              { key: "sent", header: t("sentQty"), kind: "num", cell: (l) => `${fmtNum(l.qty)} ${unitOf(l)}` },
-              { key: "received", header: t("receivedQty"), kind: "num", hidden: doc.status !== "received", cell: (l) => `${fmtNum(l.qtyReceived)} ${unitOf(l)}` },
-              { key: "note", header: tc("note"), cell: (l) => [l.note, l.receiveNote].filter(Boolean).join(" — ") || "—" },
-            ]} />
-          </Stack>
-        </Card>
+        <Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>
       )}
       <TransferActions companyId={ctx.companyId} me={ctx.me} canSend={canSend} canReceive={canReceive} approvers={approvers} preview={preview?.actions}
         transfer={{ id: doc.id, number: doc.number, status: doc.status, from, to, lineCount: doc.lines.length }}
-        names={{ lines: tc("lineCount", { count: doc.lines.length }) }}
+        names={{ lines: tc("lineCount", { count: doc.lines.length }) }} summary={doc.status === "draft" ? linesTable : undefined}
         rows={doc.lines.map((l) => ({
-          lineId: l.id, lineNo: l.lineNo, item: `${itemLabel(names, l.itemId, locale)}${l.batchId ? ` · ${batchOf(l.batchId)}` : ""}`, unit: unitOf(l), sent: l.qty,
+          lineId: l.id, lineNo: l.lineNo, item: itemLabel(names, l.itemId, locale), batch: l.batchId ? batchOf(l.batchId) : null, unit: unitOf(l), sent: l.qty,
           decimals: qtyDecimals({ isWeighed: !!names.items[l.itemId]?.isWeighed }),
         }))} />
     </Stack>
+    </DraftScope>
   );
 }
 

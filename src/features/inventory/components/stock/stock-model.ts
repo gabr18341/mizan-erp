@@ -170,3 +170,32 @@ export function openingClientErrors(rows: OpeningDraft[]): Record<string, string
   });
   return out;
 }
+
+// ---------------------------------------------------------------- unsaved edits (I-1)
+/**
+ * What a draft holds, as text: equal for the same content however it was typed (digits read by R41a, notes trimmed, line keys and
+ * display-only fields ignored). The editor compares it with the saved draft's; while they differ the draft has unsaved edits and
+ * nothing may act on the stored version. An unreadable quantity is kept as typed, so it never equals a saved figure.
+ */
+export function docSignature(head: Record<string, string | boolean | null | undefined>, lines: LineDraft[]): string {
+  const norm = (v: string) => { const q = parseQuantity(v); return q.ok ? q.value.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") : `?${v}`; };
+  const h = Object.keys(head).sort().map((k) => [k, typeof head[k] === "string" ? (head[k] as string).trim() : head[k] ?? null]);
+  return JSON.stringify([h, lines.map((l) => [l.itemId, l.unitId, norm(l.qty), l.batchId || "", l.note.trim(), l.reason || ""])]);
+}
+
+// ---------------------------------------------------------------- approval refusals (I-7)
+export type Refusal = "wrongPin" | "locked" | "notAllowed" | "approverBranch" | "expired";
+/**
+ * The sentence for a refused approval. At the PIN step the server says only INVALID_APPROVER (a wrong PIN, or an approver who has not
+ * set one or may not approve: not told apart, on purpose), with locked_until after too many tries. After a token: APPROVAL_REQUIRED means
+ * this approver may not approve THIS document (took part in it); approver_branch that he does not cover the branch; a bare
+ * INVALID_APPROVER that the approval expired (two minutes) or was used.
+ */
+export function approvalRefusal(res: { ok: boolean; code?: string; detail?: unknown }, stage: "pin" | "token"): Refusal | null {
+  if (res.ok) return null;
+  const d = (res.detail ?? {}) as { locked_until?: string; reason?: string };
+  if (stage === "pin") return res.code === "INVALID_APPROVER" ? (d.locked_until ? "locked" : "wrongPin") : null;
+  if (res.code === "APPROVAL_REQUIRED") return "notAllowed";
+  if (res.code === "INVALID_APPROVER") return d.reason === "approver_branch" ? "approverBranch" : "expired";
+  return null;
+}

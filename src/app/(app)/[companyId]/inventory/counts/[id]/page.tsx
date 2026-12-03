@@ -16,9 +16,11 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   if (!isUuid(id)) notFound();
   const doc = await stockService.count(companyId, id);
   if (!doc) notFound();
-  const [names, categories] = await Promise.all([
+  const [names, categories, expectation] = await Promise.all([
     stockService.names(companyId, { itemIds: doc.lines.map((l) => l.itemId), batchIds: doc.lines.flatMap((l) => (l.batchId ? [l.batchId] : [])) }),
     inventoryService.listCategories(companyId),
+    // R46: the differences the post will make, read again every time the review opens
+    doc.status === "submitted" ? stockService.countPreview(companyId, doc.id) : Promise.resolve(undefined),
   ]);
-  return <CountDocView ctx={loaded.ctx} doc={doc} names={names} categories={categories} />;
+  return <CountDocView ctx={loaded.ctx} doc={doc} names={names} categories={categories} expectation={expectation} />;
 }

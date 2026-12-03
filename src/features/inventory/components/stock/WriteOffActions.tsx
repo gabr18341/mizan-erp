@@ -17,7 +17,9 @@ import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { ApproverOption, Me } from "@/types/stock";
 import { cancelAdjustmentAction, postAdjustmentAction, reverseAdjustmentAction } from "../../actions";
 import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
-import { postPath, reversePath, writeOffContext } from "./stock-model";
+import { approvalRefusal, postPath, reversePath, writeOffContext } from "./stock-model";
+import { useDraftDirty } from "./DraftScope";
+import { isolated } from "./stock-format";
 
 const StockApproval = dynamic(() => import("./StockApproval").then((m) => m.StockApproval), { ssr: false });
 
@@ -57,6 +59,7 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
   const [done, setDone] = useState<{ text: ReactNode; data?: unknown; warnings?: Warning[] } | null>(
     preview?.replayed ? { text: t("posted"), data: { replayed: true, warnings: null }, warnings: [] } : null,
   );
+  const dirty = useDraftDirty();
   const post = me ? postPath(me, doc, canAdjust) : "approval";
   const rev = me ? reversePath(me, doc, canAdjust) : "approval";
 
@@ -75,6 +78,8 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
         }
         if (isConflict(res)) { (kind === "post" ? postIntent : reverseIntent).reset(); return tc("requestConflict"); }
         if (res.code === "APPROVAL_REQUIRED" && !token) { setDialog(null); setApproval(kind); return null; }
+        const why = token ? approvalRefusal(res, "token") : null;
+        if (why === "notAllowed" || why === "expired") return ta(`refusal.${why}`);
         return docErrors(res).form;
       }
       (kind === "post" ? postIntent : reverseIntent).reset();
@@ -111,10 +116,11 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
       {!done && draft && canDraft ? (
         <Stack>
           {post === "approval" ? <Text variant="meta">{t("approvalNeeded")}</Text> : null}
+          {dirty ? <Alert tone="warning">{tc("saveFirst")}</Alert> : null}
           <Row>
             {post === "self"
-              ? <Button variant="primary" onClick={() => { setError(null); setDialog("post"); }}>{t("post")}</Button>
-              : <Button variant="primary" onClick={() => { setError(null); setApproval("post"); }}>{t("askApproval")}</Button>}
+              ? <Button variant="primary" disabled={dirty} onClick={() => { setError(null); setDialog("post"); }}>{t("post")}</Button>
+              : <Button variant="primary" disabled={dirty} onClick={() => { setError(null); setApproval("post"); }}>{t("askApproval")}</Button>}
             <Button variant="danger" onClick={() => { setError(null); setDialog("cancel"); }}>{t("cancel")}</Button>
           </Row>
         </Stack>
@@ -142,7 +148,7 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
       </ConfirmDialog>
       {approval ? (
         <StockApproval open companyId={companyId} approvers={approvers}
-          title={approval === "post" ? t("approveTitle", { number: doc.number }) : t("approveReverseTitle", { number: doc.number })}
+          title={approval === "post" ? t("approveTitle", { number: isolated(doc.number) }) : t("approveReverseTitle", { number: isolated(doc.number) })}
           context={approval === "post" ? writeOffContext(doc.id, { post: doc.version }) : writeOffContext(doc.id, "reverse")}
           onToken={(token) => run(approval, token)} onClose={() => setApproval(null)}>
           {approval === "post" ? <Text>{t("approveIntro", { version: doc.version })}</Text> : <Text>{t("reverseConfirm", { warehouse })}</Text>}

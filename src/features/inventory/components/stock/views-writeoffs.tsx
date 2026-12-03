@@ -13,12 +13,14 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { Heading, PageHeader } from "@/components/ui/text";
 import type { AdjustmentDetail, AdjustmentRow, ApproverOption, DocNames, WarehouseOption } from "@/types/stock";
 import { WriteOffActions } from "./WriteOffActions";
+import { DraftScope } from "./DraftScope";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import { WriteOffEditor } from "./WriteOffEditor";
 import type { WriteOffDraftValues } from "./WriteOffEditor";
 import { base, withBranch, covers, words, step, toEditorLines } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { statusTone } from "./stock-model";
-import { fmtDay, fmtNum, itemLabel, unitLabel, warehouseLabel } from "./stock-format";
+import { fmtDay, fmtNum, itemLabel, unitLabel, warehouseLabel, unbroken } from "./stock-format";
 
 // ====================================================================== write-offs
 export async function WriteOffListView({ ctx, rows, names, tab }: { ctx: StockCtx; rows: AdjustmentRow[]; names: DocNames; tab: "drafts" | "posted" | "all" }) {
@@ -34,7 +36,7 @@ export async function WriteOffListView({ ctx, rows, names, tab }: { ctx: StockCt
             { key: "number", header: t("columns.number"), kind: "name", cell: (r) => <Link href={base(ctx, `write-offs/${r.id}`)}>{r.number}</Link> },
             { key: "warehouse", header: t("columns.warehouse"), cell: (r) => warehouseLabel(names, r.warehouseId, locale) },
             { key: "reason", header: t("columns.reason"), cell: (r) => (r.kind === "reversal" ? t("kind.reversal") : t(`reasons.${r.reason}`)) },
-            { key: "status", header: t("columns.status"), cell: (r) => t(`status.${r.status}`) },
+            { key: "status", header: t("columns.status"), cell: (r) => <StatusBadge tone={statusTone("writeOff", r.status)}>{t(`status.${r.status}`)}</StatusBadge> },
             { key: "date", header: t("columns.date"), cell: (r) => fmtDay(r.postedAt ?? r.createdAt) },
           ]} />
         )}
@@ -67,7 +69,7 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
   if (doc.postedAt) timeline.push(step("posted", doc.kind === "reversal" ? t("steps.reversed") : t("steps.posted"), names, doc.postedBy, doc.postedAt, ctx, who));
   if (doc.approvedBy) timeline.push({ ...step("approved", t("steps.approved"), names, doc.approvedBy, null, ctx, who) });
   else if (doc.selfApproved) timeline.push({ key: "self", label: t("selfApproved") });
-  if (doc.status === "reversed") timeline.push({ key: "reversed", label: t("steps.reversed") });
+  if (doc.status === "reversed") timeline.push(step("reversed", t("steps.reversed"), names, doc.reversedBy, doc.reversedAt, ctx, who));
   if (doc.cancelledAt) timeline.push(step("cancelled", t("steps.cancelled"), names, doc.cancelledBy, doc.cancelledAt, ctx, who));
   const links = [{ label: t("title"), href: base(ctx, "write-offs") }];
   if (doc.reversesId) links.unshift({ label: t("reversalOf", { number: doc.reversesNumber ?? "" }), href: base(ctx, `write-offs/${doc.reversesId}`) });
@@ -76,14 +78,15 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
   const linesTable = (
     <DataTable label={tc("lines")} rows={doc.lines} rowKey={(l) => l.id} columns={[
       { key: "item", header: tc("item"), kind: "name", cell: (l) => itemLabel(names, l.itemId, locale) },
-      { key: "batch", header: tc("batch"), cell: (l) => (l.batchId ? names.batches[l.batchId]?.batchNo ?? "—" : "—") },
-      { key: "qty", header: tc("qty"), kind: "num", cell: (l) => `${fmtNum(l.qty)} ${unitOf(l.unitId)}` },
+      { key: "batch", header: tc("batch"), cell: (l) => (l.batchId ? <bdi>{unbroken(names.batches[l.batchId]?.batchNo ?? "—")}</bdi> : "—") },
+      { key: "qty", header: tc("qty"), kind: "num", cell: (l) => <bdi dir="ltr">{`${fmtNum(l.qty)} ${unitOf(l.unitId)}`}</bdi> },
       { key: "reason", header: t("reason"), cell: (l) => t(`reasons.${l.reason}`) },
       { key: "note", header: tc("note"), cell: (l) => l.note ?? "—" },
     ]} />
   );
   const editing = doc.status === "draft" && doc.kind === "write_off" && ctx.can.transfer && covers(ctx, doc.branchId);
   return (
+    <DraftScope>
     <Stack gap="lg">
       <DocumentHeader eyebrow={t(`kind.${doc.kind}`)} title={doc.number} status={{ tone: statusTone("writeOff", doc.status), label: t(`status.${doc.status}`) }}
         meta={[
@@ -105,6 +108,7 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
         doc={{ id: doc.id, number: doc.number, kind: doc.kind, status: doc.status, version: doc.version, makers: doc.makers, postedBy: doc.postedBy, approvedBy: doc.approvedBy }}
         summary={linesTable} />
     </Stack>
+    </DraftScope>
   );
 }
 

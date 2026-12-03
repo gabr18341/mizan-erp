@@ -8,7 +8,8 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ApproverOption } from "@/types/stock";
 import { requestApprovalAction } from "../../actions";
 import { useDocErrors } from "./doc-client";
-import { fmtWhen } from "./stock-format";
+import { fmtTime } from "./stock-format";
+import { approvalRefusal } from "./stock-model";
 
 export type ApprovalContextInput =
   | { type: "stock_write_off"; id: string; reason: string }
@@ -40,8 +41,9 @@ export function StockApproval({ open, title, companyId, approvers, context, onTo
       const res = await requestApprovalAction({ companyId, approverMemberId: approver, pin, context }).catch(() => undefined);
       if (!res) { setError(docErrors(undefined, true).form); return; }
       if (!res.ok) {
-        const locked = (res.detail as { locked_until?: string } | undefined)?.locked_until;
-        if (res.code === "INVALID_APPROVER") setPinError(locked ? ta("locked", { time: fmtWhen(locked)?.slice(11) ?? "" }) : ta("wrongPin"));
+        const why = approvalRefusal(res, "pin");
+        if (why === "locked") setPinError(ta("locked", { time: fmtTime((res.detail as { locked_until?: string }).locked_until) }));
+        else if (why === "wrongPin") setPinError(ta("wrongPin"));
         else setError(docErrors(res).form);
         return;
       }

@@ -16,6 +16,10 @@ export type Column<T> = {
   cellTestId?: (row: T) => string | undefined;
   /** `bad` marks a cell with a problem (red). */
   cellTone?: (row: T) => "bad" | undefined;
+  /** In an `editable` table: the width the column keeps from tablet up (`s` 104, `m` 120, `l` 150, `date` 190 px). */
+  size?: "s" | "m" | "l" | "date";
+  /** Shown only in the phone's cards (a line's title such as «السطر 3»), not as a column on wider screens. */
+  mobileOnly?: boolean;
 };
 
 /**
@@ -59,7 +63,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
         <thead>
           <tr>
             {cols.map((c) => (
-              <th scope="col" key={c.key} className={c.kind === "num" ? "mz-num" : undefined}>
+              <th scope="col" key={c.key} className={[c.kind === "num" ? "mz-num" : "", c.size ? `mz-col--${c.size}` : "", c.mobileOnly ? "mz-col-mobile" : ""].filter(Boolean).join(" ") || undefined}>
                 {c.kind === "actions" ? <span className="mz-sr">{c.header}</span> : c.header}
               </th>
             ))}
@@ -78,7 +82,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowState, rowAttrs, rowErr
                   const content = c.cell(row, i);
                   if (c.rowHeader) return <th scope="row" key={c.key} data-testid={testId}>{content}</th>;
                   const label = c.mobileLabel ?? (typeof c.header === "string" ? c.header : undefined);
-                  const cls = (c.kind === "name" ? "mz-col-name" : c.kind === "num" ? "mz-num" : c.kind === "actions" ? "mz-actions-cell" : "") + tone;
+                  const cls = (c.kind === "name" ? "mz-col-name" : c.kind === "num" ? "mz-num" : c.kind === "actions" ? "mz-actions-cell" : "") + (c.size ? ` mz-col--${c.size}` : "") + (c.mobileOnly ? " mz-col-mobile" : "") + tone;
                   return (
                     <td key={c.key} className={cls.trim() || undefined} data-label={c.kind === "name" || c.kind === "actions" ? undefined : label} data-testid={testId}>
                       {c.kind === "actions" ? <div className="mz-actions">{content}</div> : content}

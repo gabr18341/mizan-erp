@@ -1,12 +1,14 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
+import type { Column } from "@/components/ui/DataTable";
+import { FileInput } from "@/components/ui/FileInput";
 import { DateInput } from "@/components/ui/DateInput";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { quantityMessage, QuantityInput } from "@/components/ui/QuantityInput";
@@ -21,9 +23,12 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Warning } from "@/lib/actions/result";
 import { applyOpeningAction, validateOpeningAction } from "../../actions";
 import { DocWarnings, isConflict, useDocErrors } from "./doc-client";
+import { checkImportFile } from "../import-file";
+import { readImportFile } from "../import-parser";
+import { OPENING_HEADERS, buildOpeningTemplateCsv, openingTableToRows } from "./opening-import";
 import { OPENING_ROWS_CAP, openingClientErrors, openingRowsPayload } from "./stock-model";
 import type { OpeningDraft } from "./stock-model";
-import { fmtIsoDate, fmtNum } from "./stock-format";
+import { fmtIsoDate, fmtNum, unbroken } from "./stock-format";
 
 /** Cost words come from the server-only message namespace (inventoryCost), handed over as props for a member who may see cost. */
 export type OpeningCostLabels = { unitCost: string; /** with {value} */ value: string };
@@ -50,6 +55,12 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
   const docErrors = useDocErrors();
   const first = warehouseCodes[0]?.code ?? "";
   const [rows, setRows] = useState<OpeningDraft[]>(preview?.rows ?? [blank(first)]);
+  const locale = useLocale();
+  // rows read from a file (R45) are shown, not edited: the person fixes the file and reads it again
+  const [fromFile, setFromFile] = useState<{ name: string; lines: number[] } | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [fileProblems, setFileProblems] = useState<string[]>([]);
+  const [reading, setReading] = useState(false);
   const [check, setCheck] = useState<Check | null>(preview?.check ?? null);
   const [client, setClient] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
@@ -119,46 +130,117 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
   };
   const rowError = (r: OpeningDraft, i: number) => {
     const all = ["warehouse", "item", "unit", "qty", "unit_cost", "batch_no", "expiry_date", "fiscal_year"].map((f) => cell(r, i, f)).filter(Boolean);
-    return all.length ? all.join(" · ") : undefined;
+    if (!all.length) return undefined;
+    // from a file, a problem names the line the person sees in the file
+    return fromFile ? `${t("fileLine", { line: fromFile.lines[i] ?? i + 1 })}: ${all.join(" · ")}` : all.join(" · ");
   };
+  const fileColumns: Column<OpeningDraft>[] = [
+    { key: "n", header: t("line"), kind: "name", cell: (_r, i) => t("fileLine", { line: fromFile?.lines[i] ?? i + 1 }) },
+    { key: "wh", header: t("warehouseCode"), cell: (r) => <bdi>{r.warehouseCode}</bdi> },
+    { key: "item", header: t("itemCode"), cell: (r) => <bdi>{unbroken(r.itemCode)}</bdi> },
+    { key: "unit", header: t("unit"), cell: (r) => r.unit },
+    { key: "qty", header: t("qty"), kind: "num", cell: (r) => <bdi dir="ltr">{r.qty}</bdi> },
+    { key: "cost", header: cost.unitCost, kind: "num", cell: (r) => <bdi dir="ltr">{r.unitCost}</bdi> },
+    { key: "batch", header: t("batchNo"), cell: (r) => (r.batchNo ? <bdi>{unbroken(r.batchNo)}</bdi> : "—") },
+    { key: "expiry", header: t("expiry"), cell: (r) => (r.expiryDate ? fmtIsoDate(r.expiryDate) || r.expiryDate : "—") },
+  ];
+
+  async function readFile(file: File) {
+    setFileProblems([]); setCheck(null); setError(null);
+    const bad = checkImportFile(file);
+    if (bad) { setFileProblems([bad.code === "too_large" ? t("file.too_large", { max: bad.max }) : t(`file.${bad.code}`)]); return; }
+    setFileName(file.name);
+    setReading(true);
+    try {
+      const table = await readImportFile(file);
+      const parsed = openingTableToRows(table);
+      if (parsed.problems.length) {
+        setFileProblems(parsed.problems.map((p) => p.code === "too_many_rows" ? t("file.too_many_rows", { max: p.max })
+          : p.code === "empty_file" ? t("file.empty_file") : t(`file.${p.code}`, { column: p.code === "unknown_column" ? p.column : OPENING_HEADERS[p.column][locale === "en" ? 1 : 0] })));
+        return;
+      }
+      setFromFile({ name: file.name, lines: parsed.lines });
+      setRows(parsed.rows);
+    } catch {
+      setFileProblems([t("file.read_failed")]);
+    } finally {
+      setReading(false);
+    }
+  }
+
+  function downloadTemplate() {
+    const blob = new Blob([buildOpeningTemplateCsv(locale === "en" ? "en" : "ar")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    // an ASCII name: Chrome ignored an Arabic download name and saved the file as "download", without .csv
+    a.download = "opening-stock-template.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   return (
     <Stack gap="lg">
       {done ? (
-        <Alert tone="success">
-          {t("applied", { rows: done.rows })} {cost.value.replace("{value}", fmtNum(done.value))}{" "}
-          <Link href={hrefWithBranch(`/${companyId}/inventory/opening/${done.id}`, null)}>{tc("open")}</Link>
+        <Alert tone="success" action={<Link href={hrefWithBranch(`/${companyId}/inventory/opening/${done.id}`, null)}>{t("openDocument")}</Link>}>
+          {t("applied", { rows: done.rows })} {cost.value.replace("{value}", fmtNum(done.value))}
         </Alert>
       ) : null}
+      <Card>
+        <Stack>
+          <Heading>{t("fromFile")}</Heading>
+          <Text variant="meta">{t("fileHint")}</Text>
+          <Row>
+            <Button onClick={downloadTemplate}>{t("template")}</Button>
+          </Row>
+          <FileInput label={t("fileLabel")} buttonLabel={t("chooseFile")} statusText={reading ? t("reading") : fileName ?? t("noFile")} loadingHint={t("fileLoading")}
+            accept=".csv,.xlsx" disabled={reading || pending} onFile={(f) => void readFile(f)} />
+          {fileProblems.map((p) => <Alert key={p} tone="error">{p}</Alert>)}
+          {fromFile ? <Alert tone="info">{t("readRows", { count: rows.length })}</Alert> : null}
+        </Stack>
+      </Card>
       {done ? <DocWarnings data={done.data} warnings={done.warnings} /> : null}
       <Card>
         <Stack>
           <Heading>{t("entryTitle")}</Heading>
           <Alert tone="info">{t("dateNote")}</Alert>
           <Text variant="meta">{t("capHint")}</Text>
-          <DataTable editable label={t("entryTitle")} rows={rows} rowKey={(r) => r.key} rowError={rowError} errorSummary={ui.tableErrors}
+          <DataTable editable={!fromFile} label={t("entryTitle")} rows={rows} rowKey={(r) => r.key} rowError={rowError} errorSummary={ui.tableErrors}
             rowState={(r) => (rowError(r, rows.indexOf(r)) ? "bad" : undefined)}
-            columns={[
-              { key: "n", header: "#", kind: "num", cell: (_r, i) => String(i + 1) },
+            columns={fromFile ? fileColumns : [
+              { key: "n", header: t("line"), kind: "name", mobileOnly: true, cell: (_r, i) => t("rowN", { n: i + 1 }) },
               {
-                key: "wh", header: t("warehouseCode"), cell: (r, i) => (
+                key: "wh", header: t("warehouseCode"), size: "s", cell: (r, i) => (
                   <Select labelHidden label={`${t("warehouseCode")} — ${t("rowN", { n: i + 1 })}`} value={r.warehouseCode} onChange={(e) => set(r.key, { warehouseCode: e.target.value })}
-                    options={warehouseCodes.map((w) => ({ value: w.code, label: w.label }))} />
+                    options={warehouseCodes.map((w) => ({ value: w.code, label: w.code }))} />
                 ),
               },
-              { key: "item", header: t("itemCode"), cell: (r, i) => <CodeInput labelHidden label={`${t("itemCode")} — ${t("rowN", { n: i + 1 })}`} value={r.itemCode} onChange={(e) => set(r.key, { itemCode: e.target.value })} /> },
-              { key: "unit", header: t("unit"), cell: (r, i) => <TextInput labelHidden label={`${t("unit")} — ${t("rowN", { n: i + 1 })}`} value={r.unit} onChange={(e) => set(r.key, { unit: e.target.value })} /> },
-              { key: "qty", header: t("qty"), cell: (r, i) => <QuantityInput labelHidden label={`${t("qty")} — ${t("rowN", { n: i + 1 })}`} value={r.qty} onChange={(v) => set(r.key, { qty: v })} messages={ui.quantity} decimals={6} /> },
-              { key: "cost", header: cost.unitCost, cell: (r, i) => <QuantityInput labelHidden label={`${cost.unitCost} — ${t("rowN", { n: i + 1 })}`} value={r.unitCost} onChange={(v) => set(r.key, { unitCost: v })} messages={ui.quantity} decimals={6} /> },
-              { key: "batch", header: t("batchNo"), cell: (r, i) => <CodeInput labelHidden label={`${t("batchNo")} — ${t("rowN", { n: i + 1 })}`} value={r.batchNo} onChange={(e) => set(r.key, { batchNo: e.target.value })} /> },
-              { key: "expiry", header: t("expiry"), cell: (r, i) => <DateInput labelHidden label={`${t("expiry")} — ${t("rowN", { n: i + 1 })}`} value={r.expiryDate} onChange={(v) => set(r.key, { expiryDate: v })} messages={ui.date} /> },
+              { key: "item", header: t("itemCode"), size: "m", cell: (r, i) => <CodeInput labelHidden label={`${t("itemCode")} — ${t("rowN", { n: i + 1 })}`} value={r.itemCode} onChange={(e) => set(r.key, { itemCode: e.target.value })} /> },
+              { key: "unit", header: t("unit"), size: "s", cell: (r, i) => <TextInput labelHidden label={`${t("unit")} — ${t("rowN", { n: i + 1 })}`} value={r.unit} onChange={(e) => set(r.key, { unit: e.target.value })} /> },
+              { key: "qty", header: t("qty"), size: "s", cell: (r, i) => <QuantityInput labelHidden label={`${t("qty")} — ${t("rowN", { n: i + 1 })}`} value={r.qty} onChange={(v) => set(r.key, { qty: v })} messages={ui.quantity} decimals={3} /> },
+              { key: "cost", header: cost.unitCost, size: "m", cell: (r, i) => <QuantityInput labelHidden label={`${cost.unitCost} — ${t("rowN", { n: i + 1 })}`} value={r.unitCost} onChange={(v) => set(r.key, { unitCost: v })} messages={ui.quantity} decimals={6} /> },
+              {
+                // batch and expiry share one column, one under the other: the line keeps its width on a laptop screen (I-8)
+                key: "batch", header: t("batchAndExpiry"), size: "date", cell: (r, i) => (
+                  <Stack>
+                    <CodeInput labelHidden label={`${t("batchNo")} — ${t("rowN", { n: i + 1 })}`} placeholder={t("batchNo")} value={r.batchNo} onChange={(e) => set(r.key, { batchNo: e.target.value })} />
+                    <DateInput labelHidden label={`${t("expiry")} — ${t("rowN", { n: i + 1 })}`} value={r.expiryDate} onChange={(v) => set(r.key, { expiryDate: v })} messages={ui.date} />
+                  </Stack>
+                ),
+              },
               {
                 key: "remove", header: tc("remove"), kind: "actions", cell: (r, i) => (
-                  <Button variant="ghost" disabled={rows.length === 1} onClick={() => setRows(rows.filter((x) => x.key !== r.key))}>×<SrOnly>{t("removeRow", { n: i + 1 })}</SrOnly></Button>
+                  <Button variant="ghost" disabled={rows.length === 1} onClick={() => setRows((cur) => cur.filter((x) => x.key !== r.key))}>×<SrOnly>{t("removeRow", { n: i + 1 })}</SrOnly></Button>
                 ),
               },
             ]} />
-          <Row><Button onClick={() => setRows([...rows, blank(rows[rows.length - 1]?.warehouseCode ?? first)])} disabled={rows.length >= OPENING_ROWS_CAP}>{t("addRow")}</Button></Row>
+          {fromFile ? (
+            <Row><Button onClick={() => { setFromFile(null); setRows([blank(first)]); setCheck(null); }}>{t("backToGrid")}</Button></Row>
+          ) : (
+            <Row><Button onClick={() => setRows((cur) => [...cur, blank(cur[cur.length - 1]?.warehouseCode ?? first)])} disabled={rows.length >= OPENING_ROWS_CAP}>{t("addRow")}</Button></Row>
+          )}
           {check?.signature === signature && check.valid ? (
             <Alert tone="success">{t("valid", { rows: check.rows, items: check.items })} {check.entryDate ? `(${fmtIsoDate(check.entryDate)})` : ""}</Alert>
           ) : null}

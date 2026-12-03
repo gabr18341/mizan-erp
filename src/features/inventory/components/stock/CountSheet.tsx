@@ -16,9 +16,10 @@ import { Heading, Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Warning } from "@/lib/actions/result";
 import type { BatchOption } from "@/types/stock";
-import { cancelCountAction, postCountAction, recordCountAction, submitCountAction } from "../../actions";
+import { cancelCountAction, countPreviewAction, postCountAction, recordCountAction, submitCountAction } from "../../actions";
 import { DocWarnings, fetchItemStock, isConflict, useDocErrors, useItemSearch } from "./doc-client";
-import { countChunks, countKey, countProgress } from "./stock-model";
+import { countChunks, countKey, countProgress, qtyDecimals } from "./stock-model";
+import type { LookupItem } from "@/types/inventory";
 import type { CountEntry } from "./stock-model";
 import { fmtIsoDate, fmtNum } from "./stock-format";
 
@@ -32,10 +33,12 @@ const SHOWN = 100;
  * with its own request id (safe to retry). Book quantities are not shown while counting. An item in the count's scope but not on the
  * sheet can be added; the server decides whether it belongs.
  */
-export function CountSheet({ companyId, count, lines, canCount, canPost, preview }: {
+export function CountSheet({ companyId, count, lines, canCount, canPost, expected, preview }: {
   companyId: string;
   count: { id: string; number: string; status: "in_progress" | "submitted" | "posted" | "cancelled"; branchId: string; warehouseId: string };
   lines: SheetLine[]; canCount: boolean; canPost: boolean;
+  /** At review: the difference per line the page showed (counted − current book); checked again when posting is asked (R46). */
+  expected?: Record<string, string | null>;
   preview?: { entries?: Record<string, string>; problems?: boolean; done?: string };
 }) {
   const t = useTranslations("inventory.stock.counts");
@@ -54,6 +57,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
   const [done, setDone] = useState<{ text: string; data?: unknown; warnings?: Warning[] } | null>(preview?.done ? { text: preview.done } : null);
   // what the last save did; unlike `done` it does not end the counting
   const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [moved, setMoved] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"submit" | "post" | "cancel" | null>(null);
   const [reason, setReason] = useState("");
   const ids = useRef(new Map<string, string>());
@@ -65,25 +69,38 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
   const decimalsOf = (itemId: string) => all.find((l) => l.itemId === itemId)?.decimals ?? 6;
   const { chunks, problems } = countChunks(entries, decimalsOf);
   const unsaved = chunks.reduce((n, c) => n + c.length, 0);
-  const progress = countProgress(all.map((l) => ({ countedQty: texts[l.key]?.trim() ? texts[l.key] : l.counted })));
+  // saved lines only: a typed entry counts once it is saved, a refused one never (I-2)
+  const progress = countProgress(lines.map((l) => ({ countedQty: l.counted })));
+  const refused = all.filter((l) => problems[l.key]);
   const q = filter.trim().toLowerCase();
   const matching = q ? all.filter((l) => l.item.toLowerCase().includes(q) || l.code.toLowerCase().includes(q) || (l.batch ?? "").toLowerCase().includes(q)) : all;
   const shown = matching.slice(0, SHOWN);
   const editable = count.status === "in_progress" && canCount && !done;
 
-  /** A scanned or picked item: its sheet line(s) come first; an item not on the sheet gets a new line (per batch for a tracked item). */
-  async function jump(itemId: string | undefined, label: string, code: string) {
+  /**
+   * A scanned or picked item: its sheet line(s) come first; an item not on the sheet gets a new line (per batch for a tracked one: a
+   * placeholder whose batch is chosen; scanning it again adds one more while unchosen batches remain). Updates are functional, so a
+   * second scan that arrives before the first one's batches does not lose either (I-6).
+   */
+  async function jump(item: LookupItem | null) {
     search.setQuery("");
-    if (!itemId) return;
-    const onSheet = all.filter((l) => l.itemId === itemId);
-    if (onSheet.length) { setFilter(code); setTimeout(() => inputs.current.get(onSheet[0].key)?.querySelector("input")?.focus(), 0); return; }
-    const stock = await fetchItemStock(companyId, itemId, count.warehouseId);
-    const base = { itemId, item: label, code, unit: "", decimals: 6, counted: null as string | null, batch: null as string | null };
-    const added = stock?.trackBatches && stock.batches.length
-      ? [{ ...base, key: countKey(itemId, "?"), batchId: null, batches: stock.batches }]
-      : [{ ...base, key: countKey(itemId, null), batchId: null }];
-    setExtra([...extra, ...added]);
-    setFilter(code);
+    if (!item) return;
+    const label = locale === "en" && item.nameEn ? item.nameEn : item.nameAr;
+    const onSheet = lines.filter((l) => l.itemId === item.id);
+    if (onSheet.length) { setFilter(item.code); setTimeout(() => inputs.current.get(onSheet[0].key)?.querySelector("input")?.focus(), 0); return; }
+    const unit = (item.units.find((u) => u.factor === "1") ?? item.units[0])?.nameAr ?? "";
+    const base = { itemId: item.id, item: label, code: item.code, unit, decimals: qtyDecimals(item), counted: null as string | null, batch: null as string | null };
+    setFilter(item.code);
+    const stock = await fetchItemStock(companyId, item.id, count.warehouseId);
+    setExtra((cur) => {
+      const mine = cur.filter((x) => x.itemId === item.id);
+      if (stock?.trackBatches && stock.batches.length) {
+        if (mine.some((x) => x.key.endsWith(":?"))) return cur;
+        if (mine.length >= stock.batches.length) return cur;
+        return [...cur, { ...base, key: countKey(item.id, "?"), batchId: null, batches: stock.batches.filter((b) => !mine.some((x) => x.batchId === b.id)) }];
+      }
+      return mine.length ? cur : [...cur, { ...base, key: countKey(item.id, null), batchId: null }];
+    });
   }
 
   async function save(): Promise<boolean> {
@@ -117,6 +134,25 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
     } finally {
       setPending(false);
     }
+  }
+
+  /** Sending for review needs every typed entry saved: a refused number (a comma, too many decimals) blocks it with its lines named (I-2). */
+  function askSubmit() {
+    setError(null);
+    if (refused.length) { setError(t("submitBlocked", { items: refused.map((l) => l.item).join("، ") })); return; }
+    if (extra.some((l) => l.key.endsWith(":?"))) { setError(tc("problems.batch")); return; }
+    setDialog("submit");
+  }
+
+  /** Before posting, the differences are read again: if the book moved since the page was read, the page shows the new ones. */
+  async function askPost() {
+    setError(null); setMoved(null);
+    const res = await countPreviewAction({ companyId, countId: count.id }).catch(() => undefined);
+    if (res?.ok && expected) {
+      const changed = res.data.filter((p) => (expected[p.lineId] ?? null) !== p.diffQty).length;
+      if (changed) { setMoved(t("diffsChanged", { count: changed })); router.refresh(); }
+    }
+    setDialog("post");
   }
 
   async function step(kind: "submit" | "post" | "cancel") {
@@ -155,8 +191,8 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
             <Text testId="count-progress">{t("progress", { counted: progress.counted, total: progress.total })}</Text>
             {editable ? (
               <ItemPicker label={tc("addItem")} hint={tc("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
-                onPick={(o) => void jump(o.id, o.primary, o.secondary ?? "")}
-                onEnter={(code) => void search.exact(code).then((it) => jump(it?.id, it ? (locale === "en" && it.nameEn ? it.nameEn : it.nameAr) : "", it?.code ?? code))}
+                onPick={(o) => void jump(search.byId(o.id))}
+                onEnter={(code) => void search.exact(code).then(jump)}
                 loading={search.loading} loadingLabel={tc("searching")} emptyLabel={tc("noItem")} countLabel={ui.pickerCount} />
             ) : null}
             <TextInput label={t("find")} type="search" value={filter} onChange={(e) => setFilter(e.target.value)} hint={t("showing", { shown: shown.length, total: matching.length })} />
@@ -169,7 +205,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
                     const choices = (l as SheetLine & { batches?: BatchOption[] }).batches;
                     if (choices && l.key.endsWith(":?")) {
                       return (
-                        <Select labelHidden label={`${tc("batch")} — ${l.item}`} value="" onChange={(e) => setExtra(extra.map((x) => x.key === l.key ? { ...x, key: countKey(x.itemId, e.target.value), batchId: e.target.value, batch: choices.find((b) => b.id === e.target.value)?.batchNo ?? null } : x))}>
+                        <Select labelHidden label={`${tc("batch")} — ${l.item}`} value="" onChange={(e) => { const v = e.target.value; setExtra((cur) => cur.map((x) => x.key === l.key ? { ...x, key: countKey(x.itemId, v), batchId: v, batch: choices.find((b) => b.id === v)?.batchNo ?? null } : x)); }}>
                           <option value="">{tc("chooseBatch")}</option>
                           {choices.map((b) => <option key={b.id} value={b.id}>{b.batchNo}{b.expiryDate ? ` · ${tc("batchExpiry", { date: fmtIsoDate(b.expiryDate) })}` : ""}</option>)}
                         </Select>
@@ -194,7 +230,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
                 <Row>
                   <Button variant="primary" onClick={() => void save()} pending={pending} pendingLabel={t("saving")} disabled={unsaved === 0}>{t("save")}</Button>
                   {unsaved ? <Text variant="meta" as="span">{t("unsaved", { count: unsaved })}</Text> : null}
-                  <Button onClick={() => { setError(null); setDialog("submit"); }}>{t("submit")}</Button>
+                  <Button onClick={askSubmit}>{t("submit")}</Button>
                   <Button variant="danger" onClick={() => setDialog("cancel")}>{t("cancel")}</Button>
                 </Row>
               </StickyBar>
@@ -204,7 +240,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
       ) : null}
       {count.status === "submitted" && canPost && !done ? (
         <Row>
-          <Button variant="primary" onClick={() => { setError(null); setDialog("post"); }}>{t("post")}</Button>
+          <Button variant="primary" onClick={() => void askPost()}>{t("post")}</Button>
           <Button variant="danger" onClick={() => setDialog("cancel")}>{t("cancel")}</Button>
         </Row>
       ) : null}
@@ -217,6 +253,7 @@ export function CountSheet({ companyId, count, lines, canCount, canPost, preview
       </ConfirmDialog>
       <ConfirmDialog open={dialog === "post"} title={t("postTitle")} onClose={() => setDialog(null)} onConfirm={() => void step("post")} confirmLabel={t("post")}
         cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}>
+        {moved ? <Alert tone="warning">{moved}</Alert> : null}
         <Text>{t("postConfirm")}</Text>
       </ConfirmDialog>
       <ConfirmDialog open={dialog === "cancel"} title={t("cancelTitle")} onClose={() => { setDialog(null); setReason(""); }} onConfirm={() => void step("cancel")}

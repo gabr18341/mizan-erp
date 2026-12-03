@@ -48,11 +48,11 @@ export const sampleApprovers: ApproverOption[] = [
 
 const branchNames = Object.fromEntries(sampleShell.branches.map((b) => [b.id, b.nameAr]));
 const all = { transfer: true, count: true, countPost: true, adjust: true, opening: true, costView: true };
-export const ownerCtx: StockCtx = { companyId: sampleShell.company.id, me: { userId: PEOPLE.owner, memberId: M.owner, role: "owner" }, branch: null, branchNames, accessible: new Set([B1, B2]), can: all };
+export const ownerCtx: StockCtx = { companyId: sampleShell.company.id, me: { userId: PEOPLE.owner, memberId: M.owner, role: "owner" }, branch: null, branchNames, accessible: new Set([B1, B2]), allBranches: true, can: all };
 /** A storekeeper limited to the Khartoum branch, without inventory.cost.view nor inventory.adjust. */
 export const storeCtx: StockCtx = {
   companyId: sampleShell.company.id, me: { userId: PEOPLE.store, memberId: M.store, role: "storekeeper" }, branch: B2, branchNames: { [B2]: branchNames[B2] },
-  accessible: new Set([B2]), can: { transfer: true, count: true, countPost: false, adjust: false, opening: false, costView: false },
+  accessible: new Set([B2]), allBranches: false, can: { transfer: true, count: true, countPost: false, adjust: false, opening: false, costView: false },
 };
 export const storeWarehouses = sampleWarehouses.filter((w) => w.branchId === B2);
 
@@ -116,15 +116,15 @@ const aLines: AdjustmentDetail["lines"] = [
 ];
 export const sampleWriteOffDraft: AdjustmentDetail = {
   ...sampleAdjustments[0], note: null, version: 3, makers: [PEOPLE.store], createdBy: PEOPLE.store, updatedBy: PEOPLE.store, postedBy: null, approvedBy: null, selfApproved: false,
-  cancelledAt: null, cancelledBy: null, cancelReason: null, reversesId: null, reversedById: null, reversesNumber: null, reversedByNumber: null, lines: aLines,
+  cancelledAt: null, cancelledBy: null, cancelReason: null, reversesId: null, reversedById: null, reversesNumber: null, reversedByNumber: null, reversedAt: null, reversedBy: null, lines: aLines,
 };
 export const sampleWriteOffReversed: AdjustmentDetail = {
-  ...sampleWriteOffDraft, ...sampleAdjustments[1], version: 1, postedBy: PEOPLE.store, approvedBy: M.manager, reversedById: id(503), reversedByNumber: "ADR-MAIN-2",
+  ...sampleWriteOffDraft, ...sampleAdjustments[1], version: 1, postedBy: PEOPLE.store, approvedBy: M.manager, reversedById: id(503), reversedByNumber: "ADR-MAIN-2", reversedAt: at("2026-11-29T09:00"), reversedBy: PEOPLE.owner,
 };
-export const sampleWriteOffPosted: AdjustmentDetail = { ...sampleWriteOffReversed, status: "posted", reversedById: null, reversedByNumber: null };
+export const sampleWriteOffPosted: AdjustmentDetail = { ...sampleWriteOffReversed, status: "posted", reversedById: null, reversedByNumber: null, reversedAt: null, reversedBy: null };
 export const sampleReversal: AdjustmentDetail = {
   ...sampleWriteOffReversed, ...sampleAdjustments[2], note: "سُجّلت الكرتونة تالفة بالخطأ", makers: [PEOPLE.owner], createdBy: PEOPLE.owner, postedBy: PEOPLE.owner, approvedBy: null, selfApproved: true,
-  reversesId: id(502), reversesNumber: "ADJ-MAIN-8", reversedById: null, reversedByNumber: null,
+  reversesId: id(502), reversesNumber: "ADJ-MAIN-8", reversedById: null, reversedByNumber: null, reversedAt: null, reversedBy: null,
 };
 
 export const sampleOpenings: OpeningRow[] = [
@@ -139,3 +139,13 @@ export const sampleOpening: OpeningDetail = {
     { id: id(803), warehouseId: W.main, itemId: I.milk, batchId: BT.milkA, qty: "60" },
   ],
 };
+
+/** The review preview of sampleCountSubmitted (R46): the sugar's book moved by -2 since the count started. */
+export const sampleCountExpectation = [
+  { lineId: id(401), currentQty: "238", diffQty: "-2", moved: true },
+  { lineId: id(402), currentQty: "3", diffQty: "-3", moved: false },
+  { lineId: id(403), currentQty: "18", diffQty: null, moved: false },
+  { lineId: id(404), currentQty: "12", diffQty: "0", moved: false },
+  { lineId: id(405), currentQty: "8", diffQty: "-0.75", moved: false },
+  { lineId: id(406), currentQty: "15", diffQty: null, moved: false },
+];

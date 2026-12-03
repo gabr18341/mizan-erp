@@ -532,10 +532,14 @@ export const stockRepo = {
     if (!a) return null;
     const linked = [a.reverses_id, a.reversed_by_id].filter((x): x is string => !!x);
     const numbers = new Map<string, string>();
+    const reversal = { at: null as string | null, by: null as string | null };
     if (linked.length) {
-      const r = await db.from("stock_adjustments").select("id,number").eq("company_id", companyId).in("id", linked);
+      const r = await db.from("stock_adjustments").select("id,number,posted_at,posted_by").eq("company_id", companyId).in("id", linked);
       if (r.error) readFailed("stock_adjustments", r.error);
-      for (const x of r.data ?? []) numbers.set(x.id, x.number);
+      for (const x of r.data ?? []) {
+        numbers.set(x.id, x.number);
+        if (x.id === a.reversed_by_id) { reversal.at = x.posted_at; reversal.by = x.posted_by; }
+      }
     }
     const lines = ((a as unknown as { stock_adjustment_lines: Record<string, unknown>[] }).stock_adjustment_lines ?? [])
       .map((l) => ({
@@ -548,6 +552,7 @@ export const stockRepo = {
       updatedBy: a.updated_by, postedAt: a.posted_at, postedBy: a.posted_by, approvedBy: a.approved_by, selfApproved: a.self_approved,
       cancelledAt: a.cancelled_at, cancelledBy: a.cancelled_by, cancelReason: a.cancel_reason, reversesId: a.reverses_id, reversedById: a.reversed_by_id,
       reversesNumber: a.reverses_id ? numbers.get(a.reverses_id) ?? null : null, reversedByNumber: a.reversed_by_id ? numbers.get(a.reversed_by_id) ?? null : null,
+      reversedAt: reversal.at, reversedBy: reversal.by,
       lines,
     };
   },

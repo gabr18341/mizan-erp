@@ -87,6 +87,8 @@ export type AdjustmentDetail = AdjustmentRow & {
   approvedBy: string | null; selfApproved: boolean;
   cancelledAt: string | null; cancelledBy: string | null; cancelReason: string | null;
   reversesId: string | null; reversedById: string | null; reversesNumber: string | null; reversedByNumber: string | null;
+  /** When and by whom the reversal document was made (the original's timeline). */
+  reversedAt: string | null; reversedBy: string | null;
   lines: AdjustmentLine[];
 };
 

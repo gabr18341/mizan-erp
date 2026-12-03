@@ -12,6 +12,6 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const loaded = await stockCtx(companyId, sp, "transfers");
   if (!loaded || !loaded.shell.can.stockTransfer) return <NoPermission />;
-  const warehouses = await stockService.warehouses(companyId);
-  return <TransferNewView ctx={loaded.ctx} warehouses={warehouses} defaultWarehouseId={defaultWarehouse(warehouses, loaded.shell, loaded.ctx)} />;
+  const [warehouses, destinations] = await Promise.all([stockService.warehouses(companyId), stockService.transferDestinations(companyId)]);
+  return <TransferNewView ctx={loaded.ctx} warehouses={warehouses} destinations={destinations} defaultWarehouseId={defaultWarehouse(warehouses, loaded.shell, loaded.ctx)} />;
 }

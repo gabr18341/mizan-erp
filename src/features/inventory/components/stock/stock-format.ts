@@ -15,6 +15,12 @@ export function fmtWhen(iso: string | null | undefined): string | undefined {
   return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
 }
 
+/** "10:05" in the company's zone. */
+export function fmtTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-GB", { timeZone: COMPANY_TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+}
+
 /** The day of a timestamp in the company's zone: "03/12/2026". */
 export const fmtDay = (iso: string | null | undefined) => (iso ? (fmtWhen(iso) ?? "").slice(0, 10) : "");
 export const fmtIsoDate = (iso: string | null | undefined) => (iso ? isoToDisplay(iso.slice(0, 10)) : "");
@@ -36,7 +42,13 @@ export const unitLabel = (names: DocNames, id: string | undefined, locale: strin
   const u = id ? names.units[id] : undefined;
   return u ? nameOf(u, locale) : "";
 };
-export const warehouseLabel = (names: DocNames, id: string, locale: string) => {
+export const warehouseLabel = (names: DocNames, id: string, locale: string, unknown = "—") => {
   const w = names.warehouses[id];
-  return w ? nameOf(w, locale) : "—";
+  return w ? nameOf(w, locale) : unknown;
 };
+
+/** A document number inside a sentence or a title: kept in one piece and in its own direction ("ADJ-MAIN-9" never splits at a hyphen, minor 24). */
+export const isolated = (number: string) => `\u2068${number.replace(/-/g, "\u2011")}\u2069`;
+
+/** A code shown in a narrow cell (a batch number, an item code): its hyphens never break the line ("LB-2611" stays whole, minor 23). */
+export const unbroken = (code: string) => code.replace(/-/g, "\u2011");
