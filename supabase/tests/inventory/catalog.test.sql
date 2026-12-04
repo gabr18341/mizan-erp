@@ -647,6 +647,55 @@ begin
   return next is((public.item_prices_bulk_update(c, jsonb_build_object('price_list_id', v_retail, 'category_id', v_sub), 0) ->> 'updated')::int, 1, '0% still counts the scoped rows');
 end $$;
 
+-- ------------------------------------------------------------------ final fix wave (DB I-5 / R40): the bulk update's optional request id
+-- p_request_id uuid default null: the same id with the same scope and percent answers the first result again (replayed: true) and changes
+-- nothing; the same id with another scope or percent is VALIDATION_FAILED request_id/conflict; another user's id is DUPLICATE request_id;
+-- no id is the old behaviour (every call applies). The id and the result are kept in import_jobs (kind price_bulk), as the item import does.
+create or replace function tests.test_catalog_10b_bulk_update_request_id()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.inv_new('cat10b@x.test'); c uuid := (r ->> 'company')::uuid; v_o uuid := (r ->> 'user')::uuid;
+  v_piece uuid := (r ->> 'piece')::uuid; v_retail uuid := (r ->> 'retail')::uuid; v_wh uuid := (r ->> 'wholesale')::uuid;
+  v_i uuid; v_req uuid := gen_random_uuid(); v1 jsonb; v2 jsonb; e jsonb; v_other uuid := tests.create_user('cat10b.m@x.test');
+begin
+  perform tests.add_member(c, v_other, 'branch_manager');
+  perform tests.set_claims(v_o);
+  v_i := (public.item_upsert(c, tests.inv_item('RQ1', v_piece, jsonb_build_object('prices', jsonb_build_array(
+            jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 100), jsonb_build_object('price_list_id', v_wh, 'unit_id', v_piece, 'price', 80))))) ->> 'id')::uuid;
+  v1 := public.item_prices_bulk_update(c, jsonb_build_object('price_list_id', v_retail), 10, v_req);
+  return next is(v1, jsonb_build_object('updated', 1, 'price_list_id', v_retail, 'category_id', null, 'percent', 10), 'the first call with a request id applies +10%');
+  return next is((select price from public.item_prices where item_id = v_i and price_list_id = v_retail), 110::numeric, '100 -> 110');
+  -- the lost answer is retried with the same id: the first result again, nothing applied twice
+  v2 := public.item_prices_bulk_update(c, jsonb_build_object('price_list_id', v_retail), 10, v_req);
+  return next is(v2, v1 || '{"replayed":true}'::jsonb, 'the retry with the same id and payload answers the first result (replayed)');
+  v2 := public.item_prices_bulk_update(c, jsonb_build_object('price_list_id', v_retail, 'category_id', null), 10.00, v_req);
+  return next is(v2 ->> 'replayed', 'true', '... also when the same scope and percent are written another way (category_id null, 10.00)');
+  return next is((select price from public.item_prices where item_id = v_i and price_list_id = v_retail), 110::numeric, '... and the price is still 110, not 121');
+  return next is((select count(*)::int from audit.log where company_id = c and action = 'bulk_price_update'), 1, 'one bulk_price_update audit event');
+  return next is((select jsonb_build_array(j.kind, j.status, j.row_count, j.created_by) from public.import_jobs j where j.company_id = c and j.client_request_id = v_req),
+    jsonb_build_array('price_bulk', 'applied', 1, v_o), 'the id is kept in import_jobs (kind price_bulk, applied, 1 price, the user)');
+  -- the same id with another payload
+  e := tests.inv_verrs(format($q$select public.item_prices_bulk_update(%L, jsonb_build_object('price_list_id', %L), 20, %L)$q$, c, v_retail, v_req));
+  return next is(e, '[{"field":"request_id","code":"conflict"}]'::jsonb, 'the same id with another percent: request_id/conflict');
+  e := tests.inv_verrs(format($q$select public.item_prices_bulk_update(%L, jsonb_build_object('price_list_id', %L), 10, %L)$q$, c, v_wh, v_req));
+  return next is(e, '[{"field":"request_id","code":"conflict"}]'::jsonb, '... with another list: request_id/conflict');
+  return next is((select price from public.item_prices where item_id = v_i and price_list_id = v_wh), 80::numeric, '... and nothing was applied');
+  -- another user's id
+  perform tests.set_claims(v_other);
+  e := tests.inv_err(format($q$select public.item_prices_bulk_update(%L, jsonb_build_object('price_list_id', %L), 10, %L)$q$, c, v_retail, v_req));
+  return next is(e, '{"code":"DUPLICATE","detail":{"field":"request_id"}}'::jsonb, 'another user sending the same id: DUPLICATE request_id');
+  -- no id: the old behaviour, every call applies
+  perform tests.set_claims(v_o);
+  perform public.item_prices_bulk_update(c, jsonb_build_object('price_list_id', v_wh), 10);
+  perform public.item_prices_bulk_update(c, jsonb_build_object('price_list_id', v_wh), 10, null);
+  return next is((select price from public.item_prices where item_id = v_i and price_list_id = v_wh), 96.8::numeric, 'without an id each call applies (80 -> 88 -> 96.80)');
+  return next is((select count(*)::int from public.import_jobs where company_id = c), 1, '... and keeps no job row');
+  -- an invalid call does not store the id
+  e := tests.inv_verrs(format($q$select public.item_prices_bulk_update(%L, jsonb_build_object('price_list_id', %L), 900, %L)$q$, c, v_retail, gen_random_uuid()));
+  return next is(e, '[{"field":"percent","code":"invalid"}]'::jsonb, 'an invalid percent with a new id: percent/invalid');
+  return next is((select count(*)::int from public.import_jobs where company_id = c), 1, '... and no job row');
+end $$;
+
 -- ------------------------------------------------------------------ rate limit of the bulk update: 20 per hour per company
 create or replace function tests.test_catalog_11_bulk_update_rate_limit()
 returns setof text language plpgsql as $$
