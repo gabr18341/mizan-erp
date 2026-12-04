@@ -117,7 +117,7 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
       ) : (
         <Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>
       )}
-      <WriteOffActions lineItems={doc.lines.map((l) => itemLabel(names, l.itemId, locale))} companyId={ctx.companyId} me={ctx.me} canDraft={ctx.can.transfer && covers(ctx, doc.branchId)} canAdjust={ctx.can.adjust} approvers={approvers}
+      <WriteOffActions today={ctx.today} docDate={doc.docDate} lineItems={doc.lines.map((l) => itemLabel(names, l.itemId, locale))} companyId={ctx.companyId} me={ctx.me} canDraft={ctx.can.transfer && covers(ctx, doc.branchId)} canAdjust={ctx.can.adjust} approvers={approvers}
         warehouse={warehouse} reverseLink={{ prefix: `/${ctx.companyId}/inventory/write-offs/`, branch: ctx.branch }} preview={preview}
         doc={{ id: doc.id, number: doc.number, kind: doc.kind, status: doc.status, version: doc.version, makers: doc.makers, postedBy: doc.postedBy, approvedBy: doc.approvedBy }}
         summary={linesTable} />

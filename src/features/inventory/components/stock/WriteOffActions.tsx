@@ -18,7 +18,7 @@ import type { ApproverOption, Me } from "@/types/stock";
 import { cancelAdjustmentAction, postAdjustmentAction, reverseAdjustmentAction } from "../../actions";
 import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
 import { approvalRefusal, postPath, reversePath, writeOffContext } from "./stock-model";
-import { useDraftDirty, useReportDateRefusal } from "./DraftScope";
+import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./DraftScope";
 import { isolated } from "./stock-format";
 
 const StockApproval = dynamic(() => import("./StockApproval").then((m) => m.StockApproval), { ssr: false });
@@ -32,9 +32,13 @@ const isStale = (r: ActionResult<unknown>) =>
  * version shown with the lines (post-v<n>). A refusal because the draft changed reloads the page and asks again; a token is never
  * retried with another version.
  */
-export function WriteOffActions({ companyId, lineItems, doc, me, canDraft, canAdjust, approvers, warehouse, reverseLink, summary, preview }: {
+export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me, canDraft, canAdjust, approvers, warehouse, reverseLink, summary, preview }: {
   companyId: string;
   /** The item names of the stored lines in order (line 1 first), for the date refusals that name an item. */
+  /** The company's day as the server computed it (a count refusal never suggests a later day). */
+  today: string;
+  /** The stored date of the draft: a save with another date drops the refusal still shown here. */
+  docDate?: string | null;
   lineItems: string[];
   doc: { id: string; number: string; kind: "write_off" | "reversal"; status: "draft" | "posted" | "cancelled" | "reversed"; version: number; makers: string[]; postedBy: string | null; approvedBy: string | null };
   me: Me | null; canDraft: boolean; canAdjust: boolean; approvers: ApproverOption[]; warehouse: string;
@@ -63,6 +67,7 @@ export function WriteOffActions({ companyId, lineItems, doc, me, canDraft, canAd
     preview?.replayed ? { text: t("posted"), data: { replayed: true, warnings: null }, warnings: [] } : null,
   );
   const dirty = useDraftDirty();
+  useClearOnDateSaved(docDate, () => setError(null));
   const post = me ? postPath(me, doc, canAdjust) : "approval";
   const rev = me ? reversePath(me, doc, canAdjust) : "approval";
 
@@ -85,7 +90,7 @@ export function WriteOffActions({ companyId, lineItems, doc, me, canDraft, canAd
         const why = token ? approvalRefusal(res, "token") : null;
         if (why === "notAllowed" || why === "expired") return ta(`refusal.${why}`);
         // the post is judged on the draft's date: its refusals name the date, which the open editor marks too
-        const e = docErrors(res, false, kind === "post" ? { dateEditable: true, lineItem: (n) => lineItems[n - 1] ?? "" } : undefined);
+        const e = docErrors(res, false, kind === "post" ? { dateEditable: true, lineItem: (n) => lineItems[n - 1] ?? "", today } : undefined);
         if (kind === "post") reportDateRefusal(e.fields.doc_date ?? null);
         return e.form;
       }

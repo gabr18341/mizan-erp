@@ -11,7 +11,7 @@ import type { PlanCtx } from "./voucher-model";
 
 export type VoucherErrors = DocErrors & { quiet?: "notDraft"; genericForm?: boolean };
 
-export function useVoucherErrors(base: { costVisible: boolean }) {
+export function useVoucherErrors(base: { costVisible: boolean; today?: string }) {
   const te = useTranslations("errors");
   return (res: ActionResult<unknown> | undefined, ctx: { itemNames: Record<string, string>; lines: PlanCtx["lines"] }): VoucherErrors => {
     if (res?.ok) return NO_ERRORS;

@@ -3,11 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({ rpc: db.rpc, from: db.from, auth: { getClaims: async () => ({ data: { claims: { sub: "u1" } }, error: null }) } }) }));
 
+import { createTranslator } from "next-intl";
 import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
 import { fail } from "@/lib/actions/result";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
-import { docDatePayload, docDateSignature, DOC_DATE_ERRORS, initialDocDate, isPastDay, LINE_DATE_ERRORS, nextDay, receiveMin, withoutDateError } from "../components/stock/doc-date";
+import { docDatePayload, docDateSignature, DOC_DATE_ERRORS, followCompanyDay, initialDocDate, isPastDay, LINE_DATE_ERRORS, nextDay, receiveMin, rowAtPosition, storedDateChanged, withoutDateError } from "../components/stock/doc-date";
 import { docErrorsOf } from "../components/stock/doc-errors";
 import { docSignature, transferHead, writeOffHead } from "../components/stock/stock-model";
 import { dialogRefusals, HEADER_ERRORS, planMessages, voucherErrorPlan, voucherSignature } from "../components/stock/voucher-model";
@@ -195,11 +196,8 @@ describe("the readers keep the document date beside the real timestamps", () => 
 // ---------------------------------------------------------------- the error mapping, table-driven in both languages
 /** a translator over the `errors` namespace of one language (what the app's useTranslations("errors") gives) */
 const translator = (loc: { errors: unknown }): ErrorsTranslator => {
-  const t = ((key: string, values: Record<string, string | number> = {}) => {
-    const raw = get(loc.errors, key);
-    if (typeof raw !== "string") return `MISSING:${key}`;
-    return raw.replace(/\{(\w+)\}/g, (_, k: string) => String(values[k] ?? `{${k}}`));
-  }) as ErrorsTranslator;
+  // the real ICU formatter of the app (the sentences use {x, select, ...}), with a visible marker for a missing key
+  const t = createTranslator({ locale: loc === ar ? "ar" : "en", messages: loc, namespace: "errors", onError: () => undefined, getMessageFallback: ({ key }: { key: string }) => `MISSING:${key}` } as never) as unknown as ErrorsTranslator;
   t.has = (key: string) => typeof get(loc.errors, key) === "string";
   return t;
 };
@@ -328,10 +326,7 @@ describe("before_count / before_opening: said on the date, naming the item, the 
   const OPENING = { line: 2, field: "doc_date", code: "before_opening", opening_date: "2026-01-01" };
   const items = ["سكر الأمل", "لبن بودرة"];
   const vctx: PlanCtx = { costVisible: true, itemNames: { i1: items[0], i2: items[1] }, lines: [{ itemId: "i1", batchId: "" }, { itemId: "i2", batchId: "" }], day: (d) => d.split("-").reverse().join("/") };
-  const say = (loc: { errors: unknown }, m: { key: string; values?: Record<string, string | number> }) => {
-    const raw = get(loc.errors, m.key);
-    return typeof raw === "string" ? raw.replace(/\{(\w+)\}/g, (_, k: string) => String(m.values?.[k] ?? `{${k}}`)) : `MISSING:${m.key}`;
-  };
+  const say = (loc: { errors: unknown }, m: { key: string; values?: Record<string, string | number> }) => translator(loc)(m.key, m.values);
   it("the line codes are the contract's two", () => {
     expect([...LINE_DATE_ERRORS]).toEqual(["before_count", "before_opening"]);
   });
@@ -377,8 +372,9 @@ describe("before_count / before_opening: said on the date, naming the item, the 
     });
     it(`the first allowed day (${lang}) is in the Arabic / English sentence the person reads`, () => {
       const te = translator(loc);
-      expect(te("fieldAt.doc_date.before_count", { item: "X", count: "C1", date: "01/12/2026", next: "02/12/2026" })).toContain("02/12/2026");
-      expect(te("fieldAt.doc_date.before_opening", { item: "X", date: "01/01/2026" })).toContain("01/01/2026");
+      const v = { item: "X", count: "C1", date: "01/12/2026", next: "02/12/2026", today: "no", named: "no", warehouse: "" };
+      expect(te("fieldAt.doc_date.before_count", v)).toContain("02/12/2026");
+      expect(te("fieldAt.doc_date.before_opening", { ...v, date: "01/01/2026" })).toContain("01/01/2026");
     });
   }
 });
@@ -419,5 +415,130 @@ describe("splitting doc-errors out of the hook kept the routing of the existing 
   it("a code with no field detail is its own sentence", () => {
     expect(docErrorsOf(te, fail("NOT_FOUND")).form).toBe(te("NOT_FOUND"));
     expect(docErrorsOf(te, fail("PERIOD_CLOSED")).form).toBe(te("PERIOD_CLOSED"));
+  });
+});
+
+describe("the suggested day is never after the company's day (the count may be today or yesterday)", () => {
+  const TODAY_SAY = { ar: "أرّخ المستند باليوم", en: "date the document today" } as const;
+  const OR_LATER = { ar: "أو ما بعده", en: "or later" } as const;
+  const count = (count_date: string) => ({ line: 1, field: "doc_date", code: "before_count", count_id: "c1", count_number: "CNT-1", count_date });
+  const said = (loc: typeof ar | typeof en, errors: unknown[], opts: Parameters<typeof docErrorsOf>[3]) =>
+    docErrorsOf(translator(loc), fail("VALIDATION_FAILED", { errors }), false, { dateEditable: true, lineItem: () => "X", ...opts }).fields.doc_date ?? "";
+  for (const [lang, loc] of LANGS) {
+    it(`count posted TODAY (${lang}): the only valid day is today, said as «today» with its date, never tomorrow`, () => {
+      const t = said(loc, [count("2026-12-04")], { today: "2026-12-04" });
+      expect(t).toContain(TODAY_SAY[lang]);
+      expect(t).toContain("04/12/2026");
+      expect(t).not.toContain("05/12/2026");
+      expect(t).not.toContain(OR_LATER[lang]);
+    });
+    it(`count posted YESTERDAY (${lang}): the day after is today, offered explicitly`, () => {
+      const t = said(loc, [count("2026-12-03")], { today: "2026-12-04" });
+      expect(t).toContain(TODAY_SAY[lang]);
+      expect(t).toContain("04/12/2026");
+    });
+    it(`an older count (${lang}) keeps «the day after or later»`, () => {
+      const t = said(loc, [count("2026-12-01")], { today: "2026-12-04" });
+      expect(t).toContain("02/12/2026");
+      expect(t).toContain(OR_LATER[lang]);
+      expect(t).not.toContain(TODAY_SAY[lang]);
+    });
+    it(`month end and year end (${lang}): the day after rolls over and is still clamped`, () => {
+      expect(said(loc, [count("2026-11-30")], { today: "2026-12-04" })).toContain("01/12/2026");
+      expect(said(loc, [count("2025-12-31")], { today: "2026-01-05" })).toContain("01/01/2026");
+      expect(said(loc, [count("2026-12-31")], { today: "2026-12-31" })).toContain("31/12/2026");
+      expect(said(loc, [count("2026-02-28")], { today: "2026-03-01" })).toContain("01/03/2026");
+    });
+    it(`the voucher plan (${lang}) clamps the same way`, () => {
+      const ctx: PlanCtx = { costVisible: true, itemNames: { i1: "X" }, lines: [{ itemId: "i1", batchId: "" }], day: (d) => d.split("-").reverse().join("/"), today: "2026-12-04" };
+      const text = (d: string) => planMessages(voucherErrorPlan(fail("VALIDATION_FAILED", { errors: [count(d)] }), ctx), (m) => translator(loc)(m.key, m.values)).fields.doc_date;
+      expect(text("2026-12-04")).toContain(TODAY_SAY[lang]);
+      expect(text("2026-12-03")).toContain("04/12/2026");
+      expect(text("2026-12-01")).toContain(OR_LATER[lang]);
+    });
+    it(`the opening balance sentence is not clamped (${lang}): its day is the earliest allowed`, () => {
+      const t = said(loc, [{ line: 1, field: "doc_date", code: "before_opening", opening_date: "2026-12-04" }], { today: "2026-12-04" });
+      expect(t).toContain("04/12/2026");
+    });
+  }
+});
+
+describe("a refusal from the destination of an auto-received send names that warehouse", () => {
+  const dest = { line: 1, field: "doc_date", code: "before_count", count_id: "c1", count_number: "CNT-9", count_date: "2026-12-01", warehouse_id: "wd" };
+  const source = { ...dest, warehouse_id: undefined };
+  const names = (id: string) => (id === "wd" ? "مخزن الخرطوم" : undefined);
+  const say = (loc: typeof ar | typeof en, e: unknown, warehouse?: (id: string) => string | undefined) =>
+    docErrorsOf(translator(loc), fail("VALIDATION_FAILED", { errors: [e] }), false, { dateEditable: true, lineItem: () => "X", today: "2026-12-04", warehouse }).fields.doc_date ?? "";
+  it("ar: «في مخزن …» when warehouse_id is present, «في هذا المخزن» when it is not", () => {
+    expect(say(ar, dest, names)).toContain("في مخزن مخزن الخرطوم");
+    expect(say(ar, dest, names)).not.toContain("في هذا المخزن");
+    expect(say(ar, source, names)).toContain("في هذا المخزن");
+    expect(say(ar, source, names)).not.toContain("في مخزن");
+  });
+  it("en: «in warehouse …» when warehouse_id is present, «in this warehouse» when it is not", () => {
+    expect(say(en, dest, names)).toContain("in warehouse مخزن الخرطوم");
+    expect(say(en, source, names)).toContain("in this warehouse");
+  });
+  it("an id the screen cannot name keeps the plain wording (never an empty name)", () => {
+    expect(say(ar, dest, () => undefined)).toContain("في هذا المخزن");
+    expect(say(ar, dest)).toContain("في هذا المخزن");
+  });
+  it("the opening sentence names it too", () => {
+    expect(say(ar, { line: 1, field: "doc_date", code: "before_opening", opening_date: "2026-01-01", warehouse_id: "wd" }, names)).toContain("في مخزن مخزن الخرطوم");
+  });
+  it("a receipt's line is the 1-based position in the lines it sent, not the transfer's line number", () => {
+    const rows = [{ lineId: "a", lineNo: 1 }, { lineId: "b", lineNo: 2 }, { lineId: "c", lineNo: 3 }];
+    const sent = [{ lineId: "c" }, { lineId: "a" }];
+    expect(rowAtPosition(sent, rows, 1)?.lineNo).toBe(3);
+    expect(rowAtPosition(sent, rows, 2)?.lineNo).toBe(1);
+    expect(rowAtPosition(sent, rows, 3)).toBeUndefined();
+  });
+});
+
+describe("a tab left open past midnight (a re-read with a new company day, the editor not remounted)", () => {
+  it("a field that only holds the day it filled itself with moves on to the new day, so the draft is not «unsaved» and no past day is sent", () => {
+    const next = followCompanyDay("2026-12-04", "2026-12-04", "2026-12-05");
+    expect(next).toEqual({ docDate: "2026-12-05", filledOn: "2026-12-05" });
+    expect(docDatePayload(next.docDate, "2026-12-05")).toBeUndefined();
+    const head = { warehouseId: "w", reasonId: "r", note: "", docDate: next.docDate };
+    const o = { direction: "issue" as const, costVisible: false, today: "2026-12-05" };
+    expect(voucherSignature(head, [], o)).toBe(voucherSignature({ ...head, docDate: "" }, [], o));
+  });
+  it("a day the person chose (not the fill) stays, and is still sent as a past day", () => {
+    expect(followCompanyDay("2026-12-04", null, "2026-12-05")).toEqual({ docDate: "2026-12-04", filledOn: null });
+    expect(docDatePayload("2026-12-04", "2026-12-05")).toBe("2026-12-04");
+  });
+  it("another value than the filled one stays; the same company day changes nothing; a bad day is ignored", () => {
+    expect(followCompanyDay("2026-12-01", "2026-12-04", "2026-12-05")).toEqual({ docDate: "2026-12-01", filledOn: "2026-12-04" });
+    expect(followCompanyDay("2026-12-04", "2026-12-04", "2026-12-04")).toEqual({ docDate: "2026-12-04", filledOn: "2026-12-04" });
+    expect(followCompanyDay("2026-12-04", "2026-12-04", "")).toEqual({ docDate: "2026-12-04", filledOn: "2026-12-04" });
+  });
+  it("it follows more than one midnight", () => {
+    const one = followCompanyDay("2026-12-04", "2026-12-04", "2026-12-05");
+    expect(followCompanyDay(one.docDate, one.filledOn, "2026-12-06").docDate).toBe("2026-12-06");
+  });
+});
+
+describe("the stored date of a draft changing drops what was said about the old one (after a save)", () => {
+  it("different date: stale; same date or both unset: not", () => {
+    expect(storedDateChanged(null, "2026-12-01")).toBe(true);
+    expect(storedDateChanged("2026-12-01", "2026-12-02")).toBe(true);
+    expect(storedDateChanged("2026-12-01", null)).toBe(true);
+    expect(storedDateChanged("2026-12-01", "2026-12-01")).toBe(false);
+    expect(storedDateChanged(null, undefined)).toBe(false);
+  });
+});
+
+describe("an invalid companies.timezone does not break the stock pages", () => {
+  it("falls back to the default zone, logs on the server, and still gives a company day", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const svc = makeStockService({ companyTimezone: vi.fn(async () => "Not/AZone") } as unknown as StockRepo, {} as InventoryRepo);
+      const day = await svc.companyDay(C);
+      expect(day.timezone).toBe("Africa/Khartoum");
+      expect(day.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(log).toHaveBeenCalledOnce();
+      expect(String(log.mock.calls[0][0])).toContain("Not/AZone");
+    } finally { log.mockRestore(); }
   });
 });

@@ -1,10 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { DateInput } from "@/components/ui/DateInput";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import { isPastDay } from "./doc-date";
+import { followCompanyDay, isPastDay } from "./doc-date";
 
 /**
  * The document date of a stock document (O32), the shared date field with the project's entry rules. `today` is the company's day as
@@ -31,4 +31,20 @@ export function DocDateField({ label, value, onChange, today, error, disabled, m
     <DateInput label={label} value={value} onChange={onChange} messages={ui.date} required min={min} max={today} disabled={disabled}
       error={error} hint={[past, hint].filter(Boolean).join(" ") || undefined} />
   );
+}
+
+/**
+ * The editor's side of «the field holds the day it filled itself with»: returns the function to call with every change of the date
+ * (previous value, new value). While the value is only the filled-in day, a new company day (a re-read after midnight) moves it on.
+ */
+export function useDefaultDay(today: string, value: string, set: (value: string) => void) {
+  const filled = useRef<string | null>(null);
+  useEffect(() => {
+    const next = followCompanyDay(value, filled.current, today);
+    filled.current = next.filledOn;
+    if (next.docDate !== value) set(next.docDate);
+    // only a new company day matters here
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today]);
+  return (previous: string, next: string) => { filled.current = previous === "" && next === today ? today : null; };
 }

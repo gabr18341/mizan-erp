@@ -16,7 +16,7 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { VoucherDirection, VoucherReason } from "@/types/voucher";
 import type { WarehouseOption } from "@/types/stock";
 import { saveVoucherAction } from "../../actions";
-import { DocDateField } from "./DocDateField";
+import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, previewSaved, useIntentKey } from "./doc-client";
@@ -49,9 +49,10 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
   const tc = useTranslations("inventory.stock.common");
   const locale = useLocale();
   const router = useRouter();
-  const voucherErrors = useVoucherErrors({ costVisible });
+  const voucherErrors = useVoucherErrors({ costVisible, today });
   const intent = useIntentKey();
   const [v, setV] = useState(initial);
+  const trackDay = useDefaultDay(today, v.docDate, (docDate) => setV((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
   const [errors, setErrors] = useState<VoucherErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
@@ -120,7 +121,7 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
           </Columns>
           {reasons.filter((r) => r.isActive).length === 0 ? <Alert tone="warning">{t("noReasons")}</Alert> : null}
           {unusable ? <Alert tone="warning">{t("reasonUnusableHint")}</Alert> : null}
-          <DocDateField label={t("docDate")} value={v.docDate} today={today} onChange={(docDate) => { setV((cur) => ({ ...cur, docDate })); setErrors(withoutDateError); refusal.clear(); }} disabled={!canSave || busy} error={errors.fields.doc_date ?? refusal.text} />
+          <DocDateField label={t("docDate")} value={v.docDate} today={today} onChange={(docDate) => { trackDay(v.docDate, docDate); setV((cur) => ({ ...cur, docDate })); setErrors(withoutDateError); refusal.clear(); }} disabled={!canSave || busy} error={errors.fields.doc_date ?? refusal.text} />
           <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave || busy} error={errors.fields.note}
             onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />
           <Text variant="meta">{t("postingDay")}</Text>

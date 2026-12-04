@@ -286,6 +286,37 @@ test.describe("a date that clashes with a posted count or an opening balance (O3
   });
 });
 
+test.describe("the first allowed day is never after the company's day (I-A)", () => {
+  test("a count posted today: the sentence says to date the document today, with today's date", async ({ page }) => {
+    await page.goto(`${P}/issue-voucher-draft?dated=1&error=countToday`);
+    await expect(page.getByRole("dialog")).toContainText("أرّخ المستند باليوم");
+    await expect(page.getByRole("dialog")).toContainText(today());
+    await expect(page.getByRole("dialog")).not.toContainText("أو ما بعده");
+  });
+  test("transfer send, the count posted today: same", async ({ page }) => {
+    await page.goto(`${P}/transfer-draft?dated=1&sendFail=countToday`);
+    await clickHydrated(page.getByRole("button", { name: "أرسل التحويل" }));
+    await page.getByRole("dialog").getByRole("button", { name: "أرسل التحويل" }).click();
+    await expect(page.getByRole("dialog")).toContainText("أرّخ المستند باليوم");
+  });
+  test("receive, the count posted today: same, on the receive date field", async ({ page }) => {
+    await page.goto(`${P}/transfer-receive?refused=countToday`);
+    await clickHydrated(page.getByRole("button", { name: "كل السطور وصلت كاملة" }));
+    await page.getByRole("button", { name: "استلم التحويل" }).click();
+    await expect(page.getByText(/أرّخ المستند باليوم/)).toHaveCount(1);
+  });
+});
+
+test.describe("an auto-received send refused by the destination names that warehouse", () => {
+  test("the sentence says «في مخزن …», not «في هذا المخزن»", async ({ page }) => {
+    await page.goto(`${P}/transfer-draft?dated=1&sendFail=countDest`);
+    await clickHydrated(page.getByRole("button", { name: "أرسل التحويل" }));
+    await page.getByRole("dialog").getByRole("button", { name: "أرسل التحويل" }).click();
+    await expect(page.getByRole("dialog")).toContainText(/جُرد في مخزن \S+/);
+    await expect(page.getByRole("dialog")).not.toContainText("في هذا المخزن");
+  });
+});
+
 test.describe("the receive dialog keeps the «not before the send date» hint beside the past-date hint", () => {
   test("both are shown for a past receive day", async ({ page }) => {
     await page.goto(`${P}/transfer-receive?receiveDate=past`);
@@ -298,7 +329,7 @@ test.describe("print: transfers and write-offs carry their document date", () =>
   for (const [name, url, texts] of [
     ["a received transfer", `${P}/transfer-received`, ["تاريخ الإرسال", "01/12/2026"]],
     ["a posted write-off", `${P}/write-off-posted`, ["تاريخ المستند", "26/11/2026"]],
-    ["a sent transfer", `${P}/transfer-draft?dated=1`, ["تاريخ الإرسال"]],
+    ["a sent transfer (the date value, not only the label)", `${P}/transfer-receive`, ["تاريخ الإرسال"]],
   ] as const) {
     test(`${name}: the header with the date is visible when printing`, async ({ page }) => {
       await page.goto(url);
@@ -306,6 +337,12 @@ test.describe("print: transfers and write-offs carry their document date", () =>
       for (const t of texts) await expect(page.locator("main").first().getByText(t, { exact: false }).first()).toBeVisible();
     });
   }
+});
+
+test("print: a sent transfer's «send date» fact holds the date itself", async ({ page }) => {
+  await page.goto(`${P}/transfer-receive`);
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("main").first().locator("dt", { hasText: "تاريخ الإرسال" }).first().locator("xpath=following-sibling::dd[1]")).toHaveText("01/12/2026");
 });
 
 // Screenshots for review: both sizes, prefix 12-.
@@ -322,6 +359,7 @@ test.describe("document date: screenshots", () => {
     ["13-voucher-post-refused-before-count", `${P}/issue-voucher-draft?dated=1&error=count`],
     ["13-voucher-post-refused-before-opening", `${P}/issue-voucher-draft?dated=1&error=opening`],
     ["13-transfer-receive-refused-before-count", `${P}/transfer-receive?refused=count`],
+    ["13-voucher-post-refused-count-today", `${P}/issue-voucher-draft?dated=1&error=countToday`],
   ];
   for (const [size, viewport] of Object.entries(SIZES)) {
     for (const [name, url] of SHOTS) {

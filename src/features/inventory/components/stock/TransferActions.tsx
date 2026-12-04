@@ -23,9 +23,9 @@ import type { ApproverOption, Me } from "@/types/stock";
 import { cancelTransferAction, receiveTransferAction, sendTransferAction } from "../../actions";
 import { DocDateField } from "./DocDateField";
 import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
-import { docDatePayload, receiveMin } from "./doc-date";
+import { docDatePayload, receiveMin, rowAtPosition } from "./doc-date";
 import { approvalRefusal, baseQtyIssue, receivePlan, shortageContext, shortagePath } from "./stock-model";
-import { useDraftDirty, useReportDateRefusal } from "./DraftScope";
+import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./DraftScope";
 import { isolated, unbroken } from "./stock-format";
 import type { ReactNode } from "react";
 import type { ReceiveProblem } from "./stock-model";
@@ -47,7 +47,9 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
   today: string;
   transfer: { id: string; number: string; status: "draft" | "sent" | "received" | "cancelled"; from: string; to: string; lineCount: number; updatedAt?: string;
     /** The send date (yyyy-mm-dd): a receipt is never dated before it (O32). */
-    sendDate?: string | null };
+    sendDate?: string | null;
+    /** The destination warehouse: an auto-received send names it when the refusal comes from there. */
+    toId?: string };
   me: Me | null; canSend: boolean; canReceive: boolean; rows: ReceiveRow[]; approvers: ApproverOption[];
   names: { lines: string };
   /** The stored lines, shown in the send confirmation (what will leave the warehouse). */
@@ -73,7 +75,9 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
   const router = useRouter();
   const docErrors = useDocErrors();
   const reportDateRefusal = useReportDateRefusal();
+  // a send names the document's lines by number; a receipt by the 1-based position in the lines it sent (the receipt lists every row, in order)
   const lineItem = (n: number) => rows.find((r) => r.lineNo === n)?.item ?? "";
+  const warehouse = (id: string) => (id === transfer.toId ? transfer.to : undefined);
   const intent = useIntentKey();
   const [dialog, setDialog] = useState<"send" | "cancel" | null>(null);
   const [reason, setReason] = useState("");
@@ -87,6 +91,7 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
   // the receive date (O32): "" until the field fills itself with today; only a past day is sent
   const [receiveDate, setReceiveDate] = useState(preview?.receiveDate ?? "");
   const [dateError, setDateError] = useState<string | null>(null);
+  useClearOnDateSaved(transfer.sendDate, () => { setError(null); setLineErrors({}); });
 
   const plan = receivePlan(rows.map((r) => ({ lineId: r.lineId, sent: r.sent, decimals: r.decimals })), entries);
   const shortRows = rows.filter((r) => plan.short.includes(r.lineId));
@@ -102,7 +107,7 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
         // the draft was saved in another session after this page read it: re-read and let the person look again (m-e)
         if (stale(res)) { setDialog(null); setError(t("changed")); router.refresh(); return; }
         // a send is judged on the draft's date: its refusals name the date, which the open editor marks too
-        const e = docErrors(res, false, kind === "send" ? { dateEditable: true, lineItem } : undefined);
+        const e = docErrors(res, false, kind === "send" ? { dateEditable: true, lineItem, today, warehouse } : undefined);
         if (kind === "send") reportDateRefusal(e.fields.doc_date ?? null);
         setError(e.form); return;
       }
@@ -129,9 +134,10 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
         if (res.code === "APPROVAL_REQUIRED" && !token) { setApproval(true); return null; }
         const why = token ? approvalRefusal(res, "token") : null;
         if (why === "notAllowed" || why === "expired") return ta(`refusal.${why}`);
-        const e = docErrors(res, false, { dateEditable: true, lineItem });
+        const rowAt = (n: number) => rowAtPosition(plan.lines, rows, n);
+        const e = docErrors(res, false, { dateEditable: true, lineItem: (n) => rowAt(n)?.item ?? "", today });
         setDateError(e.fields.doc_date ?? null);
-        setLineErrors(Object.fromEntries(Object.entries(e.lines).map(([n, m]) => [Number(n), m])));
+        setLineErrors(Object.fromEntries(Object.entries(e.lines).flatMap(([n, m]) => { const r = rowAt(Number(n)); return r ? [[r.lineNo, m]] : []; })));
         return e.form;
       }
       intent.reset();

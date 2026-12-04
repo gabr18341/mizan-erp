@@ -55,6 +55,9 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const dateErrors = { form: null, fields: { doc_date: fieldMessage(te, "doc_date", "future") }, lines: {}, rows: {} };
   const closed = { ok: false as const, code: "PERIOD_CLOSED" as const, detail: { date: PAST_DAY } };
   const countRefusal = { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [COUNT_REFUSAL] } };
+  // the count was posted today (the only day left is today) / the refusal comes from the destination warehouse of an auto-received send
+  const countToday = { ...countRefusal, detail: { errors: [{ ...COUNT_REFUSAL, count_date: todayIso(PREVIEW_TZ) }] } };
+  const countDest = { ...countRefusal, detail: { errors: [{ ...COUNT_REFUSAL, warehouse_id: sampleTransferDraft.destWarehouseId }] } };
   const beforeSend = { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "doc_date", code: "before_send" }] } };
   const linesOf = (d: typeof sampleTransferDraft) => toEditorLines(d.lines, sampleNames, "ar", sampleFractions);
   const as = sp.as === "store" ? "store" : "owner";
@@ -74,12 +77,12 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     }),
     "transfer-draft": () => TransferDocView({ ctx, doc: { ...(changed ? sampleTransferDraftChanged : sampleTransferDraft), docDate: dated ? PAST_DAY : null }, names: sampleNames, warehouses: sampleWarehouses, destinations: sampleWarehouses, approvers: [],
       // ?saveOk=1: the editor's save answers «saved» (3 s later) instead of calling the server; the cookie decides what the re-read holds
-      preview: { actions: sp.sendStale === "1" ? { sendStale: true } : sp.sendFail === "period" ? { fail: { send: closed } } : sp.sendFail === "count" ? { fail: { send: countRefusal } } : undefined,
+      preview: { actions: sp.sendStale === "1" ? { sendStale: true } : sp.sendFail === "period" ? { fail: { send: closed } } : sp.sendFail === "count" ? { fail: { send: countRefusal } } : sp.sendFail === "countDest" ? { fail: { send: countDest } } : sp.sendFail === "countToday" ? { fail: { send: countToday } } : undefined,
         editor: sp.saveOk === "1" ? { saveAs: sampleTransferDraft.number, stallMs } : sp.error === "date" ? { errors: dateErrors } : undefined } }),
     "transfer-receive": () => TransferDocView({
       ctx: { ...storeCtx, today: ctx.today }, doc: sampleTransferSent, names: sampleNames, warehouses: [], destinations: [], approvers: sampleApprovers.slice(0, 1),
       // ?receiveDate=past: the receipt dated a day before today; ?refused=period|beforeSend: the database's answer to the receipt (O32)
-      preview: { actions: { ...(sp.receiveDate === "past" ? { receiveDate: "2026-12-02" } : {}), ...(sp.refused === "period" ? { fail: { receive: closed } } : sp.refused === "count" ? { fail: { receive: countRefusal } } : sp.refused === "beforeSend" ? { fail: { receive: beforeSend } } : {}), ...(sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : {}) } },
+      preview: { actions: { ...(sp.receiveDate === "past" ? { receiveDate: "2026-12-02" } : {}), ...(sp.refused === "period" ? { fail: { receive: closed } } : sp.refused === "count" ? { fail: { receive: countRefusal } } : sp.refused === "countToday" ? { fail: { receive: countToday } } : sp.refused === "beforeSend" ? { fail: { receive: beforeSend } } : {}), ...(sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : {}) } },
     }),
     "transfer-received": () => TransferDocView({ ctx, doc: sampleTransferReceived, names: sampleNames, warehouses: [], destinations: [], approvers: [] }),
     counts: () => CountListView({ ctx, rows: sampleCounts, names: sampleNames, categories: sampleCategories, tab: "open" }),

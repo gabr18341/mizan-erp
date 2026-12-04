@@ -116,7 +116,7 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
         <Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>
       )}
       <TransferActions today={ctx.today} companyId={ctx.companyId} me={ctx.me} canSend={canSend} canReceive={canReceive} approvers={approvers} preview={preview?.actions}
-        transfer={{ id: doc.id, number: doc.number, status: doc.status, from, to, lineCount: doc.lines.length, updatedAt: doc.updatedAt, sendDate: doc.docDate }}
+        transfer={{ id: doc.id, number: doc.number, status: doc.status, from, to, lineCount: doc.lines.length, updatedAt: doc.updatedAt, sendDate: doc.docDate, toId: doc.destWarehouseId }}
         names={{ lines: tc("lineCount", { count: doc.lines.length }) }} summary={doc.status === "draft" ? linesTable : undefined}
         rows={doc.lines.map((l) => ({
           lineId: l.id, lineNo: l.lineNo, item: itemLabel(names, l.itemId, locale), batch: l.batchId ? batchOf(l.batchId) : null, unit: unitOf(l), sent: l.qty,

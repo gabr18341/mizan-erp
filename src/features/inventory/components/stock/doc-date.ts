@@ -25,6 +25,23 @@ export const docDatePayload = (date: string, today: string): string | undefined 
  */
 export const docDateSignature = (date: string, today: string): string => docDatePayload(date, today) ?? "";
 
+/**
+ * A tab left open past midnight: a field that only holds the day it filled itself with (`filledOn`, the company's day when it opened) moves
+ * on with the company's day when a re-read brings a new one, so it never turns into a «past date» nobody chose. A day the person picked
+ * (`filledOn` null) or any other value stays.
+ */
+export function followCompanyDay(docDate: string, filledOn: string | null, today: string): { docDate: string; filledOn: string | null } {
+  if (filledOn !== null && docDate === filledOn && ISO_DAY.test(today) && today !== filledOn) return { docDate: today, filledOn: today };
+  return { docDate, filledOn };
+}
+
+/** A receipt names its lines by the 1-based position in the lines it sent (not by the transfer's line number): the row at that position. */
+export const rowAtPosition = <R extends { lineId: string }>(sent: { lineId: string }[], rows: R[], position: number): R | undefined =>
+  rows.find((r) => r.lineId === sent[position - 1]?.lineId);
+
+/** The stored date of a draft came back different from the one last seen (a save with another date): what was said about the old one is stale. */
+export const storedDateChanged = (seen: string | null | undefined, now: string | null | undefined): boolean => (seen ?? null) !== (now ?? null);
+
 /** The day after an ISO day (the first day a document may take after a count or opening date). */
 export function nextDay(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
@@ -48,13 +65,28 @@ export const DOC_DATE_ERRORS: readonly string[] = ["future", "invalid", "before_
 export const LINE_DATE_ERRORS: readonly string[] = ["before_count", "before_opening"];
 export const isLineDateError = (field: unknown, code: unknown): boolean => field === "doc_date" && typeof code === "string" && LINE_DATE_ERRORS.includes(code);
 
-/** The values of a before_count / before_opening sentence: the item, the count's number and date, the first allowed day (count date + 1). */
-export function lineDateValues(e: Record<string, unknown>, item: string): Record<string, string> {
+/**
+ * What a before_count / before_opening sentence needs besides the item: where the refusal comes from and the day to pick.
+ * `today` = the company's day as the server computed it (a document is never dated after it); `warehouse` names a warehouse by its id.
+ */
+export type LineDateContext = { today?: string; warehouse?: (id: string) => string | undefined };
+
+/**
+ * The values of a before_count / before_opening sentence: the item, the count's number and date, the first allowed day (count date + 1,
+ * never later than the company's day: when the count is today or yesterday the only day left is today, so `today` is "yes" and the
+ * sentence says to date the document today), and the warehouse the refusal names (`named` "yes" only for the destination of an
+ * auto-received send, which carries `warehouse_id`; otherwise the sentence says «this warehouse»).
+ */
+export function lineDateValues(e: Record<string, unknown>, item: string, ctx: LineDateContext = {}): Record<string, string> {
   const day = (v: unknown) => (typeof v === "string" ? isoToDisplay(v) : "");
+  let next = typeof e.count_date === "string" ? nextDay(e.count_date) : typeof e.opening_date === "string" ? e.opening_date : "";
+  let today = "no";
+  if (typeof e.count_date === "string" && ISO_DAY.test(ctx.today ?? "") && ISO_DAY.test(next) && next >= (ctx.today as string)) { next = ctx.today as string; today = "yes"; }
+  const named = typeof e.warehouse_id === "string" ? ctx.warehouse?.(e.warehouse_id) : undefined;
   return {
     item, count: e.count_number === undefined || e.count_number === null ? "" : String(e.count_number),
-    date: day(e.count_date) || day(e.opening_date),
-    next: typeof e.count_date === "string" ? isoToDisplay(nextDay(e.count_date)) : day(e.opening_date),
+    date: day(e.count_date) || day(e.opening_date), next: day(next), today,
+    named: named ? "yes" : "no", warehouse: named ?? "",
   };
 }
 

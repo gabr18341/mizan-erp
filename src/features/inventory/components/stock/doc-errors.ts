@@ -19,7 +19,9 @@ export const NO_ERRORS: DocErrors = { form: null, fields: {}, lines: {}, rows: {
  * post / send / receive dialog of a draft), so a date refusal is also marked on the date field and a closed period offers another date;
  * `lineItem` gives the item name of a line (1-based) for the sentences that name it (before_count, before_opening).
  */
-export type DocErrorOpts = { dateEditable?: boolean; lineItem?: (line: number) => string };
+export type DocErrorOpts = { dateEditable?: boolean; lineItem?: (line: number) => string;
+  /** the company's day from the server: the first allowed day a sentence suggests is never after it */ today?: string;
+  /** names a warehouse by id (the destination of an auto-received send is named in its refusals) */ warehouse?: (id: string) => string | undefined };
 
 /**
  * Turns a failed result into the form-level sentence plus the messages of each field, line (1-based) and row (1-based). The per-line date
@@ -39,7 +41,7 @@ export function docErrorsOf(te: ErrorsTranslator, result: ActionResult<unknown> 
   const dateLines: string[] = [];
   for (const e of errors) {
     if (isLineDateError(e.field, e.code)) {
-      dateLines.push(te(`fieldAt.doc_date.${e.code}`, lineDateValues(e, e.line !== undefined ? opts.lineItem?.(e.line) ?? "" : "")));
+      dateLines.push(te(`fieldAt.doc_date.${e.code}`, lineDateValues(e, e.line !== undefined ? opts.lineItem?.(e.line) ?? "" : "", { today: opts.today, warehouse: opts.warehouse })));
       continue;
     }
     // a screen with no date to change (cancel, reversal) meets these only when the clock or zone moved: say that, not «receive before send»

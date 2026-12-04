@@ -120,6 +120,8 @@ export type PlanCtx = {
   itemNames: Record<string, string>;
   /** the editor's lines in order (1-based position = the server's `line`) */
   lines: { itemId: string; batchId: string }[];
+  /** the company's day from the server (the day a count refusal suggests is never after it) */
+  today?: string;
   /** dd/mm/yyyy from an ISO day */
   day: (iso: string) => string;
 };
@@ -214,7 +216,7 @@ export function voucherErrorPlan(res: ActionResult<unknown> | undefined, ctx: Pl
     // a refusal of the DATE (a posted count or the opening balance is later), raised per line: said on the date, naming the item
     if (isLineDateError(field, code)) {
       const item = e.line !== undefined ? itemName(ctx.lines[e.line - 1]?.itemId) : "";
-      dateLines.push({ key: `voucher.header.doc_date.${code}`, values: lineDateValues(e, item) });
+      dateLines.push({ key: `voucher.header.doc_date.${code}`, values: lineDateValues(e, item, { today: ctx.today }) });
       continue;
     }
     if (e.line !== undefined) {

@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
+import { storedDateChanged } from "./doc-date";
 import { Alert } from "@/components/ui/Alert";
 import { LiveStatus } from "@/components/ui/states";
 
@@ -88,6 +89,23 @@ export function useDateRefusal() {
 
 /** The actions' side: report a refusal that is about the draft's date (null = none), so the open editor marks the date field. */
 export const useReportDateRefusal = () => useContext(Ctx).setDateRefusal;
+
+/**
+ * The actions' side: when the stored draft comes back from a save with another date, the sentences about the old date (the post / send
+ * refusal still shown beside the buttons) are stale: `clear` runs and the open editor's marker goes too.
+ */
+export function useClearOnDateSaved(storedDate: string | null | undefined, clear: () => void) {
+  const { setDateRefusal } = useContext(Ctx);
+  const seen = useRef(storedDate ?? null);
+  useEffect(() => {
+    if (!storedDateChanged(seen.current, storedDate)) return;
+    seen.current = storedDate ?? null;
+    setDateRefusal(null);
+    clear();
+    // a new stored date is the only trigger
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storedDate]);
+}
 
 /** The actions' side: true while the draft on screen differs from the stored one. */
 export const useDraftDirty = () => useContext(Ctx).dirty;

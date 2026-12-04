@@ -168,7 +168,7 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
         <Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>
       )}
       <NoPrint>
-        <VoucherActions companyId={ctx.companyId} doc={{ id: doc.id, number: doc.number, status: doc.status, direction: dir }} costVisible={doc.costVisible} preview={preview}
+        <VoucherActions today={ctx.today} docDate={doc.docDate} companyId={ctx.companyId} doc={{ id: doc.id, number: doc.number, status: doc.status, direction: dir }} costVisible={doc.costVisible} preview={preview}
           lines={doc.lines.map((l) => ({ itemId: l.itemId, itemName: l.itemNameAr, batchId: l.batchId ?? "" }))}
           canDraft={ctx.can.voucher && covers(ctx, doc.branchId)} canPost={ctx.can.voucherPost && covers(ctx, doc.branchId)} summary={linesTable} />
       </NoPrint>

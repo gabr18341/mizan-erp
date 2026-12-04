@@ -14,7 +14,7 @@ import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { VoucherDirection } from "@/types/voucher";
 import { cancelVoucherAction, postVoucherAction } from "../../actions";
 import { DocWarnings, isConflict, useIntentKey } from "./doc-client";
-import { useDraftDirty, useReportDateRefusal } from "./DraftScope";
+import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./DraftScope";
 import { useVoucherErrors } from "./voucher-client";
 import { dialogRefusals } from "./voucher-model";
 
@@ -23,8 +23,12 @@ import { dialogRefusals } from "./voucher-model";
  * switch it off for a role), cancelling for one who prepares (`canDraft`); the RPCs decide. One request id per intent, so a second tap or a
  * retry after a lost answer is the same post; a voucher that is no longer a draft is not an error: the page is read again.
  */
-export function VoucherActions({ companyId, doc, lines, canDraft, canPost, costVisible, summary, preview }: {
-  companyId: string; doc: { id: string; number: string; status: "draft" | "posted" | "cancelled"; direction: VoucherDirection };
+export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft, canPost, costVisible, summary, preview }: {
+  companyId: string;
+  /** The company's day as the server computed it (a count refusal never suggests a later day). */
+  today: string;
+  /** The stored date of the draft: a save with another date drops the refusal still shown here. */
+  docDate?: string | null; doc: { id: string; number: string; status: "draft" | "posted" | "cancelled"; direction: VoucherDirection };
   /** The voucher's lines in order: a refusal names the line and its item. */
   lines: { itemId: string; itemName: string; batchId: string }[];
   canDraft: boolean; canPost: boolean; costVisible: boolean;
@@ -36,7 +40,7 @@ export function VoucherActions({ companyId, doc, lines, canDraft, canPost, costV
   const tc = useTranslations("inventory.stock.common");
   const ui = useUiMessages();
   const router = useRouter();
-  const voucherErrors = useVoucherErrors({ costVisible });
+  const voucherErrors = useVoucherErrors({ costVisible, today });
   const reportDateRefusal = useReportDateRefusal();
   const postIntent = useIntentKey();
   const planCtx = { itemNames: Object.fromEntries(lines.map((l) => [l.itemId, l.itemName])), lines: lines.map((l) => ({ itemId: l.itemId, batchId: l.batchId })) };
@@ -56,6 +60,7 @@ export function VoucherActions({ companyId, doc, lines, canDraft, canPost, costV
   );
   const dirty = useDraftDirty();
   // design previews: the refusal that opens the dialog marks the open editor's date field like a real post would
+  useClearOnDateSaved(docDate, () => { setError(null); setLineErrors([]); });
   useEffect(() => {
     if (preview?.error) reportDateRefusal(voucherErrors(preview.error, planCtx).fields.doc_date ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps

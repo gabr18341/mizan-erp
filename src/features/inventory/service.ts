@@ -2,6 +2,8 @@ import "server-only";
 import Decimal from "decimal.js";
 import { fail, ok } from "@/lib/actions/result";
 import { todayIso } from "@/lib/date/dates";
+/** the zone a company falls back to when its stored zone name is not valid */
+const DEFAULT_COMPANY_TZ = "Africa/Khartoum";
 import { parseQuantity } from "@/lib/money/numerals";
 import type { ActionResult } from "@/lib/actions/result";
 import { scaleLabelRejected } from "@/lib/inventory/ean13";
@@ -214,8 +216,14 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     me: (companyId: string) => repo.me(companyId),
     /** The company's calendar day NOW, in companies.timezone, computed here on the server (a page never trusts the device's clock for it). */
     async companyDay(companyId: string): Promise<{ timezone: string; today: string }> {
-      const timezone = await repo.companyTimezone(companyId);
-      return { timezone, today: todayIso(timezone) };
+      const stored = await repo.companyTimezone(companyId);
+      try {
+        return { timezone: stored, today: todayIso(stored) };
+      } catch {
+        // a zone name Intl does not know must not break every stock page: the default zone, and the data problem goes to the server log
+        console.error(`inventory: companies.timezone "${stored}" is not a valid time zone (company ${companyId}); using ${DEFAULT_COMPANY_TZ}`);
+        return { timezone: DEFAULT_COMPANY_TZ, today: todayIso(DEFAULT_COMPANY_TZ) };
+      }
     },
     names,
     warehouses: (companyId: string) => repo.warehouses(companyId),

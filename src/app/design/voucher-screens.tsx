@@ -15,13 +15,14 @@ type Sp = Record<string, string | string[] | undefined>;
 const fail = (code: "VALIDATION_FAILED" | "INSUFFICIENT_STOCK" | "PERIOD_CLOSED" | "INSUFFICIENT_PERMISSION" | "EXPIRED_BATCH", detail: unknown): ActionResult<never> => ({ ok: false, code, detail });
 
 /** The errors a preview shows, by name (?error=): what the server's refusals look like on the screen, in plain Arabic. */
-function refusal(name: string): ActionResult<never> | undefined {
+function refusal(name: string, today: string): ActionResult<never> | undefined {
   switch (name) {
     case "line": return fail("VALIDATION_FAILED", { errors: [{ line: 1, field: "qty", code: "fraction_not_allowed" }, { line: 2, field: "batch_no", code: "BATCH_REQUIRED" }, { line: 2, field: "expiry_date", code: "required" }] });
     case "header": return fail("VALIDATION_FAILED", { errors: [{ field: "reason_id", code: "account_not_mapped" }, { field: "warehouse_id", code: "inactive" }] });
     case "stock": return fail("INSUFFICIENT_STOCK", { item_id: I.sugar, available: "5", requested: "12" });
     case "period": return fail("PERIOD_CLOSED", { date: "2026-11-26" });
     case "count": return fail("VALIDATION_FAILED", { errors: [COUNT_REFUSAL] });
+    case "countToday": return fail("VALIDATION_FAILED", { errors: [{ ...COUNT_REFUSAL, count_date: today }] });
     case "opening": return fail("VALIDATION_FAILED", { errors: [{ line: 2, field: "doc_date", code: "before_opening", opening_date: "2026-01-01" }] });
     case "nofiscal": return fail("VALIDATION_FAILED", { errors: [{ field: "doc_date", code: "no_fiscal_period" }] });
     case "date": return fail("VALIDATION_FAILED", { errors: [{ field: "doc_date", code: "future" }] });
@@ -46,14 +47,14 @@ export function voucherScreens(ctx: StockCtx, sp: Sp, direction: VoucherDirectio
   return async () => {
     const costVisible = ctx.can.costView;
     const te = await getTranslations("errors");
-    const err = typeof sp.error === "string" ? refusal(sp.error) : undefined;
+    const err = typeof sp.error === "string" ? refusal(sp.error, ctx.today) : undefined;
     const dated = sp.dated === "1";
     const doc = sampleVoucher(direction, kind === "posted" ? "posted" : "draft", costVisible, dated ? PAST_DAY : undefined);
     const reasons = ctx.can.costView ? sampleReasons : reasonsWithoutAccounts(sampleReasons);
     const mine = reasons.filter((r) => r.direction === direction);
     const itemNames = Object.fromEntries(doc.lines.map((l) => [l.itemId, l.itemNameAr]));
     const lines = doc.lines.map((l) => ({ itemId: l.itemId, batchId: l.batchId ?? "" }));
-    const view = err ? planMessages(voucherErrorPlan(err, { costVisible, itemNames, lines, day: isoToDisplay }), (m) => te(m.key, m.values)) : undefined;
+    const view = err ? planMessages(voucherErrorPlan(err, { costVisible, itemNames, lines, day: isoToDisplay, today: ctx.today }), (m) => te(m.key, m.values)) : undefined;
     const tab: VoucherTab = sp.tab === "drafts" || sp.tab === "posted" ? sp.tab : "all";
     if (kind === "list") return VoucherListView({ ctx, direction, list: sp.empty === "1" ? { rows: [], hasMore: false, costVisible } : sampleVoucherList(direction, costVisible), tab, warehouses: sampleWarehouses, warehouseId: typeof sp.warehouse === "string" ? sp.warehouse : "" });
     if (kind === "new") {
