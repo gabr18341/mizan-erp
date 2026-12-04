@@ -928,10 +928,14 @@ begin
   -- audit: no cost value, no cost key
   perform tests.as_postgres();
   return next is((select count(*)::int from audit.log where company_id = c and table_name = 'stock_transfer_line_costs'), 1, 'the cost row is audited (insert)');
-  return next ok((select coalesce(string_agg(new_data::text || coalesce(old_data::text, ''), ''), '') from audit.log where company_id = c and table_name = 'stock_transfer_line_costs') !~ 'cost_amount|157',
+  -- structural (final fix wave): keys and json leaves, never a digit pattern over text that holds uuids and times
+  return next is((select count(*)::int from audit.log where company_id = c and table_name = 'stock_transfer_line_costs'
+                   and (coalesce(new_data, '{}'::jsonb) ? 'cost_amount' or coalesce(old_data, '{}'::jsonb) ? 'cost_amount'
+                        or tests.ad_has_amount(new_data, array[157.68]) or tests.ad_has_amount(old_data, array[157.68]))), 0,
                  '... without the amount');
-  return next ok((select coalesce(string_agg(coalesce(new_data::text, '') || coalesce(old_data::text, ''), ''), '') from audit.log
-                   where company_id = c and action like 'stock_transfer%' or (company_id = c and table_name in ('stock_transfers', 'stock_transfer_lines'))) !~ '157\.68|141\.91|15\.77',
+  return next is((select count(*)::int from audit.log
+                   where (company_id = c and action like 'stock_transfer%' or (company_id = c and table_name in ('stock_transfers', 'stock_transfer_lines')))
+                     and (tests.ad_has_amount(new_data, array[157.68, 141.91, 15.77]) or tests.ad_has_amount(old_data, array[157.68, 141.91, 15.77]))), 0,
                  'no audit row of the transfer documents holds an amount');
 
   -- errors carry no figure

@@ -348,7 +348,12 @@ begin
   perform tests.as_postgres();
   return next is((select count(*)::int from audit.log a where a.company_id = c and a.table_name = 'stock_openings'
                      and (a.new_data ? 'rows_hash' or a.new_data ? 'rows_md5')), 0, 'the audit log of the header carries no row hash');
-  return next is((select count(*)::int from audit.log a where a.company_id = c and a.action = 'opening_stock_apply' and a.new_data::text ~ '300|152|123'), 0,
+  -- structural (final fix wave): the event's exact keys, and no leaf equal to an amount of the rows (a uuid or a time can never match)
+  return next is((select string_agg(k, ',' order by k) from audit.log a, jsonb_object_keys(a.new_data) k
+                   where a.company_id = c and a.action = 'opening_stock_apply'), 'entry_date,entry_id,expiry_corrected,items,rows',
+    'the audit event of the document carries counts, the entry and its date only');
+  return next is((select count(*)::int from audit.log a where a.company_id = c and a.action = 'opening_stock_apply'
+                   and tests.ad_has_amount(a.new_data, array[123.45, 152.75, 24.17, 300.37, 12.345, 30.55, 3.3333])), 0,
     'the audit event of the document names no amount');
   return next is((select count(*)::int from audit.log a where a.company_id = c and a.action = 'opening_stock_apply'), 1, 'one audit event of the document');
 end $$;

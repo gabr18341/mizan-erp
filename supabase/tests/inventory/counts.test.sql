@@ -995,10 +995,8 @@ begin
   return query select * from tests.stk_ties(c, 'two branches: ');
 end $$;
 
--- (named test_zz_ so it runs after the time-window tests of the platform suite: test_rate_limit_03 compares now() of the one suite
--- transaction with clock times, and 8 s more of earlier tests would push it past its 60 s window)
 -- ------------------------------------------------------------------ 13 C-1 and I-1 at the cap: 2000 valued differences; the cap before any lock; two counts of one warehouse in parallel
-create or replace function tests.test_zz_cn_13_cap_2000_and_parallel_counts()
+create or replace function tests.test_cn_13_cap_2000_and_parallel_counts()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.tr_new('cn13@x.test'); c uuid := tests.tr_k(r, 'company'); w uuid := tests.tr_k(r, 'w');

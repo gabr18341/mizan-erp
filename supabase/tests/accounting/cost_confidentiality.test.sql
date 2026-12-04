@@ -684,15 +684,15 @@ begin
     return next is(tests.cc_count(tests.cc_u(f, w), format('select count(*) from public.opening_import_batches where company_id = %L', c)), 2::bigint, w || ' reads both batches');
   end loop;
   r := tests.cc_rpc(tests.cc_u(f, 'owner'), format($q$select public.audit_log_list(%L, '{"limit":200}')$q$, c));
-  return next ok(position('98765' in r::text) > 0, 'the owner''s audit list carries the amount (precondition)');
+  return next ok(tests.ad_has_amount(r, array[98765]), 'the owner''s audit list carries the amount (precondition)');
   -- channel 1: the table
   return next is(tests.cc_count(tests.cc_u(f, 'ext'), format('select count(*) from public.opening_import_batches where company_id = %L', c)), 0::bigint,
     'ext: no batch row (the unrestricted batch 2 carries the company 3214 balance in its result)');
-  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format($q$select count(*) from public.opening_import_batches where company_id = %L and result::text ~ '9876|99765'$q$, c)), 0::bigint,
+  return next is(tests.cc_count(tests.cc_u(f, 'ext'), format($q$select count(*) from public.opening_import_batches where company_id = %L and tests.ad_has_amount(result, array[98765, 99765, -99765])$q$, c)), 0::bigint,
     'ext: no result text with the amount');
   -- channel 2: the audit list (batch table rows and the opening_apply events)
   r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.audit_log_list(%L, '{"limit":200}')$q$, c));
-  return next ok(position('98765' in r::text) = 0 and position('99765' in r::text) = 0 and position('-99765' in r::text) = 0, 'ext: the audit list has neither 98765 nor 99765');
+  return next ok(not tests.ad_has_amount(r, array[98765, 99765, -99765]), 'ext: the audit list has neither 98765 nor 99765 (structural: json leaves, not text)');
   return next is((select count(*)::int from jsonb_array_elements(r -> 'items') i where i ->> 'table_name' = 'opening_import_batches' or i ->> 'action' = 'opening_apply'), 0,
     'ext: no opening_import_batches row and no opening_apply event');
   -- channel 3: validate, array and batch forms
@@ -715,7 +715,7 @@ begin
   return next ok((r -> 'import' ->> 'opening_balance') is not null, 'accountant: the same');
   -- the 3214 ledger and the statements for ext: omission and refusal as before
   r := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.report_general_ledger(%L, jsonb_build_object('account_id', %L))$q$, c, tests.acc_id(c, 'opening_balance')));
-  return next ok(position('98765' in r::text) = 0 and position('99765' in r::text) = 0, 'ext: the 3214 ledger does not carry the amount');
+  return next ok(not tests.ad_has_amount(r, array[98765, 99765, -99765]), 'ext: the 3214 ledger does not carry the amount');
   -- a company with no restricted opening entry is unaffected
   f := tests.cc_new(false); c := (f ->> 'c')::uuid;
   perform tests.set_claims(tests.cc_u(f, 'owner'));

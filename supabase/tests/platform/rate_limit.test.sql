@@ -40,7 +40,8 @@ declare i int;
 begin
   for i in 1..3 loop perform private.hit('u:W', 3, 60); end loop;
   return next throws_ok($q$select private.hit('u:W', 3, 60)$q$, 'PT429', 'RATE_LIMITED', 'blocked in window');
-  update private.rate_hits set hit_at = hit_at - interval '2 minutes' where key = 'u:W';
+  -- relative to now() (the window's anchor: the transaction start), not to the hit's clock time, so the elapsed time of the suite does not matter
+  update private.rate_hits set hit_at = now() - interval '2 minutes' where key = 'u:W';
   return next lives_ok($q$select private.hit('u:W', 3, 60)$q$, 'passes once the old hits left the window');
   return next is((select count(*) from private.rate_hits
                    where key = 'u:W' and hit_at > now() - interval '1 minute'), 1::bigint, 'window holds only the new hit');
