@@ -113,7 +113,9 @@ describe("writes", () => {
     const repo = repoWith();
     const svc = makeInventoryService(repo);
     await svc.bulkPrice({ companyId: C, priceListId: L, categoryId: "food", percent: "10" });
-    expect(repo.itemPricesBulkUpdate).toHaveBeenCalledWith(C, { price_list_id: L, category_id: "food" }, 10);
+    expect(repo.itemPricesBulkUpdate).toHaveBeenCalledWith(C, { price_list_id: L, category_id: "food" }, 10, undefined);
+    await svc.bulkPrice({ companyId: C, priceListId: L, percent: "10", requestId: "22222222-2222-4222-8222-222222222222" });
+    expect(repo.itemPricesBulkUpdate).toHaveBeenLastCalledWith(C, { price_list_id: L }, 10, "22222222-2222-4222-8222-222222222222");
     expect(await svc.priceScopeCount(C, L, "food")).toBe(7);
     expect(repo.countPricesInScope).toHaveBeenCalledWith(C, L, ["food", "juice"]);
     await svc.priceScopeCount(C, L, undefined);

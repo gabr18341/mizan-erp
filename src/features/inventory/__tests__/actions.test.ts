@@ -35,6 +35,7 @@ describe("inventory actions", () => {
   });
   it("bulk update takes the percent as typed text and refuses what the RPC would (outside -90..500)", async () => {
     expect(await bulkPriceAction({ companyId: C, priceListId: U, percent: "501" })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(await bulkPriceAction({ companyId: C, priceListId: U, percent: "5", requestId: "not-a-uuid" })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
     svc.currentUserId.mockResolvedValue("u");
     svc.bulkPrice.mockResolvedValue({ ok: true, data: { updated: 2 }, warnings: [] });
     await bulkPriceAction({ companyId: C, priceListId: U, percent: "−٥".replace("−", "-") });

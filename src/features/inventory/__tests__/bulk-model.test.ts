@@ -26,13 +26,19 @@ describe("classifyBulk: what a bulk apply answer means", () => {
 
 describe("afterApply: where the dialog goes next (never silently back to the edit step)", () => {
   it("applied closes the dialog and reports the count", () => {
-    expect(afterApply({ kind: "applied", updated: 3 })).toEqual({ step: "done", close: true, updated: 3, applyDisabled: true, notice: null });
+    expect(afterApply({ kind: "applied", updated: 3 })).toEqual({ step: "done", close: true, updated: 3, applyDisabled: true, notice: null, keepKey: false });
   });
   it("a refusal stays on the confirmation with the server's message, apply stays possible", () => {
-    expect(afterApply({ kind: "refused", code: "RATE_LIMITED" })).toEqual({ step: "confirm", close: false, applyDisabled: false, notice: "refused" });
+    expect(afterApply({ kind: "refused", code: "RATE_LIMITED" })).toEqual({ step: "confirm", close: false, applyDisabled: false, notice: "refused", keepKey: false });
   });
-  it("an unknown outcome stays on the confirmation, says it may have been applied and disables apply for this dialog", () => {
-    expect(afterApply({ kind: "unknown" })).toEqual({ step: "confirm", close: false, applyDisabled: true, notice: "uncertain" });
+  it("an unknown outcome stays on the confirmation, says it may have been applied, and offers a SAFE retry with the same request id (R40)", () => {
+    expect(afterApply({ kind: "unknown" })).toEqual({ step: "confirm", close: false, applyDisabled: false, notice: "uncertain", keepKey: true });
+  });
+  it("a replayed answer (the retry found the first update) is that update, with its count", () => {
+    expect(classifyBulk(ok({ updated: 7, replayed: true }))).toEqual({ kind: "applied", updated: 7 });
+  });
+  it("a request-id conflict is a refusal: the next confirmation gets a new id", () => {
+    expect(afterApply(classifyBulk(fail("VALIDATION_FAILED", { errors: [{ field: "request_id", code: "conflict" }] })))).toMatchObject({ notice: "refused", keepKey: false });
   });
   it("no outcome ever returns to the edit step", () => {
     for (const o of [{ kind: "applied", updated: 1 }, { kind: "refused", code: "X" }, { kind: "unknown" }] as const) {

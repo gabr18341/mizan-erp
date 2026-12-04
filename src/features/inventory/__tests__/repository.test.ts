@@ -35,6 +35,9 @@ describe("inventoryRepo RPCs", () => {
     expect(db.rpc).toHaveBeenLastCalledWith("item_upsert", { p_company_id: C, p_item: { code: "A" } });
     await inventoryRepo.itemPricesBulkUpdate(C, { price_list_id: "l" }, 10);
     expect(db.rpc).toHaveBeenLastCalledWith("item_prices_bulk_update", { p_company_id: C, p_scope: { price_list_id: "l" }, p_percent: 10 });
+    await inventoryRepo.itemPricesBulkUpdate(C, { price_list_id: "l" }, 10, "11111111-1111-4111-8111-111111111111");
+    expect(db.rpc).toHaveBeenLastCalledWith("item_prices_bulk_update",
+      { p_company_id: C, p_scope: { price_list_id: "l" }, p_percent: 10, p_request_id: "11111111-1111-4111-8111-111111111111" });
     await inventoryRepo.priceListUpsert(C, { name_ar: "ق" });
     expect(db.rpc).toHaveBeenLastCalledWith("price_list_upsert", { p_company_id: C, p_price_list: { name_ar: "ق" } });
     await inventoryRepo.branchPriceSet(C, "b", "l", "u", null);

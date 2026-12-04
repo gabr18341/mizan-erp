@@ -118,6 +118,36 @@ test.describe("inventory catalog screens (no database needed)", () => {
     await expect(dlg.getByRole("button", { name: "طبّق التحديث" })).toBeEnabled();
   });
 
+  test("bulk price update: an answer lost in transit offers a safe retry that sends the SAME request id; the next confirmation gets a new one (R40 / DB I-5)", async ({ page }) => {
+    const ids: (string | undefined)[] = [];
+    await page.route("**/*", (route) => {
+      const req = route.request();
+      const body = req.postData() ?? "";
+      if (req.method() === "POST" && req.headers()["next-action"] && body.includes("percent")) {
+        ids.push(body.match(/"requestId":"([0-9a-f-]{36})"/)?.[1]);
+        if (ids.length === 1) return route.abort("failed");   // the first apply never answers: outcome unknown
+      }
+      return route.fallback();
+    });
+    await page.goto("/design/inventory/price-lists?bulk=1");
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("button", { name: "طبّق التحديث" }).click();
+    await expect(dlg.getByText("لا نعرف إن كان التحديث قد طُبّق")).toBeVisible();
+    await expect(dlg.getByText("إعادة المحاولة من هنا آمنة")).toBeVisible();
+    const retry = dlg.getByRole("button", { name: "أعد المحاولة بالطلب نفسه" });
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect.poll(() => ids.length).toBe(2);
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ids[1]).toBe(ids[0]);
+    // the preview has no session, so the retry is answered with a refusal: nothing was applied, and a new confirmation is a new request
+    await expect(dlg.getByText("لم يُطبَّق التحديث")).toBeVisible();
+    await dlg.getByRole("button", { name: "طبّق التحديث" }).click();
+    await expect.poll(() => ids.length).toBe(3);
+    expect(ids[2]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
   test("labels: the branch of the prices is chosen on the screen and named in the summary (N-1)", async ({ page }) => {
     await page.goto("/design/inventory/labels?layout=roll-50x30");
     const branch = page.getByRole("main").getByLabel("الفرع");
