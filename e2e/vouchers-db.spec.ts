@@ -142,7 +142,7 @@ test.describe("stock vouchers with the database", () => {
     await balance(page, "50");
 
     // 1. the owner's receipt voucher: the cost column is there, prefilled with the average; nothing typed, so the server uses the average
-    await page.goto(`${w.url}/inventory/receipt-vouchers/new`);
+    await page.goto(`${w.url}/inventory/receipt-vouchers/new?branch=${w.main.branch}`);
     await expect(page.getByRole("heading", { level: 1, name: "إذن إضافة جديد" })).toBeVisible();
     await addLine(page, w.code, "10");
     await expect(page.getByRole("columnheader", { name: "تكلفة الوحدة" })).toBeVisible();
@@ -198,7 +198,7 @@ test.describe("stock vouchers with the database", () => {
     };
     const today = day(0);
     const yesterday = day(-1);
-    await page.goto(`${w.url}/inventory/receipt-vouchers/new`);
+    await page.goto(`${w.url}/inventory/receipt-vouchers/new?branch=${w.main.branch}`);
     await addLine(page, w.code, "10");
     const field = page.getByLabel("تاريخ الإذن", { exact: true });
     await expect(field).toHaveValue(today, { timeout: 15_000 });
@@ -233,7 +233,7 @@ test.describe("stock vouchers with the database", () => {
     // the setting is companies.settings.allow_negative_stock, written through company_update_settings (owner session)
     const set = await w.db.rpc("company_update_settings", { p_company_id: w.companyId, p_settings: { allow_negative_stock: false } });
     if (set.error) throw new Error(`company_update_settings: ${set.error.message}`);
-    await page.goto(`${w.url}/inventory/issue-vouchers/new`);
+    await page.goto(`${w.url}/inventory/issue-vouchers/new?branch=${w.main.branch}`);
     await addLine(page, w.code, "500");
     await clickHydrated(page.getByRole("button", { name: "احفظ المسودة" }));
     await expect(page).toHaveURL(/\/inventory\/issue-vouchers\/[0-9a-f-]{36}/, { timeout: 20_000 });
@@ -244,7 +244,7 @@ test.describe("stock vouchers with the database", () => {
     await expect(page.getByText("رُحِّل الإذن.")).toHaveCount(0);
     expect(await page.locator("body").innerText()).not.toMatch(/INSUFFICIENT_STOCK|VALIDATION_FAILED/);
     // still a draft; the balance is untouched
-    await dialog.getByRole("button", { name: "ارجع" }).click();
+    await dialog.getByRole("button", { name: "عُد" }).first().click();
     await expect(page.getByText("مسودة", { exact: true }).first()).toBeVisible();
     await page.goto(`${w.url}/inventory/reports/balances`);
     const row = page.getByRole("row").filter({ has: page.getByText(w.code, { exact: true }) });
