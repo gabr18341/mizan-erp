@@ -638,6 +638,8 @@ erDiagram
         text number
         date quote_date
         date valid_until
+        uuid price_list_id FK
+        numeric price_rate "سعر الدولار الذي حُلّت به أسعار القائمة المحوَّلة عند الحفظ"
         text status
     }
     sales_quote_lines {

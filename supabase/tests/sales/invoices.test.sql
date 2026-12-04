@@ -320,7 +320,7 @@ begin
   perform tests.sinv_itax(r, 'a', v_tx);
   perform public.tax_upsert(c, jsonb_build_object('id', v_tx, 'is_active', false));
   e := tests.sinv_serr(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 10))));
-  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"tax_id","code":"inactive"}]'::jsonb, 'a stopped tax of the item');
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('line', 1, 'field', 'tax_id', 'code', 'item_tax_inactive', 'tax_id', v_tx)), 'a stopped tax of the item: item_tax_inactive {tax_id}');
   perform tests.sinv_itax(r, 'a', null);
   -- the unit factor: a carton of 12
   o := tests.sinv_save(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(bi, 2, 480, jsonb_build_object('item_unit_id',

@@ -281,7 +281,7 @@ create or replace function tests.test_sinv_29_discount_limit_binds()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.sinv_new('si29@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); main uuid := tests.tr_k(r, 'main');
-  v_id uuid; o jsonb; e jsonb; v_tok text;
+  v_id uuid; o jsonb; e jsonb; v_tok text; v_tokid uuid;
 begin
   perform tests.sinv_price(r, 'a', 100);
   perform tests.as_postgres();
@@ -294,6 +294,7 @@ begin
   -- with a token from a holder (the owner) it posts, approved_by = the approver
   v_tok := tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', 'sales.discount.approve', e -> 'detail' -> 'context');
   o := tests.sinv_post(r, 'mgr_u', v_id, jsonb_build_object('token', v_tok));
+  v_tokid := v_id;
   return next is(o ->> 'approved_by', (r ->> 'owner_m'), 'with the owner''s token: posted, approved_by = the owner');
   -- a holder (as seeded: owner and branch manager) posts his own invoice with any discount, approved_by = himself, the audit says self_approved
   perform tests.sinv_role(r, 'sales.discount.approve', true);
@@ -301,9 +302,98 @@ begin
   o := tests.sinv_post(r, 'mgr_u', v_id);
   return next is(o ->> 'approved_by', (r ->> 'mgr_m'), 'a branch manager holding the permission posts without a token: approved_by = himself');
   perform tests.as_postgres();
-  return next ok((select (new_data ->> 'self_approved')::boolean from audit.log where record_id = v_id and action = 'sales_invoice_post'), 'the audit entry says self_approved: true');
+  return next is((select (new_data ->> 'self_approved_discount') || '|' || (new_data ->> 'self_approved_credit') from audit.log where record_id = v_id and action = 'sales_invoice_post'),
+                  'true|false', 'the audit entry says self_approved_discount true, self_approved_credit false (explicit per kind)');
+  return next is((select (new_data ->> 'self_approved_discount') from audit.log where record_id = v_tokid and action = 'sales_invoice_post'), 'false', 'a posting approved by a token: self_approved_discount false');
   v_id := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 100, '{"discount":30}'::jsonb)), jsonb_build_array(tests.sinv_p('cash', 70))));
   o := tests.sinv_post(r, 'user', v_id);
   return next is(o ->> 'approved_by', (r ->> 'owner_m'), 'the owner posts a 30% discount himself: approved_by = the owner');
   return next ok(not exists (select 1 from public.role_permissions g where g.role_code = 'cashier' and g.permission = 'sales.discount.approve'), 'a cashier does not hold sales.discount.approve by default');
+end $$;
+
+-- ------------------------------------------------------------------ 30 payments on account settle the oldest debits of ANY kind (I-5)
+create or replace function tests.test_sinv_30_overdue_single_list()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('si30@x.test'); c uuid := tests.tr_k(r, 'company'); box uuid := tests.tr_k(r, 'box'); main uuid := tests.tr_k(r, 'main');
+  v_old date := make_date(extract(year from tests.dd_today())::int - 2, 12, 20);
+  v_s uuid; v_a uuid; v_b uuid; v_c uuid; v_d uuid; v_e uuid; v_inv uuid;
+begin
+  perform tests.dd_cover(c, v_old - 5);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_s := (public.item_upsert(c, tests.inv_item('S1', tests.tr_k(r, 'piece'), '{"kind":"service"}'::jsonb)) ->> 'id')::uuid;
+  v_a := (public.customer_upsert(c, '{"name":"أ","currency":"SDG","credit_limit":100000,"payment_terms_days":30}'::jsonb) ->> 'id')::uuid;
+  v_b := (public.customer_upsert(c, '{"name":"ب","currency":"SDG","credit_limit":100000,"payment_terms_days":30}'::jsonb) ->> 'id')::uuid;
+  v_c := (public.customer_upsert(c, '{"name":"ج","currency":"SDG","credit_limit":100000,"payment_terms_days":30}'::jsonb) ->> 'id')::uuid;
+  v_d := (public.customer_upsert(c, '{"name":"د","currency":"SDG","credit_limit":100000,"payment_terms_days":30}'::jsonb) ->> 'id')::uuid;
+  v_e := (public.customer_upsert(c, '{"name":"هـ","currency":"SDG","credit_limit":100000,"payment_terms_days":30}'::jsonb) ->> 'id')::uuid;
+  -- the reviewer's example: an old opening debit 100, a receipt of 100 on account, a credit invoice of 100 today: nothing is overdue
+  perform tests.sal_post(c, main, v_a, v_old, 100);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform tests.vc_post(c, jsonb_build_object('type', 'receipt', 'cash_account_id', box, 'party_type', 'customer', 'party_id', v_a, 'amount', 100));
+  perform tests.sinv_post(r, 'user', tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(v_s, 1, 100)), jsonb_build_array(tests.sinv_p('credit', 100)), jsonb_build_object('customer_id', v_a))));
+  perform tests.as_postgres();
+  return next is((private.check_credit(c, v_a, 0) ->> 'overdue')::boolean, false, 'old opening 100 + receipt 100 on account + invoice 100 today: the receipt cleared the OLDEST debit, not overdue');
+  -- opening 100 old + receipt 60: 40 of the old debt is unpaid
+  perform tests.sal_post(c, main, v_b, v_old, 100);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform tests.vc_post(c, jsonb_build_object('type', 'receipt', 'cash_account_id', box, 'party_type', 'customer', 'party_id', v_b, 'amount', 60));
+  perform tests.as_postgres();
+  return next is((private.check_credit(c, v_b, 0) ->> 'overdue')::boolean, true, 'opening 100 old, 60 received: 40 of an old debit is unpaid: overdue');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform tests.vc_post(c, jsonb_build_object('type', 'receipt', 'cash_account_id', box, 'party_type', 'customer', 'party_id', v_b, 'amount', 40));
+  perform tests.as_postgres();
+  return next is((private.check_credit(c, v_b, 0) ->> 'overdue')::boolean, false, '... the last 40: not overdue');
+  -- an invoice explicitly allocated while an older opening debit stays unpaid: overdue
+  perform tests.sal_post(c, main, v_c, v_old, 100);
+  v_inv := (tests.sinv_post(r, 'user', tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(v_s, 1, 100)), jsonb_build_array(tests.sinv_p('credit', 100)), jsonb_build_object('customer_id', v_c)))) ->> 'id')::uuid;
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform tests.vc_post(c, jsonb_build_object('type', 'receipt', 'cash_account_id', box, 'party_type', 'customer', 'party_id', v_c, 'amount', 100,
+           'allocations', jsonb_build_array(jsonb_build_object('document_type', 'sales_invoice', 'document_id', v_inv, 'amount', 100))));
+  perform tests.as_postgres();
+  return next is((private.check_credit(c, v_c, 0) ->> 'overdue')::boolean, true, 'the receipt was allocated to the new invoice: the old opening debit is still unpaid: overdue');
+  -- a refund to the customer (a payment voucher with the customer as the party) is a debit of the same list; a non-voucher credit is a credit
+  perform tests.sal_post(c, main, v_d, v_old, 100);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform tests.vc_post(c, jsonb_build_object('type', 'receipt', 'cash_account_id', box, 'party_type', 'customer', 'party_id', v_d, 'amount', 100));
+  perform tests.vc_post(c, jsonb_build_object('type', 'payment', 'cash_account_id', box, 'party_type', 'customer', 'party_id', v_d, 'amount', 100));
+  perform tests.as_postgres();
+  return next is(((private.check_credit(c, v_d, 0) ->> 'balance')::numeric, (private.check_credit(c, v_d, 0) ->> 'overdue')::boolean)::text, '(100.0000,f)',
+                 'old debt 100 paid, then refunded 100: the refund is a new debit (balance 100), recent, so not overdue');
+  perform tests.sal_post(c, main, v_e, v_old, 100);
+  perform tests.as_postgres();
+  return next is((private.check_credit(c, v_e, 0) ->> 'overdue')::boolean, true, 'an old manual debit alone: overdue');
+  perform tests.sal_post(c, main, v_e, tests.dd_today(), -100);
+  perform tests.as_postgres();
+  return next is((private.check_credit(c, v_e, 0) ->> 'overdue')::boolean, false, 'a non-voucher credit (a manual entry) clears the oldest debit too: not overdue');
+end $$;
+
+-- ------------------------------------------------------------------ 31 a stopped customer list, a stopped item tax
+create or replace function tests.test_sinv_31_inactive_list_and_item_tax()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('si31@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); cc uuid := tests.tr_k(r, 'cc'); main uuid := tests.tr_k(r, 'main');
+  v_def uuid; v_w uuid; v_tx uuid; v_id uuid; o jsonb; e jsonb;
+begin
+  perform tests.sinv_price(r, 'a', 25);
+  perform tests.as_postgres();
+  v_def := (select id from public.price_lists where company_id = c and is_default);
+  insert into public.price_lists (company_id, name_ar) values (c, 'قائمة موقوفة') returning id into v_w;
+  update public.customers set price_list_id = v_w where id = cc;
+  update public.price_lists set is_active = false where id = v_w;
+  -- the customer's list is stopped: the company default list is used and the response says so
+  o := tests.sinv_save(r, 'mgr_u', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 25)), null, jsonb_build_object('customer_id', cc)));
+  return next is(concat_ws('|', o ->> 'price_list_id', o -> 'warnings' -> 0 ->> 'code', o -> 'warnings' -> 0 -> 'detail' ->> 'price_list_id'), v_def::text || '|CUSTOMER_LIST_INACTIVE|' || v_w::text,
+                 'a stopped customer list: fall back to the company default list + warning CUSTOMER_LIST_INACTIVE {price_list_id}');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  o := public.sales_quote_save(c, jsonb_build_object('branch_id', main, 'customer_id', cc, 'lines', jsonb_build_array(tests.sinv_l(a, 1, 25))));
+  return next is(concat_ws('|', o ->> 'price_list_id', o -> 'warnings' -> 0 ->> 'code'), v_def::text || '|CUSTOMER_LIST_INACTIVE', 'a quote: the same');
+  -- an item whose tax was stopped after the draft was saved: post refuses with item_tax_inactive {line, field, code, tax_id}
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_tx := (public.tax_upsert(c, '{"name_ar":"ضريبة","rate":10,"is_inclusive":false}'::jsonb) ->> 'id')::uuid;
+  perform tests.sinv_itax(r, 'a', v_tx);
+  v_id := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 25)), jsonb_build_array(tests.sinv_p('cash', 27.5))));
+  perform public.tax_upsert(c, jsonb_build_object('id', v_tx, 'is_active', false));
+  e := tests.sinv_perr(r, 'user', v_id);
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('line', 1, 'field', 'tax_id', 'code', 'item_tax_inactive', 'tax_id', v_tx)), 'post: item_tax_inactive {line, field, code, tax_id}');
 end $$;

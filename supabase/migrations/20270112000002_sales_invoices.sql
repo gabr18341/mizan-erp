@@ -39,7 +39,7 @@
 --  G. Approvals (approval_request_v2, context {type:'sales_invoice', id, reason}). The discount of a line is its EFFECTIVE percentage against the list
 --     price frozen at save (L): 1 - line net / net of (list_price x qty), both NET OF TAX (S22), line and invoice discount together (a price
 --     above the list is never a discount; no list price = measured against the line's own gross). Above branches.settings.max_discount_pct (absent,
---     malformed or above 100 = 0: any discount needs approval, provisional ruling S19) it needs sales.discount.approve: the caller's own (O35: a holder - owner, branch_manager as seeded - posts his own invoice with any discount, approved_by = himself, audit self_approved), or a token
+--     malformed or above 100 = 0: any discount needs approval, provisional ruling S19) it needs sales.discount.approve: the caller's own (O35: a holder - owner, branch_manager as seeded - posts his own invoice with any discount, approved_by = himself, audit self_approved_discount / self_approved_credit, true when the caller approved himself), or a token
 --     of that permission (APPROVAL_REQUIRED {reason:'discount', max_discount_pct, effective_pct, context} otherwise); a credit portion that the credit
 --     check refuses needs sales.credit.override: the caller's own, or a token (CREDIT_LIMIT_EXCEEDED {limit, balance, new_amount, overdue, context}).
 --     A token is bound to the FIGURES and the draft's version: the context's reason is 'discount:<max effective pct, 4 decimals>:<total>:<version>' or
@@ -413,13 +413,15 @@ revoke all on function private.sales_rate_at(uuid, date) from public, anon, auth
 -- Same signature and result {ok, limit, balance, overdue}. THE OPEN-AMOUNT RULE (one source, documented for Task 4 receipts): a posted invoice's paid_amount and
 -- balance_due are FROZEN at post (the guard forbids any later change; balance_due = the credit portion, paid_amount = the rest). What is still owed on invoice i
 -- is  open(i) = balance_due(i) - private.document_allocated(i)  (the posted vouchers' explicit allocations); a receipt therefore only writes
--- voucher_allocations and NEVER touches paid_amount / balance_due. A payment ON ACCOUNT (a posted receipt voucher of the customer that allocates less than it
--- brings) is an unallocated credit U = sum over those vouchers of (the party-line credit in the customer's currency - the voucher's allocations); it clears the
--- OLDEST open invoices first (due date, invoice date, id). So  owed(i) = open(i) - what U covers  and the customer is overdue when some owed(i) > 0 has its due date
--- (the invoice's own, else invoice date + payment_terms_days) before today in the company zone. The query is one aggregation over the partial index
--- sales_invoices_open_idx (posted, balance_due > 0) - no per-invoice call. The ledger debits that are NOT invoices (opening balances, manual entries) keep the
--- Task 1 rule: the part of the balance that is not an owed invoice is overdue when it exceeds the non-invoice debits of the last payment_terms_days days (entries
--- posted and not reversals; needs payment_terms_days). A cancelled invoice is not posted and its entry is reversed, so it neither counts nor hides an old balance.
+-- voucher_allocations and NEVER touches paid_amount / balance_due.
+-- THE OVERDUE RULE (round 3): the customer's open DEBITS of every kind form ONE list - the posted invoices (amount open(i), due date = the invoice's own, else
+-- invoice date + payment_terms_days) and the non-invoice ledger debits (opening balances, manual entries, refunds / payment vouchers to the customer: each debit
+-- line, due date = entry date + payment_terms_days, the Task 1 rule; null terms = never overdue) - ordered by due date, date, id. The CREDITS ON ACCOUNT U are
+-- every credit line of the customer's ledger (customer currency) of a posted entry that is not an invoice entry and not a reversal (receipt vouchers, manual
+-- credits, later returns), MINUS the explicit allocations already applied to invoices (they reduced their own invoice first); U is applied down that single
+-- list oldest first. The customer is overdue when some item keeps an amount > 0 with its due date before today in the company zone. (Entries reversed by a
+-- cancel are status 'reversed' and their reversal is a 'reversal' entry: both out, so a cancelled voucher or invoice neither counts nor hides a debt.) The
+-- invoice part reads the partial index sales_invoices_open_idx (posted, balance_due > 0); there is no per-invoice function call.
 create or replace function private.check_credit(p_company uuid, p_customer uuid, p_new_amount numeric)
 returns jsonb
 language plpgsql stable security definer set search_path = ''
@@ -427,8 +429,6 @@ as $$
 declare
   v_c public.customers%rowtype;
   v_bal numeric;
-  v_open numeric;
-  v_recent numeric;
   v_today date;
   v_over boolean := false;
 begin
@@ -446,7 +446,8 @@ begin
   end if;
   if v_bal > 0 then
     select (now() at time zone co.timezone)::date into v_today from public.companies co where co.id = p_company;
-    -- the invoices: what is owed after the explicit allocations and the payments on account (oldest first), and whether an owed one is past its due date
+    -- ONE oldest-first pass over ALL the customer's open debits (invoices and non-invoice ledger debits together). Each invoice is first reduced by its own
+    -- explicit allocations; the credits on account that remain (U, see the header) are then applied down the single list ordered by due date, date, id.
     with inv as (
       select i.id, i.balance_due, i.invoice_date, coalesce(i.due_date, i.invoice_date + v_c.payment_terms_days) as due
         from public.sales_invoices i
@@ -458,38 +459,26 @@ begin
        where a.company_id = p_company and a.document_type = 'sales_invoice' and v.status = 'posted'
          and a.document_id in (select id from inv)
        group by a.document_id),
-    op as (
-      select inv.id, inv.due, inv.invoice_date, greatest(inv.balance_due - coalesce(al.amt, 0), 0) as o
-        from inv left join al on al.document_id = inv.id),
-    cr as (
-      select coalesce(sum(greatest(x.pc - x.al, 0)), 0) as u
-        from (select (select coalesce(sum(case when v_c.currency = 'SDG' then l.credit
-                                               when l.currency = 'USD' and l.credit > 0 then l.amount_currency
-                                               else 0 end), 0)
-                        from public.journal_lines l
-                       where l.company_id = p_company and l.entry_id = vo.journal_entry_id and l.party_type = 'customer' and l.party_id = p_customer) as pc,
-                     (select coalesce(sum(a.amount), 0) from public.voucher_allocations a where a.company_id = p_company and a.voucher_id = vo.id) as al
-                from public.vouchers vo
-               where vo.company_id = p_company and vo.type = 'receipt' and vo.status = 'posted'
-                 and vo.party_type = 'customer' and vo.party_id = p_customer) x),
-    ow as (
-      select op.due, greatest(op.o - greatest((select u from cr) - coalesce(sum(op.o) over (order by op.due, op.invoice_date, op.id
-                                                                                          rows between unbounded preceding and 1 preceding), 0), 0), 0) as owed
-        from op where op.o > 0)
-    select coalesce(sum(owed), 0), coalesce(bool_or(owed > 0 and due < v_today), false) into v_open, v_over from ow;
-    -- what is left of the balance besides the open invoices: the Task 1 rule on the non-invoice debits
-    if not v_over and v_c.payment_terms_days is not null and v_bal - v_open > 0 then
-      select coalesce(sum(case when v_c.currency = 'SDG' then l.debit
-                               when l.currency = 'USD' and l.debit > 0 then l.amount_currency
-                               else 0 end), 0)
-        into v_recent
+    led as (
+      select l.id, l.entry_date,
+             case when v_c.currency = 'SDG' then l.debit when l.currency = 'USD' and l.debit > 0 then l.amount_currency else 0 end as d,
+             case when v_c.currency = 'SDG' then l.credit when l.currency = 'USD' and l.credit > 0 then l.amount_currency else 0 end as c
         from public.journal_lines l
         join public.journal_entries e on e.company_id = l.company_id and e.id = l.entry_id
        where l.company_id = p_company and l.party_type = 'customer' and l.party_id = p_customer
-         and l.entry_date >= v_today - v_c.payment_terms_days
-         and e.status = 'posted' and e.source_type not in ('reversal', 'sales_invoice');
-      v_over := v_bal - v_open > v_recent;
-    end if;
+         and e.status = 'posted' and e.source_type not in ('reversal', 'sales_invoice')),
+    itm as (
+      select greatest(inv.balance_due - coalesce(al.amt, 0), 0) as amt, inv.due, inv.invoice_date as dt, inv.id
+        from inv left join al on al.document_id = inv.id
+      union all
+      select led.d, led.entry_date + v_c.payment_terms_days, led.entry_date, led.id from led where led.d > 0),
+    cr as (
+      select greatest((select coalesce(sum(led.c), 0) from led) - (select coalesce(sum(al.amt), 0) from al), 0) as u),
+    ow as (
+      select itm.due, greatest(itm.amt - greatest((select u from cr) - coalesce(sum(itm.amt) over (order by itm.due nulls last, itm.dt, itm.id
+                                                                                                  rows between unbounded preceding and 1 preceding), 0), 0), 0) as owed
+        from itm where itm.amt > 0)
+    select coalesce(bool_or(owed > 0 and due < v_today), false) into v_over from ow;
   end if;
   return jsonb_build_object(
     'ok', not v_over and (v_c.credit_limit is null or v_bal + p_new_amount <= v_c.credit_limit),
@@ -693,7 +682,7 @@ begin
       if not v_taxf then
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'tax_id', 'code', 'not_found');
       elsif not v_tax.is_active then
-        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'tax_id', 'code', 'inactive');
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'tax_id', 'code', 'item_tax_inactive', 'tax_id', v_tax.id);
         v_taxf := false;
       end if;
     end if;
@@ -775,7 +764,7 @@ revoke all on function private.sales_doc_lines(uuid, jsonb, numeric, boolean, uu
 -- batch_id, list_price}], payments:[...], warnings:[]} (+ replayed:true).
 -- Errors: INSUFFICIENT_PERMISSION {sales.invoice.create}, BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND, DOCUMENT_NOT_DRAFT {status},
 -- DUPLICATE {field:'request_id'} (the id was used by another user), VALIDATION_FAILED {errors:[{field, code, line?}]}: unknown keys, lines (invalid | too_many_lines),
--- per line item_id / item_unit_id / qty / unit_price (also not_list_price {list_price}: a price other than the list price needs pos.price.override) / discount / tax_id (also not_item_tax {tax_id}: the line's tax is the item's, for everyone) / batch_id (see private.sales_doc_lines), warehouse_id (required | not_found | transit | inactive),
+-- per line item_id / item_unit_id / qty / unit_price (also not_list_price {list_price}: a price other than the list price needs pos.price.override) / discount / tax_id (also not_item_tax {tax_id}: the line's tax is the item's, for everyone; item_tax_inactive {tax_id}: the item's tax is stopped) / batch_id (see private.sales_doc_lines), warehouse_id (required | not_found | transit | inactive),
 -- branch_id (mismatch | not_found), customer_id (not_found | inactive | branch_not_allowed), currency (mismatch | invalid), price_list_id (not_found |
 -- inactive | not_customer_list {price_list_id}: another list than the customer's default needs pos.price.override), invoice_date / due_date (invalid | future), discount (invalid | exceeds), payments (per row {field:'payments', line, code}), request_id/conflict
 -- (the same request_id with another payload). Every save sets updated_at = clock_timestamp(): the draft's version (approvals are bound to it).
@@ -998,7 +987,13 @@ begin
       end if;
     end if;
     if v_custf then
-      v_allowed := coalesce(v_cust.price_list_id, (select l.id from public.price_lists l where l.company_id = p_company_id and l.is_default));
+      v_allowed := (select l.id from public.price_lists l where l.company_id = p_company_id and l.id = v_cust.price_list_id and l.is_active);
+      if v_allowed is null then                                           -- no list, or the customer's list is stopped: the company default list
+        v_allowed := (select l.id from public.price_lists l where l.company_id = p_company_id and l.is_default);
+        if v_cust.price_list_id is not null then
+          v_warn := v_warn || jsonb_build_object('code', 'CUSTOMER_LIST_INACTIVE', 'detail', jsonb_build_object('price_list_id', v_cust.price_list_id));
+        end if;
+      end if;
       if v_pl is null then
         v_pl := v_allowed;
       elsif v_pl is distinct from v_allowed and not private.has_permission(p_company_id, 'pos.price.override') then
@@ -1195,7 +1190,7 @@ grant execute on function public.sales_invoice_save_draft(uuid, jsonb) to authen
 -- change_amount}], warnings:[{code, line?, detail?}]} [+ cogs_entry_id for inventory.cost.view]. NO cost figure is ever returned.
 -- Errors: INSUFFICIENT_PERMISSION {sales.invoice.post}, BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND, DOCUMENT_NOT_DRAFT {status},
 -- VALIDATION_FAILED {errors:[{field, code, line?}]}: approval/invalid, warehouse_id (transit | inactive), customer_id (inactive | branch_not_allowed),
--- currency/mismatch, invoice_date (future | before_count | before_opening | no_fiscal_period), lines per line item_id/inactive, tax_id/inactive, qty
+-- currency/mismatch, invoice_date (future | before_count | before_opening | no_fiscal_period), lines per line item_id/inactive, tax_id/item_tax_inactive {tax_id}, qty
 -- (R54 codes), total/not_positive, payments (required | method_not_allowed | currency_mismatch | credit_cash_customer | duplicate_credit | duplicate_cash_usd |
 -- cash_account_required | cash_account_not_found | cash_account_inactive | cash_account_branch | cash_account_currency | cash_account_kind |
 -- change_box_missing | change_with_credit | overtender {line} | sum_mismatch {total, paid}), exchange_rate/missing; APPROVAL_REQUIRED {reason:'discount',
@@ -1373,7 +1368,7 @@ begin
       v_errors := v_errors || jsonb_build_object('line', r.line_no, 'field', 'item_id', 'code', 'inactive');
     end if;
     if r.tax_id is not null and not r.tax_active then
-      v_errors := v_errors || jsonb_build_object('line', r.line_no, 'field', 'tax_id', 'code', 'inactive');
+      v_errors := v_errors || jsonb_build_object('line', r.line_no, 'field', 'tax_id', 'code', 'item_tax_inactive', 'tax_id', r.tax_id);
     end if;
     v_w := private.qty_fraction_check(p_company_id, r.item_id, r.unit_id, r.qty, r.factor);
     if v_w is not null then
@@ -1687,7 +1682,8 @@ begin
   end if;
   perform private.audit_event(p_company_id, 'sales_invoice_post', 'sales_invoices', v_doc.id, v_doc.number,
     jsonb_build_object('customer_id', v_doc.customer_id, 'total', v_doc.total, 'currency', v_doc.currency, 'balance_due', v_doc.balance_due,
-                       'entry_id', v_entry, 'approved_by', v_doc.approved_by, 'self_approved', coalesce(v_appr_c, v_appr_d) = v_member));
+                       'entry_id', v_entry, 'approved_by', v_doc.approved_by, 'self_approved_discount', coalesce(v_need_d and v_appr_d = v_member, false),
+                       'self_approved_credit', coalesce(v_need_c and v_appr_c = v_member, false)));
 
   return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'branch_id', v_doc.branch_id, 'warehouse_id', v_doc.warehouse_id,
     'customer_id', v_doc.customer_id, 'invoice_date', v_doc.invoice_date, 'due_date', v_doc.due_date, 'currency', v_doc.currency,
@@ -1830,6 +1826,7 @@ declare
   v_pl uuid;
   v_allowed uuid;
   v_prate numeric;
+  v_warn jsonb := '[]'::jsonb;
   v_plr public.price_lists%rowtype;
   v_qd date;
   v_vu date;
@@ -1999,7 +1996,13 @@ begin
         end if;
       end if;
       if v_custf then                                                              -- ruling S21, as the invoice
-        v_allowed := coalesce(v_cust.price_list_id, (select l.id from public.price_lists l where l.company_id = p_company_id and l.is_default));
+        v_allowed := (select l.id from public.price_lists l where l.company_id = p_company_id and l.id = v_cust.price_list_id and l.is_active);
+        if v_allowed is null then                                           -- no list, or the customer's list is stopped: the company default list
+          v_allowed := (select l.id from public.price_lists l where l.company_id = p_company_id and l.is_default);
+          if v_cust.price_list_id is not null then
+            v_warn := v_warn || jsonb_build_object('code', 'CUSTOMER_LIST_INACTIVE', 'detail', jsonb_build_object('price_list_id', v_cust.price_list_id));
+          end if;
+        end if;
         if v_pl is null then
           v_pl := v_allowed;
         elsif v_pl is distinct from v_allowed and not private.has_permission(p_company_id, 'pos.price.override') then
@@ -2114,7 +2117,7 @@ begin
   return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'branch_id', v_doc.branch_id, 'customer_id', v_doc.customer_id,
     'quote_date', v_doc.quote_date, 'valid_until', v_doc.valid_until, 'price_list_id', v_doc.price_list_id, 'currency', v_doc.currency,
     'invoice_discount', v_doc.invoice_discount, 'subtotal', v_doc.subtotal, 'discount_total', v_doc.discount_total, 'tax_total', v_doc.tax_total,
-    'total', v_doc.total, 'notes', v_doc.notes, 'created', (v_id is null and not v_replay),
+    'total', v_doc.total, 'notes', v_doc.notes, 'created', (v_id is null and not v_replay), 'warnings', v_warn,
     'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'item_id', l.item_id, 'item_unit_id', l.item_unit_id,
                        'qty', l.qty, 'base_qty', l.base_qty, 'unit_price', l.unit_price, 'list_price', l.list_price, 'discount', l.discount, 'header_discount', l.header_discount,
                        'tax_id', l.tax_id, 'tax_rate', l.tax_rate, 'tax_amount', l.tax_amount, 'net', l.net, 'line_total', l.line_total) order by l.line_no), '[]'::jsonb)
