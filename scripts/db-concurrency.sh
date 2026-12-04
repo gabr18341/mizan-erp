@@ -52,6 +52,10 @@
 #      (and holds the row), a B2-only manager posts the write-off and a B2-only storekeeper cancels a write-off draft and a transfer draft.
 #      Owner first: the member waits, then is refused BRANCH_OUT_OF_SCOPE and nothing of his is written (the document stays a draft in
 #      MAIN). Member first: his post / cancel in B2 wins and the owner's move is refused DOCUMENT_NOT_DRAFT.
+#  17. (final fix wave, DB I-1) item_upsert changing an item's base unit vs a write-off save of that item, both orders: the save first (it holds the
+#      item FOR KEY SHARE from its read) => item_upsert waits and is refused IN_USE open_documents; item_upsert first (FOR UPDATE) => the save
+#      waits, reads the NEW base and refuses 2.5 kilo as fraction_base_qty (shown red by removing the FOR KEY SHARE of the save's item read:
+#      the save then stores 2.5 in a whole-only base).
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1410,3 +1414,37 @@ aj_two "$SCS" "public.stock_transfer_cancel('$TC', '$X')" "$TO" "$(sc_tmove $X)"
 tr_one_wins DOCUMENT_NOT_DRAFT "16d storekeeper first"
 [ "$(sc_tstatus $X)" = "cancelled:B2" ] || fail "16d: the cancel in B2 won ($(sc_tstatus $X))"
 echo "ok - 16d: a transfer cancel by a B2-only storekeeper vs the owner moving the draft's source to MAIN, both orders: refused BRANCH_OUT_OF_SCOPE on the moved row, or the cancel in B2 wins"
+# ---------------------------------------------------------------- 17. (final fix wave, DB I-1) base unit change vs a save of the item
+"${P[@]}" <<'SQL' || fail "17 fixture"
+do $$
+declare v_c uuid; v_o uuid; v_box uuid; v_kg uuid; i int;
+begin
+  select company, owner into v_c, v_o from public.zz_tr;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  v_box := (public.unit_upsert(v_c, '{"name_ar":"صندوق تزامن","allows_fractions":false}'::jsonb) ->> 'id')::uuid;
+  select id into v_kg from public.units where company_id = v_c and name_ar = 'كيلو';
+  for i in 1..2 loop
+    perform public.item_upsert(v_c, jsonb_build_object('code', 'BX' || i, 'name_ar', 'BX' || i, 'kind', 'stock', 'base_unit_id', v_kg,
+      'units', jsonb_build_array(jsonb_build_object('unit_id', v_kg, 'factor', 1), jsonb_build_object('unit_id', v_box, 'factor', 1))));
+  end loop;
+  perform set_config('request.jwt.claims', '', true);
+  drop table if exists public.zz_bx;
+  create table public.zz_bx (box uuid, kg uuid);
+  insert into public.zz_bx values (v_box, v_kg);
+end $$;
+SQL
+read -r BXB BXK < <("${P[@]}" -F ' ' -c "select box, kg from public.zz_bx")
+bx_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'BX$1'"; }
+bx_save() { echo "public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array(jsonb_build_object('item_id','$(bx_item $1)','unit_id','$BXK','qty',2.5))))"; }
+bx_rebase() { echo "public.item_upsert('$TC', jsonb_build_object('id','$(bx_item $1)','base_unit_id','$BXB','units',jsonb_build_array(jsonb_build_object('unit_id','$BXB','factor',1),jsonb_build_object('unit_id','$BXK','factor',1))))"; }
+bx_base() { "${P[@]}" -c "select u.name_ar from public.items i join public.units u on u.id = i.base_unit_id where i.company_id = '$TC' and i.code = 'BX$1'"; }
+bx_lines() { "${P[@]}" -c "select count(*) from public.stock_adjustment_lines where company_id = '$TC' and item_id = '$(bx_item $1)'"; }
+# 17a. the save first: item_upsert waits, then sees the open draft
+aj_two "$TO" "$(bx_save 1)" "$TO" "$(bx_rebase 1)"
+tr_one_wins open_documents "17a"
+[ $r1 -eq 0 ] && [ "$(bx_base 1)" = "كيلو" ] && [ "$(bx_lines 1)" = "1" ] || fail "17a: the save won, the item keeps its kilo base (base $(bx_base 1))"
+# 17b. item_upsert first: the save waits, reads the new whole-only base and refuses 2.5 kilo (= 2.5 boxes)
+aj_two "$TO" "$(bx_rebase 2)" "$TO" "$(bx_save 2)"
+tr_one_wins fraction_base_qty "17b"
+[ $r1 -eq 0 ] && [ "$(bx_base 2)" = "صندوق تزامن" ] && [ "$(bx_lines 2)" = "0" ] || fail "17b: the base change won, no line in the old base (base $(bx_base 2), lines $(bx_lines 2))"
+echo "ok - 17: a base-unit change vs a write-off save of the item, both orders: the save wins and item_upsert is refused open_documents, or item_upsert wins and the save reads the new base (fraction_base_qty); never a quantity stored in the old base"

@@ -611,7 +611,8 @@ begin
   perform public.stock_transfer_cancel(c, t);
   perform public.stock_adjustment_cancel(c, a);
   perform tests.set_claims(tests.tr_k(r, 'user'));
-  return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, v_cb)), null, 'once both are cancelled, the carton becomes the base');
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, jsonb_build_object('id', cx, 'track_batches', true))), null,
+    'once both are cancelled, the item is released (track_batches changes; the cancelled lines still reference the piece unit, so dropping it stays IN_USE referenced)');
   -- a SENT transfer (in transit): the item has moves, so has_moves answers first
   perform tests.tr_stock(r, 'w', 'a', 10, 4);
   t2 := tests.tr_draft(r, 'user', 'w', 'wb', jsonb_build_array(tests.tr_line(tests.tr_k(r, 'a'), p, 2)));
