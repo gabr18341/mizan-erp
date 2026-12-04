@@ -38,7 +38,7 @@ test("the owner adds a warehouse from the inventory section and the stock docume
   await page.getByRole("link", { name: "المخازن", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "المخازن" })).toBeVisible();
   // the branch's automatic default warehouse is listed
-  await expect(page.getByText("افتراضي للبيع")).toBeVisible();
+  await expect(page.getByTestId("warehouse-MAIN")).toContainText("افتراضي للبيع");
 
   await clickHydrated(page.getByRole("button", { name: "إضافة مخزن" }).first());
   const dialog = page.getByRole("dialog", { name: "مخزن جديد" });
@@ -62,7 +62,7 @@ test("the owner adds a warehouse from the inventory section and the stock docume
 
   // the default warehouse of the branch cannot be stopped: the RPC's refusal is shown
   await page.goto(`${company}/inventory/warehouses`);
-  const defaultRow = page.getByRole("row").filter({ hasText: "افتراضي للبيع" });
+  const defaultRow = page.getByTestId("warehouse-MAIN");
   await clickHydrated(defaultRow.getByRole("button", { name: /^أوقف/ }));
   await expect(page.getByRole("alert").filter({ hasText: "لا يُوقَف المخزن الافتراضي للبيع" })).toBeVisible();
 
