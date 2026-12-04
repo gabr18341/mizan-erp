@@ -1035,7 +1035,13 @@ end $$;
 -- p_scope: {price_list_id (required), category_id?}; p_percent: -90 .. 500 (at most 4 decimals). Every list price of the scope
 -- (the category and its sub-categories, or the whole list) becomes round_money(price x (1 + percent/100), 2). Branch prices are
 -- not touched (decision F). Returns {updated, price_list_id, category_id, percent}. Rate limit 20/hour per company.
-create or replace function public.item_prices_bulk_update(p_company_id uuid, p_scope jsonb, p_percent numeric)
+-- Final fix wave (DB I-5 / R40): p_request_id (optional) makes a retry after a lost answer safe. The same caller with the same id and the
+-- same scope and percent gets the first result again (+ replayed: true) and nothing is applied twice; the same id with another scope or
+-- percent => VALIDATION_FAILED {field:'request_id', code:'conflict'}; another user's id => DUPLICATE {field:'request_id'}. The id and the
+-- result are kept as an import_jobs row (kind 'price_bulk', rows_hash = md5 of the canonical scope and percent, row_count = prices changed),
+-- as the item import keeps its own, under an advisory lock per (company, id); like them they are kept, never cleaned up. A null id is the
+-- previous behaviour (no row kept). The rate limit counts calls that pass the checks and are not replays.
+create or replace function public.item_prices_bulk_update(p_company_id uuid, p_scope jsonb, p_percent numeric, p_request_id uuid default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -1045,9 +1051,11 @@ declare
   v_cat uuid;
   v_key text;
   v_n int;
+  v_md5 text;                                  -- I-5
+  v_prev record;                               -- I-5 (an import_jobs row: migration 20261218000011; resolved when the function runs)
+  v_result jsonb;                              -- I-5
 begin
   perform private.authorize(p_company_id, 'inventory.prices.manage');
-  perform private.hit('c:' || p_company_id::text || ':item_prices_bulk_update', 20, 3600);
 
   if p_scope is null or jsonb_typeof(p_scope) <> 'object' then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
@@ -1094,6 +1102,26 @@ begin
       detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
+  -- I-5: the replay, under a lock per (company, request id)
+  if p_request_id is not null then
+    v_md5 := md5(jsonb_build_object('price_list_id', v_list, 'category_id', v_cat, 'percent', trim_scale(p_percent))::text);
+    perform pg_advisory_xact_lock(hashtextextended('item_prices_bulk_update:' || p_company_id::text || ':' || p_request_id::text, 0));
+    select j.created_by, j.rows_hash, j.result into v_prev from public.import_jobs j
+     where j.company_id = p_company_id and j.kind = 'price_bulk' and j.client_request_id = p_request_id;
+    if found then
+      if v_prev.created_by is distinct from auth.uid() then
+        raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'request_id')::text;
+      end if;
+      if v_prev.rows_hash <> v_md5 then
+        raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+          detail = jsonb_build_object('errors', jsonb_build_array(
+            jsonb_build_object('field', 'request_id', 'code', 'conflict')))::text;
+      end if;
+      return v_prev.result || jsonb_build_object('replayed', true);
+    end if;
+  end if;
+  perform private.hit('c:' || p_company_id::text || ':item_prices_bulk_update', 20, 3600);
+
   begin
   with recursive cat as (
     select c.id from public.item_categories c where c.company_id = p_company_id and c.id = v_cat
@@ -1116,7 +1144,12 @@ begin
   perform private.audit_event(p_company_id, 'bulk_price_update', 'price_lists', v_list, null,
     jsonb_build_object('price_list_id', v_list, 'category_id', v_cat, 'percent', p_percent, 'updated', v_n));
 
-  return jsonb_build_object('updated', v_n, 'price_list_id', v_list, 'category_id', v_cat, 'percent', p_percent);
+  v_result := jsonb_build_object('updated', v_n, 'price_list_id', v_list, 'category_id', v_cat, 'percent', p_percent);
+  if p_request_id is not null then   -- I-5
+    insert into public.import_jobs (company_id, kind, status, row_count, rows_hash, client_request_id, result, created_by)
+    values (p_company_id, 'price_bulk', 'applied', v_n, v_md5, p_request_id, v_result, auth.uid());
+  end if;
+  return v_result;
 end $$;
 
 -- ================================================================ barcode_generate
@@ -1300,10 +1333,10 @@ begin
 end $$;
 
 revoke execute on function public.item_upsert(uuid, jsonb), public.price_list_upsert(uuid, jsonb),
-  public.branch_price_set(uuid, uuid, uuid, uuid, numeric), public.item_prices_bulk_update(uuid, jsonb, numeric),
+  public.branch_price_set(uuid, uuid, uuid, uuid, numeric), public.item_prices_bulk_update(uuid, jsonb, numeric, uuid),
   public.barcode_generate(uuid, uuid), public.item_lookup(uuid, text, uuid, uuid) from public, anon;
 grant execute on function public.item_upsert(uuid, jsonb), public.price_list_upsert(uuid, jsonb),
-  public.branch_price_set(uuid, uuid, uuid, uuid, numeric), public.item_prices_bulk_update(uuid, jsonb, numeric),
+  public.branch_price_set(uuid, uuid, uuid, uuid, numeric), public.item_prices_bulk_update(uuid, jsonb, numeric, uuid),
   public.barcode_generate(uuid, uuid), public.item_lookup(uuid, text, uuid, uuid) to authenticated;
 
 -- ================================================================ role_override_set (R8, same signature)

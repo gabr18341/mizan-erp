@@ -1674,7 +1674,7 @@ isOneToOne: false
 { Args: { "p_branch_id": string,"p_company_id": string,"p_price_list_id"?: string,"p_query": string }; Returns: Json
                            },
 "item_prices_bulk_update":
-{ Args: { "p_company_id": string,"p_percent": number,"p_scope": Json }; Returns: Json
+{ Args: { "p_company_id": string,"p_percent": number,"p_request_id"?: string,"p_scope": Json }; Returns: Json
                            },
 "item_upsert":
 { Args: { "p_company_id": string,"p_item": Json }; Returns: Json

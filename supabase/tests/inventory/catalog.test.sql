@@ -659,6 +659,8 @@ declare
   v_i uuid; v_req uuid := gen_random_uuid(); v1 jsonb; v2 jsonb; e jsonb; v_other uuid := tests.create_user('cat10b.m@x.test');
 begin
   perform tests.add_member(c, v_other, 'branch_manager');
+  -- (as postgres) the other member may manage prices too: a company override, as the owner would grant it
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'branch_manager', 'inventory.prices.manage', true);
   perform tests.set_claims(v_o);
   v_i := (public.item_upsert(c, tests.inv_item('RQ1', v_piece, jsonb_build_object('prices', jsonb_build_array(
             jsonb_build_object('price_list_id', v_retail, 'unit_id', v_piece, 'price', 100), jsonb_build_object('price_list_id', v_wh, 'unit_id', v_piece, 'price', 80))))) ->> 'id')::uuid;
