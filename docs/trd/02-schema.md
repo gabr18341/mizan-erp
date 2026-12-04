@@ -155,26 +155,37 @@ customers           company_id, code, name, phone, address, price_list_id, curre
                     credit_limit numeric null, payment_terms_days int null,
                     all_branches bool default true, is_cash_customer bool, is_active, notes
 customer_branches   customer_id, branch_id
-sales_quotes        company_id, branch_id, number, customer_id, quote_date, valid_until, currency,
-                    exchange_rate, status, totals...
-sales_quote_lines   ...
-sales_invoices      company_id, branch_id, warehouse_id, number, invoice_date, customer_id,
-                    price_list_id, currency, exchange_rate,
-                    subtotal, discount_total, tax_total, total, total_base, paid_amount, balance_due,
-                    status ('draft','posted','cancelled'), origin ('backoffice','pos'),
-                    terminal_id null, shift_id null, client_uuid uuid null,   -- معرّف الجهاز
-                    client_created_at timestamptz null, sold_at_rate_age_minutes int null,
-                    share_token text null, notes, posted_at, posted_by
-                    unique(company_id, client_uuid) where client_uuid not null    -- منع التكرار
-sales_invoice_lines invoice_id, line_no, item_id, item_unit_id, qty, unit_price, discount,
-                    tax_id, tax_amount, line_total, base_qty, weight_from_barcode bool
-sales_invoice_line_batches line_id, batch_id, base_qty      -- توزيع FEFO
+sales_quotes        company_id, branch_id, number ('QUOTE-<branch>-<000001>' عند الإنشاء), customer_id, quote_date, valid_until null,
+                    currency, price_list_id null, status ('draft','sent','accepted','rejected','converted'),
+                    invoice_discount, subtotal, discount_total, tax_total, total, notes, client_request_id null, request_hash
+                    unique(company_id, number); unique(company_id, client_request_id) where not null
+sales_quote_lines   company_id, quote_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price, gross,
+                    discount, header_discount, tax_id null, tax_rate null, tax_inclusive null, net, tax_amount, line_total
+sales_invoices      company_id, branch_id, warehouse_id, number null حتى الترحيل ('INV-<branch>-<000001>'), invoice_date null, due_date null,
+                    customer_id, price_list_id null, currency, exchange_rate null (يثبت عند الترحيل لفاتورة USD),
+                    invoice_discount, subtotal, discount_total, tax_total, total, total_base null,
+                    paid_amount, balance_due, change_amount (الباقي بالجنيه مقابل دفعة دولار),
+                    status ('draft','posted','cancelled'), origin ('backoffice','pos'), quote_id null,
+                    draft_payments jsonb null (مسودة فقط), notes, client_request_id null, request_hash, approved_by null,
+                    journal_entry_id, cogs_entry_id null, posted_at, posted_by, cancelled_at, cancelled_by, cancel_reason,
+                    reversal_entry_id, cogs_reversal_entry_id
+                    unique(company_id, number) where not null; unique(company_id, client_request_id) where not null; unique(company_id, quote_id)
+                    check: status <> 'posted' or paid_amount + balance_due = total
+                    -- أعمدة نقطة البيع (terminal_id, shift_id, client_uuid, client_created_at, sold_at_rate_age_minutes, share_token) تضيفها T004 Task 5+
+sales_invoice_lines company_id, invoice_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price, gross, discount,
+                    header_discount (حصة خصم الفاتورة بالسنت، أكبر باقٍ), tax_id null, tax_rate null, tax_inclusive null,
+                    net, tax_amount, line_total, batch_id null (الدفعة التي سمّاها المستخدم), weight_from_barcode bool
+sales_invoice_line_batches company_id, invoice_id, line_id, item_id, batch_id, base_qty      -- توزيع FEFO عند الترحيل
 sales_returns       نفس بنية الفاتورة + original_invoice_id null
 sales_return_lines  ... + original_line_id null
-document_payments   company_id, document_type ('sales_invoice','sales_return','purchase_invoice',...),
-                    document_id, method ('cash','bank','credit'), cash_account_id null,
-                    currency, amount, amount_base, reference, attachment_path
+document_payments   company_id, branch_id, document_type ('sales_invoice','sales_return','purchase_invoice','purchase_return'),
+                    document_id, line_no, method ('cash','bank','credit','cash_usd'), cash_account_id null (null تماماً لـ credit),
+                    currency, amount, rate, amount_base, change_amount, reference, attachment_path
+                    unique(company_id, document_type, document_id, line_no)   -- صفوف تُنشأ عند الترحيل فقط ولا تتغير
 ```
+
+- **فواتير المبيعات [قرار تقني، T004 Task 2]:** RLS مفعّلة ومفروضة على الجداول الستة بسياسة SELECT فقط ولا كتابة إلا عبر RPC (`sales_invoice_save_draft/post/cancel`, `sales_quote_save`, `sales_quote_to_invoice`). المسودة لا تحرّك مخزوناً ولا تأخذ رقماً؛ الترحيل يأخذ رقم `INV` ويقيّد قيد الإيراد (مصدر `sales_invoice`) وقيد التكلفة (مصدر `sales_invoice_cogs`) في معاملة واحدة. الإيراد يُقيَّد صافياً بعد الخصم. الفاتورة المرحّلة ومدفوعاتها لا تتغير إلا بالإلغاء (`status`/`cancel_*`/`*_reversal_entry_id`). `private.settlement_sales_invoices` مسجَّل في `private.settlement_sources` تحت `sales_invoice` فتُخصَّص السندات عليه، والفاتورة المسدَّدة لا تُلغى. لا يُرجع أي RPC تكلفة، و`cogs_entry_id` لمن يملك `inventory.cost.view` فقط.
+
 
 نقطة البيع:
 ```text

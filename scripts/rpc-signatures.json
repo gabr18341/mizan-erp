@@ -384,6 +384,36 @@
     "security_definer": true
   },
   {
+    "name": "sales_invoice_cancel",
+    "args": "p_company_id uuid, p_invoice_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_invoice_post",
+    "args": "p_company_id uuid, p_invoice_id uuid, p_approval jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_invoice_save_draft",
+    "args": "p_company_id uuid, p_invoice jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_quote_save",
+    "args": "p_company_id uuid, p_quote jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_quote_to_invoice",
+    "args": "p_company_id uuid, p_quote_id uuid",
+    "returns": "uuid",
+    "security_definer": true
+  },
+  {
     "name": "scale_barcode_parse",
     "args": "p_company_id uuid, p_barcode text",
     "returns": "jsonb",
