@@ -2747,8 +2747,10 @@ end $mz12_item_upsert$;
 -- count_date} when p_date is on or before the day (company zone) a POSTED count of the warehouse that covered the item (a line with a counted quantity: an
 -- uncounted line is skipped by the count post and adjusted nothing) was posted, the latest such count being named; and {line, field:'doc_date',
 -- code:'before_opening', opening_date} when p_date is before the date of an opening move of the item in the warehouse that was not undone. Called under the
--- item locks of the posting RPC (a count post takes them too), before the period check. Cost per call: one probe per line through stock_count_lines_item_batch_idx
--- and stock_counts (primary key), one through stock_moves_opening_item_idx; it runs only for back-dated documents.
+-- item locks of the posting RPC (a count post takes them too), before the period check. Cost per call: per line, the item's count lines through
+-- stock_count_lines_item_batch_idx (company, item) joined to stock_counts by its primary key and filtered on warehouse / status / posted_at (the partial
+-- index below lets the planner start from the warehouse's posted counts instead, whichever is cheaper), and one probe through stock_moves_opening_item_idx;
+-- it runs only for back-dated documents.
 create index stock_counts_posted_idx on public.stock_counts (company_id, warehouse_id, posted_at) where status = 'posted';
 create or replace function private.stock_doc_date_errors(p_company uuid, p_warehouse uuid, p_date date, p_lines jsonb)
 returns jsonb
@@ -3764,6 +3766,20 @@ begin
   v_derr := private.stock_doc_date_errors(p_company_id, v_doc.source_warehouse_id, v_date,
               (select coalesce(jsonb_agg(jsonb_build_object('line', l.line_no, 'item_id', l.item_id) order by l.line_no), '[]'::jsonb)
                  from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id));
+  if v_doc.auto_receive then
+    -- a same-branch send also receives: the destination warehouse takes the same back-dated transfer_in, so it is judged too. One error per (line, code):
+    -- when both warehouses refuse the same line for the same reason the one with the LATER day (count_date / opening_date) is kept (the source's on a tie);
+    -- a destination error carries warehouse_id (the destination), a source error has none (the shape of a send that is not auto-received is unchanged).
+    v_derr := (select coalesce(jsonb_agg(q.e order by (q.e ->> 'line')::int nulls first, q.e ->> 'code'), '[]'::jsonb)
+                 from (select distinct on (u.e ->> 'line', u.e ->> 'code') u.e
+                         from (select e, 0 as src from jsonb_array_elements(v_derr) e
+                               union all
+                               select e || jsonb_build_object('warehouse_id', v_doc.dest_warehouse_id), 1
+                                 from jsonb_array_elements(private.stock_doc_date_errors(p_company_id, v_doc.dest_warehouse_id, v_date,
+                                        (select coalesce(jsonb_agg(jsonb_build_object('line', l.line_no, 'item_id', l.item_id) order by l.line_no), '[]'::jsonb)
+                                           from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id))) e) u
+                        order by u.e ->> 'line', u.e ->> 'code', coalesce(u.e ->> 'count_date', u.e ->> 'opening_date') desc nulls last, u.src) q);
+  end if;
   if jsonb_array_length(v_derr) > 0 then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_derr)::text;
   end if;
@@ -4104,9 +4120,11 @@ begin
     v_date := v_doc.receive_date;
     -- O33: a back-dated document is refused, per line, on or before the day of the latest posted count that covered the item in the warehouse
     -- (before_count) and before its opening-stock date (before_opening); a date with no fiscal period is doc_date/no_fiscal_period
+    -- the line of an error is the 1-based position in the p_lines array, like every other error of this function
     v_derr := private.stock_doc_date_errors(p_company_id, v_doc.dest_warehouse_id, v_date,
-                (select coalesce(jsonb_agg(jsonb_build_object('line', l.line_no, 'item_id', l.item_id) order by l.line_no), '[]'::jsonb)
-                   from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id));
+                (select coalesce(jsonb_agg(jsonb_build_object('line', e.i, 'item_id', l.item_id) order by e.i), '[]'::jsonb)
+                   from jsonb_array_elements(v_arr) with ordinality e(v, i)
+                   join public.stock_transfer_lines l on l.company_id = p_company_id and l.transfer_id = v_doc.id and l.id = (e.v ->> 'line_id')::uuid));
     if jsonb_array_length(v_derr) > 0 then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_derr)::text;
     end if;

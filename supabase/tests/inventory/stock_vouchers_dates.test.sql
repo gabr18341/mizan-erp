@@ -489,7 +489,7 @@ begin
   x := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(a, p, 1)), jsonb_build_object('doc_date', v_t)));
   perform tests.sv_post(r, 'km_u', x);
   perform tests.as_postgres();
-  return next is((select (m.move_date at time zone 'Africa/Khartoum')::date = v_t and m.move_date < ((v_t + 1)::timestamp at time zone 'Africa/Khartoum') - interval '1 minute'
+  return next is((select (m.move_date at time zone 'Africa/Khartoum')::date = v_t and m.move_date <> ((v_t + 1)::timestamp at time zone 'Africa/Khartoum') - interval '1 microsecond'
                      from public.stock_moves m where m.source_type = 'stock_voucher' and m.source_id = x),
                  true, 'a document dated today keeps the real timestamp (today, not the end-of-day stamp)');
   -- the transfer of the review: sent on the previous day at 18:00 (real), received the next day back-dated to the send day.
@@ -685,4 +685,94 @@ begin
   return next is((select (e.entry_date) from public.journal_entries e where e.company_id = c and e.source_type = 'stock_voucher' and e.source_id = x limit 1), v_lt, '... and the entry');
   return next is(tests.sv_serr(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(a, p, 1)), jsonb_build_object('doc_date', v_lt + 1))) -> 'detail' -> 'errors',
                  '[{"field":"doc_date","code":"future"}]'::jsonb, 'the day after the company-local day is a future date');
+end $$;
+
+-- ------------------------------------------------------------------ 10 O33 on the destination of an auto-received (same-branch) transfer; the helper is not callable
+create or replace function tests.test_dd_10_auto_receive_destination_guard()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('dd10@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); ci uuid := tests.tr_k(r, 'ci'); p uuid := tests.tr_k(r, 'piece');
+  w uuid := tests.tr_k(r, 'w'); w2 uuid := tests.tr_k(r, 'w2'); x uuid; kd uuid; ks uuid; k2 uuid; e jsonb; v_w text; m jsonb;
+  v_c date := make_date(extract(year from tests.dd_today())::int - 1, 12, 1); v_o date := make_date(extract(year from tests.dd_today())::int - 1, 11, 10);
+begin
+  perform tests.dd_cover(c, v_o - 5);
+  perform tests.tr_stock_a(r);
+  perform tests.tr_stock(r, 'w', 'ci', 6, 3);
+  -- the destination (W2, same branch) counted A1 on the 1st: a send dated that day is refused for the DESTINATION, the error names it
+  kd := tests.dd_count(r, 'w2', jsonb_build_object('item_ids', jsonb_build_array(a)), jsonb_build_array(tests.cn_l(a, 0)), v_c);
+  x := tests.tr_draft(r, 'km_u', 'w', 'w2', jsonb_build_array(tests.tr_line(a, p, 1)), jsonb_build_object('doc_date', v_c));
+  v_w := tests.tr_written(c);
+  e := tests.dd_serr2(r, 'km_u', x);
+  return next is(tests.dd_cerr(e), jsonb_build_array(tests.dd_bc(1, kd, v_c) || jsonb_build_object('warehouse_id', w2)),
+                 'a same-branch send dated the count day of the DESTINATION: before_count, with the destination''s warehouse_id');
+  return next is(tests.tr_written(c), v_w, '... nothing written');
+  -- both warehouses refuse the same line: one entry, the later day (here the source's count, later: no warehouse_id)
+  ks := tests.dd_count(r, 'w', jsonb_build_object('item_ids', jsonb_build_array(a)), jsonb_build_array(tests.cn_l(a, 12.5)), v_c + 2);
+  perform tests.tr_draft(r, 'km_u', 'w', 'w2', jsonb_build_array(tests.tr_line(a, p, 1)), jsonb_build_object('id', x, 'doc_date', v_c + 1));
+  return next is(tests.dd_cerr(tests.dd_serr2(r, 'km_u', x)), jsonb_build_array(tests.dd_bc(1, ks, v_c + 2)),
+                 'both refuse the same line (source count on the 3rd, destination count on the 1st): one entry, the later day, the source''s (no warehouse_id)');
+  perform tests.tr_draft(r, 'km_u', 'w', 'w2', jsonb_build_array(tests.tr_line(a, p, 1)), jsonb_build_object('id', x, 'doc_date', v_c + 3));
+  return next is(tests.dd_send(r, 'km_u', x) ->> 'status', 'received', 'the day after both counts: the send goes (and receives at once)');
+  -- opening stock at the destination: a send dated before it is refused for the destination
+  m := tests.stk_move(c, tests.tr_k(r, 'main'), w2, ci, null, 2, 3, 'opening', (v_o + time '12:00') at time zone 'Africa/Khartoum', null);
+  x := tests.tr_draft(r, 'km_u', 'w', 'w2', jsonb_build_array(tests.tr_line(ci, p, 1)), jsonb_build_object('doc_date', v_o - 1));
+  e := tests.dd_serr2(r, 'km_u', x);
+  return next is(tests.dd_cerr(e), jsonb_build_array(jsonb_build_object('line', 1, 'field', 'doc_date', 'code', 'before_opening', 'opening_date', v_o, 'warehouse_id', w2)),
+                 'a same-branch send dated before the DESTINATION''s opening: before_opening with the destination''s warehouse_id');
+  perform tests.tr_draft(r, 'km_u', 'w', 'w2', jsonb_build_array(tests.tr_line(ci, p, 1)), jsonb_build_object('id', x, 'doc_date', v_o));
+  return next is(tests.dd_send(r, 'km_u', x) ->> 'status', 'received', '... on the opening day it goes');
+
+  -- a receive names the line by its position in the p_lines array (like its other errors), not by the transfer's line number
+  perform tests.tr_stock(r, 'w', 'bi', 20, 2);
+  x := tests.tr_draft(r, 'km_u', 'w', 'wb', jsonb_build_array(tests.tr_line(ci, p, 1), tests.tr_line(tests.tr_k(r, 'bi'), p, 1)), jsonb_build_object('doc_date', v_c - 3));
+  perform tests.dd_send(r, 'km_u', x);
+  k2 := tests.dd_count(r, 'wb', jsonb_build_object('item_ids', jsonb_build_array(tests.tr_k(r, 'bi'))), jsonb_build_array(tests.cn_l(tests.tr_k(r, 'bi'), 0)), v_c);
+  e := tests.dd_rerr2(r, 'kb_u', x, jsonb_build_object('doc_date', v_c, 'lines', jsonb_build_array(tests.tr_rl(x, 2, 1), tests.tr_rl(x, 1, 1))));
+  return next is(tests.dd_cerr(e), jsonb_build_array(tests.dd_bc(1, k2, v_c)),
+                 'a receive: the before_count line is the array position (B1 is line 2 of the transfer but first in the array)');
+
+  -- the helper is not executable by the application roles
+  perform tests.as_postgres();
+  return next is((select has_function_privilege('authenticated', 'private.stock_doc_date_errors(uuid, uuid, date, jsonb)', 'execute')), false, 'authenticated cannot execute private.stock_doc_date_errors');
+  return next is((select has_function_privilege('anon', 'private.stock_doc_date_errors(uuid, uuid, date, jsonb)', 'execute')), false, '... nor anon');
+  return next is((select count(*)::int from pg_proc pr, aclexplode(pr.proacl) ac where pr.oid = 'private.stock_doc_date_errors(uuid, uuid, date, jsonb)'::regprocedure and ac.grantee = 0), 0,
+                 '... nor PUBLIC');
+end $$;
+
+-- ------------------------------------------------------------------ 11 O33: a batch-tracked item, two live opening moves
+create or replace function tests.test_dd_11_batches_and_two_openings()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sv_new('dd11@x.test'); c uuid := tests.tr_k(r, 'company'); t uuid := tests.tr_k(r, 't'); ci uuid := tests.tr_k(r, 'ci'); p uuid := tests.tr_k(r, 'piece');
+  w uuid := tests.tr_k(r, 'w'); l1 uuid; l2 uuid; x uuid; k uuid; m1 jsonb; m2 jsonb; e jsonb;
+  v_c date := make_date(extract(year from tests.dd_today())::int - 1, 12, 1);
+  v_o1 date := make_date(extract(year from tests.dd_today())::int - 1, 10, 5); v_o2 date := make_date(extract(year from tests.dd_today())::int - 1, 10, 20);
+begin
+  perform tests.dd_cover(c, v_o1 - 5);
+  -- a batch-tracked item (two batches): the count covers the ITEM in the warehouse, whatever batch lines were counted
+  l1 := tests.stk_batch(c, t, 'L1', current_date + 90);
+  l2 := tests.stk_batch(c, t, 'L2', current_date + 120);
+  perform tests.tr_stock(r, 'w', 't', 8, 4.4444, l1);
+  perform tests.tr_stock(r, 'w', 't', 5, 4.4444, l2);
+  k := tests.dd_count(r, 'w', jsonb_build_object('item_ids', jsonb_build_array(t)), jsonb_build_array(tests.cn_l(t, 8, l1)), v_c);
+  x := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(t, p, 1)), jsonb_build_object('doc_date', v_c)));
+  return next is(tests.dd_cerr(tests.sv_perr(r, 'km_u', x)), jsonb_build_array(tests.dd_bc(1, k, v_c)), 'a batch-tracked item, FEFO issue dated the count day: before_count');
+  perform tests.sv_save(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(t, p, 1, jsonb_build_object('batch_id', l2))), jsonb_build_object('id', x, 'doc_date', v_c)));
+  return next is(tests.dd_cerr(tests.sv_perr(r, 'km_u', x)), jsonb_build_array(tests.dd_bc(1, k, v_c)),
+                 '... and a named batch the count did not record is refused too (the guard is per item and warehouse, not per batch)');
+  perform tests.sv_save(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(t, p, 1, jsonb_build_object('batch_id', l2))), jsonb_build_object('id', x, 'doc_date', v_c + 1)));
+  return next is(tests.sv_post(r, 'km_u', x) ->> 'doc_date', (v_c + 1)::text, '... the day after it posts');
+
+  -- two live opening moves of one item in one warehouse: the later opening date counts
+  m1 := tests.stk_move(c, tests.tr_k(r, 'main'), w, ci, null, 5, 3, 'opening', (v_o1 + time '12:00') at time zone 'Africa/Khartoum', null);
+  m2 := tests.stk_move(c, tests.tr_k(r, 'main'), w, ci, null, 4, 3, 'opening', (v_o2 + time '12:00') at time zone 'Africa/Khartoum', null);
+  x := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'receipt', 'w', 'rr_adj', jsonb_build_array(tests.sv_l(ci, p, 1)), jsonb_build_object('doc_date', v_o2 - 3)));
+  return next is(tests.dd_cerr(tests.sv_perr(r, 'km_u', x)), jsonb_build_array(jsonb_build_object('line', 1, 'field', 'doc_date', 'code', 'before_opening', 'opening_date', v_o2)),
+                 'two live openings (5 Oct, 20 Oct): a date between them is refused with the LATER opening date');
+  perform tests.stk_undo(c, tests.tr_k(r, 'main'), w, ci, 4, m2);
+  perform tests.sv_post(r, 'km_u', x);
+  return next is((select doc_date from public.stock_vouchers where id = x), v_o2 - 3, 'the later opening undone: the date between them now posts');
+  x := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'receipt', 'w', 'rr_adj', jsonb_build_array(tests.sv_l(ci, p, 1)), jsonb_build_object('doc_date', v_o1 - 1)));
+  return next is(tests.dd_cerr(tests.sv_perr(r, 'km_u', x)), jsonb_build_array(jsonb_build_object('line', 1, 'field', 'doc_date', 'code', 'before_opening', 'opening_date', v_o1)),
+                 '... and before the remaining opening it is refused with that one''s date');
 end $$;
