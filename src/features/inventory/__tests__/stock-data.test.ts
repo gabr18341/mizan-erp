@@ -197,6 +197,13 @@ describe("stockService payloads", () => {
     expect(await svc(repoWith({ countCancel: nd("cancelled") })).cancelCount({ companyId: C, countId: T, reason: undefined })).toMatchObject({ ok: true });
     expect(await svc(repoWith({ openingStockUndo: nd("undone") })).undoOpening({ companyId: C, openingId: T, reason: "x" })).toMatchObject({ ok: true, data: { alreadyDone: true } });
   });
+  it("a retried write-off cancel that finds the draft already cancelled is done, a posted one stays a refusal (final fix wave, UI minor 8)", async () => {
+    const nd = (status: string) => vi.fn(async () => ({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status } }));
+    expect(await svc(repoWith({ adjustmentCancel: nd("cancelled") })).cancelAdjustment({ companyId: C, adjustmentId: T, reason: undefined }))
+      .toMatchObject({ ok: true, data: { id: T, status: "cancelled", alreadyDone: true } });
+    expect(await svc(repoWith({ adjustmentCancel: nd("posted") })).cancelAdjustment({ companyId: C, adjustmentId: T, reason: undefined }))
+      .toMatchObject({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { status: "posted" } });
+  });
   it("count record sends the object form with its request id; counted quantities stay text", async () => {
     const r = repoWith();
     await svc(r).recordCount({ companyId: C, countId: T, requestId: "rq", lines: [{ itemId: "i", countedQty: "0" }, { itemId: "j", batchId: "b", countedQty: "12.5" }] });
