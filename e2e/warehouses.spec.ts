@@ -55,7 +55,7 @@ test.describe("warehouses: list", () => {
   test("no warehouses: the page invites adding one", async ({ page }) => {
     await page.goto(`${P}?empty=1`);
     await expect(page.getByText("لا مخازن بعد — أضف مخزنك الأول")).toBeVisible();
-    await expect(page.getByRole("button", { name: "إضافة مخزن" })).toHaveCount(2); // the page's button and the empty state's
+    await expect(page.getByRole("button", { name: "إضافة مخزن" })).toHaveCount(1); // one button: the empty state's (M1)
   });
 });
 
@@ -106,6 +106,49 @@ test.describe("warehouses: add and edit", () => {
     await expect(page.getByRole("dialog").getByText(/المخزن الموقوف لا يكون افتراضياً للبيع/)).toBeVisible();
     await page.goto(`${P}?error=row`);
     await expect(page.getByRole("alert").filter({ hasText: "لا يُوقَف المخزن الافتراضي للبيع" })).toBeVisible();
+  });
+});
+
+test.describe("warehouses: stop refusals and the edit dialog fixes", () => {
+  test("stopping a warehouse that holds stock: the sentence says what to do, as plain Arabic", async ({ page }) => {
+    await page.goto(`${P}?error=stock`);
+    const alert = page.getByRole("alert").filter({ hasText: "رصيد أصناف" });
+    await expect(alert).toContainText("انقل الرصيد بتحويل أو صحّحه بجرد ثم أوقفه");
+    await expect(alert).not.toContainText("has_stock");
+  });
+
+  test("stopping a warehouse with open documents lists the documents", async ({ page }) => {
+    await page.goto(`${P}?error=docs`);
+    await expect(page.getByRole("alert").filter({ hasText: "مستندات مفتوحة" })).toContainText("TRF-MAIN-0007, ADJ-MAIN-0012");
+  });
+
+  test("a stale refusal is cleared when the person starts another action (M2)", async ({ page }) => {
+    await page.goto(`${P}?error=stock`);
+    const alert = page.getByRole("alert").filter({ hasText: "رصيد أصناف" });
+    await expect(alert).toBeVisible();
+    await clickHydrated(page.getByTestId("warehouse-BACK").getByRole("button", { name: /^عدّل/ }));
+    await expect(page.getByRole("dialog", { name: "تعديل المخزن" })).toBeVisible();
+    await expect(alert).toHaveCount(0);
+  });
+
+  test("the edit dialog warns near the default checkbox, and un-ticking the default shows the server's sentence on it", async ({ page }) => {
+    await page.goto(`${P}?editing=MAIN&error=required`);
+    const dialog = page.getByRole("dialog", { name: "تعديل المخزن" });
+    await expect(dialog.getByText(/هذا هو المخزن الافتراضي للبيع في فرعه/)).toBeVisible();
+    await expect(dialog.getByRole("alert").first()).toBeVisible();
+  });
+
+  test("the warning is not shown for a warehouse that is not the default", async ({ page }) => {
+    await page.goto(`${P}?editing=BACK`);
+    await expect(page.getByRole("dialog").getByText(/هذا هو المخزن الافتراضي للبيع في فرعه/)).toHaveCount(0);
+  });
+
+  test("saving an edit with nothing changed just closes the dialog (M3)", async ({ page }) => {
+    await page.goto(`${P}?editing=BACK`);
+    const dialog = page.getByRole("dialog", { name: "تعديل المخزن" });
+    await clickHydrated(dialog.getByRole("button", { name: "احفظ" }));
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText("سجّل دخولك ثم أعد المحاولة")).toHaveCount(0);
   });
 });
 

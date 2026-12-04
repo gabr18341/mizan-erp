@@ -308,6 +308,8 @@ export const platformRepo = {
         stockCountPost: has.has("inventory.count.post"),
         stockAdjust: has.has("inventory.adjust"),
         stockOpening: has.has("inventory.opening"),
+        stockVoucher: has.has("inventory.voucher"),
+        stockVoucherPost: has.has("inventory.voucher.post"),
       },
       ...(perms.error ? { permissionsUnavailable: true as const } : {}),
     };

@@ -134,4 +134,24 @@ describe("error sentences the warehouses screen shows", () => {
     expect(errorMessage(t, { ok: false, code: "INSUFFICIENT_PERMISSION" })).toBe(ar.errors.INSUFFICIENT_PERMISSION);
     expect(errorMessage(t, { ok: false, code: "BRANCH_OUT_OF_SCOPE" })).toBe(ar.errors.BRANCH_OUT_OF_SCOPE);
   });
+
+  it("stopping a warehouse that holds stock or has open documents says why and what to do (the documents are listed)", () => {
+    for (const [loc, msgs] of [["ar", ar], ["en", en]] as const) {
+      const t = translator(loc);
+      const stock = { ok: false as const, code: "IN_USE" as const, detail: { field: "is_active", reason: "has_stock" } };
+      const docs = { ok: false as const, code: "IN_USE" as const, detail: { field: "is_active", reason: "open_documents", documents: ["TRF-1", "ADJ-2"] } };
+      expect(errorMessage(t, stock)).toBe(msgs.errors.inUse.is_active.has_stock);
+      expect(errorMessage(t, docs)).toContain("TRF-1, ADJ-2");
+      expect(errorMessage(t, docs)).not.toContain("open_documents");
+    }
+  });
+
+  it("un-ticking the default (is_default_sales required) has its own sentence in the banner and on the field", () => {
+    const required = { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "is_default_sales", code: "required" }] } };
+    for (const [loc, msgs] of [["ar", ar], ["en", en]] as const) {
+      const t = translator(loc);
+      expect(errorMessage(t, required)).toBe(msgs.errors.form.is_default_sales.required);
+      expect(fieldMessage(t, "is_default_sales", "required")).toBe(msgs.errors.fieldAt.is_default_sales.required);
+    }
+  });
 });

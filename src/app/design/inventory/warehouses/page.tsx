@@ -19,7 +19,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 /**
  * The warehouses screen with sample data. ?as=store: a storekeeper limited to the Khartoum branch, who reads only (no settings.manage);
  * ?branch= the shell's current branch; ?empty=1 no warehouses; ?adding=1 the add dialog open; ?editing=<code> the edit dialog open;
- * ?error=duplicate|inactive the dialog shows that refusal; ?error=row shows the refusal of stopping the default warehouse in the page.
+ * ?error=duplicate|inactive the dialog shows that refusal; ?error=row shows the refusal of stopping the default warehouse in the page, ?error=stock|docs the refusal of stopping a warehouse that holds stock / has open documents, ?error=required (with ?editing=MAIN) the refusal of un-ticking the default.
  */
 export default function WarehousesPreview({ searchParams }: PageProps<"/design/inventory/warehouses">) {
   return <Suspense fallback={null}><DesignGate><Body searchParams={searchParams} /></DesignGate></Suspense>;
@@ -38,8 +38,11 @@ async function Body({ searchParams }: { searchParams: Promise<Sp> }) {
   const preview: WarehousesPreview = {
     adding: sp.adding === "1",
     editing: sp.editing ? target?.id : undefined,
-    dialogError: error === "duplicate" ? fail("DUPLICATE", { field: "code" }) : error === "inactive" ? fail("VALIDATION_FAILED", { errors: [{ field: "is_default_sales", code: "inactive" }] }) : undefined,
-    rowError: error === "row" ? fail("VALIDATION_FAILED", { errors: [{ field: "is_default_sales", code: "inactive" }] }) : undefined,
+    dialogError: error === "duplicate" ? fail("DUPLICATE", { field: "code" }) : error === "inactive" ? fail("VALIDATION_FAILED", { errors: [{ field: "is_default_sales", code: "inactive" }] })
+      : error === "required" ? fail("VALIDATION_FAILED", { errors: [{ field: "is_default_sales", code: "required" }] }) : undefined,
+    rowError: error === "row" ? fail("VALIDATION_FAILED", { errors: [{ field: "is_default_sales", code: "inactive" }] })
+      : error === "stock" ? fail("IN_USE", { field: "is_active", reason: "has_stock" })
+      : error === "docs" ? fail("IN_USE", { field: "is_active", reason: "open_documents", documents: ["TRF-MAIN-0007", "ADJ-MAIN-0012"] }) : undefined,
   };
   return (
     <AppShell data={shell} rate={sampleRate}>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WarehouseRow } from "@/types/platform";
-import { CODE_PATTERN, groupByBranch, isDuplicateCode } from "../warehouses-model";
+import { changedWarehouseFields, CODE_PATTERN, groupByBranch, isDuplicateCode } from "../warehouses-model";
 
 const branch = (id: string, nameAr: string, isActive = true) => ({ id, code: id.toUpperCase(), nameAr, nameEn: null, isActive });
 const wh = (id: string, branchId: string, over: Partial<WarehouseRow> = {}): WarehouseRow =>
@@ -45,5 +45,23 @@ describe("CODE_PATTERN", () => {
     const re = new RegExp(`^${CODE_PATTERN}$`);
     for (const ok of ["W1", "KH-2", "main_store", "A".repeat(20)]) expect(re.test(ok)).toBe(true);
     for (const bad of ["", "a b", "مخزن", "A".repeat(21), "a.b"]) expect(re.test(bad)).toBe(false);
+  });
+});
+
+describe("changedWarehouseFields (M3: an edit sends only what changed)", () => {
+  const row = { code: "MAIN", nameAr: "المخزن الرئيسي", nameEn: "Main store" as string | null, isDefaultSales: true, isActive: true };
+  const same = { code: "MAIN", nameAr: "المخزن الرئيسي", nameEn: "Main store", isDefaultSales: true, isActive: true };
+
+  it("nothing typed differently sends nothing", () => {
+    expect(changedWarehouseFields(row, same)).toEqual({});
+  });
+  it("only the changed field is sent (a stale snapshot cannot take back another session's change to the others)", () => {
+    expect(changedWarehouseFields(row, { ...same, nameAr: "المخزن الأول" })).toEqual({ nameAr: "المخزن الأول" });
+    expect(changedWarehouseFields(row, { ...same, isActive: false })).toEqual({ isActive: false });
+    expect(changedWarehouseFields({ ...row, isDefaultSales: false }, { ...same, isDefaultSales: true })).toEqual({ isDefaultSales: true });
+  });
+  it("trims, and an emptied English name is sent as null; an absent one stays unchanged", () => {
+    expect(changedWarehouseFields(row, { ...same, code: " MAIN ", nameEn: "  " })).toEqual({ nameEn: null });
+    expect(changedWarehouseFields({ ...row, nameEn: null }, { ...same, nameEn: "" })).toEqual({});
   });
 });

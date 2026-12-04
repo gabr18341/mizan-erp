@@ -20,7 +20,7 @@ import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import type { ActionResult } from "@/lib/actions/result";
 import type { BranchRow, WarehouseRow } from "@/types/platform";
 import { upsertWarehouseAction } from "../actions";
-import { CODE_PATTERN, groupByBranch, isDuplicateCode } from "./warehouses-model";
+import { changedWarehouseFields, CODE_PATTERN, groupByBranch, isDuplicateCode } from "./warehouses-model";
 
 type BranchRef = Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive">;
 type Editing = { kind: "new"; branchId: string } | { kind: "edit"; row: WarehouseRow };
@@ -54,6 +54,8 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   const groups = groupByBranch(branches, warehouses, current);
   const activeBranches = branches.filter((b) => b.isActive);
   const canAdd = canManage && activeBranches.length > 0;
+  // with no warehouse at all the empty state carries the one add button (M1: never two)
+  const emptyCompany = warehouses.length === 0 && !current;
   const rowError = rowResult ? message(rowResult) : rowForm.error;
 
   async function patch(w: WarehouseRow, body: { isActive?: boolean; isDefaultSales?: boolean }, done: string) {
@@ -64,24 +66,24 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
     if (res?.ok) { setNotice(done); router.refresh(); }
   }
 
-  const startAdd = (branchId: string) => { setNotice(null); setEditing({ kind: "new", branchId }); };
+  const startAdd = (branchId: string) => { setNotice(null); setRowResult(undefined); setEditing({ kind: "new", branchId }); };
   const nameOfWarehouse = (w: WarehouseRow) => (locale === "en" && w.nameEn ? w.nameEn : w.nameAr);
 
   return (
     <Stack gap="lg">
       <LiveStatus>{notice}</LiveStatus>
       <ErrorAlert error={rowError} />
-      {canAdd && defaultBranch ? <div><Button variant="primary" onClick={() => startAdd(defaultBranch)}>{t("add")}</Button></div> : null}
+      {canAdd && defaultBranch && !emptyCompany ? <div><Button variant="primary" onClick={() => startAdd(defaultBranch)}>{t("add")}</Button></div> : null}
       {current ? <Text variant="meta">{t("currentBranchNote")}</Text> : null}
       {!canManage ? <Text variant="meta">{t("readOnly")}</Text> : null}
-      {warehouses.length === 0 && !current ? (
+      {emptyCompany ? (
         <Card>
           <EmptyState action={canAdd && defaultBranch ? <div><Button variant="primary" onClick={() => startAdd(defaultBranch)}>{t("add")}</Button></div> : undefined}>
             {canManage ? t("emptyManage") : t("empty")}
           </EmptyState>
         </Card>
       ) : null}
-      {warehouses.length === 0 && !current ? null : groups.map(({ branch, warehouses: list }) => (
+      {emptyCompany ? null : groups.map(({ branch, warehouses: list }) => (
         <Card key={branch.id} data-testid={`branch-${branch.id}`}>
           <Stack>
             <Heading>{branchName(branch)}{branch.isActive ? null : <> <Tag>{t("branchInactive")}</Tag></>}</Heading>
@@ -105,7 +107,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
                     key: "actions", header: t("actions"), kind: "actions", hidden: !canManage,
                     cell: (w) => (
                       <>
-                        <Button variant="ghost" onClick={() => { setNotice(null); setEditing({ kind: "edit", row: w }); }}>{t("edit")}<SrOnly> {w.nameAr}</SrOnly></Button>
+                        <Button variant="ghost" onClick={() => { setNotice(null); setRowResult(undefined); setEditing({ kind: "edit", row: w }); }}>{t("edit")}<SrOnly> {w.nameAr}</SrOnly></Button>
                         {w.isActive && !w.isDefaultSales ? (
                           <Button variant="ghost" disabled={rowForm.pending} onClick={() => patch(w, { isDefaultSales: true }, t("madeDefault", { name: nameOfWarehouse(w) }))}>
                             {t("setDefault")}<SrOnly> {w.nameAr}</SrOnly>
@@ -128,7 +130,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
           key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.branchId}` : editing.row.id}
           companyId={companyId} editing={editing} branches={activeBranches} branchName={branchName} preview={preview}
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); setNotice(t("saved")); router.refresh(); }}
+          onSaved={() => { setEditing(null); setRowResult(undefined); setNotice(t("saved")); router.refresh(); }}
         />
       ) : null}
     </Stack>
@@ -170,11 +172,13 @@ function WarehouseDialog({ companyId, editing, branches, branchName, onClose, on
     setLocal(problems);
     if (Object.keys(problems).length > 0) return;
     setResult(undefined);
-    const res = await form.submit({
-      companyId, ...(row ? { id: row.id } : { branchId }), code: code.trim(), nameAr: nameAr.trim(),
-      nameEn: row ? (nameEn.trim() === "" ? null : nameEn.trim()) : nameEn.trim() || undefined,
-      isDefaultSales, isActive,
-    });
+    const typed = { code, nameAr, nameEn, isDefaultSales, isActive };
+    // an edit sends only the changed fields (M3); nothing changed = nothing to send
+    const changes = row ? changedWarehouseFields(row, typed) : null;
+    if (row && changes && Object.keys(changes).length === 0) { onClose(); return; }
+    const res = await form.submit(row
+      ? { companyId, id: row.id, ...changes }
+      : { companyId, branchId, code: code.trim(), nameAr: nameAr.trim(), nameEn: nameEn.trim() || undefined, isDefaultSales, isActive });
     setResult(res);
     if (res?.ok) onSaved();
   }
@@ -195,6 +199,7 @@ function WarehouseDialog({ companyId, editing, branches, branchName, onClose, on
       <CodeInput label={t("nameEn")} value={nameEn} onChange={(ev) => setNameEn(ev.target.value)} maxLength={120} error={fields.nameEn} />
       <Checkbox label={t("isDefaultSales")} checked={isDefaultSales} onChange={(ev) => setIsDefaultSales(ev.target.checked)} error={fields.isDefaultSales} />
       <Text variant="meta">{t("defaultHint")}</Text>
+      {row?.isDefaultSales ? <Alert tone="info">{t("defaultWarning")}</Alert> : null}
       <Checkbox label={t("isActive")} checked={isActive} onChange={(ev) => setIsActive(ev.target.checked)} error={fields.isActive} />
       {isActive ? null : <Alert tone="info">{t("inactiveHint")}</Alert>}
     </FormDialog>
