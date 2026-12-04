@@ -23,15 +23,14 @@ export async function VoucherListPage({ companyId, sp, direction }: { companyId:
   const loaded = await stockCtx(companyId, sp, "vouchers");
   if (!loaded) return <NoPermission />;
   const tab = tabOf(sp, ["drafts", "posted", "all"] as const, "drafts");
-  const w = Array.isArray(sp.warehouse) ? sp.warehouse[0] : sp.warehouse;
-  const [res, warehouses] = await Promise.all([
-    stockService.vouchers(companyId, { direction, status: TAB_STATUS[tab], branchId: loaded.ctx.branch ?? undefined, warehouseId: w && isUuid(w) ? w : undefined, limit: STOCK_LIST_CAP }),
-    stockService.warehouses(companyId),
-  ]);
-  if (!res.ok) return refused(res);
-  // the filter offers the warehouses of the current branch (all of them when none is chosen)
+  const asked = Array.isArray(sp.warehouse) ? sp.warehouse[0] : sp.warehouse;
+  const warehouses = await stockService.warehouses(companyId);
+  // the filter offers the warehouses of the current branch (all of them when none is chosen); with fewer than two it is hidden, and then a ?warehouse= in the URL is ignored
   const offered = warehouses.filter((x) => !loaded.ctx.branch || x.branchId === loaded.ctx.branch);
-  return <VoucherListView ctx={loaded.ctx} direction={direction} list={res.data} tab={tab} warehouses={offered} warehouseId={w && isUuid(w) ? w : ""} />;
+  const w = offered.length > 1 && asked && offered.some((x) => x.id === asked) ? asked : undefined;
+  const res = await stockService.vouchers(companyId, { direction, status: TAB_STATUS[tab], branchId: loaded.ctx.branch ?? undefined, warehouseId: w, limit: STOCK_LIST_CAP });
+  if (!res.ok) return refused(res);
+  return <VoucherListView ctx={loaded.ctx} direction={direction} list={res.data} tab={tab} warehouses={offered} warehouseId={w ?? ""} />;
 }
 
 export async function VoucherNewPage({ companyId, sp, direction }: { companyId: string; sp: Sp; direction: VoucherDirection }) {

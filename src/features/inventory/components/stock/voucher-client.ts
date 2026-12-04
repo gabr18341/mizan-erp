@@ -9,7 +9,7 @@ import type { DocErrors } from "./doc-client";
 import { planMessages, voucherErrorPlan } from "./voucher-model";
 import type { PlanCtx } from "./voucher-model";
 
-export type VoucherErrors = DocErrors & { quiet?: "notDraft" };
+export type VoucherErrors = DocErrors & { quiet?: "notDraft"; genericForm?: boolean };
 
 export function useVoucherErrors(base: { costVisible: boolean }) {
   const te = useTranslations("errors");

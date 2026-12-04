@@ -3,7 +3,7 @@ import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
 import { fail } from "@/lib/actions/result";
 import {
-  costColumnShown, dialogRefusals, entryCost, HEADER_ERRORS, LINE_ERRORS, mulRound, planMessages, VOUCHER_MESSAGE_KEYS, voucherErrorPlan, voucherLinePayloads, voucherSignature,
+  costColumnShown, dialogRefusals, entryCost, GENERIC_BANNERS, HEADER_ERRORS, LINE_ERRORS, mulRound, planMessages, VOUCHER_MESSAGE_KEYS, voucherErrorPlan, voucherLinePayloads, voucherSignature,
 } from "../components/stock/voucher-model";
 import type { PlanCtx, VoucherLineDraft } from "../components/stock/voucher-model";
 
@@ -216,5 +216,22 @@ describe("every refusal of posting (sv-a-report §4) reaches the dialog as its o
   it("a refused reason or warehouse is listed in the dialog even when it is the only refusal", () => {
     const view = planMessages(voucherErrorPlan(fail("VALIDATION_FAILED", { errors: [{ field: "reason_id", code: "account_not_mapped" }] }), ctx), (m) => say(ar, m));
     expect(dialogRefusals(view, (n) => `السطر ${n}`)).toEqual([ar.errors.voucher.header.reason_id.account_not_mapped]);
+  });
+});
+
+describe("the generic banner is not shown above a specific refusal", () => {
+  it("only the «check the marked fields» banners are generic", () => {
+    expect([...GENERIC_BANNERS].sort()).toEqual(["VALIDATION_FAILED", "voucher.fixLines"]);
+  });
+});
+
+describe("planMessages marks a banner that is only generic", () => {
+  const ctx: PlanCtx = { costVisible: true, itemNames: {}, lines: [], day: (d) => d };
+  it("a header refusal alone has a generic banner; a specific one has none", () => {
+    const hdr = planMessages(voucherErrorPlan(fail("VALIDATION_FAILED", { errors: [{ field: "reason_id", code: "account_not_mapped" }] }), ctx), (m) => m.key);
+    expect(hdr.genericForm).toBe(true);
+    expect(Object.keys(hdr.fields)).toEqual(["reason_id"]);
+    const period = planMessages(voucherErrorPlan(fail("PERIOD_CLOSED", { date: "2026-11-30" }), ctx), (m) => m.key);
+    expect(period.genericForm).toBeUndefined();
   });
 });

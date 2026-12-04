@@ -69,8 +69,10 @@ export function VoucherActions({ companyId, doc, lines, canDraft, canPost, costV
         // not a draft any more (posted or cancelled by someone else, or by this very request): close quietly and read the page again
         if (plan.quiet) { setDialog(null); setNotice(t("changedMeanwhile")); router.refresh(); return; }
         // the reasons the posting was refused are shown with their lines named (the dialog shows the lines)
-        setError(plan.form);
-        setLineErrors(refusals(plan));
+        const specific = refusals(plan);
+        // the generic «check the marked fields» banner is only for when nothing specific is listed under it
+        setError(specific.length > 0 && plan.genericForm ? null : plan.form);
+        setLineErrors(specific);
         return;
       }
       if (!res) { setError(plan.form); return; }

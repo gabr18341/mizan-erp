@@ -229,16 +229,21 @@ const ERROR_CODE_KEYS = new Set([
 ]);
 
 /** A plan as the messages the screen shows (`say` = the translator of the `errors` namespace); shared by the client hook and the design previews. */
-export type VoucherErrorsView = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; rows: Record<number, Record<string, string>>; quiet?: "notDraft" };
+export type VoucherErrorsView = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; rows: Record<number, Record<string, string>>; quiet?: "notDraft";
+  /** the banner only says «check the marked fields» (never shown above a specific sentence) */ genericForm?: boolean };
 export function planMessages(plan: VoucherErrorPlan, say: (m: Msg) => string): VoucherErrorsView {
   return {
     form: plan.form ? say(plan.form) : null,
     fields: Object.fromEntries(Object.entries(plan.fields).map(([k, m]) => [k, say(m)])),
     lines: Object.fromEntries(Object.entries(plan.lines).map(([n, ms]) => [Number(n), ms.map(say).join(" · ")])),
     rows: {},
+    ...(plan.form && GENERIC_BANNERS.has(plan.form.key) ? { genericForm: true } : {}),
     ...(plan.quiet ? { quiet: plan.quiet } : {}),
   };
 }
+
+/** the banners that only say «check the marked fields»: not shown above a specific sentence */
+export const GENERIC_BANNERS = new Set(["VALIDATION_FAILED", "voucher.fixLines"]);
 
 /**
  * What the post dialog lists under its banner: the header refusals (warehouse, reason, note: the editor marks them too when it is open)

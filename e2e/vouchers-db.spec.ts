@@ -188,18 +188,27 @@ test.describe("stock vouchers with the database", () => {
     expect(await responses()).not.toMatch(/73,?502|7,?350/);
   });
 
-  test("a voucher refused at posting says why in Arabic and stays a draft (more than the balance)", async ({ page }) => {
+  test("negative stock off: a voucher for more than the balance is refused at posting with the stock sentence on its line, stays a draft, and moves nothing", async ({ page }) => {
     test.setTimeout(240_000);
     const w = await world(page);
-    await w.db.rpc("set_negative_stock_allowed", { p_company_id: w.companyId, p_allowed: false }).then(() => undefined, () => undefined);
+    // the setting is companies.settings.allow_negative_stock, written through company_update_settings (owner session)
+    const set = await w.db.rpc("company_update_settings", { p_company_id: w.companyId, p_settings: { allow_negative_stock: false } });
+    if (set.error) throw new Error(`company_update_settings: ${set.error.message}`);
     await page.goto(`${w.url}/inventory/issue-vouchers/new`);
     await addLine(page, w.code, "500");
     await clickHydrated(page.getByRole("button", { name: "احفظ المسودة" }));
     await expect(page).toHaveURL(/\/inventory\/issue-vouchers\/[0-9a-f-]{36}/, { timeout: 20_000 });
     await clickHydrated(page.getByRole("button", { name: "رحّل إذن الصرف" }));
-    await page.getByRole("dialog").getByRole("button", { name: "رحّل إذن الصرف" }).click();
-    // either the stock refusal on the line (negative stock off) or a posted voucher with the shortage warning: never a raw code
-    await expect(page.getByRole("dialog").or(page.getByText("رُحِّل الإذن."))).toBeVisible({ timeout: 20_000 });
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "رحّل إذن الصرف" }).click();
+    await expect(dialog.getByText(/السطر 1: الرصيد لا يكفي: المتاح 50 والمطلوب 500/)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("رُحِّل الإذن.")).toHaveCount(0);
     expect(await page.locator("body").innerText()).not.toMatch(/INSUFFICIENT_STOCK|VALIDATION_FAILED/);
+    // still a draft; the balance is untouched
+    await dialog.getByRole("button", { name: "ارجع" }).click();
+    await expect(page.getByText("مسودة", { exact: true }).first()).toBeVisible();
+    await page.goto(`${w.url}/inventory/reports/balances`);
+    const row = page.getByRole("row").filter({ has: page.getByText(w.code, { exact: true }) });
+    await expect(row.getByRole("cell", { name: "50 حبة", exact: true }).first()).toBeVisible({ timeout: 20_000 });
   });
 });
