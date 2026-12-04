@@ -5,8 +5,9 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { ItemPicker } from "@/components/ui/ItemPicker";
+import { DateInput } from "@/components/ui/DateInput";
 import { QuantityInput } from "@/components/ui/QuantityInput";
-import { Select, TextInput } from "@/components/ui/inputs";
+import { CodeInput, Select, TextInput } from "@/components/ui/inputs";
 import { Stack } from "@/components/ui/layout";
 import { SrOnly, Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -14,14 +15,17 @@ import type { Ref } from "react";
 import type { LookupItem } from "@/types/inventory";
 import type { BatchOption } from "@/types/stock";
 import { ADJUSTMENT_REASONS } from "@/types/stock";
-import { fetchItemStock, useItemSearch } from "./doc-client";
+import { fetchItemCost, fetchItemStock, useItemSearch } from "./doc-client";
 import { baseQtyIssue, qtyDecimalsFor } from "./stock-model";
 import type { LineDraft, LineProblem } from "./stock-model";
+import { COST_DECIMALS, costColumnShown, entryCost } from "./voucher-model";
+import type { VoucherCostLabels, VoucherLineExtras } from "./voucher-model";
+import type { VoucherDirection } from "@/types/voucher";
 import { fmtIsoDate, fmtNum } from "./stock-format";
 
 export type EditorLine = LineDraft & { itemLabel: string; itemCode: string; units: { value: string; label: string }[]; batches: BatchOption[]; isWeighed: boolean; baseUnitId: string | null;
   /** R54: the factors the page knows (unit id -> factor) and the base unit's name, for the client mirror of fraction_base_qty */
-  factors?: Record<string, string>; baseUnitName?: string };
+  factors?: Record<string, string>; baseUnitName?: string } & VoucherLineExtras;
 
 let seq = 0;
 const newKey = () => `l${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -44,7 +48,7 @@ export function lineFor(item: LookupItem, locale: string, fractions: Record<stri
  * tracked item, a line reason (write-offs) and a note. Per-line problems come from the screen (`problems`) or the server (`serverErrors`
  * by line number). No arithmetic: the server converts units.
  */
-export function DocLinesEditor({ companyId, branchId, warehouseId, fractions, lines, onChange, problems, serverErrors, withReason, disabled, label, pickerRef }: {
+export function DocLinesEditor({ companyId, branchId, warehouseId, fractions, lines, onChange, problems, serverErrors, withReason, disabled, label, pickerRef, voucher }: {
   companyId: string; branchId: string | null; warehouseId: string; lines: EditorLine[];
   /** O22: unit id -> allows_fractions: a line's quantity box takes 0 or 3 decimals from its unit (and follows a unit change). */
   fractions: Record<string, boolean>;
@@ -53,9 +57,16 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, fractions, li
   problems: Record<string, LineProblem>; serverErrors: Record<number, string>; withReason?: boolean; disabled?: boolean; label: string;
   /** The item picker's search box: the editor gives it focus again after its own save (the next scan lands there). */
   pickerRef?: Ref<HTMLInputElement>;
+  /**
+   * Manual stock vouchers (side task SV): an issue may name a batch (none = the oldest expiry first at posting); a receipt of a tracked item
+   * types its batch number and expiry date; a receipt shows a unit-cost column ONLY when `costVisible` (inventory.cost.view), prefilled with
+   * the item's current average (never read, never rendered otherwise).
+   */
+  voucher?: { direction: VoucherDirection; costVisible: boolean; /** the cost words, read on the server for a cost holder only (inventoryCost): they never reach other members */ costLabels?: VoucherCostLabels };
 }) {
   const tc = useTranslations("inventory.stock.common");
   const tw = useTranslations("inventory.stock.writeOffs");
+  const tv = useTranslations("inventory.stock.vouchers");
   const locale = useLocale();
   const ui = useUiMessages();
   const te = useTranslations("errors");
@@ -77,11 +88,20 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, fractions, li
       batchId: stock.batches.some((b) => b.id === l.batchId) ? l.batchId : "" } : l)));
   }
 
+  const showCost = !!voucher && costColumnShown(voucher.direction, voucher.costVisible);
+  /** The item's average cost (per base unit) into THAT line; the cost box starts from it unless a person already typed one. */
+  async function loadCost(key: string, itemId: string) {
+    const r = await fetchItemCost(companyId, itemId);
+    if (!r) return;
+    onChange((cur) => cur.map((l) => (l.key === key ? { ...l, avgBase: r.avgBase, ...(l.costTouched ? {} : { unitCost: entryCost(r.avgBase, l.factors?.[l.unitId]) }) } : l)));
+  }
+
   function add(item: LookupItem | null) {
     if (!item) return;
     const line = lineFor(item, locale, fractions);
     onChange((cur) => [...cur, line]);
     void loadBatches(line.key, item.id, warehouseId);
+    if (showCost) void loadCost(line.key, item.id);
   }
 
   // a saved draft's tracked lines know only their own batch: read the warehouse's batches once (with their quantities)
@@ -102,6 +122,8 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, fractions, li
   const problemText = (l: EditorLine): string | undefined => {
     const p = problems[l.key];
     if (!p) return undefined;
+    if (p === "batch" && voucher?.direction === "receipt") return tv("problems.batchNo");
+    if (p === "expiry") return tv("problems.expiry");
     if (p === "item" || p === "qty" || p === "batch") return tc(`problems.${p}`);
     return undefined; // a malformed number is shown under its own field (QuantityInput)
   };
@@ -123,13 +145,25 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, fractions, li
               // the quantity keeps its box and unit beside it (I-8, R48: the width is on the box, not the cell)
               key: "qty", header: tc("qty"), size: "qty" as const, cell: (l) => (
                 <QuantityInput labelHidden label={`${tc("qty")} — ${l.itemLabel}`} value={l.qty} onChange={(v) => update(l.key, { qty: v })} decimals={l.decimals} messages={ui.quantity} error={baseError(l)}
-                  units={l.units} unitValue={l.unitId} onUnitChange={(u) => update(l.key, { unitId: u, decimals: qtyDecimalsFor(l, u, fractions) })} unitLabel={`${tc("unit")} — ${l.itemLabel}`} disabled={disabled} />
+                  units={l.units} unitValue={l.unitId} onUnitChange={(u) => update(l.key, { unitId: u, decimals: qtyDecimalsFor(l, u, fractions), ...(showCost && !l.costTouched && l.avgBase !== undefined ? { unitCost: entryCost(l.avgBase, l.factors?.[u]) } : {}) })} unitLabel={`${tc("unit")} — ${l.itemLabel}`} disabled={disabled} />
               ),
             },
+            ...(showCost ? [{
+              // the cost per entered unit, from the item's current average until a person types one (only a cost holder has this column)
+              key: "cost", header: voucher?.costLabels?.unitCost ?? "", size: "l" as const, cell: (l: EditorLine) => (
+                <QuantityInput labelHidden label={`${voucher?.costLabels?.unitCost ?? ""} — ${l.itemLabel}`} value={l.unitCost ?? ""} onChange={(v) => update(l.key, { unitCost: v, costTouched: true })} decimals={COST_DECIMALS} messages={ui.quantity}
+                  hint={l.avgBase === null && (l.unitCost ?? "") === "" ? voucher?.costLabels?.unknown : l.costTouched ? undefined : l.avgBase ? voucher?.costLabels?.average : undefined} disabled={disabled} />
+              ),
+            }] : []),
             {
-              key: "batch", header: tc("batch"), size: "xl" as const, cell: (l) => l.trackBatches ? (
+              key: "batch", header: voucher?.direction === "receipt" ? tv("batchAndExpiry") : tc("batch"), size: voucher?.direction === "receipt" ? "date" as const : "xl" as const, cell: (l) => voucher?.direction === "receipt" ? (l.trackBatches ? (
+                <Stack>
+                  <CodeInput labelHidden label={`${tv("batchNo")} — ${l.itemLabel}`} placeholder={tv("batchNo")} value={l.batchNo ?? ""} maxLength={60} onChange={(e) => update(l.key, { batchNo: e.target.value })} disabled={disabled} />
+                  <DateInput labelHidden label={`${tv("expiry")} — ${l.itemLabel}`} value={l.expiryDate ?? ""} onChange={(v) => update(l.key, { expiryDate: v })} messages={ui.date} disabled={disabled} />
+                </Stack>
+              ) : <Text variant="meta" as="span">—</Text>) : l.trackBatches ? (
                 <Select labelHidden label={`${tc("batch")} — ${l.itemLabel}`} value={l.batchId} onChange={(e) => update(l.key, { batchId: e.target.value })} disabled={disabled}>
-                  <option value="">{tc("chooseBatch")}</option>
+                  <option value="">{voucher ? tv("autoBatch") : tc("chooseBatch")}</option>
                   {l.batches.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.qty === null ? b.batchNo : tc("batchQty", { batch: b.batchNo, qty: fmtNum(b.qty) })}{b.expiryDate ? ` · ${tc("batchExpiry", { date: fmtIsoDate(b.expiryDate) })}` : ""}

@@ -10,6 +10,7 @@ import { OpeningDocView, OpeningListView, OpeningRestrictedView } from "@/featur
 import { TransferDocView, TransferListView, TransferNewView } from "@/features/inventory/components/stock/views-transfers";
 import { WriteOffDocView, WriteOffListView, WriteOffNewView } from "@/features/inventory/components/stock/views-writeoffs";
 import type { ShellData } from "@/types/platform";
+import { voucherScreens } from "../../../voucher-screens";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { sampleRate } from "../../../accounting-sample";
 import { sampleCategories } from "../../../inventory-sample";
@@ -51,7 +52,8 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const shell = as === "store" ? storeShell : sampleShell;
   // the current branch of the preview comes from ?branch= like a real page (R42)
   const base = as === "store" ? storeCtx : ownerCtx;
-  const ctx = { ...base, branch: currentBranchId(sp, shell.branches) ?? base.branch };
+  // ?post=off: the owner switched inventory.voucher.post off for this member's role (effective permission), so no post button
+  const ctx = { ...base, branch: currentBranchId(sp, shell.branches) ?? base.branch, can: sp.post === "off" ? { ...base.can, voucherPost: false } : base.can };
   const SCREENS: Record<string, () => Promise<React.ReactNode> | React.ReactNode> = {
     // ?many=1: a full first page (the cap), to show the «latest 100 only» note
     transfers: () => TransferListView({ ctx, rows: sp.many === "1" ? Array.from({ length: 100 }, (_, i) => ({ ...sampleTransfers[i % sampleTransfers.length], id: `many-${i}`, number: `TRF-MAIN-${200 - i}` })) : sampleTransfers, names: sampleNames, tab: "all" }),
@@ -99,6 +101,14 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
       } : sp.state === "applied" ? { applied: { id: sampleOpening.id, rows: 3, value: "1180500" } } : undefined }),
     "opening-doc": () => OpeningDocView({ ctx, doc: sampleOpening, names: sampleNames, preview: { open: sp.undo === "1", error: sp.undo === "1" && sp.refused ? "تحرّك صنف من هذا المستند بعده (بيع أو تحويل أو جرد) — لا يمكن التراجع" : undefined } }),
     "opening-restricted": () => OpeningRestrictedView(),
+    "issue-vouchers": voucherScreens(ctx, sp, "issue", "list"),
+    "receipt-vouchers": voucherScreens(ctx, sp, "receipt", "list"),
+    "issue-voucher-new": voucherScreens(ctx, sp, "issue", "new"),
+    "receipt-voucher-new": voucherScreens(ctx, sp, "receipt", "new"),
+    "issue-voucher-draft": voucherScreens(ctx, sp, "issue", "draft"),
+    "receipt-voucher-draft": voucherScreens(ctx, sp, "receipt", "draft"),
+    "issue-voucher-posted": voucherScreens(ctx, sp, "issue", "posted"),
+    "receipt-voucher-posted": voucherScreens(ctx, sp, "receipt", "posted"),
   };
   const render = SCREENS[screen];
   if (!render) notFound();

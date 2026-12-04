@@ -124,4 +124,8 @@ export type ShellPermissions = {
   stockAdjust: boolean;
   /** inventory.opening (the opening stock screen also needs costView) */
   stockOpening: boolean;
+  /** inventory.voucher: prepares manual stock issue / receipt vouchers (save, cancel); reading them also needs this, voucherPost or costView */
+  stockVoucher: boolean;
+  /** inventory.voucher.post: carries a voucher out (overridable per role in the inventory settings) */
+  stockVoucherPost: boolean;
 };

@@ -10,7 +10,7 @@ const DIRS = ["src/features/inventory/components/stock", "src/app/(app)/[company
   "src/app/(app)/[companyId]/inventory/write-offs", "src/app/(app)/[companyId]/inventory/opening"];
 const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
 const get = (m: unknown, key: string): unknown => key.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), m);
-const AREAS = ["transfers", "counts", "writeOffs", "opening"];
+const AREAS = ["transfers", "counts", "writeOffs", "opening", "vouchers"];
 
 function keys() {
   const out: { file: string; fn: string; key: string }[] = [];

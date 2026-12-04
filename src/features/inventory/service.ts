@@ -12,13 +12,15 @@ import type { InventoryRepo, ReportRepo, SettingsRepo, StockRepo } from "./repos
 import { CSV_LIST_LIMIT, CSV_ROWS_CAP, LIST_LIMIT, REPORT_DEFS, SCREEN_LIMIT, rpcFilters, toView } from "@/lib/inventory/reports";
 import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
 import type { DocNames, WarehouseOption } from "@/types/stock";
+import type { VoucherDetail, VoucherDirection, VoucherFilters, VoucherList, VoucherReason } from "@/types/voucher";
+import { readVoucherDetail, readVoucherList, readVoucherReasons } from "./voucher-read";
 import type {
   BarcodeInput, BranchPriceInput, BulkPriceInput, CategoryInput, ImportApplyInput, ImportValidateInput, ItemInput, PriceListInput, UnitInput,
 } from "./schemas";
 import type {
   AdjustmentCancelInput, AdjustmentPostInput, AdjustmentReverseInput, AdjustmentSaveInput, ApprovalRequestInput, CountCancelInput, CountIdInput,
   CountRecordInput, CountStartInput, OpeningApplyInput, OpeningUndoInput, OpeningValidateInput, TransferCancelInput, TransferSendInput,
-  TransferReceiveInput, TransferSaveInput,
+  TransferReceiveInput, TransferSaveInput, VoucherCancelInput, VoucherPostInput, VoucherReasonInput, VoucherSaveInput,
 } from "./schemas";
 
 type Res = Promise<ActionResult<Json>>;
@@ -341,6 +343,58 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
       return ok({ token: d.approval_token, expiresAt: d.expires_at ?? "" });
     },
 
+    // ---------------------------------------------------------------- manual vouchers (side task SV)
+    /** The list for one direction (newest first, the caller's branches only; `branchId` narrows to the current branch, R42). */
+    async vouchers(companyId: string, f: VoucherFilters): Promise<ActionResult<VoucherList>> {
+      const res = await repo.voucherList(companyId, compact({
+        direction: f.direction, status: f.status, branch_id: f.branchId, warehouse_id: f.warehouseId, limit: f.limit, offset: f.offset,
+      }));
+      return res.ok ? ok(readVoucherList(res.data)) : res;
+    },
+    async voucher(companyId: string, id: string): Promise<ActionResult<VoucherDetail>> {
+      const res = await repo.voucherGet(companyId, id);
+      if (!res.ok) return res;
+      const d = readVoucherDetail(res.data);
+      return d ? ok(d) : fail("NOT_FOUND");
+    },
+    async voucherReasons(companyId: string, f: { direction?: VoucherDirection; activeOnly?: boolean } = {}): Promise<ActionResult<VoucherReason[]>> {
+      const res = await repo.voucherReasonList(companyId, compact({ direction: f.direction, active_only: f.activeOnly }));
+      return res.ok ? ok(readVoucherReasons(res.data)) : res;
+    },
+    /** The cost a receipt line starts from: the item's average cost per BASE unit, null when no cost is known. Cost holders only (checked, then RLS). */
+    async itemAverageCost(companyId: string, itemId: string): Promise<ActionResult<{ avgCostBase: string | null }>> {
+      if (!(await repo.hasPermission(companyId, "inventory.cost.view"))) return fail("INSUFFICIENT_PERMISSION", { code: "cost_restricted" });
+      const c = (await inv.itemCosts(companyId, [itemId])).get(itemId);
+      // "no known cost" is the database's own rule: an average of 0 and no last cost
+      return ok({ avgCostBase: c && (new Decimal(c.avg).gt(0) || c.last !== null) ? c.avg : null });
+    },
+    /** The averages of several items per base unit (null = no known cost), for the editor of a draft a cost holder opens. The caller asks only when cost_visible. */
+    async itemAverageCosts(companyId: string, itemIds: string[]): Promise<Record<string, string | null>> {
+      const costs = await inv.itemCosts(companyId, [...new Set(itemIds)]);
+      return Object.fromEntries(itemIds.map((id) => {
+        const c = costs.get(id);
+        return [id, c && (new Decimal(c.avg).gt(0) || c.last !== null) ? c.avg : null];
+      }));
+    },
+    /**
+     * Save a draft. unitCost travels only when the screen has it (the screen never builds one for a member without the cost permission,
+     * and the RPC refuses it for anyone else): a receipt line's explicit cost per entered unit.
+     */
+    saveVoucher: (i: VoucherSaveInput): Res =>
+      repo.voucherSaveDraft(i.companyId, compact({
+        id: i.id, request_id: i.id ? undefined : i.requestId, direction: i.direction, warehouse_id: i.warehouseId, reason_id: i.reasonId, note: i.note,
+        lines: i.lines.map((l) => compact({
+          item_id: l.itemId, unit_id: l.unitId, qty: l.qty, note: l.note, batch_id: i.direction === "issue" ? l.batchId : undefined,
+          batch_no: i.direction === "receipt" ? l.batchNo : undefined, expiry_date: i.direction === "receipt" ? l.expiryDate : undefined,
+          unit_cost: i.direction === "receipt" ? l.unitCost : undefined,
+        })),
+      })),
+    // a retry after a lost answer finds the voucher already posted / cancelled: that is done, not an error
+    postVoucher: async (i: VoucherPostInput): Res => doneIf(await repo.voucherPost(i.companyId, i.voucherId, i.requestId), i.voucherId, ["posted"]),
+    cancelVoucher: async (i: VoucherCancelInput): Res => doneIf(await repo.voucherCancel(i.companyId, i.voucherId, i.reason ?? null), i.voucherId, ["cancelled"]),
+    saveVoucherReason: (i: VoucherReasonInput): Res =>
+      repo.voucherReasonUpsert(i.companyId, compact({ id: i.id, direction: i.id ? undefined : i.direction, name_ar: i.nameAr, name_en: i.nameEn, account_id: i.accountId, is_active: i.isActive })),
+
     // ---------------------------------------------------------------- opening stock
     validateOpening(i: OpeningValidateInput): Res {
       const errors = openingDecimals(i.rows);
@@ -457,6 +511,8 @@ export const OVERRIDE_ROLES: Record<(typeof OVERRIDABLE_PERMISSIONS)[number], re
   "inventory.prices.manage": ["branch_manager"],
   "pos.price.override": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
   "sales.discount.approve": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
+  // side task SV: any role but the owner, like the cost permission (role_override_set)
+  "inventory.voucher.post": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
 };
 export type PermissionCell = { role: string; permission: string; granted: boolean; byDefault: boolean; overridden: boolean };
 

@@ -255,8 +255,54 @@ export type OpeningUndoInput = z.infer<typeof openingUndoSchema>;
 export const itemStockQuerySchema = z.object({ company: z.uuid(), item: z.uuid(), warehouse: z.uuid() });
 
 // ---------------------------------------------------------------- inventory settings (T003 9c)
-export const OVERRIDABLE = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve"] as const;
+export const OVERRIDABLE = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve", "inventory.voucher.post"] as const;
 export const permissionOverrideSchema = z.object({
   companyId: z.uuid(), role: z.string().regex(/^[a-z_]{1,40}$/), permission: z.enum(OVERRIDABLE), granted: z.boolean(),
 });
 export const negativeStockSchema = z.object({ companyId: z.uuid(), allowed: z.boolean() });
+
+// ====================================================================== manual stock vouchers (side task SV)
+// Like the write-off schemas: only what is malformed is refused here; direction, reasons, accounts, cost rules and stock are the RPCs'.
+const unitCost = z.string().trim().regex(/^\d{1,14}(\.\d{1,6})?$/);
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const voucherDirection = z.enum(["issue", "receipt"]);
+
+export const voucherSaveSchema = z.object({
+  companyId: z.uuid(),
+  id: z.uuid().optional(),
+  requestId: z.uuid().optional(),
+  direction: voucherDirection,
+  warehouseId: z.uuid(),
+  reasonId: z.uuid(),
+  note: optionalNote,
+  lines: z.array(z.object({
+    itemId: z.uuid(), unitId: z.uuid(), qty: qty(), note: optionalNote,
+    /** issue: a batch (none = the oldest expiry first, at posting) */
+    batchId: z.uuid().optional(),
+    /** receipt of a batch-tracked item */
+    batchNo: z.string().trim().min(1).max(60).optional(), expiryDate: isoDay.optional(),
+    /** receipt, cost holders only (the RPC refuses it for anyone else): per ENTERED unit */
+    unitCost: unitCost.optional(),
+  })).min(1).max(200),
+});
+export type VoucherSaveInput = z.infer<typeof voucherSaveSchema>;
+
+export const voucherIdSchema = z.object({ companyId: z.uuid(), voucherId: z.uuid() });
+export const voucherPostSchema = voucherIdSchema.extend({ requestId: z.uuid() });
+export type VoucherPostInput = z.infer<typeof voucherPostSchema>;
+export const voucherCancelSchema = voucherIdSchema.extend({ reason: optionalNote });
+export type VoucherCancelInput = z.infer<typeof voucherCancelSchema>;
+
+/** A reason: create needs direction and the Arabic name; an edit sends only what changed. accountId null clears the account. */
+export const voucherReasonSchema = z.object({
+  companyId: z.uuid(),
+  id: z.uuid().optional(),
+  direction: voucherDirection.optional(),
+  nameAr: z.string().trim().min(1).max(80).optional(),
+  nameEn: z.union([z.string().trim().max(80), z.null()]).optional(),
+  accountId: z.union([z.uuid(), z.null()]).optional(),
+  isActive: z.boolean().optional(),
+}).refine((v) => (v.id ? true : !!v.direction && !!v.nameAr), { message: "required", path: ["nameAr"] });
+export type VoucherReasonInput = z.infer<typeof voucherReasonSchema>;
+
+export const itemCostQuerySchema = z.object({ company: z.uuid(), item: z.uuid() });

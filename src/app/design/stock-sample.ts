@@ -9,8 +9,8 @@ import { sampleShell } from "./sample";
 const id = (n: number) => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [B1, B2] = sampleShell.branches.map((b) => b.id);
 export const W = { main: id(1), back: id(2), kh: id(3) };
-const I = { sugar: id(11), rice: id(12), oil: id(13), milk: id(14), tea: id(15), flour: id(16) };
-const BT = { milkA: id(21), milkB: id(22) };
+export const I = { sugar: id(11), rice: id(12), oil: id(13), milk: id(14), tea: id(15), flour: id(16) };
+export const BT = { milkA: id(21), milkB: id(22) };
 export const PEOPLE = { owner: sampleShell.userId, store: "cccccccc-0000-4000-8000-000000000001", manager: "cccccccc-0000-4000-8000-000000000002" };
 const M = { owner: "dddddddd-0000-4000-8000-000000000001", store: "dddddddd-0000-4000-8000-000000000002", manager: "dddddddd-0000-4000-8000-000000000003" };
 
@@ -50,12 +50,12 @@ export const sampleApprovers: ApproverOption[] = [
 const branchNames = Object.fromEntries(sampleShell.branches.map((b) => [b.id, b.nameAr]));
 /** O22: piece and carton are whole numbers, kilo takes 3 decimals. */
 export const sampleFractions: Record<string, boolean> = { [U.piece]: false, [U.carton]: false, [U.kilo]: true };
-const all = { transfer: true, count: true, countPost: true, adjust: true, opening: true, costView: true };
+const all = { transfer: true, count: true, countPost: true, adjust: true, opening: true, costView: true, voucher: true, voucherPost: true };
 export const ownerCtx: StockCtx = { companyId: sampleShell.company.id, me: { userId: PEOPLE.owner, memberId: M.owner, role: "owner" }, branch: null, branchNames, accessible: new Set([B1, B2]), allBranches: true, can: all, fractions: sampleFractions };
 /** A storekeeper limited to the Khartoum branch, without inventory.cost.view nor inventory.adjust. */
 export const storeCtx: StockCtx = {
   companyId: sampleShell.company.id, me: { userId: PEOPLE.store, memberId: M.store, role: "storekeeper" }, branch: B2, branchNames: { [B2]: branchNames[B2] },
-  accessible: new Set([B2]), allBranches: false, can: { transfer: true, count: true, countPost: false, adjust: false, opening: false, costView: false },
+  accessible: new Set([B2]), allBranches: false, can: { transfer: true, count: true, countPost: false, adjust: false, opening: false, costView: false, voucher: true, voucherPost: true },
   fractions: sampleFractions,
 };
 export const storeWarehouses = sampleWarehouses.filter((w) => w.branchId === B2);

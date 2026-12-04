@@ -148,7 +148,7 @@ export type LineDraft = {
   /** write-off only: a line's own reason ("" = the document's) */
   reason: string;
 };
-export type LineProblem = "item" | "qty" | "batch" | QtyIssue;
+export type LineProblem = "item" | "qty" | "batch" | "expiry" | QtyIssue;
 export type LinePayload = { itemId: string; unitId: string; qty: string; batchId?: string; note?: string; reason?: string };
 
 export function linePayloads(lines: LineDraft[]): { ok: true; lines: LinePayload[]; problems: Record<string, never> } | { ok: false; problems: Record<string, LineProblem> } {

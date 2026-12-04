@@ -588,6 +588,25 @@ export const stockRepo = {
     return data?.version ?? null;
   },
 
+  // ---------------------------------------------------------------- manual vouchers (side task SV): RPC reads, so a cost key is the RPC's to give
+  voucherList: (companyId: string, filters: Json) => call((db) => db.rpc("stock_voucher_list", { p_company_id: companyId, p_filters: filters })),
+  voucherGet: (companyId: string, id: string) => call((db) => db.rpc("stock_voucher_get", { p_company_id: companyId, p_voucher_id: id })),
+  voucherSaveDraft: (companyId: string, voucher: Json) => call((db) => db.rpc("stock_voucher_save_draft", { p_company_id: companyId, p_voucher: voucher })),
+  voucherPost: (companyId: string, id: string, requestId: string) =>
+    call((db) => db.rpc("stock_voucher_post", { p_company_id: companyId, p_voucher_id: id, p_request_id: requestId })),
+  voucherCancel: (companyId: string, id: string, reason: string | null) =>
+    call((db) => db.rpc("stock_voucher_cancel", { p_company_id: companyId, p_voucher_id: id, ...(reason ? { p_reason: reason } : {}) })),
+  voucherReasonList: (companyId: string, filters: Json) => call((db) => db.rpc("stock_voucher_reason_list", { p_company_id: companyId, p_filters: filters })),
+  voucherReasonUpsert: (companyId: string, reason: Json) => call((db) => db.rpc("stock_voucher_reason_upsert", { p_company_id: companyId, p_reason: reason })),
+  /** Whether the caller holds one permission (my_effective_permissions): the cost route asks before reading a cost table. */
+  async hasPermission(companyId: string, permission: string): Promise<boolean> {
+    const db = await createServerClient();
+    const { data, error } = await db.rpc("my_effective_permissions", { p_company_id: companyId });
+    if (error) readFailed("permissions", error);
+    const keys = (data as { permissions?: unknown } | null)?.permissions;
+    return Array.isArray(keys) && keys.includes(permission);
+  },
+
   // ---------------------------------------------------------------- opening stock (RLS: inventory.opening AND inventory.cost.view, every branch)
   async openings(companyId: string, limit: number): Promise<OpeningRow[]> {
     const db = await createServerClient();
@@ -652,8 +671,8 @@ export const reportRepo = {
 export type ReportRepo = typeof reportRepo;
 
 // ====================================================================== inventory settings (T003 9c)
-/** The five permissions a company may override per role (role_override_set's whitelist, owner only). */
-export const OVERRIDABLE_PERMISSIONS = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve"] as const;
+/** The permissions a company may override per role (role_override_set's whitelist, owner only). */
+export const OVERRIDABLE_PERMISSIONS = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve", "inventory.voucher.post"] as const;
 
 export const settingsRepo = {
   /**

@@ -8,7 +8,7 @@ import type { ShellData } from "@/types/platform";
 import type { WarehouseOption } from "@/types/stock";
 import { getShell } from "../shell-data";
 
-export type Area = "transfers" | "counts" | "writeOffs" | "opening";
+export type Area = "transfers" | "counts" | "writeOffs" | "opening" | "vouchers";
 type Sp = Record<string, string | string[] | undefined>;
 
 /** Who may open each document area (permission hints; RLS and the RPCs decide). Opening stock needs both permissions (owner decision). */
@@ -16,6 +16,8 @@ export function canOpen(shell: ShellData, area: Area): boolean {
   const c = shell.can;
   if (area === "transfers" || area === "writeOffs") return c.stockTransfer || c.stockAdjust;
   if (area === "counts") return c.stockCount || c.stockCountPost;
+  // manual vouchers (side task SV): the RPCs read for any of the three (voucher, voucher.post, cost.view); preparing needs inventory.voucher
+  if (area === "vouchers") return c.stockVoucher || c.stockVoucherPost || c.costView;
   return c.stockOpening && c.costView;
 }
 
@@ -31,7 +33,7 @@ export async function stockCtx(companyId: string, sp: Sp, area: Area): Promise<{
       companyId, me, branch: currentBranchId(sp, shell.branches), allBranches: shell.allBranches,
       branchNames: Object.fromEntries(shell.branches.map((b) => [b.id, nameOf(b, locale)])),
       accessible: new Set(shell.branches.filter((b) => b.isActive).map((b) => b.id)),
-      can: { transfer: c.stockTransfer, count: c.stockCount, countPost: c.stockCountPost, adjust: c.stockAdjust, opening: c.stockOpening, costView: c.costView },
+      can: { transfer: c.stockTransfer, count: c.stockCount, countPost: c.stockCountPost, adjust: c.stockAdjust, opening: c.stockOpening, costView: c.costView, voucher: c.stockVoucher, voucherPost: c.stockVoucherPost },
       fractions: Object.fromEntries(units.map((u) => [u.id, u.allowsFractions])),
     },
   };

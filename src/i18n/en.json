@@ -149,7 +149,9 @@
       },
       "is_active": {
         "has_items": "This category has items — move or deactivate them first",
-        "has_children": "This category has active sub-categories — deactivate them first"
+        "has_children": "This category has active sub-categories — deactivate them first",
+        "has_stock": "This warehouse holds stock (positive or negative), so it cannot be stopped — move it with a transfer or correct it with a count, then stop it",
+        "open_documents": "This warehouse has open documents: {documents} — post or cancel them, then stop the warehouse"
       },
       "allows_fractions": {
         "fractions_in_use": "Fractions cannot be turned off for this unit yet: it still has fractional quantities{documents_count, plural, =0 {} one { in the open document {documents}} other { in the open documents {documents}}}{balances, plural, =0 {} one { and in the balance of one item} other { and in the balances of # items}} — finish or cancel those documents and correct the balances with a count, then try again",
@@ -254,7 +256,8 @@
         "inactive": "This warehouse is inactive — choose another"
       },
       "is_default_sales": {
-        "inactive": "The default sales warehouse cannot be stopped — make another warehouse in the branch the default first, then stop this one"
+        "inactive": "The default sales warehouse cannot be stopped — make another warehouse in the branch the default first, then stop this one",
+        "required": "The branch's default warehouse for sales cannot be un-ticked here — make another warehouse of the branch the default and the default moves to it"
       }
     },
     "duplicate": {
@@ -353,7 +356,105 @@
         "invalid_chars": "The code holds a hidden character (no-break space, direction mark or zero-width space) — clear it and type it again"
       },
       "is_default_sales": {
-        "inactive": "A stopped warehouse cannot be the default for sales — make another warehouse the default or keep this one active"
+        "inactive": "A stopped warehouse cannot be the default for sales — make another warehouse the default or keep this one active",
+        "required": "This tick cannot be removed here — make another warehouse of the branch the default and the default moves to it"
+      },
+      "account_id": {
+        "invalid": "Choose the account from the list",
+        "not_found": "This account does not exist — refresh the page and choose from the list",
+        "group": "Choose a detail account, not a group",
+        "inactive": "This account is stopped — choose an active one",
+        "currency": "Choose an account in Sudanese pounds",
+        "control": "A control account fed by documents only — it cannot be a reason's account",
+        "cash_box": "This is a cash or bank account — it cannot be a reason's account",
+        "tax_account": "This is a tax account — it cannot be a reason's account",
+        "system_account": "The system depends on this account (sales, inventory, receivables…) or maps it to an automatic operation — choose another expense or income account"
+      }
+    },
+    "voucher": {
+      "noPost": "You do not have permission to post stock vouchers — ask the owner to grant it to your role",
+      "costEdit": "This draft holds a cost typed by someone with the cost permission, so nobody else can edit it — ask them to edit it, or cancel the draft and start another",
+      "periodClosed": "Today's period ({date}) is closed, so the voucher cannot be posted — ask the accountant to open the period",
+      "insufficientStock": "Not enough stock: {available} available, {requested} requested (in the base unit) — reduce the quantity or receive stock first",
+      "insufficientStockItem": "“{item}”: not enough stock — {available} available, {requested} requested (in the base unit)",
+      "expiredBatch": "This batch expired on {date} — choose another batch",
+      "expiredBatchForm": "What is left of one item in the warehouse is expired batches (latest {date}) — choose a specific batch on the line or remove the line",
+      "requestConflict": "The previous attempt may have been saved — check the vouchers list before saving again",
+      "fixLines": "Check and correct the marked lines",
+      "internal": "The voucher could not be processed with this data — refresh the page and try again",
+      "header": {
+        "warehouse_id": {
+          "required": "Choose the warehouse",
+          "invalid": "Choose the warehouse",
+          "not_found": "This warehouse does not exist — refresh the page and choose from the list",
+          "transit": "The goods-in-transit warehouse is not one you choose — choose an ordinary warehouse",
+          "inactive": "This warehouse is stopped — choose an active one or restart it on the warehouses page"
+        },
+        "reason_id": {
+          "required": "Choose the reason",
+          "invalid": "Choose the reason",
+          "not_found": "This reason does not exist — refresh the page",
+          "wrong_direction": "This reason belongs to the other kind of voucher — choose one from the list",
+          "inactive": "This reason is stopped — choose another",
+          "account_not_mapped": "This reason has no account, so no voucher can be posted with it — ask the owner or accountant to map one in the inventory settings, or choose another reason",
+          "account_invalid": "This reason's account is no longer usable (stopped, or now one the system depends on) — ask the owner or accountant to choose another account in the inventory settings"
+        },
+        "note": {
+          "invalid": "The note is longer than 400 characters"
+        },
+        "lines": {
+          "invalid": "Add at least one line",
+          "too_many_lines": "More than {max} lines — split the voucher"
+        },
+        "request_id": {
+          "conflict": "The previous attempt may have been saved — check the vouchers list before saving again"
+        }
+      },
+      "line": {
+        "item_id": {
+          "required": "Choose the item",
+          "invalid": "Choose the item",
+          "not_found": "This item does not exist — remove the line and add it again",
+          "not_stock": "This is not a stock item (a service) — remove the line"
+        },
+        "unit_id": {
+          "invalid": "Choose the unit",
+          "not_found": "This unit is not one of the item's units — choose one from the list"
+        },
+        "qty": {
+          "invalid": "Type a quantity above zero"
+        },
+        "batch_id": {
+          "invalid": "Choose the batch from the list",
+          "not_tracked": "This item does not track batches — leave the batch empty",
+          "not_found": "This batch does not exist for this item — choose from the list",
+          "not_allowed": "On a receipt the batch is typed, not chosen"
+        },
+        "batch_no": {
+          "BATCH_REQUIRED": "This item tracks batches — type the batch number",
+          "invalid": "The batch number is not valid (up to 60 characters)",
+          "not_tracked": "This item does not track batches — leave the batch number empty",
+          "not_allowed": "A batch number is for receipts only"
+        },
+        "expiry_date": {
+          "required": "Type the batch's expiry date",
+          "invalid": "The expiry date is not valid",
+          "not_tracked": "This item does not track batches — it has no expiry date",
+          "conflict": "This batch has another expiry date on record — type the same date or a new batch number",
+          "not_allowed": "An expiry date is for receipts only"
+        },
+        "note": {
+          "invalid": "The note is longer than 400 characters"
+        },
+        "line": {
+          "invalid": "This line is not valid — remove it and add it again"
+        },
+        "cost": {
+          "invalid": "Type a valid cost (digits, up to 6 decimals)",
+          "not_allowed": "An issue voucher takes no cost",
+          "cost_required": "“{item}” has no known cost yet — type its cost on this line",
+          "cost_required_nocost": "“{item}” has no known cost yet, and only someone with the cost permission can type it — ask them to type it on this voucher"
+        }
       }
     }
   },
@@ -636,6 +737,10 @@
           "sales_discount_approve": {
             "label": "Approve discounts",
             "desc": "A discount above the allowed limit."
+          },
+          "inventory_voucher_post": {
+            "label": "Post issue and receipt vouchers",
+            "desc": "Post stock vouchers (issue and receipt); the owner can withdraw it from a role."
           }
         }
       },
@@ -661,8 +766,45 @@
           "inventory_opening": "Opening stock",
           "inventory_cost_view": "See cost",
           "inventory_items_manage": "Manage items",
-          "inventory_prices_manage": "Manage prices"
+          "inventory_prices_manage": "Manage prices",
+          "inventory_voucher": "Prepare issue and receipt vouchers",
+          "inventory_voucher_post": "Post issue and receipt vouchers"
         }
+      },
+      "reasons": {
+        "title": "Reasons of issue and receipt vouchers",
+        "intro": "Every voucher picks a reason, and the reason decides the counter account. A reason without an account cannot be used to post.",
+        "readOnly": "The owner or the accountant changes the reasons; you can only read them.",
+        "restricted": "You do not have permission to read the voucher reasons.",
+        "issue": "Issue reasons",
+        "receipt": "Receipt reasons",
+        "empty": "No reasons yet.",
+        "columns": {
+          "name": "Reason",
+          "account": "Account",
+          "status": "Status",
+          "actions": "Actions"
+        },
+        "noAccount": "No account",
+        "noAccountHint": "A voucher cannot be posted with this reason until it is mapped to an account",
+        "unusableHint": "This reason's account cannot be posted to now — choose another account",
+        "active": "Active",
+        "inactive": "Stopped",
+        "add": "Add a reason",
+        "edit": "Edit",
+        "stop": "Stop",
+        "restart": "Restart",
+        "addTitle": "New reason",
+        "editTitle": "Edit the reason",
+        "nameAr": "Name in Arabic",
+        "nameEn": "Name in English (optional)",
+        "account": "Counter account",
+        "accountNone": "No account (cannot be posted with)",
+        "accountHint": "An active detail account in pounds that is not a cash box, a tax account or one the system depends on. The system accepts the account or refuses it and says why.",
+        "directionFixed": "A reason's kind cannot change once created.",
+        "saved": "The reason was saved.",
+        "stopped": "The reason was stopped.",
+        "restarted": "The reason was restarted."
       }
     },
     "inventoryDesc": "Who sees cost and manages items and prices in your company, and whether stock may go below zero."
@@ -1173,6 +1315,15 @@
       "lossValue": "Loss value",
       "netValue": "Net",
       "woValue": "Net written-off value"
+    },
+    "vouchers": {
+      "unitCost": "Unit cost",
+      "costAverage": "Current average cost — change it if needed",
+      "costAverageUsed": "the average cost when posted",
+      "costUnknown": "This item has no known cost — type one",
+      "costMissing": "no cost",
+      "lineCost": "Line cost",
+      "receiptIntro": "The cost is the item's current average cost unless you type another."
     }
   },
   "inventory": {
@@ -1205,7 +1356,11 @@
       "reports": "Reports",
       "reportsDesc": "Balances, item card, expiry, slow-moving, count differences and write-offs.",
       "settings": "Inventory settings",
-      "settingsDesc": "Who sees cost and manages items and prices, and whether stock may go negative."
+      "settingsDesc": "Who sees cost and manages items and prices, and whether stock may go negative.",
+      "issueVouchers": "Issue vouchers",
+      "issueVouchersDesc": "Take stock out without an invoice: internal use, samples and damaged goods.",
+      "receiptVouchers": "Receipt vouchers",
+      "receiptVouchersDesc": "Add stock without an invoice: surplus and adjustments."
     },
     "lookup": {
       "title": "Search results",
@@ -1423,7 +1578,8 @@
       "emptyBranchManage": "No warehouses in this branch yet — add one so it appears in the branch's documents.",
       "currentBranchNote": "This page shows the current branch only. Choose “All branches” in the branch switcher to see the rest.",
       "readOnly": "This page shows the warehouses for reference. Whoever has the settings permission (the owner) adds and edits them.",
-      "duplicateCode": "This code is used by another warehouse in your company — choose a different code"
+      "duplicateCode": "This code is used by another warehouse in your company — choose a different code",
+      "defaultWarning": "This is the branch's default warehouse for sales, so the tick cannot be removed here: to move the default, make another warehouse of the branch the default, and this one becomes an ordinary warehouse."
     },
     "priceLists": {
       "eyebrow": "Inventory",
@@ -1975,6 +2131,90 @@
           "too_many_rows": "The file has more than {max} lines — split it over several rounds",
           "read_failed": "The file could not be read — save it as CSV (UTF-8) or Excel and try again"
         }
+      },
+      "vouchers": {
+        "eyebrow": "Inventory",
+        "tabs": {
+          "label": "Voucher views",
+          "drafts": "Drafts",
+          "posted": "Posted",
+          "all": "All"
+        },
+        "status": {
+          "draft": "Draft",
+          "posted": "Posted",
+          "cancelled": "Cancelled"
+        },
+        "columns": {
+          "number": "Number",
+          "date": "Date",
+          "warehouse": "Warehouse",
+          "reason": "Reason",
+          "status": "Status",
+          "totalCost": "Total cost"
+        },
+        "reason": "Reason",
+        "chooseReason": "Choose the reason",
+        "reasonUnusable": "no account mapped",
+        "reasonInactive": "stopped",
+        "reasonUnusableHint": "This reason has no usable account: you can save the draft, but it cannot be posted until the owner or accountant maps one in the inventory settings — or choose another reason.",
+        "noReasons": "There is no active reason for this kind of voucher — ask the owner or accountant to add one in the inventory settings.",
+        "postingDay": "The voucher is posted on the day you post it; stock does not move before that.",
+        "save": "Save the draft",
+        "saving": "Saving…",
+        "saved": "Draft {number} saved.",
+        "changedMeanwhile": "This voucher changed (posted or cancelled) since you opened it — the page was refreshed.",
+        "cannotPost": "You may not post vouchers: someone who has the permission posts it.",
+        "cancel": "Cancel the draft",
+        "cancelTitle": "Cancel the draft",
+        "cancelReason": "Reason for cancelling (optional)",
+        "cancelConfirm": "The draft is cancelled and no stock moves.",
+        "cancelled": "The draft was cancelled.",
+        "posted": "The voucher was posted.",
+        "lineN": "Line {n}",
+        "batchAndExpiry": "Batch and expiry",
+        "batchNo": "Batch number",
+        "expiry": "Expiry date",
+        "autoBatch": "Automatic — earliest expiry first",
+        "expiresOn": "expires {date}",
+        "problems": {
+          "batchNo": "Type the batch number for this item",
+          "expiry": "Type the batch's expiry date"
+        },
+        "print": "Print the voucher",
+        "steps": {
+          "created": "Created",
+          "posted": "Posted",
+          "cancelled": "Cancelled"
+        },
+        "facts": {
+          "warehouse": "Warehouse",
+          "reason": "Reason",
+          "date": "Date",
+          "note": "Note",
+          "cancelReason": "Cancellation reason",
+          "totalCost": "Total cost"
+        },
+        "issue": {
+          "title": "Issue vouchers",
+          "intro": "Take stock out without an invoice: internal use, samples or damaged goods. The reason decides the counter account. A draft moves nothing; posting takes the quantities out.",
+          "new": "New issue voucher",
+          "newTitle": "New issue voucher",
+          "one": "Issue voucher",
+          "post": "Post the issue voucher",
+          "postTitle": "Post the issue voucher",
+          "postConfirm": "These quantities leave the warehouse now and an accounting entry is made on the reason's account. The voucher cannot be deleted once posted."
+        },
+        "receipt": {
+          "title": "Receipt vouchers",
+          "intro": "Add stock without an invoice: a surplus or an adjustment. The reason decides the counter account.",
+          "new": "New receipt voucher",
+          "newTitle": "New receipt voucher",
+          "one": "Receipt voucher",
+          "post": "Post the receipt voucher",
+          "postTitle": "Post the receipt voucher",
+          "postConfirm": "These quantities enter the warehouse now and an accounting entry is made on the reason's account. The voucher cannot be deleted once posted."
+        }
       }
     }
   },
@@ -2187,7 +2427,9 @@
       "opening": "Opening stock",
       "write_off": "Write-off",
       "opening_reversal": "Opening undone",
-      "write_off_reversal": "Write-off reversed"
+      "write_off_reversal": "Write-off reversed",
+      "manual_issue": "Issue voucher",
+      "manual_receipt": "Receipt voucher"
     },
     "totals": {
       "label": "Total",

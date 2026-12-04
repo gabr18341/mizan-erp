@@ -121,6 +121,18 @@ export async function fetchItemStock(companyId: string, itemId: string, warehous
   }
 }
 
+/** An item's average cost per BASE unit (a cost holder's receipt line starts from it): null avgBase = no known cost; null = not readable now. */
+export async function fetchItemCost(companyId: string, itemId: string): Promise<{ avgBase: string | null } | null> {
+  const sp = new URLSearchParams({ company: companyId, item: itemId });
+  try {
+    const res = await fetch(`/api/inventory/item-cost?${sp}`, { headers: { Accept: "application/json" } });
+    const body = (await res.json()) as ActionResult<{ avgCostBase: string | null }>;
+    return body.ok ? { avgBase: body.data.avgCostBase } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A key that stays the same for one user intent (the request id) and changes after a success or a conflict. */
 export function useIntentKey() {
   const ref = useRef<string | null>(null);
