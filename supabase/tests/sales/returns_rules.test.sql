@@ -126,7 +126,7 @@ begin
   return next is(tests.dd_mdates(c, 'sales_return', (o ->> 'id')::uuid), v_p::text, 'the move is dated the return date');
   perform tests.as_postgres();
   return next is((select (m.move_date at time zone 'Africa/Khartoum')::time from public.stock_moves m where m.source_id = (o ->> 'id')::uuid limit 1), time '23:59:59.999999', '... stamped at the end of its day');
-  return next is(tests.dd_mcreated(c, 'sales_return', (o ->> 'id')::uuid), v_t::text, 'created_at is the real time');
+  return next ok(tests.dd_mreal(c, 'sales_return', (o ->> 'id')::uuid), 'created_at is the real time');
   -- a closed period
   invo := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(a, 2, 25)), jsonb_build_array(tests.sinv_p('cash', 50)), jsonb_build_object('invoice_date', v_old)) ->> 'id')::uuid; lno := tests.sret_lid(invo);
   perform tests.dd_period(c, v_old, 'closed');
@@ -148,27 +148,27 @@ declare
 begin
   perform tests.sinv_price(r, 'a', 25);
   p := jsonb_build_object('request_id', v_req, 'warehouse_id', w, 'lines', jsonb_build_array(tests.sinv_l(a, 2, 25)), 'payments', jsonb_build_array(tests.sinv_p('cash', 50)));
-  -- the owner holds sales.discount.approve: he approves himself
+  -- the owner holds sales.return.approve: he approves himself
   o := tests.sret_post(r, 'user', p);
   v_e := (o ->> 'journal_entry_id')::uuid;
   return next is(o ->> 'original_invoice_id', null, 'a return without an invoice');
   return next is(o ->> 'approved_by', (r ->> 'owner_m'), 'approved by the holder himself');
   perform tests.as_postgres();
-  return next is((select (new_data ->> 'self_approved')::boolean from audit.log where company_id = c and action = 'sales_return_post' and record_id = (o ->> 'id')::uuid), true, '... audited as self-approved');
+  return next is((select (new_data ->> 'self_approved_return')::boolean from audit.log where company_id = c and action = 'sales_return_post' and record_id = (o ->> 'id')::uuid), true, '... audited as self-approved');
   return next is(tests.sinv_bal(c, a), 102::numeric, 'the goods are back: 100 + 2');
   return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 20::numeric, 'at the current average cost 10');
   return next is(tests.sinv_lines(v_e), 'cash:C:50 sales_returns:D:50', 'Dr sales returns / Cr cash');
   return next is((select customer_id from public.sales_returns where id = (o ->> 'id')::uuid), (r ->> 'cash_cust')::uuid, 'the customer is the cash customer by default');
-  -- a caller without the permission needs a token: a manager with sales.discount.approve taken away
-  perform tests.sinv_role(r, 'sales.discount.approve', false);
+  -- a caller without the permission needs a token: a manager with sales.return.approve taken away
+  perform tests.sinv_role(r, 'sales.return.approve', false);
   p := p || jsonb_build_object('request_id', gen_random_uuid());
   e := tests.sret_err(r, 'mgr_u', p);
   v_ctx := e -> 'detail' -> 'context';
   return next is(e ->> 'code', 'APPROVAL_REQUIRED', 'without the permission and without a token: APPROVAL_REQUIRED');
   return next is(e -> 'detail' ->> 'reason', 'no_invoice', '... {reason: no_invoice}');
   return next is(v_ctx ->> 'type' || ':' || (v_ctx ->> 'id'), 'sales_return:' || (p ->> 'request_id'), '... with the context to request the token with (type, the request id)');
-  return next ok(coalesce((v_ctx ->> 'reason') ~ '^return:50(\.00?)?:50(\.00?)?:[0-9a-f-]{36}:[0-9a-f]{32}$', false), '... bound to the figures: total, cash refund, customer, the lines ' || coalesce(v_ctx ->> 'reason', 'null'));
-  v_tok := tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', 'sales.discount.approve', v_ctx);
+  return next ok(coalesce((v_ctx ->> 'reason') ~ '^return:50(\.00?)?:50(\.00?)?:[0-9a-f-]{36}:[0-9a-f-]{36}:[0-9]{4}-[0-9]{2}-[0-9]{2}:[0-9a-f]{32}$', false), '... bound to the figures: total, cash refund, customer, warehouse, date, the lines ' || coalesce(v_ctx ->> 'reason', 'null'));
+  v_tok := tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', 'sales.return.approve', v_ctx);
   perform tests.as_postgres();
   e := tests.sret_err(r, 'mgr_u', p || jsonb_build_object('lines', jsonb_build_array(tests.sinv_l(a, 3, 25)), 'payments', jsonb_build_array(tests.sinv_p('cash', 75))), jsonb_build_object('token', v_tok));
   return next is(e ->> 'code', 'INVALID_APPROVER', 'a token for other figures is refused');
@@ -177,14 +177,25 @@ begin
   o := tests.sret_post(r, 'mgr_u', p, jsonb_build_object('token', v_tok));
   return next is(o ->> 'approved_by', (r ->> 'owner_m'), 'the token of the approver lets the manager post: approved_by is the approver');
   perform tests.as_postgres();
-  return next is((select (new_data ->> 'self_approved')::boolean from audit.log where company_id = c and action = 'sales_return_post' and record_id = (o ->> 'id')::uuid), false, '... not self-approved');
+  return next is((select (new_data ->> 'self_approved_return')::boolean from audit.log where company_id = c and action = 'sales_return_post' and record_id = (o ->> 'id')::uuid), false, '... not self-approved');
   e := tests.sret_err(r, 'mgr_u', p || jsonb_build_object('request_id', gen_random_uuid()), jsonb_build_object('token', v_tok));
   return next is(e ->> 'code', 'INVALID_APPROVER', 'a token is spent once (and bound to its request id)');
   o := tests.sret_post(r, 'mgr_u', p, jsonb_build_object('token', 'unused'));
   return next is(o ->> 'replayed', 'true', 'the replay of the posted request needs no token and consumes none');
   e := tests.sret_err(r, 'mgr_u', p || jsonb_build_object('request_id', gen_random_uuid()), '{"x":1}'::jsonb);
   return next is(e -> 'detail' -> 'errors', '[{"field":"approval","code":"invalid"}]'::jsonb, 'a malformed approval');
-  perform tests.sinv_role(r, 'sales.discount.approve', true);
+  -- M-5: the context is bound to the warehouse (and the date, the lines): the token of the figures into w does not post into w2; S24: the discount approval does not approve a return
+  e := tests.sret_err(r, 'mgr_u', p || jsonb_build_object('request_id', gen_random_uuid(), 'warehouse_id', tests.tr_k(r, 'w2')));
+  v_ctx := e -> 'detail' -> 'context';
+  v_tok := tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', 'sales.return.approve', v_ctx);
+  perform tests.as_postgres();
+  e := tests.sret_err(r, 'mgr_u', p || jsonb_build_object('request_id', (v_ctx ->> 'id')::uuid, 'warehouse_id', w), jsonb_build_object('token', v_tok));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'the token was issued for the figures into another warehouse: refused (the context binds the warehouse)');
+  v_tok := tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', 'sales.discount.approve', v_ctx);
+  perform tests.as_postgres();
+  e := tests.sret_err(r, 'mgr_u', p || jsonb_build_object('request_id', (v_ctx ->> 'id')::uuid, 'warehouse_id', tests.tr_k(r, 'w2')), jsonb_build_object('token', v_tok));
+  return next is(e ->> 'code', 'INVALID_APPROVER', 'S24: a sales.discount.approve token no longer approves a return');
+  perform tests.sinv_role(r, 'sales.return.approve', true);
   -- the price rules of an invoice line: S18 (list price) needs pos.price.override
   perform tests.sinv_role(r, 'pos.price.override', false);
   e := tests.sret_err(r, 'mgr_u', jsonb_build_object('request_id', gen_random_uuid(), 'warehouse_id', w, 'lines', jsonb_build_array(tests.sinv_l(a, 1, 20)), 'payments', jsonb_build_array(tests.sinv_p('cash', 20))));

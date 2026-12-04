@@ -206,7 +206,7 @@ begin
   return next is(tests.dd_edates(c, 'sales_invoice', v_id), v_p::text, 'the revenue entry is dated the invoice date');
   return next is(tests.dd_edates(c, 'sales_invoice_cogs', v_id), v_p::text, '... and the cost entry');
   return next is(tests.dd_mdates(c, 'sales_invoice', v_id), v_p::text, 'the moves are dated the invoice date');
-  return next is(tests.dd_mcreated(c, 'sales_invoice', v_id), v_t::text, '... created_at is today');
+  return next ok(tests.dd_mreal(c, 'sales_invoice', v_id), '... created_at is today');
   perform tests.as_postgres();
   return next is((select (posted_at at time zone 'Africa/Khartoum')::date from public.sales_invoices where id = v_id), v_t, 'posted_at is the real time');
   return next is((select (m.move_date at time zone 'Africa/Khartoum')::time from public.stock_moves m where m.source_id = v_id limit 1), time '23:59:59.999999', 'the move is stamped at the end of its day');

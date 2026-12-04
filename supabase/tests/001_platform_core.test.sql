@@ -64,8 +64,8 @@ begin
       'reports.profit.view', 'sales.credit.override', 'sales.customers.manage',
       'sales.customers.view', 'sales.discount.approve', 'sales.invoice.cancel',
       'sales.invoice.create', 'sales.invoice.post', 'sales.receipt.post',
-      'sales.return.post', 'settings.manage', 'terminals.manage']::text[],
-    'exact permission catalogue (47 keys)');
+      'sales.return.approve', 'sales.return.post', 'settings.manage', 'terminals.manage']::text[],
+    'exact permission catalogue (48 keys)');
   return next is(
     (select string_agg(role_code, ',' order by role_code) from public.role_permissions
       where permission = 'accounting.settings.manage'),

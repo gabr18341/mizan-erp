@@ -1,8 +1,8 @@
 -- T004 Task 3: sales returns, the DATABASE half (PRD 04 §3, TRD 02 §3, TRD 03 §6).
 -- New: tables sales_returns and sales_return_lines; the RPC sales_return_post. Redefined (same signatures, grants kept): sales_invoice_cancel (an invoice that has
 -- returns cannot be cancelled: IN_USE {reason:'has_returns'}), private.document_payments_guard (names the table it guards), the select policy of document_payments
--- (a holder of sales.return.post reads the refund rows). No permission is added: sales.return.post (owner, branch_manager) exists; the approval of a return
--- WITHOUT an invoice is sales.discount.approve (owner, branch_manager; see decision F).
+-- (a holder of sales.return.post reads the refund rows). One permission is added (sales.return.approve); sales.return.post (owner, branch_manager) exists; the approval of a return
+-- WITHOUT an invoice is the NEW permission sales.return.approve (owner, branch_manager; ruling S24, see decision F); role_override_set is redefined to accept it.
 -- Decisions:
 --  A. One call creates AND posts the return (there is no draft): sales_return_post(p_company_id, p_return, p_approval). Payload
 --     {request_id (REQUIRED uuid), invoice_id?, branch_id?, warehouse_id?, return_date?, notes?, lines:[...], payments:[...]} plus, for a return WITHOUT an invoice,
@@ -34,14 +34,22 @@
 --     returned to a caller. A stopped warehouse takes nothing (warehouse_id/inactive {warehouse_id}); the caller may name another ACTIVE warehouse of the same branch
 --     (the batches arrive there with the same identity and cost). A return without an invoice receives at the current average cost; a tracked item needs a named
 --     batch. Only stock items move; R54 (qty_fraction_check) is judged per line after the item locks.
---  F. Approval (return WITHOUT an invoice): sales.discount.approve, approval_request_v2 context {type:'sales_return', id: the request_id, reason:
---     'return:<total>:<cash refund>:<customer>:<md5 of the lines>'}; the refusal APPROVAL_REQUIRED {reason:'no_invoice', context} names it. A holder of the permission posts
---     his own return (approved_by = himself, audit self_approved true); a token of the permission lets a caller without it post; a changed payload no longer matches
+--     Batches (M-2): a line sold from several batches comes back earliest expiry first unless the line names batches: batch_id (the whole line into one batch) or
+--     batches:[{batch_id, qty}] (qty in the line's unit, the exact split, each batch capped at what was sold from it minus what came back to it: batches/exceeds_returnable
+--     {batch_id, sold, returned, returnable}; batches/sum_mismatch, not_original, duplicate, conflict with batch_id, not_tracked). The UI must ask when a line had several batches.
+--     Negative stock (M-1, ruling S23): the engine records the cost correction of a sale made below zero on the later RECEIPT (stock_move_costs.cost_diff_amount), not on the
+--     sale move. When such a correction exists after the sale, the part of the sale move that went below zero (computed from the item's quantity before the move) is re-costed
+--     at the item's CURRENT average for the return; the part sold from real stock keeps its booked cost; a sale whose deficit has not been corrected keeps its booked cost.
+--  F. Approval (return WITHOUT an invoice): sales.return.approve, approval_request_v2 context {type:'sales_return', id: the request_id, reason:
+--     'return:<total>:<cash refund>:<customer>:<warehouse>:<return date>:<md5 of the lines (item, unit, qty, price, batch, total)>'}; the refusal APPROVAL_REQUIRED {reason:'no_invoice', context} names it. A holder of the permission posts
+--     his own return (approved_by = himself, audit self_approved_return true); a token of the permission lets a caller without it post; a changed payload no longer matches
 --     (INVALID_APPROVER). A return with an invoice needs no approval.
 --  G. Refund: a cash or bank row is paid from a box of the return's branch (currency of the document, kind of the method; omitted box = the branch's mapped box,
 --     else the oldest active one). With an invoice the cash refunded in all its returns may not exceed what the invoice was paid (paid_amount + the explicit receipt
 --     allocations): refund_exceeds_paid {max}; so a cash refund on an unpaid credit invoice is refused and the customer's balance is reduced instead. The credit row
 --     is refused for the cash customer (credit_cash_customer).
+--  (USD, M-3) The base of the receivable credits of all the returns of one invoice is round(sum of the USD credits x the invoice rate): a one-line SDG correction on ar (no
+--     party) carries the cent that rounding each return alone would move, and the engine's rounding line balances the entry.
 --  H. THE OPEN-AMOUNT RULE (one rule, for Task 4): a return NEVER changes the original invoice (paid_amount and balance_due stay frozen) and writes no
 --     voucher_allocations (they belong to vouchers). Its credit row is a credit line of the customer's ledger on an entry whose source_type is 'sales_return', so
 --     private.check_credit and private.customer_balance already count it as a CREDIT ON ACCOUNT (every customer credit line of a posted entry that is not a 'sales_invoice'
@@ -57,6 +65,60 @@
 --  K. Rows never change: sales_returns, sales_return_lines are immutable (guard trigger); no cancel in this task. A return keeps its moves, so a returned or voided
 --     sale still counts as a sale for the slow-moving report (no move is ever deleted).
 set local lock_timeout = '5s';
+
+-- ================================================================ permission (ruling S24)
+-- sales.return.approve: approves a return WITHOUT an invoice (owner and branch_manager by default; overridable per company like the other sales approvals).
+-- sales.discount.approve no longer approves returns.
+insert into public.role_permissions (role_code, permission) values
+  ('owner', 'sales.return.approve'), ('branch_manager', 'sales.return.approve')
+on conflict do nothing;
+
+-- ================================================================ role_override_set (latest earlier body: 20261219000001)
+-- the whitelist gains sales.return.approve (any role but the owner); everything else is unchanged
+create or replace function public.role_override_set(
+  p_company_id uuid, p_role text, p_permission text, p_granted boolean)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_caller uuid;
+  v_errors jsonb := '[]'::jsonb;
+begin
+  v_caller := private.authorize(p_company_id, 'settings.manage');
+  if not exists (select 1 from public.company_members m
+                  where m.id = v_caller and m.company_id = p_company_id and m.role = 'owner') then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
+      detail = jsonb_build_object('permission', 'owner')::text;
+  end if;
+
+  if p_permission is null
+     or p_permission not in ('pos.price.override', 'sales.discount.approve', 'inventory.cost.view',
+                             'inventory.items.manage', 'inventory.prices.manage',
+                             'inventory.voucher.post', 'sales.return.approve') then   -- SV-a: any role but the owner; S24: the approval of a return without an invoice
+    v_errors := v_errors || jsonb_build_object('field', 'permission', 'code', 'invalid');
+  end if;
+  if p_role is null or p_role = 'owner' or not exists (select 1 from public.roles r where r.code = p_role) then
+    v_errors := v_errors || jsonb_build_object('field', 'role', 'code', 'invalid');
+  elsif p_permission in ('inventory.items.manage', 'inventory.prices.manage') and p_role <> 'branch_manager' then
+    v_errors := v_errors || jsonb_build_object('field', 'role', 'code', 'invalid');
+  end if;
+  if p_granted is null then
+    v_errors := v_errors || jsonb_build_object('field', 'granted', 'code', 'invalid');
+  end if;
+  if jsonb_array_length(v_errors) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  insert into public.company_role_overrides (company_id, role_code, permission, granted, updated_by)
+  values (p_company_id, p_role, p_permission, p_granted, auth.uid())
+  on conflict (company_id, role_code, permission)
+  do update set granted = excluded.granted, updated_at = now(), updated_by = auth.uid();
+
+  return jsonb_build_object('role', p_role, 'permission', p_permission, 'granted', p_granted);
+end $$;
+revoke execute on function public.role_override_set(uuid, text, text, boolean) from public, anon;
+grant execute on function public.role_override_set(uuid, text, text, boolean) to authenticated;
 
 -- ================================================================ tables
 create table public.sales_returns (
@@ -280,6 +342,13 @@ declare
   v_left numeric;
   v_take numeric;
   v_acost numeric;
+  v_bq jsonb;
+  v_x jsonb;
+  v_bad boolean;
+  v_curavg numeric;
+  v_adjk numeric;
+  v_pcred numeric;
+  v_dlt numeric;
   a record;
   r record;
   v_mv jsonb;
@@ -586,13 +655,13 @@ begin
       for v_line in select e from jsonb_array_elements(v_lines) e loop
         v_i := v_i + 1;
         v_n0 := jsonb_array_length(v_errors);
-        v_ol := null; v_item := null; v_qty := null; v_base := null; v_nb := null; v_olid := null; v_alloc := '[]'::jsonb;
+        v_ol := null; v_item := null; v_qty := null; v_base := null; v_nb := null; v_olid := null; v_alloc := '[]'::jsonb; v_bq := null; v_bad := false;
         if jsonb_typeof(v_line) <> 'object' then
           v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'line', 'code', 'invalid');
           continue;
         end if;
         for v_k in select k from jsonb_object_keys(v_line) k loop
-          if v_k not in ('original_line_id', 'qty', 'batch_id') then
+          if v_k not in ('original_line_id', 'qty', 'batch_id', 'batches') then
             v_errors := v_errors || jsonb_build_object('line', v_i, 'field', v_k, 'code', 'unknown');
           end if;
         end loop;
@@ -626,11 +695,43 @@ begin
             v_nb := (v_line ->> 'batch_id')::uuid;
           end if;
         end if;
+        if coalesce(jsonb_typeof(v_line -> 'batches'), 'null') <> 'null' then
+          -- batches:[{batch_id, qty}] (qty in the line's unit): the exact split of a line that was sold from several batches (M-2)
+          if v_nb is not null then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batches', 'code', 'conflict');
+          elsif jsonb_typeof(v_line -> 'batches') <> 'array' or jsonb_array_length(v_line -> 'batches') not between 1 and 50 then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batches', 'code', 'invalid');
+          else
+            v_bq := '[]'::jsonb;
+            for v_x in select e from jsonb_array_elements(v_line -> 'batches') e loop
+              v_txt := case when jsonb_typeof(v_x) = 'object' and jsonb_typeof(v_x -> 'qty') in ('number', 'string') then v_x ->> 'qty' end;
+              if jsonb_typeof(v_x) <> 'object' or exists (select 1 from jsonb_object_keys(v_x) k where k not in ('batch_id', 'qty'))
+                 or jsonb_typeof(v_x -> 'batch_id') is distinct from 'string' or (v_x ->> 'batch_id') !~* c_uuid
+                 or v_txt is null or v_txt !~ '^[0-9]{1,14}(\.[0-9]{1,6})?$' or v_txt::numeric <= 0 then
+                v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batches', 'code', 'invalid');
+                v_bq := null;
+                exit;
+              elsif exists (select 1 from jsonb_array_elements(v_bq) y where (y ->> 'batch_id')::uuid = (v_x ->> 'batch_id')::uuid) then
+                v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batches', 'code', 'duplicate');
+                v_bq := null;
+                exit;
+              end if;
+              v_bq := v_bq || jsonb_build_object('batch_id', (v_x ->> 'batch_id')::uuid, 'qty', v_txt::numeric);
+            end loop;
+          end if;
+        end if;
         if v_ol.id is null or v_qty is null or jsonb_array_length(v_errors) > v_n0 then
           continue;
         end if;
         select * into v_item from public.items i where i.company_id = p_company_id and i.id = v_ol.item_id;
         v_base := v_qty * v_ol.factor;
+        if v_bq is not null then
+          select coalesce(jsonb_agg(jsonb_build_object('batch_id', y ->> 'batch_id', 'base_qty', (y ->> 'qty')::numeric * v_ol.factor)), '[]'::jsonb) into v_bq from jsonb_array_elements(v_bq) y;
+          if (select coalesce(sum((y ->> 'base_qty')::numeric), 0) from jsonb_array_elements(v_bq) y) <> v_base then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batches', 'code', 'sum_mismatch', 'qty', trim_scale(v_qty));
+            continue;
+          end if;
+        end if;
         if v_base <> round(v_base, 6) or v_base >= 100000000000000 then
           v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty', 'code', 'invalid');
           continue;
@@ -656,16 +757,37 @@ begin
         v_dn := round((v_gn - v_ol.net) * v_cq / v_ol.base_qty, 2) - v_prev_dn;
         v_taxacc := (select t.account_out from public.taxes t where t.company_id = p_company_id and t.id = v_ol.tax_id);
         -- the batches and the original cost (stock items only)
+        if v_item.kind <> 'stock' and (v_nb is not null or v_bq is not null) then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', case when v_bq is not null then 'batches' else 'batch_id' end, 'code', 'not_tracked');
+          continue;
+        end if;
         if v_item.kind = 'stock' then
-          if v_nb is not null and not v_item.track_batches then
-            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batch_id', 'code', 'not_tracked');
+          if (v_nb is not null or v_bq is not null) and not v_item.track_batches then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', case when v_bq is not null then 'batches' else 'batch_id' end, 'code', 'not_tracked');
             continue;
           end if;
+          if v_bq is not null and exists (select 1 from jsonb_array_elements(v_bq) x
+                                           where not exists (select 1 from public.stock_moves m where m.company_id = p_company_id and m.source_type = 'sales_invoice'
+                                                                and m.source_id = v_inv.id and m.source_line_id = v_ol.id and m.move_type = 'sale'
+                                                                and m.batch_id = (x ->> 'batch_id')::uuid)) then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batches', 'code', 'not_original');
+            continue;
+          end if;
+          -- the item's current average: the cost of units that were sold on negative stock and corrected by a later receipt (M-1, ruling S23)
+          v_curavg := coalesce((select ic.avg_cost_base from public.item_costs ic where ic.company_id = p_company_id and ic.item_id = v_ol.item_id), 0);
           v_left := v_base;
           for a in
-            select s.batch_id, s.sold_q, s.sold_k, coalesce(t.ret_q, 0) as ret_q, coalesce(t.ret_k, 0) as ret_k
-              from (select m.batch_id, - sum(m.qty) as sold_q, - sum(k.cost_amount) as sold_k
+            select s.batch_id, s.sold_q, s.sold_k, s.neg_q, s.neg_old, coalesce(t.ret_q, 0) as ret_q, coalesce(t.ret_k, 0) as ret_k
+              from (select m.batch_id, - sum(m.qty) as sold_q, - sum(k.cost_amount) as sold_k, sum(z.neg_q) as neg_q, sum(round(z.neg_q * coalesce(k.avg_cost_before, 0), 2)) as neg_old
                       from public.stock_moves m join public.stock_move_costs k on k.company_id = m.company_id and k.move_id = m.id
+                     cross join lateral (
+                       -- the part of this sale move that went below zero, when a later receipt has since corrected the cost (stock_move_costs.cost_diff_amount):
+                       -- the correction is recorded on the receipt, not on the sale, so those units are re-costed at the current average
+                       select case when exists (select 1 from public.stock_moves x2 join public.stock_move_costs k2 on k2.company_id = x2.company_id and k2.move_id = x2.id
+                                                 where x2.company_id = m.company_id and x2.item_id = m.item_id and x2.created_at > m.created_at and k2.cost_diff_amount <> 0)
+                                   then greatest(- m.qty - greatest((select coalesce(sum(x.qty), 0) from public.stock_moves x
+                                                                      where x.company_id = m.company_id and x.item_id = m.item_id and x.created_at < m.created_at), 0), 0)
+                                   else 0 end as neg_q) z
                      where m.company_id = p_company_id and m.source_type = 'sales_invoice' and m.source_id = v_inv.id and m.source_line_id = v_ol.id and m.move_type = 'sale'
                      group by m.batch_id) s
               left join (select m.batch_id, sum(m.qty) as ret_q, sum(k.cost_amount) as ret_k
@@ -677,17 +799,31 @@ begin
               left join public.batches bt on bt.company_id = p_company_id and bt.item_id = v_ol.item_id and bt.id = s.batch_id
              order by bt.expiry_date nulls last, bt.batch_no, s.batch_id
           loop
-            if v_nb is not null and a.batch_id is distinct from v_nb then
+            if v_bq is not null then
+              -- the caller split the line: each named batch is capped at what was sold from it minus what already came back to it
+              v_take := coalesce((select sum((x ->> 'base_qty')::numeric) from jsonb_array_elements(v_bq) x where (x ->> 'batch_id')::uuid is not distinct from a.batch_id), 0);
+              if v_take > a.sold_q - a.ret_q then
+                v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batches', 'code', 'exceeds_returnable', 'batch_id', a.batch_id,
+                              'sold', trim_scale(a.sold_q / v_ol.factor), 'returned', trim_scale(a.ret_q / v_ol.factor), 'returnable', trim_scale((a.sold_q - a.ret_q) / v_ol.factor));
+                v_bad := true;
+                v_take := 0;
+              end if;
+            elsif v_nb is not null and a.batch_id is distinct from v_nb then
               continue;
+            else
+              v_take := least(a.sold_q - a.ret_q, v_left);
             end if;
-            v_take := least(a.sold_q - a.ret_q, v_left);
             if v_take <= 0 then
               continue;
             end if;
-            v_acost := greatest(round(a.sold_k * (a.ret_q + v_take) / a.sold_q, 2) - a.ret_k, 0);
+            v_adjk := a.sold_k - a.neg_old + round(a.neg_q * v_curavg, 2);
+            v_acost := greatest(round(v_adjk * (a.ret_q + v_take) / a.sold_q, 2) - a.ret_k, 0);
             v_alloc := v_alloc || jsonb_build_object('batch_id', a.batch_id, 'base_qty', v_take, 'cost', v_acost);
             v_left := v_left - v_take;
           end loop;
+          if v_bad then
+            continue;
+          end if;
           if v_nb is not null and not exists (select 1 from jsonb_array_elements(v_alloc) x where (x ->> 'batch_id')::uuid = v_nb)
              and not exists (select 1 from public.stock_moves m where m.company_id = p_company_id and m.source_type = 'sales_invoice' and m.source_id = v_inv.id
                                 and m.source_line_id = v_ol.id and m.move_type = 'sale' and m.batch_id = v_nb) then
@@ -885,10 +1021,11 @@ begin
 
     -- -------------------------------------------------------------- the approval of a return WITHOUT an invoice (decision F)
     if not v_has_inv then
-      v_rr := 'return:' || v_tot::text || ':' || v_cash::text || ':' || v_cust.id::text || ':'
-              || md5((select coalesce(string_agg((x ->> 'item_id') || '/' || (x ->> 'base_qty') || '/' || (x ->> 'unit_price') || '/' || (x ->> 'line_total'), ',' order by (x ->> 'line_no')::int), '')
+      v_rr := 'return:' || v_tot::text || ':' || v_cash::text || ':' || v_cust.id::text || ':' || coalesce(v_wh.id::text, '-') || ':' || v_date::text || ':'
+              || md5((select coalesce(string_agg((x ->> 'item_id') || '/' || (x ->> 'item_unit_id') || '/' || (x ->> 'qty') || '/' || (x ->> 'unit_price') || '/'
+                                                 || coalesce(x ->> 'batch_id', '-') || '/' || (x ->> 'line_total'), ',' order by (x ->> 'line_no')::int), '')
                         from jsonb_array_elements(v_rows) x));
-      v_own := private.has_permission(p_company_id, 'sales.discount.approve');
+      v_own := private.has_permission(p_company_id, 'sales.return.approve');
       if v_own then
         v_appr := v_member;
       else
@@ -897,7 +1034,7 @@ begin
             detail = jsonb_build_object('reason', 'no_invoice', 'context', jsonb_build_object('type', 'sales_return', 'id', v_req::text, 'reason', v_rr))::text;
         end if;
         v_ap := jsonb_build_object('token', p_approval ->> 'token');
-        v_appr := private.verify_approval(p_company_id, v_ap, 'sales.discount.approve', jsonb_build_object('type', 'sales_return', 'id', v_req::text, 'reason', v_rr));
+        v_appr := private.verify_approval(p_company_id, v_ap, 'sales.return.approve', jsonb_build_object('type', 'sales_return', 'id', v_req::text, 'reason', v_rr));
       end if;
     end if;
 
@@ -945,6 +1082,15 @@ begin
     end loop;
     if v_credit > 0 then
       v_jl := v_jl || (jsonb_build_object('account_key', 'ar', 'credit', v_credit, 'branch_id', v_branch, 'party_type', 'customer', 'party_id', v_cust.id, 'memo', v_desc) || v_fx);
+      if v_has_inv and v_cur = 'USD' then
+        -- M-3: the base of the receivable credits of all the returns of one invoice is round(sum of the USD credits x rate), like the invoice's own debit: a one-line SDG
+        -- correction on ar (no party) carries the cent that per-return rounding moved, and the engine's rounding line balances the entry
+        select coalesce(sum(x.balance_credit), 0) into v_pcred from public.sales_returns x where x.company_id = p_company_id and x.original_invoice_id = v_inv.id;
+        v_dlt := (private.round_money((v_pcred + v_credit) * v_rate) - private.round_money(v_pcred * v_rate)) - private.round_money(v_credit * v_rate);
+        if v_dlt <> 0 then
+          v_jl := v_jl || jsonb_build_object('account_key', 'ar', 'currency', 'SDG', case when v_dlt > 0 then 'credit' else 'debit' end, abs(v_dlt), 'branch_id', v_branch, 'memo', v_desc);
+        end if;
+      end if;
     end if;
     select coalesce(sum((x ->> 'net')::numeric + (x ->> 'discount_net')::numeric), 0) into v_gross from jsonb_array_elements(v_rows) x;
     if v_gross > 0 then
@@ -992,7 +1138,7 @@ begin
     perform private.audit_event(p_company_id, 'sales_return_post', 'sales_returns', v_ret.id, v_ret.number,
       jsonb_build_object('customer_id', v_ret.customer_id, 'original_invoice_id', v_ret.original_invoice_id, 'total', v_ret.total, 'currency', v_ret.currency,
                          'cash_refund', v_ret.cash_refund, 'balance_credit', v_ret.balance_credit, 'entry_id', v_entry, 'approved_by', v_ret.approved_by,
-                         'self_approved', coalesce(not v_has_inv and v_appr = v_member, false)));
+                         'self_approved_return', coalesce(not v_has_inv and v_appr = v_member, false)));
   end if;
 
   return jsonb_build_object('id', v_ret.id, 'number', v_ret.number, 'status', v_ret.status, 'branch_id', v_ret.branch_id, 'warehouse_id', v_ret.warehouse_id,

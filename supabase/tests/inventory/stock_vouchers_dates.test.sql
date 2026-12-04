@@ -68,6 +68,16 @@ begin
   return v;
 end $$;
 
+-- created_at of a stock move is the real clock (clock_timestamp()) while now() is frozen for the whole bundle, so "is today" is false across Khartoum midnight:
+-- the real timestamp is asserted as a property instead (not before the transaction started, not after this instant, never before the move's own date)
+create or replace function tests.dd_mreal(p_company uuid, p_source text, p_doc uuid)
+returns boolean language plpgsql as $$
+begin
+  perform tests.as_postgres();
+  return coalesce((select bool_and(m.created_at >= now() and m.created_at <= clock_timestamp() and m.created_at >= m.move_date)
+                     from public.stock_moves m where m.company_id = p_company and m.source_type = p_source and m.source_id = p_doc), false);
+end $$;
+
 -- the period of a date closed / opened again (the period is created first when the year is new)
 create or replace function tests.dd_period(p_company uuid, p_date date, p_status text)
 returns void language plpgsql as $$
@@ -145,7 +155,7 @@ begin
   return next is(res ->> 'doc_date', v_p::text, 'the post result carries the document date');
   return next is(tests.dd_mdates(c, 'stock_voucher', y), v_p::text, 'the move is dated the document date');
   return next is(tests.dd_edates(c, 'stock_voucher', y), v_p::text, 'the entry is dated the document date');
-  return next is(tests.dd_mcreated(c, 'stock_voucher', y), v_t::text, 'the real timestamp of the move (created_at) is today');
+  return next ok(tests.dd_mreal(c, 'stock_voucher', y), 'the real timestamp of the move (created_at) is today');
   perform tests.as_postgres();
   return next is((select (posted_at at time zone 'Africa/Khartoum')::date from public.stock_vouchers where id = y), v_t, 'posted_at is the real posting time');
   return next is((select doc_date from public.stock_vouchers where id = y), v_p, '... and doc_date the business date');
@@ -274,7 +284,7 @@ begin
   return next is(res ->> 'doc_date', v_p::text, 'the post result carries the document date');
   return next is(tests.dd_mdates(c, 'stock_adjustment', x), v_p::text, 'the write-off move is dated the document date');
   return next is(tests.dd_edates(c, 'stock_adjustment', x), v_p::text, '... and its entry');
-  return next is(tests.dd_mcreated(c, 'stock_adjustment', x), v_t::text, '... the move keeps its real creation time');
+  return next ok(tests.dd_mreal(c, 'stock_adjustment', x), '... the move keeps its real creation time');
   perform tests.as_postgres();
   return next is((select (posted_at at time zone 'Africa/Khartoum')::date from public.stock_adjustments where id = x), v_t, 'posted_at is real');
   return next is(tests.ad_audit(c, 'stock_adjustment_post', x) ->> 'doc_date', v_p::text, 'the audit event names the document date');
@@ -342,7 +352,7 @@ begin
   return next is(res ->> 'doc_date', v_p::text, 'send: the result carries the send date');
   return next is(tests.dd_mdates(c, 'stock_transfer', x), v_p::text, '... both moves are dated the send date');
   return next is(tests.dd_edates(c, 'stock_transfer_send', x), v_p::text, '... and the entry');
-  return next is(tests.dd_mcreated(c, 'stock_transfer', x), v_t::text, '... the moves keep the real creation time');
+  return next ok(tests.dd_mreal(c, 'stock_transfer', x), '... the moves keep the real creation time');
   perform tests.as_postgres();
   return next is((select (sent_at at time zone 'Africa/Khartoum')::date from public.stock_transfers where id = x), v_t, 'sent_at is real');
   return next is(tests.ad_audit(c, 'stock_transfer_send', x) ->> 'doc_date', v_p::text, 'the audit event names the send date');
@@ -429,7 +439,7 @@ begin
   return next is((select receive_date from public.stock_transfers where id = x), v_p, '... and the receive date is the same');
   return next is(tests.dd_mdates(c, 'stock_transfer', x), v_p::text, 'both moves are dated the document date');
   return next is(tests.tr_bal(c, w2, a), 4::numeric, 'the balance moved');
-  return next is(tests.dd_mcreated(c, 'stock_transfer', x), v_t::text, 'the real creation time is today');
+  return next ok(tests.dd_mreal(c, 'stock_transfer', x), 'the real creation time is today');
   return query select * from tests.tr_ties(c, 'back-dated same-branch transfer: ');
   -- a stored receive date is never before the send date, a sent row always has its date (table checks)
   return next is((select count(*)::int from pg_constraint where conrelid = 'public.stock_transfers'::regclass and conname in ('stock_transfers_doc_date_chk', 'stock_transfers_receive_date_chk')), 2,
