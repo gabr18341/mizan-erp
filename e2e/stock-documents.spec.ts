@@ -85,11 +85,11 @@ async function world(page: Page): Promise<World> {
 }
 
 /** The owner invites a storekeeper who works on ONE branch (its checkbox name); the member signs up and accepts in a context of its own. */
-async function storekeeperOf(owner: Page, browser: Browser, w: World, branchName: string, viewport?: { width: number; height: number }): Promise<Page> {
+async function storekeeperOf(owner: Page, browser: Browser, w: World, branchName: string, viewport?: { width: number; height: number }, role = "storekeeper"): Promise<Page> {
   const email = testEmail("store");
   await owner.goto(`${w.url}/settings/members`);
   await owner.getByLabel("البريد الإلكتروني").fill(email);
-  await owner.getByLabel("الدور").selectOption("storekeeper");
+  await owner.getByLabel("الدور").selectOption(role);
   await owner.getByRole("checkbox", { name: branchName }).check();
   await owner.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
   const link = await owner.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
@@ -385,6 +385,32 @@ test.describe("inventory reports, settings and effective permissions (T003 9c, d
     await expect(store.getByRole("note", { name: "الصلاحيات حسب الدور" })).toBeVisible({ timeout: 20_000 });
     await expect(store.getByRole("switch", { name: "السماح بالرصيد السالب" })).toBeDisabled();
     await expect(store.getByRole("switch", { name: "السماح بالرصيد السالب" })).not.toBeChecked();
+  });
+});
+
+test.describe("an override that REMOVES a permission (T003 9c fix round 1, database)", () => {
+  test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
+  test("the owner revokes cost from branch managers: the manager's valuation link disappears, the page is restricted and the CSV route refuses", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    const mgr = await storekeeperOf(page, browser, w, "الفرع الرئيسي", undefined, "branch_manager");
+    await mgr.goto(`${w.url}/inventory/reports`);
+    await expect(mgr.getByRole("link", { name: "تقييم المخزون بالتكلفة", exact: true })).toBeVisible({ timeout: 20_000 });
+    await page.goto(`${w.url}/settings/inventory`);
+    const cell = page.getByRole("checkbox", { name: "رؤية التكلفة — مدير فرع", exact: true });
+    await expect(cell).toBeChecked({ timeout: 20_000 });
+    await cell.click();
+    await expect(page.getByRole("status").filter({ hasText: /^سُحبت «رؤية التكلفة» من دور مدير فرع\.$/ })).toHaveCount(1, { timeout: 20_000 });
+    await expect(cell).not.toBeChecked();
+    // the manager's shell reads his effective permissions again: no valuation in the menu, the page is restricted, the export refused
+    await mgr.goto(`${w.url}/inventory/reports`);
+    await expect(mgr.getByRole("link", { name: "أرصدة المخزون", exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(mgr.getByRole("link", { name: "تقييم المخزون بالتكلفة", exact: true })).toHaveCount(0);
+    await mgr.goto(`${w.url}/inventory/reports/valuation`);
+    await expect(mgr.getByRole("note", { name: "تقييم المخزون" })).toBeVisible({ timeout: 20_000 });
+    const res = await mgr.request.get(`${new URL(w.url).origin}/api/inventory/reports/valuation?company=${w.companyId}&format=csv`);
+    expect(res.status()).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "INSUFFICIENT_PERMISSION", detail: { code: "cost_restricted" } });
   });
 });
 
