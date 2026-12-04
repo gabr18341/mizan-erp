@@ -960,14 +960,14 @@ isOneToOne: false;
                   ]
                 },"sales_invoice_lines": {
                   Row: {
-                    "base_qty": number,"batch_id": string | null,"company_id": string,"discount": number,"factor": number,"gross": number,"header_discount": number,"id": string,"invoice_id": string,"item_id": string,"item_unit_id": string,"line_no": number,"line_total": number,"net": number,"qty": number,"tax_amount": number,"tax_id": string | null,"tax_inclusive": boolean | null,"tax_rate": number | null,"unit_price": number,"weight_from_barcode": boolean
+                    "base_qty": number,"batch_id": string | null,"company_id": string,"discount": number,"factor": number,"gross": number,"header_discount": number,"id": string,"invoice_id": string,"item_id": string,"item_unit_id": string,"line_no": number,"line_total": number,"list_price": number | null,"net": number,"qty": number,"tax_amount": number,"tax_id": string | null,"tax_inclusive": boolean | null,"tax_rate": number | null,"unit_price": number,"weight_from_barcode": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_qty": number,"batch_id"?: string | null,"company_id": string,"discount"?: number,"factor": number,"gross": number,"header_discount"?: number,"id"?: string,"invoice_id": string,"item_id": string,"item_unit_id": string,"line_no": number,"line_total": number,"net": number,"qty": number,"tax_amount": number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_price": number,"weight_from_barcode"?: boolean
+                    "base_qty": number,"batch_id"?: string | null,"company_id": string,"discount"?: number,"factor": number,"gross": number,"header_discount"?: number,"id"?: string,"invoice_id": string,"item_id": string,"item_unit_id": string,"line_no": number,"line_total": number,"list_price"?: number | null,"net": number,"qty": number,"tax_amount": number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_price": number,"weight_from_barcode"?: boolean
                   }
                   Update: {
-                    "base_qty"?: number,"batch_id"?: string | null,"company_id"?: string,"discount"?: number,"factor"?: number,"gross"?: number,"header_discount"?: number,"id"?: string,"invoice_id"?: string,"item_id"?: string,"item_unit_id"?: string,"line_no"?: number,"line_total"?: number,"net"?: number,"qty"?: number,"tax_amount"?: number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_price"?: number,"weight_from_barcode"?: boolean
+                    "base_qty"?: number,"batch_id"?: string | null,"company_id"?: string,"discount"?: number,"factor"?: number,"gross"?: number,"header_discount"?: number,"id"?: string,"invoice_id"?: string,"item_id"?: string,"item_unit_id"?: string,"line_no"?: number,"line_total"?: number,"list_price"?: number | null,"net"?: number,"qty"?: number,"tax_amount"?: number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_price"?: number,"weight_from_barcode"?: boolean
                   }
                   Relationships: [
                     {
@@ -1090,14 +1090,14 @@ isOneToOne: false;
                   ]
                 },"sales_quote_lines": {
                   Row: {
-                    "base_qty": number,"company_id": string,"discount": number,"factor": number,"gross": number,"header_discount": number,"id": string,"item_id": string,"item_unit_id": string,"line_no": number,"line_total": number,"net": number,"qty": number,"quote_id": string,"tax_amount": number,"tax_id": string | null,"tax_inclusive": boolean | null,"tax_rate": number | null,"unit_price": number
+                    "base_qty": number,"company_id": string,"discount": number,"factor": number,"gross": number,"header_discount": number,"id": string,"item_id": string,"item_unit_id": string,"line_no": number,"line_total": number,"list_price": number | null,"net": number,"qty": number,"quote_id": string,"tax_amount": number,"tax_id": string | null,"tax_inclusive": boolean | null,"tax_rate": number | null,"unit_price": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_qty": number,"company_id": string,"discount"?: number,"factor": number,"gross": number,"header_discount"?: number,"id"?: string,"item_id": string,"item_unit_id": string,"line_no": number,"line_total": number,"net": number,"qty": number,"quote_id": string,"tax_amount": number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_price": number
+                    "base_qty": number,"company_id": string,"discount"?: number,"factor": number,"gross": number,"header_discount"?: number,"id"?: string,"item_id": string,"item_unit_id": string,"line_no": number,"line_total": number,"list_price"?: number | null,"net": number,"qty": number,"quote_id": string,"tax_amount": number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_price": number
                   }
                   Update: {
-                    "base_qty"?: number,"company_id"?: string,"discount"?: number,"factor"?: number,"gross"?: number,"header_discount"?: number,"id"?: string,"item_id"?: string,"item_unit_id"?: string,"line_no"?: number,"line_total"?: number,"net"?: number,"qty"?: number,"quote_id"?: string,"tax_amount"?: number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_price"?: number
+                    "base_qty"?: number,"company_id"?: string,"discount"?: number,"factor"?: number,"gross"?: number,"header_discount"?: number,"id"?: string,"item_id"?: string,"item_unit_id"?: string,"line_no"?: number,"line_total"?: number,"list_price"?: number | null,"net"?: number,"qty"?: number,"quote_id"?: string,"tax_amount"?: number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_price"?: number
                   }
                   Relationships: [
                     {

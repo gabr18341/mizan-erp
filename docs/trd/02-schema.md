@@ -159,7 +159,7 @@ sales_quotes        company_id, branch_id, number ('QUOTE-<branch>-<000001>' ع�
                     currency, price_list_id null, status ('draft','sent','accepted','rejected','converted'),
                     invoice_discount, subtotal, discount_total, tax_total, total, notes, client_request_id null, request_hash
                     unique(company_id, number); unique(company_id, client_request_id) where not null
-sales_quote_lines   company_id, quote_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price, gross,
+sales_quote_lines   company_id, quote_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price, list_price null, gross,
                     discount, header_discount, tax_id null, tax_rate null, tax_inclusive null, net, tax_amount, line_total
 sales_invoices      company_id, branch_id, warehouse_id, number null حتى الترحيل ('INV-<branch>-<000001>'), invoice_date null, due_date null,
                     customer_id, price_list_id null, currency, exchange_rate null (يثبت عند الترحيل لفاتورة USD),
@@ -172,7 +172,8 @@ sales_invoices      company_id, branch_id, warehouse_id, number null حتى ال
                     unique(company_id, number) where not null; unique(company_id, client_request_id) where not null; unique(company_id, quote_id)
                     check: status <> 'posted' or paid_amount + balance_due = total
                     -- أعمدة نقطة البيع (terminal_id, shift_id, client_uuid, client_created_at, sold_at_rate_age_minutes, share_token) تضيفها T004 Task 5+
-sales_invoice_lines company_id, invoice_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price, gross, discount,
+sales_invoice_lines company_id, invoice_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price,
+                    list_price null (سعر القائمة المحلول عند الحفظ ومجمَّد، null = لا سعر), gross, discount,
                     header_discount (حصة خصم الفاتورة بالسنت، أكبر باقٍ), tax_id null, tax_rate null, tax_inclusive null,
                     net, tax_amount, line_total, batch_id null (الدفعة التي سمّاها المستخدم), weight_from_barcode bool
 sales_invoice_line_batches company_id, invoice_id, line_id, item_id, batch_id, base_qty      -- توزيع FEFO عند الترحيل
@@ -184,7 +185,7 @@ document_payments   company_id, branch_id, document_type ('sales_invoice','sales
                     unique(company_id, document_type, document_id, line_no)   -- صفوف تُنشأ عند الترحيل فقط ولا تتغير
 ```
 
-- **فواتير المبيعات [قرار تقني، T004 Task 2]:** RLS مفعّلة ومفروضة على الجداول الستة بسياسة SELECT فقط ولا كتابة إلا عبر RPC (`sales_invoice_save_draft/post/cancel`, `sales_quote_save`, `sales_quote_to_invoice`). المسودة لا تحرّك مخزوناً ولا تأخذ رقماً؛ الترحيل يأخذ رقم `INV` ويقيّد قيد الإيراد (مصدر `sales_invoice`) وقيد التكلفة (مصدر `sales_invoice_cogs`) في معاملة واحدة. الإيراد يُقيَّد صافياً بعد الخصم. الفاتورة المرحّلة ومدفوعاتها لا تتغير إلا بالإلغاء (`status`/`cancel_*`/`*_reversal_entry_id`). `private.settlement_sales_invoices` مسجَّل في `private.settlement_sources` تحت `sales_invoice` فتُخصَّص السندات عليه، والفاتورة المسدَّدة لا تُلغى. لا يُرجع أي RPC تكلفة، و`cogs_entry_id` لمن يملك `inventory.cost.view` فقط.
+- **فواتير المبيعات [قرار تقني، T004 Task 2]:** RLS مفعّلة ومفروضة على الجداول الستة بسياسة SELECT فقط ولا كتابة إلا عبر RPC (`sales_invoice_save_draft/post/cancel`, `sales_quote_save`, `sales_quote_to_invoice`). المسودة لا تحرّك مخزوناً ولا تأخذ رقماً؛ الترحيل يأخذ رقم `INV` ويقيّد قيد الإيراد (مصدر `sales_invoice`) وقيد التكلفة (مصدر `sales_invoice_cogs`) في معاملة واحدة. الإيراد يُقيَّد صافياً بعد الخصم (حساب الخصم المسموح به 4122 غير مستعمل بانتظار قرار المالك؛ إضافته تغيير صغير في بناء القيد). `list_price` يُحلّ عند الحفظ ولا يُعاد حلّه عند الترحيل؛ الخصم الفعلي يُقاس عليه (TRD 03 §6). الموافقات مربوطة بأرقام المسودة ونسخة `updated_at`. الفاتورة المرحّلة ومدفوعاتها لا تتغير إلا بالإلغاء (`status`/`cancel_*`/`*_reversal_entry_id`). `private.settlement_sales_invoices` مسجَّل في `private.settlement_sources` تحت `sales_invoice` فتُخصَّص السندات عليه، والفاتورة المسدَّدة لا تُلغى. لا يُرجع أي RPC تكلفة، و`cogs_entry_id` لمن يملك `inventory.cost.view` فقط.
 
 
 نقطة البيع:

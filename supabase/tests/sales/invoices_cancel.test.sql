@@ -65,6 +65,8 @@ begin
                     from public.sales_invoices where id = v_id), true, 'the invoice records both reversals, the reason and who cancelled');
   return next is(tests.stk_key_balance(c, 'sales'), 0::numeric, 'sales nets to zero');
   return next is(tests.stk_key_balance(c, 'cogs'), 0::numeric, 'cost of goods sold nets to zero');
+  return next is(tests.stk_key_balance(c, 'cash'), 0::numeric, 'the cash account nets to zero: the sale was the only movement and the cancel returned it');
+  return next is(tests.stk_key_balance(c, 'inventory'), (select coalesce(sum(stock_value_base), 0) from public.item_costs where company_id = c), 'the inventory account equals the stock value again (the cost entry and the return are mirrored)');
   return next is(o -> 'cogs_entry_id', null::jsonb, 'the cancel result names no cost entry');
   return next is((select count(*)::int from audit.log where company_id = c and action = 'sales_invoice_cancel' and record_id = v_id), 1, 'the cancel is audited');
   -- a cancelled invoice is final

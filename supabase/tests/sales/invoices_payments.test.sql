@@ -12,6 +12,16 @@ begin
   return v ->> 'approval_token';
 end $$;
 
+-- a token for `perm` bound to the CONTEXT a refusal returned (detail.context of APPROVAL_REQUIRED / CREDIT_LIMIT_EXCEEDED): the figures and the draft's version
+create or replace function tests.sinv_tokc(r jsonb, p_user text, p_approver_key text, p_pin text, p_perm text, p_ctx jsonb)
+returns text language plpgsql as $$
+declare v jsonb;
+begin
+  perform tests.as_user(tests.tr_k(r, p_user));
+  v := public.approval_request_v2(tests.tr_k(r, 'company'), tests.tr_k(r, p_approver_key), p_pin, p_perm, p_ctx);
+  return v ->> 'approval_token';
+end $$;
+
 create or replace function tests.sinv_party_balance(p_company uuid, p_customer uuid)
 returns numeric language plpgsql as $$
 begin
@@ -24,7 +34,7 @@ create or replace function tests.test_sinv_05_credit()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.sinv_new('si05@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); cc uuid := tests.tr_k(r, 'cc');
-  v_id uuid; o jsonb; e jsonb; v_e uuid; v_tok text; v_big uuid;
+  v_id uuid; o jsonb; e jsonb; e0 jsonb; v_e uuid; v_tok text; v_big uuid;
 begin
   -- credit for the cash customer is refused
   v_id := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 4, 25)), jsonb_build_array(tests.sinv_p('credit', 100))));
@@ -55,8 +65,12 @@ begin
   -- the limit (100,000): a sale that would pass it
   v_big := tests.sinv_draft(r, 'mgr_u', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 100000)), jsonb_build_array(tests.sinv_p('credit', 100000)), jsonb_build_object('customer_id', cc)));
   e := tests.sinv_perr(r, 'mgr_u', v_big);
-  return next is(e, jsonb_build_object('code', 'CREDIT_LIMIT_EXCEEDED', 'detail', jsonb_build_object('limit', 100000, 'balance', 160, 'new_amount', 100000, 'overdue', false)),
+  e0 := e;
+  return next is((e -> 'detail') - 'context', jsonb_build_object('limit', 100000, 'balance', 160, 'new_amount', 100000, 'overdue', false),
                  'a branch manager has no credit override: CREDIT_LIMIT_EXCEEDED {limit, balance, new_amount, overdue}');
+  return next is(e ->> 'code', 'CREDIT_LIMIT_EXCEEDED', '... code');
+  return next ok((e -> 'detail' -> 'context' ->> 'reason') ~ '^credit:100000:100000\.00:[0-9]+$' and e -> 'detail' -> 'context' ->> 'type' = 'sales_invoice'
+                 and e -> 'detail' -> 'context' ->> 'id' = v_big::text, '... detail.context {type, id, reason: credit:<amount>:<total>:<version>} is what the token must carry');
   perform tests.as_postgres();
   return next is((select status from public.sales_invoices where id = v_big), 'draft', '... and the draft is still a draft');
   return next is((select qty from public.stock_balances where company_id = c and item_id = a), 92::numeric, '... and nothing moved (100 - 4 - 4)');
@@ -70,7 +84,7 @@ begin
   v_tok := tests.sinv_tok(r, 'mgr_u', 'mgr_m', '4321', 'sales.discount.approve', v_big, 'credit');
   e := tests.sinv_perr(r, 'mgr_u', v_big, jsonb_build_object('token', v_tok));
   return next is(e ->> 'code', 'INVALID_APPROVER', 'a token of another permission is refused');
-  v_tok := tests.sinv_tok(r, 'mgr_u', 'owner_m', '1111', 'sales.credit.override', v_big, 'credit');
+  v_tok := tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', 'sales.credit.override', e0 -> 'detail' -> 'context');
   o := tests.sinv_post(r, 'mgr_u', v_big, jsonb_build_object('token', v_tok));
   return next is(o ->> 'status', 'posted', 'the owner''s token lets the manager post');
   return next is((o ->> 'approved_by')::uuid, tests.tr_k(r, 'owner_m'), 'approved_by is the approving owner');
@@ -109,8 +123,10 @@ begin
   perform public.role_override_set(c, 'branch_manager', 'sales.discount.approve', false);
   v_id := tests.sinv_draft(r, 'mgr_u', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 2, 25, '{"discount":6}'::jsonb)), jsonb_build_array(tests.sinv_p('cash', 44))));
   e := tests.sinv_perr(r, 'mgr_u', v_id);
-  return next is(e, jsonb_build_object('code', 'APPROVAL_REQUIRED', 'detail', jsonb_build_object('reason', 'discount', 'max_discount_pct', 10)), 'APPROVAL_REQUIRED {reason: discount, max_discount_pct}');
-  v_td := tests.sinv_tok(r, 'mgr_u', 'owner_m', '1111', 'sales.discount.approve', v_id, 'discount');
+  return next is(e ->> 'code', 'APPROVAL_REQUIRED', 'APPROVAL_REQUIRED ...');
+  return next is((e -> 'detail') - 'context', jsonb_build_object('reason', 'discount', 'max_discount_pct', 10, 'effective_pct', 12), '... {reason: discount, max_discount_pct, effective_pct (the maximum over the lines), context}');
+  return next ok((e -> 'detail' -> 'context' ->> 'reason') ~ '^discount:12\.0000:44\.00:[0-9]+$' and e -> 'detail' -> 'context' ->> 'id' = v_id::text, '... the context names the figures: discount:<max pct>:<total>:<version>');
+  v_td := tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', 'sales.discount.approve', e -> 'detail' -> 'context');
   o := tests.sinv_post(r, 'mgr_u', v_id, jsonb_build_object('token', v_td));
   return next is((o ->> 'approved_by')::uuid, tests.tr_k(r, 'owner_m'), 'the owner''s token approves: approved_by = the owner');
   -- the invoice-level discount counts on the amount after the line discounts: 6 of 50 = 12%
@@ -124,7 +140,7 @@ begin
   -- the owner never needs one
   o := tests.sinv_post(r, 'user', v_id);
   return next is((o ->> 'approved_by')::uuid, tests.tr_k(r, 'owner_m'), 'the owner approves his own discount');
-  -- no limit configured = no approval at all
+  -- no limit configured: the limit is 0 (ruling S19), the same invoice would need approval; here only the zero total is judged first
   perform tests.as_postgres();
   update public.branches set settings = settings - 'max_discount_pct' where id = (r ->> 'main')::uuid;
   v_id := tests.sinv_draft(r, 'mgr_u', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 2, 25, '{"discount":50}'::jsonb)), jsonb_build_array(tests.sinv_p('cash', 0.01))));
@@ -135,18 +151,23 @@ begin
   update public.branches set settings = settings || '{"max_discount_pct": 10}'::jsonb where id = (r ->> 'main')::uuid;
   v_l := jsonb_build_array(tests.sinv_l(a, 1, 100000, '{"discount":20000}'::jsonb));
   v_id := tests.sinv_draft(r, 'mgr_u', tests.sinv_pl(r, v_l, jsonb_build_array(tests.sinv_p('credit', 80000)), jsonb_build_object('customer_id', cc)));
-  v_td := tests.sinv_tok(r, 'mgr_u', 'owner_m', '1111', 'sales.discount.approve', v_id, 'discount');
+  e := tests.sinv_perr(r, 'mgr_u', v_id);
+  v_td := tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', 'sales.discount.approve', e -> 'detail' -> 'context');
   -- (80,000 is within the 100,000 limit: only the discount is unmet, so a single token serves)
   o := tests.sinv_post(r, 'mgr_u', v_id, jsonb_build_object('token', v_td));
   return next is(o ->> 'status', 'posted', 'one unmet need: a single token serves');
   perform tests.as_postgres();
   update public.customers set credit_limit = 100 where id = cc;
   v_id := tests.sinv_draft(r, 'mgr_u', tests.sinv_pl(r, v_l, jsonb_build_array(tests.sinv_p('credit', 80000)), jsonb_build_object('customer_id', cc)));
-  v_td := tests.sinv_tok(r, 'mgr_u', 'owner_m', '1111', 'sales.discount.approve', v_id, 'discount');
+  e := tests.sinv_perr(r, 'mgr_u', v_id);
+  v_td := tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', 'sales.discount.approve', e -> 'detail' -> 'context');
   e := tests.sinv_perr(r, 'mgr_u', v_id, jsonb_build_object('token', v_td));
   return next is(e ->> 'code', 'APPROVAL_REQUIRED', 'both unmet: a lone token serves neither (the discount one is asked for first)');
-  v_tc := tests.sinv_tok(r, 'mgr_u', 'owner_m', '1111', 'sales.credit.override', v_id, 'credit');
-  v_td := tests.sinv_tok(r, 'mgr_u', 'owner_m', '1111', 'sales.discount.approve', v_id, 'discount');
+  e := tests.sinv_perr(r, 'mgr_u', v_id, jsonb_build_object('discount_token', v_td));
+  return next is(e ->> 'code', 'CREDIT_LIMIT_EXCEEDED', '... the credit one is asked for next');
+  v_tc := tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', 'sales.credit.override', e -> 'detail' -> 'context');
+  v_td := tests.sinv_tokc(r, 'mgr_u', 'owner_m', '1111', 'sales.discount.approve',
+            (tests.sinv_perr(r, 'mgr_u', v_id)) -> 'detail' -> 'context');
   o := tests.sinv_post(r, 'mgr_u', v_id, jsonb_build_object('discount_token', v_td, 'credit_token', v_tc));
   return next is(o ->> 'status', 'posted', 'discount_token + credit_token post it');
   return next is((o ->> 'approved_by')::uuid, tests.tr_k(r, 'owner_m'), 'approved_by is set');
