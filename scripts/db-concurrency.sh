@@ -1284,3 +1284,40 @@ g13() {   # $1 = u | c, $2 = 1 | 2 (the order), $3 = name
 g13 u 1 G1U; g13 u 2 G2U; g13 c 1 G3C; g13 c 2 G4C
 "${P[@]}" -c "drop trigger if exists zz_pause_item on public.items; drop function if exists public.zz_pause_item();"
 echo "ok - 13g: item import vs the deactivation of a unit and of a category, both orders: the import is refused (inactive) or the deactivation is refused (IN_USE has_items); no active item on an inactive row"
+
+# ---------------------------------------------------------------- 14. (T003 9c, O22/R52, review m-3) a unit's allows_fractions turned off while a save adds a fraction
+# The quantity paths take the unit row FOR SHARE (private.qty_fraction_ok) before they accept a fraction; item_upsert takes the BASE unit row
+# FOR SHARE before it accepts a non-integer factor; unit_upsert takes the row FOR UPDATE and only then looks for open fractions and for such
+# factors. Both orders, for each pair: exactly one wins and the other gives the project's answer; never a fraction on a whole-only unit.
+read -r FV FY FI < <("${P[@]}" -F ' ' -c "begin; $TCLAIMS
+  select (public.unit_upsert('$TC', '{\"name_ar\":\"علبة ك\",\"allows_fractions\":true}'::jsonb) ->> 'id'),
+         (public.unit_upsert('$TC', '{\"name_ar\":\"صندوق ك\",\"allows_fractions\":true}'::jsonb) ->> 'id'),
+         (public.item_upsert('$TC', jsonb_build_object('code','FR1','name_ar','FR1','kind','stock','base_unit_id','$TU','price_currency','SDG','track_batches',false,'is_weighed',false,
+            'units', jsonb_build_array(jsonb_build_object('unit_id','$TU','factor',1), jsonb_build_object('unit_id', (select id from public.units where company_id = '$TC' and name_ar = 'علبة ك'),'factor',2)))) ->> 'id');
+  commit;" | grep -E '^[0-9a-f-]{36} ') || fail "14 fixture"
+fr_save() { echo "public.stock_transfer_save_draft('$TC', jsonb_build_object('source_warehouse_id','$TW','dest_warehouse_id','$TW2','lines',jsonb_build_array(jsonb_build_object('item_id','$FI','unit_id','$FV','qty',1.5))))"; }
+fr_off() { echo "public.unit_upsert('$TC', jsonb_build_object('id','$1','allows_fractions',false))"; }
+fr_item() { echo "public.item_upsert('$TC', jsonb_build_object('code','$1','name_ar','$1','kind','stock','base_unit_id','$FY','price_currency','SDG','track_batches',false,'is_weighed',false,
+            'units', jsonb_build_array(jsonb_build_object('unit_id','$FY','factor',1), jsonb_build_object('unit_id','$TU','factor',0.5))))"; }
+fr_race() { # label, first call, second call, the winner (1|2), what the loser says
+  rm -f "$T"/t*.err "$T"/t*.out
+  "${P[@]}" -c "$(tr_call "$2" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  sleep 0.4
+  "${P[@]}" -c "$(tr_call "$3")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+  { [ $r1 -eq 0 ] && [ $r2 -ne 0 ]; } || fail "$1: the first session must win and the second be refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+  grep -q "$4" "$T/t2.err" || fail "$1: the second should say $4: $(cat "$T/t2.err")"
+}
+# 14a. a save of 1.5 in the unit first (holding it), then off: off waits and finds the open draft
+fr_race "14a" "$(fr_save)" "$(fr_off "$FV")" 1 fractions_in_use
+"${P[@]}" -c "update public.stock_transfers set status = 'cancelled', cancelled_at = now() where company_id = '$TC' and id in (select transfer_id from public.stock_transfer_lines where unit_id = '$FV')" >/dev/null
+# 14b. off first (holding the row), then the save: the save waits and finds the flag off
+fr_race "14b" "$(fr_off "$FV")" "$(fr_save)" 1 fraction_not_allowed
+[ "$("${P[@]}" -c "select count(*) from public.stock_transfer_lines l join public.stock_transfers t on t.id = l.transfer_id where l.unit_id = '$FV' and t.status in ('draft','sent') and l.qty <> trunc(l.qty)")" = "0" ] || fail "14b: an open fraction on a whole-only unit"
+# 14c. an item with a factor of 0.5 on base Y first, then Y off: off waits and finds the item (fractional_factors)
+fr_race "14c" "$(fr_item FR2)" "$(fr_off "$FY")" 1 fractional_factors
+"${P[@]}" -c "delete from public.item_units where item_id = (select id from public.items where company_id = '$TC' and code = 'FR2'); delete from public.items where company_id = '$TC' and code = 'FR2'" >/dev/null
+# 14d. Y off first, then the item: the item waits and finds the base whole-only (fraction_base)
+fr_race "14d" "$(fr_off "$FY")" "$(fr_item FR3)" 1 fraction_base
+[ "$("${P[@]}" -c "select count(*) from public.items i join public.item_units iu on iu.item_id = i.id join public.units u on u.id = i.base_unit_id where i.company_id = '$TC' and iu.factor <> trunc(iu.factor) and not u.allows_fractions")" = "0" ] || fail "14d: a fractional factor on a whole-only base"
+echo "ok - 14: allows_fractions turned off vs a save adding a fraction and vs an item adding a fractional factor, both orders: one wins, the other fractions_in_use / fraction_not_allowed / fractional_factors / fraction_base; never a fraction on a whole-only unit"
