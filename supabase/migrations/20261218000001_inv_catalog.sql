@@ -87,7 +87,9 @@ create unique index price_lists_one_default_idx on public.price_lists (company_i
 create table public.items (
   id                uuid primary key default gen_random_uuid(),
   company_id        uuid not null references public.companies (id) on delete restrict,
-  code              text not null check (btrim(code) <> '' and char_length(code) <= 60),
+  -- final fix wave (I-4): no blank at the ends and no invisible character anywhere (the explicit list of private.trim_ws minus the space)
+  code              text not null check (btrim(code) <> '' and char_length(code) <= 60 and code = btrim(code)
+                                         and code !~ '[\u0001-\u001f\u007f- ­͏؜ᅟᅠ ឴឵᠋-᠏ -‏ -  -⁯　ㅤ︀-️﻿ﾠ￰-￻]'),
   name_ar           text not null check (btrim(name_ar) <> '' and char_length(name_ar) <= 200),
   name_en           text check (name_en is null or char_length(name_en) <= 200),
   category_id       uuid,
@@ -146,7 +148,7 @@ create table public.item_barcodes (
   company_id   uuid not null references public.companies (id) on delete restrict,
   item_id      uuid not null,
   item_unit_id uuid not null,
-  barcode      text not null check (barcode ~ '^[^[:space:][:cntrl:]]{1,64}$'),
+  barcode      text not null check (barcode ~ '^[\u0021-\u007e]{1,64}$'),   -- final fix wave (I-4): printable ASCII only, what a scanner sends
   created_at   timestamptz not null default now(),
   created_by   uuid,
   updated_at   timestamptz not null default now(),

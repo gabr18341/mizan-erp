@@ -157,13 +157,19 @@ create trigger audit_import_jobs after insert or update or delete on public.impo
 -- private.trim_ws: a name or a number from a file or a phone has more kinds of blank at its ends than btrim() (U+0020 only) knows: no-break
 -- space, tab, the Unicode spaces, LRM/RLM, the Arabic letter mark, ZWSP/ZWNJ/ZWJ, the bidi embeddings and isolates, the word joiner, the soft
 -- hyphen and the BOM. IMMUTABLE so that the unit name index can use it; used for every name stored by the catalog writers of this migration and
--- for every value the import reads (R39 round 2, m-3).
+-- for every value the import reads (R39 round 2, m-3). Final fix wave (I-4): the set is an EXPLICIT list of code points, independent of the
+-- database's collation / ctype (no \s): C0 controls and the space, DEL, C1 controls and the no-break space, the soft hyphen, the combining
+-- grapheme joiner, the Arabic letter mark, the Hangul and Khmer fillers, the Mongolian vowel separator and free variation selectors, the
+-- Unicode spaces U+2000-U+200A, ZWSP / ZWNJ / ZWJ / LRM / RLM, the line and paragraph separators, the bidi embeddings and overrides, the narrow
+-- no-break space, U+205F-U+206F (medium space, word joiner, invisible operators, isolates, deprecated format characters), the ideographic
+-- space, the variation selectors, the BOM and the specials U+FFF0-U+FFFB. The same list minus the space is the "invisible" class refused
+-- inside an item code (item_upsert, private.import_items_rows, the items.code check): a change to the list is made in all four.
 create or replace function private.trim_ws(p_text text)
 returns text
 language sql immutable parallel safe set search_path = ''
 as $$
   select pg_catalog.regexp_replace(p_text,
-    '^[\s\u00a0\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+|[\s\u00a0\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+$',
+    '^[\u0001- \u007f- ­͏؜ᅟᅠ ឴឵᠋-᠏ -‏ -  -⁯　ㅤ︀-️﻿ﾠ￰-￻]+|[\u0001- \u007f- ­͏؜ᅟᅠ ឴឵᠋-᠏ -‏ -  -⁯　ㅤ︀-️﻿ﾠ￰-￻]+$',
     '', 'g')
 $$;
 revoke execute on function private.trim_ws(text) from public, anon, authenticated;   -- callers are security definer functions and an index

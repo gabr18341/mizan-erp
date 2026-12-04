@@ -727,10 +727,13 @@ begin
   return next is(public.item_lookup(c, 'سكر ابيض', v_b) -> 'items' -> 0 ->> 'code', 'ABC-1', 'a similar name (أ vs ا) is found first by trigram similarity');
   return next is(jsonb_array_length(public.item_lookup(c, 'غير موجود', v_b) -> 'items'), 0, 'nothing matches');
   return next is((public.item_lookup(c, '%', v_b) -> 'items'), '[]'::jsonb, 'a wildcard character is not a wildcard');
-  -- a barcode match ranks before a name match of another item
+  -- a barcode match ranks before a name match of another item (final fix wave, I-4: a barcode is printable ASCII, so the word is Latin, and so is part of
+  -- the name of TEA-N)
+  perform public.item_upsert(c, tests.inv_item('TEA-N', v_piece, jsonb_build_object('name_ar', 'شاي tea')));
   perform public.item_upsert(c, tests.inv_item('BAR-1', v_piece, jsonb_build_object('name_ar', 'اسم', 'units',
-    jsonb_build_array(jsonb_build_object('unit_id', v_piece, 'factor', 1, 'barcodes', jsonb_build_array('شاي'))))));
-  return next is(public.item_lookup(c, 'شاي', v_b) -> 'items' -> 0 ->> 'code', 'BAR-1', 'a barcode match comes before a name match');
+    jsonb_build_array(jsonb_build_object('unit_id', v_piece, 'factor', 1, 'barcodes', jsonb_build_array('tea'))))));
+  return next is(public.item_lookup(c, 'tea', v_b) -> 'items' -> 0 ->> 'code', 'BAR-1', 'a barcode match comes before a name match');
+  return next is(jsonb_array_length(public.item_lookup(c, 'tea', v_b) -> 'items'), 2, '... and the name match (TEA-N) follows');
   -- at most 20
   for i in 1..25 loop
     perform public.item_upsert(c, tests.inv_item('LIM-' || i, v_piece, jsonb_build_object('name_ar', 'حليب ' || i)));

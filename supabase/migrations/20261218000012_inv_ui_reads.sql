@@ -1844,7 +1844,10 @@ end $mz12_unit_upsert$;
 -- ================================================================ item_upsert (latest earlier body: 20261218000011)
 -- Errors as before, plus VALIDATION_FAILED {field:'units[i].factor', code:'fraction_base'} (R52, see the header), and (final fix wave, I-1 /
 -- M-1) IN_USE {field: base_unit_id | track_batches | is_weighed | kind, reason:'open_documents', documents:[numbers, at most 20]} while an open
--- document holds the item, IN_USE {field:'is_weighed', reason:'has_moves'} when the weighed flag is cleared on an item with moves.
+-- document holds the item, IN_USE {field:'is_weighed', reason:'has_moves'} when the weighed flag is cleared on an item with moves; (I-4) code and
+-- names are trimmed with private.trim_ws, VALIDATION_FAILED code/invalid_chars (an invisible character inside the code),
+-- units[i].barcodes[j]/invalid_chars (outside printable ASCII), scale_code/invalid_chars (non-ASCII digits), and no extra scale_code/required
+-- after scale_code/invalid.
 create or replace function public.item_upsert(p_company_id uuid, p_item jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -1891,6 +1894,7 @@ declare
   v_ref_active boolean;               -- T003 Task 8 (R39 m-2): is the category / unit a NEW reference active
   v_field text;                       -- final fix wave (I-1 / M-1): the stock-identity field that changes
   v_docs jsonb;                       -- final fix wave (I-1): the open documents that hold the item
+  v_scale_bad boolean := false;       -- final fix wave (I-4): the scale code itself is wrong (no extra 'required')
   r record;
   v_result jsonb;
 begin
@@ -1932,14 +1936,17 @@ begin
   -- ---------------------------------------------------------------- scalar fields
   if v_new or p_item ? 'code' then
     v_code := null;
-    if jsonb_typeof(p_item -> 'code') = 'string' then v_code := btrim(p_item ->> 'code'); end if;
+    -- final fix wave (I-4): the invisible characters at the ends go (private.trim_ws, as the import); one left inside => invalid_chars
+    if jsonb_typeof(p_item -> 'code') = 'string' then v_code := private.trim_ws(p_item ->> 'code'); end if;
     if v_code is null or v_code = '' or char_length(v_code) > 60 then
       v_errors := v_errors || jsonb_build_object('field', 'code', 'code', 'invalid');
+    elsif v_code ~ '[\u0001-\u001f\u007f- ­͏؜ᅟᅠ ឴឵᠋-᠏ -‏ -  -⁯　ㅤ︀-️﻿ﾠ￰-￻]' then
+      v_errors := v_errors || jsonb_build_object('field', 'code', 'code', 'invalid_chars');
     end if;
   end if;
   if v_new or p_item ? 'name_ar' then
     v_name_ar := null;
-    if jsonb_typeof(p_item -> 'name_ar') = 'string' then v_name_ar := btrim(p_item ->> 'name_ar'); end if;
+    if jsonb_typeof(p_item -> 'name_ar') = 'string' then v_name_ar := private.trim_ws(p_item ->> 'name_ar'); end if;   -- I-4
     if v_name_ar is null or v_name_ar = '' or char_length(v_name_ar) > 200 then
       v_errors := v_errors || jsonb_build_object('field', 'name_ar', 'code', 'invalid');
     end if;
@@ -1947,7 +1954,7 @@ begin
   if p_item ? 'name_en' then
     v_name_en := null;
     if jsonb_typeof(p_item -> 'name_en') = 'string' then
-      v_name_en := nullif(btrim(p_item ->> 'name_en'), '');
+      v_name_en := nullif(private.trim_ws(p_item ->> 'name_en'), '');   -- I-4
       if char_length(v_name_en) > 200 then
         v_errors := v_errors || jsonb_build_object('field', 'name_en', 'code', 'invalid');
       end if;
@@ -1993,16 +2000,21 @@ begin
   if p_item ? 'scale_code' then
     v_scale := null;
     if jsonb_typeof(p_item -> 'scale_code') = 'string' then
-      v_scale := btrim(p_item ->> 'scale_code');
-      if v_scale !~ '^[0-9]{1,12}$' then
+      v_scale := private.trim_ws(p_item ->> 'scale_code');   -- I-4
+      if v_scale ~ '[^\u0001-\u007f]' then
+        -- I-4: Arabic-Indic / Persian digits or a mark inside: invalid_chars, as the import says
+        v_errors := v_errors || jsonb_build_object('field', 'scale_code', 'code', 'invalid_chars');
+        v_scale := null; v_scale_bad := true;
+      elsif v_scale !~ '^[0-9]{1,12}$' then
         v_errors := v_errors || jsonb_build_object('field', 'scale_code', 'code', 'invalid');
-        v_scale := null;
+        v_scale := null; v_scale_bad := true;
       else
         -- canonical form: '00123' and '123' are the same scale code (the scale's item-code field is compared as a number)
         v_scale := regexp_replace(v_scale, '^0+(?=[0-9])', '');
       end if;
     elsif jsonb_typeof(p_item -> 'scale_code') <> 'null' then
       v_errors := v_errors || jsonb_build_object('field', 'scale_code', 'code', 'invalid');
+      v_scale_bad := true;
     end if;
   end if;
   if p_item ? 'expiry_alert_days' and jsonb_typeof(p_item -> 'expiry_alert_days') <> 'null' then
@@ -2100,8 +2112,10 @@ begin
     end if;
   end if;
 
-  -- cross-field rules
-  if v_weighed and v_scale is null then
+  -- cross-field rules (I-4: a scale code already refused as invalid / invalid_chars adds no 'required')
+  if v_scale_bad then
+    null;
+  elsif v_weighed and v_scale is null then
     v_errors := v_errors || jsonb_build_object('field', 'scale_code', 'code', 'required');
   elsif not v_weighed and v_scale is not null then
     v_errors := v_errors || jsonb_build_object('field', 'scale_code', 'code', 'not_allowed');
@@ -2187,9 +2201,13 @@ begin
               v_bcs := '[]'::jsonb;
               for v_b, v_j in select b.value, (b.ordinality - 1)::int from jsonb_array_elements(v_e -> 'barcodes') with ordinality b loop
                 v_txt := null;
-                if jsonb_typeof(v_b) = 'string' then v_txt := btrim(v_b #>> '{}'); end if;
-                if v_txt is null or v_txt !~ '^[^[:space:][:cntrl:]]{1,64}$' then
+                -- final fix wave (I-4): explicit code points, not the collation: a blank or a control inside (or a length outside 1..64) is
+                -- invalid; any other character outside printable ASCII (Arabic-Indic digits, marks) is invalid_chars, as the import says
+                if jsonb_typeof(v_b) = 'string' then v_txt := private.trim_ws(v_b #>> '{}'); end if;
+                if v_txt is null or v_txt = '' or char_length(v_txt) > 64 or v_txt ~ '[\u0001-\u0020\u007f]' then
                   v_errors := v_errors || jsonb_build_object('field', format('units[%s].barcodes[%s]', v_i, v_j), 'code', 'invalid');
+                elsif v_txt !~ '^[\u0021-\u007e]+$' then
+                  v_errors := v_errors || jsonb_build_object('field', format('units[%s].barcodes[%s]', v_i, v_j), 'code', 'invalid_chars');
                 elsif v_txt = any (v_all_barcodes) then
                   -- the same barcode twice in one payload (two units or two items' worth of data)
                   raise exception using errcode = 'P0001', message = 'DUPLICATE',
@@ -2528,7 +2546,8 @@ begin
 end $mz12_item_upsert$;
 
 -- ================================================================ private.import_items_rows (latest earlier body: 20261218000011)
--- Errors as before, plus {row, field:'units', code:'fraction_base'} (R52, see the header).
+-- Errors as before, plus {row, field:'units', code:'fraction_base'} (R52, see the header), and (final fix wave, I-4) {row, field:'code',
+-- code:'invalid_chars'} for a code holding an invisible character inside (the barcode rule is written with explicit code points).
 create or replace function private.import_items_rows(p_company uuid, p_rows jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -2653,6 +2672,8 @@ begin
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'code', 'code', 'required'));
       elsif char_length(v_code) > 60 then
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'code', 'code', 'invalid'));
+      elsif v_code ~ '[\u0001-\u001f\u007f- ­͏؜ᅟᅠ ឴឵᠋-᠏ -‏ -  -⁯　ㅤ︀-️﻿ﾠ￰-￻]' then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'code', 'code', 'invalid_chars'));   -- final fix wave (I-4), as item_upsert
       end if;
     end if;
     v_t := jsonb_typeof(v_row -> 'name_ar');
@@ -2903,9 +2924,9 @@ begin
       foreach v_part in array regexp_split_to_array(private.trim_ws(v_row ->> 'barcodes'), '\s*[;؛]\s*') loop
         v_part := private.trim_ws(v_part);
         if v_part = '' then continue; end if;
-        if v_part !~ '^[^[:space:][:cntrl:]]{1,64}$' then
+        if char_length(v_part) > 64 or v_part ~ '[\u0001-\u0020\u007f]' then   -- final fix wave (I-4): explicit code points, as item_upsert
           v_binv := true;
-        elsif v_part !~ '^[\x21-\x7E]+$' then
+        elsif v_part !~ '^[\u0021-\u007e]+$' then
           v_bchars := true;      -- Arabic-Indic digits and any other non-ASCII character: a scanner never emits them
         else
           v_btok := array_append(v_btok, v_part);
