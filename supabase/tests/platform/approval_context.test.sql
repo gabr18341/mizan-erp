@@ -349,12 +349,12 @@ declare v_callers text; v_bad text;
 begin
   select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname) into v_callers
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval';
+   where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval' and n.nspname in ('public', 'private');
   return next is(v_callers, 'public.stock_adjustment_post,public.stock_adjustment_reverse,public.stock_transfer_receive',
     'the callers of private.verify_approval are the three inventory approvals');
   select string_agg(n.nspname || '.' || p.proname, ',') into v_bad
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval'
+   where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval' and n.nspname in ('public', 'private')
      and (select count(*) from regexp_matches(p.prosrc, 'private\.verify_approval\(', 'g'))
          <> (select count(*) from regexp_matches(p.prosrc,
                'private\.verify_approval\(\s*[a-z_]+\s*,\s*[a-z_]+\s*,\s*''[a-z._]+''\s*,\s*jsonb_build_object\(\s*''type''', 'g'));

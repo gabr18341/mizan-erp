@@ -1298,7 +1298,7 @@ g13 u 1 G1U; g13 u 2 G2U; g13 c 1 G3C; g13 c 2 G4C
 echo "ok - 13g: item import vs the deactivation of a unit and of a category, both orders: the import is refused (inactive) or the deactivation is refused (IN_USE has_items); no active item on an inactive row"
 
 # ---------------------------------------------------------------- 14. (T003 9c, O22/R52, review m-3) a unit's allows_fractions turned off while a save adds a fraction
-# The quantity paths take the unit row FOR SHARE (private.qty_fraction_ok) before they accept a fraction; item_upsert takes the BASE unit row
+# The quantity paths take the unit row FOR SHARE (private.qty_fraction_check) before they accept a fraction; item_upsert takes the BASE unit row
 # FOR SHARE before it accepts a non-integer factor; unit_upsert takes the row FOR UPDATE and only then looks for open fractions and for such
 # factors. Both orders, for each pair: exactly one wins and the other gives the project's answer; never a fraction on a whole-only unit.
 read -r FV FY < <("${P[@]}" -F ' ' -c "begin; $TCLAIMS
@@ -1471,16 +1471,16 @@ end $$;
 SQL
 read -r CHW CH1 CH2 < <("${P[@]}" -F ' ' -c "select wh, i1, i2 from public.zz_ch")
 # count B: the whole warehouse (its sheet holds CNH1 only: CNH2 has no stock yet)
-CB=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_count_start('$TC', '$CHW', '{}'::jsonb) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "18 count B"
+CHB=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_count_start('$TC', '$CHW', '{}'::jsonb) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "18 count B"
 "${P[@]}" -c "select private.apply_stock_move('$TC', '$TB', '$CHW', '$CH2', null, 3, 2, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now())" >/dev/null || fail "18 receipt"
 aj_two "$TO" "(public.stock_count_start('$TC', '$CHW', jsonb_build_object('item_ids', jsonb_build_array('$CH2'))) ->> 'id')" \
-       "$TO" "public.stock_count_record('$TC', '$CB', jsonb_build_array(jsonb_build_object('item_id','$CH2','counted_qty',3)))"
+       "$TO" "public.stock_count_record('$TC', '$CHB', jsonb_build_array(jsonb_build_object('item_id','$CH2','counted_qty',3)))"
 tr_one_wins item_in_open_count "18"
 [ $r1 -eq 0 ] || fail "18: the start (count A) should win"
-CA=$(grep -Eo '[0-9a-f-]{36}' "$T/t1.out" | head -1)
+CHA=$(grep -E '^[0-9a-f-]{36}$' "$T/t1.out" | head -1)
 [ "$("${P[@]}" -c "select count(*) from public.stock_count_open_items where company_id = '$TC' and warehouse_id = '$CHW' and item_id = '$CH2'")" = "1" ] \
-  && [ "$("${P[@]}" -c "select count_id from public.stock_count_open_items where company_id = '$TC' and warehouse_id = '$CHW' and item_id = '$CH2'")" = "$CA" ] \
-  && [ "$("${P[@]}" -c "select count(*) from public.stock_count_lines where count_id = '$CB' and item_id = '$CH2'")" = "0" ] \
+  && [ "$("${P[@]}" -c "select count_id from public.stock_count_open_items where company_id = '$TC' and warehouse_id = '$CHW' and item_id = '$CH2'")" = "$CHA" ] \
+  && [ "$("${P[@]}" -c "select count(*) from public.stock_count_lines where count_id = '$CHB' and item_id = '$CH2'")" = "0" ] \
   || fail "18: CNH2 is held by count A only, and count B has no line of it"
-"${P[@]}" -c "begin; $TCLAIMS select public.stock_count_cancel('$TC', '$CA')::text; select public.stock_count_cancel('$TC', '$CB')::text; commit;" >/dev/null || fail "18 cleanup"
+"${P[@]}" -c "begin; $TCLAIMS select public.stock_count_cancel('$TC', '$CHA')::text; select public.stock_count_cancel('$TC', '$CHB')::text; commit;" >/dev/null || fail "18 cleanup"
 echo "ok - 18: a start claiming X vs a record creating X's lazy line on another open count: the record is refused item_in_open_count, X is held by one count"

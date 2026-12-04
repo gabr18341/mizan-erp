@@ -1312,6 +1312,18 @@ begin
       insert into public.stock_count_open_items (company_id, warehouse_id, item_id, count_id)
       select p_company_id, v_cur.warehouse_id, u, p_count_id from unnest(v_new) u
       on conflict (company_id, warehouse_id, item_id) do nothing;
+      -- final fix wave (M-10 / Task 6 m-1): the ON CONFLICT above only skips this count's own claims; a claim that another count holds after
+      -- the insert (a refactor that drops the warehouse claim lock of stock_count_start would let one slip in) fails loudly, never silently
+      for v_e in select f.value from jsonb_each(v_final) f
+                  where exists (select 1 from public.stock_count_open_items o
+                                 where o.company_id = p_company_id and o.warehouse_id = v_cur.warehouse_id
+                                   and o.item_id = (f.value ->> 'item_id')::uuid and o.count_id <> p_count_id)
+                  order by (f.value ->> 'line')::int loop
+        v_errors := v_errors || jsonb_build_object('line', (v_e ->> 'line')::int, 'field', 'item_id', 'code', 'item_in_open_count', 'item_id', v_e ->> 'item_id');
+      end loop;
+      if jsonb_array_length(v_errors) > 0 then
+        raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
+      end if;
       perform private.lock_items(v_new);
     end if;
     select coalesce(max(l.line_no), 0) into v_next from public.stock_count_lines l where l.company_id = p_company_id and l.count_id = p_count_id;
