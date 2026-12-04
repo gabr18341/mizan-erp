@@ -82,6 +82,7 @@ begin
   -- a receipt brings it back to zero
   x := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'receipt', 'w2', 'rr_adj', jsonb_build_array(tests.sv_l(a, p, 2))));
   perform tests.sv_post(r, 'km_u', x);
+  return query select * from tests.stk_ties(c, 'receipt into negative: ');
   e := tests.wh_err(r, 'user', tests.wh_stop(w2));
   return next is(e, null::jsonb, 'back at zero it stops');
   perform tests.wh_up(r, 'user', jsonb_build_object('id', w2, 'is_active', true));
@@ -238,14 +239,16 @@ declare
 begin
   perform tests.wh_up(r, 'user', jsonb_build_object('id', w2, 'is_active', false));
   perform tests.as_postgres();
-  foreach v_type in array array['purchase_receipt', 'opening', 'count_adjust', 'manual_receipt'] loop
-    e := tests.inv_err(format($q$select private.apply_stock_move(%L, %L, %L, %L, null, 1, 5, %L, 'x', gen_random_uuid(), null, now())$q$, c, main, w2, a, v_type));
-    return next is(e -> 'detail' -> 'errors', '[{"field":"warehouse_id","code":"inactive"}]'::jsonb, 'the engine refuses ' || v_type || ' into a stopped warehouse: warehouse_id/inactive');
+  foreach v_type in array array['purchase_receipt', 'opening', 'count_adjust', 'manual_receipt', 'write_off_reversal', 'sale_return'] loop
+    e := tests.inv_err(format($q$select private.apply_stock_move(%L, %L, %L, %L, null, 1, %s, %L, 'x', gen_random_uuid(), null, now(), %s)$q$, c, main, w2, a,
+           case when v_type = 'write_off_reversal' then 'null' else '5' end, v_type, case when v_type = 'write_off_reversal' then '5' else 'null' end));
+    return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'warehouse_id', 'code', 'inactive', 'warehouse_id', w2)),
+                   'S13: the engine refuses ' || v_type || ' into a stopped warehouse: warehouse_id/inactive naming the warehouse');
   end loop;
-  -- what restores or completes something already posted is not blocked
-  foreach v_type in array array['write_off_reversal', 'sale_return', 'transfer_in', 'opening_reversal'] loop
+  -- the one exception: transfer_in completes a transfer that was already sent
+  foreach v_type in array array['transfer_in'] loop
     e := tests.inv_err(format($q$select private.apply_stock_move(%L, %L, %L, %L, null, 1, 5, %L, 'x', gen_random_uuid(), null, now())$q$, c, main, w2, a, v_type));
-    return next ok(coalesce(e -> 'detail' -> 'errors', '[]'::jsonb) <> '[{"field":"warehouse_id","code":"inactive"}]'::jsonb, v_type || ' into a stopped warehouse is not refused for being stopped');
+    return next ok(coalesce(e -> 'detail' -> 'errors', '[]'::jsonb) <> '[{"field":"warehouse_id","code":"inactive"}]'::jsonb, v_type || ' into a stopped warehouse is not refused for being stopped (completes a sent transfer)');
   end loop;
   -- an outbound move out of a stopped warehouse with legacy stock is not refused (nothing new comes in)
   perform tests.as_postgres();
@@ -262,4 +265,31 @@ begin
   update public.warehouses set is_active = false where id = w2;
   e := tests.sv_perr(r, 'km_u', v_t::uuid);
   return next is(e -> 'detail' -> 'errors', '[{"field":"warehouse_id","code":"inactive"}]'::jsonb, 'a voucher into a warehouse stopped after the draft: warehouse_id/inactive');
+end $$;
+
+-- ------------------------------------------------------------------ 05 S13: a write-off reversal never puts stock into a stopped warehouse
+create or replace function tests.test_wh_05_reverse_into_stopped()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sv_new('wh05@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); p uuid := tests.tr_k(r, 'piece'); w2 uuid := tests.tr_k(r, 'w2');
+  x uuid; e jsonb; res jsonb; v_w text;
+begin
+  perform tests.tr_stock(r, 'w2', 'a', 5, 10);
+  x := (tests.ad_do(r, tests.ad_pl(r, 'w2', 'lost', jsonb_build_array(tests.ad_l(a, p, 5)))) ->> 'id')::uuid;
+  e := tests.wh_err(r, 'user', tests.wh_stop(w2));
+  return next is(e, null::jsonb, 'the written-off warehouse holds nothing: it stops');
+  v_w := tests.tr_written(c);
+  e := tests.ad_rerr(r, 'user', x, 'تراجع');
+  return next is(e, jsonb_build_object('code', 'VALIDATION_FAILED', 'detail', jsonb_build_object('errors', jsonb_build_array(
+                   jsonb_build_object('field', 'warehouse_id', 'code', 'inactive', 'warehouse_id', w2)))),
+                 'S13: the reversal into the stopped warehouse is refused early: warehouse_id/inactive naming it');
+  return next is(tests.tr_written(c), v_w, '... nothing written');
+  return next is(tests.ad_status(x), 'posted', '... the write-off is still posted');
+  perform tests.wh_up(r, 'user', jsonb_build_object('id', w2, 'is_active', true));
+  res := tests.ad_rev(r, 'user', x, 'تراجع');
+  return next is(res ->> 'status', 'posted', 'reactivated: the reversal succeeds');
+  return next is(tests.tr_bal(c, w2, a), 5::numeric, '... and the stock is back');
+  return query select * from tests.stk_ties(c, 'reversal: ');
+  e := tests.wh_err(r, 'user', tests.wh_stop(w2));
+  return next is(e -> 'detail' ->> 'reason', 'has_stock', '... and the warehouse is held again');
 end $$;

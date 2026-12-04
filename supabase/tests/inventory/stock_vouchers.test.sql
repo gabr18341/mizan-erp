@@ -132,8 +132,16 @@ returns uuid language sql as $$ select id from public.accounts where company_id 
 create or replace function tests.test_sv_01_permissions_and_seeds()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.sv_new('sv01@x.test'); c uuid := tests.tr_k(r, 'company'); e jsonb;
+  r jsonb := tests.sv_new('sv01@x.test'); c uuid := tests.tr_k(r, 'company'); e jsonb; v_d uuid;
 begin
+  -- the overridable permission: the owner switches the storekeeper's posting off (role_override_set); preparing stays, and his post is really refused
+  v_d := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(tests.tr_k(r, 'a'), tests.tr_k(r, 'piece'), 1))));
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.role_override_set(c, 'storekeeper', 'inventory.voucher.post', false);
+  e := tests.sv_perr(r, 'km_u', v_d);
+  return next is(e, jsonb_build_object('code', 'INSUFFICIENT_PERMISSION', 'detail', jsonb_build_object('permission', 'inventory.voucher.post')), 'the override really refuses the storekeeper''s post');
+  return next ok(tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(tests.tr_k(r, 'a'), tests.tr_k(r, 'piece'), 1)))) is not null, '... while preparing a draft still works');
+  e := null;
   perform tests.as_postgres();
   return next is((select string_agg(role_code, ',' order by role_code) from public.role_permissions where permission = 'inventory.voucher'),
                  'accountant,branch_manager,owner,storekeeper', 'inventory.voucher (prepare): owner, branch manager, storekeeper, accountant');
@@ -152,13 +160,13 @@ begin
   return next is((select count(*)::int from public.stock_voucher_reasons where company_id = c), 6, 'seeding again changes nothing (a company with reasons is never seeded)');
   -- a company whose chart lacks the accounts: the seeds stay unmapped, the company still gets its reasons
   perform tests.as_postgres();
+  delete from public.stock_voucher_line_costs where company_id = c;
+  delete from public.stock_voucher_lines where company_id = c;
+  delete from public.stock_vouchers where company_id = c;
   update public.accounts set is_active = false where company_id = c and code in ('5113', '5114', '5311');
   delete from public.stock_voucher_reasons where company_id = c;
   perform private.seed_stock_voucher_reasons(c);
   return next is((select count(*)::int from public.stock_voucher_reasons where company_id = c and account_id is null), 6, 'an inactive account is never mapped by the seed: all six unmapped');
-  -- the overridable permission: the owner switches the storekeeper's posting off (role_override_set), preparing stays
-  perform tests.as_user(tests.tr_k(r, 'user'));
-  perform public.role_override_set(c, 'storekeeper', 'inventory.voucher.post', false);
   perform tests.as_postgres();
   update public.accounts set is_active = true where company_id = c and code in ('5113', '5114', '5311');
   delete from public.stock_voucher_reasons where company_id = c;
@@ -235,6 +243,10 @@ begin
       jsonb_build_object('id', tests.sv_acct(c, '1154'), 'code', 'system_account'),
       jsonb_build_object('id', tests.sv_acct(c, '1142'), 'code', 'system_account'),
       jsonb_build_object('id', tests.sv_acct(c, '3212'), 'code', 'system_account'),
+      jsonb_build_object('id', tests.sv_acct(c, '4112'), 'code', 'revenue'),
+      jsonb_build_object('id', tests.sv_acct(c, '4111'), 'code', 'revenue'),
+      jsonb_build_object('id', tests.sv_acct(c, '5111'), 'code', 'system_account'),
+      jsonb_build_object('id', tests.sv_acct(c, '1151'), 'code', 'system_account'),
       jsonb_build_object('id', v_oa, 'code', 'not_found'),
       jsonb_build_object('id', gen_random_uuid(), 'code', 'not_found'),
       jsonb_build_object('id', 'zz', 'code', 'invalid'))) loop
@@ -414,7 +426,7 @@ create or replace function tests.test_sv_06_cost_permission()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.sv_new('sv06@x.test'); c uuid := tests.tr_k(r, 'company'); bi uuid := tests.tr_k(r, 'bi'); ci uuid := tests.tr_k(r, 'ci'); p uuid := tests.tr_k(r, 'piece');
-  e jsonb; x uuid; y uuid; res jsonb; w text; g jsonb;
+  e jsonb; x uuid; y uuid; res jsonb; w text; g jsonb; v_n9 uuid;
 begin
   -- a storekeeper cannot set a cost
   e := tests.sv_serr(r, 'km_u', tests.sv_pl(r, 'receipt', 'w', 'rr_adj', jsonb_build_array(tests.sv_l(ci, p, 3, '{"unit_cost":5}'::jsonb))));
@@ -450,8 +462,11 @@ begin
   return next is(tests.ib_lines(tests.sv_entry(c, y)), '1141:D:19:MAIN 5114:C:19:MAIN', 'Dr 1141 / Cr 5114 = 3 x 5.5 + 2 x 1.25 = 19.00');
   return next ok(not (res ? 'total_cost'), '... and his result shows no total');
   -- a second line of the same item benefits from an earlier line's explicit cost (lines post in order)
-  x := tests.sv_draft(r, 'acc_u', tests.sv_pl(r, 'receipt', 'w', 'rr_adj', jsonb_build_array(tests.sv_l(tests.stk_item(c, tests.tr_k(r, 'user'), p, 'N9'), p, 2, '{"unit_cost":4}'::jsonb))));
-  x := null;
+  v_n9 := tests.stk_item(c, tests.tr_k(r, 'user'), p, 'N9');
+  x := tests.sv_draft(r, 'acc_u', tests.sv_pl(r, 'receipt', 'w', 'rr_adj', jsonb_build_array(tests.sv_l(v_n9, p, 2, '{"unit_cost":4}'::jsonb), tests.sv_l(v_n9, p, 1))));
+  res := tests.sv_post(r, 'km_u', x);
+  return next is(res ->> 'status', 'posted', 'a later line of an item with no known cost posts when an earlier line of the same document states its cost');
+  return next is(tests.ib_lines(tests.sv_entry(c, x)), '1141:D:12:MAIN 5114:C:12:MAIN', '... the second line at the average the first created: 2 x 4 + 1 x 4 = 12');
   -- an item that has moved is known
   x := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'receipt', 'w', 'rr_adj', jsonb_build_array(tests.sv_l(ci, p, 1))));
   res := tests.sv_post(r, 'km_u', x);
@@ -495,6 +510,14 @@ begin
   x := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(t, p, 1, jsonb_build_object('batch_id', v_e2)))));
   res := tests.sv_post(r, 'km_u', x);
   return next is(tests.tr_bal(c, w, t, v_e2), 1::numeric, 'an explicit batch leaves from that batch');
+  -- FEFO shortage: allow_negative_stock = false and more than the batches hold: INSUFFICIENT_STOCK, nothing written
+  perform tests.stk_neg_off(c);
+  x := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(t, p, 50))));
+  v_w := tests.tr_written(c);
+  e := tests.sv_perr(r, 'km_u', x);
+  return next is(e ->> 'code', 'INSUFFICIENT_STOCK', 'FEFO: more than the batches hold with allow_negative_stock = false: INSUFFICIENT_STOCK');
+  return next is(tests.tr_written(c), v_w, '... nothing written');
+  perform tests.stk_neg_off(c, 'true');
   -- the issue validation
   e := tests.sv_serr(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(
          tests.sv_l(a, p, 1, jsonb_build_object('batch_id', v_e1)),                                  -- 1 not tracked
@@ -541,6 +564,17 @@ begin
   e := tests.sv_perr(r, 'km_u', x);
   return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"expiry_date","code":"conflict"}]'::jsonb, 'the batch''s expiry changed after the draft: expiry_date/conflict at post');
   return next is(tests.tr_written(c), v_w, '... nothing written');
+  -- expired_batch_policy = 'block': FEFO skips expired batches and refuses when only expired stock is left; naming the batch issues it (like a write-off)
+  perform tests.as_postgres();
+  update public.batches set expiry_date = v_today - 5 where company_id = c and item_id = t;
+  update public.companies set settings = settings || '{"expired_batch_policy":"block"}'::jsonb where id = c;
+  x := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(t, p, 1))));
+  e := tests.sv_perr(r, 'km_u', x);
+  return next is(e ->> 'code', 'EXPIRED_BATCH', 'policy block: an issue with no batch and only expired stock: EXPIRED_BATCH (documented; name the batch)');
+  x := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(t, p, 1, jsonb_build_object('batch_id', v_e2)))));
+  res := tests.sv_post(r, 'km_u', x);
+  return next is(res ->> 'status', 'posted', '... naming the expired batch issues it under both policies');
+  return next is(res -> 'warnings', '[]'::jsonb, '... without an EXPIRED_BATCH warning (manual_issue is not a sale)');
 end $$;
 
 -- ------------------------------------------------------------------ 08 stock, warehouse and period rules at post
@@ -561,7 +595,6 @@ begin
                  'the engine''s INSUFFICIENT_STOCK passes through (quantities only)');
   return next is(tests.tr_written(c), v_w, '... nothing written');
   return next is(tests.sv_status(x), 'draft', '... the draft stays a draft');
-  -- a tracked item without a batch: allocate_fefo refuses the same way
   -- with the setting on (the default) the issue posts and warns
   perform tests.stk_neg_off(c, 'true');
   res := tests.sv_post(r, 'km_u', x);

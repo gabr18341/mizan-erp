@@ -1561,6 +1561,30 @@ tr_one_wins DOCUMENT_NOT_DRAFT "19d cancel first"
 sv_ties "19d"
 echo "ok - 19: manual vouchers from two sessions: two posts (one DOCUMENT_NOT_DRAFT), one request id (the second replays), the last unit from two drafts with allow_negative_stock = false (one INSUFFICIENT_STOCK), post vs cancel in both orders; one entry per posted voucher, stock moved once, the ledger gap unchanged"
 
+# 19e. the last unit leaves by a voucher issue and by a write-off post (the nearest other outgoing document) at once, allow_negative_stock = false
+"${P[@]}" -c "do \$\$ declare v_i uuid := gen_random_uuid(); begin
+  insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, '$TC', 'SV5', 'SV5', '$TU');
+  insert into public.item_units (company_id, item_id, unit_id, factor) values ('$TC', v_i, '$TU', 1);
+  perform private.apply_stock_move('$TC', '$TB', '$TW', v_i, null, 1, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+end \$\$;" >/dev/null || fail "19e fixture"
+TGAP3=$(tr_gap)   # the fixture receipt posts no entry: take the gap again
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "19e setting"
+V=$(sv_draft 5 1) || fail "19e voucher draft"
+AD=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array($(sv_line 5 1)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "19e write-off draft"
+aj_two "$TO" "$(sv_post_e $V)" "$TO" "$(aj_post $AD)"
+tr_one_wins INSUFFICIENT_STOCK "19e voucher first"
+[ "$(sv_bal 5)" = "0.000000" ] || fail "19e: balance 0 (is $(sv_bal 5))"
+sv_ties "19e voucher first"
+"${P[@]}" -c "select private.apply_stock_move('$TC', '$TB', '$TW', '$(sv_item 5)', null, 1, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now())" >/dev/null || fail "19e refill"
+TGAP3=$(tr_gap)
+V=$(sv_draft 5 1) || fail "19e voucher draft 2"
+AD=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array($(sv_line 5 1)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "19e write-off draft 2"
+aj_two "$TO" "$(aj_post $AD)" "$TO" "$(sv_post_e $V)"
+tr_one_wins INSUFFICIENT_STOCK "19e write-off first"
+[ "$(sv_bal 5)" = "0.000000" ] || fail "19e: balance 0 after the second order (is $(sv_bal 5))"
+sv_ties "19e write-off first"
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "19e setting reset"
+echo "ok - 19e: the last unit by a voucher issue and a write-off post at once (allow_negative_stock = false), both orders: one posts, the other INSUFFICIENT_STOCK, ledger tied"
 # ---------------------------------------------------------------- 20. (O29) a warehouse stop vs a posting into the same warehouse
 SVRR=$("${P[@]}" -c "select id from public.stock_voucher_reasons where company_id = '$TC' and direction = 'receipt' and name_ar = 'فائض وتسوية'")
 [ -n "$SVRR" ] || fail "20: the seeded receipt reason is missing"

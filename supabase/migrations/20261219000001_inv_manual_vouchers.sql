@@ -22,9 +22,9 @@
 --  C. Reasons (O26): public.stock_voucher_reasons per company, direction issue | receipt, name_ar / name_en, account_id (nullable), is_active,
 --     unique (company, direction, name_ar). The counter account of a voucher's entry is the account of its reason: a reason without a mapped
 --     account (or with an account that is no longer usable) cannot post: VALIDATION_FAILED {errors:[{field:'reason_id', code:'account_not_mapped'
---     | 'account_invalid'}]} and nothing is written. A usable account is a leaf, active, SDG account that is no control account, no cash box,
---     no tax account and carries none of the system keys inventory, goods_in_transit, interbranch, current_year_earnings, opening_balance,
---     retained_earnings, cash, bank_default, ar, ap, tax_input, tax_output (private.stock_voucher_account_check, used by reason_upsert,
+--     | 'account_invalid'}]} and nothing is written. A usable account (ruling S14) is an active, SDG, posting (leaf) account that is no control account, no cash / bank box, no tax account, not a
+--     revenue account and carries no system key (so no inventory, cogs, sales, ar, ap, employee, rounding, ... account) except the two inventory result
+--     accounts inventory_loss and inventory_adjust; the T002 party-less counter-account rule, tightened for revenue (private.stock_voucher_account_check, used by reason_upsert,
 --     the seed and post). Seeded defaults (see SEED): issue: استخدام داخلي (unmapped), عينات وهدايا (5311 advertising), أخرى (inventory_loss 5113);
 --     receipt: إضافة بلا فاتورة (unmapped), فائض وتسوية (inventory_adjust 5114), أخرى (inventory_adjust 5114). A seed is mapped only when a
 --     usable account of that key / code exists in the company.
@@ -48,7 +48,9 @@
 --     aggregated: issue Dr reason account / Cr inventory, receipt Dr inventory / Cr reason account; no value => no entry. The entry has an
 --     inventory line, so it is a restricted (cost) entry of Task CC, hidden from members without inventory.cost.view. A closed period =>
 --     PERIOD_CLOSED (nothing is written, no number is used by a post). The issue obeys allow_negative_stock exactly like a write-off
---     (INSUFFICIENT_STOCK with false, else the NEGATIVE_STOCK warning); manual_issue is not sale / transfer_out, so no EXPIRED_BATCH.
+--     (INSUFFICIENT_STOCK with false, else the NEGATIVE_STOCK warning); manual_issue is not sale / transfer_out, so a batch the caller NAMES leaves under both expired_batch_policy values (like a write-off); only the
+--     FEFO allocation of a line with no batch follows private.allocate_fefo, which under policy 'block' skips expired batches and raises EXPIRED_BATCH when only
+--     expired stock would cover the line (name the batch to issue expired stock).
 --  G. Numbering at draft creation: ISS-<branch code>-<n> for an issue (إذن صرف), ADD-<branch code>-<n> for a receipt (إذن إضافة).
 --  H. request_id (T002-D): save_draft in the payload (creation only), post as p_request_id; a replay writes nothing and returns the stored
 --     document with replayed: true (a replayed post has warnings: null); another user => DUPLICATE {field:'request_id'}, another payload or
@@ -237,10 +239,11 @@ begin
     v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'not_found');
   else
     v_transit := v_wh.kind = 'transit';
-    -- O29: a stopped warehouse takes no new stock (a receipt, an opening, a count surplus); the reversals, a customer return and the receipt of a
-    -- transfer that was already in flight keep working (they restore or complete something posted before)
-    if not v_wh.is_active and p_base_qty > 0 and p_move_type in ('purchase_receipt', 'opening', 'count_adjust', 'manual_receipt') then
-      v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'inactive');
+    -- O29 / S13 (owner ruling): stock never enters a stopped warehouse. EVERY inbound (positive) move is refused, reversals and a customer return
+    -- included, with ONE exception: transfer_in, which completes a transfer that was already sent. (S12 already refuses to stop a warehouse while such a
+    -- transfer is open, so this is belt and braces for legacy data; the goods are in flight and must be able to land.) Outbound moves stay allowed.
+    if not v_wh.is_active and p_base_qty > 0 and p_move_type <> 'transfer_in' then
+      v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'inactive', 'warehouse_id', p_warehouse);
     end if;
     if v_transit and p_cost_amount is not null then
       v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'transit');
@@ -632,7 +635,7 @@ create policy stock_voucher_line_costs_select on public.stock_voucher_line_costs
 
 -- ================================================================ private.stock_voucher_account_check
 -- Null when the account can be the counter account of a voucher entry, else the code: not_found | group | inactive | currency | control |
--- cash_box | tax_account | system_account. Used by reason_upsert, the seed and post. Reads only; not for API roles.
+-- cash_box | tax_account | revenue | system_account. Used by reason_upsert, the seed and post. Reads only; not for API roles.
 create or replace function private.stock_voucher_account_check(p_company uuid, p_account uuid)
 returns text
 language plpgsql stable security definer set search_path = ''
@@ -655,8 +658,11 @@ begin
     return 'cash_box';
   elsif exists (select 1 from public.taxes t where t.company_id = p_company and v_a.id in (t.account_in, t.account_out)) then
     return 'tax_account';
-  elsif v_a.system_key in ('inventory', 'goods_in_transit', 'interbranch', 'current_year_earnings', 'opening_balance', 'retained_earnings',
-                           'cash', 'bank_default', 'ar', 'ap', 'tax_input', 'tax_output') then
+  elsif v_a.type = 'revenue' then
+    return 'revenue';
+  elsif v_a.system_key is not null and v_a.system_key not in ('inventory_loss', 'inventory_adjust') then
+    -- S14, the T002 rule for a party-less counter account (a cash voucher: system_key null): every system-keyed account is refused (inventory, cogs,
+    -- sales, ar, ap, employee advances, tax, rounding, ...) except the two inventory result accounts the seeds use
     return 'system_account';
   end if;
   return null;
@@ -722,7 +728,7 @@ end $$;
 -- Errors: NOT_AUTHENTICATED, NOT_A_MEMBER, INSUFFICIENT_PERMISSION {permission}, SUBSCRIPTION_READ_ONLY, NOT_FOUND (id), DUPLICATE {field:'name_ar'},
 -- VALIDATION_FAILED {errors:[{field, code}]}: reason (invalid), unknown keys (unknown), id (invalid), direction (required | invalid | immutable),
 -- name_ar (required | invalid), name_en (invalid), is_active (invalid), account_id (invalid | not_found | group | inactive | currency | control |
--- cash_box | tax_account | system_account).
+-- cash_box | tax_account | revenue | system_account).
 create or replace function public.stock_voucher_reason_upsert(p_company_id uuid, p_reason jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -2664,6 +2670,186 @@ begin
     into v_result;
   return v_result;
 end $mz12_item_upsert$;
+
+-- ================================================================ stock_adjustment_reverse (S13; latest earlier body: 20261218000010)
+-- Same signature and grants. Added: a reversal into a stopped warehouse is refused early with VALIDATION_FAILED {field:'warehouse_id', code:'inactive', warehouse_id}.
+create or replace function public.stock_adjustment_reverse(p_company_id uuid, p_adjustment_id uuid, p_reason text, p_approval jsonb default null, p_request_id uuid default null)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_member uuid;
+  v_role text;
+  v_reason text := btrim(p_reason);
+  v_pre public.stock_adjustments%rowtype;
+  v_prev public.stock_adjustments%rowtype;
+  v_orig public.stock_adjustments%rowtype;
+  v_inv uuid[];
+  v_n int := 0;
+  v_doc public.stock_adjustments%rowtype;
+  v_replay boolean := false;
+  v_approver uuid;
+  v_self boolean := false;
+  v_au uuid;
+  v_items uuid[];
+  v_tz text;
+  v_at timestamptz := now();
+  v_date date;
+  r record;
+  v_mv jsonb;
+  v_w jsonb;
+  v_warn jsonb := '[]'::jsonb;
+  v_amt numeric := 0;
+  v_entry uuid;
+  v_jl jsonb;
+begin
+  v_member := private.authorize(p_company_id, 'inventory.transfer');
+  if v_reason is null or v_reason = '' then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'reason', 'code', 'required')))::text;
+  elsif char_length(v_reason) > 400 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'reason', 'code', 'invalid')))::text;
+  end if;
+  select * into v_pre from public.stock_adjustments a where a.company_id = p_company_id and a.id = p_adjustment_id;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  perform private.authorize(p_company_id, 'inventory.transfer', v_pre.branch_id);
+
+  -- ---------------------------------------------------------------- the replay, after the scope
+  if p_request_id is not null then
+    perform pg_advisory_xact_lock(hashtextextended('stock_adjustment_reverse:' || p_company_id::text || ':' || p_request_id::text, 0));
+    select * into v_prev from public.stock_adjustments a where a.company_id = p_company_id and a.reverse_request_id = p_request_id;
+    if found then
+      perform private.authorize(p_company_id, 'inventory.transfer', v_prev.branch_id);
+      if v_prev.posted_by is distinct from v_uid then
+        raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'request_id')::text;
+      end if;
+      if v_prev.reverses_id <> p_adjustment_id or v_prev.note is distinct from v_reason then
+        raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+          detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'request_id', 'code', 'conflict')))::text;
+      end if;
+      v_replay := true;
+      v_doc := v_prev;
+    end if;
+  end if;
+
+  if not v_replay then
+    -- -------------------------------------------------------------- the original's row lock, then the state
+    select * into v_orig from public.stock_adjustments a where a.company_id = p_company_id and a.id = p_adjustment_id for update;
+    if v_orig.kind <> 'write_off' then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'adjustment_id', 'code', 'not_reversible')))::text;
+    end if;
+    if v_orig.status <> 'posted' then
+      raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_orig.status)::text;
+    end if;
+    -- S13: stock never enters a stopped warehouse. A reversal puts the written-off stock back, so it is refused early, before the approval and any write
+    -- (the engine refuses it too): reactivate the warehouse first.
+    if exists (select 1 from public.warehouses w where w.company_id = p_company_id and w.id = v_orig.warehouse_id and not w.is_active) then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'warehouse_id', 'code', 'inactive', 'warehouse_id', v_orig.warehouse_id)))::text;
+    end if;
+
+    -- -------------------------------------------------------------- the approval (E3): nobody involved in the original (the owner from his own session excepted)
+    -- everyone involved in the original, in any role (E3): its makers, who posted it and its approver (a user id each)
+    v_inv := v_orig.makers || array[v_orig.posted_by]
+             || coalesce((select array_agg(m.user_id) from public.company_members m where m.company_id = p_company_id and m.id = v_orig.approved_by), '{}');
+    select m.role into v_role from public.company_members m where m.company_id = p_company_id and m.id = v_member;
+    if p_approval is not null and jsonb_typeof(p_approval) = 'object' and coalesce(p_approval ->> 'token', '') <> '' then
+      v_approver := private.verify_approval(p_company_id, p_approval, 'inventory.adjust',
+                      jsonb_build_object('type', 'stock_write_off', 'id', v_orig.id, 'reason', 'reverse'));
+      select m.user_id into v_au from public.company_members m where m.company_id = p_company_id and m.id = v_approver;
+      if v_au = any (v_inv) then
+        raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'write_off_reversal')::text;
+      end if;
+      if not exists (select 1 from public.company_members m
+                      where m.company_id = p_company_id and m.id = v_approver
+                        and (m.all_branches or exists (select 1 from public.member_branches mb
+                                                        where mb.company_id = p_company_id and mb.member_id = m.id and mb.branch_id = v_orig.branch_id))) then
+        raise exception using errcode = 'P0001', message = 'INVALID_APPROVER', detail = jsonb_build_object('reason', 'approver_branch')::text;
+      end if;
+    else
+      if v_role = 'owner' then
+        v_self := v_uid = any (v_inv);                     -- O16 / R37 1b: the owner approves whatever his involvement; self_approved only if he was involved
+      elsif v_uid = any (v_inv) or not private.has_permission(p_company_id, 'inventory.adjust') then
+        raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'write_off_reversal')::text;
+      end if;
+      v_approver := v_member;
+    end if;
+    perform set_config('mizan.approver_id', v_approver::text, true);
+
+    -- -------------------------------------------------------------- the reversal document (the number's sequence row), its lines, the items ascending
+    insert into public.stock_adjustments (company_id, number, kind, status, warehouse_id, branch_id, reason, note, makers, reverse_request_id, reverses_id,
+                                          posted_at, posted_by, approved_by, self_approved, created_by, updated_by)
+    values (p_company_id, private.next_number(p_company_id, v_orig.branch_id, 'adr'), 'reversal', 'posted', v_orig.warehouse_id, v_orig.branch_id, v_orig.reason,
+            v_reason, array[v_uid], p_request_id, v_orig.id, v_at, v_uid, v_approver, v_self, v_uid, v_uid)
+    returning * into v_doc;
+    insert into public.stock_adjustment_lines (company_id, adjustment_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, reason, note)
+    select l.company_id, v_doc.id, l.line_no, l.item_id, l.batch_id, l.unit_id, l.factor, l.qty, l.base_qty, l.reason, l.note
+      from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_orig.id;
+
+    select array_agg(distinct l.item_id) into v_items from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id;
+    perform private.lock_items(v_items);
+    select c.timezone into v_tz from public.companies c where c.id = p_company_id;
+    v_date := (v_at at time zone coalesce(v_tz, 'Africa/Khartoum'))::date;
+    perform private.assert_period_open(p_company_id, v_date);
+
+    for r in select l.*, k.cost_amount as x
+               from public.stock_adjustment_lines l
+               join public.stock_adjustment_lines ol on ol.company_id = l.company_id and ol.adjustment_id = v_orig.id and ol.line_no = l.line_no
+               left join public.stock_adjustment_line_costs k on k.company_id = ol.company_id and k.line_id = ol.id
+              where l.company_id = p_company_id and l.adjustment_id = v_doc.id
+              order by l.item_id, l.batch_id nulls first, l.line_no loop
+      if r.x is null then                                  -- R37 m-1: a line without its cost row cannot be reversed at an exact amount
+        raise exception using errcode = 'P0001', message = 'INTERNAL_ERROR', detail = jsonb_build_object('where', 'stock_adjustment_reverse', 'what', 'cost_row')::text;
+      end if;
+      v_n := v_n + 1;
+      v_mv := private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, r.batch_id, r.base_qty, null,
+                'write_off_reversal', 'stock_adjustment_reversal', v_doc.id, r.id, v_at, r.x);
+      for v_w in select w from jsonb_array_elements(v_mv -> 'warnings') w loop
+        v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
+      end loop;
+      v_amt := v_amt + (v_mv ->> 'cost_amount')::numeric;
+    end loop;
+    if v_n <> (select count(*) from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_orig.id) then
+      raise exception using errcode = 'P0001', message = 'INTERNAL_ERROR', detail = jsonb_build_object('where', 'stock_adjustment_reverse', 'what', 'move_count')::text;
+    end if;
+
+    if v_amt > 0 then
+      v_jl := jsonb_build_array(
+        jsonb_build_object('account_key', 'inventory', 'branch_id', v_doc.branch_id, 'debit', v_amt, 'memo', 'عكس إتلاف مخزون'),
+        jsonb_build_object('account_key', 'inventory_loss', 'branch_id', v_doc.branch_id, 'credit', v_amt, 'memo', 'عكس إتلاف مخزون'));
+      v_entry := private.post_journal(p_company_id, v_doc.branch_id, v_date, 'stock_adjustment_reversal', v_doc.id,
+                   'عكس إتلاف مخزون ' || v_orig.number, v_jl);
+    end if;
+
+    update public.stock_adjustments a
+       set status = 'reversed', reversed_by_id = v_doc.id, updated_at = now()
+     where a.company_id = p_company_id and a.id = v_orig.id and a.status = 'posted';
+    if not found then
+      raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', 'reversed')::text;
+    end if;
+    perform private.audit_event(p_company_id, 'stock_adjustment_reverse', 'stock_adjustments', v_doc.id, v_doc.number,
+      jsonb_build_object('reverses_id', v_orig.id, 'lines', (select count(*) from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
+                         'entry_id', v_entry, 'approved_by_member', v_approver, 'self_approved', v_self, 'posted_by_user', v_orig.posted_by));
+  else
+    select e.id into v_entry from public.journal_entries e
+     where e.company_id = p_company_id and e.source_type = 'stock_adjustment_reversal' and e.source_id = v_doc.id;
+  end if;
+
+  return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'kind', v_doc.kind, 'reverses_id', v_doc.reverses_id,
+    'warehouse_id', v_doc.warehouse_id, 'reason', v_doc.reason, 'entry_id', v_entry, 'created', not v_replay,
+    'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'item_id', l.item_id, 'batch_id', l.batch_id,
+                                                           'unit_id', l.unit_id, 'qty', l.qty, 'base_qty', l.base_qty, 'reason', l.reason) order by l.line_no), '[]'::jsonb)
+                from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
+    'warnings', case when v_replay then 'null'::jsonb else v_warn end)
+    || case when v_replay then jsonb_build_object('replayed', true) else '{}'::jsonb end;
+end $$;
+revoke execute on function public.stock_adjustment_reverse(uuid, uuid, text, jsonb, uuid) from public, anon;
+grant execute on function public.stock_adjustment_reverse(uuid, uuid, text, jsonb, uuid) to authenticated;
 
 -- ================================================================ warehouse_upsert (O29, O30; latest earlier body: 20261126100921)
 -- Same signature, grants kept by create or replace. Added: (O29) a warehouse that holds stock (any balance row, positive or negative, any item or
