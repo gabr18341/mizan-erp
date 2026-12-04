@@ -341,7 +341,7 @@ test.describe("report and settings minors (fix round 1)", () => {
   test("«صلاحياتك في المخزون» says granted or not granted for each permission (screenshot review)", async ({ page }) => {
     await page.goto("/design/settings/inventory?as=store");
     const mine = page.getByRole("region", { name: "صلاحياتك في المخزون" });
-    await expect(mine.getByRole("term")).toHaveCount(8);
+    await expect(mine.getByRole("term")).toHaveCount(10); // the five of T003 plus the two voucher permissions (prepare, post)
     const status = (term: string) => mine.getByRole("term").filter({ hasText: new RegExp(`^${term}$`) }).locator("xpath=following-sibling::*[1]");
     await expect(status("الجرد")).toHaveText("ممنوحة");
     await expect(status("رؤية التكلفة")).toHaveText("غير ممنوحة");
@@ -357,9 +357,9 @@ test.describe("report and settings minors (fix round 1)", () => {
 });
 
 test.describe("inventory settings (previews)", () => {
-  test("the owner: the five permissions by role, a changed one tagged, the negative-stock switch with its one-sentence effect", async ({ page }) => {
+  test("the owner: the six permissions by role, a changed one tagged, the negative-stock switch with its one-sentence effect", async ({ page }) => {
     await page.goto("/design/settings/inventory");
-    await expect(page.getByRole("row")).toHaveCount(6);
+    await expect(page.getByRole("table", { name: "الصلاحيات حسب الدور" }).getByRole("row")).toHaveCount(7); // the header and six permissions (the voucher reasons have their own tables)
     await expect(page.getByRole("checkbox", { name: "إدارة الأصناف — مدير فرع", exact: true })).toBeChecked();
     await expect(page.getByRole("checkbox", { name: "رؤية التكلفة — محاسب", exact: true })).toBeEnabled();
     await expect(page.getByRole("checkbox", { name: "إدارة الأسعار — كاشير", exact: true })).toHaveCount(0);
