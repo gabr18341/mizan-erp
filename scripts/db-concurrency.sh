@@ -60,6 +60,10 @@
 #      count of the same warehouse that creates a lazy line of X: the record waits for the warehouse claim, then is refused
 #      item_in_open_count and X is held by one count only; the record re-checks its claim after the insert, so a conflict is never masked
 #      by the insert's ON CONFLICT.
+#  19. (SV-a, O25 to O28) manual stock vouchers from two sessions: (a) two posts of one draft, (b) one post request_id from two sessions
+#      (the second replays), (c) the last unit issued by two drafts with allow_negative_stock = false: one posts, the other INSUFFICIENT_STOCK,
+#      (d) post vs cancel in both orders; every case: one entry per posted voucher, the stock moved once, balance = sum(moves) and the gap between
+#      the stock value and the inventory ledger unchanged (a voucher posts exactly the engine's amounts).
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1484,3 +1488,71 @@ CHA=$(grep -E '^[0-9a-f-]{36}$' "$T/t1.out" | head -1)
   || fail "18: CNH2 is held by count A only, and count B has no line of it"
 "${P[@]}" -c "begin; $TCLAIMS select public.stock_count_cancel('$TC', '$CHA')::text; select public.stock_count_cancel('$TC', '$CHB')::text; commit;" >/dev/null || fail "18 cleanup"
 echo "ok - 18: a start claiming X vs a record creating X's lazy line on another open count: the record is refused item_in_open_count, X is held by one count"
+
+# ---------------------------------------------------------------- 19. (SV-a, O25 to O28) manual stock vouchers from two sessions
+"${P[@]}" <<'SQL' || fail "19 fixture"
+do $$
+declare v_c uuid; v_b uuid; v_w uuid; v_u uuid; i int; v_i uuid;
+begin
+  select company, b, w, u into v_c, v_b, v_w, v_u from public.zz_tr;
+  for i in 1..4 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'SV' || i, 'SV' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, case when i = 3 then 1 else 10 end, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  end loop;
+end $$;
+SQL
+sv_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'SV$1'"; }
+SVR=$("${P[@]}" -c "select id from public.stock_voucher_reasons where company_id = '$TC' and direction = 'issue' and name_ar = 'أخرى'")
+[ -n "$SVR" ] || fail "19: the seeded issue reason is missing"
+sv_line() { echo "jsonb_build_object('item_id','$(sv_item $1)','unit_id','$TU','qty',$2)"; }
+sv_draft() { # item qty -> the draft's id (saved by the owner)
+  "${P[@]}" -c "begin; $TCLAIMS select (public.stock_voucher_save_draft('$TC', jsonb_build_object('direction','issue','warehouse_id','$TW','reason_id','$SVR','lines',jsonb_build_array($(sv_line $1 $2)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+sv_post_e() { echo "public.stock_voucher_post('$TC', '$1', $(aj_rq "${2:-}"))"; }
+sv_status() { "${P[@]}" -c "select status from public.stock_vouchers where company_id = '$TC' and id = '$1'"; }
+sv_entries() { "${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'stock_voucher' and source_id = '$1'"; }
+sv_bal() { "${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(sv_item $1)'"; }
+TGAP3=$(tr_gap)
+sv_ties() { # the gap stock value - ledger(inventory) did not move, balance = sum(moves)
+  [ "$(tr_gap)" = "$TGAP3" ] || fail "$1: the gap between stock value and ledger(inventory) moved: $TGAP3 -> $(tr_gap)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
+}
+# 19a. two posts of one draft
+V=$(sv_draft 1 3) || fail "19a draft"
+aj_two "$TO" "$(sv_post_e $V)" "$TO" "$(sv_post_e $V)"
+tr_one_wins DOCUMENT_NOT_DRAFT "19a"
+[ "$(sv_status $V)" = "posted" ] && [ "$(sv_entries $V)" = "1" ] && [ "$(sv_bal 1)" = "7.000000" ] \
+  && [ "$("${P[@]}" -c "select count(*) from public.stock_moves where company_id = '$TC' and source_type = 'stock_voucher' and source_id = '$V'")" = "1" ] \
+  || fail "19a: one entry, one move, the stock left once (status $(sv_status $V), balance $(sv_bal 1))"
+sv_ties "19a"
+# 19b. one request id from two sessions: the second waits for the document row, then replays the stored result
+V=$(sv_draft 2 4) || fail "19b draft"
+RQ=$(cat /proc/sys/kernel/random/uuid)
+aj_two "$TO" "$(sv_post_e $V $RQ)" "$TO" "$(sv_post_e $V $RQ)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "19b: both sessions must succeed (the second replays): $(cat "$T"/t*.err)"
+grep -q '"replayed": true\|"replayed":true' "$T/t2.out" || fail "19b: the second session should be a replay: $(cat "$T/t2.out")"
+[ "$(sv_entries $V)" = "1" ] && [ "$(sv_bal 2)" = "6.000000" ] || fail "19b: one entry, the stock left once (balance $(sv_bal 2))"
+sv_ties "19b"
+# 19c. the last unit issued by two drafts with allow_negative_stock = false
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "19c setting"
+V1=$(sv_draft 3 1) || fail "19c draft 1"; V2=$(sv_draft 3 1) || fail "19c draft 2"
+aj_two "$TO" "$(sv_post_e $V1)" "$TO" "$(sv_post_e $V2)"
+tr_one_wins INSUFFICIENT_STOCK "19c"
+[ "$(sv_bal 3)" = "0.000000" ] && [ "$(( $(sv_entries $V1) + $(sv_entries $V2) ))" = "1" ] || fail "19c: balance 0 and one entry (balance $(sv_bal 3))"
+sv_ties "19c"
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "19c setting reset"
+# 19d. post vs cancel of one draft, both orders
+V=$(sv_draft 4 2) || fail "19d draft"
+aj_two "$TO" "$(sv_post_e $V)" "$TO" "public.stock_voucher_cancel('$TC', '$V')"
+tr_one_wins DOCUMENT_NOT_DRAFT "19d post first"
+[ "$(sv_status $V)" = "posted" ] && [ "$(sv_entries $V)" = "1" ] && [ "$(sv_bal 4)" = "8.000000" ] || fail "19d: the post won (status $(sv_status $V), balance $(sv_bal 4))"
+V=$(sv_draft 4 2) || fail "19d draft 2"
+aj_two "$TO" "public.stock_voucher_cancel('$TC', '$V')" "$TO" "$(sv_post_e $V)"
+tr_one_wins DOCUMENT_NOT_DRAFT "19d cancel first"
+[ "$(sv_status $V)" = "cancelled" ] && [ "$(sv_entries $V)" = "0" ] && [ "$(sv_bal 4)" = "8.000000" ] || fail "19d: the cancel won, nothing moved (status $(sv_status $V), balance $(sv_bal 4))"
+sv_ties "19d"
+echo "ok - 19: manual vouchers from two sessions: two posts (one DOCUMENT_NOT_DRAFT), one request id (the second replays), the last unit from two drafts with allow_negative_stock = false (one INSUFFICIENT_STOCK), post vs cancel in both orders; one entry per posted voucher, stock moved once, the ledger gap unchanged"

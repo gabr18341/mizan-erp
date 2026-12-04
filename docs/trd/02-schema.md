@@ -97,7 +97,7 @@ stock_balances      company_id, warehouse_id, item_id, batch_id null, qty numeri
 stock_moves         company_id, branch_id, warehouse_id, item_id, batch_id null,
                     move_date timestamptz, qty numeric(20,6),   -- + وارد، − صادر، بالوحدة الأساسية، ≠ 0
                     move_type ('purchase_receipt','purchase_return','sale','sale_return','transfer_out','transfer_in',
-                               'count_adjust','opening','opening_reversal','write_off','write_off_reversal'), source_type, source_id, source_line_id
+                               'count_adjust','opening','opening_reversal','write_off','write_off_reversal','manual_issue','manual_receipt'), source_type, source_id, source_line_id
                     index(company_id, item_id, move_date) · index(company_id, source_type, source_id)
                     -- لا عمود تكلفة هنا (انظر stock_move_costs)؛ لا تعديل ولا حذف (trigger حارس STOCK_MOVE_IMMUTABLE)
 stock_move_costs    move_id primary → stock_moves, company_id, unit_cost_base numeric(30,10),
@@ -134,6 +134,14 @@ stock_adjustments   company_id, number, kind ('write_off','reversal'), status ('
 stock_adjustment_lines company_id, adjustment_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, reason (الفعلي للسطر), note
                     -- كميات فقط؛ التكلفة في stock_move_costs وstock_adjustment_line_costs
 stock_adjustment_line_costs company_id, adjustment_id, line_id (فريد), cost_amount   -- ما أخرجه إتلاف السطر من المخزون بالضبط (مبلغ المحرك)؛ قراءته تشترط inventory.cost.view؛ يُجرَّد من التدقيق
+stock_voucher_reasons company_id, direction ('issue','receipt'), name_ar, name_en, account_id (قد يكون null = غير مربوط فلا يُرحَّل به), is_active, created_at/by, updated_at/by
+                    -- أسباب إذن الصرف / الإضافة لكل شركة (قرار المالك O26)؛ فريد (company_id, direction, name_ar)؛ يُملأ بست أسباب افتراضية للشركات القائمة (BACKFILL SV-1) والجديدة (trigger مؤجَّل على companies)
+stock_vouchers      company_id, number (ISS-<فرع>-n للصرف، ADD-<فرع>-n للإضافة), direction ('issue','receipt'), status ('draft','posted','cancelled'), warehouse_id, branch_id, reason_id, note,
+                    client_request_id, request_hash, post_request_id, posted_at/by, cancelled_at/by, cancel_reason, created_at/by, updated_at/by   -- إذن صرف / إضافة يدوي (قرار المالك O25 إلى O28)؛ لا عمود تكلفة
+stock_voucher_lines company_id, voucher_id, line_no, item_id, unit_id, factor, qty, base_qty, batch_id (صرف: اختيار المستخدم؛ null = FEFO عند الترحيل), batch_no / expiry_date (إضافة صنف بتشغيلات), note
+                    -- كميات فقط؛ التكلفة في stock_voucher_line_costs وstock_move_costs
+stock_voucher_line_costs company_id, voucher_id, line_id (فريد), unit_cost_base numeric(30,10) null (تكلفة صريحة للإضافة لكل وحدة أساسية؛ null = المتوسط), cost_amount numeric(20,2) null (ما رحّلته الحركة بالضبط)
+                    -- قراءته تشترط inventory.cost.view (policy)؛ العمودان يُجرَّدان من التدقيق؛ لا تظهر التكلفة في أي RPC لمن لا يملك الإذن
 ```
 - «بضاعة في الطريق»: مخزن افتراضي نظامي واحد لكل شركة (`warehouses.kind = 'transit'`) **[قرار تقني]**؛ الإرسال يحوّل إليه والاستلام يحوّل منه، فيبقى منطق الحركات موحداً. **[R19، T003 Task 3 جولة 2]** البضاعة في الطريق **كمية فقط**: ليست جزءاً من `stock_value_base` ولا من كمية التكلفة Q؛ كل حركة إلى المخزن الانتقالي أو منه `cost_amount = 0` ولا تلمس القيمة ولا المتوسط. الإرسال: مدين `goods_in_transit` / دائن `inventory` بمبلغ الصادر؛ الاستلام: مدين `inventory` / دائن `goods_in_transit` بالجزء المتناسب (`p_cost_amount`)، وآخر استلام أو شطب العجز يأخذ المتبقي (التفصيل في 03 §5).
 - `stock_balances` يُحدّث فقط من `private.apply_stock_move()` داخل معاملة الترحيل.

@@ -495,6 +495,22 @@ begin
   end if;
   perform set_config('request.jwt.claims', '', true);
 
+  -- SV-a (BACKFILL SV-1): the company got its six stock voucher reasons (3 issue, 3 receipt, all active), the four with an obviously right account mapped
+  -- to a usable account (5113, 5311 and 5114 twice), and the permissions of the vouchers exist for the storekeeper
+  if (select count(*) from public.stock_voucher_reasons where company_id = v_c) <> 6
+     or (select count(*) from public.stock_voucher_reasons where company_id = v_c and direction = 'issue') <> 3
+     or (select count(*) from public.stock_voucher_reasons where company_id = v_c and is_active) <> 6 then
+    raise exception 'upgrade: expected six active stock voucher reasons (three issue, three receipt) after the SV-1 backfill';
+  end if;
+  if (select string_agg(vr.direction || ':' || a.code, ',' order by vr.direction, a.code) from public.stock_voucher_reasons vr
+        join public.accounts a on a.id = vr.account_id and a.company_id = vr.company_id where vr.company_id = v_c and a.is_active and not a.is_group)
+     is distinct from 'issue:5113,issue:5311,receipt:5114,receipt:5114' then
+    raise exception 'upgrade: the seeded stock voucher reasons are not mapped as expected';
+  end if;
+  if not exists (select 1 from public.role_permissions where role_code = 'storekeeper' and permission = 'inventory.voucher.post') then
+    raise exception 'upgrade: the storekeeper should hold inventory.voucher.post';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
@@ -511,4 +527,6 @@ select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::t
            || coalesce((select string_agg(id::text || name_ar || company_id::text || allows_fractions::text, ',' order by id) from public.units), '')
            || coalesce((select string_agg(id::text || code || name || is_cash_customer::text || coalesce(price_list_id::text, ''), ',' order by id)
                           from public.customers), '')
+           || coalesce((select string_agg(id::text || direction || name_ar || coalesce(account_id::text, '') || is_active::text, ',' order by id)
+                          from public.stock_voucher_reasons), '')
            || (select count(*)::text from audit.log)) as fingerprint;

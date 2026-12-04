@@ -1420,6 +1420,146 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     }
                   ]
+                },"stock_voucher_line_costs": {
+                  Row: {
+                    "company_id": string,"cost_amount": number | null,"id": string,"line_id": string,"unit_cost_base": number | null,"voucher_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"cost_amount"?: number | null,"id"?: string,"line_id": string,"unit_cost_base"?: number | null,"voucher_id": string
+                  }
+                  Update: {
+                    "company_id"?: string,"cost_amount"?: number | null,"id"?: string,"line_id"?: string,"unit_cost_base"?: number | null,"voucher_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_voucher_line_costs_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_voucher_line_costs_company_id_line_id_fkey"
+      columns: ["company_id","line_id"]
+isOneToOne: true
+      referencedRelation: "stock_voucher_lines"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_voucher_line_costs_company_id_voucher_id_fkey"
+      columns: ["company_id","voucher_id"]
+isOneToOne: false
+      referencedRelation: "stock_vouchers"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_voucher_lines": {
+                  Row: {
+                    "base_qty": number,"batch_id": string | null,"batch_no": string | null,"company_id": string,"expiry_date": string | null,"factor": number,"id": string,"item_id": string,"line_no": number,"note": string | null,"qty": number,"unit_id": string,"voucher_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base_qty": number,"batch_id"?: string | null,"batch_no"?: string | null,"company_id": string,"expiry_date"?: string | null,"factor": number,"id"?: string,"item_id": string,"line_no": number,"note"?: string | null,"qty": number,"unit_id": string,"voucher_id": string
+                  }
+                  Update: {
+                    "base_qty"?: number,"batch_id"?: string | null,"batch_no"?: string | null,"company_id"?: string,"expiry_date"?: string | null,"factor"?: number,"id"?: string,"item_id"?: string,"line_no"?: number,"note"?: string | null,"qty"?: number,"unit_id"?: string,"voucher_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_voucher_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_voucher_lines_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "stock_voucher_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_voucher_lines_company_id_item_id_unit_id_fkey"
+      columns: ["company_id","item_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","unit_id"]
+    },{
+      foreignKeyName: "stock_voucher_lines_company_id_voucher_id_fkey"
+      columns: ["company_id","voucher_id"]
+isOneToOne: false
+      referencedRelation: "stock_vouchers"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_voucher_reasons": {
+                  Row: {
+                    "account_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"direction": string,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"direction": string,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "account_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"direction"?: string,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_voucher_reasons_company_id_account_id_fkey"
+      columns: ["company_id","account_id"]
+isOneToOne: false
+      referencedRelation: "accounts"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_voucher_reasons_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"stock_vouchers": {
+                  Row: {
+                    "branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"direction": string,"id": string,"note": string | null,"number": string,"post_request_id": string | null,"posted_at": string | null,"posted_by": string | null,"reason_id": string,"request_hash": string | null,"status": string,"updated_at": string,"updated_by": string | null,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"direction": string,"id"?: string,"note"?: string | null,"number": string,"post_request_id"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reason_id": string,"request_hash"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id": string
+                  }
+                  Update: {
+                    "branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"direction"?: string,"id"?: string,"note"?: string | null,"number"?: string,"post_request_id"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reason_id"?: string,"request_hash"?: string | null,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_vouchers_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_vouchers_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_vouchers_company_id_reason_id_fkey"
+      columns: ["company_id","reason_id"]
+isOneToOne: false
+      referencedRelation: "stock_voucher_reasons"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_vouchers_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"subscription_events": {
                   Row: {
                     "amount": number | null,"company_id": string,"created_at": string,"created_by": string | null,"event": string,"id": string,"payment_note": string | null,"period_end": string | null,"period_start": string | null,"plan_code": string | null
@@ -1892,6 +2032,27 @@ isOneToOne: false
                            },
 "stock_transfer_send":
 { Args: { "p_company_id": string,"p_transfer_id": string }; Returns: Json
+                           },
+"stock_voucher_cancel":
+{ Args: { "p_company_id": string,"p_reason"?: string,"p_voucher_id": string }; Returns: Json
+                           },
+"stock_voucher_get":
+{ Args: { "p_company_id": string,"p_voucher_id": string }; Returns: Json
+                           },
+"stock_voucher_list":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"stock_voucher_post":
+{ Args: { "p_company_id": string,"p_request_id"?: string,"p_voucher_id": string }; Returns: Json
+                           },
+"stock_voucher_reason_list":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"stock_voucher_reason_upsert":
+{ Args: { "p_company_id": string,"p_reason": Json }; Returns: Json
+                           },
+"stock_voucher_save_draft":
+{ Args: { "p_company_id": string,"p_voucher": Json }; Returns: Json
                            },
 "tax_upsert":
 { Args: { "p_company_id": string,"p_tax": Json }; Returns: Json

@@ -474,6 +474,48 @@
     "security_definer": true
   },
   {
+    "name": "stock_voucher_cancel",
+    "args": "p_company_id uuid, p_voucher_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_get",
+    "args": "p_company_id uuid, p_voucher_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_list",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_post",
+    "args": "p_company_id uuid, p_voucher_id uuid, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_reason_list",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_reason_upsert",
+    "args": "p_company_id uuid, p_reason jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_save_draft",
+    "args": "p_company_id uuid, p_voucher jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "tax_upsert",
     "args": "p_company_id uuid, p_tax jsonb",
     "returns": "jsonb",
