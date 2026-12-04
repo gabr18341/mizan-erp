@@ -644,3 +644,62 @@ begin
   return next lives_ok(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_w, tests.ca_code(v_w, '1133')), 'wholesale: ar onto 1133 accepted');
   return next lives_ok(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_w, tests.ca_code(v_w, '1131')), 'wholesale: ar back onto 1131 accepted');
 end $$;
+
+-- ------------------------------------------------------------------ O7 (final fix wave, DB I-3): re-mapping ar / ap / inventory is the owner's
+-- The three party / stock keys decide where every customer, supplier and stock balance is kept: account_mapping_set refuses them to anyone
+-- but the owner (INSUFFICIENT_PERMISSION {permission:'owner'}), at company and at branch level; every other key keeps accounting.accounts.manage.
+create or replace function tests.ca_perm_err(p_sql text)
+returns text language plpgsql as $$
+declare v_detail text;
+begin
+  execute p_sql;
+  return 'ok';
+exception when others then
+  get stacked diagnostics v_detail = pg_exception_detail;
+  return sqlerrm || ' ' || coalesce(v_detail, '');
+end $$;
+
+create or replace function tests.test_ctl_16_party_keys_owner_only()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('ctl16@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid;
+  v_owner uuid := (r ->> 'user')::uuid;
+  v_acct uuid := tests.create_user('ctl16a@x.test'); v_ext uuid := tests.create_user('ctl16e@x.test');
+  v_k text; v_u uuid; v_who text; v_before text; v_audit bigint;
+begin
+  perform tests.add_member(v_c, v_acct, 'accountant');
+  perform tests.add_member(v_c, v_ext, 'external_accountant');
+  select string_agg(key || coalesce(branch_id::text, '') || account_id::text, ',' order by key, branch_id) into v_before
+    from public.account_mappings where company_id = v_c;
+  foreach v_k in array array['ar', 'ap', 'inventory'] loop
+    foreach v_u in array array[v_acct, v_ext] loop
+      v_who := case when v_u = v_acct then 'accountant' else 'external accountant' end;
+      perform tests.set_claims(v_u);
+      return next is(tests.ca_perm_err(format($q$select public.account_mapping_set(%L, %L, %L)$q$, v_c, v_k, tests.acc_id(v_c, v_k))),
+        'INSUFFICIENT_PERMISSION {"permission": "owner"}', v_who || ': ' || v_k || ' (company level) is the owner''s');
+      return next is(tests.ca_perm_err(format($q$select public.account_mapping_set(%L, %L, %L, %L)$q$, v_c, v_k, tests.acc_id(v_c, v_k), v_b)),
+        'INSUFFICIENT_PERMISSION {"permission": "owner"}', v_who || ': ' || v_k || ' (branch level) is the owner''s');
+    end loop;
+  end loop;
+  perform tests.set_claims(v_owner);
+  return next is((select string_agg(key || coalesce(branch_id::text, '') || account_id::text, ',' order by key, branch_id)
+                    from public.account_mappings where company_id = v_c), v_before, 'the refusals changed no mapping');
+  -- an ordinary key: the accountant and the external accountant keep it
+  perform tests.set_claims(v_acct);
+  return next is(tests.ca_perm_err(format($q$select public.account_mapping_set(%L, 'sales_discount', %L)$q$, v_c, tests.acc_id(v_c, 'sales_discount'))),
+    'ok', 'accountant: sales_discount is still accounting.accounts.manage');
+  perform tests.set_claims(v_ext);
+  return next is(tests.ca_perm_err(format($q$select public.account_mapping_set(%L, 'fx_loss', %L, %L)$q$, v_c, tests.acc_id(v_c, 'fx_loss'), v_b)),
+    'ok', 'external accountant: fx_loss (branch level) is still accounting.accounts.manage');
+  -- the owner: all three, with the audit entry of the mapping as before, and the role-following rules still apply to him
+  perform tests.set_claims(v_owner);
+  foreach v_k in array array['ar', 'ap', 'inventory'] loop
+    select count(*) into v_audit from audit.log where company_id = v_c and table_name = 'account_mappings';
+    return next is(tests.ca_perm_err(format($q$select public.account_mapping_set(%L, %L, %L, %L)$q$, v_c, v_k, tests.acc_id(v_c, v_k), v_b)),
+      'ok', 'owner: ' || v_k || ' at branch level accepted');
+    return next ok((select count(*) from audit.log where company_id = v_c and table_name = 'account_mappings') > v_audit,
+      'owner: ' || v_k || ' mapping is audited');
+  end loop;
+  return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, tests.acc_id(v_c, 'sales'))),
+    '[{"field":"account_id","code":"control_account_required"}]'::jsonb, 'owner: the control rule still applies (sales cannot become ar)');
+end $$;
