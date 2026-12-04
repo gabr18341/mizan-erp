@@ -248,7 +248,7 @@ begin
   -- the one exception: transfer_in completes a transfer that was already sent
   foreach v_type in array array['transfer_in'] loop
     e := tests.inv_err(format($q$select private.apply_stock_move(%L, %L, %L, %L, null, 1, 5, %L, 'x', gen_random_uuid(), null, now())$q$, c, main, w2, a, v_type));
-    return next ok(coalesce(e -> 'detail' -> 'errors', '[]'::jsonb) <> '[{"field":"warehouse_id","code":"inactive"}]'::jsonb, v_type || ' into a stopped warehouse is not refused for being stopped (completes a sent transfer)');
+    return next ok(coalesce(e -> 'detail' -> 'errors', '[]'::jsonb) <> jsonb_build_array(jsonb_build_object('field', 'warehouse_id', 'code', 'inactive', 'warehouse_id', w2)), v_type || ' into a stopped warehouse is not refused for being stopped (completes a sent transfer)');
   end loop;
   -- an outbound move out of a stopped warehouse with legacy stock is not refused (nothing new comes in)
   perform tests.as_postgres();
@@ -264,7 +264,7 @@ begin
   perform tests.as_postgres();
   update public.warehouses set is_active = false where id = w2;
   e := tests.sv_perr(r, 'km_u', v_t::uuid);
-  return next is(e -> 'detail' -> 'errors', '[{"field":"warehouse_id","code":"inactive"}]'::jsonb, 'a voucher into a warehouse stopped after the draft: warehouse_id/inactive');
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'warehouse_id', 'code', 'inactive', 'warehouse_id', w2)), 'a voucher into a warehouse stopped after the draft: warehouse_id/inactive');
 end $$;
 
 -- ------------------------------------------------------------------ 05 S13: a write-off reversal never puts stock into a stopped warehouse

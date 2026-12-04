@@ -22,9 +22,9 @@
 --  C. Reasons (O26): public.stock_voucher_reasons per company, direction issue | receipt, name_ar / name_en, account_id (nullable), is_active,
 --     unique (company, direction, name_ar). The counter account of a voucher's entry is the account of its reason: a reason without a mapped
 --     account (or with an account that is no longer usable) cannot post: VALIDATION_FAILED {errors:[{field:'reason_id', code:'account_not_mapped'
---     | 'account_invalid'}]} and nothing is written. A usable account (ruling S14) is an active, SDG, posting (leaf) account that is no control account, no cash / bank box, no tax account, not a
---     revenue account and carries no system key (so no inventory, cogs, sales, ar, ap, employee, rounding, ... account) except the two inventory result
---     accounts inventory_loss and inventory_adjust; the T002 party-less counter-account rule, tightened for revenue (private.stock_voucher_account_check, used by reason_upsert,
+--     | 'account_invalid'}]} and nothing is written. A usable account (ruling S14) is an active, SDG, posting (leaf) account that is no control account, no cash / bank box, no tax account and
+--     carries no system key (so no inventory, cogs, sales, ar, ap, employee, rounding, ... account) except the two inventory result
+--     accounts inventory_loss and inventory_adjust; the T002 party-less counter-account rule, tightened (private.stock_voucher_account_check, used by reason_upsert,
 --     the seed and post). Seeded defaults (see SEED): issue: استخدام داخلي (unmapped), عينات وهدايا (5311 advertising), أخرى (inventory_loss 5113);
 --     receipt: إضافة بلا فاتورة (unmapped), فائض وتسوية (inventory_adjust 5114), أخرى (inventory_adjust 5114). A seed is mapped only when a
 --     usable account of that key / code exists in the company.
@@ -635,7 +635,7 @@ create policy stock_voucher_line_costs_select on public.stock_voucher_line_costs
 
 -- ================================================================ private.stock_voucher_account_check
 -- Null when the account can be the counter account of a voucher entry, else the code: not_found | group | inactive | currency | control |
--- cash_box | tax_account | revenue | system_account. Used by reason_upsert, the seed and post. Reads only; not for API roles.
+-- cash_box | tax_account | system_account. Used by reason_upsert, the seed and post. Reads only; not for API roles.
 create or replace function private.stock_voucher_account_check(p_company uuid, p_account uuid)
 returns text
 language plpgsql stable security definer set search_path = ''
@@ -658,11 +658,14 @@ begin
     return 'cash_box';
   elsif exists (select 1 from public.taxes t where t.company_id = p_company and v_a.id in (t.account_in, t.account_out)) then
     return 'tax_account';
-  elsif v_a.type = 'revenue' then
-    return 'revenue';
+  elsif exists (select 1 from public.account_mappings am where am.company_id = p_company and am.account_id = v_a.id
+                 and am.key not in ('inventory_loss', 'inventory_adjust')) then
+    -- m-6: a company (or a branch) may point a protected role (cogs, inventory, ar, ap, sales, ...) at an account whose own system_key says otherwise
+    return 'system_account';
   elsif v_a.system_key is not null and v_a.system_key not in ('inventory_loss', 'inventory_adjust') then
     -- S14, the T002 rule for a party-less counter account (a cash voucher: system_key null): every system-keyed account is refused (inventory, cogs,
-    -- sales, ar, ap, employee advances, tax, rounding, ...) except the two inventory result accounts the seeds use
+    -- sales, ar, ap, employee advances, tax, rounding, ...) except the two inventory result accounts the seeds use. A keyless revenue account (other
+    -- income, e.g. 4213) IS allowed: only sales revenue is protected, and it carries a system key.
     return 'system_account';
   end if;
   return null;
@@ -728,7 +731,7 @@ end $$;
 -- Errors: NOT_AUTHENTICATED, NOT_A_MEMBER, INSUFFICIENT_PERMISSION {permission}, SUBSCRIPTION_READ_ONLY, NOT_FOUND (id), DUPLICATE {field:'name_ar'},
 -- VALIDATION_FAILED {errors:[{field, code}]}: reason (invalid), unknown keys (unknown), id (invalid), direction (required | invalid | immutable),
 -- name_ar (required | invalid), name_en (invalid), is_active (invalid), account_id (invalid | not_found | group | inactive | currency | control |
--- cash_box | tax_account | revenue | system_account).
+-- cash_box | tax_account | system_account).
 create or replace function public.stock_voucher_reason_upsert(p_company_id uuid, p_reason jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -1055,9 +1058,9 @@ begin
     end if;
     if v_whf then
       if v_wh.kind = 'transit' then
-        v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'transit');
+        v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'transit', 'warehouse_id', v_wh.id);
       elsif not v_wh.is_active then
-        v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'inactive');
+        v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'inactive', 'warehouse_id', v_wh.id);
       end if;
     elsif coalesce(jsonb_typeof(p_voucher -> 'warehouse_id'), 'null') = 'null' then
       v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'required');
@@ -1365,7 +1368,7 @@ grant execute on function public.stock_voucher_cancel(uuid, uuid, text) to authe
 -- Errors: NOT_AUTHENTICATED, NOT_A_MEMBER, INSUFFICIENT_PERMISSION {inventory.voucher.post}, BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND,
 -- DOCUMENT_NOT_DRAFT {status}, DUPLICATE {field:'request_id'}, VALIDATION_FAILED {errors}: request_id (conflict), warehouse_id (transit | inactive), reason_id
 -- (inactive | account_not_mapped | account_invalid), per line {line, field}: unit_cost (cost_required, + item_id), expiry_date (conflict); and what the
--- engine raises: INSUFFICIENT_STOCK {item_id, warehouse_id, batch_id?, available, requested}, PERIOD_CLOSED {date}.
+-- engine raises: INSUFFICIENT_STOCK {item_id, warehouse_id, batch_id?, available, requested}, PERIOD_CLOSED {date}, EXPIRED_BATCH {batch_id, expiry_date} (FEFO allocation under expired_batch_policy 'block', see decision F).
 create or replace function public.stock_voucher_post(p_company_id uuid, p_voucher_id uuid, p_request_id uuid default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -1439,7 +1442,7 @@ begin
     if v_wh.kind = 'transit' or not v_wh.is_active then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
         detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'warehouse_id',
-                   'code', case when v_wh.kind = 'transit' then 'transit' else 'inactive' end)))::text;
+                   'code', case when v_wh.kind = 'transit' then 'transit' else 'inactive' end, 'warehouse_id', v_wh.id)))::text;
     end if;
     -- the reason and its account (O26)
     select * into v_reason from public.stock_voucher_reasons x where x.company_id = p_company_id and x.id = v_doc.reason_id for share;

@@ -243,8 +243,7 @@ begin
       jsonb_build_object('id', tests.sv_acct(c, '1154'), 'code', 'system_account'),
       jsonb_build_object('id', tests.sv_acct(c, '1142'), 'code', 'system_account'),
       jsonb_build_object('id', tests.sv_acct(c, '3212'), 'code', 'system_account'),
-      jsonb_build_object('id', tests.sv_acct(c, '4112'), 'code', 'revenue'),
-      jsonb_build_object('id', tests.sv_acct(c, '4111'), 'code', 'revenue'),
+      jsonb_build_object('id', tests.sv_acct(c, '4111'), 'code', 'system_account'),
       jsonb_build_object('id', tests.sv_acct(c, '5111'), 'code', 'system_account'),
       jsonb_build_object('id', tests.sv_acct(c, '1151'), 'code', 'system_account'),
       jsonb_build_object('id', v_oa, 'code', 'not_found'),
@@ -254,6 +253,22 @@ begin
            jsonb_build_object('direction', 'issue', 'name_ar', 'ع' || (x ->> 'code'), 'account_id', x -> 'id')));
     return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'account_id', 'code', x ->> 'code')), 'the account is refused: ' || (x ->> 'code') || ' (a foreign company''s account is not_found)');
   end loop;
+  -- S14 (closing round): only sales revenue is out; a keyless revenue account (service / other income) is allowed
+  x := tests.sv_rd(r, 'user', format('select public.stock_voucher_reason_upsert(%L, %L::jsonb)', c,
+         jsonb_build_object('direction', 'issue', 'name_ar', 'إيراد خدمات', 'account_id', tests.sv_acct(c, '4112'))));
+  return next is(x ->> 'id' is not null, true, 'a keyless revenue account (4112) is accepted as a reason account');
+  x := tests.sv_rd(r, 'user', format('select public.stock_voucher_reason_upsert(%L, %L::jsonb)', c,
+         jsonb_build_object('direction', 'receipt', 'name_ar', 'إيراد آخر', 'account_id', tests.sv_acct(c, '4213'))));
+  return next is(x ->> 'id' is not null, true, 'a keyless revenue account (4213) is accepted too');
+  -- m-6: a keyless account that account_mappings points a protected role at is refused
+  perform tests.as_postgres();
+  insert into public.account_mappings (company_id, key, account_id) values (c, 'zz_test_role', tests.sv_acct(c, '4213'));
+  e := tests.sv_rerr(r, 'user', format('select public.stock_voucher_reason_upsert(%L, %L::jsonb)', c,
+         jsonb_build_object('direction', 'issue', 'name_ar', 'مربوط بدور', 'account_id', tests.sv_acct(c, '4213'))));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"account_id","code":"system_account"}]'::jsonb, 'an account that account_mappings points a protected role at is refused: system_account');
+  perform tests.as_postgres();
+  delete from public.account_mappings where company_id = c and key = 'zz_test_role';
+  delete from public.stock_voucher_reasons where company_id = c and name_ar in ('إيراد خدمات', 'إيراد آخر');
   perform tests.as_postgres();
   update public.accounts set currency = 'USD' where company_id = c and code = '5223';
   e := tests.sv_rerr(r, 'user', format('select public.stock_voucher_reason_upsert(%L, %L::jsonb)', c, jsonb_build_object('direction', 'issue', 'name_ar', 'دولار', 'account_id', tests.sv_acct(c, '5223'))));
@@ -366,6 +381,16 @@ begin
   e := tests.sv_perr(r, 'km_u', y);
   return next is(e -> 'detail' -> 'errors', '[{"field":"reason_id","code":"account_invalid"}]'::jsonb, 'the account was deactivated: reason_id/account_invalid');
   return next is(tests.tr_written(c), w, '... nothing written');
+  -- N-2 (post time): an account that was fine when mapped, then a protected role was mapped onto it
+  y := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_gift', jsonb_build_array(tests.sv_l(a, p, 1))));
+  perform tests.as_postgres();
+  insert into public.account_mappings (company_id, key, account_id) values (c, 'zz_test_role', tests.sv_acct(c, '5311'));
+  w := tests.tr_written(c);
+  e := tests.sv_perr(r, 'km_u', y);
+  return next is(e -> 'detail' -> 'errors', '[{"field":"reason_id","code":"account_invalid"}]'::jsonb, 'an account that became protected after the mapping: the post says reason_id/account_invalid');
+  return next is(tests.tr_written(c), w, '... nothing written');
+  perform tests.as_postgres();
+  delete from public.account_mappings where company_id = c and key = 'zz_test_role';
   -- the reason itself deactivated
   perform tests.sv_rd(r, 'user', format('select public.stock_voucher_reason_upsert(%L, %L::jsonb)', c, jsonb_build_object('id', v_gift, 'is_active', false)));
   x := null;
@@ -604,15 +629,15 @@ begin
   return query select * from tests.stk_ties(c, 'negative: ');
   -- the warehouse: transit at draft, inactive at post
   e := tests.sv_serr(r, 'km_u', tests.sv_pl(r, 'issue', 'transit', 'ri_loss', jsonb_build_array(tests.sv_l(a, p, 1))));
-  return next is(e -> 'detail' -> 'errors', '[{"field":"warehouse_id","code":"transit"}]'::jsonb, 'the transit warehouse is refused at draft');
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'warehouse_id', 'code', 'transit', 'warehouse_id', tests.tr_k(r, 'transit'))), 'the transit warehouse is refused at draft');
   perform tests.tr_stock(r, 'w', 'a', 3, 10);
   y := tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(a, p, 1))));
   perform tests.as_postgres();
   update public.warehouses set is_active = false where id = w;
   e := tests.sv_perr(r, 'km_u', y);
-  return next is(e -> 'detail' -> 'errors', '[{"field":"warehouse_id","code":"inactive"}]'::jsonb, 'the warehouse was deactivated after the draft: warehouse_id/inactive at post');
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'warehouse_id', 'code', 'inactive', 'warehouse_id', w)), 'the warehouse was deactivated after the draft: warehouse_id/inactive at post');
   e := tests.sv_serr(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(a, p, 1))));
-  return next is(e -> 'detail' -> 'errors', '[{"field":"warehouse_id","code":"inactive"}]'::jsonb, '... and at draft');
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'warehouse_id', 'code', 'inactive', 'warehouse_id', w)), '... and at draft');
   perform tests.as_postgres();
   update public.warehouses set is_active = true where id = w;
   -- a closed period
