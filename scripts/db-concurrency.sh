@@ -48,6 +48,10 @@
 #      (f) (R39 m-2) item_upsert into a category racing its deactivation, the item_upsert paused between its check and its insert: the
 #      deactivation waits for the row lock the check took and is refused IN_USE has_items (without it the item lands in an inactive category),
 #      (g) (R39 round 2, I-A) the item import vs the deactivation of the unit or category it names, in both orders (unit and category).
+#  16. (final fix wave, DB I-2) branch scope is judged on the LOCKED row: while the owner moves a draft from branch B2 to the main branch
+#      (and holds the row), a B2-only manager posts the write-off and a B2-only storekeeper cancels a write-off draft and a transfer draft.
+#      Owner first: the member waits, then is refused BRANCH_OUT_OF_SCOPE and nothing of his is written (the document stays a draft in
+#      MAIN). Member first: his post / cancel in B2 wins and the owner's move is refused DOCUMENT_NOT_DRAFT.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1339,3 +1343,70 @@ fr_race "15a" "$(gr_save)" "$(fr_off "$GP")" 1 fractions_in_use
 fr_race "15b" "$(fr_off "$GP")" "$(gr_save)" 1 fraction_base_qty
 [ "$("${P[@]}" -c "select count(*) from public.stock_transfer_lines l join public.stock_transfers t on t.id = l.transfer_id where l.item_id = '$GI' and t.status in ('draft','sent') and l.base_qty <> trunc(l.base_qty)")" = "0" ] || fail "15b: an open fractional base quantity on a whole-only base"
 echo "ok - 15: a base unit's fractions turned off vs a save adding a fractional base quantity, both orders: one wins, the other fractions_in_use / fraction_base_qty"
+
+# ---------------------------------------------------------------- 16. (final fix wave, DB I-2) branch scope on the locked row
+"${P[@]}" <<'SQL' || fail "16 fixture"
+do $$
+declare v_c uuid; v_b2 uuid; v_k uuid := gen_random_uuid(); v_s uuid := gen_random_uuid(); v_mk uuid; v_ms uuid;
+begin
+  select company into v_c from public.zz_tr;
+  select id into v_b2 from public.branches where company_id = v_c and code = 'B2';
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at) values
+    (v_k, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzscm@x.test', now(), now()),
+    (v_s, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzscs@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_k, 'zzscm'), (v_s, 'zzscs') on conflict (user_id) do nothing;
+  insert into public.company_members (company_id, user_id, role, all_branches, status) values (v_c, v_k, 'branch_manager', false, 'active') returning id into v_mk;
+  insert into public.company_members (company_id, user_id, role, all_branches, status) values (v_c, v_s, 'storekeeper', false, 'active') returning id into v_ms;
+  insert into public.member_branches (company_id, member_id, branch_id) values (v_c, v_mk, v_b2), (v_c, v_ms, v_b2);
+  drop table if exists public.zz_sc;
+  create table public.zz_sc (k_u uuid, s_u uuid);
+  insert into public.zz_sc values (v_k, v_s);
+end $$;
+SQL
+read -r SCK SCS < <("${P[@]}" -F ' ' -c "select k_u, s_u from public.zz_sc")
+sc_wdraft() { # a write-off draft of AJ6 x1 in WB2 (branch B2), saved by the owner
+  "${P[@]}" -c "begin; $TCLAIMS select (public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW2','reason','lost','lines',jsonb_build_array($(aj_line 6 1)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+sc_wmove() { echo "public.stock_adjustment_save_draft('$TC', jsonb_build_object('id','$1','warehouse_id','$TW','reason','lost','lines',jsonb_build_array($(aj_line 6 1))))"; }   # the same draft moved to W (main)
+sc_wpost() { echo "public.stock_adjustment_post('$TC', '$1', jsonb_build_object('version', $2))"; }
+sc_wbranch() { "${P[@]}" -c "select b.code from public.stock_adjustments a join public.branches b on b.id = a.branch_id where a.company_id = '$TC' and a.id = '$1'"; }
+sc_tdraft() { # a transfer draft TR6 x1 from WB2 (branch B2) to W, saved by the owner
+  "${P[@]}" -c "begin; $TCLAIMS select (public.stock_transfer_save_draft('$TC', jsonb_build_object('source_warehouse_id','$TW2','dest_warehouse_id','$TW','lines',jsonb_build_array(jsonb_build_object('item_id','$(tr_item 6)','unit_id','$TU','qty',1)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+sc_tmove() { echo "public.stock_transfer_save_draft('$TC', jsonb_build_object('id','$1','source_warehouse_id','$TW','dest_warehouse_id','$TW2','lines',jsonb_build_array(jsonb_build_object('item_id','$(tr_item 6)','unit_id','$TU','qty',1))))"; }   # moved: source W (main)
+sc_tstatus() { "${P[@]}" -c "select t.status || ':' || b.code from public.stock_transfers t join public.branches b on b.id = t.source_branch_id where t.company_id = '$TC' and t.id = '$1'"; }
+B6=$(aj_bal 6)
+# 16a. owner moves the write-off draft to MAIN (holding the row); the B2 manager's post of the moved version waits, then BRANCH_OUT_OF_SCOPE
+D=$(sc_wdraft) || fail "16a draft"
+aj_two "$TO" "$(sc_wmove $D)" "$SCK" "$(sc_wpost $D 2)"
+tr_one_wins BRANCH_OUT_OF_SCOPE "16a"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "draft" ] && [ "$(sc_wbranch $D)" = "MAIN" ] && [ "$(aj_entries $D)" = "0" ] && [ "$(aj_bal 6)" = "$B6" ] \
+  || fail "16a: the write-off stays a draft in MAIN, nothing posted (status $(aj_status $D), branch $(sc_wbranch $D))"
+# 16b. the other order: the B2 manager posts first (in B2), the owner's move waits and is refused DOCUMENT_NOT_DRAFT
+D=$(sc_wdraft) || fail "16b draft"
+aj_two "$SCK" "$(sc_wpost $D 1)" "$TO" "$(sc_wmove $D)"
+tr_one_wins DOCUMENT_NOT_DRAFT "16b"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "posted" ] && [ "$(sc_wbranch $D)" = "B2" ] || fail "16b: the post in B2 won (status $(aj_status $D), branch $(sc_wbranch $D))"
+[ "$(aj_bal 6)" = "$B6" ] || fail "16b: nothing left MAIN (the write-off was in WB2)"
+aj_ties "16b"
+echo "ok - 16a/b: a write-off post by a B2-only manager vs the owner moving the draft to MAIN, both orders: refused BRANCH_OUT_OF_SCOPE on the moved row (draft stays in MAIN), or the post in B2 wins and the move is refused DOCUMENT_NOT_DRAFT"
+# 16c. write-off cancel by a B2-only storekeeper vs the move, both orders
+D=$(sc_wdraft) || fail "16c draft"
+aj_two "$TO" "$(sc_wmove $D)" "$SCS" "public.stock_adjustment_cancel('$TC', '$D')"
+tr_one_wins BRANCH_OUT_OF_SCOPE "16c owner first"
+[ "$(aj_status $D)" = "draft" ] && [ "$(sc_wbranch $D)" = "MAIN" ] || fail "16c: the moved draft is not cancelled (status $(aj_status $D))"
+D=$(sc_wdraft) || fail "16c draft 2"
+aj_two "$SCS" "public.stock_adjustment_cancel('$TC', '$D')" "$TO" "$(sc_wmove $D)"
+tr_one_wins DOCUMENT_NOT_DRAFT "16c storekeeper first"
+[ "$(aj_status $D)" = "cancelled" ] && [ "$(sc_wbranch $D)" = "B2" ] || fail "16c: the cancel in B2 won (status $(aj_status $D))"
+echo "ok - 16c: a write-off cancel by a B2-only storekeeper vs the owner moving the draft to MAIN, both orders: refused BRANCH_OUT_OF_SCOPE on the moved row, or the cancel in B2 wins"
+# 16d. transfer cancel by a B2-only storekeeper vs the owner moving the draft's source to MAIN, both orders
+X=$(sc_tdraft) || fail "16d draft"
+aj_two "$TO" "$(sc_tmove $X)" "$SCS" "public.stock_transfer_cancel('$TC', '$X')"
+tr_one_wins BRANCH_OUT_OF_SCOPE "16d owner first"
+[ "$(sc_tstatus $X)" = "draft:MAIN" ] || fail "16d: the moved transfer draft is not cancelled ($(sc_tstatus $X))"
+X=$(sc_tdraft) || fail "16d draft 2"
+aj_two "$SCS" "public.stock_transfer_cancel('$TC', '$X')" "$TO" "$(sc_tmove $X)"
+tr_one_wins DOCUMENT_NOT_DRAFT "16d storekeeper first"
+[ "$(sc_tstatus $X)" = "cancelled:B2" ] || fail "16d: the cancel in B2 won ($(sc_tstatus $X))"
+echo "ok - 16d: a transfer cancel by a B2-only storekeeper vs the owner moving the draft's source to MAIN, both orders: refused BRANCH_OUT_OF_SCOPE on the moved row, or the cancel in B2 wins"
