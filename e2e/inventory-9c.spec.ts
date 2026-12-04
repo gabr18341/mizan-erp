@@ -204,17 +204,17 @@ test.describe("settings controls: pointer, keyboard, pending, refusal (C1)", () 
 test.describe("the shell's switcher and the report agree on the scope (I1)", () => {
   const B1 = "11111111-1111-4111-8111-111111111111";
   const B2 = "22222222-2222-4222-8222-222222222222";
-  // the report's own branch line (the filter area's «الفرع» entry): it starts with the scope, then the hint
-  const scope = (page: import("@playwright/test").Page) => page.getByRole("main").getByRole("definition").first();
+  // the report's own branch line (the filter area's «الفرع» entry): the scope itself carries a test id (final fix wave), the hint follows it
+  const scope = (page: import("@playwright/test").Page) => page.getByTestId("report-scope");
   test("a member limited to two branches: the switcher says «كل فروعك» and the report reads all his branches", async ({ page }) => {
     await page.goto("/design/inventory/reports/balances?as=multi");
     const sw = page.locator("#branch-switcher");
     await expect(sw).toHaveValue("all");
     await expect(sw.locator("option:checked")).toHaveText("كل فروعك");
-    await expect(scope(page)).toHaveText(/^كل فروعك /);
+    await expect(scope(page)).toHaveText("كل فروعك");
     await sw.selectOption(B2);
     await expect(page).toHaveURL(new RegExp(`branch=${B2}`));
-    await expect(scope(page)).toHaveText(/^فرع الخرطوم /);
+    await expect(scope(page)).toHaveText("فرع الخرطوم");
     await sw.selectOption("all");
     await expect(page).toHaveURL(/balances\?as=multi$/);
   });
@@ -223,13 +223,13 @@ test.describe("the shell's switcher and the report agree on the scope (I1)", () 
     const sw = page.locator("#branch-switcher");
     await expect(sw).toHaveValue(B2);
     await expect(sw.locator("option")).toHaveText(["فرع الخرطوم"]);
-    await expect(scope(page)).toHaveText(/^فرع الخرطوم /);
+    await expect(scope(page)).toHaveText("فرع الخرطوم");
   });
   test("an all-branch member: «كل الفروع» in the switcher and the whole company in the report", async ({ page }) => {
     await page.goto("/design/inventory/reports/balances");
     await expect(page.locator("#branch-switcher")).toHaveValue("all");
     await expect(page.locator("#branch-switcher option:checked")).toHaveText("كل الفروع");
-    await expect(scope(page)).toHaveText(/^كل الفروع \(الشركة كلها\) /);
+    await expect(scope(page)).toHaveText("كل الفروع (الشركة كلها)");
     void B1;
   });
 });

@@ -155,7 +155,7 @@ function Filters({ kind, ctx, query, errors, raw, warehouses, categories, csvHre
       {/* keyed on the URL: a new search (Back, a link) starts the fields from the URL again */}
       <Form key={ctx.search} action={ctx.path}>
         {ctx.branchId ? <HiddenInput name="branch" value={ctx.branchId} /> : null}
-        <DescriptionList items={[{ term: t("filters.branch"), value: <>{ctx.scopeLabel} <Text variant="meta" as="span">{t("filters.branchHint")}</Text></> }]} />
+        <DescriptionList items={[{ term: t("filters.branch"), value: <><Text as="span" testId="report-scope">{ctx.scopeLabel}</Text> <Text variant="meta" as="span">{t("filters.branchHint")}</Text></> }]} />
         <FilterBar>
           {f.includes("item") ? (
             <CodeInput label={t("filters.item")} name="item" defaultValue={query.itemCode ?? ""} maxLength={60} required={REPORT_DEFS[kind].itemRequired} />

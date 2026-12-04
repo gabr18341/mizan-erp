@@ -344,7 +344,7 @@ test.describe("inventory reports, settings and effective permissions (T003 9c, d
     // I1: his one branch, the same in the shell and in the report's scope
     await store.goto(`${w.url}/inventory/reports/balances`);
     await expect(store.locator("#branch-switcher")).toHaveValue(w.kh.branch, { timeout: 20_000 });
-    await expect(store.getByRole("main").getByRole("definition").first()).toHaveText(/^فرع الخرطوم /);
+    await expect(store.getByTestId("report-scope")).toHaveText("فرع الخرطوم", { timeout: 20_000 });
     await store.goto(`${w.url}/inventory/reports/write-offs`);
     await expect(store.getByRole("heading", { name: "الإتلاف", exact: true })).toBeVisible();
     await expect(store.getByRole("columnheader", { name: "القيمة", exact: true })).toHaveCount(0);
@@ -376,7 +376,7 @@ test.describe("inventory reports, settings and effective permissions (T003 9c, d
     const neg = page.getByRole("switch", { name: "السماح بالرصيد السالب" });
     await expect(neg).toBeChecked();
     await expect(neg).toBeEnabled();
-    await page.getByText("السماح بالرصيد السالب", { exact: true }).click();   // through the label
+    await neg.click();   // by role: the switch itself (its accessible name is the label)
     await expect(page.getByRole("status").filter({ hasText: /^صار الرصيد السالب غير مسموح\.$/ })).toHaveCount(1, { timeout: 20_000 });
     await page.reload();
     await expect(neg).not.toBeChecked({ timeout: 20_000 });
