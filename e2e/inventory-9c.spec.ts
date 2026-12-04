@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { clickHydrated } from "./hydration";
 
 // T003 9c — previews (no database): O21 destinations for a branch-limited member, O22 per-unit decimals and the unit form switch.
 const PICKER = "أضف صنفاً بالاسم أو الرمز أو الباركود";
@@ -49,7 +50,7 @@ test.describe("O22: a quantity box takes its decimals from the unit", () => {
 
   test("the unit form has one switch «تقبل الكسور», off for a new unit", async ({ page }) => {
     await page.goto("/design/inventory/units");
-    await page.getByRole("button", { name: "وحدة جديدة" }).click();
+    await clickHydrated(page.getByRole("button", { name: "وحدة جديدة" }));
     const sw = page.getByRole("switch", { name: "تقبل الكسور" });
     await expect(sw).toBeVisible();
     await expect(sw).not.toBeChecked();
@@ -57,7 +58,7 @@ test.describe("O22: a quantity box takes its decimals from the unit", () => {
 
   test("editing «كيلو» shows the switch on", async ({ page }) => {
     await page.goto("/design/inventory/units");
-    await page.getByRole("button", { name: "عدّل كيلو", exact: true }).click();
+    await clickHydrated(page.getByRole("button", { name: "عدّل كيلو", exact: true }));
     await expect(page.getByRole("switch", { name: "تقبل الكسور" })).toBeChecked();
   });
 });
@@ -192,7 +193,7 @@ test.describe("settings controls: pointer, keyboard, pending, refusal (C1)", () 
   });
   test("the unit form's switch is clickable on its visible track", async ({ page }) => {
     await page.goto("/design/inventory/units");
-    await page.getByRole("button", { name: "وحدة جديدة" }).click();
+    await clickHydrated(page.getByRole("button", { name: "وحدة جديدة" }));
     const sw = page.getByRole("switch", { name: "تقبل الكسور" });
     const box = (await page.getByRole("dialog").locator(".mz-switch__track").boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);

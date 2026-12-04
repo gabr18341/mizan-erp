@@ -1,5 +1,6 @@
 import { devices, expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { clickHydrated } from "./hydration";
 
 const DIR = process.env.INVENTORY_SHOTS_DIR ?? "test-results/screens-components";
 
@@ -51,7 +52,7 @@ test.describe("shared components gallery (design preview)", () => {
 
   test("a dialog with a request in flight cannot be closed by repeated Escape (Chromium closes a modal on the third one)", async ({ page }) => {
     await page.goto("/design/components");
-    await page.getByRole("button", { name: "نافذة قيد الحفظ" }).click();
+    await clickHydrated(page.getByRole("button", { name: "نافذة قيد الحفظ" }));
     const dlg = page.getByRole("dialog");
     await expect(dlg).toBeVisible();
     for (let i = 0; i < 4; i++) await page.keyboard.press("Escape");
@@ -62,7 +63,7 @@ test.describe("shared components gallery (design preview)", () => {
 
   test("a dialog that is not busy still closes with Escape", async ({ page }) => {
     await page.goto("/design/components");
-    await page.getByRole("button", { name: "نافذة نموذج" }).click();
+    await clickHydrated(page.getByRole("button", { name: "نافذة نموذج" }));
     const dlg = page.getByRole("dialog");
     await expect(dlg).toBeVisible();
     await page.keyboard.press("Escape");
@@ -148,7 +149,7 @@ test.describe("shared components gallery (design preview)", () => {
 
   test("danger confirmation: the confirm button stays off until a reason is typed", async ({ page }) => {
     await page.goto("/design/components");
-    await page.getByRole("button", { name: "نافذة خطرة بسبب" }).click();
+    await clickHydrated(page.getByRole("button", { name: "نافذة خطرة بسبب" }));
     const dlg = page.getByRole("dialog");
     const confirm = dlg.getByRole("button", { name: "اعكس القيد" });
     await expect(confirm).toBeDisabled();

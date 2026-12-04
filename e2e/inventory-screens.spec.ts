@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { clickHydrated } from "./hydration";
 
 // T003 Task 9a screenshots for review: the catalog screens from their /design previews (real components, fabricated data).
 // Written to INVENTORY_SHOTS_DIR when set (the review folder), else to Playwright's output dir; never committed.
@@ -50,7 +51,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     mkdirSync(DIR, { recursive: true });
     await page.setViewportSize(viewport);
     await page.goto("/design/inventory/price-lists?bulk=uncertain");
-    await page.getByRole("dialog").getByRole("button", { name: "ألغِ" }).first().click();
+    await clickHydrated(page.getByRole("dialog").getByRole("button", { name: "ألغِ" }).first());
     await page.getByRole("button", { name: "تحديث جماعي للأسعار" }).click();
     await expect(page.getByTestId("bulk-confirm")).toBeVisible();
     await expect(page.getByText("لم نتأكد من نتيجة تحديث سابق")).toBeVisible();

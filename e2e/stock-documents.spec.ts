@@ -6,6 +6,7 @@ import type { Browser, Page, Response } from "@playwright/test";
 import { cutBoxes } from "./box-checks";
 
 import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { clickHydrated, hydrated } from "./hydration";
 
 // T003 Task 9b: the stock document screens. DB-backed flows (CI, local Supabase, E2E_REQUIRE_SUPABASE=1) and preview flows (no DB).
 const PASSWORD = "E2e-pass-" + Date.now();
@@ -516,7 +517,7 @@ test.describe("stock documents (previews, no database)", () => {
   test("count post: when the balances cannot be re-read now, the dialog says so instead of opening silently (m-g)", async ({ page }) => {
     // the preview has no session: the re-check fails, like a dropped line
     await page.goto("/design/inventory/stock/count-review");
-    await page.getByRole("button", { name: "اعتمد الجرد" }).click();
+    await clickHydrated(page.getByRole("button", { name: "اعتمد الجرد" }));
     await expect(page.getByRole("dialog").getByText("تعذّر التحقق من الأرصدة الآن — ما يُعتمد يُحسب عند الاعتماد.")).toBeVisible();
   });
 
@@ -607,7 +608,7 @@ test.describe("stock documents (previews, no database)", () => {
 
   test("a re-read that brings another session's save ends my earlier confirmation and never shows one (R3-1)", async ({ page }) => {
     await page.goto("/design/inventory/stock/write-off-draft?saveOk=1&refresh=1");
-    await page.getByRole("button", { name: "احفظ المسودة" }).click(); // nothing changed: the stored version stays 3
+    await clickHydrated(page.getByRole("button", { name: "احفظ المسودة" })); // nothing changed: the stored version stays 3
     await expect(savedNotice(page)).toBeVisible({ timeout: 10_000 });
     await expect(versionFact(page)).toHaveText("3");
     await savedElsewhere(page);
@@ -718,7 +719,7 @@ test.describe("stock documents (previews, no database)", () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const page = await ctx.newPage();
     await page.goto("/design/inventory/stock/opening");
-    await page.getByRole("button", { name: "أضف سطراً" }).click();
+    await clickHydrated(page.getByRole("button", { name: "أضف سطراً" }));
     await expect(page.getByLabel("رمز المخزن — السطر 2", { exact: true })).toBeFocused();
     const heights = await page.locator(".mz-table--edit tbody tr").evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height));
     expect(Math.max(...heights)).toBeLessThan(300); // one column of label-over-field was 465px; in columns about 283
@@ -840,7 +841,7 @@ test.describe("stock documents (previews, no database)", () => {
         answered += 1;
       });
       await page.goto(`/design/inventory/stock/${screen}`);
-      if (screen === "count-new") await page.getByRole("radio", { name: "أصناف أختارها" }).check();
+      if (screen === "count-new") { const radio = page.getByRole("radio", { name: "أصناف أختارها" }); await hydrated(radio); await radio.check(); }
       const picker = page.getByRole("combobox", { name: PICKER });
       await expect(picker).toBeEnabled();
       const lines = page.getByLabel(/^(الكمية|المعدود) — /);
