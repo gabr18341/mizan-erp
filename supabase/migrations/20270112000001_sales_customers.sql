@@ -14,8 +14,10 @@
 --     "no restriction rows". The membership read (no extra permission) lets the POS look customers up; balances are NOT on these
 --     tables, they come from journal_lines through private.customer_balance / customer_statement.
 --  C. customer_upsert / customer_deactivate: `sales.customers.manage` (write). A branch-limited member only touches customers he can
---     see (otherwise NOT_FOUND) and may only restrict a customer to branches inside his own scope (BRANCH_OUT_OF_SCOPE); he cannot
---     create or turn a customer into one open to all branches (branch_ids/required).
+--     see (otherwise NOT_FOUND). His new customers are restricted to branches inside his scope (default: his whole scope). On an update
+--     he adds / removes only branches inside his scope, rows of other branches are kept; he cannot narrow a company-wide customer nor
+--     remove the last restriction; credit_limit, payment_terms_days and price_list_id change only on customers whose allowed branches
+--     are all inside his scope (all refusals: BRANCH_OUT_OF_SCOPE).
 --  D. The cash customer: one per company (partial unique index), always all branches, SDG, no credit limit, never deactivated
 --     (IN_USE {reason:'cash_customer'}); its name and phone may be edited.
 --  E. Balance in the customer's own currency, from journal_lines with party_type = 'customer': an SDG customer sums debit - credit; a
@@ -205,6 +207,7 @@ declare
   v_b uuid;
   v_n bigint;
   v_el jsonb;
+  v_foreign uuid[] := '{}';
 begin
   v_member := private.authorize(p_company_id, 'sales.customers.manage');
   select m.all_branches into v_all from public.company_members m where m.company_id = p_company_id and m.id = v_member;
@@ -368,11 +371,6 @@ begin
   elsif v_new then
     v_set_branches := true;
   end if;
-  -- a branch-limited member cannot open a customer to every branch (decision C)
-  if v_set_branches and cardinality(v_branches) = 0 and not v_all then
-    v_errors := v_errors || jsonb_build_object('field', 'branch_ids', 'code', 'required');
-  end if;
-
   if jsonb_array_length(v_errors) > 0 then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', v_errors)::text;
@@ -382,6 +380,40 @@ begin
   foreach v_b in array v_branches loop
     perform private.authorize(p_company_id, 'sales.customers.manage', v_b);
   end loop;
+
+  -- a branch-limited caller (decision C): a new customer defaults to his own scope; on an update he adds / removes only branches inside
+  -- his scope (rows of other branches are kept untouched), cannot narrow a company-wide customer, cannot remove the last restriction,
+  -- and changes credit terms only on customers whose allowed branches are all inside his scope. Refusals: BRANCH_OUT_OF_SCOPE.
+  if not v_all then
+    if v_new and cardinality(v_branches) = 0 then
+      v_branches := array(select mb.branch_id from public.member_branches mb
+                           where mb.company_id = p_company_id and mb.member_id = v_member order by mb.branch_id);
+      v_set_branches := true;
+    end if;
+    if cardinality(v_branches) = 0 and v_new then
+      raise exception using errcode = 'P0001', message = 'BRANCH_OUT_OF_SCOPE';
+    end if;
+    if not v_new then
+      v_foreign := array(select cb.branch_id from public.customer_branches cb
+                          where cb.company_id = p_company_id and cb.customer_id = v_id
+                            and not exists (select 1 from public.member_branches mb
+                                             where mb.company_id = cb.company_id and mb.member_id = v_member and mb.branch_id = cb.branch_id));
+      if v_set_branches then
+        if v_cur.all_branches and cardinality(v_branches) > 0 then
+          raise exception using errcode = 'P0001', message = 'BRANCH_OUT_OF_SCOPE';     -- narrowing a company-wide customer
+        end if;
+        if not v_cur.all_branches and cardinality(v_foreign) = 0 and cardinality(v_branches) = 0 then
+          raise exception using errcode = 'P0001', message = 'BRANCH_OUT_OF_SCOPE';     -- removing the last restriction
+        end if;
+        if v_cur.all_branches then v_set_branches := false; end if;                      -- [] on a company-wide customer: nothing to do
+      end if;
+      if (v_limit is distinct from v_cur.credit_limit or v_terms is distinct from v_cur.payment_terms_days
+          or v_pl is distinct from v_cur.price_list_id)
+         and (v_cur.all_branches or cardinality(v_foreign) > 0) then
+        raise exception using errcode = 'P0001', message = 'BRANCH_OUT_OF_SCOPE';
+      end if;
+    end if;
+  end if;
 
   -- ---------------------------------------------------------------- rules of existing customers
   if not v_new then
@@ -413,7 +445,7 @@ begin
   end if;
   if v_new and (not (p_customer ? 'code') or jsonb_typeof(p_customer -> 'code') = 'null') then
     select coalesce(max(substr(c.code, 2)::bigint), 0) + 1 into v_n
-      from public.customers c where c.company_id = p_company_id and c.code ~ '^C[0-9]{1,15}$';
+      from public.customers c where c.company_id = p_company_id and c.code ~* '^C[0-9]{1,15}$';
     v_code := 'C' || lpad(v_n::text, 5, '0');
   end if;
   if exists (select 1 from public.customers c where c.company_id = p_company_id and lower(c.code) = lower(v_code)
@@ -432,13 +464,15 @@ begin
     update public.customers c
        set code = v_code, name = v_name, phone = v_phone, address = v_address, price_list_id = v_pl, currency = v_currency,
            credit_limit = v_limit, payment_terms_days = v_terms, notes = v_notes, is_active = v_active,
-           all_branches = case when v_set_branches then cardinality(v_branches) = 0 else c.all_branches end,
+           all_branches = case when v_set_branches then cardinality(v_branches) + cardinality(v_foreign) = 0 else c.all_branches end,
            updated_at = now(), updated_by = auth.uid()
      where c.company_id = p_company_id and c.id = v_id;
   end if;
   if v_set_branches then
+    -- a limited caller replaces only the rows inside his scope (v_foreign are the rows of other branches, kept)
     delete from public.customer_branches cb
-     where cb.company_id = p_company_id and cb.customer_id = v_id and not (cb.branch_id = any (v_branches));
+     where cb.company_id = p_company_id and cb.customer_id = v_id and not (cb.branch_id = any (v_branches))
+       and not (cb.branch_id = any (v_foreign));
     insert into public.customer_branches (company_id, customer_id, branch_id, created_by)
     select p_company_id, v_id, b, auth.uid() from unnest(v_branches) b
     on conflict do nothing;

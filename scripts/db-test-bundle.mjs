@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const MAX_BYTES = 2_600_000;
+const MAX_BYTES = 1_900_000;
 const TX_LINE = /^(commit|rollback|begin);$/i;
 
 function walk(dir) {
@@ -92,6 +92,64 @@ function buildWithStats({ root, pattern = '^test_', exclude = [], assumeApplied 
   return { sql, bytes, pending: pending.length, tests: testFiles.length, excluded };
 }
 
+// Split mode (CI `db`): the whole suite no longer fits one bundle under MAX_BYTES, so one bundle per test group is built: the files of
+// a top-level directory of supabase/tests (files directly under tests/ are the group `root`) plus the files that DEFINE the helpers
+// (`tests.<name>`: functions, tables, types, views) those files use, transitively. runtests() is given the exact names of the group's
+// own test functions, so a helper-only file runs none of its tests twice. Every bundle obeys MAX_BYTES; nothing is weakened.
+// Returns [{ name, sql, bytes, tests }].
+export function buildSplit({ root, exclude = [], assumeApplied = false }) {
+  const testsDir = path.join(root, 'supabase', 'tests');
+  const relOf = (p) => path.relative(root, p).split(path.sep).join('/');
+  const files = walk(testsDir).filter((p) => p.endsWith('.test.sql') && !exclude.some((x) => relOf(p).includes(x)))
+    .sort((a, b) => cmp(path.relative(testsDir, a).split(path.sep).join('/'), path.relative(testsDir, b).split(path.sep).join('/')));
+  const info = new Map(files.map((f) => {
+    const text = fs.readFileSync(f, 'utf8');
+    const defs = [...text.matchAll(/create\s+(?:or\s+replace\s+)?(?:function|table(?:\s+if\s+not\s+exists)?|type|view)\s+tests\.([a-z0-9_]+)/gi)].map((m) => m[1].toLowerCase());
+    const uses = new Set([...text.matchAll(/tests\.([a-z0-9_]+)/gi)].map((m) => m[1].toLowerCase()));
+    return [f, { defs, uses, tests: defs.filter((d) => d.startsWith('test_')) }];
+  }));
+  const definer = new Map();
+  for (const [f, i] of info) for (const d of i.defs) if (!d.startsWith('test_') && !definer.has(d)) definer.set(d, f);
+  const group = (f) => { const rel = path.relative(testsDir, f).split(path.sep); return rel.length > 1 ? rel[0] : 'root'; };
+  const groups = [...new Set(files.map(group))];
+  const all = listMigrations(root);
+  const pending = assumeApplied ? [] : all.filter((n) => !readApplied(root).includes(n));
+  const helpers = path.join(testsDir, '_helpers.sql');
+  const out = [];
+  for (const g of groups) {
+    const own = files.filter((f) => group(f) === g);
+    const set = new Set(own);
+    const queue = [...own];
+    while (queue.length) {
+      const f = queue.pop();
+      for (const u of info.get(f).uses) {
+        const d = definer.get(u);
+        if (d && !set.has(d)) { set.add(d); queue.push(d); }
+      }
+    }
+    const included = files.filter((f) => set.has(f));
+    const names = own.flatMap((f) => info.get(f).tests);
+    if (!names.length) continue;
+    const pattern = `^(${names.join('|')})$`;
+    const parts = [
+      'begin;\n',
+      'create extension if not exists pgtap with schema extensions;\n',
+      'set local search_path = public, extensions;\n',
+      ...pending.map((n) => part(root, path.join(root, 'supabase', 'migrations', n))),
+      'create schema if not exists tests;\n',
+      ...(fs.existsSync(helpers) ? [part(root, helpers)] : []),
+      ...included.map((p) => part(root, p)),
+      `select * from runtests('tests'::name, '${pattern.replace(/'/g, "''")}');\n`,
+      'rollback;\n',
+    ];
+    const sql = parts.join('');
+    const bytes = Buffer.byteLength(sql);
+    if (bytes > MAX_BYTES) throw new Error(`bundle ${g} is ${bytes} bytes, over the ${MAX_BYTES} byte limit`);
+    out.push({ name: g, sql, bytes, tests: names.length });
+  }
+  return out;
+}
+
 function main(argv) {
   const opts = {};
   const exclude = [];
@@ -99,13 +157,22 @@ function main(argv) {
   for (let i = 0; i < argv.length; i += 2) {
     const k = argv[i];
     if (k === '--assume-applied') { assumeApplied = true; i -= 1; continue; }
-    if (!['--pattern', '--out', '--root', '--exclude'].includes(k) || argv[i + 1] === undefined) {
-      throw new Error(`usage: db-test-bundle.mjs [--pattern <regex>] [--out <path>] [--root <dir>] [--exclude <substring>]... [--assume-applied]`);
+    if (!['--pattern', '--out', '--root', '--exclude', '--split-dir'].includes(k) || argv[i + 1] === undefined) {
+      throw new Error(`usage: db-test-bundle.mjs [--pattern <regex>] [--out <path>] [--root <dir>] [--exclude <substring>]... [--assume-applied] [--split-dir <dir>]`);
     }
     if (k === '--exclude') exclude.push(argv[i + 1]);
     else opts[k.slice(2)] = argv[i + 1];
   }
   const root = path.resolve(opts.root ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
+  if (opts['split-dir']) {
+    const dir = path.resolve(opts['split-dir']);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const b of buildSplit({ root, exclude, assumeApplied })) {
+      fs.writeFileSync(path.join(dir, `bundle-${b.name}.sql`), b.sql);
+      console.log(`${path.join(dir, `bundle-${b.name}.sql`)} (${b.tests} tests, ${b.bytes} bytes)`);
+    }
+    return;
+  }
   const out = path.resolve(opts.out ?? path.join(root, 'supabase', '.test-build', 'bundle.sql'));
   const r = buildWithStats({ root, pattern: opts.pattern ?? '^test_', exclude, assumeApplied });
   fs.mkdirSync(path.dirname(out), { recursive: true });

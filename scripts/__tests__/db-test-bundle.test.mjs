@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildBundle } from '../db-test-bundle.mjs';
+import { buildBundle, buildSplit } from '../db-test-bundle.mjs';
 
 function fixture(files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-'));
@@ -70,7 +70,7 @@ test('rejects transaction control in files', () => {
 
 test('enforces size limit', () => {
   const root = fixture({
-    'supabase/migrations/20261201000001_big.sql': '-- ' + 'x'.repeat(2_650_000) + '\n',
+    'supabase/migrations/20261201000001_big.sql': '-- ' + 'x'.repeat(1_950_000) + '\n',
   });
   assert.throws(() => buildBundle({ root, pattern: '^test_' }), /bytes/);
 });
@@ -129,4 +129,37 @@ test('a --pattern that matches no test function is refused (it would print 1..0)
   });
   assert.throws(() => buildBundle({ root, pattern: 'control_accounts' }), /matches no test function/);
   assert.doesNotThrow(() => buildBundle({ root, pattern: 'test_ctl' }));
+});
+
+test('split mode: one bundle per test directory, with the helper-defining files it needs and only its own tests', () => {
+  const T = (n) => `create or replace function tests.test_${n}() returns setof text language sql as $$ select 1 $$;\n`;
+  const root = fixture({
+    'supabase/migrations/.gitkeep': '',
+    'supabase/tests/_helpers.sql': 'select 0;\n',
+    'supabase/tests/accounting/h.test.sql': 'create or replace function tests.acc_helper() returns int language sql as $$ select 1 $$;\n' + T('acc_1'),
+    'supabase/tests/accounting/other.test.sql': T('acc_2'),
+    'supabase/tests/sales/s.test.sql': 'select tests.acc_helper();\n' + T('sal_1'),
+    'supabase/tests/platform/p.test.sql': T('plat_1'),
+    'supabase/tests/000_inv.test.sql': T('inv_1'),
+  });
+  const r = buildSplit({ root, assumeApplied: true });
+  assert.deepEqual(r.map((b) => b.name).sort(), ['accounting', 'platform', 'root', 'sales']);
+  const by = Object.fromEntries(r.map((b) => [b.name, b.sql]));
+  assert.ok(by.sales.includes('accounting/h.test.sql'), 'sales brings the file defining acc_helper');
+  assert.ok(!by.sales.includes('accounting/other.test.sql'), '... but not unrelated files');
+  assert.ok(by.sales.includes("'^(test_sal_1)$'"), '... and runs only its own tests');
+  assert.ok(by.accounting.includes("'^(test_acc_1|test_acc_2)$'"));
+  assert.ok(!by.platform.includes('accounting/'));
+  // every test function is run by exactly one bundle
+  const ran = r.flatMap((b) => b.tests);
+  assert.equal(ran.reduce((a, b) => a + b, 0), 5);
+  for (const b of r) { assert.ok(b.sql.startsWith('begin;')); assert.ok(b.sql.endsWith('rollback;\n')); }
+});
+
+test('split mode keeps the size limit per bundle', () => {
+  const root = fixture({
+    'supabase/migrations/.gitkeep': '',
+    'supabase/tests/a/x.test.sql': 'create or replace function tests.test_x() returns setof text language sql as $$ select 1 $$;\n-- ' + 'x'.repeat(1_950_000) + '\n',
+  });
+  assert.throws(() => buildSplit({ root, assumeApplied: true }), /bytes/);
 });

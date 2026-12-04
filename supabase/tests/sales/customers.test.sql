@@ -126,6 +126,8 @@ begin
   return next is((public.customer_upsert(c, '{"name":"ب"}'::jsonb) ->> 'code'), 'C00002', 'the next code is C00002');
   return next is((public.customer_upsert(c, '{"name":"ج","code":"VIP-1"}'::jsonb) ->> 'code'), 'VIP-1', 'an explicit code is kept');
   return next is((public.customer_upsert(c, '{"name":"د"}'::jsonb) ->> 'code'), 'C00003', 'generated codes ignore explicit non-C codes');
+  perform public.customer_upsert(c, '{"name":"صغير","code":"c00007"}'::jsonb);
+  return next is((public.customer_upsert(c, '{"name":"تالي"}'::jsonb) ->> 'code'), 'C00008', 'a manual c00007 (any case) moves the generated sequence on, no DUPLICATE');
 
   -- update: only the keys present change; json null clears
   v_res := public.customer_upsert(c, jsonb_build_object('id', v_id, 'name', 'أحمد علي'));
@@ -386,7 +388,7 @@ declare
   v_main uuid := (r ->> 'branch')::uuid; v_b2 uuid := (r ->> 'b2')::uuid;
   v_m1u uuid := tests.create_user('sal08m1@x.test'); v_m2u uuid := tests.create_user('sal08m2@x.test'); v_k2u uuid := tests.create_user('sal08k2@x.test');
   v_other uuid := tests.create_user('sal08o@x.test');
-  v_rm uuid; v_rb uuid; v_all uuid; v_n uuid; v_e jsonb;
+  v_rm uuid; v_rb uuid; v_all uuid; v_n uuid; v_x uuid; v_e jsonb;
   v_o2 jsonb := tests.sal_new('sal08z@x.test'); c2 uuid := (v_o2 ->> 'company')::uuid;
 begin
   v_rm := tests.sal_cust(c, v_o, jsonb_build_object('name', 'للرئيسي فقط', 'branch_ids', jsonb_build_array(v_main)));
@@ -431,14 +433,16 @@ begin
   return next ok(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'name', 'جديد'))$q$, c, v_all)) is null,
                  '... and edits an open customer');
   -- a limited member's restriction sets stay inside his scope
-  return next is(tests.inv_verrs(format($q$select public.customer_upsert(%L, '{"name":"x"}'::jsonb)$q$, c)), '[{"field":"branch_ids","code":"required"}]'::jsonb,
-                 'a limited member cannot create a customer open to all branches');
+  v_x := tests.sal_cust(c, v_m1u, '{"name":"افتراضي"}'::jsonb);
+  return next is((select array_agg(branch_id) from public.customer_branches where customer_id = v_x), array[v_main],
+                 'a limited member creating a customer without branch_ids gets one restricted to his scope');
   return next is(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('name', 'x', 'branch_ids', jsonb_build_array(%L::uuid)))$q$, c, v_b2)) ->> 'code',
                  'BRANCH_OUT_OF_SCOPE', 'nor restrict one to a branch outside his scope');
   return next is(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'branch_ids', jsonb_build_array(%L::uuid, %L::uuid)))$q$, c, v_rm, v_main, v_b2)) ->> 'code',
                  'BRANCH_OUT_OF_SCOPE', 'nor widen his customer to a foreign branch');
-  return next is(tests.inv_verrs(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'branch_ids', '[]'::jsonb))$q$, c, v_rm)),
-                 '[{"field":"branch_ids","code":"required"}]'::jsonb, 'nor open his customer to every branch');
+  return next is(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'branch_ids', '[]'::jsonb))$q$, c, v_rm)) ->> 'code',
+                 'BRANCH_OUT_OF_SCOPE', 'nor remove the last restriction of his customer (making it company-wide)');
+  return next is((select array_agg(branch_id) from public.customer_branches where customer_id = v_rm), array[v_main], '... nothing was written');
   v_n := tests.sal_cust(c, v_m1u, jsonb_build_object('name', 'فرعي', 'branch_ids', jsonb_build_array(v_main)));
   return next is((select all_branches from public.customers where id = v_n), false, 'he creates a customer restricted to his branch');
   -- the owner (all branches) opens it again
@@ -611,4 +615,63 @@ begin
   -- every company has exactly one after the backfill
   return next is((select count(*)::int from public.companies co where (select count(*) from public.customers x where x.company_id = co.id and x.is_cash_customer) <> 1), 0,
                  'every company has exactly one cash customer');
+end $$;
+
+-- ------------------------------------------------------------------ 13 branch-limited members and restriction sets / credit terms (fix round 1)
+create or replace function tests.test_customers_13_limited_member_scope()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sal_new('sal13@x.test'); c uuid := (r ->> 'company')::uuid; v_o uuid := (r ->> 'user')::uuid;
+  v_main uuid := (r ->> 'branch')::uuid; v_b2 uuid := (r ->> 'b2')::uuid;
+  v_m1u uuid := tests.create_user('sal13m1@x.test');
+  v_both uuid; v_wide uuid; v_only uuid; v_pl uuid := (select id from public.price_lists where company_id = c and name_ar = 'جملة');
+begin
+  perform tests.add_member(c, v_m1u, 'branch_manager', array['MAIN']);
+  v_both := tests.sal_cust(c, v_o, jsonb_build_object('name', 'فرعين', 'credit_limit', 1000, 'branch_ids', jsonb_build_array(v_main, v_b2)));
+  v_wide := tests.sal_cust(c, v_o, '{"name":"عام","credit_limit":2000}'::jsonb);
+  v_only := tests.sal_cust(c, v_o, jsonb_build_object('name', 'رئيسي', 'credit_limit', 3000, 'branch_ids', jsonb_build_array(v_main)));
+
+  perform tests.set_claims(v_m1u);
+  -- (1) round trip of what he sees: the B2 row survives
+  perform public.customer_upsert(c, jsonb_build_object('id', v_both, 'name', 'فرعين معدّل', 'branch_ids', jsonb_build_array(v_main)));
+  return next is((select array_agg(branch_id order by branch_id) from public.customer_branches where customer_id = v_both),
+                 (select array_agg(x order by x) from unnest(array[v_main, v_b2]) x), '{MAIN,B2} customer, MAIN manager sends [MAIN]: the B2 row survives');
+  -- he may drop his own branch while another remains, and add it back
+  perform public.customer_upsert(c, jsonb_build_object('id', v_both, 'branch_ids', '[]'::jsonb));
+  return next is((select array_agg(branch_id) from public.customer_branches where customer_id = v_both), array[v_b2],
+                 'he removes his own branch (the B2 row stays)');
+  perform tests.set_claims(v_o);
+  perform public.customer_upsert(c, jsonb_build_object('id', v_both, 'branch_ids', jsonb_build_array(v_main, v_b2)));
+  perform tests.set_claims(v_m1u);
+  -- (2) refusals
+  return next is(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'branch_ids', jsonb_build_array(%L::uuid)))$q$, c, v_wide, v_main)) ->> 'code',
+                 'BRANCH_OUT_OF_SCOPE', 'a limited member cannot narrow a company-wide customer to his branch');
+  return next ok((select all_branches from public.customers where id = v_wide) and not exists (select 1 from public.customer_branches where customer_id = v_wide),
+                 '... the customer is unchanged');
+  return next is(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'branch_ids', '[]'::jsonb))$q$, c, v_only)) ->> 'code',
+                 'BRANCH_OUT_OF_SCOPE', 'nor remove the last restriction of a customer');
+  return next ok(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'name', 'اسم', 'branch_ids', '[]'::jsonb))$q$, c, v_wide)) is null,
+                 'an empty set on a company-wide customer is a no-op, not an error');
+  -- (3) credit terms
+  return next is(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'credit_limit', 99999999))$q$, c, v_wide)) ->> 'code',
+                 'BRANCH_OUT_OF_SCOPE', 'a limited member cannot change the credit limit of a company-wide customer');
+  return next is(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'payment_terms_days', 90))$q$, c, v_both)) ->> 'code',
+                 'BRANCH_OUT_OF_SCOPE', '... nor the payment terms of a customer also open to B2');
+  return next is(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_list_id', %L::uuid))$q$, c, v_both, v_pl)) ->> 'code',
+                 'BRANCH_OUT_OF_SCOPE', '... nor the price list');
+  return next ok((select credit_limit = 2000 from public.customers where id = v_wide) and (select payment_terms_days is null and credit_limit = 1000 from public.customers where id = v_both),
+                 '... nothing was written');
+  return next ok(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'name', 'نفس القيم', 'credit_limit', 1000))$q$, c, v_both)) is null,
+                 'resending the unchanged credit limit is not a change');
+  -- allowed: a customer restricted to branches inside his scope only
+  perform public.customer_upsert(c, jsonb_build_object('id', v_only, 'credit_limit', 4000, 'payment_terms_days', 15, 'price_list_id', v_pl));
+  return next ok((select credit_limit = 4000 and payment_terms_days = 15 and price_list_id = v_pl from public.customers where id = v_only),
+                 'he changes the credit terms of a customer whose branches are all inside his scope');
+  -- the owner (all branches) keeps full replace semantics and can change anything
+  perform tests.set_claims(v_o);
+  perform public.customer_upsert(c, jsonb_build_object('id', v_both, 'credit_limit', 5000, 'branch_ids', jsonb_build_array(v_b2)));
+  return next ok((select credit_limit = 5000 from public.customers where id = v_both) and (select array_agg(branch_id) from public.customer_branches where customer_id = v_both) = array[v_b2],
+                 'an all-branches member replaces the whole set and changes credit terms');
+  perform public.customer_upsert(c, jsonb_build_object('id', v_both, 'branch_ids', '[]'::jsonb));
+  return next ok((select all_branches from public.customers where id = v_both), '... and may open a customer to all branches');
 end $$;

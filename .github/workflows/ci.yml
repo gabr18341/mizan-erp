@@ -66,17 +66,22 @@ jobs:
       - run: supabase start
       # Applies every file in supabase/migrations to an empty database.
       - run: supabase db reset
-      - name: Build the pgTAP bundle
+      - name: Build the pgTAP bundles
         # --assume-applied: `db reset` already applied all migrations, so none is "pending" for the bundle
         # (the dev project's ledger supabase/.applied must not be consulted, or a new migration would run twice).
-        run: node scripts/db-test-bundle.mjs --assume-applied --out "$RUNNER_TEMP/bundle.sql"
+        # --split-dir: the whole suite is over the 1.9 MB bundle limit, so one bundle per test directory is built
+        # (each with the helper files it needs, running only its own tests).
+        run: node scripts/db-test-bundle.mjs --assume-applied --split-dir "$RUNNER_TEMP/bundles"
       - name: Run pgTAP (000_invariants and every other test)
         run: |
           set -o pipefail
           # ON_ERROR_STOP: any SQL error (including a failing migration/helper) fails the job.
-          psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/bundle.sql" | tee "$RUNNER_TEMP/pgtap.out"
-          # Any `not ok`, and the final plan `1..N` must equal the number of ok + not ok result lines.
-          node scripts/check-pgtap-output.mjs "$RUNNER_TEMP/pgtap.out"
+          for b in "$RUNNER_TEMP"/bundles/bundle-*.sql; do
+            echo "== $(basename "$b")"
+            psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f "$b" | tee "$b.out"
+            # Any `not ok`, and the final plan `1..N` must equal the number of ok + not ok result lines (per bundle).
+            node scripts/check-pgtap-output.mjs "$b.out"
+          done
       - name: Stock engine under real concurrency (two sessions; T003 Task 3)
         # Commits a fixture company, so it runs last, after the pgTAP bundle, on this throwaway database.
         run: bash scripts/db-concurrency.sh
