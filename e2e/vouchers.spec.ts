@@ -66,7 +66,7 @@ test.describe("vouchers: the editor", () => {
     await expect(reason).not.toContainText("زيادة جرد");
     await expect(page.getByRole("columnheader", { name: "تكلفة الوحدة" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "احفظ المسودة" })).toBeVisible();
-    await expect(page.getByText("يُرحَّل الإذن بتاريخ يوم الترحيل")).toBeVisible();
+    await expect(page.getByText("يُرحَّل الإذن في يوم ترحيله")).toBeVisible();
     await expect(page.locator("main").getByRole("combobox").filter({ hasText: "تلقائياً — الأقدم انتهاءً أولاً" }).first()).toBeAttached();
   });
 
@@ -130,7 +130,7 @@ test.describe("vouchers: one voucher", () => {
     await page.goto(`${P}/issue-voucher-draft?error=nopost`);
     await expect(page.getByRole("dialog")).toContainText("ليست لديك صلاحية ترحيل أذون المخزن");
     await page.goto(`${P}/issue-voucher-draft?error=period`);
-    await expect(page.getByRole("dialog")).toContainText("30/11/2026");
+    await expect(page.getByRole("dialog")).toContainText("26/11/2026");
     await page.goto(`${P}/issue-voucher-draft?error=expired`);
     await expect(page.getByRole("dialog")).toContainText("01/10/2026");
   });

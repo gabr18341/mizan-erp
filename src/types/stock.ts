@@ -29,6 +29,10 @@ export type TransferRow = {
   id: string; number: string; status: TransferStatus;
   sourceWarehouseId: string; destWarehouseId: string; sourceBranchId: string; destBranchId: string;
   createdAt: string; sentAt: string | null; receivedAt: string | null; cancelledAt: string | null;
+  /** The document date = the SEND date (yyyy-mm-dd, company calendar); null on a draft saved without one. createdAt / sentAt stay the real moments. */
+  docDate: string | null;
+  /** The receipt's own date; null until received (and for a receipt made before the column existed it is the day of receivedAt). */
+  receiveDate: string | null;
 };
 
 export type TransferLine = {
@@ -75,6 +79,8 @@ export const ADJUSTMENT_REASONS: AdjustmentReason[] = ["expired", "damaged", "lo
 export type AdjustmentRow = {
   id: string; number: string; kind: "write_off" | "reversal"; status: AdjustmentStatus; warehouseId: string; branchId: string;
   reason: AdjustmentReason; createdAt: string; postedAt: string | null;
+  /** The document date (yyyy-mm-dd, company calendar); null on a draft saved without one (it posts on the day it is posted). */
+  docDate: string | null;
 };
 
 export type AdjustmentLine = {

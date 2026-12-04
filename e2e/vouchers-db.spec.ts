@@ -188,6 +188,45 @@ test.describe("stock vouchers with the database", () => {
     expect(await responses()).not.toMatch(/73,?502|7,?350/);
   });
 
+  test("a back-dated receipt (O32): saved with yesterday's date, the draft keeps it, posting uses it; the list and the header show the document date, the real days stay beside it", async ({ page }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    // the company's calendar days (Khartoum), as the screen shows them: today and yesterday
+    const day = (offset: number) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Khartoum", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(Date.now() + offset * 86_400_000)).map((x) => [x.type, x.value]));
+      return `${p.day}/${p.month}/${p.year}`;
+    };
+    const today = day(0);
+    const yesterday = day(-1);
+    await page.goto(`${w.url}/inventory/receipt-vouchers/new`);
+    await addLine(page, w.code, "10");
+    const field = page.getByLabel("تاريخ الإذن", { exact: true });
+    await expect(field).toHaveValue(today, { timeout: 15_000 });
+    await field.fill(yesterday);
+    await expect(page.getByText("يُسجَّل المستند بهذا التاريخ السابق")).toBeVisible();
+    await clickHydrated(page.getByRole("button", { name: "احفظ المسودة" }));
+    await expect(page).toHaveURL(/\/inventory\/receipt-vouchers\/[0-9a-f-]{36}/, { timeout: 20_000 });
+    // the draft keeps the date it was saved with
+    await expect(page.getByLabel("تاريخ الإذن", { exact: true })).toHaveValue(yesterday);
+    await clickHydrated(page.getByRole("button", { name: "رحّل إذن الإضافة" }));
+    await page.getByRole("dialog").getByRole("button", { name: "رحّل إذن الإضافة" }).click();
+    await expect(page.getByText("رُحِّل الإذن.")).toBeVisible({ timeout: 20_000 });
+    // posted: the header names the document date, and the real creation day is its own fact
+    const header = page.locator("main").first();
+    await expect(header).toContainText("تاريخ الإذن");
+    await expect(header).toContainText(yesterday);
+    await expect(header).toContainText(today);
+    // the list: the voucher date column says yesterday, the creation column today
+    await page.goto(`${w.url}/inventory/receipt-vouchers?tab=posted`);
+    const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: /^RCT-|^ADD-/ }) }).first();
+    await expect(row).toContainText(yesterday, { timeout: 20_000 });
+    await expect(row).toContainText(today);
+    // the stock moved by the posting (60), on today's position
+    await page.goto(`${w.url}/inventory/reports/balances`);
+    const balance = page.getByRole("row").filter({ has: page.getByText(w.code, { exact: true }) });
+    await expect(balance.getByRole("cell", { name: "60 حبة", exact: true }).first()).toBeVisible({ timeout: 20_000 });
+  });
+
   test("negative stock off: a voucher for more than the balance is refused at posting with the stock sentence on its line, stays a draft, and moves nothing", async ({ page }) => {
     test.setTimeout(240_000);
     const w = await world(page);

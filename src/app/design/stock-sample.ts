@@ -65,10 +65,10 @@ export const sampleDestinations: WarehouseOption[] = sampleWarehouses.map((w) =>
 const at = (d: string) => `${d}:00+02:00`;
 
 export const sampleTransfers: TransferRow[] = [
-  { id: id(101), number: "TRF-MAIN-14", status: "sent", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-12-02T09:10"), sentAt: at("2026-12-02T10:05"), receivedAt: null, cancelledAt: null },
-  { id: id(102), number: "TRF-MAIN-13", status: "draft", sourceWarehouseId: W.main, destWarehouseId: W.back, sourceBranchId: B1, destBranchId: B1, createdAt: at("2026-12-02T08:40"), sentAt: null, receivedAt: null, cancelledAt: null },
-  { id: id(103), number: "TRF-MAIN-12", status: "received", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-11-30T12:00"), sentAt: at("2026-11-30T12:30"), receivedAt: at("2026-12-01T09:15"), cancelledAt: null },
-  { id: id(104), number: "TRF-MAIN-11", status: "cancelled", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-11-29T11:00"), sentAt: null, receivedAt: null, cancelledAt: at("2026-11-29T11:20") },
+  { id: id(101), number: "TRF-MAIN-14", status: "sent", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-12-02T09:10"), sentAt: at("2026-12-02T10:05"), receivedAt: null, cancelledAt: null, docDate: "2026-12-01", receiveDate: null },
+  { id: id(102), number: "TRF-MAIN-13", status: "draft", sourceWarehouseId: W.main, destWarehouseId: W.back, sourceBranchId: B1, destBranchId: B1, createdAt: at("2026-12-02T08:40"), sentAt: null, receivedAt: null, cancelledAt: null, docDate: null, receiveDate: null },
+  { id: id(103), number: "TRF-MAIN-12", status: "received", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-11-30T12:00"), sentAt: at("2026-11-30T12:30"), receivedAt: at("2026-12-01T09:15"), cancelledAt: null, docDate: "2026-11-30", receiveDate: "2026-12-01" },
+  { id: id(104), number: "TRF-MAIN-11", status: "cancelled", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-11-29T11:00"), sentAt: null, receivedAt: null, cancelledAt: at("2026-11-29T11:20"), docDate: null, receiveDate: null },
 ];
 
 const tLines: TransferDetail["lines"] = [
@@ -114,9 +114,9 @@ export const sampleCountPosted: CountDetail = {
 };
 
 export const sampleAdjustments: AdjustmentRow[] = [
-  { id: id(501), number: "ADJ-MAIN-9", kind: "write_off", status: "draft", warehouseId: W.main, branchId: B1, reason: "expired", createdAt: at("2026-12-03T08:00"), postedAt: null },
-  { id: id(502), number: "ADJ-MAIN-8", kind: "write_off", status: "reversed", warehouseId: W.main, branchId: B1, reason: "damaged", createdAt: at("2026-11-28T10:00"), postedAt: at("2026-11-28T11:30") },
-  { id: id(503), number: "ADR-MAIN-2", kind: "reversal", status: "posted", warehouseId: W.main, branchId: B1, reason: "damaged", createdAt: at("2026-11-29T09:00"), postedAt: at("2026-11-29T09:00") },
+  { id: id(501), number: "ADJ-MAIN-9", kind: "write_off", status: "draft", warehouseId: W.main, branchId: B1, reason: "expired", createdAt: at("2026-12-03T08:00"), postedAt: null, docDate: null },
+  { id: id(502), number: "ADJ-MAIN-8", kind: "write_off", status: "reversed", warehouseId: W.main, branchId: B1, reason: "damaged", createdAt: at("2026-11-28T10:00"), postedAt: at("2026-11-28T11:30"), docDate: "2026-11-26" },
+  { id: id(503), number: "ADR-MAIN-2", kind: "reversal", status: "posted", warehouseId: W.main, branchId: B1, reason: "damaged", createdAt: at("2026-11-29T09:00"), postedAt: at("2026-11-29T09:00"), docDate: "2026-11-29" },
 ];
 const aLines: AdjustmentDetail["lines"] = [
   { id: id(601), lineNo: 1, itemId: I.milk, unitId: U.piece, factor: "1", qty: "6", baseQty: "6", batchId: BT.milkA, reason: "expired", note: null },

@@ -118,8 +118,10 @@ describe("voucherErrorPlan (B: every server error in plain Arabic, on its field 
   it("EXPIRED_BATCH marks the line of the batch, with the date as dd/mm/yyyy", () => {
     expect(plan("EXPIRED_BATCH", { batch_id: "b1", expiry_date: "2026-10-01" }).lines[2]).toEqual([{ key: "voucher.expiredBatch", values: { date: "01/10/2026" } }]);
   });
-  it("PERIOD_CLOSED names the date", () => {
-    expect(plan("PERIOD_CLOSED", { date: "2026-11-30" }).form).toEqual({ key: "voucher.periodClosed", values: { date: "30/11/2026" } });
+  it("PERIOD_CLOSED names the document's date, on the date field (no banner beside it)", () => {
+    expect(plan("PERIOD_CLOSED", { date: "2026-11-30" })).toEqual({ form: null, fields: { doc_date: { key: "voucher.periodClosed", values: { date: "30/11/2026" } } }, lines: {} });
+    // an answer that carries no date keeps the plain banner
+    expect(plan("PERIOD_CLOSED").form).toEqual({ key: "PERIOD_CLOSED" });
   });
   it("a refused post names the missing permission; cost_restricted has its own sentence", () => {
     expect(plan("INSUFFICIENT_PERMISSION", { permission: "inventory.voucher.post" }).form).toEqual({ key: "voucher.noPost" });

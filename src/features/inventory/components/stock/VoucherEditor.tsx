@@ -16,9 +16,11 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { VoucherDirection, VoucherReason } from "@/types/voucher";
 import type { WarehouseOption } from "@/types/stock";
 import { saveVoucherAction } from "../../actions";
+import { DocDateField, useCompanyToday } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, previewSaved, useIntentKey } from "./doc-client";
+import { docDatePayload } from "./doc-date";
 import { useOwnSave, useReportDraft } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
@@ -27,11 +29,12 @@ import type { VoucherErrors } from "./voucher-client";
 import { costColumnShown, voucherLinePayloads, voucherPath, voucherSignature } from "./voucher-model";
 import type { VoucherCostLabels } from "./voucher-model";
 
-export type VoucherDraftValues = { id?: string; warehouseId: string; reasonId: string; note: string; lines: EditorLine[] };
+/** `docDate`: the stored document date, "" for a draft without one (the field then fills itself with today and nothing is sent for it) */
+export type VoucherDraftValues = { id?: string; warehouseId: string; reasonId: string; note: string; docDate: string; lines: EditorLine[] };
 
 /**
  * A voucher draft (stock_voucher_save_draft), one editor for both directions: warehouse, reason (the active reasons of the direction),
- * note and lines. A draft moves nothing; stock, cost and the reason's account are judged when it is posted. The unit-cost column of a
+ * the voucher date (today by default, a past day allowed, O32), note and lines. A draft moves nothing; stock, cost and the reason's account are judged when it is posted. The unit-cost column of a
  * receipt exists only for a member who holds inventory.cost.view (`costVisible`): without it no cost is rendered, read or sent.
  */
 export function VoucherEditor({ companyId, direction, warehouses, reasons, fractions, branchNames, initial, canSave, costVisible, costLabels, preview }: {
@@ -57,7 +60,8 @@ export function VoucherEditor({ companyId, direction, warehouses, reasons, fract
   const own = useOwnSave(busy, pickerRef);
   const wh = warehouses.find((w) => w.id === v.warehouseId);
   const reason = reasons.find((r) => r.id === v.reasonId);
-  const sigOpts = { direction, costVisible };
+  const today = useCompanyToday();
+  const sigOpts = { direction, costVisible, today };
   const savedSig = voucherSignature(initial, initial.lines, sigOpts);
   useReportDraft(initial.id ? voucherSignature(v, v.lines, sigOpts) : savedSig, savedSig);
   const reasonName = (r: VoucherReason) => (locale === "en" && r.nameEn ? r.nameEn : r.nameAr);
@@ -68,12 +72,14 @@ export function VoucherEditor({ companyId, direction, warehouses, reasons, fract
     if (busy) return;
     own.clear();
     const payload = voucherLinePayloads(v.lines, sigOpts);
+    // an empty or unfinished date is refused by the field itself (it shows its problem when the form is submitted)
+    if (v.docDate === "") return;
     if (!payload.ok) { setProblems(payload.problems); return; }
     setProblems({});
     setPending(true);
     try {
       const res = await (preview?.saveAs ? previewSaved({ id: v.id ?? "", number: preview.saveAs }) : saveVoucherAction({
-        companyId, id: v.id, requestId: v.id ? undefined : intent.get(), direction, warehouseId: v.warehouseId, reasonId: v.reasonId, note: v.note, lines: payload.lines,
+        companyId, id: v.id, requestId: v.id ? undefined : intent.get(), direction, warehouseId: v.warehouseId, reasonId: v.reasonId, note: v.note, docDate: docDatePayload(v.docDate, today), lines: payload.lines,
       })).catch(() => undefined);
       if (!res) { setErrors(voucherErrors(undefined, ctxOf())); return; }
       if (!res.ok) {
@@ -112,6 +118,7 @@ export function VoucherEditor({ companyId, direction, warehouses, reasons, fract
           </Columns>
           {reasons.filter((r) => r.isActive).length === 0 ? <Alert tone="warning">{t("noReasons")}</Alert> : null}
           {unusable ? <Alert tone="warning">{t("reasonUnusableHint")}</Alert> : null}
+          <DocDateField label={t("docDate")} value={v.docDate} onChange={(docDate) => setV((cur) => ({ ...cur, docDate }))} disabled={!canSave || busy} error={errors.fields.doc_date} />
           <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave || busy} error={errors.fields.note}
             onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />
           <Text variant="meta">{t("postingDay")}</Text>

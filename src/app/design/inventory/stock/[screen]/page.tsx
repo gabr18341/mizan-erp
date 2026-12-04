@@ -10,7 +10,8 @@ import { OpeningDocView, OpeningListView, OpeningRestrictedView } from "@/featur
 import { TransferDocView, TransferListView, TransferNewView } from "@/features/inventory/components/stock/views-transfers";
 import { WriteOffDocView, WriteOffListView, WriteOffNewView } from "@/features/inventory/components/stock/views-writeoffs";
 import type { ShellData } from "@/types/platform";
-import { voucherScreens } from "../../../voucher-screens";
+import { fieldMessage } from "@/lib/actions/error-message";
+import { PAST_DAY, voucherScreens } from "../../../voucher-screens";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { sampleRate } from "../../../accounting-sample";
 import { sampleCategories } from "../../../inventory-sample";
@@ -47,6 +48,12 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const stallMs = typeof sp.stallMs === "string" && /^\d{3,5}$/.test(sp.stallMs) ? Number(sp.stallMs) : undefined;
   const cost = await getTranslations("inventoryCost.opening");
   const costLabels = { unitCost: cost("unitCost"), value: cost.raw("value") as string };
+  // ?dated=1: a document with a past date (O32); ?error=date: the database's «future date» sentence on the date field
+  const dated = sp.dated === "1";
+  const te = await getTranslations("errors");
+  const dateErrors = { form: null, fields: { doc_date: fieldMessage(te, "doc_date", "future") }, lines: {}, rows: {} };
+  const closed = { ok: false as const, code: "PERIOD_CLOSED" as const, detail: { date: PAST_DAY } };
+  const beforeSend = { ok: false as const, code: "VALIDATION_FAILED" as const, detail: { errors: [{ field: "doc_date", code: "before_send" }] } };
   const linesOf = (d: typeof sampleTransferDraft) => toEditorLines(d.lines, sampleNames, "ar", sampleFractions);
   const as = sp.as === "store" ? "store" : "owner";
   const shell = as === "store" ? storeShell : sampleShell;
@@ -59,15 +66,17 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     transfers: () => TransferListView({ ctx, rows: sp.many === "1" ? Array.from({ length: 100 }, (_, i) => ({ ...sampleTransfers[i % sampleTransfers.length], id: `many-${i}`, number: `TRF-MAIN-${200 - i}` })) : sampleTransfers, names: sampleNames, tab: "all" }),
     "transfer-new": () => TransferNewView({
       ctx, warehouses: as === "store" ? storeWarehouses : sampleWarehouses, destinations: as === "store" ? sampleDestinations : sampleWarehouses, defaultWarehouseId: as === "store" ? W.kh : W.main,
-      initial: sp.error ? { sourceWarehouseId: W.main, destWarehouseId: W.kh, staged: false, note: "", lines: linesOf(sampleTransferSent).map((l, i) => (i === 1 ? { ...l, qty: "40,5" } : i === 2 ? { ...l, qty: "60", batchId: "", trackBatches: true } : l)) } : undefined,
-      preview: sp.error ? { problems: { [sampleTransferSent.lines[1].id]: "comma", [sampleTransferSent.lines[2].id]: "batch" } } : undefined,
+      initial: sp.error || dated ? { sourceWarehouseId: W.main, destWarehouseId: W.kh, staged: false, note: "", docDate: dated ? PAST_DAY : "", lines: linesOf(sampleTransferSent).map((l, i) => (i === 1 ? { ...l, qty: "40,5" } : i === 2 ? { ...l, qty: "60", batchId: "", trackBatches: true } : l)) } : undefined,
+      preview: sp.error === "date" ? { errors: dateErrors } : sp.error ? { problems: { [sampleTransferSent.lines[1].id]: "comma", [sampleTransferSent.lines[2].id]: "batch" } } : undefined,
     }),
-    "transfer-draft": () => TransferDocView({ ctx, doc: changed ? sampleTransferDraftChanged : sampleTransferDraft, names: sampleNames, warehouses: sampleWarehouses, destinations: sampleWarehouses, approvers: [],
+    "transfer-draft": () => TransferDocView({ ctx, doc: { ...(changed ? sampleTransferDraftChanged : sampleTransferDraft), docDate: dated ? PAST_DAY : null }, names: sampleNames, warehouses: sampleWarehouses, destinations: sampleWarehouses, approvers: [],
       // ?saveOk=1: the editor's save answers «saved» (3 s later) instead of calling the server; the cookie decides what the re-read holds
-      preview: { actions: sp.sendStale === "1" ? { sendStale: true } : undefined, editor: sp.saveOk === "1" ? { saveAs: sampleTransferDraft.number, stallMs } : undefined } }),
+      preview: { actions: sp.sendStale === "1" ? { sendStale: true } : sp.sendFail === "period" ? { fail: { send: closed } } : undefined,
+        editor: sp.saveOk === "1" ? { saveAs: sampleTransferDraft.number, stallMs } : sp.error === "date" ? { errors: dateErrors } : undefined } }),
     "transfer-receive": () => TransferDocView({
       ctx: storeCtx, doc: sampleTransferSent, names: sampleNames, warehouses: [], destinations: [], approvers: sampleApprovers.slice(0, 1),
-      preview: { actions: sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : undefined },
+      // ?receiveDate=past: the receipt dated a day before today; ?refused=period|beforeSend: the database's answer to the receipt (O32)
+      preview: { actions: { ...(sp.receiveDate === "past" ? { receiveDate: "2026-12-02" } : {}), ...(sp.refused === "period" ? { fail: { receive: closed } } : sp.refused === "beforeSend" ? { fail: { receive: beforeSend } } : {}), ...(sp.short ? { entries: { [sampleTransferSent.lines[0].id]: { text: "10", note: "" }, [sampleTransferSent.lines[1].id]: { text: "38", note: "كيسان ممزقان" }, [sampleTransferSent.lines[2].id]: { text: "", note: "" } }, tried: true, approval: sp.short === "approval" } : {}) } },
     }),
     "transfer-received": () => TransferDocView({ ctx, doc: sampleTransferReceived, names: sampleNames, warehouses: [], destinations: [], approvers: [] }),
     counts: () => CountListView({ ctx, rows: sampleCounts, names: sampleNames, categories: sampleCategories, tab: "open" }),
@@ -79,9 +88,10 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
     "count-posted": () => CountDocView({ ctx, doc: sampleCountPosted, names: sampleNames, categories: sampleCategories }),
     "write-offs": () => WriteOffListView({ ctx, rows: sampleAdjustments, names: sampleNames, tab: "all" }),
     "write-off-new": () => WriteOffNewView({ ctx, warehouses: sampleWarehouses, defaultWarehouseId: W.main,
-      initial: { warehouseId: W.main, reason: "expired", note: "", lines: toEditorLines(sampleWriteOffDraft.lines, sampleNames, "ar", sampleFractions, "expired") } }),
-    "write-off-draft": () => WriteOffDocView({ ctx: as === "store" ? { ...storeCtx, branch: null, accessible: new Set([sampleWriteOffDraft.branchId]) } : ctx, doc: changed ? sampleWriteOffDraftChanged : sampleWriteOffDraft, names: sampleNames, warehouses: sampleWarehouses, approvers: sampleApprovers,
-      preview: { approval: sp.approval === "1" ? "post" : undefined, stale: sp.stale === "1" }, editorPreview: sp.saveOk === "1" ? { saveAs: sampleWriteOffDraft.number, stallMs } : undefined }),
+      initial: { warehouseId: W.main, reason: "expired", note: "", docDate: dated ? PAST_DAY : "", lines: toEditorLines(sampleWriteOffDraft.lines, sampleNames, "ar", sampleFractions, "expired") },
+      preview: sp.error === "date" ? { errors: dateErrors } : undefined }),
+    "write-off-draft": () => WriteOffDocView({ ctx: as === "store" ? { ...storeCtx, branch: null, accessible: new Set([sampleWriteOffDraft.branchId]) } : ctx, doc: { ...(changed ? sampleWriteOffDraftChanged : sampleWriteOffDraft), docDate: dated ? PAST_DAY : null }, names: sampleNames, warehouses: sampleWarehouses, approvers: sampleApprovers,
+      preview: { approval: sp.approval === "1" ? "post" : undefined, stale: sp.stale === "1" }, editorPreview: sp.saveOk === "1" ? { saveAs: sampleWriteOffDraft.number, stallMs } : sp.error === "date" ? { errors: dateErrors } : undefined }),
     "write-off-posted": () => WriteOffDocView({ ctx, doc: sampleWriteOffPosted, names: sampleNames, warehouses: [], approvers: sampleApprovers, preview: { replayed: sp.replayed === "1" } }),
     "write-off-reversed": () => WriteOffDocView({ ctx, doc: sampleWriteOffReversed, names: sampleNames, warehouses: [], approvers: [] }),
     reversal: () => WriteOffDocView({ ctx, doc: sampleReversal, names: sampleNames, warehouses: [], approvers: [] }),

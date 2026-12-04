@@ -24,7 +24,7 @@ export function readVoucherList(data: Json | null): VoucherList {
     id: s(r.id), number: s(r.number), direction: dir(r.direction), status: status(r.status),
     warehouseId: s(r.warehouse_id), warehouseCode: s(r.warehouse_code), warehouseNameAr: s(r.warehouse_name_ar), branchId: s(r.branch_id), branchNameAr: s(r.branch_name_ar),
     reasonId: s(r.reason_id), reasonNameAr: s(r.reason_name_ar), reasonNameEn: sn(r.reason_name_en), note: sn(r.note), lines: Number(r.lines ?? 0),
-    createdAt: s(r.created_at), createdBy: sn(r.created_by), postedAt: sn(r.posted_at), postedBy: sn(r.posted_by), cancelledAt: sn(r.cancelled_at),
+    docDate: sn(r.doc_date), createdAt: s(r.created_at), createdBy: sn(r.created_by), postedAt: sn(r.posted_at), postedBy: sn(r.posted_by), cancelledAt: sn(r.cancelled_at),
     ...(costVisible && "total_cost" in r ? { totalCost: plainNum(r.total_cost) } : {}),
   }));
   return { rows, hasMore: d.has_more === true, costVisible };
@@ -45,7 +45,7 @@ export function readVoucherDetail(data: Json | null): VoucherDetail | null {
   }));
   return {
     id: s(v.id), number: s(v.number), direction: dir(v.direction), status: status(v.status), warehouseId: s(v.warehouse_id), warehouseCode: s(v.warehouse_code), warehouseNameAr: s(v.warehouse_name_ar),
-    branchId: s(v.branch_id), branchNameAr: s(v.branch_name_ar), reasonId: s(v.reason_id), reasonNameAr: s(v.reason_name_ar), reasonNameEn: sn(v.reason_name_en), note: sn(v.note),
+    branchId: s(v.branch_id), branchNameAr: s(v.branch_name_ar), reasonId: s(v.reason_id), reasonNameAr: s(v.reason_name_ar), reasonNameEn: sn(v.reason_name_en), note: sn(v.note), docDate: sn(v.doc_date),
     createdAt: s(v.created_at), createdBy: sn(v.created_by), updatedAt: sn(v.updated_at), updatedBy: sn(v.updated_by), postedAt: sn(v.posted_at), postedBy: sn(v.posted_by),
     cancelledAt: sn(v.cancelled_at), cancelledBy: sn(v.cancelled_by), cancelReason: sn(v.cancel_reason), entryId: sn(v.entry_id),
     lines, costVisible, ...(costVisible && "total_cost" in d ? { totalCost: plainNum(d.total_cost) } : {}),

@@ -429,7 +429,7 @@ export const stockRepo = {
 
   async transfers(companyId: string, opts: { sourceBranchIds?: string[]; destBranchIds?: string[]; status?: TransferStatus[]; limit: number }): Promise<TransferRow[]> {
     const db = await createServerClient();
-    let q = db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,created_at,sent_at,received_at,cancelled_at")
+    let q = db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,created_at,sent_at,received_at,cancelled_at,doc_date,receive_date")
       .eq("company_id", companyId);
     // m-k: the branch SET a member covers (or the one chosen in the shell); none = every transfer RLS shows
     if (opts.sourceBranchIds) q = q.in("source_branch_id", opts.sourceBranchIds);
@@ -440,6 +440,7 @@ export const stockRepo = {
     return (data ?? []).map((t) => ({
       id: t.id, number: t.number, status: t.status as TransferStatus, sourceWarehouseId: t.source_warehouse_id, destWarehouseId: t.dest_warehouse_id,
       sourceBranchId: t.source_branch_id, destBranchId: t.dest_branch_id, createdAt: t.created_at, sentAt: t.sent_at, receivedAt: t.received_at, cancelledAt: t.cancelled_at,
+      docDate: t.doc_date, receiveDate: t.receive_date,
     }));
   },
 
@@ -452,7 +453,7 @@ export const stockRepo = {
   },
   async transfer(companyId: string, id: string): Promise<TransferDetail | null> {
     const db = await createServerClient();
-    const { data: t, error } = await db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,note,auto_receive,created_at,created_by,sent_at,sent_by,received_at,received_by,cancelled_at,cancelled_by,cancel_reason,shortage_approved_by,updated_at").eq("company_id", companyId).eq("id", id).maybeSingle();
+    const { data: t, error } = await db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,note,auto_receive,created_at,created_by,sent_at,sent_by,received_at,received_by,cancelled_at,cancelled_by,cancel_reason,shortage_approved_by,updated_at,doc_date,receive_date").eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("stock_transfers", error);
     if (!t) return null;
     const lines = await allPages((from, to) => db.from("stock_transfer_lines")
@@ -460,6 +461,7 @@ export const stockRepo = {
     return {
       id: t.id, number: t.number, status: t.status as TransferStatus, sourceWarehouseId: t.source_warehouse_id, destWarehouseId: t.dest_warehouse_id,
       sourceBranchId: t.source_branch_id, destBranchId: t.dest_branch_id, createdAt: t.created_at, sentAt: t.sent_at, receivedAt: t.received_at,
+      docDate: t.doc_date, receiveDate: t.receive_date,
       cancelledAt: t.cancelled_at, note: t.note, autoReceive: t.auto_receive, createdBy: t.created_by, sentBy: t.sent_by, receivedBy: t.received_by,
       cancelledBy: t.cancelled_by, cancelReason: t.cancel_reason, shortageApprovedBy: t.shortage_approved_by, updatedAt: t.updated_at,
       lines: lines.map((l) => ({
@@ -533,7 +535,7 @@ export const stockRepo = {
   // ---------------------------------------------------------------- write-offs
   async adjustments(companyId: string, opts: { branchId?: string; status?: AdjustmentStatus[]; kind?: "write_off" | "reversal"; limit: number }): Promise<AdjustmentRow[]> {
     const db = await createServerClient();
-    let q = db.from("stock_adjustments").select("id,number,kind,status,warehouse_id,branch_id,reason,created_at,posted_at").eq("company_id", companyId);
+    let q = db.from("stock_adjustments").select("id,number,kind,status,warehouse_id,branch_id,reason,created_at,posted_at,doc_date").eq("company_id", companyId);
     if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     if (opts.status) q = q.in("status", opts.status);
     if (opts.kind) q = q.eq("kind", opts.kind);
@@ -541,7 +543,7 @@ export const stockRepo = {
     if (error) readFailed("stock_adjustments", error);
     return (data ?? []).map((a) => ({
       id: a.id, number: a.number, kind: a.kind as AdjustmentRow["kind"], status: a.status as AdjustmentStatus, warehouseId: a.warehouse_id, branchId: a.branch_id,
-      reason: a.reason as AdjustmentReason, createdAt: a.created_at, postedAt: a.posted_at,
+      reason: a.reason as AdjustmentReason, createdAt: a.created_at, postedAt: a.posted_at, docDate: a.doc_date,
     }));
   },
 
@@ -549,7 +551,7 @@ export const stockRepo = {
   async adjustment(companyId: string, id: string): Promise<AdjustmentDetail | null> {
     const db = await createServerClient();
     const { data: a, error } = await db.from("stock_adjustments")
-      .select("id,number,kind,status,warehouse_id,branch_id,reason,note,version,makers,created_at,created_by,updated_by,posted_at,posted_by,approved_by,self_approved,cancelled_at,cancelled_by,cancel_reason,reverses_id,reversed_by_id,stock_adjustment_lines(id,line_no,item_id,unit_id,factor,qty,base_qty,batch_id,reason,note)")
+      .select("id,number,kind,status,warehouse_id,branch_id,reason,note,version,makers,doc_date,created_at,created_by,updated_by,posted_at,posted_by,approved_by,self_approved,cancelled_at,cancelled_by,cancel_reason,reverses_id,reversed_by_id,stock_adjustment_lines(id,line_no,item_id,unit_id,factor,qty,base_qty,batch_id,reason,note)")
       .eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("stock_adjustments", error);
     if (!a) return null;
@@ -571,7 +573,7 @@ export const stockRepo = {
       })).sort((x, y) => x.lineNo - y.lineNo);
     return {
       id: a.id, number: a.number, kind: a.kind as AdjustmentRow["kind"], status: a.status as AdjustmentStatus, warehouseId: a.warehouse_id, branchId: a.branch_id,
-      reason: a.reason as AdjustmentReason, note: a.note, version: a.version, makers: a.makers ?? [], createdAt: a.created_at, createdBy: a.created_by,
+      reason: a.reason as AdjustmentReason, note: a.note, version: a.version, makers: a.makers ?? [], docDate: a.doc_date, createdAt: a.created_at, createdBy: a.created_by,
       updatedBy: a.updated_by, postedAt: a.posted_at, postedBy: a.posted_by, approvedBy: a.approved_by, selfApproved: a.self_approved,
       cancelledAt: a.cancelled_at, cancelledBy: a.cancelled_by, cancelReason: a.cancel_reason, reversesId: a.reverses_id, reversedById: a.reversed_by_id,
       reversesNumber: a.reverses_id ? numbers.get(a.reverses_id) ?? null : null, reversedByNumber: a.reversed_by_id ? numbers.get(a.reversed_by_id) ?? null : null,

@@ -133,6 +133,13 @@ const qty = (opts: { zero?: boolean } = {}) => z.string().trim().regex(/^\d{1,14
 const note = z.string().trim().max(400);
 const optionalNote = z.union([note, z.literal("")]).optional().transform((v) => (v ? v : undefined));
 
+/**
+ * The document date (owner decision O32): an ISO day, sent only when it is in the past (the editors leave today out). Only its size is
+ * limited here: a malformed or impossible date is the database's own `doc_date.invalid`, which the screen shows under the date field
+ * (a zod refusal would only say «invalid_format» on a field the screen does not know). Empty = no date.
+ */
+const docDate = z.string().max(40).optional().transform((v) => (v ? v : undefined));
+
 export const transferSaveSchema = z.object({
   companyId: z.uuid(),
   id: z.uuid().optional(),
@@ -140,6 +147,8 @@ export const transferSaveSchema = z.object({
   sourceWarehouseId: z.uuid(),
   destWarehouseId: z.uuid(),
   note: optionalNote,
+  /** the SEND date */
+  docDate,
   staged: z.boolean().optional(),
   lines: z.array(z.object({ itemId: z.uuid(), unitId: z.uuid(), qty: qty(), batchId: z.uuid().optional(), note: optionalNote })).min(1).max(200),
 });
@@ -156,6 +165,8 @@ export type TransferCancelInput = z.infer<typeof transferCancelSchema>;
 
 export const transferReceiveSchema = transferIdSchema.extend({
   requestId: z.uuid(),
+  /** the RECEIVE date (the object form of the RPC's p_lines) */
+  docDate,
   /** Every line of the transfer, each with the quantity actually received (0 allowed); a short line carries a note. */
   lines: z.array(z.object({ lineId: z.uuid(), qtyReceived: qty({ zero: true }), note: optionalNote })).min(1).max(200),
   approvalToken: z.string().min(10).max(200).optional(),
@@ -194,6 +205,7 @@ export const adjustmentSaveSchema = z.object({
   warehouseId: z.uuid(),
   reason: adjustmentReason,
   note: optionalNote,
+  docDate,
   lines: z.array(z.object({
     itemId: z.uuid(), unitId: z.uuid(), qty: qty(), batchId: z.uuid().optional(), reason: adjustmentReason.optional(), note: optionalNote,
   })).min(1).max(200),
@@ -275,6 +287,7 @@ export const voucherSaveSchema = z.object({
   warehouseId: z.uuid(),
   reasonId: z.uuid(),
   note: optionalNote,
+  docDate,
   lines: z.array(z.object({
     itemId: z.uuid(), unitId: z.uuid(), qty: qty(), note: optionalNote,
     /** issue: a batch (none = the oldest expiry first, at posting) */

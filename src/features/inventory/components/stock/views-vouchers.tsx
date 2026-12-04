@@ -21,8 +21,9 @@ import { VoucherActions } from "./VoucherActions";
 import { VoucherEditor } from "./VoucherEditor";
 import { VoucherWarehouseFilter } from "./VoucherWarehouseFilter";
 import type { VoucherDraftValues } from "./VoucherEditor";
+import { initialDocDate } from "./doc-date";
 import { STOCK_LIST_CAP, listIsCapped } from "./stock-model";
-import { fmtDay, fmtNum, nameOf, unbroken } from "./stock-format";
+import { fmtDay, fmtIsoDate, fmtNum, nameOf, unbroken } from "./stock-format";
 import { base, covers, step, withBranch, words } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { batchLabel, toVoucherEditorLines } from "./voucher-lines";
@@ -68,6 +69,8 @@ export async function VoucherListView({ ctx, direction, list, tab, warehouses = 
         {list.rows.length === 0 ? <EmptyState>{tc("empty")}</EmptyState> : (
           <DataTable label={t(`${direction}.title`)} rows={list.rows} rowKey={(r) => r.id} columns={[
             { key: "number", header: t("columns.number"), kind: "name", cell: (r) => <Link href={base(ctx, `${path}/${r.id}`)}>{r.number}</Link>, cellTestId: (r) => `voucher-${r.number}` },
+            // the document date first (a draft without one shows «—»: it takes the day it is posted); when it was made and posted stay beside it
+            { key: "docDate", header: t("columns.docDate"), cell: (r) => fmtIsoDate(r.docDate) || "—", cellTestId: (r) => `voucher-date-${r.number}` },
             { key: "created", header: t("columns.created"), cell: (r) => fmtDay(r.createdAt) },
             { key: "posted", header: t("columns.posted"), cell: (r) => (r.postedAt ? fmtDay(r.postedAt) : "—") },
             { key: "warehouse", header: t("columns.warehouse"), cell: (r) => r.warehouseNameAr },
@@ -96,7 +99,7 @@ export async function VoucherNewView({ ctx, direction, warehouses, reasons, defa
       <PageHeader eyebrow={t("eyebrow")} title={t(`${direction}.newTitle`)} intro={intro} />
       <VoucherEditor companyId={ctx.companyId} direction={direction} warehouses={warehouses} reasons={reasons} fractions={ctx.fractions} branchNames={ctx.branchNames}
         canSave={ctx.can.voucher} costVisible={ctx.can.costView} costLabels={costLabels} preview={preview}
-        initial={initial ?? { warehouseId: defaultWarehouseId, reasonId: first?.id ?? "", note: "", lines: [] }} />
+        initial={initial ?? { warehouseId: defaultWarehouseId, reasonId: first?.id ?? "", note: "", docDate: "", lines: [] }} />
     </Stack>
   );
 }
@@ -144,6 +147,7 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
         meta={[
           { term: t("facts.warehouse"), value: warehouse },
           { term: t("facts.reason"), value: reason },
+          { term: t("facts.docDate"), value: fmtIsoDate(doc.docDate) || t("facts.docDateUnset") },
           { term: t("facts.created"), value: fmtDay(doc.createdAt) },
           ...(doc.postedAt ? [{ term: t("facts.posted"), value: fmtDay(doc.postedAt) }] : []),
           ...(doc.note ? [{ term: t("facts.note"), value: doc.note }] : []),
@@ -157,7 +161,7 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
           {/* keyed on the stored update time: a read that brings another save starts the editor from it */}
           <VoucherEditor key={doc.updatedAt ?? doc.createdAt} companyId={ctx.companyId} direction={dir} warehouses={warehouses} reasons={reasons} fractions={ctx.fractions} branchNames={ctx.branchNames}
             canSave costVisible={doc.costVisible} costLabels={costLabels} preview={editorPreview}
-            initial={{ id: doc.id, warehouseId: doc.warehouseId, reasonId: doc.reasonId, note: doc.note ?? "", lines: toVoucherEditorLines(doc, names, locale, ctx.fractions, averages) }} />
+            initial={{ id: doc.id, warehouseId: doc.warehouseId, reasonId: doc.reasonId, note: doc.note ?? "", docDate: initialDocDate(doc.docDate), lines: toVoucherEditorLines(doc, names, locale, ctx.fractions, averages) }} />
           <DraftSavedNotice />
         </>
       ) : (

@@ -31,8 +31,8 @@ const head = (n: number, direction: VoucherDirection, status: "draft" | "posted"
   warehouseId: warehouse === "main" ? W.main : W.back, warehouseCode: warehouse === "main" ? "MAIN" : "MAIN-2", warehouseNameAr: warehouse === "main" ? "المخزن الرئيسي" : "مخزن الخلف",
   branchId: B1, branchNameAr: sampleShell.branches[0].nameAr, reasonId, reasonNameAr: reasonAr, reasonNameEn: null as string | null, note: null as string | null,
 });
-const row = (h: ReturnType<typeof head>, lines: number, createdAt: string, posted: string | null, total?: string): VoucherRow => ({
-  ...h, lines, createdAt, createdBy: PEOPLE.store, postedAt: posted, postedBy: posted ? PEOPLE.owner : null, cancelledAt: null, ...(total !== undefined ? { totalCost: total } : {}),
+const row = (h: ReturnType<typeof head>, lines: number, createdAt: string, posted: string | null, total?: string, docDate: string | null = null): VoucherRow => ({
+  ...h, lines, docDate, createdAt, createdBy: PEOPLE.store, postedAt: posted, postedBy: posted ? PEOPLE.owner : null, cancelledAt: null, ...(total !== undefined ? { totalCost: total } : {}),
 });
 
 export function sampleVoucherList(direction: VoucherDirection, costVisible: boolean): VoucherList {
@@ -43,8 +43,8 @@ export function sampleVoucherList(direction: VoucherDirection, costVisible: bool
     costVisible, hasMore: false,
     rows: [
       row(head(3, direction, "draft", gift, reasonAr, "main"), 2, "2026-11-30T09:10:00Z", null),
-      row(head(2, direction, "posted", gift, reasonAr, "main"), 3, "2026-11-28T08:00:00Z", "2026-11-28T08:20:00Z", cost("84500")),
-      row(head(1, direction, "posted", gift, reasonAr, "back"), 1, "2026-11-20T10:00:00Z", "2026-11-20T10:05:00Z", cost("26500")),
+      row(head(2, direction, "posted", gift, reasonAr, "main"), 3, "2026-11-28T08:00:00Z", "2026-11-28T08:20:00Z", cost("84500"), "2026-11-26"),
+      row(head(1, direction, "posted", gift, reasonAr, "back"), 1, "2026-11-20T10:00:00Z", "2026-11-20T10:05:00Z", cost("26500"), "2026-11-20"),
       { ...row(head(4, direction, "cancelled", gift, reasonAr, "main"), 1, "2026-11-18T10:00:00Z", null), cancelledAt: "2026-11-18T11:00:00Z" },
     ],
   };
@@ -55,7 +55,7 @@ const line = (n: number, itemId: string, code: string, nameAr: string, unitId: s
 });
 
 /** One voucher: draft / posted of a direction; without costVisible no cost key exists at all. */
-export function sampleVoucher(direction: VoucherDirection, status: "draft" | "posted", costVisible: boolean): VoucherDetail {
+export function sampleVoucher(direction: VoucherDirection, status: "draft" | "posted", costVisible: boolean, docDate?: string | null): VoucherDetail {
   const receipt = direction === "receipt";
   const h = head(status === "draft" ? 3 : 2, direction, status, receipt ? R.surplus : R.gift, receipt ? "زيادة جرد" : "عينات ومجاملات", "main");
   const c = <T,>(v: T) => (costVisible ? v : undefined);
@@ -65,7 +65,7 @@ export function sampleVoucher(direction: VoucherDirection, status: "draft" | "po
     : { batchId: status === "posted" ? BT.milkA : null, batchNo: status === "posted" ? "LB-2611" : null, expiryDate: status === "posted" ? "2027-03-31" : null, batches: status === "posted" ? [{ batchId: BT.milkA, batchNo: "LB-2611", expiryDate: "2027-03-31", baseQty: "24" }] : [], ...(status === "posted" && costVisible ? { costAmount: "44400" } : {}) });
   const tea = line(3, I.tea, "TEA", "شاي سائب", U.kilo, "كيلو", "2.5", {});
   return {
-    ...h, createdAt: "2026-11-28T08:00:00Z", createdBy: PEOPLE.store, updatedAt: "2026-11-28T08:05:00Z", updatedBy: PEOPLE.store,
+    ...h, docDate: docDate !== undefined ? docDate : status === "posted" ? "2026-11-26" : null, createdAt: "2026-11-28T08:00:00Z", createdBy: PEOPLE.store, updatedAt: "2026-11-28T08:05:00Z", updatedBy: PEOPLE.store,
     postedAt: status === "posted" ? "2026-11-28T08:20:00Z" : null, postedBy: status === "posted" ? PEOPLE.owner : null, cancelledAt: null, cancelledBy: null, cancelReason: null,
     entryId: status === "posted" ? id(300) : null, lines: [sugar, milk, tea], costVisible, ...c(status === "posted" ? { totalCost: "76200" } : {}),
     note: "عينات لمعرض الخرطوم",

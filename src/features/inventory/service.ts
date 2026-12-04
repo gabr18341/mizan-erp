@@ -270,7 +270,7 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     saveTransfer: (i: TransferSaveInput): Res =>
       repo.transferSaveDraft(i.companyId, compact({
         id: i.id, request_id: i.id ? undefined : i.requestId, source_warehouse_id: i.sourceWarehouseId, dest_warehouse_id: i.destWarehouseId,
-        note: i.note ?? (i.id ? null : undefined), staged: i.staged,
+        note: i.note ?? (i.id ? null : undefined), staged: i.staged, doc_date: i.docDate,
         lines: i.lines.map((l) => compact({ item_id: l.itemId, unit_id: l.unitId, qty: l.qty, batch_id: l.batchId, note: l.note })),
       })),
 
@@ -288,7 +288,7 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
 
     receiveTransfer: (i: TransferReceiveInput): Res =>
       repo.transferReceive(i.companyId, i.transferId, {
-        request_id: i.requestId,
+        request_id: i.requestId, ...(i.docDate ? { doc_date: i.docDate } : {}),
         lines: i.lines.map((l) => compact({ line_id: l.lineId, qty_received: l.qtyReceived, note: l.note })),
       }, i.approvalToken ? { token: i.approvalToken } : null),
 
@@ -314,7 +314,7 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     // ---------------------------------------------------------------- write-offs
     saveAdjustment: (i: AdjustmentSaveInput): Res =>
       repo.adjustmentSaveDraft(i.companyId, compact({
-        id: i.id, request_id: i.id ? undefined : i.requestId, warehouse_id: i.warehouseId, reason: i.reason, note: i.note ?? (i.id ? null : undefined),
+        id: i.id, request_id: i.id ? undefined : i.requestId, warehouse_id: i.warehouseId, reason: i.reason, note: i.note ?? (i.id ? null : undefined), doc_date: i.docDate,
         lines: i.lines.map((l) => compact({ item_id: l.itemId, unit_id: l.unitId, qty: l.qty, batch_id: l.batchId, reason: l.reason, note: l.note })),
       })),
     // a retry after a lost answer finds the draft already cancelled: that is done, not an error (final fix wave, UI minor 8)
@@ -382,7 +382,7 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
      */
     saveVoucher: (i: VoucherSaveInput): Res =>
       repo.voucherSaveDraft(i.companyId, compact({
-        id: i.id, request_id: i.id ? undefined : i.requestId, direction: i.direction, warehouse_id: i.warehouseId, reason_id: i.reasonId, note: i.note,
+        id: i.id, request_id: i.id ? undefined : i.requestId, direction: i.direction, warehouse_id: i.warehouseId, reason_id: i.reasonId, note: i.note, doc_date: i.docDate,
         lines: i.lines.map((l) => compact({
           item_id: l.itemId, unit_id: l.unitId, qty: l.qty, note: l.note, batch_id: i.direction === "issue" ? l.batchId : undefined,
           batch_no: i.direction === "receipt" ? l.batchNo : undefined, expiry_date: i.direction === "receipt" ? l.expiryDate : undefined,

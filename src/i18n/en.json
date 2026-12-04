@@ -369,12 +369,18 @@
         "cash_box": "This is a cash or bank account — it cannot be a reason's account",
         "tax_account": "This is a tax account — it cannot be a reason's account",
         "system_account": "The system depends on this account (sales, inventory, receivables…) or maps it to an automatic operation — choose another expense or income account"
+      },
+      "doc_date": {
+        "future": "A future date is not accepted — pick today or an earlier day",
+        "invalid": "This date is not valid — pick an existing day from the calendar",
+        "before_send": "The receive date is before the send date — pick the send day or later",
+        "before_original": "The date is before the original document's date — pick a later day"
       }
     },
     "voucher": {
       "noPost": "You do not have permission to post stock vouchers — ask the owner to grant it to your role",
       "costEdit": "This draft holds a cost typed by someone with the cost permission, so nobody else can edit it — ask them to edit it, or cancel the draft and start another",
-      "periodClosed": "Today's period ({date}) is closed, so the voucher cannot be posted — ask the accountant to open the period",
+      "periodClosed": "The period of {date} is closed, so the voucher cannot be posted with this date — ask the accountant to open it, or change the voucher date in the draft and post again",
       "insufficientStock": "Not enough stock: {available} available, {requested} requested (in the base unit) — reduce the quantity or receive stock first",
       "insufficientStockItem": "“{item}”: not enough stock — {available} available, {requested} requested (in the base unit)",
       "expiredBatch": "This batch expired on {date} — choose another batch",
@@ -408,6 +414,10 @@
         },
         "request_id": {
           "conflict": "The previous attempt may have been saved — check the vouchers list before saving again"
+        },
+        "doc_date": {
+          "future": "A future date is not accepted — pick today or an earlier day",
+          "invalid": "This date is not valid — pick an existing day from the calendar"
         }
       },
       "line": {
@@ -456,7 +466,8 @@
           "cost_required_nocost": "“{item}” has no known cost yet, and only someone with the cost permission can type it — ask them to type it on this voucher"
         }
       }
-    }
+    },
+    "periodClosedOn": "The accounting period of {date} is closed — ask the accountant to open it, or pick another date"
   },
   "fields": {
     "email": "Email",
@@ -1765,7 +1776,10 @@
         "latestOnly": "Showing the latest {count} documents only.",
         "editsDiscarded": "The draft changed on the server (saved here or in another session), so it now shows what is saved. Your unsaved edits to it were discarded — type again what you still need.",
         "rereadStalled": "The page could not refresh after the save, so what you see may not be what is stored. Reload the page before you edit or save again.",
-        "reload": "Reload the page"
+        "reload": "Reload the page",
+        "docDate": "Document date",
+        "docDatePast": "The document is recorded with this past date, but stock and value are judged on today's position, not the position on that date.",
+        "docDateUnset": "The day it is posted"
       },
       "approval": {
         "approver": "Approver",
@@ -1807,7 +1821,9 @@
           "from": "From",
           "to": "To",
           "status": "Status",
-          "date": "Date"
+          "date": "Date",
+          "docDate": "Send date",
+          "created": "Created"
         },
         "staged": "Two steps: send, then receive, even within the same branch",
         "sameBranchHint": "Both warehouses are in the same branch: the transfer is received as soon as it is sent, unless you choose two steps.",
@@ -1856,10 +1872,17 @@
           "to": "To",
           "autoReceive": "Received at once",
           "staged": "Two steps",
-          "cancelReason": "Cancel reason"
+          "cancelReason": "Cancel reason",
+          "sendDate": "Send date",
+          "sendDateUnset": "The day it is sent",
+          "receiveDate": "Receive date",
+          "created": "Created"
         },
         "editTitle": "Edit the draft",
-        "changed": "The draft changed after you opened it (saved in another session) — we reloaded it; check its lines, then send it."
+        "changed": "The draft changed after you opened it (saved in another session) — we reloaded it; check its lines, then send it.",
+        "sendDate": "Send date",
+        "receiveDate": "Receive date",
+        "receiveDateHint": "Not before the send date ({sent})."
       },
       "counts": {
         "eyebrow": "Inventory",
@@ -1983,7 +2006,8 @@
           "warehouse": "Warehouse",
           "reason": "Reason",
           "status": "Status",
-          "date": "Date"
+          "date": "Date",
+          "created": "Created"
         },
         "reason": "Reason",
         "lineReason": "Line reason",
@@ -2038,10 +2062,13 @@
           "reason": "Reason",
           "version": "Version",
           "cancelReason": "Cancel reason",
-          "note": "Note"
+          "note": "Note",
+          "created": "Created",
+          "posted": "Carried out"
         },
         "editTitle": "Edit the draft",
-        "approvalNeeded": "You prepared this draft or may not approve: the approver types their PIN here."
+        "approvalNeeded": "You prepared this draft or may not approve: the approver types their PIN here.",
+        "docDate": "Write-off date"
       },
       "opening": {
         "eyebrow": "Inventory",
@@ -2153,7 +2180,8 @@
           "status": "Status",
           "totalCost": "Total cost",
           "created": "Created",
-          "posted": "Posted"
+          "posted": "Posted",
+          "docDate": "Voucher date"
         },
         "reason": "Reason",
         "chooseReason": "Choose the reason",
@@ -2161,7 +2189,7 @@
         "reasonInactive": "stopped",
         "reasonUnusableHint": "This reason has no usable account: you can save the draft, but it cannot be posted until the owner or accountant maps one in the inventory settings — or choose another reason.",
         "noReasons": "There is no active reason for this kind of voucher — ask the owner or accountant to add one in the inventory settings.",
-        "postingDay": "The voucher is posted on the day you post it; stock does not move before that.",
+        "postingDay": "If you leave the date on today, the voucher is posted on the day you post it; stock does not move before posting.",
         "save": "Save the draft",
         "saving": "Saving…",
         "saved": "Draft {number} saved.",
@@ -2196,7 +2224,9 @@
           "cancelReason": "Cancellation reason",
           "totalCost": "Total cost",
           "created": "Created",
-          "posted": "Posted"
+          "posted": "Posted",
+          "docDate": "Voucher date",
+          "docDateUnset": "The day it is posted"
         },
         "issue": {
           "title": "Issue vouchers",
@@ -2221,7 +2251,8 @@
         "filter": {
           "warehouse": "Warehouse",
           "allWarehouses": "All warehouses"
-        }
+        },
+        "docDate": "Voucher date"
       }
     }
   },

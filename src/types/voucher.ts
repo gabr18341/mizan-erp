@@ -11,6 +11,8 @@ export type VoucherRow = {
   warehouseId: string; warehouseCode: string; warehouseNameAr: string; branchId: string; branchNameAr: string;
   reasonId: string; reasonNameAr: string; reasonNameEn: string | null; note: string | null; lines: number;
   createdAt: string; createdBy: string | null; postedAt: string | null; postedBy: string | null; cancelledAt: string | null;
+  /** The document date (yyyy-mm-dd, company calendar); null on a draft saved without one. createdAt / postedAt stay the real moments. */
+  docDate: string | null;
   /** posted vouchers, only with inventory.cost.view */
   totalCost?: string | null;
 };
@@ -29,6 +31,8 @@ export type VoucherDetail = {
   id: string; number: string; direction: VoucherDirection; status: VoucherStatus;
   warehouseId: string; warehouseCode: string; warehouseNameAr: string; branchId: string; branchNameAr: string;
   reasonId: string; reasonNameAr: string; reasonNameEn: string | null; note: string | null;
+  /** The document date; null on a draft saved without one (it posts on the day it is posted). */
+  docDate: string | null;
   createdAt: string; createdBy: string | null; updatedAt: string | null; updatedBy: string | null; postedAt: string | null; postedBy: string | null;
   cancelledAt: string | null; cancelledBy: string | null; cancelReason: string | null; entryId: string | null;
   lines: VoucherLine[]; costVisible: boolean; totalCost?: string | null;

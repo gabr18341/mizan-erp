@@ -20,7 +20,8 @@ function refusal(name: string): ActionResult<never> | undefined {
     case "line": return fail("VALIDATION_FAILED", { errors: [{ line: 1, field: "qty", code: "fraction_not_allowed" }, { line: 2, field: "batch_no", code: "BATCH_REQUIRED" }, { line: 2, field: "expiry_date", code: "required" }] });
     case "header": return fail("VALIDATION_FAILED", { errors: [{ field: "reason_id", code: "account_not_mapped" }, { field: "warehouse_id", code: "inactive" }] });
     case "stock": return fail("INSUFFICIENT_STOCK", { item_id: I.sugar, available: "5", requested: "12" });
-    case "period": return fail("PERIOD_CLOSED", { date: "2026-11-30" });
+    case "period": return fail("PERIOD_CLOSED", { date: "2026-11-26" });
+    case "date": return fail("VALIDATION_FAILED", { errors: [{ field: "doc_date", code: "future" }] });
     case "nopost": return fail("INSUFFICIENT_PERMISSION", { permission: "inventory.voucher.post" });
     case "cost": return fail("VALIDATION_FAILED", { errors: [{ line: 1, field: "unit_cost", code: "cost_required", item_id: I.sugar }] });
     case "postreason": return fail("VALIDATION_FAILED", { errors: [{ field: "reason_id", code: "account_not_mapped" }] });
@@ -31,13 +32,17 @@ function refusal(name: string): ActionResult<never> | undefined {
   }
 }
 
-/** Voucher previews (side task SV-b): ?as=store = no inventory.cost.view (no cost key anywhere), ?error=line|header|stock|period|nopost|cost|expired. */
+/** The past day the dated previews use (a voucher dated two days before its posting, as the first back-dated one). */
+export const PAST_DAY = "2026-11-26";
+
+/** Voucher previews (side task SV-b): ?as=store = no inventory.cost.view (no cost key anywhere), ?error=line|header|stock|period|nopost|cost|expired|date, ?dated=1 = a voucher with a past date (O32). */
 export function voucherScreens(ctx: StockCtx, sp: Sp, direction: VoucherDirection, kind: "list" | "new" | "draft" | "posted"): () => Promise<ReactNode> {
   return async () => {
     const costVisible = ctx.can.costView;
     const te = await getTranslations("errors");
     const err = typeof sp.error === "string" ? refusal(sp.error) : undefined;
-    const doc = sampleVoucher(direction, kind === "posted" ? "posted" : "draft", costVisible);
+    const dated = sp.dated === "1";
+    const doc = sampleVoucher(direction, kind === "posted" ? "posted" : "draft", costVisible, dated ? PAST_DAY : undefined);
     const reasons = ctx.can.costView ? sampleReasons : reasonsWithoutAccounts(sampleReasons);
     const mine = reasons.filter((r) => r.direction === direction);
     const itemNames = Object.fromEntries(doc.lines.map((l) => [l.itemId, l.itemNameAr]));
@@ -49,14 +54,14 @@ export function voucherScreens(ctx: StockCtx, sp: Sp, direction: VoucherDirectio
       const first = mine.find((r) => r.isActive && r.usable);
       return VoucherNewView({
         ctx, direction, warehouses: sampleWarehouses, reasons: mine, defaultWarehouseId: W.main,
-        initial: sp.filled === "1" || view ? { warehouseId: W.main, reasonId: sp.reason === "unmapped" ? mine.find((r) => !r.usable && r.isActive)?.id ?? "" : first?.id ?? "", note: "", lines: toVoucherEditorLines(doc, sampleNames, "ar", sampleFractions, costVisible ? sampleAverages : null).map((l) => ({ ...l, key: `n-${l.key}` })) } : undefined,
+        initial: sp.filled === "1" || dated || view ? { warehouseId: W.main, reasonId: sp.reason === "unmapped" ? mine.find((r) => !r.usable && r.isActive)?.id ?? "" : first?.id ?? "", note: "", docDate: dated ? PAST_DAY : "", lines: toVoucherEditorLines(doc, sampleNames, "ar", sampleFractions, costVisible ? sampleAverages : null).map((l) => ({ ...l, key: `n-${l.key}` })) } : undefined,
         preview: view ? { errors: view } : undefined,
       });
     }
     return VoucherDocView({
       ctx, doc, names: sampleNames, warehouses: sampleWarehouses, reasons: mine, averages: costVisible ? sampleAverages : null,
-      preview: err && !["line", "header", "cost"].includes(String(sp.error)) ? { error: err, replayed: sp.replayed === "1" } : sp.replayed === "1" ? { replayed: true } : undefined,
-      editorPreview: sp.saveOk === "1" ? { saveAs: doc.number } : view && ["line", "header", "cost"].includes(String(sp.error)) ? { errors: view } : undefined,
+      preview: err && !["line", "header", "cost", "date"].includes(String(sp.error)) ? { error: err, replayed: sp.replayed === "1" } : sp.replayed === "1" ? { replayed: true } : undefined,
+      editorPreview: sp.saveOk === "1" ? { saveAs: doc.number } : view && ["line", "header", "cost", "date"].includes(String(sp.error)) ? { errors: view } : undefined,
     });
   };
 }

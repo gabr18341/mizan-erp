@@ -1,0 +1,234 @@
+import { mkdirSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { clickHydrated, hydrated } from "./hydration";
+
+// The document date of stock documents (owner decision O32): vouchers, write-offs, transfers (send date) and the receipt (receive date),
+// from their /design previews: real components, fabricated data, no database. Screenshots go to DOC_DATE_SHOTS_DIR when set (never
+// committed), else to Playwright's output dir.
+const P = "/design/inventory/stock";
+const DIR = process.env.DOC_DATE_SHOTS_DIR ?? "test-results/document-date";
+const SIZES = { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } } as const;
+const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+/** the company's today as the field shows it (dd/mm/yyyy, Khartoum's calendar) */
+const today = () => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Khartoum", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return `${p.day}/${p.month}/${p.year}`;
+};
+const PAST_HINT = "يُسجَّل المستند بهذا التاريخ السابق، أما الرصيد والقيمة فيُحسبان على وضع اليوم لا على وضع ذلك التاريخ.";
+const CLOSED_26 = "الفترة المحاسبية لتاريخ 26/11/2026 مقفلة — اطلب من المحاسب فتحها، أو اختر تاريخاً آخر";
+
+/** the date field once the page is hydrated and it has filled itself with today (typing earlier would be overwritten by that fill) */
+async function dateField(page: Page, label: string) {
+  const field = page.getByLabel(label, { exact: true });
+  await hydrated(field);
+  await expect(field).toHaveValue(today());
+  return field;
+}
+
+test.describe("the date field of the editors: today by default, no day after today, a hint for a past day", () => {
+  const EDITORS: [string, string, string][] = [
+    ["issue voucher", `${P}/issue-voucher-new?filled=1`, "تاريخ الإذن"],
+    ["receipt voucher", `${P}/receipt-voucher-new?filled=1`, "تاريخ الإذن"],
+    ["write-off", `${P}/write-off-new`, "تاريخ الإتلاف"],
+    ["transfer (send date)", `${P}/transfer-new`, "تاريخ الإرسال"],
+  ];
+  for (const [name, url, label] of EDITORS) {
+    test(`${name}: starts on today with no hint; a past day shows the hint; a future day is refused on the field`, async ({ page }) => {
+      await page.goto(url);
+      const field = await dateField(page, label);
+      await expect(page.getByText(PAST_HINT)).toHaveCount(0);
+      await field.fill("26/11/2026");
+      await expect(field).toHaveValue("26/11/2026");
+      await expect(page.getByText(PAST_HINT)).toBeVisible();
+      await field.fill("01/01/2099");
+      await field.blur();
+      await expect(page.getByText(/التاريخ لا يكون بعد /)).toBeVisible();
+      await expect(page.getByText(PAST_HINT)).toHaveCount(0);
+      // back to today: the hint is gone and nothing is refused
+      await field.fill(today());
+      await field.blur();
+      await expect(page.getByText(/التاريخ لا يكون بعد /)).toHaveCount(0);
+      await expect(page.getByText(PAST_HINT)).toHaveCount(0);
+    });
+  }
+
+  test("an unfinished date is refused on the field when the form is submitted, and nothing is sent", async ({ page }) => {
+    const posts: string[] = [];
+    page.on("request", (r) => { if (r.method() === "POST") posts.push(r.url()); });
+    await page.goto(`${P}/issue-voucher-new?filled=1`);
+    const field = await dateField(page, "تاريخ الإذن");
+    await field.fill("26/11");
+    await page.getByRole("button", { name: "احفظ المسودة" }).click();
+    await expect(page.getByText("اكتب التاريخ هكذا: يوم/شهر/سنة، مثل 31/12/2026")).toBeVisible();
+    expect(posts).toEqual([]);
+  });
+
+  test("a stored past date comes back in the field with its hint, and the document header names it", async ({ page }) => {
+    await page.goto(`${P}/issue-voucher-draft?dated=1`);
+    await expect(page.getByLabel("تاريخ الإذن", { exact: true })).toHaveValue("26/11/2026");
+    await expect(page.getByText(PAST_HINT)).toBeVisible();
+    const header = page.locator("main").first();
+    await expect(header).toContainText("تاريخ الإذن");
+    await expect(header).toContainText("26/11/2026");
+    await page.goto(`${P}/transfer-draft?dated=1`);
+    await expect(page.getByLabel("تاريخ الإرسال", { exact: true })).toHaveValue("26/11/2026");
+    await page.goto(`${P}/write-off-draft?dated=1`);
+    await expect(page.getByLabel("تاريخ الإتلاف", { exact: true })).toHaveValue("26/11/2026");
+  });
+
+  test("a draft without a date says it takes the day it is posted, and shows today in the field", async ({ page }) => {
+    await page.goto(`${P}/issue-voucher-draft`);
+    await expect(page.locator("main").first()).toContainText("يوم الترحيل");
+    await dateField(page, "تاريخ الإذن");
+  });
+
+  test("counts and opening stock have no document date", async ({ page }) => {
+    await page.goto(`${P}/count-new`);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    await expect(page.getByLabel(/تاريخ المستند|تاريخ الإذن|تاريخ الإتلاف|تاريخ الإرسال/)).toHaveCount(0);
+  });
+});
+
+test.describe("the receive dialog: its own date, never before the send", () => {
+  test("starts on today; the hint names the send date; a past day shows the past-date hint", async ({ page }) => {
+    await page.goto(`${P}/transfer-receive`);
+    const field = await dateField(page, "تاريخ الاستلام");
+    await expect(page.getByText("لا يسبق تاريخ الإرسال (01/12/2026).")).toBeVisible();
+    await field.fill("02/12/2026");
+    await expect(page.getByText(PAST_HINT)).toBeVisible();
+  });
+
+  test("a day before the send is refused on the field before anything is sent", async ({ page }) => {
+    const posts: string[] = [];
+    page.on("request", (r) => { if (r.method() === "POST") posts.push(r.url()); });
+    await page.goto(`${P}/transfer-receive`);
+    const field = await dateField(page, "تاريخ الاستلام");
+    await field.fill("30/11/2026");
+    await field.blur();
+    await expect(page.getByText("التاريخ لا يكون قبل 01/12/2026")).toBeVisible();
+    await clickHydrated(page.getByRole("button", { name: "كل السطور وصلت كاملة" }));
+    await page.getByRole("button", { name: "استلم التحويل" }).click();
+    await expect(page.getByText("التاريخ لا يكون قبل 01/12/2026")).toBeVisible();
+    expect(posts).toEqual([]);
+  });
+
+  async function submitReceipt(page: Page, url: string) {
+    await page.goto(url);
+    await dateField(page, "تاريخ الاستلام").catch(() => undefined);
+    await clickHydrated(page.getByRole("button", { name: "كل السطور وصلت كاملة" }));
+    await page.getByRole("button", { name: "استلم التحويل" }).click();
+  }
+
+  test("the database's «closed period» names the date on the date field, once", async ({ page }) => {
+    await submitReceipt(page, `${P}/transfer-receive?refused=period`);
+    await expect(page.getByText(CLOSED_26)).toHaveCount(1);
+    const text = await page.locator("main").innerText();
+    expect(text).not.toMatch(/PERIOD_CLOSED|doc_date/);
+  });
+
+  test("the database's «before the send» is said on the date field in plain Arabic", async ({ page }) => {
+    await submitReceipt(page, `${P}/transfer-receive?refused=beforeSend`);
+    await expect(page.getByText("تاريخ الاستلام قبل تاريخ الإرسال — اختر يوم الإرسال أو ما بعده")).toHaveCount(1);
+    const text = await page.locator("main").innerText();
+    expect(text).not.toMatch(/before_send|doc_date|VALIDATION_FAILED/);
+  });
+});
+
+test.describe("the date refusals of saving and posting, in plain Arabic", () => {
+  for (const [name, url, label] of [
+    ["voucher", `${P}/issue-voucher-new?error=date`, "تاريخ الإذن"],
+    ["write-off", `${P}/write-off-new?error=date`, "تاريخ الإتلاف"],
+    ["transfer", `${P}/transfer-new?error=date`, "تاريخ الإرسال"],
+  ] as const) {
+    test(`${name}: «a future date» is on the date field`, async ({ page }) => {
+      await page.goto(url);
+      await expect(page.getByLabel(label, { exact: true })).toBeVisible();
+      await expect(page.getByText("لا يُقبل تاريخ في المستقبل — اختر اليوم أو يوماً سابقاً").first()).toBeVisible();
+      expect(await page.locator("main").innerText()).not.toMatch(/doc_date|future|VALIDATION_FAILED/);
+    });
+  }
+
+  test("posting a voucher into a closed period: the dialog names the date and says who can open it", async ({ page }) => {
+    await page.goto(`${P}/issue-voucher-draft?dated=1&error=period`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("فترة 26/11/2026 مقفلة، فلا يُرحَّل الإذن بهذا التاريخ");
+    await expect(dialog).toContainText("اطلب من المحاسب فتحها، أو غيّر تاريخ الإذن في المسودة ثم رحّله");
+    await expect(dialog).not.toContainText("PERIOD_CLOSED");
+  });
+
+  test("sending a transfer into a closed period: the dialog names the date", async ({ page }) => {
+    await page.goto(`${P}/transfer-draft?dated=1&sendFail=period`);
+    await clickHydrated(page.getByRole("button", { name: "أرسل التحويل" }));
+    await page.getByRole("dialog").getByRole("button", { name: "أرسل التحويل" }).click();
+    await expect(page.getByRole("dialog")).toContainText(CLOSED_26);
+  });
+});
+
+test.describe("lists show the document date, with when it was made beside it", () => {
+  test("vouchers: the voucher date column; a draft without a date shows a dash", async ({ page }) => {
+    await page.goto(`${P}/issue-vouchers`);
+    await expect(page.getByRole("columnheader", { name: "تاريخ الإذن" })).toBeVisible();
+    await expect(page.getByTestId("voucher-date-ISS-MAIN-0002")).toHaveText("26/11/2026");
+    await expect(page.getByTestId("voucher-date-ISS-MAIN-0003")).toHaveText("—");
+    // the real moments stay: made 28/11, posted 28/11 (the voucher is dated two days before)
+    await expect(page.getByRole("row", { name: /ISS-MAIN-0002/ })).toContainText("28/11/2026");
+  });
+  test("transfers: the send date and the creation day", async ({ page }) => {
+    await page.goto(`${P}/transfers?tab=all`);
+    await expect(page.getByRole("columnheader", { name: "تاريخ الإرسال" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "تاريخ الإنشاء" })).toBeVisible();
+    await expect(page.getByTestId("transfer-date-TRF-MAIN-14")).toHaveText("01/12/2026");
+    await expect(page.getByTestId("transfer-date-TRF-MAIN-13")).toHaveText("—");
+  });
+  test("write-offs: the document date and the creation day", async ({ page }) => {
+    await page.goto(`${P}/write-offs?tab=all`);
+    await expect(page.getByRole("columnheader", { name: "تاريخ المستند" })).toBeVisible();
+    await expect(page.getByTestId("writeoff-date-ADJ-MAIN-8")).toHaveText("26/11/2026");
+    await expect(page.getByTestId("writeoff-date-ADJ-MAIN-9")).toHaveText("—");
+  });
+  test("a posted voucher, a received transfer and a write-off name their dates in the header (they print with the document)", async ({ page }) => {
+    await page.goto(`${P}/issue-voucher-posted`);
+    await expect(page.locator("main").first()).toContainText("تاريخ الإذن");
+    await expect(page.locator("main").first()).toContainText("26/11/2026");
+    await page.goto(`${P}/transfer-received`);
+    await expect(page.locator("main").first()).toContainText("تاريخ الإرسال");
+    await expect(page.locator("main").first()).toContainText("تاريخ الاستلام");
+    await expect(page.locator("main").first()).toContainText("01/12/2026");
+    await page.goto(`${P}/write-off-posted`);
+    await expect(page.locator("main").first()).toContainText("تاريخ المستند");
+    await expect(page.locator("main").first()).toContainText("26/11/2026");
+  });
+});
+
+// Screenshots for review: both sizes, prefix 12-.
+test.describe("document date: screenshots", () => {
+  const SHOTS: [string, string][] = [
+    ["12-voucher-past-date-hint", `${P}/issue-voucher-new?filled=1&dated=1`],
+    ["12-voucher-draft-past-date", `${P}/receipt-voucher-draft?dated=1`],
+    ["12-transfer-receive-date", `${P}/transfer-receive?receiveDate=past`],
+    ["12-transfer-receive-closed-period", `${P}/transfer-receive?refused=period`],
+    ["12-voucher-post-closed-period", `${P}/issue-voucher-draft?dated=1&error=period`],
+    ["12-write-off-past-date", `${P}/write-off-new?dated=1`],
+    ["12-transfer-past-date", `${P}/transfer-new?dated=1`],
+    ["12-lists-voucher-date", `${P}/issue-vouchers`],
+  ];
+  for (const [size, viewport] of Object.entries(SIZES)) {
+    for (const [name, url] of SHOTS) {
+      test(`${name} @${size}`, async ({ page }) => {
+        mkdirSync(DIR, { recursive: true });
+        await page.setViewportSize(viewport);
+        await page.goto(url);
+        await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+        if (name === "12-transfer-receive-closed-period") {
+          await clickHydrated(page.getByRole("button", { name: "كل السطور وصلت كاملة" }));
+          await page.getByRole("button", { name: "استلم التحويل" }).click();
+          await expect(page.getByText(CLOSED_26)).toBeVisible();
+        }
+        await page.waitForTimeout(300);
+        expect(await noSideScroll(page)).toBe(true);
+        await page.screenshot({ path: `${DIR}/${name}-${size}.png`, fullPage: size === "mobile" });
+      });
+    }
+  }
+});

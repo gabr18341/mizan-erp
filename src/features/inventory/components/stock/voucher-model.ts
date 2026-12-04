@@ -5,6 +5,7 @@ import { parseQuantity } from "@/lib/money/numerals";
 import type { ActionResult } from "@/lib/actions/result";
 import type { VoucherDirection } from "@/types/voucher";
 import type { LineProblem } from "./stock-model";
+import { docDateSignature } from "./doc-date";
 import { storedQty } from "./stock-model";
 
 /** the route segment of a direction (under /inventory) */
@@ -93,10 +94,10 @@ export function voucherLinePayloads(lines: VoucherLineDraft[], o: { direction: V
  * What a draft holds, as text (like docSignature): equal for the same content however it was typed. The cost counts only when it is part
  * of what would be sent (touched), so an untouched prefill never makes a draft «changed».
  */
-export function voucherSignature(head: { warehouseId: string; reasonId: string; note: string }, lines: VoucherLineDraft[], o: { direction: VoucherDirection; costVisible: boolean }): string {
+export function voucherSignature(head: { warehouseId: string; reasonId: string; note: string; docDate?: string }, lines: VoucherLineDraft[], o: { direction: VoucherDirection; costVisible: boolean; today?: string }): string {
   const showCost = costColumnShown(o.direction, o.costVisible);
   return JSON.stringify([
-    [head.warehouseId, head.reasonId, head.note.trim()],
+    [head.warehouseId, head.reasonId, head.note.trim(), docDateSignature(head.docDate ?? "", o.today ?? "")],
     lines.map((l) => [
       l.itemId, l.unitId, storedQty(l.qty), o.direction === "issue" ? l.batchId || "" : (l.batchNo ?? "").trim(), o.direction === "receipt" ? l.expiryDate ?? "" : "", l.note.trim(),
       showCost && l.costTouched && (l.unitCost ?? "").trim() !== "" ? storedQty(l.unitCost ?? "") : "",
@@ -128,6 +129,8 @@ export const HEADER_ERRORS: Record<string, readonly string[]> = {
   warehouse_id: ["required", "invalid", "not_found", "transit", "inactive"],
   reason_id: ["required", "invalid", "not_found", "wrong_direction", "inactive", "account_not_mapped", "account_invalid"],
   note: ["invalid"], lines: ["invalid", "too_many_lines"], request_id: ["conflict"],
+  // the document date (O32): a future or impossible day; before_send / before_original belong to transfers and reversals
+  doc_date: ["future", "invalid"],
 };
 export const LINE_ERRORS: Record<string, readonly string[]> = {
   item_id: ["required", "invalid", "not_found", "not_stock"], unit_id: ["invalid", "not_found"], qty: ["invalid"],
@@ -174,8 +177,12 @@ export function voucherErrorPlan(res: ActionResult<unknown> | undefined, ctx: Pl
       if (detail.permission === "inventory.voucher.post") return { ...plan, form: { key: "voucher.noPost" } };
       if (detail.permission === "inventory.cost.view") return { ...plan, form: { key: "voucher.costEdit" } };
       return { ...plan, form: { key: "INSUFFICIENT_PERMISSION" } };
-    case "PERIOD_CLOSED":
-      return { ...plan, form: { key: "voucher.periodClosed", values: { date: typeof detail.date === "string" ? ctx.day(detail.date) : "" } } };
+    case "PERIOD_CLOSED": {
+      // the period of the DOCUMENT's date is closed (O32): the sentence names that day and sits on the date field (the post dialog lists
+      // it too); an answer without a date keeps the plain banner
+      if (typeof detail.date !== "string") return { ...plan, form: { key: "PERIOD_CLOSED" } };
+      return { ...plan, fields: { doc_date: { key: "voucher.periodClosed", values: { date: ctx.day(detail.date) } } } };
+    }
     case "INSUFFICIENT_STOCK": {
       const values = { available: text(detail.available), requested: text(detail.requested) };
       const at = linesOf(detail.item_id, detail.batch_id);
@@ -215,7 +222,7 @@ export function voucherErrorPlan(res: ActionResult<unknown> | undefined, ctx: Pl
     if (field === "request_id" && code === "conflict") { plan.form = { key: "voucher.requestConflict" }; continue; }
     if (HEADER_ERRORS[field]?.includes(code)) {
       const m: Msg = { key: `voucher.header.${field}.${code}`, values: extra(e) };
-      if (field === "warehouse_id" || field === "reason_id" || field === "note") plan.fields[field] = m; else unplaced ??= m;
+      if (field === "warehouse_id" || field === "reason_id" || field === "note" || field === "doc_date") plan.fields[field] = m; else unplaced ??= m;
       continue;
     }
     unplaced ??= { key: "voucher.internal" };
