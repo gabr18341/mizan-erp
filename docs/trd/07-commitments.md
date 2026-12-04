@@ -37,6 +37,9 @@
 | `public_document_view` (anon) لكل رمز | 120/دقيقة | الحد لكل IP في Vercel Firewall (§1.6) |
 | أي RPC أخرى لدور `anon` | ممنوعة | `anon` لا يملك `execute` إلا على `public_document_view` |
 | موافقة PIN (`verify_approval`) لكل مشرف | 5 محاولات خاطئة ⇒ قفل 5 دقائق | تُسجّل في التدقيق |
+| `approval_request` (إرث، بلا سياق) لكل مستخدم | 20/دقيقة | `rpc:approval_request` |
+| `approval_request_v2` (بسياق المستند) لكل مستخدم | 20/دقيقة | `rpc:approval_request_v2`، حدّ مستقل عن الإرث؛ العدّاد والقفل الخاصان بالـ PIN مشتركان بينهما |
+| `item_prices_bulk_update` لكل شركة | 20/ساعة | يُحسب بعد الفحص وإعادة الرد بمفتاح الطلب |
 | `member_set_pin` لكل مستخدم | 5/ساعة | |
 | `exchange_rate_set` لكل شركة | 60/ساعة | |
 

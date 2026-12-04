@@ -48,6 +48,8 @@ vouchers            company_id, branch_id, type ('receipt','payment','transfer',
                     party_type, party_id, currency, exchange_rate, amount, amount_base,
                     reference (رقم عملية بنكك), notes, attachment_path,
                     client_request_id null (مفتاح idempotency من العميل؛ فريد مع company_id حين لا يكون null)
+                    -- مستندات المخزون (T003) تحمل النمط نفسه: client_request_id + request_hash للإنشاء، ومفاتيح لكل خطوة
+                    -- (receive_request_id، post_request_id، reverse_request_id، stock_count_record_requests، import_jobs.client_request_id)
 voucher_allocations voucher_id, document_type, document_id, amount, amount_base, fx_diff_base
 taxes               company_id, name_ar, rate numeric(7,4), is_inclusive, account_out, account_in, is_active
 opening_import_batches company_id, fiscal_year_id, import_id, batch_no, batch_count, row_count, rows_md5,

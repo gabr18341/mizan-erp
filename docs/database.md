@@ -172,7 +172,7 @@ erDiagram
         text status "applied (validated / failed محجوزتان)"
         int row_count
         text rows_hash "md5 للصفوف (إعادة الإرسال)"
-        uuid client_request_id "request_id (فريد لكل شركة ونوع)"
+        uuid client_request_id "request_id (فريد لكل شركة ونوع؛ kind items للاستيراد و price_bulk لتحديث الأسعار الجماعي)"
         jsonb errors
         jsonb result "أعداد فقط، بلا تكلفة"
         uuid created_by

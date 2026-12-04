@@ -84,7 +84,7 @@ type PosInvoice = {
 1. `client_uuid` موجود مسبقاً ⇒ أعد `{status:'duplicate', id, number}` (idempotent).
 2. تحقق: الجهاز نشط وتابع للشركة والفرع، العضو (`cashier_member_id`) عضو نشط بإذن `pos.use` في هذا الفرع وقت إنشاء المستند.
 3. حدّد تاريخ الترحيل: `client_created_at::date` إن كانت الفترة مفتوحة، وإلا `first_open_date` مع تحذير `POSTED_IN_LATER_PERIOD`.
-4. أنشئ الفاتورة (`origin='pos'`) ⇒ `allocate_fefo` من الأرصدة الفعلية (يتجاهل `suggested_batches` عند الاختلاف) ⇒ `apply_stock_move` (يسمح بالسالب ⇒ `NEGATIVE_STOCK`) ⇒ القيد ⇒ التدقيق.
+4. أنشئ الفاتورة (`origin='pos'`) ⇒ `allocate_fefo` من الأرصدة الفعلية (يتجاهل `suggested_batches` عند الاختلاف) ⇒ `apply_stock_move` (يسمح بالسالب ⇒ `NEGATIVE_STOCK` ما دام إعداد الشركة `allow_negative_stock` مفعّلاً؛ إن كان موقوفاً (قرار المالك O10) يرفض المحرك السطر بـ`INSUFFICIENT_STOCK` فتُرفض الفاتورة كلها ⇒ الخطوة 5 بـ`rejected`) ⇒ قيد الإيراد، وقيد التكلفة منفصلاً (R20) ⇒ التدقيق.
 5. نجاح ⇒ `{status:'posted', id, number}`. فشل ⇒ أدخل في `sync_issues` وأعد `{status:'rejected', issue_id, error_code}`.
 
 **الرد**: `{ results: [{client_uuid, status, id?, issue_id?, warnings?}], server_time }`.
@@ -123,7 +123,7 @@ value: weight_grams ⇒ qty = value / 1000 (كغ)  |  price ⇒ amount = value /
 ## 10. حالات الاختبار الإلزامية (Playwright + pgTAP)
 1. بيع 500 فاتورة بدون اتصال ثم الاتصال ⇒ 500 فاتورة مرحّلة، صفر تكرار.
 2. قطع الشبكة بعد إرسال الطلب وقبل استلام الرد ⇒ إعادة الإرسال ⇒ `duplicate` ولا تكرار.
-3. جهازان بدون اتصال يبيعان آخر قطعة ⇒ الاثنتان تُرحّلان، الرصيد −1، تحذير `NEGATIVE_STOCK`.
+3. جهازان بدون اتصال يبيعان آخر قطعة ⇒ مع `allow_negative_stock` مفعّلاً: الاثنتان تُرحّلان، الرصيد −1، تحذير `NEGATIVE_STOCK`؛ مع الإعداد موقوفاً: الأولى تُرحّل والثانية `rejected` بـ`INSUFFICIENT_STOCK` + `sync_issue`، الرصيد 0.
 4. صنف أُوقف بعد إنشاء الفاتورة على الجهاز ⇒ `rejected` + `sync_issue`، باقي الدفعة تُرحّل.
 5. إعادة تحميل الصفحة بدون شبكة ⇒ شاشة البيع تعمل والطابور محفوظ.
 6. فاتورة بتاريخ فترة أُقفلت ⇒ تُرحّل في أول يوم مفتوح مع تحذير.
