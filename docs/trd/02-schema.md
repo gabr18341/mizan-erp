@@ -156,13 +156,13 @@ customers           company_id, code, name, phone, address, price_list_id, curre
                     all_branches bool default true, is_cash_customer bool, is_active, notes
 customer_branches   customer_id, branch_id
 sales_quotes        company_id, branch_id, number ('QUOTE-<branch>-<000001>' عند الإنشاء), customer_id, quote_date, valid_until null,
-                    currency, price_list_id null, status ('draft','sent','accepted','rejected','converted'),
+                    currency, price_list_id null, price_rate null, status ('draft','sent','accepted','rejected','converted'),
                     invoice_discount, subtotal, discount_total, tax_total, total, notes, client_request_id null, request_hash
                     unique(company_id, number); unique(company_id, client_request_id) where not null
 sales_quote_lines   company_id, quote_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price, list_price null, gross,
                     discount, header_discount, tax_id null, tax_rate null, tax_inclusive null, net, tax_amount, line_total
 sales_invoices      company_id, branch_id, warehouse_id, number null حتى الترحيل ('INV-<branch>-<000001>'), invoice_date null, due_date null,
-                    customer_id, price_list_id null, currency, exchange_rate null (يثبت عند الترحيل لفاتورة USD),
+                    customer_id, price_list_id null, currency, price_rate null (سعر الدولار الذي حُلّت به أسعار القائمة المحوَّلة عند الحفظ)، exchange_rate null (يثبت عند الترحيل لفاتورة USD),
                     invoice_discount, subtotal, discount_total, tax_total, total, total_base null,
                     paid_amount, balance_due, change_amount (الباقي بالجنيه مقابل دفعة دولار),
                     status ('draft','posted','cancelled'), origin ('backoffice','pos'), quote_id null,

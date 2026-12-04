@@ -17,9 +17,9 @@
 --     currency/mismatch). The payments of a draft are kept as JSON (draft_payments) and judged at post, like the allocations of a voucher draft.
 --  C. Arithmetic (private.sales_doc_lines): gross = round_money(qty x unit_price); the line discount is an amount <= gross; the invoice discount is an
 --     amount spread over the lines by the largest-remainder method on (gross - line discount) in cents; the taxable amount (gross - discounts) goes to
---     private.compute_tax with the line's tax (item's tax unless the line names one; json null = none): exclusive tax is added, inclusive tax is
---     inside. total = sum(line_total); subtotal = sum(gross); discount_total = line discounts + invoice discount. Revenue is booked NET of discounts
---     (no sales_discount leg). USD documents use the same 2-decimal arithmetic in dollars.
+--     private.compute_tax with the line's tax (the item's tax, ruling S22; a different tax_id is refused): exclusive tax is added, inclusive tax is
+--     inside. total = sum(line_total); subtotal = sum(gross); discount_total = line discounts + invoice discount. Revenue is credited gross (net of tax) and the
+--     explicit discounts are debited to sales_discount (decision O34, see sales_invoice_post). USD documents use the same 2-decimal arithmetic in dollars.
 --  D. Currency: the invoice currency is the customer's. A USD invoice takes the USD rate in force on the invoice date (the latest rate on or before the
 --     end of that day; the post instant for a document of today or of a day before the first rate) (exchange_rate), total_base =
 --     round_money(total x rate); an SDG invoice has rate 1. Its journal lines are USD lines at that explicit rate (the engine adds the rounding line).
@@ -37,18 +37,19 @@
 --     inventory.cost.view (R20); no cost figure is returned to them. Cancel reverses both (reverse_journal) and returns the stock with 'sale_return'
 --     moves at the exact original cost amounts.
 --  G. Approvals (approval_request_v2, context {type:'sales_invoice', id, reason}). The discount of a line is its EFFECTIVE percentage against the list
---     price frozen at save (L): 1 - (gross - line discount - invoice-discount share) / (list_price x qty), line and invoice discount together (a price
+--     price frozen at save (L): 1 - line net / net of (list_price x qty), both NET OF TAX (S22), line and invoice discount together (a price
 --     above the list is never a discount; no list price = measured against the line's own gross). Above branches.settings.max_discount_pct (absent,
---     malformed or above 100 = 0: any discount needs approval, provisional ruling S19) it needs sales.discount.approve: the caller's own, or a token
+--     malformed or above 100 = 0: any discount needs approval, provisional ruling S19) it needs sales.discount.approve: the caller's own (O35: a holder - owner, branch_manager as seeded - posts his own invoice with any discount, approved_by = himself, audit self_approved), or a token
 --     of that permission (APPROVAL_REQUIRED {reason:'discount', max_discount_pct, effective_pct, context} otherwise); a credit portion that the credit
 --     check refuses needs sales.credit.override: the caller's own, or a token (CREDIT_LIMIT_EXCEEDED {limit, balance, new_amount, overdue, context}).
 --     A token is bound to the FIGURES and the draft's version: the context's reason is 'discount:<max effective pct, 4 decimals>:<total>:<version>' or
 --     'credit:<credit amount>:<total>:<version>' (version = the draft's updated_at in microseconds, set by every save); the refusal returns the exact
 --     context to request the token with. A draft changed after the request no longer matches: INVALID_APPROVER. p_approval {token} serves the single
 --     unmet need; with both unmet {discount_token, credit_token}. approved_by = the member who approved (the credit approver when both).
---  L. List price (ruling S18): resolved at SAVE per line (branch price, else the list's price, same source as item_lookup; USD item on an SDG invoice
+--  L. List price (ruling S18; S21: the customer's default list, another list needs pos.price.override): resolved at SAVE per line (branch price, else the list's price, same source as item_lookup; USD item on an SDG invoice
 --     = round_to_step(price x rate, step)) and stored in list_price; a unit_price different from it (or any price when there is none) needs
---     pos.price.override (unit_price/not_list_price {list_price}). Post does NOT re-resolve it: the saved price is the price the sale was approved on.
+--     pos.price.override (unit_price/not_list_price {list_price}). Post does NOT re-resolve it: the saved price is the price the sale was approved on
+--     (PRICE_RATE_CHANGED {saved_rate, current_rate} warns when a converted price was resolved at another rate than the one in force at post).
 --  H. Customer: active and open to the invoice's branch (customer_id/inactive | branch_not_allowed); when the invoice has a credit portion the row
 --     is locked FOR NO KEY UPDATE before private.check_credit (two credit sales of one customer queue; cash sales never wait on it).
 --  I. Stock: only stock items move (a service item does not); a stopped warehouse is refused (warehouse_id/inactive); R54 per line; allow_negative_stock
@@ -74,6 +75,7 @@ create table public.sales_quotes (
   valid_until       date,
   currency          text not null check (currency in ('SDG', 'USD')),
   price_list_id     uuid,
+  price_rate        numeric(20, 8) check (price_rate > 0),                  -- the USD rate the converted list prices were resolved at (null = no price needed a rate); frozen at save
   status            text not null default 'draft' check (status in ('draft', 'sent', 'accepted', 'rejected', 'converted')),
   invoice_discount  numeric(20, 2) not null default 0 check (invoice_discount >= 0),
   subtotal          numeric(20, 2) not null check (subtotal >= 0),
@@ -142,6 +144,7 @@ create table public.sales_invoices (
   customer_id       uuid not null,
   price_list_id     uuid,
   currency          text not null check (currency in ('SDG', 'USD')),
+  price_rate        numeric(20, 8) check (price_rate > 0),                  -- the USD rate the converted list prices were resolved at (null = no price needed a rate); frozen at save
   exchange_rate     numeric(20, 8) check (exchange_rate > 0),
   invoice_discount  numeric(20, 2) not null default 0 check (invoice_discount >= 0),
   subtotal          numeric(20, 2) not null default 0 check (subtotal >= 0),
@@ -197,6 +200,7 @@ create index sales_invoices_warehouse_idx on public.sales_invoices (company_id, 
 create index sales_invoices_customer_idx on public.sales_invoices (company_id, customer_id, status);
 create index sales_invoices_price_list_idx on public.sales_invoices (company_id, price_list_id);
 create index sales_invoices_approved_idx on public.sales_invoices (company_id, approved_by);
+create index sales_invoices_open_idx on public.sales_invoices (company_id, customer_id) where status = 'posted' and balance_due > 0;   -- check_credit: the unsettled candidates
 create index sales_invoices_entry_idx on public.sales_invoices (company_id, journal_entry_id);
 create index sales_invoices_cogs_entry_idx on public.sales_invoices (company_id, cogs_entry_id);
 create index sales_invoices_reversal_idx on public.sales_invoices (company_id, reversal_entry_id);
@@ -387,7 +391,7 @@ on conflict (document_type) do update set relation = excluded.relation, party_ty
 -- definer, no grants (only the definer RPCs below call it).
 create or replace function private.sales_rate_at(p_company uuid, p_date date)
 returns timestamptz
-language plpgsql stable set search_path = ''
+language plpgsql set search_path = ''   -- VOLATILE: reads clock_timestamp()
 as $mzsra$
 declare
   v_tz text;
@@ -406,12 +410,16 @@ end $mzsra$;
 revoke all on function private.sales_rate_at(uuid, date) from public, anon, authenticated;
 
 -- ================================================================ private.check_credit (latest earlier body: 20270112000001)
--- Same signature and result {ok, limit, balance, overdue}. The overdue test now follows the invoices (I-3): a customer is overdue when a POSTED (not cancelled)
--- sales invoice of theirs still has an unsettled amount (balance_due minus the posted voucher allocations) and its due date is before today in the company
--- zone; the due date is the invoice's own, else invoice date + the customer's payment_terms_days. The ledger debits that are NOT invoices (opening
--- balances, manual entries) keep the Task 1 rule: the part of the balance that is not an open invoice is overdue when it exceeds the non-invoice debits of
--- the last payment_terms_days days (entries still posted and not reversals; needs payment_terms_days). A cancelled invoice is not posted and its entry is
--- reversed, so it neither counts as debt nor hides an old balance.
+-- Same signature and result {ok, limit, balance, overdue}. THE OPEN-AMOUNT RULE (one source, documented for Task 4 receipts): a posted invoice's paid_amount and
+-- balance_due are FROZEN at post (the guard forbids any later change; balance_due = the credit portion, paid_amount = the rest). What is still owed on invoice i
+-- is  open(i) = balance_due(i) - private.document_allocated(i)  (the posted vouchers' explicit allocations); a receipt therefore only writes
+-- voucher_allocations and NEVER touches paid_amount / balance_due. A payment ON ACCOUNT (a posted receipt voucher of the customer that allocates less than it
+-- brings) is an unallocated credit U = sum over those vouchers of (the party-line credit in the customer's currency - the voucher's allocations); it clears the
+-- OLDEST open invoices first (due date, invoice date, id). So  owed(i) = open(i) - what U covers  and the customer is overdue when some owed(i) > 0 has its due date
+-- (the invoice's own, else invoice date + payment_terms_days) before today in the company zone. The query is one aggregation over the partial index
+-- sales_invoices_open_idx (posted, balance_due > 0) - no per-invoice call. The ledger debits that are NOT invoices (opening balances, manual entries) keep the
+-- Task 1 rule: the part of the balance that is not an owed invoice is overdue when it exceeds the non-invoice debits of the last payment_terms_days days (entries
+-- posted and not reversals; needs payment_terms_days). A cancelled invoice is not posted and its entry is reversed, so it neither counts nor hides an old balance.
 create or replace function private.check_credit(p_company uuid, p_customer uuid, p_new_amount numeric)
 returns jsonb
 language plpgsql stable security definer set search_path = ''
@@ -438,13 +446,37 @@ begin
   end if;
   if v_bal > 0 then
     select (now() at time zone co.timezone)::date into v_today from public.companies co where co.id = p_company;
-    -- the invoices: unsettled amount (customer currency = invoice currency) and the first one past its due date
-    select coalesce(sum(u.open_amt), 0), coalesce(bool_or(u.open_amt > 0 and u.due < v_today), false)
-      into v_open, v_over
-      from (select greatest(i.balance_due - private.document_allocated(p_company, 'sales_invoice', i.id), 0) as open_amt,
-                   coalesce(i.due_date, i.invoice_date + v_c.payment_terms_days) as due
-              from public.sales_invoices i
-             where i.company_id = p_company and i.customer_id = p_customer and i.status = 'posted' and i.balance_due > 0) u;
+    -- the invoices: what is owed after the explicit allocations and the payments on account (oldest first), and whether an owed one is past its due date
+    with inv as (
+      select i.id, i.balance_due, i.invoice_date, coalesce(i.due_date, i.invoice_date + v_c.payment_terms_days) as due
+        from public.sales_invoices i
+       where i.company_id = p_company and i.customer_id = p_customer and i.status = 'posted' and i.balance_due > 0),
+    al as (
+      select a.document_id, sum(a.amount) as amt
+        from public.voucher_allocations a
+        join public.vouchers v on v.company_id = a.company_id and v.id = a.voucher_id
+       where a.company_id = p_company and a.document_type = 'sales_invoice' and v.status = 'posted'
+         and a.document_id in (select id from inv)
+       group by a.document_id),
+    op as (
+      select inv.id, inv.due, inv.invoice_date, greatest(inv.balance_due - coalesce(al.amt, 0), 0) as o
+        from inv left join al on al.document_id = inv.id),
+    cr as (
+      select coalesce(sum(greatest(x.pc - x.al, 0)), 0) as u
+        from (select (select coalesce(sum(case when v_c.currency = 'SDG' then l.credit
+                                               when l.currency = 'USD' and l.credit > 0 then l.amount_currency
+                                               else 0 end), 0)
+                        from public.journal_lines l
+                       where l.company_id = p_company and l.entry_id = vo.journal_entry_id and l.party_type = 'customer' and l.party_id = p_customer) as pc,
+                     (select coalesce(sum(a.amount), 0) from public.voucher_allocations a where a.company_id = p_company and a.voucher_id = vo.id) as al
+                from public.vouchers vo
+               where vo.company_id = p_company and vo.type = 'receipt' and vo.status = 'posted'
+                 and vo.party_type = 'customer' and vo.party_id = p_customer) x),
+    ow as (
+      select op.due, greatest(op.o - greatest((select u from cr) - coalesce(sum(op.o) over (order by op.due, op.invoice_date, op.id
+                                                                                          rows between unbounded preceding and 1 preceding), 0), 0), 0) as owed
+        from op where op.o > 0)
+    select coalesce(sum(owed), 0), coalesce(bool_or(owed > 0 and due < v_today), false) into v_open, v_over from ow;
     -- what is left of the balance besides the open invoices: the Task 1 rule on the non-invoice debits
     if not v_over and v_c.payment_terms_days is not null and v_bal - v_open > 0 then
       select coalesce(sum(case when v_c.currency = 'SDG' then l.debit
@@ -470,8 +502,9 @@ end $$;
 -- (p_branch) else the price of the list (p_price_list, else the company's default list), the same source as item_lookup; an item priced in the document's
 -- currency keeps its price (SDG: round_money), a USD item on an SDG document becomes round_to_step(price x p_rate, settings.price_rounding_step), an SDG item on
 -- a USD document round(price / p_rate, 2); no price, or no rate when one is needed, = null. A unit_price that differs from the list price (or any price when
--- there is none) is refused 'not_list_price' unless p_override (the caller holds pos.price.override). Items are read FOR KEY SHARE (an item_upsert that changes the item's stock
--- identity waits for the save, and the save then sees it). Returns {errors:[{line?, field, code}], rows:[...], subtotal, discount_total, tax_total, total,
+-- there is none) is refused 'not_list_price' unless p_override (the caller holds pos.price.override). The line's tax is the ITEM's tax (ruling S22): a tax_id
+-- that differs from it is refused 'not_item_tax' {tax_id: the item's} for everyone; absent = the item's. Items are read FOR KEY SHARE (an item_upsert that changes the item's stock
+-- identity waits for the save, and the save then sees it). Returns {errors:[{line?, field, code}], rate_used (a price was converted with p_rate), rows:[...], subtotal, discount_total, tax_total, total,
 -- net_total}; rows carry everything the line tables and the posting need (kind and track_batches included). Not security definer (only the definer RPCs
 -- below call it); no cost figure is read or returned.
 create or replace function private.sales_doc_lines(p_company uuid, p_lines jsonb, p_discount numeric, p_invoice boolean,
@@ -507,6 +540,9 @@ declare
   v_tax public.taxes%rowtype;
   v_taxf boolean;
   v_taxid uuid;
+  v_sent uuid;
+  v_taxbad boolean;
+  v_rused boolean := false;
   v_batch uuid;
   v_wfb boolean;
   v_h numeric := coalesce(p_discount, 0);
@@ -524,7 +560,8 @@ begin
   if v_list is null then
     select l.id into v_list from public.price_lists l where l.company_id = p_company and l.is_default;
   end if;
-  select nullif(c.settings ->> 'price_rounding_step', '')::numeric into v_step from public.companies c where c.id = p_company;
+  select case when jsonb_typeof(c.settings -> 'price_rounding_step') = 'number' then (c.settings ->> 'price_rounding_step')::numeric end   -- only a JSON number counts (as item_lookup)
+    into v_step from public.companies c where c.id = p_company;
   for v_line in select e from jsonb_array_elements(p_lines) e loop
     v_i := v_i + 1;
     v_n0 := jsonb_array_length(v_errors);
@@ -608,6 +645,7 @@ begin
           v_listp := case when p_currency = 'SDG' then private.round_money(v_native) else v_native end;
         elsif p_rate is not null then
           v_listp := case when p_currency = 'SDG' then private.round_to_step(v_native * p_rate, v_step) else round(v_native / p_rate, 2) end;
+          v_rused := true;
         end if;
       end if;
       if v_price is not null and not p_override and v_price is distinct from v_listp then
@@ -632,17 +670,22 @@ begin
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'discount', 'code', 'invalid');
       end if;
     end if;
-    -- tax: absent = the item's tax; json null = none; else a tax of the company
-    if v_line ? 'tax_id' then
-      if jsonb_typeof(v_line -> 'tax_id') = 'null' then
-        v_taxid := null;
-      elsif jsonb_typeof(v_line -> 'tax_id') <> 'string' or (v_line ->> 'tax_id') !~* c_uuid then
+    -- tax (ruling S22): the line's tax IS the item's tax. A tax_id sent that differs from it (a json null when the item has one, another tax, a tax when the
+    -- item has none) is refused for every caller; absent = the item's tax.
+    v_sent := null; v_taxbad := false;
+    if v_line ? 'tax_id' and jsonb_typeof(v_line -> 'tax_id') <> 'null' then
+      if jsonb_typeof(v_line -> 'tax_id') <> 'string' or (v_line ->> 'tax_id') !~* c_uuid then
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'tax_id', 'code', 'invalid');
+        v_taxbad := true;
       else
-        v_taxid := (v_line ->> 'tax_id')::uuid;
+        v_sent := (v_line ->> 'tax_id')::uuid;
       end if;
-    elsif v_itemf then
+    end if;
+    if v_itemf then
       v_taxid := v_item.tax_id;
+      if v_line ? 'tax_id' and not v_taxbad and v_sent is distinct from v_item.tax_id then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'tax_id', 'code', 'not_item_tax', 'tax_id', v_item.tax_id);
+      end if;
     end if;
     if v_taxid is not null then
       select * into v_tax from public.taxes t where t.company_id = p_company and t.id = v_taxid for key share;
@@ -718,22 +761,23 @@ begin
       v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'invalid');
     end if;
   end if;
-  return jsonb_build_object('errors', v_errors, 'rows', v_out, 'subtotal', v_sub, 'discount_total', v_dt, 'tax_total', v_tt, 'total', v_tot, 'net_total', v_nt);
+  return jsonb_build_object('errors', v_errors, 'rate_used', v_rused, 'rows', v_out, 'subtotal', v_sub, 'discount_total', v_dt, 'tax_total', v_tt, 'total', v_tot, 'net_total', v_nt);
 end $mzsdl$;
 revoke all on function private.sales_doc_lines(uuid, jsonb, numeric, boolean, uuid, uuid, text, numeric, boolean) from public, anon, authenticated;
 
 -- ================================================================ sales_invoice_save_draft
 -- Creates (no id) or replaces (id) a DRAFT invoice (decisions B, C). Needs sales.invoice.create at the invoice's branch. A draft moves nothing and takes no
 -- number; its totals are computed here (private.sales_doc_lines) and returned. Result {id, number: null, status:'draft', branch_id, warehouse_id,
--- customer_id, invoice_date, due_date, price_list_id, currency, exchange_rate (1, or the CURRENT rate for a USD draft; the rate of a USD invoice is
--- fixed at post), invoice_discount, subtotal, discount_total, tax_total, total, total_base (null when a USD draft has no rate), notes, created,
+-- customer_id, invoice_date, due_date, price_list_id, currency, exchange_rate (1 for an SDG draft; for a USD draft the rate in force at the invoice date
+-- (private.sales_rate_at: the current rate for today, the rate at the end of that day for an earlier date); the rate of a USD invoice is fixed at post),
+-- invoice_discount, subtotal, discount_total, tax_total, total, total_base (null when a USD draft has no rate), notes, created,
 -- lines:[{line_id, line_no, item_id, item_unit_id, qty, base_qty, unit_price, discount, header_discount, tax_id, tax_rate, tax_amount, net, line_total,
 -- batch_id, list_price}], payments:[...], warnings:[]} (+ replayed:true).
 -- Errors: INSUFFICIENT_PERMISSION {sales.invoice.create}, BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND, DOCUMENT_NOT_DRAFT {status},
 -- DUPLICATE {field:'request_id'} (the id was used by another user), VALIDATION_FAILED {errors:[{field, code, line?}]}: unknown keys, lines (invalid | too_many_lines),
--- per line item_id / item_unit_id / qty / unit_price (also not_list_price {list_price}: a price other than the list price needs pos.price.override) / discount / tax_id / batch_id (see private.sales_doc_lines), warehouse_id (required | not_found | transit | inactive),
+-- per line item_id / item_unit_id / qty / unit_price (also not_list_price {list_price}: a price other than the list price needs pos.price.override) / discount / tax_id (also not_item_tax {tax_id}: the line's tax is the item's, for everyone) / batch_id (see private.sales_doc_lines), warehouse_id (required | not_found | transit | inactive),
 -- branch_id (mismatch | not_found), customer_id (not_found | inactive | branch_not_allowed), currency (mismatch | invalid), price_list_id (not_found |
--- inactive), invoice_date / due_date (invalid | future), discount (invalid | exceeds), payments (per row {field:'payments', line, code}), request_id/conflict
+-- inactive | not_customer_list {price_list_id}: another list than the customer's default needs pos.price.override), invoice_date / due_date (invalid | future), discount (invalid | exceeds), payments (per row {field:'payments', line, code}), request_id/conflict
 -- (the same request_id with another payload). Every save sets updated_at = clock_timestamp(): the draft's version (approvals are bound to it).
 create or replace function public.sales_invoice_save_draft(p_company_id uuid, p_invoice jsonb)
 returns jsonb
@@ -757,7 +801,7 @@ declare
   v_custf boolean := false;
   v_cur text;
   v_pl uuid;
-  v_plset boolean := false;
+  v_allowed uuid;
   v_plr public.price_lists%rowtype;
   v_inv_date date;
   v_due date;
@@ -777,6 +821,7 @@ declare
   v_replay boolean := false;
   v_rate numeric;
   v_lr numeric;
+  v_prate numeric;
   v_tz text;
   v_warn jsonb := '[]'::jsonb;
 begin
@@ -936,11 +981,10 @@ begin
         v_errors := v_errors || jsonb_build_object('field', 'currency', 'code', 'mismatch');
       end if;
     end if;
-    if p_invoice ? 'price_list_id' then
-      v_plset := true;
-      if jsonb_typeof(p_invoice -> 'price_list_id') = 'null' then
-        v_pl := null;
-      elsif jsonb_typeof(p_invoice -> 'price_list_id') <> 'string' or (p_invoice ->> 'price_list_id') !~* c_uuid then
+    -- the price list (ruling S21): the customer's default list (the company's default list when the customer has none, and for the cash customer). Another
+    -- list needs pos.price.override (not_customer_list {price_list_id: the allowed one}); omitted or null = the allowed one, filled here.
+    if coalesce(jsonb_typeof(p_invoice -> 'price_list_id'), 'null') <> 'null' then
+      if jsonb_typeof(p_invoice -> 'price_list_id') <> 'string' or (p_invoice ->> 'price_list_id') !~* c_uuid then
         v_errors := v_errors || jsonb_build_object('field', 'price_list_id', 'code', 'invalid');
       else
         select * into v_plr from public.price_lists l where l.company_id = p_company_id and l.id = (p_invoice ->> 'price_list_id')::uuid;
@@ -953,8 +997,13 @@ begin
         end if;
       end if;
     end if;
-    if not v_plset then
-      v_pl := case when v_id is not null then v_pre.price_list_id else v_cust.price_list_id end;
+    if v_custf then
+      v_allowed := coalesce(v_cust.price_list_id, (select l.id from public.price_lists l where l.company_id = p_company_id and l.is_default));
+      if v_pl is null then
+        v_pl := v_allowed;
+      elsif v_pl is distinct from v_allowed and not private.has_permission(p_company_id, 'pos.price.override') then
+        v_errors := v_errors || jsonb_build_object('field', 'price_list_id', 'code', 'not_customer_list', 'price_list_id', v_allowed);
+      end if;
     end if;
 
     -- -------------------------------------------------------------- dates, discount, notes
@@ -1008,6 +1057,7 @@ begin
     end;
     v_calc := private.sales_doc_lines(p_company_id, v_lines, v_disc, true, v_branch, v_pl, v_cur, v_lr, private.has_permission(p_company_id, 'pos.price.override'));
     v_errors := v_errors || (v_calc -> 'errors');
+    v_prate := case when (v_calc ->> 'rate_used')::boolean then v_lr end;      -- the rate the converted prices were resolved at (PRICE_RATE_CHANGED at post)
 
     -- -------------------------------------------------------------- payments (the shape only; the amounts are judged at post)
     if p_invoice ? 'payments' then
@@ -1072,9 +1122,9 @@ begin
 
     -- -------------------------------------------------------------- the document (its row is the first lock)
     if v_id is null then
-      insert into public.sales_invoices (company_id, branch_id, warehouse_id, invoice_date, due_date, customer_id, price_list_id, currency, invoice_discount,
+      insert into public.sales_invoices (company_id, branch_id, warehouse_id, invoice_date, due_date, customer_id, price_list_id, currency, price_rate, invoice_discount,
                                          subtotal, discount_total, tax_total, total, status, draft_payments, notes, client_request_id, request_hash, created_by, updated_by)
-      values (p_company_id, v_branch, v_wh.id, v_inv_date, v_due, v_cust.id, v_pl, v_cur, v_disc,
+      values (p_company_id, v_branch, v_wh.id, v_inv_date, v_due, v_cust.id, v_pl, v_cur, v_prate, v_disc,
               (v_calc ->> 'subtotal')::numeric, (v_calc ->> 'discount_total')::numeric, (v_calc ->> 'tax_total')::numeric, (v_calc ->> 'total')::numeric,
               'draft', case when v_pset then v_pays else '[]'::jsonb end, v_notes, v_req, v_hash, v_uid, v_uid)
       returning * into v_doc;
@@ -1088,7 +1138,7 @@ begin
       end if;
       update public.sales_invoices i
          set branch_id = v_branch, warehouse_id = v_wh.id, invoice_date = v_inv_date, due_date = v_due, customer_id = v_cust.id, price_list_id = v_pl,
-             currency = v_cur, invoice_discount = v_disc, subtotal = (v_calc ->> 'subtotal')::numeric, discount_total = (v_calc ->> 'discount_total')::numeric,
+             currency = v_cur, price_rate = v_prate, invoice_discount = v_disc, subtotal = (v_calc ->> 'subtotal')::numeric, discount_total = (v_calc ->> 'discount_total')::numeric,
              tax_total = (v_calc ->> 'tax_total')::numeric, total = (v_calc ->> 'total')::numeric, notes = v_notes,
              draft_payments = case when v_pset then v_pays else i.draft_payments end, updated_at = clock_timestamp(), updated_by = v_uid   -- the draft's VERSION (approvals are bound to it): clock, not transaction time
        where i.company_id = p_company_id and i.id = v_id and i.status = 'draft'
@@ -1181,6 +1231,7 @@ declare
   v_cur text;
   v_rate numeric := 1;
   v_age int;
+  v_prn numeric;
   v_max numeric;
   v_eff numeric := 0;
   v_rd text;
@@ -1339,6 +1390,14 @@ begin
       v_warn := v_warn || jsonb_build_object('code', 'RATE_STALE', 'detail', jsonb_build_object('age_minutes', v_age));
     end if;
   end if;
+  -- the prices of USD-priced items were resolved at save at v_doc.price_rate; when the rate in force for this posting differs, say so (a warning, never a refusal;
+  -- the saved prices stand). No cost figure is involved.
+  if v_doc.price_rate is not null then
+    v_prn := private.current_rate(p_company_id, 'USD', private.sales_rate_at(p_company_id, v_date));
+    if v_prn is distinct from v_doc.price_rate then
+      v_warn := v_warn || jsonb_build_object('code', 'PRICE_RATE_CHANGED', 'detail', jsonb_build_object('saved_rate', v_doc.price_rate, 'current_rate', v_prn));
+    end if;
+  end if;
 
   -- ---------------------------------------------------------------- the payments: boxes, methods, the sum
   if jsonb_array_length(v_dp) = 0 then
@@ -1433,7 +1492,8 @@ begin
       elsif v_t < v_rem then
         v_errors := v_errors || jsonb_build_object('field', 'payments', 'code', 'sum_mismatch', 'total', v_doc.total, 'paid', v_others + v_t);
       else
-        select nullif(c.settings ->> 'price_rounding_step', '')::numeric into v_step from public.companies c where c.id = p_company_id;
+        select case when jsonb_typeof(c.settings -> 'price_rounding_step') = 'number' then (c.settings ->> 'price_rounding_step')::numeric end
+          into v_step from public.companies c where c.id = p_company_id;
         v_change := private.round_to_step(v_t - v_rem, v_step);
         v_d := v_t - v_change - v_rem;
         if v_change >= v_t then
@@ -1458,8 +1518,8 @@ begin
   end if;
 
   -- ---------------------------------------------------------------- the approvals: a discount above the branch limit, a credit the check refuses
-  -- The discount of a line is its EFFECTIVE percentage against the list price frozen at save (ruling S18): 1 - (gross - line discount - invoice-discount share)
-  -- / (list_price x qty); a line with no list price is measured against its own gross; a price above the list is never a discount. The line and the
+  -- The discount of a line is its EFFECTIVE percentage against the list price frozen at save (ruling S18), measured NET OF TAX on both sides so a tax basis
+  -- (inclusive / exclusive) can never hide a reduction: 1 - line net / net of (list_price x qty) (the line net is after the line and invoice discounts); a line with no list price is measured against its own gross; a price above the list is never a discount. The line and the
   -- invoice discount count together (10% + 10% is about 19%). The limit is branches.settings.max_discount_pct; absent, malformed or above 100 = 0, so any
   -- discount needs approval (provisional ruling S19). The amounts are the stored ones: post does not re-resolve the list price.
   select case when (b.settings ->> 'max_discount_pct') ~ '^[0-9]{1,3}(\.[0-9]{1,4})?$' and (b.settings ->> 'max_discount_pct')::numeric <= 100
@@ -1469,9 +1529,11 @@ begin
   select coalesce(max(case when x.base > 0 and x.after < x.base then (x.base - x.after) * 100 / x.base else 0 end), 0),
          coalesce(bool_or(x.base > 0 and (x.base - x.after) * 100 > v_max * x.base), false)
     into v_eff, v_need_d
-    from (select case when l.list_price is null then l.gross else private.round_money(l.list_price * l.qty) end as base,
-                 l.gross - l.discount - l.header_discount as after
-            from public.sales_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_doc.id) x;
+    from (select case when y.tax_rate is null then y.b0 else (select t.net from private.compute_tax(y.b0, y.tax_rate, y.tax_inclusive) t) end as base,
+                 y.net as after
+            from (select l.net, l.tax_rate, l.tax_inclusive,
+                         case when l.list_price is null then l.gross else private.round_money(l.list_price * l.qty) end as b0
+                    from public.sales_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_doc.id) y) x;
   if v_credit > 0 then
     v_cc := private.check_credit(p_company_id, v_cust.id, v_credit);
     v_need_c := not (v_cc ->> 'ok')::boolean;
@@ -1573,11 +1635,15 @@ begin
     v_jl := v_jl || (jsonb_build_object('account_key', 'ar', 'debit', v_credit, 'branch_id', v_doc.branch_id, 'party_type', 'customer', 'party_id', v_cust.id,
                                         'memo', v_desc) || v_fx);
   end if;
-  -- the revenue legs. Today revenue is booked NET of every discount (one Cr 'sales' = the sum of the line nets, v_dsc = 0). Adopting the Discounts Allowed
-  -- account (4122, key 'sales_discount', owner decision pending) is these two lines: set v_dsc to the discounts on the net basis (line discount + invoice share,
-  -- taken out of the tax for a tax-inclusive line) and the sales leg becomes net + v_dsc with a Dr 'sales_discount' leg of v_dsc; the entry still balances.
-  select coalesce(sum(l.net), 0) into v_net from public.sales_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_doc.id;
-  v_dsc := 0;
+  -- the revenue legs (decision O34): revenue is credited GROSS of the explicit discounts (net of tax) and the discounts are debited to the Discounts Allowed
+  -- account (key 'sales_discount', 4122; unmapped = VALIDATION_FAILED account_mapping/missing from the engine). v_dsc = sum over the lines of
+  -- (net of tax of the gross) - (the line's net), i.e. the line discounts and the invoice-discount shares taken out of the tax; so Cr sales = v_net + v_dsc
+  -- balances against the Dr leg and every other leg exactly (a rounding remainder stays with the revenue leg). A price lowered by pos.price.override is not a
+  -- discount: the line's gross is already the lower price. Zero discount = no discount leg. Cancel reverses the whole entry.
+  select coalesce(sum(l.net), 0),
+         coalesce(sum(case when l.tax_rate is null then l.gross else (select t.net from private.compute_tax(l.gross, l.tax_rate, l.tax_inclusive) t) end - l.net), 0)
+    into v_net, v_dsc
+    from public.sales_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_doc.id;
   if v_net + v_dsc > 0 then
     v_jl := v_jl || (jsonb_build_object('account_key', 'sales', 'credit', v_net + v_dsc, 'branch_id', v_doc.branch_id, 'memo', v_desc) || v_fx);
   end if;
@@ -1621,7 +1687,7 @@ begin
   end if;
   perform private.audit_event(p_company_id, 'sales_invoice_post', 'sales_invoices', v_doc.id, v_doc.number,
     jsonb_build_object('customer_id', v_doc.customer_id, 'total', v_doc.total, 'currency', v_doc.currency, 'balance_due', v_doc.balance_due,
-                       'entry_id', v_entry, 'approved_by', v_doc.approved_by));
+                       'entry_id', v_entry, 'approved_by', v_doc.approved_by, 'self_approved', coalesce(v_appr_c, v_appr_d) = v_member));
 
   return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'branch_id', v_doc.branch_id, 'warehouse_id', v_doc.warehouse_id,
     'customer_id', v_doc.customer_id, 'invoice_date', v_doc.invoice_date, 'due_date', v_doc.due_date, 'currency', v_doc.currency,
@@ -1762,6 +1828,8 @@ declare
   v_cust public.customers%rowtype;
   v_custf boolean := false;
   v_pl uuid;
+  v_allowed uuid;
+  v_prate numeric;
   v_plr public.price_lists%rowtype;
   v_qd date;
   v_vu date;
@@ -1916,10 +1984,8 @@ begin
           v_errors := v_errors || jsonb_build_object('field', 'currency', 'code', 'mismatch');
         end if;
       end if;
-      if p_quote ? 'price_list_id' then
-        if jsonb_typeof(p_quote -> 'price_list_id') = 'null' then
-          v_pl := null;
-        elsif jsonb_typeof(p_quote -> 'price_list_id') <> 'string' or (p_quote ->> 'price_list_id') !~* c_uuid then
+      if coalesce(jsonb_typeof(p_quote -> 'price_list_id'), 'null') <> 'null' then
+        if jsonb_typeof(p_quote -> 'price_list_id') <> 'string' or (p_quote ->> 'price_list_id') !~* c_uuid then
           v_errors := v_errors || jsonb_build_object('field', 'price_list_id', 'code', 'invalid');
         else
           select * into v_plr from public.price_lists l where l.company_id = p_company_id and l.id = (p_quote ->> 'price_list_id')::uuid;
@@ -1931,8 +1997,14 @@ begin
             v_pl := v_plr.id;
           end if;
         end if;
-      else
-        v_pl := case when v_id is not null then v_pre.price_list_id else v_cust.price_list_id end;
+      end if;
+      if v_custf then                                                              -- ruling S21, as the invoice
+        v_allowed := coalesce(v_cust.price_list_id, (select l.id from public.price_lists l where l.company_id = p_company_id and l.is_default));
+        if v_pl is null then
+          v_pl := v_allowed;
+        elsif v_pl is distinct from v_allowed and not private.has_permission(p_company_id, 'pos.price.override') then
+          v_errors := v_errors || jsonb_build_object('field', 'price_list_id', 'code', 'not_customer_list', 'price_list_id', v_allowed);
+        end if;
       end if;
       if coalesce(jsonb_typeof(p_quote -> 'quote_date'), 'null') <> 'null' then
         if jsonb_typeof(p_quote -> 'quote_date') = 'string' and (p_quote ->> 'quote_date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
@@ -1980,6 +2052,7 @@ begin
       end;
       v_calc := private.sales_doc_lines(p_company_id, v_lines, v_disc, false, v_branch, v_pl, v_cust.currency, v_lr, private.has_permission(p_company_id, 'pos.price.override'));
       v_errors := v_errors || (v_calc -> 'errors');
+      v_prate := case when (v_calc ->> 'rate_used')::boolean then v_lr end;
     end if;
     if jsonb_array_length(v_errors) = 0 and v_has_lines then
       if coalesce(v_qd, case when v_id is not null then v_pre.quote_date end, (now() at time zone v_tz)::date) > coalesce(v_vu, case when p_quote ? 'valid_until' then null else v_pre.valid_until end, '9999-12-31'::date) then
@@ -1992,9 +2065,9 @@ begin
 
     if v_id is null then
       v_number := private.next_number(p_company_id, v_branch, 'quote');
-      insert into public.sales_quotes (company_id, branch_id, number, customer_id, quote_date, valid_until, currency, price_list_id, status, invoice_discount,
+      insert into public.sales_quotes (company_id, branch_id, number, customer_id, quote_date, valid_until, currency, price_list_id, price_rate, status, invoice_discount,
                                        subtotal, discount_total, tax_total, total, notes, client_request_id, request_hash, created_by, updated_by)
-      values (p_company_id, v_branch, v_number, v_cust.id, coalesce(v_qd, (now() at time zone v_tz)::date), v_vu, v_cust.currency, v_pl, coalesce(v_status, 'draft'), v_disc,
+      values (p_company_id, v_branch, v_number, v_cust.id, coalesce(v_qd, (now() at time zone v_tz)::date), v_vu, v_cust.currency, v_pl, v_prate, coalesce(v_status, 'draft'), v_disc,
               (v_calc ->> 'subtotal')::numeric, (v_calc ->> 'discount_total')::numeric, (v_calc ->> 'tax_total')::numeric, (v_calc ->> 'total')::numeric,
               v_notes, v_req, v_hash, v_uid, v_uid)
       returning * into v_doc;
@@ -2006,7 +2079,7 @@ begin
       if v_has_lines then
         update public.sales_quotes q
            set branch_id = v_branch, customer_id = v_cust.id, quote_date = coalesce(v_qd, q.quote_date),
-               valid_until = case when p_quote ? 'valid_until' then v_vu else q.valid_until end, currency = v_cust.currency, price_list_id = v_pl,
+               valid_until = case when p_quote ? 'valid_until' then v_vu else q.valid_until end, currency = v_cust.currency, price_list_id = v_pl, price_rate = v_prate,
                status = coalesce(v_status, q.status), invoice_discount = v_disc, subtotal = (v_calc ->> 'subtotal')::numeric,
                discount_total = (v_calc ->> 'discount_total')::numeric, tax_total = (v_calc ->> 'tax_total')::numeric, total = (v_calc ->> 'total')::numeric,
                notes = case when p_quote ? 'notes' then v_notes else q.notes end, updated_at = now(), updated_by = v_uid
@@ -2117,9 +2190,9 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
-  insert into public.sales_invoices (company_id, branch_id, warehouse_id, customer_id, price_list_id, currency, invoice_discount, subtotal, discount_total, tax_total,
+  insert into public.sales_invoices (company_id, branch_id, warehouse_id, customer_id, price_list_id, currency, price_rate, invoice_discount, subtotal, discount_total, tax_total,
                                      total, status, quote_id, draft_payments, notes, created_by, updated_by)
-  values (p_company_id, v_q.branch_id, v_wh.id, v_q.customer_id, v_q.price_list_id, v_q.currency, v_q.invoice_discount, v_q.subtotal, v_q.discount_total, v_q.tax_total,
+  values (p_company_id, v_q.branch_id, v_wh.id, v_q.customer_id, v_q.price_list_id, v_q.currency, v_q.price_rate, v_q.invoice_discount, v_q.subtotal, v_q.discount_total, v_q.tax_total,
           v_q.total, 'draft', v_q.id, '[]'::jsonb, v_q.notes, v_uid, v_uid)
   returning id into v_inv;
   insert into public.sales_invoice_lines (company_id, invoice_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price, list_price, gross, discount, header_discount,

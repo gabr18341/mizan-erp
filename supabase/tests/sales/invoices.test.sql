@@ -136,6 +136,14 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 01 permissions, tables and tenant shape
+create or replace function tests.sinv_itax(r jsonb, p_item text, p_tax uuid)
+returns void language plpgsql as $$
+begin
+  perform tests.as_postgres();
+  update public.items set tax_id = p_tax where company_id = tests.tr_k(r, 'company') and id = tests.tr_k(r, p_item);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+end $$;
+
 create or replace function tests.test_sinv_01_permissions_and_shape()
 returns setof text language plpgsql as $$
 declare
@@ -287,26 +295,33 @@ begin
   o := tests.sinv_save(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 10), tests.sinv_l(a, 1, 10), tests.sinv_l(a, 1, 10)), null, '{"discount":1}'::jsonb));
   return next is((select string_agg(x ->> 'header_discount', ',' order by (x ->> 'line_no')::int) from jsonb_array_elements(o -> 'lines') x), '0.34,0.33,0.33', 'ties: the first line takes the extra cent');
   return next is((select sum((x ->> 'header_discount')::numeric) from jsonb_array_elements(o -> 'lines') x), 1::numeric, 'the shares add up to the discount');
-  -- exclusive tax is added, inclusive tax is inside
+  -- exclusive tax is added, inclusive tax is inside (the line's tax is the ITEM's tax: set on the item, the line may repeat it)
+  perform tests.sinv_itax(r, 'a', v_tx);
   o := tests.sinv_save(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 3, 10, jsonb_build_object('tax_id', v_tx)))));
   return next is((o ->> 'tax_total')::numeric, 4.5::numeric, '15% of 30 = 4.50');
   return next is((o ->> 'total')::numeric, 34.5::numeric, 'exclusive: total = 30 + 4.50');
+  perform tests.sinv_itax(r, 'a', v_ti);
   o := tests.sinv_save(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 115, jsonb_build_object('tax_id', v_ti)))));
   return next is((o -> 'lines' -> 0 ->> 'net')::numeric, 100::numeric, 'inclusive: net = 100');
   return next is((o ->> 'tax_total')::numeric, 15::numeric, '... tax 15');
   return next is((o ->> 'total')::numeric, 115::numeric, '... total 115');
   -- tax is computed on the amount after discounts
+  perform tests.sinv_itax(r, 'a', v_tx);
   o := tests.sinv_save(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 4, 10, jsonb_build_object('tax_id', v_tx, 'discount', 10))), null, '{"discount":10}'::jsonb));
   return next is((o ->> 'tax_total')::numeric, 3::numeric, '15% of (40 - 10 - 10) = 3');
   return next is((o ->> 'total')::numeric, 23::numeric, 'total = 20 + 3');
-  -- json null = no tax, an unknown tax is not found, a stopped tax is inactive
+  -- an item with no tax: absent or json null = no tax; any other tax (unknown, another company's) is not the item's tax (ruling S22)
+  perform tests.sinv_itax(r, 'a', null);
   o := tests.sinv_save(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 10, '{"tax_id":null}'::jsonb))));
-  return next is((o ->> 'tax_total')::numeric, 0::numeric, 'tax_id null = no tax');
+  return next is((o ->> 'tax_total')::numeric, 0::numeric, 'tax_id null on an item without tax = no tax');
   e := tests.sinv_serr(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 10, jsonb_build_object('tax_id', gen_random_uuid())))));
-  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"tax_id","code":"not_found"}]'::jsonb, 'an unknown tax');
+  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"tax_id","code":"not_item_tax","tax_id":null}]'::jsonb, 'an unknown tax is not the item''s');
+  -- a stopped tax of the item is inactive
+  perform tests.sinv_itax(r, 'a', v_tx);
   perform public.tax_upsert(c, jsonb_build_object('id', v_tx, 'is_active', false));
-  e := tests.sinv_serr(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 10, jsonb_build_object('tax_id', v_tx)))));
-  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"tax_id","code":"inactive"}]'::jsonb, 'a stopped tax');
+  e := tests.sinv_serr(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 10))));
+  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"tax_id","code":"inactive"}]'::jsonb, 'a stopped tax of the item');
+  perform tests.sinv_itax(r, 'a', null);
   -- the unit factor: a carton of 12
   o := tests.sinv_save(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(bi, 2, 480, jsonb_build_object('item_unit_id',
          (select id from public.item_units where company_id = c and item_id = bi and factor = 12))))));
@@ -324,7 +339,7 @@ begin
     e := tests.sinv_serr(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 10, jsonb_build_object('item_unit_id', v_u2)))));
     return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"item_unit_id","code":"not_found"}]'::jsonb, 'a foreign item unit');
     e := tests.sinv_serr(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 10, jsonb_build_object('tax_id', v_t2)))));
-    return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"tax_id","code":"not_found"}]'::jsonb, 'a foreign tax');
+    return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"tax_id","code":"not_item_tax","tax_id":null}]'::jsonb, 'a foreign tax is not the item''s');
     e := tests.sinv_serr(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 10)), null, jsonb_build_object('price_list_id', gen_random_uuid())));
     return next is(e -> 'detail' -> 'errors', '[{"field":"price_list_id","code":"not_found"}]'::jsonb, 'an unknown price list');
     e := tests.sinv_serr(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 10)), jsonb_build_array(tests.sinv_p('cash', 10, jsonb_build_object('cash_account_id', r2 ->> 'box')))));

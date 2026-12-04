@@ -658,6 +658,7 @@ erDiagram
         uuid customer_id FK
         uuid price_list_id FK
         text currency
+        numeric price_rate "سعر الدولار الذي حُلّت به أسعار القائمة المحوَّلة عند الحفظ"
         numeric exchange_rate
         date due_date
         numeric invoice_discount
