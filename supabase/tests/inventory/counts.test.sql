@@ -261,8 +261,8 @@ declare
   ci uuid := tests.tr_k(r, 'ci'); t uuid := tests.tr_k(r, 't'); w uuid := tests.tr_k(r, 'w'); w2 uuid := tests.tr_k(r, 'w2');
   k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); l1 uuid; l2 uuid; x uuid; x2 uuid; res jsonb; e jsonb;
 begin
-  l1 := tests.stk_batch(c, t, 'L1', current_date + 90);
-  l2 := tests.stk_batch(c, t, 'L2', current_date - 1);
+  l1 := tests.stk_batch(c, t, 'L1', tests.dd_today() + 90);
+  l2 := tests.stk_batch(c, t, 'L2', tests.dd_today() - 1);
   perform tests.tr_stock_a(r);
   perform tests.tr_stock(r, 'w2', 'a', 3, 14.1);
   perform tests.tr_stock(r, 'w', 'bi', 30, 2.0333);
@@ -349,7 +349,7 @@ declare
   t uuid := tests.tr_k(r, 't'); w uuid := tests.tr_k(r, 'w'); l1 uuid; l2 uuid; l3 uuid; l4 uuid; s uuid; x uuid; xs uuid; e jsonb; res jsonb; v_w text; i int;
   v_big jsonb := '[]'::jsonb;
 begin
-  l1 := tests.stk_batch(c, t, 'L1', current_date + 90);
+  l1 := tests.stk_batch(c, t, 'L1', tests.dd_today() + 90);
   l2 := tests.stk_batch(c, t, 'L2', current_date - 1);
   l3 := tests.stk_batch(c, t, 'L3', current_date + 30);
   l4 := tests.stk_batch(c, t, 'L4', current_date + 30);

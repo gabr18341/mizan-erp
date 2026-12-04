@@ -38,9 +38,15 @@
 --     batches:[{batch_id, qty}] (qty in the line's unit, the exact split, each batch capped at what was sold from it minus what came back to it: batches/exceeds_returnable
 --     {batch_id, sold, returned, returnable}; batches/sum_mismatch, not_original, duplicate, conflict with batch_id, not_tracked). The UI must ask when a line had several batches.
 --     Negative stock (ruling S25): units sold below zero are returned at the cost of the receipts that covered them (see the replay in the allocation loop); the part
---     sold from positive stock and a deficit not yet refilled keep the booked cost; the returned quantity is pro-rated by quantity over the whole corrected cost of the batch.
+--     sold from positive stock and a deficit not yet refilled keep the booked cost; a return takes the unrefilled part of the batch first (booked cost), then the refilled
+--     part (receipt cost), two half-returns = one full return (S27); the line's own earlier returns are never counted as covers; a replay only runs when a later move carries a cost
+--     difference. KNOWN LIMITATION N-4 (ruling S27, not fixed): a REVERSING inbound (auto-receive transfer, write-off reversal, another invoice's cancel, voucher cancel) posted
+--     while the item's company quantity is negative, before the receipt that refills the returned sale's deficit, takes positions of the queue the engine does not record
+--     (stock_move_costs has no covered quantity and no reversal link), so the replay credits that receipt to the wrong units. Example: sale 10 below zero (booked 100), a 5-unit
+--     transfer, receipt 10 @ 20: the return books 150, exact would be 200 (COGS ends +50, the 10 pieces are valued 150 instead of 200). The ledger invariants hold and the total
+--     cost is conserved. Exact fix = the engine records the covered quantity and a reversal link (follow-up task). Pinned by sret_20 in returns_exact.test.sql.
 --  F. Approval (return WITHOUT an invoice): sales.return.approve, approval_request_v2 context {type:'sales_return', id: the request_id, reason:
---     'return:<total>:<cash refund>:<customer>:<warehouse>:<return date>:<md5 of the lines (item, unit, qty, price, batch, total)>'}; the refusal APPROVAL_REQUIRED {reason:'no_invoice', context} names it. A holder of the permission posts
+--     'return:<total>:<cash refund>:<customer>:<warehouse>:<return date>:<md5 of the lines (item, unit, qty, price, batch, total) and of the payment rows (method, amount, refund box, its GL account)>'}; the refusal APPROVAL_REQUIRED {reason:'no_invoice', context} names it. A holder of the permission posts
 --     his own return (approved_by = himself, audit self_approved_return true); a token of the permission lets a caller without it post; a changed payload no longer matches
 --     (INVALID_APPROVER). A return with an invoice needs no approval.
 --  G. Refund: a cash or bank row is paid from a box of the return's branch (currency of the document, kind of the method; omitted box = the branch's mapped box,
@@ -211,6 +217,8 @@ create index sales_return_lines_item_idx on public.sales_return_lines (company_i
 create index sales_return_lines_unit_idx on public.sales_return_lines (company_id, item_id, item_unit_id);
 create index sales_return_lines_tax_idx on public.sales_return_lines (company_id, tax_id);
 create index sales_return_lines_batch_idx on public.sales_return_lines (company_id, item_id, batch_id);
+-- the return allocation replays an item's moves in posting order from a sale move forward: (created_at, id) is that order (stock_moves_item_date_idx is on move_date)
+create index if not exists stock_moves_item_seq_idx on public.stock_moves (company_id, item_id, created_at, id) include (qty, warehouse_id);
 
 -- ================================================================ RLS, grants, audit, guards
 do $mzsr_rls$
@@ -345,6 +353,27 @@ declare
   v_acost numeric;
   v_bq jsonb;
   v_x jsonb;
+  v_cov jsonb;
+  v_fc timestamptz;
+  v_fid uuid;
+  v_q0 numeric;
+  v_rq numeric;
+  v_rn numeric;
+  v_rc numeric;
+  v_rhi numeric;
+  v_ns int;
+  v_nseen int;
+  v_kx int;
+  v_ov numeric;
+  v_su numeric;
+  v_seg numeric;
+  v_ucost numeric;
+  v_ids uuid[];
+  v_los numeric[];
+  v_his numeric[];
+  v_cqs numeric[];
+  v_ccs numeric[];
+  mv record;
   v_bad boolean;
   a record;
   r record;
@@ -785,33 +814,85 @@ begin
           -- non-transit moves are replayed in posting order (created_at, id), the way the engine computes its quantity: the part of a sale move that went below zero
           -- takes the next free positions of the deficit queue, an inbound move into a negative balance refills the oldest open positions first (FIFO), at its
           -- own unit cost (stock_move_costs.unit_cost_base). A refilled unit costs what the covering receipt cost; the part of the sale from positive stock and any
-          -- part of the deficit not refilled yet keep the booked cost. The returned quantity is pro-rated over the batch's whole (corrected) cost by quantity.
-          -- The item rows are locked before (see lock_items above the lines), so the replay is not stale.
+          -- part of the deficit not refilled yet keep the booked cost. The item rows are locked before (see lock_items above the lines), so the replay is not stale.
+          --   * Early exit (no replay): the replay can only change a cost when a later move of the item carries a non-zero cost_diff_amount. A cover at v_c = A has
+          --     diff 0 and costs exactly the booked cost (A stays fixed while the quantity is <= 0, and a deficit stays open only while it is), so skipping is correct;
+          --     a sale that never went below zero has no range and the replay ends at once.
+          --   * Bounded window: the replay starts at the line's first sale move (positions are rebased to the open queue at that move: the deficit open before it
+          --     comes first) and stops as soon as every deficit range of the line is refilled.
+          --   * N-5: the line's own earlier returns (source_type sales_return, original_line_id = this line) still move the quantity and use up queue positions, but they are
+          --     not receipts, so they are never counted as covers of the line.
+          --   * Return order (h): a return takes the UNREFILLED part of a batch first, at the booked cost of those units, then the refilled part at the receipts' cost, so
+          --     two half-returns are the same as one full return, and a return into a partly open deficit leaves no COGS behind. The cost of the first r units of a batch is
+          --     f(r) = round(booked cost of the unrefilled part x min(r, U) / U + cost of the refilled part x max(r - U, 0) / refilled, 2), U = sold - refilled; a return takes
+          --     f(returned before + this return) - what the earlier returns booked, and a return that crosses U is posted as two moves (unrefilled, then refilled).
+          v_cov := '[]'::jsonb;
+          v_fid := null;
+          select m.created_at, m.id into v_fc, v_fid
+            from public.stock_moves m
+           where m.company_id = p_company_id and m.source_type = 'sales_invoice' and m.source_id = v_inv.id and m.source_line_id = v_ol.id and m.move_type = 'sale'
+           order by m.created_at, m.id limit 1;
+          if v_fid is not null and exists (select 1 from public.stock_moves x
+                                             join public.warehouses wh on wh.company_id = x.company_id and wh.id = x.warehouse_id and wh.kind <> 'transit'
+                                             join public.stock_move_costs kc on kc.company_id = x.company_id and kc.move_id = x.id
+                                            where x.company_id = p_company_id and x.item_id = v_ol.item_id and (x.created_at, x.id) > (v_fc, v_fid) and kc.cost_diff_amount <> 0) then
+            select coalesce(sum(x.qty), 0) into v_q0
+              from public.stock_moves x join public.warehouses wh on wh.company_id = x.company_id and wh.id = x.warehouse_id and wh.kind <> 'transit'
+             where x.company_id = p_company_id and x.item_id = v_ol.item_id and (x.created_at, x.id) < (v_fc, v_fid);
+            select count(*) into v_ns from public.stock_moves m
+             where m.company_id = p_company_id and m.source_type = 'sales_invoice' and m.source_id = v_inv.id and m.source_line_id = v_ol.id and m.move_type = 'sale';
+            v_rq := v_q0; v_rn := greatest(- v_q0, 0); v_rc := 0; v_rhi := 0; v_nseen := 0;
+            v_ids := '{}'; v_los := '{}'; v_his := '{}'; v_cqs := '{}'; v_ccs := '{}';
+            for mv in
+              select x.id, x.qty, kc.unit_cost_base as uc,
+                     (x.source_type = 'sales_invoice' and x.source_id = v_inv.id and x.source_line_id = v_ol.id and x.move_type = 'sale') as is_sale,
+                     (x.source_type = 'sales_return' and x.source_line_id in (select y.id from public.sales_return_lines y
+                                                                                where y.company_id = p_company_id and y.original_line_id = v_ol.id)) as is_own
+                from public.stock_moves x
+                join public.warehouses wh on wh.company_id = x.company_id and wh.id = x.warehouse_id and wh.kind <> 'transit'
+                left join public.stock_move_costs kc on kc.company_id = x.company_id and kc.move_id = x.id
+               where x.company_id = p_company_id and x.item_id = v_ol.item_id and (x.created_at, x.id) >= (v_fc, v_fid)
+               order by x.created_at, x.id
+            loop
+              if mv.qty < 0 then
+                v_ov := greatest(- mv.qty - greatest(v_rq, 0), 0);
+                if mv.is_sale then
+                  v_nseen := v_nseen + 1;
+                  if v_ov > 0 then
+                    v_ids := array_append(v_ids, mv.id);
+                    v_los := array_append(v_los, v_rn);
+                    v_his := array_append(v_his, v_rn + v_ov);
+                    v_cqs := array_append(v_cqs, 0::numeric);
+                    v_ccs := array_append(v_ccs, 0::numeric);
+                    v_rhi := v_rn + v_ov;
+                  end if;
+                end if;
+                v_rn := v_rn + v_ov;
+              else
+                v_ov := least(mv.qty, greatest(- v_rq, 0));
+                if v_ov > 0 then
+                  if not mv.is_own then
+                    for v_kx in 1 .. coalesce(array_length(v_ids, 1), 0) loop
+                      v_su := greatest(0, least(v_his[v_kx], v_rc + v_ov) - greatest(v_los[v_kx], v_rc));
+                      v_cqs[v_kx] := v_cqs[v_kx] + v_su;
+                      v_ccs[v_kx] := v_ccs[v_kx] + v_su * coalesce(mv.uc, 0);
+                    end loop;
+                  end if;
+                  v_rc := v_rc + v_ov;
+                end if;
+              end if;
+              v_rq := v_rq + mv.qty;
+              exit when v_nseen >= v_ns and v_rc >= v_rhi;
+            end loop;
+            v_cov := coalesce((select jsonb_agg(jsonb_build_object('id', t.i, 'q', t.q, 'c', t.c)) from unnest(v_ids, v_cqs, v_ccs) as t(i, q, c) where t.q > 0), '[]'::jsonb);
+          end if;
           v_left := v_base;
           for a in
-            select s.batch_id, s.sold_q, s.adj_k, coalesce(t.ret_q, 0) as ret_q, coalesce(t.ret_k, 0) as ret_k
-              from (with seq as (
-                      select x.id, x.qty, x.created_at, kc.unit_cost_base, coalesce(sum(x.qty) over w, 0) as qb
-                        from public.stock_moves x
-                        join public.warehouses wh on wh.company_id = x.company_id and wh.id = x.warehouse_id and wh.kind <> 'transit'
-                        left join public.stock_move_costs kc on kc.company_id = x.company_id and kc.move_id = x.id
-                       where x.company_id = p_company_id and x.item_id = v_ol.item_id
-                      window w as (order by x.created_at, x.id rows between unbounded preceding and 1 preceding)),
-                    flows as (
-                      select q.*, case when q.qty < 0 then greatest(- q.qty - greatest(q.qb, 0), 0) else 0 end as neg,
-                                  case when q.qty > 0 then least(q.qty, greatest(- q.qb, 0)) else 0 end as cov
-                        from seq q),
-                    pos as (
-                      select f.*, coalesce(sum(f.neg) over w2, 0) as nlo, coalesce(sum(f.cov) over w2, 0) as clo
-                        from flows f window w2 as (order by f.created_at, f.id rows between unbounded preceding and 1 preceding))
-                    select m.batch_id, - sum(m.qty) as sold_q,
-                           sum(- k.cost_amount - z.cov_q * (- k.cost_amount) / (- m.qty) + z.cov_cost) as adj_k
+            select s.batch_id, s.sold_q, s.bk, s.cbk, s.cq, s.cc, coalesce(t.ret_q, 0) as ret_q, coalesce(t.ret_k, 0) as ret_k
+              from (select m.batch_id, - sum(m.qty) as sold_q, sum(- k.cost_amount) as bk,
+                           sum(coalesce(c.q, 0) * (- k.cost_amount) / (- m.qty)) as cbk, sum(coalesce(c.q, 0)) as cq, sum(coalesce(c.c, 0)) as cc
                       from public.stock_moves m join public.stock_move_costs k on k.company_id = m.company_id and k.move_id = m.id
-                      join pos sm on sm.id = m.id
-                     cross join lateral (
-                       select coalesce(sum(o.ov), 0) as cov_q, coalesce(sum(o.ov * o.uc), 0) as cov_cost
-                         from (select greatest(0, least(sm.nlo + sm.neg, i.clo + i.cov) - greatest(sm.nlo, i.clo)) as ov, coalesce(i.unit_cost_base, 0) as uc
-                                 from pos i where i.cov > 0 and sm.neg > 0) o) z
+                      left join jsonb_to_recordset(v_cov) as c(id uuid, q numeric, c numeric) on c.id = m.id
                      where m.company_id = p_company_id and m.source_type = 'sales_invoice' and m.source_id = v_inv.id and m.source_line_id = v_ol.id and m.move_type = 'sale'
                      group by m.batch_id) s
               left join (select m.batch_id, sum(m.qty) as ret_q, sum(k.cost_amount) as ret_k
@@ -840,8 +921,18 @@ begin
             if v_take <= 0 then
               continue;
             end if;
-            v_acost := greatest(round(a.adj_k * (a.ret_q + v_take) / a.sold_q, 2) - a.ret_k, 0);
-            v_alloc := v_alloc || jsonb_build_object('batch_id', a.batch_id, 'base_qty', v_take, 'cost', v_acost);
+            -- the unrefilled part U of the batch goes first, then the refilled part (see the return order above)
+            v_su := a.sold_q - a.cq;
+            v_seg := least(v_take, greatest(v_su - a.ret_q, 0));
+            v_acost := greatest(round(case when v_su > 0 then (a.bk - a.cbk) * least(a.ret_q + v_take, v_su) / v_su else 0 end
+                                      + case when a.cq > 0 then a.cc * greatest(a.ret_q + v_take - v_su, 0) / a.cq else 0 end, 2) - a.ret_k, 0);
+            v_ucost := case when v_seg > 0 then least(v_acost, greatest(round(case when v_su > 0 then (a.bk - a.cbk) * (a.ret_q + v_seg) / v_su else 0 end, 2) - a.ret_k, 0)) else 0 end;
+            if v_seg > 0 then
+              v_alloc := v_alloc || jsonb_build_object('batch_id', a.batch_id, 'seg', 1, 'base_qty', v_seg, 'cost', v_ucost);
+            end if;
+            if v_take - v_seg > 0 then
+              v_alloc := v_alloc || jsonb_build_object('batch_id', a.batch_id, 'seg', 2, 'base_qty', v_take - v_seg, 'cost', v_acost - v_ucost);
+            end if;
             v_left := v_left - v_take;
           end loop;
           if v_bad then
@@ -1048,7 +1139,7 @@ begin
               || md5((select coalesce(string_agg((x ->> 'item_id') || '/' || (x ->> 'item_unit_id') || '/' || (x ->> 'qty') || '/' || (x ->> 'unit_price') || '/'
                                                  || coalesce(x ->> 'batch_id', '-') || '/' || (x ->> 'line_total'), ',' order by (x ->> 'line_no')::int), '')
                         from jsonb_array_elements(v_rows) x)
-                     || '|' || (select coalesce(string_agg((y ->> 'method') || '/' || (y ->> 'amount') || '/' || coalesce(y ->> 'account_id', '-'), ',' order by (y ->> 'line_no')::int), '')
+                     || '|' || (select coalesce(string_agg((y ->> 'method') || '/' || (y ->> 'amount') || '/' || coalesce(y ->> 'cash_account_id', '-') || '/' || coalesce(y ->> 'account_id', '-'), ',' order by (y ->> 'line_no')::int), '')
                                   from jsonb_array_elements(v_prows) y));
       v_own := private.has_permission(p_company_id, 'sales.return.approve');
       if v_own then
@@ -1082,7 +1173,7 @@ begin
               order by (e ->> 'item_id')::uuid, (e ->> 'batch_id')::uuid nulls first, (e ->> 'line_no')::int loop
       if v_has_inv then
         for a in select (x ->> 'batch_id')::uuid as batch_id, (x ->> 'base_qty')::numeric as base_qty, (x ->> 'cost')::numeric as cost
-                   from jsonb_array_elements(r.alloc) x order by (x ->> 'batch_id')::uuid nulls first loop
+                   from jsonb_array_elements(r.alloc) x order by (x ->> 'batch_id')::uuid nulls first, (x ->> 'seg')::int loop
           v_mv := private.apply_stock_move(p_company_id, v_branch, v_wh.id, r.item_id, a.batch_id, a.base_qty, null, 'sale_return', 'sales_return', v_ret_id, r.id, v_mat, a.cost);
           for v_w in select w from jsonb_array_elements(v_mv -> 'warnings') w where v_cost or w ->> 'code' <> 'ZERO_COST' loop
             v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
@@ -1165,10 +1256,12 @@ begin
     'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'original_line_id', l.original_line_id, 'item_id', l.item_id, 'qty', l.qty,
                        'base_qty', l.base_qty, 'unit_price', l.unit_price, 'net', l.net, 'tax_amount', l.tax_amount, 'line_total', l.line_total) order by l.line_no), '[]'::jsonb)
                 from public.sales_return_lines l where l.company_id = p_company_id and l.return_id = v_ret.id),
-    'batches', (select coalesce(jsonb_agg(jsonb_build_object('line_no', l.line_no, 'batch_id', m.batch_id, 'base_qty', m.qty) order by l.line_no, bt.expiry_date nulls last, bt.batch_no), '[]'::jsonb)
-                  from public.stock_moves m join public.sales_return_lines l on l.company_id = m.company_id and l.id = m.source_line_id
-                  join public.batches bt on bt.company_id = m.company_id and bt.item_id = m.item_id and bt.id = m.batch_id
-                 where m.company_id = p_company_id and m.source_type = 'sales_return' and m.source_id = v_ret.id and m.batch_id is not null),
+    'batches', (select coalesce(jsonb_agg(jsonb_build_object('line_no', g.line_no, 'batch_id', g.batch_id, 'base_qty', g.q) order by g.line_no, g.expiry_date nulls last, g.batch_no), '[]'::jsonb)
+                  from (select l.line_no, m.batch_id, bt.expiry_date, bt.batch_no, sum(m.qty) as q
+                          from public.stock_moves m join public.sales_return_lines l on l.company_id = m.company_id and l.id = m.source_line_id
+                          join public.batches bt on bt.company_id = m.company_id and bt.item_id = m.item_id and bt.id = m.batch_id
+                         where m.company_id = p_company_id and m.source_type = 'sales_return' and m.source_id = v_ret.id and m.batch_id is not null
+                         group by l.line_no, m.batch_id, bt.expiry_date, bt.batch_no) g),
     'payments', (select coalesce(jsonb_agg(jsonb_build_object('line_no', x.line_no, 'method', x.method, 'cash_account_id', x.cash_account_id, 'currency', x.currency,
                        'amount', x.amount, 'rate', x.rate, 'amount_base', x.amount_base) order by x.line_no), '[]'::jsonb)
                    from public.document_payments x where x.company_id = p_company_id and x.document_type = 'sales_return' and x.document_id = v_ret.id),
