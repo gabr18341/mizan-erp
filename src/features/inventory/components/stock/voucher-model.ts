@@ -239,3 +239,14 @@ export function planMessages(plan: VoucherErrorPlan, say: (m: Msg) => string): V
     ...(plan.quiet ? { quiet: plan.quiet } : {}),
   };
 }
+
+/**
+ * What the post dialog lists under its banner: the header refusals (warehouse, reason, note: the editor marks them too when it is open)
+ * and then one «line n: …» sentence per refused line. A refusal that names only a header field is never left as the generic banner alone.
+ */
+export function dialogRefusals(view: Pick<VoucherErrorsView, "fields" | "lines">, lineLabel: (n: number) => string): string[] {
+  return [
+    ...Object.values(view.fields),
+    ...Object.entries(view.lines).map(([n, text]) => `${lineLabel(Number(n))}: ${text}`),
+  ];
+}

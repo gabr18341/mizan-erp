@@ -794,7 +794,6 @@
         "edit": "Edit",
         "stop": "Stop",
         "restart": "Restart",
-        "addTitle": "New reason",
         "editTitle": "Edit the reason",
         "nameAr": "Name in Arabic",
         "nameEn": "Name in English (optional)",
@@ -804,7 +803,9 @@
         "directionFixed": "A reason's kind cannot change once created.",
         "saved": "The reason was saved.",
         "stopped": "The reason was stopped.",
-        "restarted": "The reason was restarted."
+        "restarted": "The reason was restarted.",
+        "addTitleIssue": "New issue reason",
+        "addTitleReceipt": "New receipt reason"
       }
     },
     "inventoryDesc": "Who sees cost and manages items and prices in your company, and whether stock may go below zero."
@@ -2147,11 +2148,12 @@
         },
         "columns": {
           "number": "Number",
-          "date": "Date",
           "warehouse": "Warehouse",
           "reason": "Reason",
           "status": "Status",
-          "totalCost": "Total cost"
+          "totalCost": "Total cost",
+          "created": "Created",
+          "posted": "Posted"
         },
         "reason": "Reason",
         "chooseReason": "Choose the reason",
@@ -2190,10 +2192,11 @@
         "facts": {
           "warehouse": "Warehouse",
           "reason": "Reason",
-          "date": "Date",
           "note": "Note",
           "cancelReason": "Cancellation reason",
-          "totalCost": "Total cost"
+          "totalCost": "Total cost",
+          "created": "Created",
+          "posted": "Posted"
         },
         "issue": {
           "title": "Issue vouchers",
@@ -2214,6 +2217,10 @@
           "post": "Post the receipt voucher",
           "postTitle": "Post the receipt voucher",
           "postConfirm": "These quantities enter the warehouse now and an accounting entry is made on the reason's account. The voucher cannot be deleted once posted."
+        },
+        "filter": {
+          "warehouse": "Warehouse",
+          "allWarehouses": "All warehouses"
         }
       }
     }

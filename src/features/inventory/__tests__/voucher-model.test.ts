@@ -3,7 +3,7 @@ import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
 import { fail } from "@/lib/actions/result";
 import {
-  costColumnShown, entryCost, HEADER_ERRORS, LINE_ERRORS, mulRound, planMessages, VOUCHER_MESSAGE_KEYS, voucherErrorPlan, voucherLinePayloads, voucherSignature,
+  costColumnShown, dialogRefusals, entryCost, HEADER_ERRORS, LINE_ERRORS, mulRound, planMessages, VOUCHER_MESSAGE_KEYS, voucherErrorPlan, voucherLinePayloads, voucherSignature,
 } from "../components/stock/voucher-model";
 import type { PlanCtx, VoucherLineDraft } from "../components/stock/voucher-model";
 
@@ -173,5 +173,48 @@ describe("every message the plan can produce exists, in Arabic and in English", 
   it("the Arabic sentences are not codes: no latin snake_case words leak into them", () => {
     const arErrors = ar.errors as unknown;
     for (const k of VOUCHER_MESSAGE_KEYS) expect(String(get(arErrors, k))).not.toMatch(/[a-z]+_[a-z_]+/);
+  });
+});
+
+describe("every refusal of posting (sv-a-report §4) reaches the dialog as its own plain sentence", () => {
+  const ctx: PlanCtx = { costVisible: true, itemNames: { i1: "سكر" }, lines: [{ itemId: "i1", batchId: "" }], day: (d) => d };
+  const say = (loc: { errors: unknown }, m: { key: string; values?: Record<string, string | number> }) => String(get(loc.errors, m.key) ?? `MISSING:${m.key}`);
+  const GENERIC = new Set(["VALIDATION_FAILED", "voucher.internal", "voucher.fixLines"]);
+  // [name, result]: each post-time code of the contract
+  const CASES: [string, Parameters<typeof fail>[0], unknown][] = [
+    ["reason_id/account_not_mapped", "VALIDATION_FAILED", { errors: [{ field: "reason_id", code: "account_not_mapped" }] }],
+    ["reason_id/account_invalid", "VALIDATION_FAILED", { errors: [{ field: "reason_id", code: "account_invalid" }] }],
+    ["reason_id/inactive", "VALIDATION_FAILED", { errors: [{ field: "reason_id", code: "inactive" }] }],
+    ["warehouse_id/inactive", "VALIDATION_FAILED", { errors: [{ field: "warehouse_id", code: "inactive" }] }],
+    ["warehouse_id/inactive (engine shape)", "VALIDATION_FAILED", { errors: [{ field: "warehouse_id", code: "inactive", warehouse_id: "w1" }] }],
+    ["warehouse_id/transit", "VALIDATION_FAILED", { errors: [{ field: "warehouse_id", code: "transit", warehouse_id: "w1" }] }],
+    ["request_id/conflict", "VALIDATION_FAILED", { errors: [{ field: "request_id", code: "conflict" }] }],
+    ["unit_cost/cost_required", "VALIDATION_FAILED", { errors: [{ line: 1, field: "unit_cost", code: "cost_required", item_id: "i1" }] }],
+    ["expiry_date/conflict", "VALIDATION_FAILED", { errors: [{ line: 1, field: "expiry_date", code: "conflict" }] }],
+    ["INSUFFICIENT_STOCK", "INSUFFICIENT_STOCK", { item_id: "i1", available: "1", requested: "2" }],
+    ["EXPIRED_BATCH", "EXPIRED_BATCH", { batch_id: "b", expiry_date: "2026-10-01" }],
+    ["PERIOD_CLOSED", "PERIOD_CLOSED", { date: "2026-11-30" }],
+    ["INSUFFICIENT_PERMISSION post", "INSUFFICIENT_PERMISSION", { permission: "inventory.voucher.post" }],
+    ["BRANCH_OUT_OF_SCOPE", "BRANCH_OUT_OF_SCOPE", undefined],
+    ["NOT_FOUND", "NOT_FOUND", undefined],
+    ["DUPLICATE request_id", "DUPLICATE", { field: "request_id" }],
+  ];
+  for (const [name, code, detail] of CASES) {
+    for (const [lang, loc] of [["ar", ar], ["en", en]] as const) {
+      it(`${name} (${lang}): a specific sentence, never blank, never generic alone`, () => {
+        const plan = voucherErrorPlan(fail(code, detail), ctx);
+        const view = planMessages(plan, (m) => say(loc, m));
+        const shown = [view.form ?? "", ...dialogRefusals(view, (n) => `#${n}`)].filter(Boolean);
+        expect(shown.length).toBeGreaterThan(0);
+        expect(shown.join(" ")).not.toContain("MISSING:");
+        // the specific sentence: either a field/line message, or a banner that is not one of the generic ones
+        const specific = Object.keys(plan.fields).length > 0 || Object.keys(plan.lines).length > 0 || (plan.form !== null && !GENERIC.has(plan.form.key));
+        expect(specific).toBe(true);
+      });
+    }
+  }
+  it("a refused reason or warehouse is listed in the dialog even when it is the only refusal", () => {
+    const view = planMessages(voucherErrorPlan(fail("VALIDATION_FAILED", { errors: [{ field: "reason_id", code: "account_not_mapped" }] }), ctx), (m) => say(ar, m));
+    expect(dialogRefusals(view, (n) => `السطر ${n}`)).toEqual([ar.errors.voucher.header.reason_id.account_not_mapped]);
   });
 });

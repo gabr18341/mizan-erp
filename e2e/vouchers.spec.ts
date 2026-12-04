@@ -18,7 +18,7 @@ test.describe("vouchers: lists", () => {
     test(`${dir}: number, date, warehouse, reason, status; tabs; a button to a new voucher`, async ({ page }) => {
       await page.goto(`${P}/${route}`);
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-      for (const h of ["الرقم", "التاريخ", "المخزن", "السبب", "الحالة"]) await expect(page.getByRole("columnheader", { name: h })).toBeVisible();
+      for (const h of ["الرقم", "تاريخ الإنشاء", "تاريخ الترحيل", "المخزن", "السبب", "الحالة"]) await expect(page.getByRole("columnheader", { name: h })).toBeVisible();
       const n = dir === "issue" ? "ISS" : "RCT";
       await expect(page.getByTestId(`voucher-${n}-MAIN-0003`)).toBeVisible();
       await expect(page.getByRole("row", { name: new RegExp(`${n}-MAIN-0003.*مسودة`) })).toBeVisible();
@@ -37,6 +37,15 @@ test.describe("vouchers: lists", () => {
     await expect(page.getByTestId("voucher-RCT-MAIN-0002").or(page.getByText("لا يوجد")).first()).toBeAttached();
     await expect(page.getByRole("columnheader", { name: "إجمالي التكلفة" })).toHaveCount(0);
     expect(await page.locator("main").innerText()).not.toMatch(/84,?500/);
+  });
+
+  test("the warehouse filter is offered and keeps the tab", async ({ page }) => {
+    await page.goto(`${P}/issue-vouchers?tab=all`);
+    const filter = page.getByLabel("المخزن", { exact: true });
+    await expect(filter).toContainText("كل المخازن");
+    await expect(filter).toContainText("مخزن الخلف");
+    // a draft shows no posting date, a posted voucher shows both
+    await expect(page.getByRole("row", { name: /ISS-MAIN-0003/ })).toContainText("—");
   });
 
   test("an empty list says so", async ({ page }) => {
@@ -126,6 +135,20 @@ test.describe("vouchers: one voucher", () => {
     await expect(page.getByRole("dialog")).toContainText("01/10/2026");
   });
 
+  test("posting refused for the header (reason without an account, account no longer usable, warehouse stopped): the dialog says which, in plain Arabic", async ({ page }) => {
+    const cases: [string, RegExp][] = [
+      ["postreason", /هذا السبب غير مربوط بحساب، فلا يُرحَّل به إذن/],
+      ["postaccount", /حساب هذا السبب لم يعد صالحاً|لم يعد صالح/],
+      ["postwarehouse", /هذا المخزن موقوف — اختر مخزناً نشطاً أو أعد تفعيله/],
+    ];
+    for (const [error, text] of cases) {
+      await page.goto(`${P}/issue-voucher-draft?error=${error}`);
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toContainText(text);
+      expect(await dialog.innerText()).not.toMatch(/account_not_mapped|account_invalid|inactive/);
+    }
+  });
+
   test("a member without inventory.voucher.post sees no post button on a draft", async ({ page }) => {
     await page.goto(`${P}/issue-voucher-draft?post=off`);
     await expect(page.getByRole("button", { name: "احفظ المسودة" })).toBeVisible();
@@ -171,7 +194,7 @@ test.describe("vouchers: reasons in the inventory settings", () => {
 
   test("adding: the account list is the helpful filter and the hint says what it excludes", async ({ page }) => {
     await page.goto(`${SETTINGS}?reasonDialog=new`);
-    const dialog = page.getByRole("dialog", { name: "سبب جديد" });
+    const dialog = page.getByRole("dialog", { name: "سبب صرف جديد" });
     await expect(dialog.getByLabel("الاسم بالعربية")).toBeVisible();
     await expect(dialog.getByLabel("الاسم بالإنجليزية (اختياري)")).toBeVisible();
     await expect(dialog.getByLabel("الحساب المقابل")).toContainText("5330");

@@ -23,9 +23,15 @@ export async function VoucherListPage({ companyId, sp, direction }: { companyId:
   const loaded = await stockCtx(companyId, sp, "vouchers");
   if (!loaded) return <NoPermission />;
   const tab = tabOf(sp, ["drafts", "posted", "all"] as const, "drafts");
-  const res = await stockService.vouchers(companyId, { direction, status: TAB_STATUS[tab], branchId: loaded.ctx.branch ?? undefined, limit: STOCK_LIST_CAP });
+  const w = Array.isArray(sp.warehouse) ? sp.warehouse[0] : sp.warehouse;
+  const [res, warehouses] = await Promise.all([
+    stockService.vouchers(companyId, { direction, status: TAB_STATUS[tab], branchId: loaded.ctx.branch ?? undefined, warehouseId: w && isUuid(w) ? w : undefined, limit: STOCK_LIST_CAP }),
+    stockService.warehouses(companyId),
+  ]);
   if (!res.ok) return refused(res);
-  return <VoucherListView ctx={loaded.ctx} direction={direction} list={res.data} tab={tab} />;
+  // the filter offers the warehouses of the current branch (all of them when none is chosen)
+  const offered = warehouses.filter((x) => !loaded.ctx.branch || x.branchId === loaded.ctx.branch);
+  return <VoucherListView ctx={loaded.ctx} direction={direction} list={res.data} tab={tab} warehouses={offered} warehouseId={w && isUuid(w) ? w : ""} />;
 }
 
 export async function VoucherNewPage({ companyId, sp, direction }: { companyId: string; sp: Sp; direction: VoucherDirection }) {

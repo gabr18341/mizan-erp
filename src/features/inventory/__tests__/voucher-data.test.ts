@@ -162,3 +162,41 @@ describe("the readers never let a cost key through without cost_visible", () => 
     expect(b.isActive).toBe(false);
   });
 });
+
+describe("the cost surface: stockRepo.hasPermission and stockService.itemAverageCost", () => {
+  it("hasPermission asks my_effective_permissions for the company and looks for the exact key", async () => {
+    db.rpc.mockResolvedValue({ data: { permissions: ["inventory.voucher", "inventory.cost.view"] }, error: null });
+    expect(await stockRepo.hasPermission(C, "inventory.cost.view")).toBe(true);
+    expect(db.rpc).toHaveBeenLastCalledWith("my_effective_permissions", { p_company_id: C });
+    expect(await stockRepo.hasPermission(C, "inventory.cost")).toBe(false);
+    db.rpc.mockResolvedValue({ data: { permissions: [] }, error: null });
+    expect(await stockRepo.hasPermission(C, "inventory.cost.view")).toBe(false);
+    db.rpc.mockResolvedValue({ data: null, error: null });
+    expect(await stockRepo.hasPermission(C, "inventory.cost.view")).toBe(false);
+  });
+  it("hasPermission never answers true on a failed read (the read error is thrown)", async () => {
+    db.rpc.mockResolvedValue({ data: null, error: { message: "NOT_A_MEMBER", code: "P0001" } });
+    await expect(stockRepo.hasPermission(C, "inventory.cost.view")).rejects.toBeDefined();
+  });
+
+  const inv = (costs: Map<string, { avg: string; last: string | null }>) => ({ itemCosts: vi.fn(async () => costs) }) as unknown as InventoryRepo & { itemCosts: ReturnType<typeof vi.fn> };
+  const stockRepoWith = (has: boolean) => ({ hasPermission: vi.fn(async () => has) }) as unknown as StockRepo & { hasPermission: ReturnType<typeof vi.fn> };
+
+  it("without inventory.cost.view: refused as cost_restricted, and the costs are never read", async () => {
+    const i = inv(new Map([[I, { avg: "1850", last: "1900" }]]));
+    const res = await makeStockService(stockRepoWith(false), i).itemAverageCost(C, I);
+    expect(res).toEqual({ ok: false, code: "INSUFFICIENT_PERMISSION", detail: { code: "cost_restricted" } });
+    expect(i.itemCosts).not.toHaveBeenCalled();
+  });
+  it("a holder gets the average per base unit; an item with no known cost gets null (average 0 and no last cost)", async () => {
+    const costs = new Map([[I, { avg: "1850", last: "1900" }], [W, { avg: "0", last: null }]]);
+    const svcH = makeStockService(stockRepoWith(true), inv(costs));
+    expect(await svcH.itemAverageCost(C, I)).toMatchObject({ ok: true, data: { avgCostBase: "1850" } });
+    expect(await svcH.itemAverageCost(C, W)).toMatchObject({ ok: true, data: { avgCostBase: null } });
+  });
+  it("an item id of another company has no cost row under RLS: null, never a figure", async () => {
+    const i = inv(new Map());
+    expect(await makeStockService(stockRepoWith(true), i).itemAverageCost(C, R)).toMatchObject({ ok: true, data: { avgCostBase: null } });
+    expect(i.itemCosts).toHaveBeenCalledWith(C, [R]);
+  });
+});

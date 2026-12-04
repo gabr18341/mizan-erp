@@ -16,6 +16,7 @@ import { cancelVoucherAction, postVoucherAction } from "../../actions";
 import { DocWarnings, isConflict, useIntentKey } from "./doc-client";
 import { useDraftDirty } from "./DraftScope";
 import { useVoucherErrors } from "./voucher-client";
+import { dialogRefusals } from "./voucher-model";
 
 /**
  * Draft: carry out (post) or cancel. Posting is for a member with inventory.voucher.post (`canPost`, his EFFECTIVE permission: the owner may
@@ -38,7 +39,7 @@ export function VoucherActions({ companyId, doc, lines, canDraft, canPost, costV
   const voucherErrors = useVoucherErrors({ costVisible });
   const postIntent = useIntentKey();
   const planCtx = { itemNames: Object.fromEntries(lines.map((l) => [l.itemId, l.itemName])), lines: lines.map((l) => ({ itemId: l.itemId, batchId: l.batchId })) };
-  const lineList = (m: Record<number, string>) => Object.entries(m).map(([n, text]) => `${t("lineN", { n })}: ${text}`);
+  const refusals = (v: { fields: Record<string, string>; lines: Record<number, string> }) => dialogRefusals(v, (n) => t("lineN", { n }));
   const [dialog, setDialog] = useState<"post" | "cancel" | null>(preview?.error ? "post" : null);
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
@@ -46,7 +47,7 @@ export function VoucherActions({ companyId, doc, lines, canDraft, canPost, costV
   const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(preview?.error ? voucherErrors(preview.error, planCtx).form : null);
   const [lineErrors, setLineErrors] = useState<string[]>(
-    preview?.error ? lineList(voucherErrors(preview.error, planCtx).lines) : [],
+    preview?.error ? refusals(voucherErrors(preview.error, planCtx)) : [],
   );
   const [notice, setNotice] = useState<string | null>(preview?.quiet ? t("changedMeanwhile") : null);
   const [done, setDone] = useState<{ text: string; data?: unknown; warnings?: Warning[] } | null>(
@@ -69,7 +70,7 @@ export function VoucherActions({ companyId, doc, lines, canDraft, canPost, costV
         if (plan.quiet) { setDialog(null); setNotice(t("changedMeanwhile")); router.refresh(); return; }
         // the reasons the posting was refused are shown with their lines named (the dialog shows the lines)
         setError(plan.form);
-        setLineErrors(lineList(plan.lines));
+        setLineErrors(refusals(plan));
         return;
       }
       if (!res) { setError(plan.form); return; }

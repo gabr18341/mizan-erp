@@ -23,6 +23,9 @@ function refusal(name: string): ActionResult<never> | undefined {
     case "period": return fail("PERIOD_CLOSED", { date: "2026-11-30" });
     case "nopost": return fail("INSUFFICIENT_PERMISSION", { permission: "inventory.voucher.post" });
     case "cost": return fail("VALIDATION_FAILED", { errors: [{ line: 1, field: "unit_cost", code: "cost_required", item_id: I.sugar }] });
+    case "postreason": return fail("VALIDATION_FAILED", { errors: [{ field: "reason_id", code: "account_not_mapped" }] });
+    case "postaccount": return fail("VALIDATION_FAILED", { errors: [{ field: "reason_id", code: "account_invalid" }] });
+    case "postwarehouse": return fail("VALIDATION_FAILED", { errors: [{ field: "warehouse_id", code: "inactive", warehouse_id: W.main }] });
     case "expired": return fail("EXPIRED_BATCH", { batch_id: BT.milkA, expiry_date: "2026-10-01" });
     default: return undefined;
   }
@@ -41,7 +44,7 @@ export function voucherScreens(ctx: StockCtx, sp: Sp, direction: VoucherDirectio
     const lines = doc.lines.map((l) => ({ itemId: l.itemId, batchId: l.batchId ?? "" }));
     const view = err ? planMessages(voucherErrorPlan(err, { costVisible, itemNames, lines, day: isoToDisplay }), (m) => te(m.key, m.values)) : undefined;
     const tab: VoucherTab = sp.tab === "drafts" || sp.tab === "posted" ? sp.tab : "all";
-    if (kind === "list") return VoucherListView({ ctx, direction, list: sp.empty === "1" ? { rows: [], hasMore: false, costVisible } : sampleVoucherList(direction, costVisible), tab });
+    if (kind === "list") return VoucherListView({ ctx, direction, list: sp.empty === "1" ? { rows: [], hasMore: false, costVisible } : sampleVoucherList(direction, costVisible), tab, warehouses: sampleWarehouses, warehouseId: typeof sp.warehouse === "string" ? sp.warehouse : "" });
     if (kind === "new") {
       const first = mine.find((r) => r.isActive && r.usable);
       return VoucherNewView({

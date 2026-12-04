@@ -19,9 +19,10 @@ import type { VoucherDetail, VoucherDirection, VoucherList, VoucherReason, Vouch
 import { DraftSavedNotice, DraftScope } from "./DraftScope";
 import { VoucherActions } from "./VoucherActions";
 import { VoucherEditor } from "./VoucherEditor";
+import { VoucherWarehouseFilter } from "./VoucherWarehouseFilter";
 import type { VoucherDraftValues } from "./VoucherEditor";
 import { STOCK_LIST_CAP, listIsCapped } from "./stock-model";
-import { fmtDay, fmtNum, unbroken } from "./stock-format";
+import { fmtDay, fmtNum, nameOf, unbroken } from "./stock-format";
 import { base, covers, step, withBranch, words } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { batchLabel, toVoucherEditorLines } from "./voucher-lines";
@@ -49,19 +50,26 @@ async function introOf(direction: VoucherDirection, costVisible: boolean): Promi
 }
 
 // ====================================================================== list
-export async function VoucherListView({ ctx, direction, list, tab }: { ctx: StockCtx; direction: VoucherDirection; list: VoucherList; tab: VoucherTab }) {
+export async function VoucherListView({ ctx, direction, list, tab, warehouses = [], warehouseId = "" }: {
+  ctx: StockCtx; direction: VoucherDirection; list: VoucherList; tab: VoucherTab; warehouses?: WarehouseOption[]; warehouseId?: string;
+}) {
   const [t, { locale, tc }, intro] = await Promise.all([getTranslations("inventory.stock.vouchers"), words(), introOf(direction, list.costVisible)]);
   const path = voucherPath(direction);
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t(`${direction}.title`)} intro={intro}
         actions={ctx.can.voucher ? <Button variant="primary" href={base(ctx, `${path}/new`)}>{t(`${direction}.new`)}</Button> : undefined} />
-      <Tabs label={t("tabs.label")} active={tab} items={(["drafts", "posted", "all"] as const).map((id) => ({ id, label: t(`tabs.${id}`), href: hrefWithBranch(`/${ctx.companyId}/inventory/${path}?tab=${id}`, ctx.branch) }))} />
+      <Tabs label={t("tabs.label")} active={tab} items={(["drafts", "posted", "all"] as const).map((id) => ({ id, label: t(`tabs.${id}`), href: hrefWithBranch(`/${ctx.companyId}/inventory/${path}?tab=${id}${warehouseId ? `&warehouse=${warehouseId}` : ""}`, ctx.branch) }))} />
+      {warehouses.length > 1 ? (
+        <VoucherWarehouseFilter label={t("filter.warehouse")} allLabel={t("filter.allWarehouses")} companyId={ctx.companyId} path={path} tab={tab} branch={ctx.branch} value={warehouseId}
+          options={warehouses.map((w) => ({ value: w.id, label: nameOf(w, locale) }))} />
+      ) : null}
       <Card>
         {list.rows.length === 0 ? <EmptyState>{tc("empty")}</EmptyState> : (
           <DataTable label={t(`${direction}.title`)} rows={list.rows} rowKey={(r) => r.id} columns={[
             { key: "number", header: t("columns.number"), kind: "name", cell: (r) => <Link href={base(ctx, `${path}/${r.id}`)}>{r.number}</Link>, cellTestId: (r) => `voucher-${r.number}` },
-            { key: "date", header: t("columns.date"), cell: (r) => fmtDay(r.postedAt ?? r.createdAt) },
+            { key: "created", header: t("columns.created"), cell: (r) => fmtDay(r.createdAt) },
+            { key: "posted", header: t("columns.posted"), cell: (r) => (r.postedAt ? fmtDay(r.postedAt) : "—") },
             { key: "warehouse", header: t("columns.warehouse"), cell: (r) => r.warehouseNameAr },
             { key: "reason", header: t("columns.reason"), cell: (r) => (locale === "en" && r.reasonNameEn ? r.reasonNameEn : r.reasonNameAr) },
             { key: "status", header: t("columns.status"), cell: (r) => <StatusBadge tone={TONE[r.status]}>{t(`status.${r.status}`)}</StatusBadge> },
@@ -136,7 +144,8 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
         meta={[
           { term: t("facts.warehouse"), value: warehouse },
           { term: t("facts.reason"), value: reason },
-          { term: t("facts.date"), value: fmtDay(doc.postedAt ?? doc.createdAt) },
+          { term: t("facts.created"), value: fmtDay(doc.createdAt) },
+          ...(doc.postedAt ? [{ term: t("facts.posted"), value: fmtDay(doc.postedAt) }] : []),
           ...(doc.note ? [{ term: t("facts.note"), value: doc.note }] : []),
           ...(doc.cancelReason ? [{ term: t("facts.cancelReason"), value: doc.cancelReason }] : []),
           ...(doc.costVisible && posted && doc.totalCost ? [{ term: t("facts.totalCost"), value: <bdi dir="ltr">{fmtNum(doc.totalCost)}</bdi> }] : []),

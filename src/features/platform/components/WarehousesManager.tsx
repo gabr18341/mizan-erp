@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useReducer, useState } from "react";
 import type { FormEvent } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -17,6 +17,7 @@ import { EmptyState, LiveStatus } from "@/components/ui/states";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
+import { NO_REFUSAL, rowRefusalReducer } from "@/lib/hooks/row-refusal";
 import type { ActionResult } from "@/lib/actions/result";
 import type { BranchRow, WarehouseRow } from "@/types/platform";
 import { upsertWarehouseAction } from "../actions";
@@ -40,9 +41,9 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   const t = useTranslations("inventory.warehouses");
   const locale = useLocale();
   const router = useRouter();
-  const { message } = useErrorMessages();
+  const { message, network } = useErrorMessages();
   const rowForm = useActionForm(upsertWarehouseAction);
-  const [rowResult, setRowResult] = useState<ActionResult<unknown> | undefined>(preview?.rowError);
+  const [row, dispatch] = useReducer(rowRefusalReducer, preview?.rowError ? { refused: preview.rowError, offline: false } : NO_REFUSAL);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(() => {
     if (preview?.adding && defaultBranch) return { kind: "new", branchId: defaultBranch };
@@ -56,17 +57,17 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   const canAdd = canManage && activeBranches.length > 0;
   // with no warehouse at all the empty state carries the one add button (M1: never two)
   const emptyCompany = warehouses.length === 0 && !current;
-  const rowError = rowResult ? message(rowResult) : rowForm.error;
+  const rowError = row.offline ? network : message(row.refused ?? undefined);
 
   async function patch(w: WarehouseRow, body: { isActive?: boolean; isDefaultSales?: boolean }, done: string) {
     setNotice(null);
-    setRowResult(undefined);
+    dispatch({ type: "start" });
     const res = await rowForm.submit({ companyId, id: w.id, ...body });
-    setRowResult(res);
+    dispatch({ type: "done", result: res });
     if (res?.ok) { setNotice(done); router.refresh(); }
   }
 
-  const startAdd = (branchId: string) => { setNotice(null); setRowResult(undefined); setEditing({ kind: "new", branchId }); };
+  const startAdd = (branchId: string) => { setNotice(null); dispatch({ type: "start" }); setEditing({ kind: "new", branchId }); };
   const nameOfWarehouse = (w: WarehouseRow) => (locale === "en" && w.nameEn ? w.nameEn : w.nameAr);
 
   return (
@@ -107,7 +108,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
                     key: "actions", header: t("actions"), kind: "actions", hidden: !canManage,
                     cell: (w) => (
                       <>
-                        <Button variant="ghost" onClick={() => { setNotice(null); setRowResult(undefined); setEditing({ kind: "edit", row: w }); }}>{t("edit")}<SrOnly> {w.nameAr}</SrOnly></Button>
+                        <Button variant="ghost" onClick={() => { setNotice(null); dispatch({ type: "start" }); setEditing({ kind: "edit", row: w }); }}>{t("edit")}<SrOnly> {w.nameAr}</SrOnly></Button>
                         {w.isActive && !w.isDefaultSales ? (
                           <Button variant="ghost" disabled={rowForm.pending} onClick={() => patch(w, { isDefaultSales: true }, t("madeDefault", { name: nameOfWarehouse(w) }))}>
                             {t("setDefault")}<SrOnly> {w.nameAr}</SrOnly>
@@ -130,7 +131,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
           key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.branchId}` : editing.row.id}
           companyId={companyId} editing={editing} branches={activeBranches} branchName={branchName} preview={preview}
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); setRowResult(undefined); setNotice(t("saved")); router.refresh(); }}
+          onSaved={() => { setEditing(null); dispatch({ type: "start" }); setNotice(t("saved")); router.refresh(); }}
         />
       ) : null}
     </Stack>

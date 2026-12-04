@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useReducer, useState } from "react";
 import type { FormEvent } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -18,6 +18,7 @@ import { Tag } from "@/components/ui/Tag";
 import { Heading, SrOnly, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
+import { NO_REFUSAL, rowRefusalReducer } from "@/lib/hooks/row-refusal";
 import type { ActionResult } from "@/lib/actions/result";
 import type { VoucherDirection, VoucherReason } from "@/types/voucher";
 import { saveVoucherReasonAction } from "../../actions";
@@ -39,9 +40,9 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
   const t = useTranslations("settings.inventory.reasons");
   const locale = useLocale();
   const router = useRouter();
-  const { message } = useErrorMessages();
+  const { message, network } = useErrorMessages();
   const rowForm = useActionForm(saveVoucherReasonAction);
-  const [rowResult, setRowResult] = useState<ActionResult<unknown> | undefined>(preview?.rowError);
+  const [row, dispatch] = useReducer(rowRefusalReducer, preview?.rowError ? { refused: preview.rowError, offline: false } : NO_REFUSAL);
   const [status, setStatus] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(() => {
     if (preview?.adding) return { kind: "new", direction: preview.adding };
@@ -51,12 +52,12 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
   const name = (r: { nameAr: string; nameEn: string | null }) => (locale === "en" && r.nameEn ? r.nameEn : r.nameAr);
   const accountName = (r: VoucherReason) => (r.accountCode ? `${r.accountCode} — ${(locale === "en" && r.accountNameEn ? r.accountNameEn : r.accountNameAr) ?? ""}` : "");
   // a refusal of a row action stays until a LATER action succeeds or starts (never next to its own success)
-  const rowError = rowResult ? message(rowResult) : rowForm.error;
+  const rowError = row.offline ? network : message(row.refused ?? undefined);
 
   async function toggle(r: VoucherReason) {
-    setStatus(null); setRowResult(undefined);
+    setStatus(null); dispatch({ type: "start" });
     const res = await rowForm.submit({ companyId, id: r.id, isActive: !r.isActive });
-    setRowResult(res);
+    dispatch({ type: "done", result: res });
     if (res?.ok) { setStatus(r.isActive ? t("stopped") : t("restarted")); router.refresh(); }
   }
 
@@ -92,21 +93,21 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
                       key: "actions", header: t("columns.actions"), kind: "actions", hidden: !canManage,
                       cell: (r) => (
                         <>
-                          <Button variant="ghost" onClick={() => { setStatus(null); setRowResult(undefined); setEditing({ kind: "edit", row: r }); }}>{t("edit")}<SrOnly> {r.nameAr}</SrOnly></Button>
+                          <Button variant="ghost" onClick={() => { setStatus(null); dispatch({ type: "start" }); setEditing({ kind: "edit", row: r }); }}>{t("edit")}<SrOnly> {r.nameAr}</SrOnly></Button>
                           <Button variant="ghost" disabled={rowForm.pending} onClick={() => void toggle(r)}>{r.isActive ? t("stop") : t("restart")}<SrOnly> {r.nameAr}</SrOnly></Button>
                         </>
                       ),
                     },
                   ]} />
               )}
-              {canManage ? <div><Button onClick={() => { setStatus(null); setRowResult(undefined); setEditing({ kind: "new", direction: dir }); }}>{t("add")}<SrOnly> — {t(dir)}</SrOnly></Button></div> : null}
+              {canManage ? <div><Button onClick={() => { setStatus(null); dispatch({ type: "start" }); setEditing({ kind: "new", direction: dir }); }}>{t("add")}<SrOnly> — {t(dir)}</SrOnly></Button></div> : null}
             </Stack>
           </Card>
         );
       })}
       {canManage ? (
         <ReasonDialog key={editing === null ? "closed" : editing.kind === "new" ? `new-${editing.direction}` : editing.row.id} companyId={companyId} editing={editing} accounts={accounts} preview={preview}
-          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setRowResult(undefined); setStatus(t("saved")); router.refresh(); }} />
+          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); dispatch({ type: "start" }); setStatus(t("saved")); router.refresh(); }} />
       ) : null}
     </Stack>
   );
@@ -155,8 +156,8 @@ function ReasonDialog({ companyId, editing, accounts, onClose, onSaved, preview 
   }
 
   return (
-    <FormDialog open={editing !== null} title={row ? t("editTitle") : t("addTitle")} onClose={onClose} onSubmit={onSubmit} pending={form.pending} error={error} submitLabel={c("save")} cancelLabel={c("cancel")}>
-      <Text variant="meta">{t("directionFixed")}</Text>
+    <FormDialog open={editing !== null} title={row ? t("editTitle") : t(editing?.kind === "new" && editing.direction === "receipt" ? "addTitleReceipt" : "addTitleIssue")} onClose={onClose} onSubmit={onSubmit} pending={form.pending} error={error} submitLabel={c("save")} cancelLabel={c("cancel")}>
+      {row ? <Text variant="meta">{t("directionFixed")}</Text> : null}
       <TextInput label={t("nameAr")} value={nameAr} onChange={(ev) => setNameAr(ev.target.value)} maxLength={80} required error={fields.nameAr} />
       <CodeInput label={t("nameEn")} value={nameEn} onChange={(ev) => setNameEn(ev.target.value)} maxLength={80} error={fields.nameEn} />
       <Select label={t("account")} hint={t("accountHint")} value={accountId} onChange={(ev) => setAccountId(ev.target.value)} error={fields.accountId}>

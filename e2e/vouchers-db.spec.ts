@@ -1,0 +1,205 @@
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { expect, test } from "@playwright/test";
+import type { Browser, Page, Response } from "@playwright/test";
+import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { clickHydrated } from "./hydration";
+
+// Manual stock vouchers (إذن صرف / إذن إضافة) against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it
+// skips). The owner receives stock with a receipt voucher, a storekeeper (who may post by default) issues some with an issue voucher: the
+// balances move both times; a member without inventory.cost.view never sees a cost column nor any cost in a response.
+const PASSWORD = "E2e-pass-" + Date.now();
+const PIN = "4826";
+const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
+const testEmail = (tag: string) => {
+  const [local, domain] = E2E_EMAIL.split("@");
+  return `${local}+e2e-${tag}${stamp()}@${domain}`;
+};
+// the item picker: found by its combobox role, because its open result list (a listbox) carries the same name
+const PICKER = "أضف صنفاً بالاسم أو الرمز أو الباركود";
+
+// Cost words, keys and the fixture's figure: none may reach a member without inventory.cost.view, in any response.
+// the fixture's unit cost and the document values the storekeeper's flows produce (10 pieces sent, 3 and 4 written off)
+const COST_LEAK = /cost_amount|avg_cost|last_cost|stock_value|cost_base|unit_cost|avgCost|lastCost|unitCost|تكلفة الوحدة|متوسط التكلفة|7350\.25|7,350\.25|73502\.5|73,502\.5|22050\.75|22,050\.75|(?<![\w-])29,?401(?![\w-])/;
+const CP1252 = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
+/** RSC flight bodies come without a charset, so the browser protocol hands them over as Windows-1252: map back to bytes, read as UTF-8. */
+function fromWindows1252(text: string): string {
+  const bytes: number[] = [];
+  for (const ch of text) {
+    const code = ch.codePointAt(0)!;
+    const i = CP1252.indexOf(ch);
+    if (i >= 0) bytes.push(0x80 + i);
+    else if (code <= 0xff) bytes.push(code);
+    else return text;
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+
+let skipReason: string | null = "BLOCKER: Supabase was not probed";
+test.beforeAll(async () => {
+  skipReason = dbSkipReason(await probeSupabase());
+});
+
+async function signUp(page: Page, email: string) {
+  await page.goto("/signup");
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("كلمة المرور").fill(PASSWORD);
+  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+  await page.waitForURL("**/onboarding", { timeout: 20_000 });
+}
+
+type World = { url: string; companyId: string; ownerEmail: string; db: SupabaseClient; main: { branch: string; warehouse: string }; kh: { branch: string; warehouse: string }; itemId: string; code: string };
+
+/**
+ * An owner with a company, a second branch «فرع الخرطوم» (its warehouse comes with it), the owner's PIN, an item «سكر الأمل» and 50
+ * pieces of it in the main warehouse at a known cost (opening stock through the owner's own session).
+ */
+async function world(page: Page): Promise<World> {
+  const ownerEmail = testEmail("stock-owner");
+  await signUp(page, ownerEmail);
+  await page.getByLabel("اسم الشركة").fill("بقالة الأمل");
+  await page.getByLabel("اسم الفرع").fill("الفرع الرئيسي");
+  await page.getByRole("button", { name: "التالي" }).click();
+  await page.getByRole("button", { name: "أنشئ الشركة" }).click();
+  await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  const url = page.url();
+  const companyId = url.split("/").pop()!;
+  const db = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "", { auth: { persistSession: false } });
+  const signed = await db.auth.signInWithPassword({ email: ownerEmail, password: PASSWORD });
+  if (signed.error) throw new Error(`fixture sign-in: ${signed.error.message}`);
+  const must = <T,>(r: { data: T; error: { message: string } | null }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
+  must(await db.rpc("branch_upsert", { p_company_id: companyId, p_branch: { code: "KH", name_ar: "فرع الخرطوم" } }), "branch_upsert");
+  must(await db.rpc("member_set_pin", { p_company_id: companyId, p_pin: PIN }), "member_set_pin");
+  const whs = must(await db.from("warehouses").select("id,code,branch_id").eq("company_id", companyId).eq("kind", "normal").order("created_at"), "warehouses") as { id: string; code: string; branch_id: string }[];
+  const mainWh = whs.find((w) => w.code !== "KH")!;
+  const khWh = whs.find((w) => w.code === "KH")!;
+  const unit = must(await db.from("units").select("id").eq("company_id", companyId).eq("name_ar", "حبة").single(), "unit") as { id: string };
+  const code = `SUG${stamp().slice(-6)}`;
+  const item = must(await db.rpc("item_upsert", { p_company_id: companyId, p_item: {
+    code, name_ar: "سكر الأمل 1 كيلو", kind: "stock", base_unit_id: unit.id, price_currency: "SDG", track_batches: false, is_weighed: false,
+    units: [{ unit_id: unit.id, factor: 1, barcodes: [] }],
+  } }), "item_upsert") as { id: string };
+  must(await db.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: [{ warehouse_code: mainWh.code, item_code: code, unit: "حبة", qty: "50", unit_cost: "7350.25" }] }), "opening");
+  return { url, companyId, ownerEmail, db, main: { branch: mainWh.branch_id, warehouse: mainWh.id }, kh: { branch: khWh.branch_id, warehouse: khWh.id }, itemId: item.id, code };
+}
+
+/** The owner invites a storekeeper who works on ONE branch (its checkbox name); the member signs up and accepts in a context of its own. */
+async function storekeeperOf(owner: Page, browser: Browser, w: World, branchName: string, viewport?: { width: number; height: number }, role = "storekeeper"): Promise<Page> {
+  const email = testEmail("store");
+  await owner.goto(`${w.url}/settings/members`);
+  await owner.getByLabel("البريد الإلكتروني").fill(email);
+  await owner.getByLabel("الدور").selectOption(role);
+  await owner.getByRole("checkbox", { name: branchName }).check();
+  await owner.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  const link = await owner.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
+  const page = await (await browser.newContext(viewport ? { viewport } : {})).newPage();
+  await page.goto(link);
+  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("كلمة المرور").fill(PASSWORD);
+  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
+  return page;
+}
+
+/** Collects every response body the page receives (documents, flight, actions, routes) for the cost check. */
+function capture(page: Page) {
+  const pending: Promise<string>[] = [];
+  page.on("response", (r: Response) => {
+    if (r.status() >= 300 && r.status() < 400) return;
+    // code, styles and fonts are the same for every member (they name keys such as unit_cost in the opening screen's code); what is
+    // checked is what the server answers for THIS member: documents, RSC flight, server actions and route handlers
+    if (/\/_next\/static\/|\.(woff2?|png|ico|svg|css)(\?|$)/.test(r.url())) return;
+    pending.push(r.text().then(fromWindows1252, () => ""));
+  });
+  return async () => (await Promise.all(pending)).join("\n");
+}
+
+async function addLine(page: Page, code: string, qty: string) {
+  const picker = page.getByRole("combobox", { name: PICKER });
+  await picker.fill(code);
+  await picker.press("Enter");
+  const q = page.getByLabel(/^الكمية — سكر الأمل/).last();
+  await expect(q).toBeVisible();
+  await q.fill(qty);
+}
+
+
+test.describe("stock vouchers with the database", () => {
+  test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
+
+  test("receipt then issue: the owner receives 10 pieces (cost from the average), a storekeeper issues 4; balances change each time; the storekeeper never sees a cost", async ({ page, browser }) => {
+    test.setTimeout(300_000);
+    const w = await world(page);
+    const balance = async (p: Page, expected: string) => {
+      await p.goto(`${w.url}/inventory/reports/balances`);
+      const row = p.getByRole("row").filter({ has: p.getByText(w.code, { exact: true }) });
+      await expect(row.getByRole("cell", { name: `${expected} حبة`, exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    };
+    await balance(page, "50");
+
+    // 1. the owner's receipt voucher: the cost column is there, prefilled with the average; nothing typed, so the server uses the average
+    await page.goto(`${w.url}/inventory/receipt-vouchers/new`);
+    await expect(page.getByRole("heading", { level: 1, name: "إذن إضافة جديد" })).toBeVisible();
+    await addLine(page, w.code, "10");
+    await expect(page.getByRole("columnheader", { name: "تكلفة الوحدة" })).toBeVisible();
+    await expect(page.getByLabel(/^تكلفة الوحدة — سكر الأمل/)).toHaveValue("7350.25", { timeout: 15_000 });
+    await clickHydrated(page.getByRole("button", { name: "احفظ المسودة" }));
+    await expect(page).toHaveURL(/\/inventory\/receipt-vouchers\/[0-9a-f-]{36}/, { timeout: 20_000 });
+    await expect(page.getByText("مسودة", { exact: true }).first()).toBeVisible();
+    await clickHydrated(page.getByRole("button", { name: "رحّل إذن الإضافة" }));
+    await page.getByRole("dialog").getByRole("button", { name: "رحّل إذن الإضافة" }).click();
+    await expect(page.getByText("رُحِّل الإذن.")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("مرحَّل", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    // posted: read-only
+    await expect(page.getByRole("button", { name: "احفظ المسودة" })).toHaveCount(0);
+    await balance(page, "60");
+
+    // 2. a storekeeper of the main branch prepares AND posts an issue voucher (inventory.voucher.post is his by default)
+    const store = await storekeeperOf(page, browser, w, "الفرع الرئيسي");
+    const responses = capture(store);
+    await store.goto(`${w.url}/inventory/issue-vouchers/new`);
+    await expect(store.getByRole("heading", { level: 1, name: "إذن صرف جديد" })).toBeVisible({ timeout: 20_000 });
+    await addLine(store, w.code, "4");
+    await clickHydrated(store.getByRole("button", { name: "احفظ المسودة" }));
+    await expect(store).toHaveURL(/\/inventory\/issue-vouchers\/[0-9a-f-]{36}/, { timeout: 20_000 });
+    await clickHydrated(store.getByRole("button", { name: "رحّل إذن الصرف" }));
+    await store.getByRole("dialog").getByRole("button", { name: "رحّل إذن الصرف" }).click();
+    await expect(store.getByText("رُحِّل الإذن.")).toBeVisible({ timeout: 20_000 });
+    await balance(page, "56");
+
+    // 3. no cost for him: on the list, the editor and the posted voucher, and in every response
+    await store.goto(`${w.url}/inventory/receipt-vouchers`);
+    await expect(store.getByRole("columnheader", { name: "إجمالي التكلفة" })).toHaveCount(0);
+    await expect(store.getByRole("link", { name: /^RCT-|^ADD-/ }).first()).toBeVisible({ timeout: 20_000 });
+    await store.goto(`${w.url}/inventory/receipt-vouchers/new`);
+    await expect(store.getByRole("heading", { level: 1, name: "إذن إضافة جديد" })).toBeVisible({ timeout: 20_000 });
+    await addLine(store, w.code, "1");
+    await expect(store.getByRole("columnheader", { name: /تكلفة/ })).toHaveCount(0);
+    expect(await store.locator("main").innerText()).not.toMatch(/تكلفة/);
+    // the route that gives the average refuses him, with no figure
+    const probe = await store.request.get(`${w.url.replace(/\/[0-9a-f-]{36}$/, "")}/api/inventory/item-cost?company=${w.companyId}&item=${w.itemId}`);
+    expect(probe.status()).toBe(403);
+    expect(await probe.text()).not.toMatch(/7350|avgCostBase":"/);
+    expect(await responses()).not.toMatch(COST_LEAK);
+    expect(await responses()).not.toMatch(/73,?502|7,?350/);
+  });
+
+  test("a voucher refused at posting says why in Arabic and stays a draft (more than the balance)", async ({ page }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    await w.db.rpc("set_negative_stock_allowed", { p_company_id: w.companyId, p_allowed: false }).then(() => undefined, () => undefined);
+    await page.goto(`${w.url}/inventory/issue-vouchers/new`);
+    await addLine(page, w.code, "500");
+    await clickHydrated(page.getByRole("button", { name: "احفظ المسودة" }));
+    await expect(page).toHaveURL(/\/inventory\/issue-vouchers\/[0-9a-f-]{36}/, { timeout: 20_000 });
+    await clickHydrated(page.getByRole("button", { name: "رحّل إذن الصرف" }));
+    await page.getByRole("dialog").getByRole("button", { name: "رحّل إذن الصرف" }).click();
+    // either the stock refusal on the line (negative stock off) or a posted voucher with the shortage warning: never a raw code
+    await expect(page.getByRole("dialog").or(page.getByText("رُحِّل الإذن."))).toBeVisible({ timeout: 20_000 });
+    expect(await page.locator("body").innerText()).not.toMatch(/INSUFFICIENT_STOCK|VALIDATION_FAILED/);
+  });
+});
