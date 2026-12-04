@@ -2,14 +2,14 @@
 
 Owner/controller runbook for the one deploy that brings the inventory branch's twelve migrations to the hosted project. Nothing here is run
 by CI. **Order: migrations first, then merge and deploy the app** (the new shell reads `my_effective_permissions`, which exists only from 12
-on; the OLD app keeps working at every step, see §2.5). Every check below is read-only; the apply itself is the project's staging method
+on; the OLD app keeps working at every step, see §2.6). Every check below is read-only; the apply itself is the project's staging method
 described in §2 (the CLI's `db push` is not used).
 
 ## 0. When
 
-- A quiet hour, nobody saving documents. **Every** migration block sets `set local lock_timeout = '5s'` in its wrapper (§2.3; 02, 05 and 12
+- A quiet hour, nobody saving documents. **Every** migration block sets `set local lock_timeout = '5s'` in its wrapper (§2.4; 02, 05 and 12
   also set it themselves): a block that meets a long transaction stops after 5 seconds, nothing of that file stays (one transaction per
-  file), and the same block is simply run again later (§2.5).
+  file), and the same block is simply run again later (§2.6).
 - The repo's harness is green on the commit being applied (`run-db.sh`, `run-upgrade.sh`, `run-guards.sh`), and the PR's CI is green.
 
 ## 1. Before the apply (read-only)
@@ -76,7 +76,29 @@ select md5(p.prosrc) from pg_proc p where p.oid = 'public.approval_request(uuid,
 select id, activity_type, status from public.companies;
 select pid, state, xact_start, now() - xact_start as age, left(query, 80) from pg_stat_activity
  where datname = current_database() and state <> 'idle' and pid <> pg_backend_pid() order by xact_start;   -- none older than a few seconds
+-- 6. the signature baseline (the operator has no repo file): ONE ROW PER FUNCTION of public and private with its schema, name, identity
+--     arguments, result type, security mode and the md5 of its stored body. SAVE this result: §3 runs the same query again, and every row
+--     present here must come back with the same schema, name, identity arguments, result and security mode (only 27 of the 28 functions of
+--     check 3 change their src_md5, and new rows appear; the one exception is private.verify_approval, see §3; any other changed or missing
+--     identity is a broken signature). Expected here on production today: 82 rows
+select n.nspname as schema, p.proname as name, pg_get_function_identity_arguments(p.oid) as identity_args,
+       pg_get_function_result(p.oid) as result, p.prosecdef as security_definer, md5(p.prosrc) as src_md5
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname in ('public', 'private') and p.prokind in ('f', 'p')
+   and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+ order by 1, 2, 3;
+-- 7. cost visibility: no company has REVOKED inventory.cost.view from a role. After 05 a role without it no longer sees journal
+--    entries on the cost accounts (5111, 1141 ...) in its journals and reports. Expected: 0 rows
+select company_id, role_code, permission, granted, updated_at from public.company_role_overrides
+ where permission = 'inventory.cost.view' and granted = false order by company_id, role_code;     -- 0 rows
 ```
+
+If check 7 returns a row for `owner`, `accountant`, `external_accountant` or `branch_manager`: **stop and ask the owner** before block 05 (blocks
+01..04 may be applied first; 05 waits). Those members would lose sight of every cost-bearing journal entry and of the totals that
+include them after 05 (the old app would show them refused answers in the trial balance and the ledgers once any entry exists on a cost
+account); the owner has to know it first. The owner decides: put the permission back for that role (the owner's role-permissions screen), or accept the restriction.
+Rows for `cashier` or `storekeeper` (which do not hold the permission by default and have no accounting read) are only noted.
+
 
 **Expected values for check 3** (`src_md5` = md5 of the stored body, independent of the server version; `def_md5` = md5 of
 `pg_get_functiondef`, computed on PostgreSQL 16.15: on production's PostgreSQL 17 the reconstructed text may differ in layout, so a
@@ -129,41 +151,57 @@ Stop if any answer differs from what is written next to it, and find out why fir
    revoke all on schema mizan_stage from public, anon, authenticated;
    create table mizan_stage.chunks (file text not null, part int not null, body text not null, primary key (file, part));
    ```
-2. **Chunks.** The SQL editor takes a limited paste, so each migration file travels as **plain-text slices** that are reassembled as text by
-   the block of step 3; a slice is never executed on its own, so where it is cut does not matter to SQL.
-   - A slice is cut right after a line that ends with `;` once it reaches about 6 KB (counted in **bytes** of UTF-8: an Arabic letter is 2
-     bytes). Such a line may lie inside a function body; that is fine, because only the reassembled whole file is executed. Never cut
-     between an `update …` and its `where` either (cutting only after `;`-ended lines guarantees it).
-   - A stretch with no `;`-ended line longer than 6 KB stays in ONE slice: the header comments of 04, 05, 06, 09, 10 and 11 are such
-     stretches; measured at `afe68c6` the largest slices are 06: 10.7 KB, 10: 9.1 KB, 11: 8.1 KB, 09: 7.2 KB, 04: 6.5 KB, 05: 6.3 KB, every other
-     file ≤ 5.9 KB. If the editor refuses a slice, cut it at any other line end: the md5 of step 3 proves the reassembled text either way.
-   - Two characters do not survive the SQL editor's paste and are written as placeholders inside the slices: a backslash followed by `u` →
-     `@@MZBSU@@` (files 01, 02, 05, 11, 12) and a no-break space (U+00A0) → `@@MZNBSP@@` (file 05).
-   - Each part is inserted as `insert into mizan_stage.chunks values ('<file name>', <n>, $mzchunk$…$mzchunk$);` (the migrations use only
-     their own dollar tags — `$$` and, in 12, `$mz12_…$` — and no file contains `$mzchunk$` or `$mzwrap$`, so neither closes early).
-3. **One `do` block per migration, in order, each run as ITS OWN execution** (one paste, one Run; the SQL editor runs a pasted batch as one
-   implicit transaction, so two blocks pasted together would become one transaction). The block, with `<file>`, `<md5>`, `<prev>`,
+2. **Staging by base64** (R57). The SQL tool executes one statement batch at a time and has no file access on the server, and several
+   migrations contain raw invisible characters (no-break space, zero-width and format characters, BOM, line separator, fillers) that do
+   not survive a paste. So each migration file travels as plain ASCII: the **base64 of its exact bytes** (standard alphabet, no line
+   wrapping; on a machine with the repo `base64 -w0 <file>`), cut into **parts of at most 6000 characters** at any offset (it is ASCII:
+   no line or `;` rule), and every part is inserted as one row `(file, part, body)`, `part` counting from 1. The base64 string holds only
+   `A-Z a-z 0-9 + / =`, so it sits safely in a plain single-quoted literal (no dollar tag, no placeholder, no escape of any kind).
+   Several statements may go into one execution (a file's parts at least, 1.2 MB of base64 in 239 parts for all twelve). Per file, the
+   inserts are safe to run again after a lost answer (the first statement clears the file's rows, and the upsert covers a re-sent part):
+   ```sql
+   delete from mizan_stage.chunks where file = '<file name>';
+   insert into mizan_stage.chunks (file, part, body) values
+     ('<file name>', 1, '<base64 part 1>'),
+     ('<file name>', 2, '<base64 part 2>')
+   on conflict (file, part) do update set body = excluded.body;
+   ```
+   Table of the sizes of the twelve files (bytes, base64 characters, parts) after the md5 table below. No file has a UTF-8 BOM, a CR
+   or a NUL byte, and every file is valid UTF-8 (checked at `daffc14`), so `md5sum` of the file equals the md5 of the same text in
+   PostgreSQL (`md5(text)` hashes the UTF-8 bytes of the text, and `convert_from(…, 'utf8')` restores them unchanged).
+3. **Read-only check of the staged text, before ANY block runs.** One row per staged file: its number of parts, its total base64 length
+   and the md5 of the text the base64 restores. The md5 must equal the file's row of the md5 table below, the parts and the length the
+   size table; a file whose row differs is staged again (step 2), nothing else is done:
+   ```sql
+   select file, count(*) as parts, sum(length(body)) as b64_chars,
+          md5(convert_from(decode(string_agg(body, '' order by part), 'base64'), 'utf8')) as text_md5
+     from mizan_stage.chunks group by file order by file;                                        -- 12 rows, equal to the tables
+   ```
+4. **One `do` block per migration, in order, each run as ITS OWN execution** (one paste, one Run; the SQL editor runs a pasted batch as
+   one implicit transaction, so two blocks pasted together would become one transaction). The block, with `<file>`, `<md5>`, `<prev>`,
    `<version>` and `<name>` filled from the table below:
    ```sql
-   do $mzwrap$
+   do $mzapply$
    declare t text; m text;
    begin
      set local lock_timeout = '5s';
-     select string_agg(body, '' order by part) into t from mizan_stage.chunks where file = '<file>';
-     t := replace(replace(t, '@@MZBSU@@', E'\\u'), '@@MZNBSP@@', U&'\00A0');
+     select convert_from(decode(string_agg(body, '' order by part), 'base64'), 'utf8') into t
+       from mizan_stage.chunks where file = '<file>';
      if md5(t) is distinct from '<md5>' then raise exception 'md5 mismatch for <file>: %', md5(t); end if;
      select max(version) into m from supabase_migrations.schema_migrations;
      if m is distinct from '<prev>' then raise exception 'expected previous version <prev>, found %', m; end if;
      execute t;
      insert into supabase_migrations.schema_migrations (version, name) values ('<version>', '<name>');
-   end $mzwrap$;
+   end $mzapply$;
    ```
    `<prev>` is 20261217000001 for 01, then the previous file's version; `<name>` is the file name after `<version>_` without `.sql`.
-   The block is one transaction: a guard that fires (`T003-…` message), the md5, the version check or the lock timeout leaves nothing of
-   that file.
-4. **Read-only verification** (§3), then the owner drops the staging schema in the SQL editor: `drop schema mizan_stage cascade;`.
-5. **Abort and resume.** Each file is its own transaction. If block N fails, **stop**: production stays exactly at N−1 (its
-   `schema_migrations` newest row says so). Read the message, fix what it names (or ask), and run block N again; the version check makes
+   (`schema_migrations` is filled with version and name only, as the repo's harness and the earlier applies do; the `statements`
+   column stays null.) The wrapper text holds no backslash at all, and no migration file contains the tag `$mzapply$` (checked by grep
+   over all twelve). The block is one transaction: a guard that fires (`T003-…` message), the md5, the version check or the lock timeout
+   leaves nothing of that file.
+5. **Read-only verification** (§3), then the owner drops the staging schema in the SQL editor: `drop schema mizan_stage cascade;`.
+6. **Abort and resume.** Each file is its own transaction. If block N fails, **stop**: production stays exactly at N−1 (its
+   `schema_migrations` newest row says so). Read the message, fix what it names (or ask), and run block N again (if the md5 is what failed, stage that file again first, step 2 and 3); the version check makes
    running an earlier block again harmless (it refuses), and nothing has to be undone. The **old live app keeps working at every
    intermediate state** (the signatures of every function it calls are unchanged, and the new objects are not called by it):
    - after 01 (catalog tables, units / price lists in onboarding), 03 (scale settings), 04 (stock engine; `company_update_settings` gains
@@ -173,13 +211,14 @@ Stop if any answer differs from what is written next to it, and find out why fir
      generic error) and an accountant's re-mapping of ar / ap / inventory needs the owner after 02 (O7; the old app has no mapping screen);
      production has no such journals today;
    - after 05 (cost confidentiality): entries on cost-sensitive accounts are hidden from members without `inventory.cost.view`; production
-     has none;
+     has none. By default owner, branch manager, accountant and external accountant hold the permission, so they still see everything;
+     only a role whose permission the owner REVOKED by override would lose it, which is why pre-check 7 of §1 looks for such a row;
    - after 12: everything is in place. **Do not merge or deploy the new app before 12 is applied**: the new shell needs
      `my_effective_permissions` (from 12) and the new screens need 01..12.
    Onboarding during the apply is safe: each later file backfills what an earlier onboarding version did not set.
 
-Repo file md5s at the commit being applied (computed at `afe68c6`; no migration file changes after it in the final fix wave) (produced with `md5sum supabase/migrations/202612180000*.sql`; the block's md5 is of the
-restored text, which equals the file byte for byte; recompute if the commit differs):
+Repo file md5s at the commit being applied (checked equal to `md5sum supabase/migrations/202612180000*.sql` at `daffc14`; the block's md5
+is of the restored text, which equals the file byte for byte; recompute if the commit differs):
 
 | file | md5 |
 |---|---|
@@ -195,6 +234,24 @@ restored text, which equals the file byte for byte; recompute if the commit diff
 | `20261218000010_inv_adjustments.sql` | `22425f4feaa224885b76e7528d684cb1` |
 | `20261218000011_inv_imports_reports.sql` | `edfa834e1b33376174d248a833d011dd` |
 | `20261218000012_inv_ui_reads.sql` | `10bec966f7c21726b260930039b9649c` |
+
+Sizes for the staged-text check of step 3 (file bytes · base64 characters · parts of at most 6000 characters):
+
+| file | bytes | base64 characters | parts |
+|---|---|---|---|
+| `20261218000001_inv_catalog.sql` | 89658 | 119544 | 20 |
+| `20261218000002_acc_control_accounts.sql` | 112106 | 149476 | 25 |
+| `20261218000003_inv_scale_barcode.sql` | 4304 | 5740 | 1 |
+| `20261218000004_inv_stock_engine.sql` | 65897 | 87864 | 15 |
+| `20261218000005_acc_cost_confidentiality.sql` | 153926 | 205236 | 35 |
+| `20261218000006_inv_opening_stock.sql` | 51993 | 69324 | 12 |
+| `20261218000007_inv_transfers.sql` | 67915 | 90556 | 16 |
+| `20261218000008_platform_approval_context.sql` | 10345 | 13796 | 3 |
+| `20261218000009_inv_counts.sql` | 61629 | 82172 | 14 |
+| `20261218000010_inv_adjustments.sql` | 64355 | 85808 | 15 |
+| `20261218000011_inv_imports_reports.sql` | 175447 | 233932 | 39 |
+| `20261218000012_inv_ui_reads.sql` | 194164 | 258888 | 44 |
+| total | 1051739 | 1402336 | 239 |
 
 ## 3. After the apply (read-only)
 
@@ -261,9 +318,9 @@ select p.oid::regprocedure::text as fn, md5(p.prosrc) as src_md5
 ```
 
 **Expected `src_md5` after the apply** (`prosrc` md5s are independent of the server version). How they were produced: on the scratch
-database of §1 (main's 26 migrations + one company of activity `other`), the method of §2 run exactly as written — staging schema, slices
-cut as in §2.2 with both placeholders, one block per file with `set local lock_timeout`, the md5 and the previous-version check, each block
-as its own `psql -f` — then the query above restricted to the functions named by `create or replace function` in 01..12. The same 80 bodies
+database of §1 (main's 26 migrations + one company of activity `other`), the method of §2 run exactly as written — staging schema, base64
+parts of at most 6000 characters, the staged-text check, one block per file with `set local lock_timeout`, the md5 and the previous-version check, each block
+as its own single batch — then the query above restricted to the functions named by `create or replace function` in 01..12. The same 80 bodies
 (and the same `proconfig`, `prosecdef`, `provolatile`, ACL of every function of `public` / `private` / `audit`) result from applying the
 files with `psql -1 -f` on a fresh database; running every block a second time refuses each one at the version check and changes nothing,
 and executing 12 again leaves the fingerprint identical.
@@ -351,5 +408,9 @@ and executing 12 again leaves the fingerprint identical.
 | `voucher_post(uuid,uuid)` | `7217a6831c9257370e8f18ea1d463566` |
 | `voucher_save_draft(uuid,jsonb)` | `eaea67fd082723dc6fe747ed1fc97ed9` |
 
-Then run the query of `scripts/check-rpc-signatures.ts` against production and compare it with `scripts/rpc-signatures.json` (the same
-functions, arguments, results and security mode). Then drop `mizan_stage` (§2.4), and only then merge and deploy the app.
+Then run the signature query of §1 check 6 again (the same text, nothing else) and compare it with the rows saved before the apply. Expected:
+134 rows now against 82 before. Every row that existed before is present with the same schema, name, identity arguments, result and
+security mode, **except one**: `private.verify_approval(p_company uuid, p_approval jsonb, p_perm text)` is dropped by 08 and replaced by the
+four-argument form `…, p_context jsonb DEFAULT NULL` (private; the old app does not call it). Of the 28 functions of §1 check 3, 27 keep
+their identity and show the `src_md5` of the table above (the other pre-existing rows keep theirs); the 53 new rows are the 80 functions
+that 01..12 define minus those 27. Then drop `mizan_stage` (§2.5), and only then merge and deploy the app.
