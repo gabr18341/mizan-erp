@@ -250,6 +250,58 @@ isOneToOne: false
       referencedColumns: ["code"]
     }
                   ]
+                },"customer_branches": {
+                  Row: {
+                    "branch_id": string,"company_id": string,"created_at": string,"created_by": string | null,"customer_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"customer_id": string
+                  }
+                  Update: {
+                    "branch_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"customer_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "customer_branches_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "customer_branches_company_id_customer_id_fkey"
+      columns: ["company_id","customer_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"customers": {
+                  Row: {
+                    "address": string | null,"all_branches": boolean,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"credit_limit": number | null,"currency": string,"id": string,"is_active": boolean,"is_cash_customer": boolean,"name": string,"notes": string | null,"payment_terms_days": number | null,"phone": string | null,"price_list_id": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"all_branches"?: boolean,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_cash_customer"?: boolean,"name": string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"price_list_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "address"?: string | null,"all_branches"?: boolean,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_cash_customer"?: boolean,"name"?: string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"price_list_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "customers_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customers_company_id_price_list_id_fkey"
+      columns: ["company_id","price_list_id"]
+isOneToOne: false
+      referencedRelation: "price_lists"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"document_sequences": {
                   Row: {
                     "branch_id": string,"company_id": string,"doc_type": string,"next_value": number,"prefix": string
@@ -1648,6 +1700,15 @@ isOneToOne: false
                            },
 "company_update_settings":
 { Args: { "p_company_id": string,"p_settings": Json }; Returns: Json
+                           },
+"customer_deactivate":
+{ Args: { "p_company_id": string,"p_customer_id": string }; Returns: Json
+                           },
+"customer_statement":
+{ Args: { "p_company_id": string,"p_customer_id": string,"p_from"?: string,"p_to"?: string }; Returns: Json
+                           },
+"customer_upsert":
+{ Args: { "p_company_id": string,"p_customer": Json }; Returns: Json
                            },
 "exchange_rate_set":
 { Args: { "p_company_id": string,"p_currency": string,"p_rate": number }; Returns: Json

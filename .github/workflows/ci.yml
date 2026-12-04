@@ -134,6 +134,11 @@ jobs:
             "$RUNNER_TEMP/later/20261218000001_inv_catalog.sql" > "$RUNNER_TEMP/backfill-t003-1.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t003-1.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t003-1.sql"
+          # T004 Task 1: the cash-customer backfill of 20270112000001, same markers, run again alone
+          sed -n '/^-- ==== BEGIN BACKFILL T004-1 ====$/,/^-- ==== END BACKFILL T004-1 ====$/p' \
+            "$RUNNER_TEMP/later/20270112000001_sales_customers.sql" > "$RUNNER_TEMP/backfill-t004-1.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t004-1.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t004-1.sql"
           # T003 Task CA: the control-account backfill of 20261218000002 is one UPDATE between its own markers, run again alone
           sed -n '/^-- ==== BEGIN BACKFILL T003-CA ====$/,/^-- ==== END BACKFILL T003-CA ====$/p' \
             "$RUNNER_TEMP/later/20261218000002_acc_control_accounts.sql" > "$RUNNER_TEMP/backfill-t003-ca.sql"

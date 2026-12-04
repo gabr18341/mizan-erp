@@ -477,6 +477,24 @@ begin
     raise exception 'upgrade: the allows_fractions backfill should be 3 audited unit updates';
   end if;
 
+  -- T004 Task 1 (BACKFILL T004-1): the company got one cash customer «عميل نقدي» on its default price list, open to every branch, SDG, no limit;
+  -- the insert is audited without a user; and the customer RPCs work on the upgraded company
+  if (select count(*) from public.customers where company_id = v_c) <> 1
+     or not exists (select 1 from public.customers where company_id = v_c and is_cash_customer and name = 'عميل نقدي' and code = 'CASH'
+                       and all_branches and is_active and currency = 'SDG' and credit_limit is null
+                       and price_list_id = (select id from public.price_lists where company_id = v_c and is_default)) then
+    raise exception 'upgrade: expected exactly one cash customer after the T004-1 backfill';
+  end if;
+  if (select count(*) from audit.log where company_id = v_c and table_name = 'customers' and action = 'insert' and user_id is null) <> 1 then
+    raise exception 'upgrade: the cash customer insert should be one audited row without a user';
+  end if;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_owner::text, 'role', 'authenticated')::text, true);
+  j := public.customer_statement(v_c, (select id from public.customers where company_id = v_c and is_cash_customer), null, null);
+  if j ->> 'closing_balance' is distinct from '0' then
+    raise exception 'upgrade: the cash customer statement should be empty, got %', j;
+  end if;
+  perform set_config('request.jwt.claims', '', true);
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
@@ -491,4 +509,6 @@ select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::t
            || coalesce((select string_agg(id::text || name_ar || is_default::text || is_active::text, ',' order by id)
                           from public.price_lists), '')
            || coalesce((select string_agg(id::text || name_ar || company_id::text || allows_fractions::text, ',' order by id) from public.units), '')
+           || coalesce((select string_agg(id::text || code || name || is_cash_customer::text || coalesce(price_list_id::text, ''), ',' order by id)
+                          from public.customers), '')
            || (select count(*)::text from audit.log)) as fingerprint;

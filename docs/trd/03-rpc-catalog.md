@@ -252,14 +252,16 @@
 
 | الدالة | الإذن |
 |---|---|
-| `customer_upsert`, `customer_deactivate` | `sales.customers.manage` |
+| `customer_upsert(p_company_id, p_customer jsonb)`, `customer_deactivate(p_company_id, p_customer_id)` | `sales.customers.manage` |
 | `sales_quote_save`, `sales_quote_to_invoice` | `sales.invoice.create` |
 | `sales_invoice_save_draft(p_payload)` | `sales.invoice.create` |
 | `sales_invoice_post(p_invoice_id, p_approval)` | `sales.invoice.post` (+ `sales.credit.override` / `sales.discount.approve` عند الحاجة) |
 | `sales_invoice_cancel(p_invoice_id, p_reason)` | `sales.invoice.cancel` |
 | `sales_return_post(p_payload, p_approval)` | `sales.return.post` |
 | `customer_receipt_post(p_payload)` — تحصيل + تخصيص + فرق عملة | `sales.receipt.post` |
-| `customer_statement(p_customer_id, p_from, p_to)` | `sales.customers.view` |
+| `customer_statement(p_company_id, p_customer_id, p_from date default null, p_to date default null)` — STABLE | `sales.customers.view` |
+
+**العملاء (T004 Task 1، migration 20270112000001).** `customer_upsert` يقبل `{id?, code?, name, phone?, address?, price_list_id?, currency, credit_limit?, payment_terms_days?, branch_ids?, notes?, is_active?}` (مفتاح غائب يُبقي القيمة عند التعديل، و`null` يمسح الحقل القابل للمسح؛ `branch_ids` المجموعة الكاملة والفارغة = كل الفروع) ويعيد `{id, code, created}`؛ الرمز يُولَّد `C00001…` إن غاب. أخطاء: `VALIDATION_FAILED`، `DUPLICATE {field:'code'}`، `NOT_FOUND`، `BRANCH_OUT_OF_SCOPE`، `IN_USE {field:'currency', reason:'has_entries'}` (عملة عميل له قيود ثابتة)، `IN_USE {reason:'cash_customer'}` (العميل النقدي: لا تعطيل ولا حد ائتمان ولا USD ولا تقييد فروع ولا تغيير رمز). عضو مقيّد بفروع لا يرى ولا يعدّل إلا العملاء المفتوحين له (وإلا `NOT_FOUND`)، ولا يقيّد عميلاً بفرع خارج نطاقه، ولا يفتحه لكل الفروع (`branch_ids/required`). `customer_deactivate` يعيد `{id, is_active:false}` ويسجّل حدث `customer_deactivate`؛ والتفعيل بـ`customer_upsert {id, is_active:true}`. `customer_statement` يعيد `{customer, from, to, currency, opening_balance, rows[{entry_id, number, entry_date, line_no, source_type, description, memo, branch_id, debit, credit, balance}], totals, closing_balance, truncated, branch_scoped}` بعملة العميل (حتى 2000 سطر؛ العضو المقيّد بفروع يرى أسطر فروعه فقط). RLS: `customers` يراه عضو الشركة إن كان `all_branches` أو له صف في `customer_branches` على فرع يغطيه؛ لا كتابة مباشرة.
 
 ## 7. نقطة البيع (TRD 04)
 
@@ -338,5 +340,7 @@
 | `allocate_fefo(company, warehouse, item, base_qty)` | توزيع التشغيلات |
 | `round_money`, `round_to_step` | التقريب |
 | `audit_trigger`, `audit_event` | التدقيق |
+| `customer_balance(company, customer) returns numeric` | رصيد العميل بعملته من `journal_lines` بـ`party_type='customer'` (SDG: مدين − دائن؛ USD: صافي `amount_currency` لأسطر USD فقط) |
+| `check_credit(company, customer, p_new_amount) returns jsonb` | `{ok, limit, balance, overdue}`؛ العميل النقدي دائماً `ok`؛ المتأخر = ما بقي من الرصيد أقدم من `payment_terms_days` بعد توزيع الدفعات على الأقدم أولاً (من الدفتر لحين وجود `sales_invoices`)؛ لا تقفل: على ترحيل الفاتورة قفل صف العميل `FOR UPDATE` قبل استدعائها |
 
 هذه هي المساعدات المبررة لأنها تُستدعى من أكثر من RPC أو من سياسات RLS؛ لا تُضاف دوال مساعدة أخرى إلا بمبرر مماثل.

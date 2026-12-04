@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const MAX_BYTES = 1_900_000;
+const MAX_BYTES = 2_600_000;
 const TX_LINE = /^(commit|rollback|begin);$/i;
 
 function walk(dir) {

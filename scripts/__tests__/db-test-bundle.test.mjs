@@ -70,7 +70,7 @@ test('rejects transaction control in files', () => {
 
 test('enforces size limit', () => {
   const root = fixture({
-    'supabase/migrations/20261201000001_big.sql': '-- ' + 'x'.repeat(1_950_000) + '\n',
+    'supabase/migrations/20261201000001_big.sql': '-- ' + 'x'.repeat(2_650_000) + '\n',
   });
   assert.throws(() => buildBundle({ root, pattern: '^test_' }), /bytes/);
 });

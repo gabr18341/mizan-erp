@@ -90,6 +90,24 @@
     "security_definer": true
   },
   {
+    "name": "customer_deactivate",
+    "args": "p_company_id uuid, p_customer_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "customer_statement",
+    "args": "p_company_id uuid, p_customer_id uuid, p_from date, p_to date",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "customer_upsert",
+    "args": "p_company_id uuid, p_customer jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "exchange_rate_set",
     "args": "p_company_id uuid, p_currency text, p_rate numeric",
     "returns": "jsonb",
