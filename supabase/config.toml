@@ -32,6 +32,9 @@ enable_signup = true
 [auth.rate_limit]
 # Local only: the e2e mailbox specs send up to three auth emails per run; the stack's low default would answer 429.
 email_sent = 30
+# Local/CI stack only (N-6): the DB-backed e2e specs sign up and sign in about 25 times from one IP within a few minutes; the CLI's default
+# is 30 per 5 minutes (Supabase CLI config reference, [auth.rate_limit] sign_in_sign_ups). Hosted projects keep their own setting.
+sign_in_sign_ups = 300
 
 [auth.email]
 enable_signup = true

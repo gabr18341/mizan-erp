@@ -256,6 +256,11 @@ test.describe("refused filter values (I2)", () => {
     await page.goto("/design/inventory/reports/slow-moving?days=abc");
     await expect(page.getByLabel("عدد الأيام", { exact: true })).toHaveValue("abc");
     await expect(page.getByLabel("عدد الأيام", { exact: true })).toHaveAttribute("aria-invalid", "true");
+    // N-5: a refused negative number reads «-3», not «3-» (an isolated left-to-right field)
+    await page.goto("/design/inventory/reports/expiry?days=-3");
+    const days = page.getByLabel("عدد الأيام", { exact: true });
+    await expect(days).toHaveValue("-3");
+    expect(await days.evaluate((e) => [getComputedStyle(e).direction, getComputedStyle(e).unicodeBidi])).toEqual(["ltr", "isolate"]);
     await page.goto("/design/inventory/reports/write-offs?from=99/99/2026");
     await expect(page.getByLabel("من", { exact: true })).toHaveValue("99/99/2026");
     await expect(page.getByLabel("من", { exact: true })).toHaveAttribute("aria-invalid", "true");
