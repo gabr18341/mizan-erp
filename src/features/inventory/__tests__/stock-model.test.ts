@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compareDecimal } from "@/lib/money/decimal-sum";
 import {
-  countChunks, countKey, countProgress, linePayloads, openingClientErrors, openingRowsPayload, postPath, qtyDecimalsFor, receivePlan, reversePath,
+  baseQtyIssue, countChunks, countKey, countProgress, linePayloads, openingClientErrors, openingRowsPayload, postPath, qtyDecimalsFor, receivePlan, reversePath,
   shortagePath, statusTone, writeOffContext,
 } from "../components/stock/stock-model";
 
@@ -132,5 +132,29 @@ describe("opening stock rows", () => {
     expect(openingClientErrors([row])).toEqual({});
     expect(openingClientErrors([{ ...row, itemCode: "", qty: "0", unitCost: "1,5" }])).toEqual({ "1.item": "required", "1.qty": "invalid", "1.unit_cost": "comma" });
     expect(openingClientErrors([{ ...row, unitCost: "0" }])).toEqual({});
+  });
+});
+
+describe("baseQtyIssue (R54): a whole-only base takes only whole base quantities, the client mirror of fraction_base_qty", () => {
+  const piece = { isWeighed: false, baseUnitId: "p" };
+  const fr = { p: false, kg: true, g: true, c: false };
+  it("0.5 kilo of a piece-based item is half a piece: the base quantity is named", () => {
+    expect(baseQtyIssue(piece, "kg", "1", "0.5", fr)).toEqual({ baseQty: "0.5" });
+    expect(baseQtyIssue(piece, "kg", "1", "2", fr)).toBeNull();
+    expect(baseQtyIssue(piece, "c", "24", "0.25", { ...fr, c: true })).toBeNull();          // 6 pieces
+    expect(baseQtyIssue(piece, "c", "24", "0.3", { ...fr, c: true })).toEqual({ baseQty: "7.2" });
+  });
+  it("nothing in the base unit itself (O22 decides there), nothing when the base allows fractions, nothing for text that is not a number", () => {
+    expect(baseQtyIssue(piece, "p", "1", "0.5", fr)).toBeNull();
+    expect(baseQtyIssue({ isWeighed: false, baseUnitId: "kg" }, "g", "0.001", "12.5", fr)).toBeNull();
+    expect(baseQtyIssue(piece, "kg", "1", "1.2.3", fr)).toBeNull();
+    expect(baseQtyIssue(piece, "kg", "1", "", fr)).toBeNull();
+    expect(baseQtyIssue(piece, "kg", undefined, "0.5", fr)).toBeNull();   // factor unknown: the server decides
+    expect(baseQtyIssue({ isWeighed: false, baseUnitId: "x" }, "kg", "1", "0.5", fr)).toBeNull(); // base flag unknown
+  });
+  it("a weighed item takes 3 decimals in its whole-only base, not 4", () => {
+    const w = { isWeighed: true, baseUnitId: "p" };
+    expect(baseQtyIssue(w, "kg", "1", "0.125", fr)).toBeNull();
+    expect(baseQtyIssue(w, "kg", "1", "0.1255", fr)).toEqual({ baseQty: "0.1255" });
   });
 });

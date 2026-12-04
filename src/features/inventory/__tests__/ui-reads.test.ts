@@ -149,4 +149,13 @@ describe("9c RPC arguments (signatures never change)", () => {
     await settingsRepo.setNegativeStock(C, false);
     expect(db.rpc).toHaveBeenLastCalledWith("company_update_settings", { p_company_id: C, p_settings: { allow_negative_stock: false } });
   });
+  it("R54: fraction_base_qty says what a valid quantity is, at qty / qty_received, in both languages", () => {
+    const v = { unit: "كيلو", qty: "0.5", base_unit: "حبة", base_qty: "0.5" };
+    for (const field of ["qty", "qty_received", "lines[1].qty"]) {
+      const a = fieldMessage(errs(ar), field, "fraction_base_qty", v);
+      expect(a).toContain("0.5 كيلو = 0.5 حبة");
+      expect(a).toContain("الوحدة الأساسية «حبة» لا تقبل الكسور");
+      expect(fieldMessage(errs(en as never), field, "fraction_base_qty", { ...v, unit: "kilo", base_unit: "piece" })).toContain("0.5 kilo = 0.5 piece");
+    }
+  });
 });

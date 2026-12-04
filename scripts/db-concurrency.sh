@@ -1321,3 +1321,21 @@ fr_race "14c" "$(fr_item FR2)" "$(fr_off "$FY")" 1 fractional_factors
 fr_race "14d" "$(fr_off "$FY")" "$(fr_item FR3)" 1 fraction_base
 [ "$("${P[@]}" -c "select count(*) from public.items i join public.item_units iu on iu.item_id = i.id join public.units u on u.id = i.base_unit_id where i.company_id = '$TC' and iu.factor <> trunc(iu.factor) and not u.allows_fractions")" = "0" ] || fail "14d: a fractional factor on a whole-only base"
 echo "ok - 14: allows_fractions turned off vs a save adding a fraction and vs an item adding a fractional factor, both orders: one wins, the other fractions_in_use / fraction_not_allowed / fractional_factors / fraction_base; never a fraction on a whole-only unit"
+
+# ---------------------------------------------------------------- 15. (T003 9c, R54) a base unit's fractions turned off while a save adds a fractional BASE quantity
+# A line of 0.5 kilo of a piece-based item is half a piece. The save takes the BASE unit row FOR SHARE before it accepts that (the flag is
+# what allows it); unit_upsert takes it FOR UPDATE and then looks for open lines whose base quantity is fractional. Both orders.
+read -r GP GK < <("${P[@]}" -F ' ' -c "begin; $TCLAIMS
+  select (public.unit_upsert('$TC', '{\"name_ar\":\"قطعة ك\",\"allows_fractions\":true}'::jsonb) ->> 'id'),
+         (select id from public.units where company_id = '$TC' and name_ar = 'كيلو');
+  commit;" | grep -E '^[0-9a-f-]{36} ') || fail "15 fixture units"
+GI=$("${P[@]}" -c "begin; $TCLAIMS select public.item_upsert('$TC', jsonb_build_object('code','GR1','name_ar','GR1','kind','stock','base_unit_id','$GP','price_currency','SDG','track_batches',false,'is_weighed',false,
+       'units', jsonb_build_array(jsonb_build_object('unit_id','$GP','factor',1), jsonb_build_object('unit_id','$GK','factor',1)))) ->> 'id'; commit;" | grep -E '^[0-9a-f-]{36}$') || fail "15 fixture item"
+gr_save() { echo "public.stock_transfer_save_draft('$TC', jsonb_build_object('source_warehouse_id','$TW','dest_warehouse_id','$TW2','lines',jsonb_build_array(jsonb_build_object('item_id','$GI','unit_id','$GK','qty',0.5))))"; }
+# 15a. the save first (holding the base row), then off: off waits and finds the open draft's half piece
+fr_race "15a" "$(gr_save)" "$(fr_off "$GP")" 1 fractions_in_use
+"${P[@]}" -c "update public.stock_transfers set status = 'cancelled', cancelled_at = now() where company_id = '$TC' and id in (select transfer_id from public.stock_transfer_lines where item_id = '$GI')" >/dev/null
+# 15b. off first (holding the row), then the save: the save waits and finds the base whole-only
+fr_race "15b" "$(fr_off "$GP")" "$(gr_save)" 1 fraction_base_qty
+[ "$("${P[@]}" -c "select count(*) from public.stock_transfer_lines l join public.stock_transfers t on t.id = l.transfer_id where l.item_id = '$GI' and t.status in ('draft','sent') and l.base_qty <> trunc(l.base_qty)")" = "0" ] || fail "15b: an open fractional base quantity on a whole-only base"
+echo "ok - 15: a base unit's fractions turned off vs a save adding a fractional base quantity, both orders: one wins, the other fractions_in_use / fraction_base_qty"
