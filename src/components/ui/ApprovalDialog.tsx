@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Alert } from "./Alert";
 import { runApproval } from "./approval";
@@ -11,8 +11,8 @@ import { Text } from "./text";
 
 /**
  * Ask a manager for a PIN before a sensitive action (a discount over the limit, a void). The PIN is typed in a password field with
- * the numeric keypad and sent with `onApprove`; the server decides. The PIN is cleared when the dialog closes, after a refusal and
- * when `onApprove` throws. Password managers are told not to save or fill it (a PIN is not the user's password): the 1Password,
+ * the numeric keypad and sent with `onApprove`; the server decides. The PIN is cleared when the dialog closes, after a refusal,
+ * when `onApprove` throws and when the page is hidden (Activity). Password managers are told not to save or fill it (a PIN is not the user's password): the 1Password,
  * LastPass and Bitwarden opt-out attributes, `autocomplete="off"`, and no `name` attribute.
  */
 /** Who approves: one of the members who may (the server checks again). With no option, `emptyMessage` is shown and approving is off. */
@@ -30,6 +30,9 @@ export function ApprovalDialog({ open, title, description, pinLabel, requiredMes
 }) {
   const [pin, setPin] = useState("");
   const [empty, setEmpty] = useState(false);
+  // Next keeps a visited page alive but hidden (Activity) and runs its effect cleanups: the dialog closes quietly (Dialog) and the typed
+  // PIN must not wait in memory to be shown again on Back (final fix wave, UI M-5). A layout effect, so it is cleared before the page hides.
+  useLayoutEffect(() => () => { setPin(""); setEmpty(false); }, []);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (pin.trim() === "") { setEmpty(true); return; }
