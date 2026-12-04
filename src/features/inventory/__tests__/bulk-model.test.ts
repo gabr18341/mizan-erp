@@ -37,6 +37,11 @@ describe("afterApply: where the dialog goes next (never silently back to the edi
   it("a replayed answer (the retry found the first update) is that update, with its count", () => {
     expect(classifyBulk(ok({ updated: 7, replayed: true }))).toEqual({ kind: "applied", updated: 7 });
   });
+  it("a refused RETRY keeps the id (the first apply's outcome is still unknown); a conflict does not", () => {
+    expect(afterApply({ kind: "refused", code: "RATE_LIMITED" }, true)).toMatchObject({ notice: "refused", keepKey: true, applyDisabled: false });
+    expect(afterApply(classifyBulk(fail("VALIDATION_FAILED", { errors: [{ field: "request_id", code: "conflict" }] })), true)).toMatchObject({ keepKey: false });
+    expect(classifyBulk(fail("VALIDATION_FAILED", { errors: [{ field: "request_id", code: "conflict" }] }))).toEqual({ kind: "refused", code: "VALIDATION_FAILED", conflict: true });
+  });
   it("a request-id conflict is a refusal: the next confirmation gets a new id", () => {
     expect(afterApply(classifyBulk(fail("VALIDATION_FAILED", { errors: [{ field: "request_id", code: "conflict" }] })))).toMatchObject({ notice: "refused", keepKey: false });
   });

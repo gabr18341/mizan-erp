@@ -68,8 +68,10 @@ export const inventoryRepo = {
 
   // ------------------------------------------------------------------ RPCs
   itemUpsert: (companyId: string, item: Json) => call((db) => db.rpc("item_upsert", { p_company_id: companyId, p_item: item })),
-  itemPricesBulkUpdate: (companyId: string, scope: Json, percent: number) =>
-    call((db) => db.rpc("item_prices_bulk_update", { p_company_id: companyId, p_scope: scope, p_percent: percent })),
+  itemPricesBulkUpdate: (companyId: string, scope: Json, percent: number, requestId?: string) =>
+    call((db) => db.rpc("item_prices_bulk_update", {
+      p_company_id: companyId, p_scope: scope, p_percent: percent, ...(requestId ? { p_request_id: requestId } : {}),
+    })),
   priceListUpsert: (companyId: string, priceList: Json) =>
     call((db) => db.rpc("price_list_upsert", { p_company_id: companyId, p_price_list: priceList })),
   branchPriceSet: (companyId: string, branchId: string, priceListId: string, itemUnitId: string, price: number | null) =>

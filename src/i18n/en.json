@@ -1410,7 +1410,9 @@
       "bulkUncertain": "We do not know whether the update was applied — it may have been applied. Review the prices before trying again; Apply is disabled here so it is not repeated.",
       "bulkReviewLink": "Review prices in Items",
       "bulkReviewed": "I reviewed the prices and want to continue",
-      "bulkLocked": "We could not confirm the result of an earlier update to this list. Open the prices and review them first, then confirm that you did."
+      "bulkLocked": "We could not confirm the result of an earlier update to this list. Open the prices and review them first, then confirm that you did.",
+      "bulkUncertainRetry": "We do not know whether the update was applied — it may have been applied. Retrying from here is safe: it is sent as the same request, so if it was applied the server answers with that result and does not apply it again.",
+      "bulkRetry": "Retry the same request"
     },
     "import": {
       "eyebrow": "Inventory",

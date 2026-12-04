@@ -97,6 +97,8 @@ export const bulkPriceSchema = z.object({
   categoryId: z.uuid().optional(),
   /** -90 .. 500, at most 4 decimals (the RPC's range). */
   percent: decimalField(4, { min: -90, max: 500 }),
+  /** R40 / DB I-5: one id per confirmation, the same on a retry after an unknown outcome (the RPC then answers the first result). */
+  requestId: z.uuid().optional(),
 });
 export type BulkPriceInput = z.infer<typeof bulkPriceSchema>;
 

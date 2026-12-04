@@ -1,7 +1,8 @@
 // Guard of the bulk price update, kept per price list ABOVE the dialog (T003 Task 9a, fix round 2, N-2). Pure.
-// item_prices_bulk_update has no request id yet: when an apply's outcome is unknown, applying again blindly could raise the prices twice.
-// The lock therefore must not live in dialog state (closing and reopening would forget it): the manager keeps it until the person
-// confirms that they looked at the prices (release).
+// The second line of defence (R40 / DB I-5): item_prices_bulk_update takes a request id, and the dialog retries an unknown outcome with the
+// same id (safe). Once the dialog is closed that id is gone, and a new apply would be a NEW request that could raise the prices twice, so
+// the lock must not live in dialog state (closing and reopening would forget it): the manager keeps it until the person confirms that they
+// looked at the prices (release), or a retry from the dialog settles the outcome.
 
 export type BulkGuard = Readonly<Record<string, true>>;
 
@@ -20,8 +21,8 @@ export function release(g: BulkGuard, listId: string): BulkGuard {
 /** The dialog closed. If its request was still in flight the outcome is unknown from this moment: lock the list now, not only when the request ends. */
 export const guardOnClose = (g: BulkGuard, listId: string, busy: boolean): BulkGuard => (busy && listId !== "" ? lock(g, listId) : g);
 
-// m3-6: the guard outlives the component for the tab's session (browser Back, a client navigation, a reload), per company. Until
-// item_prices_bulk_update takes a request id this is what stops a second blind apply after an unknown outcome.
+// m3-6: the guard outlives the component for the tab's session (browser Back, a client navigation, a reload), per company: after the
+// dialog's request id is gone, this is what stops a second blind apply after an unknown outcome.
 type SessionStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export const guardStorageKey = (companyId: string) => `mizan.bulkGuard.${companyId}`;
 const storageKey = guardStorageKey;

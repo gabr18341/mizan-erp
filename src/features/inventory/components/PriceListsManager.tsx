@@ -23,6 +23,7 @@ import { emptyGuard, guardOnClose, guardStorageKey, isLocked, lock, mergeGuards,
 import type { BulkGuard } from "./bulk-guard";
 import { afterApply, bulkReviewHref, classifyBulk } from "./bulk-model";
 import { fmtNum, nameOf } from "./format";
+import { useIntentKey } from "./stock/doc-client";
 
 const sessionStore = (): Storage | null => { try { return window.sessionStorage; } catch { return null; } };
 const GUARD_EVENT = "mizan-bulk-guard";
@@ -109,7 +110,7 @@ export function PriceListsManager({ companyId, lists, categories, canManage, pre
             onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice(t("saved")); router.refresh(); }} />
           <BulkPriceDialog key={bulkOpen ? "open" : "shut"} companyId={companyId} lists={lists.filter((l) => l.isActive)} categories={categories} open={bulkOpen}
             initial={preview?.bulk} guard={guard} onLock={(id) => updateGuard((g) => lock(g, id))}
-            onReviewed={(id) => { updateGuard((g) => release(g, id)); router.refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n) => { setBulkOpen(false); setNotice(t("bulkDone", { count: n })); router.refresh(); }} />
+            onReviewed={(id) => { updateGuard((g) => release(g, id)); router.refresh(); }} onClose={() => setBulkOpen(false)} onDone={(n, listId) => { updateGuard((g) => release(g, listId)); setBulkOpen(false); setNotice(t("bulkDone", { count: n })); router.refresh(); }} />
         </>
       ) : null}
     </div>
@@ -158,7 +159,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
   companyId: string; lists: PriceListRow[]; categories: CategoryRow[]; open: boolean;
   initial?: { listId: string; categoryId?: string; percent: string; count: number; uncertain?: boolean };
   guard: BulkGuard; onLock: (listId: string) => void; onReviewed: (listId: string) => void;
-  onClose: () => void; onDone: (updated: number) => void;
+  onClose: () => void; onDone: (updated: number, listId: string) => void;
 }) {
   const t = useTranslations("inventory.priceLists");
   const c = useTranslations("common");
@@ -170,7 +171,10 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
   const [percent, setPercent] = useState(initial?.percent ?? "");
   const [step, setStep] = useState<Step>(initial ? { kind: "confirm", count: initial.count } : { kind: "edit" });
   const [countError, setCountError] = useState<string | null>(null);
-  // an apply whose outcome is unknown must not be repeated blindly (no request id yet): the lock is kept per list by the manager
+  // R40 / DB I-5: one request id per confirmation; after an unknown outcome the dialog keeps it, so «retry» is safe (the server answers the
+  // first result). The per-list lock of the manager stays as the second line for a closed dialog, whose id is gone.
+  const intent = useIntentKey();
+  const [retry, setRetry] = useState(false);
   const [notice, setNotice] = useState<"refused" | null>(null);
   const list = lists.find((l) => l.id === listId);
   const category = categories.find((x) => x.id === categoryId);
@@ -182,7 +186,7 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
   const locking = busy && !stalled;
   // closed while the apply is still in flight (a native close the dialog could not stop): the outcome is unknown from now on (R2-2)
   const close = () => { if (isLocked(guardOnClose(emptyGuard, listId, form.pending), listId)) onLock(listId); onClose(); };
-  const edit = () => { setStep({ kind: "edit" }); setCountError(null); };
+  const edit = () => { setStep({ kind: "edit" }); setCountError(null); intent.reset(); setRetry(false); };
 
   async function review(e: FormEvent) {
     e.preventDefault();
@@ -202,11 +206,12 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
 
   async function apply() {
     setNotice(null);
-    // when this RPC gets a request id it is one more field here (and in the action): the outcome handling below stays
-    const res = await form.submit({ companyId, priceListId: listId, ...(categoryId ? { categoryId } : {}), percent });
-    const next = afterApply(classifyBulk(res));
-    if (next.close) { onDone(next.updated ?? 0); return; }
-    if (next.applyDisabled) onLock(listId);
+    const res = await form.submit({ companyId, priceListId: listId, ...(categoryId ? { categoryId } : {}), percent, requestId: intent.get() });
+    const next = afterApply(classifyBulk(res), retry);
+    if (!next.keepKey) intent.reset();
+    if (next.close) { onDone(next.updated ?? 0, listId); return; }
+    if (next.notice === "uncertain") onLock(listId);   // the second line: kept if the dialog is closed now
+    setRetry(next.keepKey);
     setNotice(next.notice === "refused" ? "refused" : null);
   }
 
@@ -219,11 +224,11 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
           {notice === "refused" && form.error ? <Banner tone="error">{t("bulkRefused", { message: form.error })}</Banner> : null}
           {locked ? (
             <Banner tone="warn">
-              <span>{t("bulkUncertain")} </span>
+              <span>{t(retry ? "bulkUncertainRetry" : "bulkUncertain")} </span>
               <Link className="mz-link" href={bulkReviewHref(companyId, categoryId || undefined)}>{t("bulkReviewLink")}</Link>
             </Banner>
           ) : null}
-          {locked ? <p className="mz-body">{t("bulkLocked")}</p> : null}
+          {locked && !retry ? <p className="mz-body">{t("bulkLocked")}</p> : null}
           <div className="mz-card mz-card--ice" data-testid="bulk-confirm">
             <p className="mz-body">
               {t("bulkConfirm", { count: step.count, list: list ? nameOf(list, locale) : "", scope: category ? t("bulkScopeCategory", { category: nameOf(category, locale) }) : t("bulkScopeAll"), percent: pctLabel })}
@@ -232,8 +237,10 @@ function BulkPriceDialog({ companyId, lists, categories, open, initial, guard, o
             {step.count === 0 ? <p className="mz-body">{t("bulkNone")}</p> : null}
           </div>
           <div className="mz-row">
-            <Button variant="primary" onClick={apply} disabled={form.pending || locked || step.count === 0}>{form.pending ? c("loading") : t("bulkApply")}</Button>
-            {locked ? <Button onClick={() => onReviewed(listId)}>{t("bulkReviewed")}</Button> : null}
+            <Button variant="primary" onClick={apply} disabled={form.pending || (locked && !retry) || step.count === 0}>
+              {form.pending ? c("loading") : retry ? t("bulkRetry") : t("bulkApply")}
+            </Button>
+            {locked && !retry ? <Button onClick={() => onReviewed(listId)}>{t("bulkReviewed")}</Button> : null}
             <Button onClick={edit} disabled={form.pending}>{t("bulkBack")}</Button>
             {stalled ? <Button onClick={close}>{c("cancel")}</Button> : null}
           </div>

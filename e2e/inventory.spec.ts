@@ -140,12 +140,22 @@ test.describe("inventory catalog screens (no database needed)", () => {
     await expect.poll(() => ids.length).toBe(2);
     expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
     expect(ids[1]).toBe(ids[0]);
-    // the preview has no session, so the retry is answered with a refusal: nothing was applied, and a new confirmation is a new request
+    // the preview has no session, so the retry is refused before the server looks for the first apply: still unknown, the same id again
     await expect(dlg.getByText("لم يُطبَّق التحديث")).toBeVisible();
-    await dlg.getByRole("button", { name: "طبّق التحديث" }).click();
+    await expect(retry).toBeEnabled();
+    await retry.click();
     await expect.poll(() => ids.length).toBe(3);
-    expect(ids[2]).toMatch(/^[0-9a-f-]{36}$/);
-    expect(ids[2]).not.toBe(ids[0]);
+    expect(ids[2]).toBe(ids[0]);
+    // the dialog's id is gone once the page is left: the per-list lock (second line) asks for the review, and the next apply is a new request
+    await page.goto("/design/inventory/price-lists?bulk=1");
+    const again = page.getByRole("dialog");
+    await expect(again.getByText("لم نتأكد من نتيجة تحديث سابق")).toBeVisible();
+    await expect(again.getByRole("button", { name: "طبّق التحديث" })).toBeDisabled();
+    await again.getByRole("button", { name: "راجعت الأسعار وأريد المتابعة" }).click();
+    await again.getByRole("button", { name: "طبّق التحديث" }).click();
+    await expect.poll(() => ids.length).toBe(4);
+    expect(ids[3]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ids[3]).not.toBe(ids[0]);
   });
 
   test("labels: the branch of the prices is chosen on the screen and named in the summary (N-1)", async ({ page }) => {

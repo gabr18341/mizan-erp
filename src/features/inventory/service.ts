@@ -169,7 +169,7 @@ export function makeInventoryService(repo: InventoryRepo) {
       repo.branchPriceSet(i.companyId, i.branchId, i.priceListId, i.itemUnitId, i.price === null ? null : Number(i.price)),
 
     bulkPrice: (i: BulkPriceInput): Res =>
-      repo.itemPricesBulkUpdate(i.companyId, compact({ price_list_id: i.priceListId, category_id: i.categoryId }), Number(i.percent)),
+      repo.itemPricesBulkUpdate(i.companyId, compact({ price_list_id: i.priceListId, category_id: i.categoryId }), Number(i.percent), i.requestId),
 
     validateImport: (i: ImportValidateInput): Res => repo.importItemsValidate(i.companyId, i.rows),
     applyImport: (i: ImportApplyInput): Res =>
