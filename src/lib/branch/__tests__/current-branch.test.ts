@@ -78,4 +78,9 @@ describe("shellBranch: the ONE rule the shell's switcher and the inventory repor
   it("an unknown or inactive ?branch= is ignored and reads as no parameter", () => {
     expect(shellBranch({ branch: C }, { allBranches: false, branches: active })).toEqual({ current: null, shown: "all", scope: "mine", allOption: "mine" });
   });
+  it("N-4: a limited member with no active branch: the switcher's value always has its option («كل فروعك»)", () => {
+    const b = shellBranch({}, { allBranches: false, branches: [{ id: C, isActive: false }] });
+    expect(b.shown).toBe("all");
+    expect(b.allOption).toBe("mine");
+  });
 });
