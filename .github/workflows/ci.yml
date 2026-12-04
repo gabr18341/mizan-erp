@@ -149,6 +149,11 @@ jobs:
             "$RUNNER_TEMP/later/20261219000001_inv_manual_vouchers.sql" > "$RUNNER_TEMP/backfill-sv-1.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-sv-1.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-sv-1.sql"
+          # O30: the default-warehouse backfill of 20261219000001 (BACKFILL WH-1), same markers, run again alone: it finds no branch without a default
+          sed -n '/^-- ==== BEGIN BACKFILL WH-1 ====$/,/^-- ==== END BACKFILL WH-1 ====$/p' \
+            "$RUNNER_TEMP/later/20261219000001_inv_manual_vouchers.sql" > "$RUNNER_TEMP/backfill-wh-1.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-wh-1.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-wh-1.sql"
           # T003 Task CA: the control-account backfill of 20261218000002 is one UPDATE between its own markers, run again alone
           sed -n '/^-- ==== BEGIN BACKFILL T003-CA ====$/,/^-- ==== END BACKFILL T003-CA ====$/p' \
             "$RUNNER_TEMP/later/20261218000002_acc_control_accounts.sql" > "$RUNNER_TEMP/backfill-t003-ca.sql"

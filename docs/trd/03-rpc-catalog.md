@@ -48,6 +48,7 @@
 | `onboarding_create_company(p_payload)` | مستخدم مسجّل | ينشئ الشركة، الفرع والمخزن الرئيسيين، دليل الحسابات من القالب، الربط، السلاسل، العضوية (owner)، السنة والفترات، قائمة الأسعار الافتراضية، العميل النقدي، المخزن الانتقالي. (بلا `p_company_id`) |
 | `company_update_settings` | `settings.manage` | المفتاح `allow_negative_stock` (boolean فقط) **للمالك حصراً**: غير المالك ولو منح `settings.manage` ⇒ `INSUFFICIENT_PERMISSION {permission:'owner'}`؛ التغيير مدقَّق بمشغّل التدقيق على صف `companies`؛ التوقيع كما هو |
 | `branch_upsert` / `warehouse_upsert` | `settings.manage` | يتحقق من حد الفروع في الباقة |
+| `warehouse_upsert` — **(قرار المالك O29، O30)** | `settings.manage` | بلا تغيير في التوقيع؛ انظر §5.10 |
 | `member_invite` / `member_update` / `member_suspend` | `members.manage` | |
 | `member_accept_invite(p_token)` | مستخدم مسجّل | |
 | `member_set_pin(p_pin)` | العضو نفسه | يخزّن `crypt(pin, gen_salt('bf'))` |
@@ -264,6 +265,16 @@
 - **`stock_voucher_list(p_company_id, p_filters default '{}')`** `{direction?, status? (نص أو مصفوفة), warehouse_id?, branch_id?, reason_id?, item_id?, from?, to?, q?, limit? (1..500، 100), offset?}` ⇒ `{rows:[…], has_more, limit, offset, cost_visible}`؛ **`stock_voucher_get(p_company_id, p_voucher_id)`** ⇒ `{voucher, lines, cost_visible [, total_cost]}` (للمحرر والطباعة؛ أسطر الإضافة فيها `cost_known` بلا مبلغ). قراءتان STABLE.
 - **الأخطاء:** `NOT_AUTHENTICATED`, `NOT_A_MEMBER`, `INSUFFICIENT_PERMISSION {permission}`, `BRANCH_OUT_OF_SCOPE`, `SUBSCRIPTION_READ_ONLY`, `NOT_FOUND`, `DOCUMENT_NOT_DRAFT {status}`, `DUPLICATE {field}`, `PERIOD_CLOSED`, `INSUFFICIENT_STOCK`, و`VALIDATION_FAILED {errors:[{field, code, line?}]}` (القائمة الكاملة في تعليق كل دالة في الـmigration). `request_id` كباقي المستندات (T002-D): الإعادة تعيد المستند بـ`replayed: true`.
 - **أنواع الحركة:** `manual_issue` (خارج) و`manual_receipt` (داخل) في قيد `stock_moves_move_type_check` وفي `private.apply_stock_move` (لا تُقبلان على المخزن الانتقالي). **المستند المفتوح:** مسودة إذن تُمسك صنفها ووحداتها كأي مستند مفتوح فـ`item_upsert` و`unit_upsert` يرفضان التغييرات المتعارضة (`IN_USE open_documents` / `fractions_in_use`).
+
+### 5.10 `warehouse_upsert`: إيقاف المخزن والمخزن الافتراضي (قرار المالك O29، O30؛ migration 20261219000001)
+
+التوقيع والإذن بلا تغيير (`warehouse_upsert(p_company_id, p_warehouse jsonb)`، `settings.manage` ونطاق الفرع).
+
+- **لا يُوقَف مخزن فيه مخزون (O29):** `is_active = false` مرفوض إن وُجد أي سطر في `stock_balances` لهذا المخزن كميته `<> 0` (موجبة أو سالبة، أي صنف أو تشغيلة): `IN_USE` بتفصيل `{field:'is_active', reason:'has_stock'}`. سطر برصيد صفر لا يمنع.
+- **ولا مخزن تذكره وثيقة مخزنية مفتوحة (حكم المراقب S12، بالنية نفسها؛ للمالك حق النقض):** مسودة تحويل أو تحويل مُرسَل لم يُستلم (مصدراً أو وجهة)، مسودة إتلاف، جرد قائم (`in_progress`/`submitted`)، مسودة إذن صرف/إضافة يدوي: `IN_USE` بتفصيل `{field:'is_active', reason:'open_documents', documents:[أرقام المستندات]}` (الشكل نفسه الذي يستعمله `item_upsert`، حتى 20 رقماً). يُحكم على الرصيد أولاً ثم المستندات.
+- **السباق مع الترحيل:** صف المخزن يُقفل `FOR UPDATE` في `warehouse_upsert`، والمحرك `private.apply_stock_move` يقفله الآن `FOR KEY SHARE` قبل أي كتابة ويرفض الحركة الداخلة إلى مخزن موقوف (`purchase_receipt`، `opening`، `count_adjust`، `manual_receipt`) بـ`VALIDATION_FAILED {warehouse_id/inactive}`؛ فإما أن يُرفض الإيقاف (`has_stock`) وإما يُرفض الاستلام، ولا يبقى مخزن موقوف فيه مخزون. حفظ مسودة إذن يدوي يقفل الصف نفسه فيُرفض إن سبقه الإيقاف. **المستمر دون تغيير:** عكس الإتلاف/الافتتاح (`write_off_reversal`، `opening_reversal`) ومرتجع البيع (`sale_return`) واستلام تحويل كان في الطريق (`transfer_in`) يعملان على مخزن موقوف (يستعيدان ما رُحِّل قبل الإيقاف)، وكل حركة خارجة. مسودات التحويل والإتلاف والجرد تفحص `is_active` عند الترحيل لا عند الحفظ كما كانت؛ سباق حفظها مع الإيقاف قد يترك مسودة على مخزن موقوف فترفض الترحيل بـ`warehouse_id/inactive`.
+- **للمخزن الافتراضي للمبيعات (O30):** لا يخلو فرع من مخزن افتراضي. إلغاء `is_default_sales` عن المخزن الافتراضي الحالي مرفوض: `VALIDATION_FAILED {field:'is_default_sales', code:'required'}`؛ ينتقل الافتراضي بتفعيله على مخزن آخر فعّال في الفرع (الدالة تُلغي القديم). تبقى قاعدة «لا يُوقَف الافتراضي» (`is_default_sales/inactive`). المخزن الانتقالي لم يتغير.
+- **البيانات القائمة:** الكتلة `BACKFILL WH-1` تجعل أقدم مخزن عادي فعّال افتراضياً لأي فرع له مخزن فعّال بلا افتراضي (متكررة التنفيذ؛ الإنتاج لا يحوي حالة كهذه)؛ تتحقق `scripts/db-upgrade/assert.sql` أن لكل فرع له مخزن عادي فعّال مخزناً افتراضياً واحداً بالضبط.
 
 ## 6. المبيعات
 

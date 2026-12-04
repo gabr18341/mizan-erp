@@ -511,6 +511,13 @@ begin
     raise exception 'upgrade: the storekeeper should hold inventory.voucher.post';
   end if;
 
+  -- O30 (BACKFILL WH-1): every branch with an active normal warehouse has exactly one default sales warehouse
+  if exists (select 1 from public.branches b
+              where exists (select 1 from public.warehouses x where x.branch_id = b.id and x.kind = 'normal' and x.is_active)
+                and (select count(*) from public.warehouses d where d.branch_id = b.id and d.is_default_sales) <> 1) then
+    raise exception 'upgrade: every branch with an active normal warehouse must have exactly one default sales warehouse';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
@@ -527,6 +534,7 @@ select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::t
            || coalesce((select string_agg(id::text || name_ar || company_id::text || allows_fractions::text, ',' order by id) from public.units), '')
            || coalesce((select string_agg(id::text || code || name || is_cash_customer::text || coalesce(price_list_id::text, ''), ',' order by id)
                           from public.customers), '')
+           || coalesce((select string_agg(id::text || is_default_sales::text, ',' order by id) from public.warehouses), '')
            || coalesce((select string_agg(id::text || direction || name_ar || coalesce(account_id::text, '') || is_active::text, ',' order by id)
                           from public.stock_voucher_reasons), '')
            || (select count(*)::text from audit.log)) as fingerprint;

@@ -1,7 +1,8 @@
 -- SV-a (owner decisions O25 to O28, 2026-12-04): manual stock issue and receipt vouchers (إذن صرف / إذن إضافة), the DATABASE half.
 -- New: tables stock_voucher_reasons, stock_vouchers, stock_voucher_lines, stock_voucher_line_costs (the cost-bearing table); RPCs
 -- stock_voucher_reason_upsert, stock_voucher_reason_list, stock_voucher_save_draft, stock_voucher_cancel, stock_voucher_post,
--- stock_voucher_list, stock_voucher_get; the permissions inventory.voucher (prepare) and inventory.voucher.post; the move types
+-- stock_voucher_list, stock_voucher_get; (second commit, O29 / O30) warehouse_upsert: a warehouse with stock or open documents cannot be stopped, the
+-- branch default cannot be un-ticked, BACKFILL WH-1; the permissions inventory.voucher (prepare) and inventory.voucher.post; the move types
 -- manual_issue and manual_receipt. Redefined (same signatures, grants kept by create or replace): private.apply_stock_move (the two new
 -- types), role_override_set (inventory.voucher.post is overridable), item_upsert and unit_upsert (a draft voucher is an open document that
 -- holds the item and its quantities). Nothing else is touched; no report enumerates move types except the ones named below.
@@ -229,11 +230,18 @@ begin
   elsif v_item.kind <> 'stock' then
     v_errors := v_errors || jsonb_build_object('field', 'item_id', 'code', 'not_stock');
   end if;
-  select * into v_wh from public.warehouses w where w.company_id = p_company and w.id = p_warehouse;
+  -- O29: the warehouse row is locked FOR KEY SHARE here (it conflicts with warehouse_upsert's FOR UPDATE), so a stop either waited for this move
+  -- (and then sees its stock) or has committed before it and the inactive check below sees the stopped warehouse
+  select * into v_wh from public.warehouses w where w.company_id = p_company and w.id = p_warehouse for key share;
   if not found then
     v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'not_found');
   else
     v_transit := v_wh.kind = 'transit';
+    -- O29: a stopped warehouse takes no new stock (a receipt, an opening, a count surplus); the reversals, a customer return and the receipt of a
+    -- transfer that was already in flight keep working (they restore or complete something posted before)
+    if not v_wh.is_active and p_base_qty > 0 and p_move_type in ('purchase_receipt', 'opening', 'count_adjust', 'manual_receipt') then
+      v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'inactive');
+    end if;
     if v_transit and p_cost_amount is not null then
       v_errors := v_errors || jsonb_build_object('field', 'cost_amount', 'code', 'transit');
     end if;
@@ -992,7 +1000,7 @@ begin
     perform private.authorize(p_company_id, 'inventory.voucher', v_pre.branch_id);
   end if;
   if jsonb_typeof(p_voucher -> 'warehouse_id') = 'string' and (p_voucher ->> 'warehouse_id') ~* c_uuid then
-    select * into v_wh from public.warehouses w where w.company_id = p_company_id and w.id = (p_voucher ->> 'warehouse_id')::uuid;
+    select * into v_wh from public.warehouses w where w.company_id = p_company_id and w.id = (p_voucher ->> 'warehouse_id')::uuid for key share;   -- O29: a stop waits for this save
     v_whf := found;
   end if;
   if v_whf then
@@ -2656,3 +2664,215 @@ begin
     into v_result;
   return v_result;
 end $mz12_item_upsert$;
+
+-- ================================================================ warehouse_upsert (O29, O30; latest earlier body: 20261126100921)
+-- Same signature, grants kept by create or replace. Added: (O29) a warehouse that holds stock (any balance row, positive or negative, any item or
+-- batch) or that an open stock document references (a transfer draft or sent, a write-off draft, a count in progress or submitted, a manual voucher
+-- draft) cannot be stopped: IN_USE {field:'is_active', reason:'has_stock'} or {field:'is_active', reason:'open_documents', documents:[numbers]};
+-- (O30) un-ticking is_default_sales on the branch's current default is refused: VALIDATION_FAILED {field:'is_default_sales', code:'required'}.
+-- Everything else is the earlier body (the default cannot be stopped: is_default_sales/inactive; transit untouched; branch scope; DUPLICATE code).
+create or replace function public.warehouse_upsert(p_company_id uuid, p_warehouse jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_errors jsonb := '[]'::jsonb;
+  v_id uuid;
+  v_branch uuid;
+  v_cur public.warehouses%rowtype;
+  v_code text;
+  v_name_ar text;
+  v_name_en text;
+  v_default boolean;
+  v_active boolean;
+  v_stopping boolean;
+  v_docs jsonb;
+begin
+  perform private.authorize(p_company_id, 'settings.manage');
+
+  if p_warehouse is null or jsonb_typeof(p_warehouse) <> 'object' then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'warehouse', 'code', 'invalid')))::text;
+  end if;
+
+  if p_warehouse ? 'id' then
+    begin
+      if jsonb_typeof(p_warehouse -> 'id') <> 'string' then raise exception 'x'; end if;
+      v_id := (p_warehouse ->> 'id')::uuid;
+    exception when others then
+      v_errors := v_errors || jsonb_build_object('field', 'id', 'code', 'invalid');
+    end;
+  end if;
+  if p_warehouse ? 'branch_id' or v_id is null then
+    begin
+      if jsonb_typeof(p_warehouse -> 'branch_id') <> 'string' then raise exception 'x'; end if;
+      v_branch := (p_warehouse ->> 'branch_id')::uuid;
+    exception when others then
+      v_errors := v_errors || jsonb_build_object('field', 'branch_id', 'code', 'invalid');
+    end;
+  end if;
+
+  if p_warehouse ? 'code' or v_id is null then
+    if jsonb_typeof(p_warehouse -> 'code') = 'string'
+       and (p_warehouse ->> 'code') ~ '^[A-Za-z0-9_-]{1,20}$' then
+      v_code := p_warehouse ->> 'code';
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'code', 'code', 'invalid');
+    end if;
+  end if;
+  if p_warehouse ? 'name_ar' or v_id is null then
+    if jsonb_typeof(p_warehouse -> 'name_ar') = 'string' then
+      v_name_ar := btrim(p_warehouse ->> 'name_ar');
+    end if;
+    if v_name_ar is null or v_name_ar = '' or char_length(v_name_ar) > 120 then
+      v_errors := v_errors || jsonb_build_object('field', 'name_ar', 'code', 'invalid');
+    end if;
+  end if;
+  if p_warehouse ? 'name_en' then
+    if jsonb_typeof(p_warehouse -> 'name_en') = 'string' and char_length(p_warehouse ->> 'name_en') <= 120 then
+      v_name_en := nullif(btrim(p_warehouse ->> 'name_en'), '');
+    elsif jsonb_typeof(p_warehouse -> 'name_en') <> 'null' then
+      v_errors := v_errors || jsonb_build_object('field', 'name_en', 'code', 'invalid');
+    end if;
+  end if;
+  if p_warehouse ? 'is_default_sales' then
+    if jsonb_typeof(p_warehouse -> 'is_default_sales') = 'boolean' then
+      v_default := (p_warehouse ->> 'is_default_sales')::boolean;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'is_default_sales', 'code', 'invalid');
+    end if;
+  end if;
+  if p_warehouse ? 'is_active' then
+    if jsonb_typeof(p_warehouse -> 'is_active') = 'boolean' then
+      v_active := (p_warehouse ->> 'is_active')::boolean;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'is_active', 'code', 'invalid');
+    end if;
+  end if;
+
+  if jsonb_array_length(v_errors) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  if v_id is not null then
+    select * into v_cur from public.warehouses w where w.id = v_id and w.company_id = p_company_id for update;
+    if not found then
+      raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+    end if;
+    if v_cur.kind <> 'normal' then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(
+          jsonb_build_object('field', 'kind', 'code', 'transit')))::text;
+    end if;
+    if v_branch is null and not (p_warehouse ? 'branch_id') then
+      v_branch := v_cur.branch_id;
+    end if;
+    if v_branch is distinct from v_cur.branch_id then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(
+          jsonb_build_object('field', 'branch_id', 'code', 'immutable')))::text;
+    end if;
+  end if;
+
+  -- branch scope (BRANCH_OUT_OF_SCOPE also covers a branch of another company)
+  perform private.authorize(p_company_id, 'settings.manage', v_branch);
+
+  if v_code is not null
+     and exists (select 1 from public.warehouses w
+                  where w.company_id = p_company_id and w.code = v_code and w.id is distinct from v_id) then
+    raise exception using errcode = 'P0001', message = 'DUPLICATE',
+      detail = jsonb_build_object('field', 'code')::text;
+  end if;
+
+  if coalesce(v_active, case when v_id is null then true else v_cur.is_active end) is false
+     and coalesce(v_default, case when v_id is null then false else v_cur.is_default_sales end) then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'is_default_sales', 'code', 'inactive')))::text;
+  end if;
+
+  -- O30 (owner decision 2026-12-04): a branch never ends up without a default sales warehouse. One call edits one warehouse, so the default
+  -- moves only by ticking another active warehouse of the branch (the block below clears the old one); un-ticking the current default is refused.
+  if v_id is not null and v_cur.is_default_sales and v_default is false then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'is_default_sales', 'code', 'required')))::text;
+  end if;
+
+  -- O29 (owner decision 2026-12-04; controller ruling S12 for the documents): a warehouse that still holds stock, or that an open stock document
+  -- references, cannot be stopped. The row is locked FOR UPDATE above; a posting that wrote a move before that lock is seen by the checks below
+  -- (the checks are separate statements, their snapshots are taken after the lock was granted), and a posting that comes after waits for this
+  -- transaction on the move's foreign key to the warehouse and then meets private.apply_stock_move, which locks the row FOR KEY SHARE and refuses
+  -- an inbound move into an inactive warehouse (so a stopped warehouse never receives stock).
+  v_stopping := v_id is not null and v_cur.is_active and v_active is false;
+  if v_stopping then
+    if exists (select 1 from public.stock_balances sb where sb.company_id = p_company_id and sb.warehouse_id = v_id and sb.qty <> 0) then
+      raise exception using errcode = 'P0001', message = 'IN_USE',
+        detail = jsonb_build_object('field', 'is_active', 'reason', 'has_stock')::text;
+    end if;
+    select coalesce(jsonb_agg(d.doc order by d.doc), '[]'::jsonb) into v_docs
+      from (select distinct x.doc from (
+              select t.number as doc from public.stock_transfers t
+               where t.company_id = p_company_id and t.status in ('draft', 'sent') and (t.source_warehouse_id = v_id or t.dest_warehouse_id = v_id)
+              union all
+              select a.number from public.stock_adjustments a
+               where a.company_id = p_company_id and a.status = 'draft' and a.warehouse_id = v_id
+              union all
+              select k.number from public.stock_counts k
+               where k.company_id = p_company_id and k.status in ('in_progress', 'submitted') and k.warehouse_id = v_id
+              union all
+              select sv.number from public.stock_vouchers sv
+               where sv.company_id = p_company_id and sv.status = 'draft' and sv.warehouse_id = v_id) x
+            order by x.doc limit 20) d;
+    if jsonb_array_length(v_docs) > 0 then
+      raise exception using errcode = 'P0001', message = 'IN_USE',
+        detail = jsonb_build_object('field', 'is_active', 'reason', 'open_documents', 'documents', v_docs)::text;
+    end if;
+  end if;
+
+  if v_default is true then
+    update public.warehouses w
+       set is_default_sales = false, updated_at = now(), updated_by = auth.uid()
+     where w.company_id = p_company_id and w.branch_id = v_branch and w.is_default_sales
+       and w.id is distinct from v_id;
+  end if;
+
+  if v_id is null then
+    v_id := gen_random_uuid();
+    insert into public.warehouses (id, company_id, branch_id, code, name_ar, name_en, kind,
+                                   is_default_sales, is_active, created_by)
+    values (v_id, p_company_id, v_branch, v_code, v_name_ar, v_name_en, 'normal',
+            coalesce(v_default, false), coalesce(v_active, true), auth.uid());
+  else
+    update public.warehouses w
+       set code = coalesce(v_code, w.code),
+           name_ar = coalesce(v_name_ar, w.name_ar),
+           name_en = case when p_warehouse ? 'name_en' then v_name_en else w.name_en end,
+           is_default_sales = coalesce(v_default, w.is_default_sales),
+           is_active = coalesce(v_active, w.is_active),
+           updated_at = now(), updated_by = auth.uid()
+     where w.id = v_id and w.company_id = p_company_id;
+  end if;
+
+  return jsonb_build_object('id', v_id);
+end $$;
+revoke execute on function public.warehouse_upsert(uuid, jsonb) from public, anon;
+grant execute on function public.warehouse_upsert(uuid, jsonb) to authenticated;
+
+-- ==== BEGIN BACKFILL WH-1 ====
+do $$
+begin
+  -- O30: a branch with an active normal warehouse and no default sales warehouse gets its oldest active normal warehouse as the default
+  -- (idempotent: a branch that has one is not touched; production holds none in that state). The audit trigger records the change.
+  update public.warehouses w
+     set is_default_sales = true, updated_at = now()
+   where w.id in (select distinct on (x.company_id, x.branch_id) x.id
+                    from public.warehouses x
+                   where x.kind = 'normal' and x.is_active
+                     and not exists (select 1 from public.warehouses d
+                                      where d.company_id = x.company_id and d.branch_id = x.branch_id and d.is_default_sales)
+                   order by x.company_id, x.branch_id, x.created_at, x.id);
+end $$;
+-- ==== END BACKFILL WH-1 ====

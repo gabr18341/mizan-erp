@@ -64,6 +64,10 @@
 #      (the second replays), (c) the last unit issued by two drafts with allow_negative_stock = false: one posts, the other INSUFFICIENT_STOCK,
 #      (d) post vs cancel in both orders; every case: one entry per posted voucher, the stock moved once, balance = sum(moves) and the gap between
 #      the stock value and the inventory ledger unchanged (a voucher posts exactly the engine's amounts).
+#  20. (O29 / O30, second commit of SV-a) a warehouse stop racing a posting into the same warehouse: (a) the stop holds the row, an engine receipt (a
+#      posting with no open document) arrives: the engine's FOR KEY SHARE waits for the stop, then refuses (warehouse_id/inactive); (b) the receipt
+#      first: the stop waits, then IN_USE has_stock; (c) a voucher draft save vs the stop in both orders (the save: warehouse_id/inactive, or the stop: IN_USE open_documents).
+#      Never a stopped warehouse with stock, never a draft voucher on a stopped warehouse.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1556,3 +1560,43 @@ tr_one_wins DOCUMENT_NOT_DRAFT "19d cancel first"
 [ "$(sv_status $V)" = "cancelled" ] && [ "$(sv_entries $V)" = "0" ] && [ "$(sv_bal 4)" = "8.000000" ] || fail "19d: the cancel won, nothing moved (status $(sv_status $V), balance $(sv_bal 4))"
 sv_ties "19d"
 echo "ok - 19: manual vouchers from two sessions: two posts (one DOCUMENT_NOT_DRAFT), one request id (the second replays), the last unit from two drafts with allow_negative_stock = false (one INSUFFICIENT_STOCK), post vs cancel in both orders; one entry per posted voucher, stock moved once, the ledger gap unchanged"
+
+# ---------------------------------------------------------------- 20. (O29) a warehouse stop vs a posting into the same warehouse
+SVRR=$("${P[@]}" -c "select id from public.stock_voucher_reasons where company_id = '$TC' and direction = 'receipt' and name_ar = 'فائض وتسوية'")
+[ -n "$SVRR" ] || fail "20: the seeded receipt reason is missing"
+ws_new() { # code -> a new empty normal warehouse of the main branch, made by the owner
+  "${P[@]}" -c "begin; $TCLAIMS select (public.warehouse_upsert('$TC', jsonb_build_object('branch_id','$TB','code','$1','name_ar','مخزن $1')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+ws_stop() { echo "public.warehouse_upsert('$TC', jsonb_build_object('id','$1','is_active',false))"; }
+ws_rsave() { echo "public.stock_voucher_save_draft('$TC', jsonb_build_object('direction','receipt','warehouse_id','$1','reason_id','$SVRR','lines',jsonb_build_array($(sv_line 1 2))))"; }
+ws_state() { "${P[@]}" -c "select is_active::text || ':' || coalesce((select sum(abs(qty))::text from public.stock_balances where company_id = '$TC' and warehouse_id = '$1'), '0') from public.warehouses where id = '$1'"; }
+ws_drafts() { "${P[@]}" -c "select count(*) from public.stock_vouchers where company_id = '$TC' and warehouse_id = '$1' and status = 'draft'"; }
+# 20a/20b use a posting that has no open document to be seen by the stop: a raw engine receipt (what a purchase receipt, an opening or a customer
+# return does: the document commits in the same transaction as the move). A voucher or a transfer is an OPEN document until it commits, so a stop
+# is refused (open_documents) before the race can start; that case is 20c.
+ws_move() { echo "private.apply_stock_move('$TC', '$TB', '$1', '$(sv_item 1)', null, 2, 10, 'purchase_receipt', 'conc', gen_random_uuid(), null, now())"; }
+# 20a. the stop holds the row, the receipt arrives 0.4 s later: refused for the stopped warehouse, nothing written
+WS=$(ws_new WS20A) || fail "20a warehouse"
+aj_two "$TO" "$(ws_stop $WS)" "$TO" "$(ws_move $WS)"
+tr_one_wins inactive "20a"
+[ $r1 -eq 0 ] && [ "$(ws_state $WS)" = "false:0" ] || fail "20a: the stop won, the warehouse is stopped with no stock (state $(ws_state $WS))"
+# 20b. the receipt first (holding its locks), the stop 0.4 s later: refused, the warehouse holds the stock
+WS=$(ws_new WS20B) || fail "20b warehouse"
+aj_two "$TO" "$(ws_move $WS)" "$TO" "$(ws_stop $WS)"
+tr_one_wins has_stock "20b"
+[ $r1 -eq 0 ] && [ "$(ws_state $WS)" = "true:2.000000" ] || fail "20b: the receipt won, the warehouse stays active with 2 (state $(ws_state $WS))"
+# 20c. a draft voucher save vs the stop, both orders
+WS=$(ws_new WS20C) || fail "20c warehouse"
+aj_two "$TO" "$(ws_rsave $WS)" "$TO" "$(ws_stop $WS)"
+tr_one_wins open_documents "20c save first"
+[ $r1 -eq 0 ] && [ "$(ws_state $WS)" = "true:0" ] && [ "$(ws_drafts $WS)" = "1" ] || fail "20c: the save won, the warehouse stays active with one draft (state $(ws_state $WS), drafts $(ws_drafts $WS))"
+WS=$(ws_new WS20D) || fail "20c warehouse 2"
+aj_two "$TO" "$(ws_stop $WS)" "$TO" "$(ws_rsave $WS)"
+tr_one_wins inactive "20c stop first"
+[ $r1 -eq 0 ] && [ "$(ws_state $WS)" = "false:0" ] && [ "$(ws_drafts $WS)" = "0" ] || fail "20c: the stop won and no draft was saved (state $(ws_state $WS), drafts $(ws_drafts $WS))"
+bad=$("${P[@]}" -c "select count(*) from public.warehouses w where w.company_id = '$TC' and not w.is_active and exists (select 1 from public.stock_balances b where b.company_id = w.company_id and b.warehouse_id = w.id and b.qty <> 0)")
+[ "$bad" = "0" ] || fail "20: a stopped warehouse holds stock"
+bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                     except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+[ "$bad" = "0" ] || fail "20: balance != sum(moves)"
+echo "ok - 20: a warehouse stop vs an engine receipt (both orders) and vs a voucher draft save (both orders): the loser is refused (inactive / has_stock / open_documents), never a stopped warehouse with stock"

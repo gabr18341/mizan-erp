@@ -84,8 +84,11 @@ begin
   return next is((select count(*)::int from public.warehouses where company_id = v_c and branch_id = v_b1 and is_default_sales), 1,
                  'exactly one default per branch');
 
-  perform public.warehouse_upsert(v_c, jsonb_build_object('id', v_w, 'branch_id', v_b1, 'name_ar', 'معدل', 'is_default_sales', false));
+  perform public.warehouse_upsert(v_c, jsonb_build_object('id', v_w, 'branch_id', v_b1, 'name_ar', 'معدل'));
   return next is((select name_ar from public.warehouses where id = v_w), 'معدل', 'update name');
+  -- O30: the current default cannot be un-ticked (the default moves only by ticking another warehouse of the branch, as below)
+  return next throws_ok(format($q$select public.warehouse_upsert(%L, jsonb_build_object('id', %L, 'branch_id', %L, 'is_default_sales', false))$q$, v_c, v_w, v_b1),
+    'P0001', 'VALIDATION_FAILED', 'un-ticking the default sales warehouse is refused (O30)');
   perform public.warehouse_upsert(v_c, jsonb_build_object('id', (select id from public.warehouses where company_id = v_c and code = 'W1'),
          'branch_id', v_b1, 'is_default_sales', true));
   return next is((select is_default_sales from public.warehouses where id = v_w), false, 'still not default');
