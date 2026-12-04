@@ -513,3 +513,136 @@ begin
   return next is(e -> 'detail' ->> 'reason', 'fractions_in_use', 'turning the base unit''s fractions off is refused while a draft holds half a piece in kilo');
   return next is(e -> 'detail' -> 'documents', jsonb_build_array((select number from public.stock_transfers where id = t)), '... naming that draft');
 end $$;
+
+-- ------------------------------------------------------------------ final fix wave, DB I-1 + M-1: the stock identity of an item with OPEN documents
+-- item_upsert refuses changing the base unit, track_batches, is_weighed (true -> false) or the kind (stock -> service) of an item that an open
+-- document holds (transfer draft or sent, write-off draft, count in progress or submitted): IN_USE {field, reason:'open_documents', documents}
+-- naming the documents (as fractions_in_use does). Stored quantities are in the base unit: a new base would re-scale them (the reviewer's
+-- reproductions: 2.5 counted on a kilo base posted as 2.5 pieces; a draft of 2 cartons x 24 = base_qty 48 sent as 48 cartons).
+create or replace function tests.ur_doc_no(p_table text, p_id uuid)
+returns text language plpgsql as $$
+declare v text; v_role text := current_setting('role'); v_claims text := current_setting('request.jwt.claims', true);
+begin
+  perform tests.as_postgres();
+  execute format('select number from public.%I where id = $1', p_table) into v using p_id;
+  perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
+  if v_role is not null and v_role <> 'none' then perform set_config('role', v_role, true); end if;
+  return v;
+end $$;
+
+-- a kilo-based item KX (piece of factor 1, no moves) and a piece-based item CX with a carton of 24 (no moves)
+create or replace function tests.ur_ox(p_email text)
+returns jsonb language plpgsql as $$
+declare r jsonb := tests.ur_r54(p_email); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); kg uuid := tests.tr_k(r, 'kg');
+  k uuid := tests.tr_k(r, 'carton'); v_kx uuid; v_cx uuid;
+begin
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  v_kx := (public.item_upsert(c, tests.inv_item('KX', kg, jsonb_build_object('units', jsonb_build_array(
+            jsonb_build_object('unit_id', kg, 'factor', 1), jsonb_build_object('unit_id', p, 'factor', 1))))) ->> 'id')::uuid;
+  v_cx := (public.item_upsert(c, tests.inv_item('CX', p, jsonb_build_object('units', jsonb_build_array(
+            jsonb_build_object('unit_id', p, 'factor', 1), jsonb_build_object('unit_id', k, 'factor', 24))))) ->> 'id')::uuid;
+  return r || jsonb_build_object('kx', v_kx, 'cx', v_cx);
+end $$;
+
+create or replace function tests.test_ur_20_base_unit_open_count()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ur_ox('ur20@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); kg uuid := tests.tr_k(r, 'kg');
+  kx uuid := tests.tr_k(r, 'kx'); k uuid; e jsonb;
+begin
+  -- scenario A: an open count holds 2.5 (kilo) of KX
+  k := tests.cn_start(r, 'user');
+  perform tests.cn_rec(r, 'user', k, jsonb_build_array(tests.cn_l(kx, 2.5)));
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, jsonb_build_object('id', kx, 'base_unit_id', p,
+         'units', jsonb_build_array(jsonb_build_object('unit_id', p, 'factor', 1), jsonb_build_object('unit_id', kg, 'factor', 1)))));
+  return next is(e, jsonb_build_object('code', 'IN_USE', 'detail', jsonb_build_object('field', 'base_unit_id', 'reason', 'open_documents',
+                   'documents', jsonb_build_array(tests.ur_doc_no('stock_counts', k)))),
+    'an open count holding 2.5 kilo: the base cannot become the piece (IN_USE open_documents, naming the count)');
+  return next is((select u.name_ar from public.items i join public.units u on u.id = i.base_unit_id where i.id = kx), 'كيلو', '... the item keeps its kilo base');
+  -- a submitted count still holds the item
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.stock_count_submit(c, k);
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, jsonb_build_object('id', kx, 'base_unit_id', p,
+         'units', jsonb_build_array(jsonb_build_object('unit_id', p, 'factor', 1), jsonb_build_object('unit_id', kg, 'factor', 1)))));
+  return next is(e -> 'detail' ->> 'reason', 'open_documents', 'a submitted count still holds the item');
+  -- the count is cancelled: the base may change (the item has no moves)
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.stock_count_cancel(c, k);
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, jsonb_build_object('id', kx, 'base_unit_id', p,
+         'units', jsonb_build_array(jsonb_build_object('unit_id', p, 'factor', 1), jsonb_build_object('unit_id', kg, 'factor', 1))))), null,
+    'once the count is cancelled, the base changes');
+end $$;
+
+create or replace function tests.test_ur_21_base_unit_open_transfer_and_write_off()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ur_ox('ur21@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); k uuid := tests.tr_k(r, 'carton');
+  cx uuid := tests.tr_k(r, 'cx'); t uuid; t2 uuid; a uuid; e jsonb; v_cb jsonb;
+begin
+  v_cb := jsonb_build_object('id', cx, 'base_unit_id', k, 'units', jsonb_build_array(jsonb_build_object('unit_id', k, 'factor', 1)));
+  -- scenario B: a transfer draft of 2 cartons x 24 (base_qty 48 pieces)
+  t := tests.tr_draft(r, 'user', 'w', 'w2', jsonb_build_array(tests.tr_line(cx, k, 2)));
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, v_cb));
+  return next is(e, jsonb_build_object('code', 'IN_USE', 'detail', jsonb_build_object('field', 'base_unit_id', 'reason', 'open_documents',
+                   'documents', jsonb_build_array(tests.ur_doc_no('stock_transfers', t)))),
+    'a transfer draft of 2 cartons (48 pieces): the base cannot become the carton (IN_USE open_documents, naming the draft)');
+  -- a write-off draft too; both documents are named, sorted
+  a := tests.ad_draft(r, 'user', tests.ad_pl(r, 'w', 'damaged', jsonb_build_array(tests.ad_l(cx, p, 3))));
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, v_cb));
+  return next is(e -> 'detail' -> 'documents',
+    (select jsonb_agg(x order by x) from unnest(array[tests.ur_doc_no('stock_transfers', t), tests.ur_doc_no('stock_adjustments', a)]) x),
+    '... with a write-off draft as well: both documents are named');
+  -- track_batches and the kind are held the same way
+  e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, jsonb_build_object('id', cx, 'track_batches', true)));
+  return next is(e -> 'detail' ->> 'field', 'track_batches', 'track_batches cannot change while open documents hold the item');
+  return next is(e -> 'detail' ->> 'reason', 'open_documents', '... open_documents');
+  e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, jsonb_build_object('id', cx, 'kind', 'service')));
+  return next is(e -> 'detail' ->> 'field', 'kind', 'the kind cannot leave stock while open documents hold the item');
+  -- other changes still save (a name, a non-base factor: lines keep their own stored factor and base quantity)
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, jsonb_build_object('id', cx, 'name_ar', 'اسم جديد',
+         'units', jsonb_build_array(jsonb_build_object('unit_id', p, 'factor', 1), jsonb_build_object('unit_id', k, 'factor', 20))))), null,
+    'a new name and a new carton factor save; the open lines keep their stored factor and base quantity');
+  return next is((select l.base_qty from public.stock_transfer_lines l where l.transfer_id = t), 48.000000::numeric, '... the draft still moves 48 pieces');
+  -- cancelled documents release the item
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.stock_transfer_cancel(c, t);
+  perform public.stock_adjustment_cancel(c, a);
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, v_cb)), null, 'once both are cancelled, the carton becomes the base');
+  -- a SENT transfer (in transit): the item has moves, so has_moves answers first
+  perform tests.tr_stock(r, 'w', 'a', 10, 4);
+  t2 := tests.tr_draft(r, 'user', 'w', 'wb', jsonb_build_array(tests.tr_line(tests.tr_k(r, 'a'), p, 2)));
+  perform public.stock_transfer_send(c, t2);
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, jsonb_build_object('id', tests.tr_k(r, 'a'), 'base_unit_id', k,
+         'units', jsonb_build_array(jsonb_build_object('unit_id', k, 'factor', 1)))));
+  return next is(e -> 'detail' ->> 'reason', 'has_moves', 'an item in transit has moves: has_moves');
+end $$;
+
+create or replace function tests.test_ur_22_weighed_off_held()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ur_ox('ur22@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); wk uuid := tests.tr_k(r, 'wk');
+  a uuid; e jsonb; v_off jsonb;
+begin
+  v_off := jsonb_build_object('id', wk, 'is_weighed', false, 'scale_code', null);
+  -- M-1: a weighed item on a whole-only base holds 1.234 pieces in a write-off draft; clearing the flag would break the base rule
+  a := tests.ad_draft(r, 'user', tests.ad_pl(r, 'w', 'damaged', jsonb_build_array(tests.ad_l(wk, p, 1.234))));
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, v_off));
+  return next is(e, jsonb_build_object('code', 'IN_USE', 'detail', jsonb_build_object('field', 'is_weighed', 'reason', 'open_documents',
+                   'documents', jsonb_build_array(tests.ur_doc_no('stock_adjustments', a)))),
+    'is_weighed cannot be cleared while a write-off draft holds the item (IN_USE open_documents)');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.stock_adjustment_cancel(c, a);
+  -- with moves (a weighed balance of 1.234): has_moves
+  perform tests.tr_stock(r, 'w', 'wk', 1.234, 10);
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, v_off));
+  return next is(e -> 'detail', '{"field":"is_weighed","reason":"has_moves"}'::jsonb, 'is_weighed cannot be cleared once the item has moves (has_moves)');
+  -- turning it ON is not held (a weighed item only gains the 3-decimal exemption)
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c,
+         jsonb_build_object('id', tests.tr_k(r, 'kx'), 'is_weighed', true, 'scale_code', '81'))), null, 'turning is_weighed on is not held');
+end $$;
