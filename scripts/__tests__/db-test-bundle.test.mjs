@@ -163,3 +163,30 @@ test('split mode keeps the size limit per bundle', () => {
   });
   assert.throws(() => buildSplit({ root, assumeApplied: true }), /bytes/);
 });
+
+test('split mode: the suite-wide setup/teardown fixtures are in every bundle, and no test runs twice', () => {
+  const T = (n) => `create or replace function tests.test_${n}() returns setof text language sql as $$ select 1 $$;\n`;
+  const root = fixture({
+    'supabase/migrations/.gitkeep': '',
+    'supabase/tests/zzz_inv.test.sql': 'create or replace function tests.teardown_ledger() returns setof text language sql as $$ select 1 $$;\n' + T('zz_1'),
+    'supabase/tests/a/x.test.sql': 'create or replace function tests.teardown_stock() returns setof text language sql as $$ select 1 $$;\n' + T('a_1'),
+    'supabase/tests/b/y.test.sql': T('b_1'),
+  });
+  const r = buildSplit({ root, assumeApplied: true });
+  for (const b of r) {
+    assert.ok(b.sql.includes('zzz_inv.test.sql') && b.sql.includes('a/x.test.sql'), `${b.name} has both fixtures`);
+  }
+  const by = Object.fromEntries(r.map((b) => [b.name, b.sql]));
+  assert.ok(by.b.includes("'^(test_b_1)$'"), 'the fixture files own tests are not run in the b bundle');
+  const runs = r.map((b) => /runtests\('tests'::name, '([^']*)'\)/.exec(b.sql)[1]);
+  assert.deepEqual(runs.sort(), ['^(test_a_1)$', '^(test_b_1)$', '^(test_zz_1)$']);
+});
+
+test('split mode refuses a test function declared in a form the discovery would miss', () => {
+  const root = fixture({
+    'supabase/migrations/.gitkeep': '',
+    'supabase/tests/a/x.test.sql': 'create or replace function tests.test_ok() returns setof text language sql as $$ select 1 $$;\n'
+      + 'create or replace function "tests"."test_quoted"() returns setof text language sql as $$ select 1 $$;\n',
+  });
+  assert.throws(() => buildSplit({ root, assumeApplied: true }), /test_quoted/);
+});

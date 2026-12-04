@@ -110,6 +110,15 @@ export function buildSplit({ root, exclude = [], assumeApplied = false }) {
   }));
   const definer = new Map();
   for (const [f, i] of info) for (const d of i.defs) if (!d.startsWith('test_') && !definer.has(d)) definer.set(d, f);
+  // suite-wide fixtures: runtests() runs the setup_/startup_/teardown_/shutdown_ functions of the schema around every test, so the files that
+  // define them go into EVERY bundle (e.g. the ledger and stock invariants checked after each test)
+  const fixtureFiles = files.filter((f) => info.get(f).defs.some((d) => /^(setup|startup|teardown|shutdown)/.test(d)));
+  // guard: a test function declared in a form the discovery regex does not know (quoted schema, extra spaces, ...) must not be dropped
+  // silently: a looser scan of the same files has to find exactly the same set of test function names
+  const loose = new Set(files.flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(/function\s+"?tests"?\s*\.\s*"?(test_[a-z0-9_]*)/gi)].map((m) => m[1].toLowerCase())));
+  const found = new Set([...info.values()].flatMap((i) => i.tests));
+  const missing = [...loose].filter((n) => !found.has(n));
+  if (missing.length) throw new Error(`test functions the bundler would drop: ${missing.join(', ')}`);
   const group = (f) => { const rel = path.relative(testsDir, f).split(path.sep); return rel.length > 1 ? rel[0] : 'root'; };
   const groups = [...new Set(files.map(group))];
   const all = listMigrations(root);
@@ -119,7 +128,8 @@ export function buildSplit({ root, exclude = [], assumeApplied = false }) {
   for (const g of groups) {
     const own = files.filter((f) => group(f) === g);
     const set = new Set(own);
-    const queue = [...own];
+    for (const f of fixtureFiles) set.add(f);
+    const queue = [...set];
     while (queue.length) {
       const f = queue.pop();
       for (const u of info.get(f).uses) {

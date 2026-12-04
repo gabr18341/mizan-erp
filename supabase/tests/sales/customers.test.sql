@@ -659,6 +659,11 @@ begin
                  'BRANCH_OUT_OF_SCOPE', '... nor the payment terms of a customer also open to B2');
   return next is(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'price_list_id', %L::uuid))$q$, c, v_both, v_pl)) ->> 'code',
                  'BRANCH_OUT_OF_SCOPE', '... nor the price list');
+  return next is(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'currency', 'USD'))$q$, c, v_wide)) ->> 'code',
+                 'BRANCH_OUT_OF_SCOPE', '... nor the currency of a company-wide customer');
+  return next is(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'currency', 'USD'))$q$, c, v_both)) ->> 'code',
+                 'BRANCH_OUT_OF_SCOPE', '... nor of one also open to B2');
+  return next is((select currency from public.customers where id in (v_wide)), 'SDG', '... currency unchanged');
   return next ok((select credit_limit = 2000 from public.customers where id = v_wide) and (select payment_terms_days is null and credit_limit = 1000 from public.customers where id = v_both),
                  '... nothing was written');
   return next ok(tests.inv_err(format($q$select public.customer_upsert(%L, jsonb_build_object('id', %L::uuid, 'name', 'نفس القيم', 'credit_limit', 1000))$q$, c, v_both)) is null,

@@ -16,7 +16,7 @@
 --  C. customer_upsert / customer_deactivate: `sales.customers.manage` (write). A branch-limited member only touches customers he can
 --     see (otherwise NOT_FOUND). His new customers are restricted to branches inside his scope (default: his whole scope). On an update
 --     he adds / removes only branches inside his scope, rows of other branches are kept; he cannot narrow a company-wide customer nor
---     remove the last restriction; credit_limit, payment_terms_days and price_list_id change only on customers whose allowed branches
+--     remove the last restriction; credit_limit, payment_terms_days, price_list_id and currency change only on customers whose allowed branches
 --     are all inside his scope (all refusals: BRANCH_OUT_OF_SCOPE).
 --  D. The cash customer: one per company (partial unique index), always all branches, SDG, no credit limit, never deactivated
 --     (IN_USE {reason:'cash_customer'}); its name and phone may be edited.
@@ -408,7 +408,7 @@ begin
         if v_cur.all_branches then v_set_branches := false; end if;                      -- [] on a company-wide customer: nothing to do
       end if;
       if (v_limit is distinct from v_cur.credit_limit or v_terms is distinct from v_cur.payment_terms_days
-          or v_pl is distinct from v_cur.price_list_id)
+          or v_pl is distinct from v_cur.price_list_id or v_currency is distinct from v_cur.currency)
          and (v_cur.all_branches or cardinality(v_foreign) > 0) then
         raise exception using errcode = 'P0001', message = 'BRANCH_OUT_OF_SCOPE';
       end if;
