@@ -776,3 +776,57 @@ begin
   return next is(tests.dd_cerr(tests.sv_perr(r, 'km_u', x)), jsonb_build_array(jsonb_build_object('line', 1, 'field', 'doc_date', 'code', 'before_opening', 'opening_date', v_o1)),
                  '... and before the remaining opening it is refused with that one''s date');
 end $$;
+
+-- ------------------------------------------------------------------ 12 / 13 the merge of the source's and the destination's refusals of an auto-received send
+-- W and W2 are both of the MAIN branch, so a send W -> W2 receives at once and is judged on both warehouses.
+create or replace function tests.test_dd_12_merge_both_refuse_same_line()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('dd12@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); ci uuid := tests.tr_k(r, 'ci'); p uuid := tests.tr_k(r, 'piece');
+  w uuid := tests.tr_k(r, 'w'); w2 uuid := tests.tr_k(r, 'w2'); x uuid; ks uuid; kd uuid; e jsonb;
+  v_d date := make_date(extract(year from tests.dd_today())::int - 1, 12, 1);
+begin
+  perform tests.dd_cover(c, v_d - 5);
+  perform tests.tr_stock_a(r);
+  perform tests.tr_stock(r, 'w', 'ci', 6, 3);
+  -- the source counted A1 on day D, the destination on D + 2; a send dated D: both refuse line 1, ONE entry, the later day = the destination's (with warehouse_id)
+  ks := tests.dd_count(r, 'w', jsonb_build_object('item_ids', jsonb_build_array(a)), jsonb_build_array(tests.cn_l(a, 12.5)), v_d);
+  kd := tests.dd_count(r, 'w2', jsonb_build_object('item_ids', jsonb_build_array(a)), jsonb_build_array(tests.cn_l(a, 0)), v_d + 2);
+  x := tests.tr_draft(r, 'km_u', 'w', 'w2', jsonb_build_array(tests.tr_line(a, p, 1)), jsonb_build_object('doc_date', v_d));
+  e := tests.dd_serr2(r, 'km_u', x);
+  return next is(jsonb_array_length(tests.dd_cerr(e)), 1, 'both warehouses refuse the same line: exactly one entry for (line 1, before_count)');
+  return next is(tests.dd_cerr(e), jsonb_build_array(tests.dd_bc(1, kd, v_d + 2) || jsonb_build_object('warehouse_id', w2)),
+                 '... it is the LATER day''s count: the destination''s (D + 2), carrying the destination''s warehouse_id');
+  -- the opposite order: the source counted later: the source's entry, no warehouse_id
+  perform tests.tr_draft(r, 'km_u', 'w', 'w2', jsonb_build_array(tests.tr_line(a, p, 1)), jsonb_build_object('id', x, 'doc_date', v_d));
+  -- a tie: both counted C1 on the same day D + 1 (source first): the source's entry, no warehouse_id
+  ks := tests.dd_count(r, 'w', jsonb_build_object('item_ids', jsonb_build_array(ci)), jsonb_build_array(tests.cn_l(ci, 6)), v_d + 1);
+  kd := tests.dd_count(r, 'w2', jsonb_build_object('item_ids', jsonb_build_array(ci)), jsonb_build_array(tests.cn_l(ci, 0)), v_d + 1);
+  x := tests.tr_draft(r, 'km_u', 'w', 'w2', jsonb_build_array(tests.tr_line(ci, p, 1)), jsonb_build_object('doc_date', v_d));
+  e := tests.dd_serr2(r, 'km_u', x);
+  return next is(tests.dd_cerr(e), jsonb_build_array(tests.dd_bc(1, ks, v_d + 1)), 'both counted on the same day (a tie): the source''s entry, no warehouse_id');
+  -- the source's count later than the destination's: the source's entry
+  perform tests.dd_count(r, 'w2', jsonb_build_object('item_ids', jsonb_build_array(ci)), jsonb_build_array(tests.cn_l(ci, 0)), v_d + 1);
+  ks := tests.dd_count(r, 'w', jsonb_build_object('item_ids', jsonb_build_array(ci)), jsonb_build_array(tests.cn_l(ci, 6)), v_d + 4);
+  e := tests.dd_serr2(r, 'km_u', x);
+  return next is(tests.dd_cerr(e), jsonb_build_array(tests.dd_bc(1, ks, v_d + 4)), 'the source counted later than the destination: the source''s entry, no warehouse_id');
+end $$;
+
+create or replace function tests.test_dd_13_merge_different_lines()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.tr_new('dd13@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); bi uuid := tests.tr_k(r, 'bi'); p uuid := tests.tr_k(r, 'piece');
+  w uuid := tests.tr_k(r, 'w'); w2 uuid := tests.tr_k(r, 'w2'); x uuid; ks uuid; kd uuid; e jsonb;
+  v_d date := make_date(extract(year from tests.dd_today())::int - 1, 12, 1);
+begin
+  perform tests.dd_cover(c, v_d - 5);
+  perform tests.tr_stock_a(r);
+  perform tests.tr_stock(r, 'w', 'bi', 20, 2);
+  -- only the destination refuses line 1 (A1), only the source refuses line 2 (B1): two entries, each naming the right warehouse
+  kd := tests.dd_count(r, 'w2', jsonb_build_object('item_ids', jsonb_build_array(a)), jsonb_build_array(tests.cn_l(a, 0)), v_d);
+  ks := tests.dd_count(r, 'w', jsonb_build_object('item_ids', jsonb_build_array(bi)), jsonb_build_array(tests.cn_l(bi, 20)), v_d);
+  x := tests.tr_draft(r, 'km_u', 'w', 'w2', jsonb_build_array(tests.tr_line(a, p, 1), tests.tr_line(bi, p, 1)), jsonb_build_object('doc_date', v_d));
+  e := tests.dd_serr2(r, 'km_u', x);
+  return next is(tests.dd_cerr(e), jsonb_build_array(tests.dd_bc(1, kd, v_d) || jsonb_build_object('warehouse_id', w2), tests.dd_bc(2, ks, v_d)),
+                 'two lines, two warehouses: line 1 refused by the destination (warehouse_id), line 2 by the source (none), ordered by line');
+end $$;
