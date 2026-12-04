@@ -172,6 +172,28 @@ describe("list reads", () => {
   });
 });
 
+describe("platformRepo.listWarehouses", () => {
+  it("maps columns to view models, reads normal warehouses only through the user's client, and drops a row without a branch", async () => {
+    seed({
+      warehouses: ok([
+        { id: "w1", branch_id: "b1", code: "MAIN", name_ar: "الرئيسي", name_en: null, is_default_sales: true, is_active: true },
+        { id: "w2", branch_id: "b1", code: "OLD", name_ar: "قديم", name_en: "Old", is_default_sales: false, is_active: false },
+        { id: "wt", branch_id: null, code: "TRANSIT", name_ar: "عبور", name_en: null, is_default_sales: false, is_active: true },
+      ]),
+    });
+    expect(await platformRepo.listWarehouses(C)).toEqual([
+      { id: "w1", branchId: "b1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, isDefaultSales: true, isActive: true },
+      { id: "w2", branchId: "b1", code: "OLD", nameAr: "قديم", nameEn: "Old", isDefaultSales: false, isActive: false },
+    ]);
+    expect(db.read).toEqual(["warehouses"]);
+  });
+
+  it("a failed read throws (the page shows the error boundary, not an empty list)", async () => {
+    seed({ warehouses: { data: null, error: { code: "42501" } } });
+    await expect(platformRepo.listWarehouses(C)).rejects.toThrow("read failed: warehouses");
+  });
+});
+
 describe("auth (server side)", () => {
   it("hasRecoverySession needs a fresh otp amr AND the cookie equal to the session_id", async () => {
     const now = Math.floor(Date.now() / 1000);

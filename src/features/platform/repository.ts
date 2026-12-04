@@ -18,6 +18,7 @@ import type {
   ShellData,
   TerminalRow,
   TerminalStatus,
+  WarehouseRow,
 } from "@/types/platform";
 
 /** The document an approval token is bound to: type, id (uuid) and an optional reason; no other key, 1 KB at most (TRD 03 §1). */
@@ -320,6 +321,22 @@ export const platformRepo = {
     return (data ?? []).map((b) => ({
       id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en,
       address: b.address, phone: b.phone, isActive: b.is_active,
+    }));
+  },
+
+  /**
+   * The normal warehouses of the branches the caller can see (RLS: can_access_branch), stopped ones included, for the warehouses screen.
+   * The transit warehouse (kind 'transit', no branch) is not a warehouse a member manages or picks, so it is not read.
+   */
+  async listWarehouses(companyId: string): Promise<WarehouseRow[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("warehouses")
+      .select("id,branch_id,code,name_ar,name_en,is_default_sales,is_active")
+      .eq("company_id", companyId).eq("kind", "normal").order("code");
+    if (error) readFailed("warehouses", error);
+    return (data ?? []).filter((w) => w.branch_id).map((w) => ({
+      id: w.id, branchId: w.branch_id as string, code: w.code, nameAr: w.name_ar, nameEn: w.name_en,
+      isDefaultSales: w.is_default_sales, isActive: w.is_active,
     }));
   },
 

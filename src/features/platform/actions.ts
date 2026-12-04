@@ -21,6 +21,7 @@ import {
   suspendMemberSchema,
   updateMemberSchema,
   upsertBranchSchema,
+  upsertWarehouseSchema,
 } from "./schemas";
 
 // Inputs are typed with z.input (so callers such as useActionMutation infer them) but still validated at runtime.
@@ -51,6 +52,10 @@ export async function acceptInviteAction(input: z.input<typeof acceptInviteSchem
 
 export async function upsertBranchAction(input: z.input<typeof upsertBranchSchema>) {
   return run(upsertBranchSchema, input, platformService.upsertBranch);
+}
+
+export async function upsertWarehouseAction(input: z.input<typeof upsertWarehouseSchema>) {
+  return run(upsertWarehouseSchema, input, platformService.upsertWarehouse);
 }
 
 export async function updateMemberAction(input: z.input<typeof updateMemberSchema>) {

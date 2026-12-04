@@ -18,6 +18,7 @@ import type {
   SuspendMemberInput,
   UpdateMemberInput,
   UpsertBranchInput,
+  UpsertWarehouseInput,
 } from "./schemas";
 
 type Res = Promise<ActionResult<Json>>;
@@ -54,6 +55,7 @@ export function makePlatformService(repo: PlatformRepo) {
       return { ...data, trialDaysLeft };
     },
     listBranches: (companyId: string) => repo.listBranches(companyId),
+    listWarehouses: (companyId: string) => repo.listWarehouses(companyId),
     listMembers: (companyId: string) => repo.listMembers(companyId),
     listTerminals: (companyId: string) => repo.listTerminals(companyId),
     listPlans: () => repo.listPlans(),
@@ -88,6 +90,17 @@ export function makePlatformService(repo: PlatformRepo) {
         name_en: i.nameEn,
         address: i.address,
         phone: i.phone,
+        is_active: i.isActive,
+      }),
+
+    upsertWarehouse: (i: UpsertWarehouseInput): Res =>
+      repo.warehouseUpsert(i.companyId, {
+        id: i.id,
+        branch_id: i.branchId,
+        code: i.code,
+        name_ar: i.nameAr,
+        name_en: i.nameEn,
+        is_default_sales: i.isDefaultSales,
         is_active: i.isActive,
       }),
 

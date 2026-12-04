@@ -32,6 +32,8 @@ async function Inventory({ params, searchParams }: { params: Promise<{ companyId
     ...(canOpen(shell, "transfers") ? [{ key: "transfers", href: "transfers" }, { key: "writeOffs", href: "write-offs" }] : []),
     ...(canOpen(shell, "counts") ? [{ key: "counts", href: "counts" }] : []),
     ...(canOpen(shell, "opening") ? [{ key: "opening", href: "opening" }] : []),
+    // the company's warehouses: every inventory member reads them, settings.manage adds and edits (the page and the RPC decide)
+    { key: "warehouses", href: "warehouses" },
     // the inventory reports (T003 9c): quantities for every inventory member, the valuation only with inventory.cost.view (its page decides)
     { key: "reports", href: "reports" },
     { key: "settings", href: `/${companyId}/settings/inventory` },
