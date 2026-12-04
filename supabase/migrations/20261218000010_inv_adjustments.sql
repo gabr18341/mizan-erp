@@ -519,6 +519,10 @@ begin
   end if;
   perform private.authorize(p_company_id, 'inventory.transfer', v_pre.branch_id);
   select * into v_doc from public.stock_adjustments a where a.company_id = p_company_id and a.id = p_adjustment_id for update;
+  -- final fix wave (I-2): the scope is judged again on the row as locked (a concurrent save may have moved the draft to another branch)
+  if v_doc.branch_id is distinct from v_pre.branch_id then
+    perform private.authorize(p_company_id, 'inventory.transfer', v_doc.branch_id);
+  end if;
   update public.stock_adjustments a
      set status = 'cancelled', cancelled_at = now(), cancelled_by = v_uid, cancel_reason = v_reason, updated_at = now()
    where a.company_id = p_company_id and a.id = p_adjustment_id and a.status = 'draft'
@@ -603,6 +607,11 @@ begin
   if not v_replay then
     -- -------------------------------------------------------------- the document row lock, then the state
     select * into v_doc from public.stock_adjustments a where a.company_id = p_company_id and a.id = p_adjustment_id for update;
+    -- final fix wave (I-2): the scope is judged again on the row as locked (a concurrent save may have moved the draft to another
+    -- branch); the own-session approval below relies on it
+    if v_doc.branch_id is distinct from v_pre.branch_id then
+      perform private.authorize(p_company_id, 'inventory.transfer', v_doc.branch_id);
+    end if;
     if v_doc.status <> 'draft' then
       raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_doc.status)::text;
     end if;
@@ -636,7 +645,7 @@ begin
       elsif v_uid = any (v_doc.makers) or not private.has_permission(p_company_id, 'inventory.adjust') then
         raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'write_off')::text;
       end if;
-      v_approver := v_member;                              -- the caller's own scope over the branch was checked above
+      v_approver := v_member;                              -- the caller's own scope over the branch was checked above, on the locked row
       -- E2: the own session approves the version it saw
       if p_approval is null or jsonb_typeof(p_approval) <> 'object'
          or jsonb_typeof(p_approval -> 'version') is distinct from 'number'

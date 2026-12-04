@@ -1018,6 +1018,11 @@ begin
     select t.status into v_status from public.stock_transfers t where t.company_id = p_company_id and t.id = p_transfer_id;
     raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_status)::text;
   end if;
+  -- final fix wave (I-2): the scope is judged again on the row as updated (locked): a concurrent save may have moved the draft's source
+  -- to another branch; a refusal rolls the update back
+  if v_doc.source_branch_id <> v_pre.source_branch_id then
+    perform private.authorize(p_company_id, 'inventory.transfer', v_doc.source_branch_id);
+  end if;
   v_was_sent := v_doc.sent_at is not null;
 
   if v_was_sent then
