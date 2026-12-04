@@ -1,31 +1,35 @@
 # Applying the T003 migrations (20261218000001 … 20261218000012) to production
 
 Owner/controller runbook for the one deploy that brings the inventory branch's twelve migrations to the hosted project. Nothing here is run
-by CI. **Order: migrations first, then merge and deploy the app** (the shell reads `my_effective_permissions`, which exists only from 12 on).
-Every check below is read-only; the apply itself is the project's staging method described in §2 (the CLI's `db push` is not used).
+by CI. **Order: migrations first, then merge and deploy the app** (the new shell reads `my_effective_permissions`, which exists only from 12
+on; the OLD app keeps working at every step, see §2.5). Every check below is read-only; the apply itself is the project's staging method
+described in §2 (the CLI's `db push` is not used).
 
 ## 0. When
 
-- A quiet hour. Only migrations **02, 05 and 12** set `lock_timeout = '5s'`; if one of them meets a long transaction it stops (each file is
-  one transaction, nothing of it stays) and is simply run again. The other nine use the server's default.
+- A quiet hour, nobody saving documents. **Every** migration block sets `set local lock_timeout = '5s'` in its wrapper (§2.3; 02, 05 and 12
+  also set it themselves): a block that meets a long transaction stops after 5 seconds, nothing of that file stays (one transaction per
+  file), and the same block is simply run again later (§2.5).
 - The repo's harness is green on the commit being applied (`run-db.sh`, `run-upgrade.sh`, `run-guards.sh`), and the PR's CI is green.
 
 ## 1. Before the apply (read-only)
 
 ```sql
 -- 1. where production is: 26 rows, newest 20261217000001, nothing of this branch
-select count(*), max(version) from supabase_migrations.schema_migrations;
-select version from supabase_migrations.schema_migrations where version >= '20261218';            -- expect 0 rows
+select count(*), max(version) from supabase_migrations.schema_migrations;                          -- 26, 20261217000001
+select version from supabase_migrations.schema_migrations where version >= '20261218';            -- 0 rows
 
--- 2. no object of 01..12 exists yet (a partial earlier apply would make the guards/backfills meet unexpected state)
+-- 2. no partial earlier apply: no object of 01..12 exists yet (a partial state would make the guards / backfills meet the unexpected)
 select to_regclass('public.units'), to_regclass('public.items'), to_regclass('public.stock_moves'), to_regclass('public.item_costs'),
        to_regclass('public.stock_transfers'), to_regclass('public.stock_counts'), to_regclass('public.stock_adjustments'),
-       to_regclass('mizan_stage.chunks');                                                           -- all null
-select n.nspname, p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       to_regclass('public.import_jobs'), to_regclass('mizan_stage.chunks');                     -- all null
+select count(*) from pg_attribute where attrelid = 'public.accounts'::regclass
+   and attname in ('is_control', 'is_cost_sensitive') and not attisdropped;                        -- 0
+select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
  where n.nspname in ('public', 'private')
    and p.proname in ('my_effective_permissions', 'stock_transfer_destinations', 'qty_fraction_check', 'unit_upsert', 'item_upsert',
-                     'import_items_rows', 'opening_stock_rows', 'stock_transfer_save_draft', 'stock_transfer_receive', 'stock_count_record',
-                     'stock_adjustment_save_draft', 'apply_stock_move', 'lock_items');               -- expect 0 rows
+                     'item_prices_bulk_update', 'import_items_rows', 'opening_stock_rows', 'stock_transfer_save_draft', 'stock_transfer_receive',
+                     'stock_count_record', 'stock_adjustment_save_draft', 'apply_stock_move', 'lock_items', 'trim_ws', 'approval_request_v2');  -- 0
 
 -- 3. drift: EVERY production function this branch replaces is what main left there (no hand edit on production).
 --    The 28 functions defined by the migrations up to 20261217000001 and created again by 20261218000001..12:
@@ -41,24 +45,47 @@ select p.oid::regprocedure::text as fn, md5(pg_get_functiondef(p.oid)) as def_md
    'public.voucher_save_draft')
  order by 1;                                                                                         -- 28 rows, compare with the table below
 
--- 4. the inputs of the guards of 02 (T003-CA) and 05 (T003-CC): they read accounts / account_mappings, which exist on production.
---    Eyeball: the types and sides are what those guards require (02 adds is_control, so it is not filtered here)
-select a.company_id, a.code, m.key, a.type, a.system_key
+-- 4. the inputs of the GUARDs of 02 (T003-CA) and 05 (T003-CC); every query returns 0 rows on production today
+-- 4a. no party / cost key re-mapped away from its own system account (company or branch level)
+select m.company_id, m.branch_id, m.key, a.code, a.system_key
   from public.account_mappings m join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
- where m.key in ('cogs', 'inventory_loss', 'inventory_adjust', 'goods_in_transit', 'ar', 'ap', 'inventory');
+ where m.key in ('ar', 'ap', 'inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust')
+   and a.system_key is distinct from m.key;                                                       -- 0 rows
+-- 4b. no OTHER key (company or branch level) mapped onto an account that a party / cost key targets (both directions of the guards)
+select t.company_id, t.key as target_key, o.key as other_key, o.branch_id, a.code
+  from public.account_mappings t
+  join public.account_mappings o on o.company_id = t.company_id and o.account_id = t.account_id and o.key <> t.key
+  join public.accounts a on a.company_id = t.company_id and a.id = t.account_id
+ where t.key in ('ar', 'ap', 'inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust');   -- 0 rows
+-- 4c. no tax row on those accounts
+select x.company_id, x.id as tax_id, t.key, a.code
+  from public.taxes x
+  join public.account_mappings t on t.company_id = x.company_id and t.account_id in (x.account_in, x.account_out)
+  join public.accounts a on a.company_id = t.company_id and a.id = t.account_id
+ where t.key in ('ar', 'ap', 'inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust');   -- 0 rows
+-- 4d. eyeball: the targets have the type and side the guards require (activity "other": 1131 ar, 2111 ap, 1141 inventory, 1142
+--     goods_in_transit, 5111 cogs, 5113 inventory_loss, 5114 inventory_adjust; asset/debit, liability/credit, expense/debit; leaves, active)
+select a.company_id, a.code, m.key, a.type, a.normal_balance, a.is_group, a.is_active
+  from public.account_mappings m join public.accounts a on a.company_id = m.company_id and a.id = m.account_id
+ where m.key in ('ar', 'ap', 'inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust') order by 1, 3;
+-- 4e. the legacy approval_request is the body Task AP pinned (08 replaces verify_approval next to it, never approval_request)
+select md5(p.prosrc) from pg_proc p where p.oid = 'public.approval_request(uuid,uuid,text,text)'::regprocedure;
+                                                                                                  -- 295c46577c5932c477e51d9ae1635318
 
--- 5. the companies, and no traffic that could hit the 5 s lock timeout of 02 / 05 / 12
-select id, settings ->> 'activity_type', status from public.companies;
-select pid, state, xact_start, left(query, 80) from pg_stat_activity
- where datname = current_database() and state <> 'idle' and pid <> pg_backend_pid();               -- expect none long-running
+-- 5. the companies, and no long-running transaction that could hit the 5 s lock timeout
+select id, activity_type, status from public.companies;
+select pid, state, xact_start, now() - xact_start as age, left(query, 80) from pg_stat_activity
+ where datname = current_database() and state <> 'idle' and pid <> pg_backend_pid() order by xact_start;   -- none older than a few seconds
 ```
 
 **Expected values for check 3** (`src_md5` = md5 of the stored body, independent of the server version; `def_md5` = md5 of
 `pg_get_functiondef`, computed on PostgreSQL 16.15: on production's PostgreSQL 17 the reconstructed text may differ in layout, so a
 `def_md5` difference with an equal `src_md5` is a version difference, not drift — then also compare `pg_get_function_arguments(oid)` and
-`proconfig`). How they were produced: a database built by the repo's harness (`/home/claude/dbharness`, `fresh_db` + `apply_migrations`) from
-**only main's 26 migrations** (`git show origin/main:supabase/migrations/<file>` for every file of `git ls-tree origin/main supabase/migrations/`),
-then the query of check 3 on it.
+`proconfig`). How they were produced (re-verified for the final fix wave at `afe68c6`, unchanged because main is unchanged): a database built by
+the repo's harness from **only main's 26 migrations** (`git show origin/main:<file>` for every file of `git ls-tree origin/main
+supabase/migrations`, each applied with `psql -1 -f`, PostgreSQL 16.15, shim of `/home/claude/dbharness`) plus one company onboarded with
+activity `other`, then the query of check 3 on it: 28 rows, all 28 equal to the table. The list is exactly the set of main's functions that
+`create or replace function` in 01..12 names (80 functions are defined by 01..12; 28 of them exist on main).
 
 | function | def_md5 (PG16) | src_md5 |
 |---|---|---|
@@ -102,37 +129,72 @@ Stop if any answer differs from what is written next to it, and find out why fir
    revoke all on schema mizan_stage from public, anon, authenticated;
    create table mizan_stage.chunks (file text not null, part int not null, body text not null, primary key (file, part));
    ```
-2. **Chunks.** Each migration file is split into parts of at most about 6 KB, always at the end of a line that ends with `;`, and never
-   between an `update …` and its `where` (a statement is never cut). Two characters do not survive the SQL editor's paste and are written as
-   placeholders inside the chunks: a backslash followed by `u` → `@@MZBSU@@` (files 01, 02, 05, 11, 12) and a no-break space (U+00A0) →
-   `@@MZNBSP@@` (file 05). Each part is inserted as `insert into mizan_stage.chunks values ('<file>', <n>, $mzchunk$…$mzchunk$);` (the
-   migrations use only their own dollar tags — 12 uses `mz12_…` tags, no empty and no `q` tag — so `$mzchunk$` never closes early).
-3. **One `do` block per migration, in order**, which:
-   - reassembles the parts (`string_agg(body, '' order by part)`), restores `@@MZBSU@@` → backslash-u and `@@MZNBSP@@` → U+00A0;
-   - compares `md5` of the **restored whole text** with the repo file's md5 (table below) and stops if they differ;
-   - checks that `max(version)` in `supabase_migrations.schema_migrations` is the expected previous one (20261217000001 before 01, then the
-     previous file's version) and stops otherwise;
-   - `execute`s the restored text, then `insert into supabase_migrations.schema_migrations (version, name) values ('<version>', '<name>')`.
-   The block is one transaction: a guard that fires (`T003-…` message) leaves nothing of that file. Read the message, fix what it names
-   (or ask), and run the block again.
+2. **Chunks.** The SQL editor takes a limited paste, so each migration file travels as **plain-text slices** that are reassembled as text by
+   the block of step 3; a slice is never executed on its own, so where it is cut does not matter to SQL.
+   - A slice is cut right after a line that ends with `;` once it reaches about 6 KB (counted in **bytes** of UTF-8: an Arabic letter is 2
+     bytes). Such a line may lie inside a function body; that is fine, because only the reassembled whole file is executed. Never cut
+     between an `update …` and its `where` either (cutting only after `;`-ended lines guarantees it).
+   - A stretch with no `;`-ended line longer than 6 KB stays in ONE slice: the header comments of 04, 05, 06, 09, 10 and 11 are such
+     stretches; measured at `afe68c6` the largest slices are 06: 10.7 KB, 10: 9.1 KB, 11: 8.1 KB, 09: 7.2 KB, 04: 6.5 KB, 05: 6.3 KB, every other
+     file ≤ 5.9 KB. If the editor refuses a slice, cut it at any other line end: the md5 of step 3 proves the reassembled text either way.
+   - Two characters do not survive the SQL editor's paste and are written as placeholders inside the slices: a backslash followed by `u` →
+     `@@MZBSU@@` (files 01, 02, 05, 11, 12) and a no-break space (U+00A0) → `@@MZNBSP@@` (file 05).
+   - Each part is inserted as `insert into mizan_stage.chunks values ('<file name>', <n>, $mzchunk$…$mzchunk$);` (the migrations use only
+     their own dollar tags — `$$` and, in 12, `$mz12_…$` — and no file contains `$mzchunk$` or `$mzwrap$`, so neither closes early).
+3. **One `do` block per migration, in order, each run as ITS OWN execution** (one paste, one Run; the SQL editor runs a pasted batch as one
+   implicit transaction, so two blocks pasted together would become one transaction). The block, with `<file>`, `<md5>`, `<prev>`,
+   `<version>` and `<name>` filled from the table below:
+   ```sql
+   do $mzwrap$
+   declare t text; m text;
+   begin
+     set local lock_timeout = '5s';
+     select string_agg(body, '' order by part) into t from mizan_stage.chunks where file = '<file>';
+     t := replace(replace(t, '@@MZBSU@@', E'\\u'), '@@MZNBSP@@', U&'\00A0');
+     if md5(t) is distinct from '<md5>' then raise exception 'md5 mismatch for <file>: %', md5(t); end if;
+     select max(version) into m from supabase_migrations.schema_migrations;
+     if m is distinct from '<prev>' then raise exception 'expected previous version <prev>, found %', m; end if;
+     execute t;
+     insert into supabase_migrations.schema_migrations (version, name) values ('<version>', '<name>');
+   end $mzwrap$;
+   ```
+   `<prev>` is 20261217000001 for 01, then the previous file's version; `<name>` is the file name after `<version>_` without `.sql`.
+   The block is one transaction: a guard that fires (`T003-…` message), the md5, the version check or the lock timeout leaves nothing of
+   that file.
 4. **Read-only verification** (§3), then the owner drops the staging schema in the SQL editor: `drop schema mizan_stage cascade;`.
+5. **Abort and resume.** Each file is its own transaction. If block N fails, **stop**: production stays exactly at N−1 (its
+   `schema_migrations` newest row says so). Read the message, fix what it names (or ask), and run block N again; the version check makes
+   running an earlier block again harmless (it refuses), and nothing has to be undone. The **old live app keeps working at every
+   intermediate state** (the signatures of every function it calls are unchanged, and the new objects are not called by it):
+   - after 01 (catalog tables, units / price lists in onboarding), 03 (scale settings), 04 (stock engine; `company_update_settings` gains
+     the owner-only `allow_negative_stock` key, other keys as before), 06, 07, 08 (`verify_approval` gains `p_context`; the old app calls
+     only `approval_request`, unchanged), 09, 10, 11: nothing the old app does changes;
+   - after 02 (control accounts): a manual journal line on 1131 / 1141 / 2111 is refused (`control_account`, shown by the old app as its
+     generic error) and an accountant's re-mapping of ar / ap / inventory needs the owner after 02 (O7; the old app has no mapping screen);
+     production has no such journals today;
+   - after 05 (cost confidentiality): entries on cost-sensitive accounts are hidden from members without `inventory.cost.view`; production
+     has none;
+   - after 12: everything is in place. **Do not merge or deploy the new app before 12 is applied**: the new shell needs
+     `my_effective_permissions` (from 12) and the new screens need 01..12.
+   Onboarding during the apply is safe: each later file backfills what an earlier onboarding version did not set.
 
-Repo file md5s at the commit being applied (recompute with `md5sum supabase/migrations/202612180000*.sql` if the commit differs):
+Repo file md5s at the commit being applied, `afe68c6` (produced with `md5sum supabase/migrations/202612180000*.sql`; the block's md5 is of the
+restored text, which equals the file byte for byte; recompute if the commit differs):
 
 | file | md5 |
 |---|---|
-| `20261218000001_inv_catalog.sql` | `0e832559a9d3216ee01d317a32e7a43d` |
-| `20261218000002_acc_control_accounts.sql` | `336d4842f47b375faf06cefccc022e8e` |
+| `20261218000001_inv_catalog.sql` | `0547a8903af3bb2b03abf52fa44f7863` |
+| `20261218000002_acc_control_accounts.sql` | `e1c35223feb6a72ee60575ae42d2f84d` |
 | `20261218000003_inv_scale_barcode.sql` | `70f7772db7a53c069914783f683737a3` |
 | `20261218000004_inv_stock_engine.sql` | `4d214933b4f89f3abc391f310ded9646` |
-| `20261218000005_acc_cost_confidentiality.sql` | `38ba552356d2e5e6fdf1f73869bdd6f7` |
+| `20261218000005_acc_cost_confidentiality.sql` | `573281d8f4ca97194d71dba1a23d5f93` |
 | `20261218000006_inv_opening_stock.sql` | `be916439f72936f080c5b8c29accd44e` |
-| `20261218000007_inv_transfers.sql` | `3801be5375763aeed1f89ae915852583` |
+| `20261218000007_inv_transfers.sql` | `e3a7f232b292012180a3a1c14b5f338f` |
 | `20261218000008_platform_approval_context.sql` | `a2002bd476f03b3cd0d4f40149023e96` |
 | `20261218000009_inv_counts.sql` | `2890b439917e160fc04c8b0d93c5c6b0` |
-| `20261218000010_inv_adjustments.sql` | `feabadc59aada2dac7d03fa3ecda7b83` |
-| `20261218000011_inv_imports_reports.sql` | `2509c36dc6fcc04d2811ad1b6cda2b01` |
-| `20261218000012_inv_ui_reads.sql` | `e0aca2fb10d2532dca32c8ee62b5f499` |
+| `20261218000010_inv_adjustments.sql` | `22425f4feaa224885b76e7528d684cb1` |
+| `20261218000011_inv_imports_reports.sql` | `edfa834e1b33376174d248a833d011dd` |
+| `20261218000012_inv_ui_reads.sql` | `10bec966f7c21726b260930039b9649c` |
 
 ## 3. After the apply (read-only)
 
@@ -148,6 +210,10 @@ select count(*) from audit.log where table_name = 'units' and action = 'update';
 --  switched on that way for a whole company can be turned off again by the owner in the units screen once the items' factors or lines are
 --  fixed: unit_upsert refuses while anything open still needs it.)
 
+-- the control and cost flags (activity "other"): 1131,1141,2111 and 1141,1142,5111,5113,5114
+select string_agg(code, ',' order by code) filter (where is_control), string_agg(code, ',' order by code) filter (where is_cost_sensitive)
+  from public.accounts group by company_id;
+
 -- the two new reads: STABLE with a 15s timeout, not executable by anon
 select p.proname, p.provolatile, p.proconfig from pg_proc p
  where p.pronamespace = 'public'::regnamespace and p.proname in ('my_effective_permissions', 'stock_transfer_destinations');  -- s, s
@@ -158,6 +224,10 @@ select has_function_privilege('anon', 'public.my_effective_permissions(uuid)', '
 select p.prosecdef, has_function_privilege('authenticated', p.oid, 'execute')
   from pg_proc p where p.oid = 'private.qty_fraction_check(uuid,uuid,uuid,numeric,numeric)'::regprocedure;   -- false, false
 
+-- the bulk price update has one definition, with the optional request id (DB I-5)
+select pg_get_function_arguments(p.oid) from pg_proc p where p.proname = 'item_prices_bulk_update';
+                                                     -- one row: p_company_id uuid, p_scope jsonb, p_percent numeric, p_request_id uuid DEFAULT NULL::uuid
+
 -- nothing breaks the rules the guards check (all 0)
 select count(*) from public.items i join public.item_units iu on iu.company_id = i.company_id and iu.item_id = i.id
   join public.units u on u.company_id = i.company_id and u.id = i.base_unit_id
@@ -165,7 +235,121 @@ select count(*) from public.items i join public.item_units iu on iu.company_id =
 select count(*) from public.stock_transfer_lines l join public.items i on i.id = l.item_id join public.units u on u.id = i.base_unit_id
  where l.base_qty <> trunc(l.base_qty) and not u.allows_fractions and not (i.is_weighed and l.base_qty = round(l.base_qty, 3));
 select count(*) from public.stock_balances sb where sb.qty <> 0;                                     -- 0 on production today
+
+-- every function 01..12 defines has the body of the commit applied (80 rows; compare with the table below)
+select p.oid::regprocedure::text as fn, md5(p.prosrc) as src_md5
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname in ('public', 'private') and p.proname in (
+                    'account_deactivate', 'account_mapping_set', 'account_upsert', 'allocate_fefo', 'apply_stock_move',
+                    'approval_request_v2', 'audit_log_list', 'audit_strip', 'barcode_generate', 'branch_price_set',
+                    'company_update_settings', 'entry_cost_restricted', 'import_items_apply', 'import_items_rows', 'import_items_validate',
+                    'inv_report_args', 'item_category_upsert', 'item_lookup', 'item_prices_bulk_update', 'item_upsert', 'journal_post',
+                    'journal_reverse', 'journal_save_draft', 'lock_items', 'my_effective_permissions', 'onboarding_create_company',
+                    'opening_balances_apply', 'opening_balances_undo', 'opening_balances_validate', 'opening_cost_restricted',
+                    'opening_rows', 'opening_stock_apply', 'opening_stock_rows', 'opening_stock_undo', 'opening_stock_validate',
+                    'price_list_upsert', 'qty_fraction_check', 'report_balance_sheet', 'report_cash_movement', 'report_count_differences',
+                    'report_expiry', 'report_fx_differences', 'report_general_ledger', 'report_goods_in_transit',
+                    'report_income_statement', 'report_interbranch', 'report_item_card', 'report_ledger', 'report_low_stock',
+                    'report_negative_stock', 'report_scope_restricted', 'report_slow_moving', 'report_stock_balances',
+                    'report_stock_valuation', 'report_tax', 'report_trial_balance', 'report_write_offs', 'role_override_set',
+                    'scale_barcode_parse', 'stock_adjustment_cancel', 'stock_adjustment_post', 'stock_adjustment_reverse',
+                    'stock_adjustment_save_draft', 'stock_count_cancel', 'stock_count_post', 'stock_count_record', 'stock_count_start',
+                    'stock_count_submit', 'stock_ledger_guard', 'stock_transfer_cancel', 'stock_transfer_destinations',
+                    'stock_transfer_receive', 'stock_transfer_save_draft', 'stock_transfer_send', 'tax_upsert', 'trim_ws', 'unit_upsert',
+                    'verify_approval', 'voucher_post', 'voucher_save_draft')
+ order by 1;
 ```
+
+**Expected `src_md5` after the apply** (`prosrc` md5s are independent of the server version). How they were produced: on the scratch
+database of §1 (main's 26 migrations + one company of activity `other`), the method of §2 run exactly as written — staging schema, slices
+cut as in §2.2 with both placeholders, one block per file with `set local lock_timeout`, the md5 and the previous-version check, each block
+as its own `psql -f` — then the query above restricted to the functions named by `create or replace function` in 01..12. The same 80 bodies
+(and the same `proconfig`, `prosecdef`, `provolatile`, ACL of every function of `public` / `private` / `audit`) result from applying the
+files with `psql -1 -f` on a fresh database; running every block a second time refuses each one at the version check and changes nothing,
+and executing 12 again leaves the fingerprint identical.
+
+| function | src_md5 |
+|---|---|
+| `account_deactivate(uuid,uuid)` | `41f224cf1e37bf6080c7377430840796` |
+| `account_mapping_set(uuid,text,uuid,uuid)` | `edd56e0046b77f4642d3980c9f187060` |
+| `account_upsert(uuid,jsonb)` | `455dae5de6f835beed119b44da57b323` |
+| `approval_request_v2(uuid,uuid,text,text,jsonb)` | `c287c5f835adeedcc70880cf01d14b87` |
+| `audit_log_list(uuid,jsonb)` | `26d354c36204185e2b516caecb544894` |
+| `barcode_generate(uuid,uuid)` | `963063ab6c6f61788edd45c05e27512f` |
+| `branch_price_set(uuid,uuid,uuid,uuid,numeric)` | `90541133f7508d4321e4f1630b4d3628` |
+| `company_update_settings(uuid,jsonb)` | `945325dc5984c6427c166ea1b4065072` |
+| `import_items_apply(uuid,jsonb)` | `0e63c83106156333fa8d58905ce6f41b` |
+| `import_items_validate(uuid,jsonb)` | `e1fa90d26838576d0f01545d3d929803` |
+| `item_category_upsert(uuid,jsonb)` | `b18f4836c4bba1228de876a07aa04b5e` |
+| `item_lookup(uuid,text,uuid,uuid)` | `d9e7acc59ceab01047cee412edfb71bf` |
+| `item_prices_bulk_update(uuid,jsonb,numeric,uuid)` | `b553a47c1659dad0978b455be757e559` |
+| `item_upsert(uuid,jsonb)` | `2fd4e72933418fd74bb5c9fff1716575` |
+| `journal_post(uuid,uuid)` | `868a26bde9b3735a4958ed5019d02924` |
+| `journal_reverse(uuid,uuid,text)` | `b869074b43b79835875a6721051f1d7b` |
+| `journal_save_draft(uuid,jsonb)` | `9f2f2cadc176984c8fe134d78edccc01` |
+| `my_effective_permissions(uuid)` | `a78122ff9510d310f3a15e243a1030d7` |
+| `onboarding_create_company(jsonb)` | `3314bc449c9f28314a627a1b847eb55d` |
+| `opening_balances_apply(uuid,jsonb)` | `b251e0449bc13aef233a980e48a750ff` |
+| `opening_balances_undo(uuid,text)` | `eec95e360b83a3b4a9b03994c8e278d8` |
+| `opening_balances_validate(uuid,jsonb)` | `188cda1cebee087d4aeed3062abc93b8` |
+| `opening_stock_apply(uuid,jsonb)` | `efa66ffd0d306e233a228bed28630237` |
+| `opening_stock_undo(uuid,uuid,text)` | `8d6d927d3c16e939f34a869f772bcc29` |
+| `opening_stock_validate(uuid,jsonb)` | `6e38b8fe4f1f3d17c08d5bcee430d665` |
+| `price_list_upsert(uuid,jsonb)` | `87f47441ab8c41699f0fc70e89e1210f` |
+| `private.allocate_fefo(uuid,uuid,uuid,numeric,date)` | `1d4e37e040069900c968772e771fa097` |
+| `private.apply_stock_move(uuid,uuid,uuid,uuid,uuid,numeric,numeric,text,text,uuid,uuid,timestamp with time zone,numeric)` | `750abc84970bcd62201724a69ca4c68f` |
+| `private.audit_strip(jsonb)` | `2506238d52c5c4dfbd08b703da94b6ff` |
+| `private.entry_cost_restricted(uuid,uuid,jsonb)` | `0836db8b1c4cb53013b08b65903bfc94` |
+| `private.import_items_rows(uuid,jsonb)` | `a1a5797b289bc0d1b7cf6938108862da` |
+| `private.inv_report_args(uuid,uuid,jsonb,text)` | `e9ee1a06e4cbf216f884adaedb97fedc` |
+| `private.lock_items(uuid[])` | `a65b823ace3a735a3983263ec5bef7c7` |
+| `private.opening_cost_restricted(uuid)` | `362a566c46bb60f01c108c80de9cc969` |
+| `private.opening_rows(uuid,jsonb)` | `0ef4c07c8548a85fb9c41e029724ade7` |
+| `private.opening_stock_rows(uuid,jsonb)` | `e82fdc1626d6446b7982985320aae3d1` |
+| `private.qty_fraction_check(uuid,uuid,uuid,numeric,numeric)` | `bbb65493934f469921ed6a4545ba5c63` |
+| `private.report_ledger(uuid,uuid[],date,date,boolean,uuid[],text[],boolean,boolean)` | `8e21b459ec0eb86e4a233946ef70f44e` |
+| `private.report_scope_restricted(uuid,uuid[],date,date,uuid[],text[],boolean)` | `89a1bb44c711f5457a59f5d5d05e5e43` |
+| `private.stock_ledger_guard()` | `0cce4d9cf7ce9b11034081071e919591` |
+| `private.trim_ws(text)` | `6ba20c93c7aa5c339c659c9500fd7d55` |
+| `private.verify_approval(uuid,jsonb,text,jsonb)` | `1334c99d88dac5c55470b4078d5a75ee` |
+| `report_balance_sheet(uuid,jsonb)` | `ac8917ca87e79a3e6b949be37346183b` |
+| `report_cash_movement(uuid,jsonb)` | `a9ac406f8d0df9db5e59f6e303634395` |
+| `report_count_differences(uuid,jsonb)` | `4ca9210fed7ac9f196bb4d4dfe98ca84` |
+| `report_expiry(uuid,jsonb)` | `7ec783b9ea11ce021a1766b4a00377fa` |
+| `report_fx_differences(uuid,jsonb)` | `ff0883bff32c5ac4a03c6fc1971d8d1e` |
+| `report_general_ledger(uuid,jsonb)` | `2616de8e06ce0168049412d8e6e96567` |
+| `report_goods_in_transit(uuid,jsonb)` | `56d5ccb99d7f754019d58596e1261fd7` |
+| `report_income_statement(uuid,jsonb)` | `bea0f6e2ea0e027501c6078887063480` |
+| `report_interbranch(uuid,jsonb)` | `49f44d21e55312469cae025571d4bb97` |
+| `report_item_card(uuid,jsonb)` | `0e9ba916a8c97587551187d0f7fc79dc` |
+| `report_low_stock(uuid,jsonb)` | `9bfacaf4187605b5838eb4e4b69da00a` |
+| `report_negative_stock(uuid,jsonb)` | `45ff87d4da8baf410afdb70fe42b7537` |
+| `report_slow_moving(uuid,jsonb)` | `eeaaece32ae8fbbba1c33f6f077fe971` |
+| `report_stock_balances(uuid,jsonb)` | `f3248219aaa1553815c0c82f45bc8b2d` |
+| `report_stock_valuation(uuid,jsonb)` | `f6aea78701e6a96f9148b6fba9596321` |
+| `report_tax(uuid,jsonb)` | `49f54b771c1eb72f8e710d2c0fb1ee41` |
+| `report_trial_balance(uuid,jsonb)` | `25629a5e029c575f47381ef2f622e059` |
+| `report_write_offs(uuid,jsonb)` | `4e7b473a198ab303a5d91f401c19aabc` |
+| `role_override_set(uuid,text,text,boolean)` | `5423336be746e98b16c6662d248b076c` |
+| `scale_barcode_parse(uuid,text)` | `68d57523abdcdd21f52d28bff0783df2` |
+| `stock_adjustment_cancel(uuid,uuid,text)` | `02844181ebe86335cc2c36baaf4b9d20` |
+| `stock_adjustment_post(uuid,uuid,jsonb,uuid)` | `5f7a53c6e3fa6f8d14048a51281750e7` |
+| `stock_adjustment_reverse(uuid,uuid,text,jsonb,uuid)` | `3a6e185041cc58ca300c067b54bcdee9` |
+| `stock_adjustment_save_draft(uuid,jsonb)` | `a3f80232a553a46c1896450b68814c21` |
+| `stock_count_cancel(uuid,uuid,text)` | `2274ae0c477137d1726be93893a15d9d` |
+| `stock_count_post(uuid,uuid)` | `66624639d35e8f03637119c7a974314c` |
+| `stock_count_record(uuid,uuid,jsonb)` | `ffb41739a9fd1747ffd790282c128b72` |
+| `stock_count_start(uuid,uuid,jsonb)` | `c9235e59c6e4064f832a1f155db3cda8` |
+| `stock_count_submit(uuid,uuid)` | `552f7e5fa0f9769014bbc96adc3b2f3e` |
+| `stock_transfer_cancel(uuid,uuid,text)` | `7e778af716fb054495f839824520606c` |
+| `stock_transfer_destinations(uuid)` | `affc0bd486a1699cf836cd597d30f4eb` |
+| `stock_transfer_receive(uuid,uuid,jsonb,jsonb)` | `bf0f7f1261bcecc95595903b588d3fe6` |
+| `stock_transfer_save_draft(uuid,jsonb)` | `af246d02bfd3d4cab31f24b90623d1ed` |
+| `stock_transfer_send(uuid,uuid)` | `000d221730628dde13a7193303712eee` |
+| `tax_upsert(uuid,jsonb)` | `639b80225ddc40e807f8e3f6d11792aa` |
+| `unit_upsert(uuid,jsonb)` | `5e8e25e3b48c949d81c26f729f5e818d` |
+| `voucher_post(uuid,uuid)` | `7217a6831c9257370e8f18ea1d463566` |
+| `voucher_save_draft(uuid,jsonb)` | `eaea67fd082723dc6fe747ed1fc97ed9` |
 
 Then run the query of `scripts/check-rpc-signatures.ts` against production and compare it with `scripts/rpc-signatures.json` (the same
 functions, arguments, results and security mode). Then drop `mizan_stage` (§2.4), and only then merge and deploy the app.

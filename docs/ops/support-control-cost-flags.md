@@ -18,7 +18,8 @@ from the company's owner (keep the ticket), after support has checked that it is
    `inventory.cost.view` (R20 / R25 decide on the flag, not on the entry).
 3. For `is_control`: the account is not a template control row (1131 / 1141 / 2111 / 1133 of `private.coa_templates`).
 
-Then, in the SQL editor of the project, in ONE transaction, with the ticket in the audit record:
+Then, in the SQL editor of the project, in ONE transaction, with the ticket in the audit record (the `:'…'` names are placeholders:
+write the literal company id, account id, ticket, owner's user id and reason in their place):
 
 ```sql
 begin;
