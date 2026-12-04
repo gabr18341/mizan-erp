@@ -17,6 +17,9 @@ function translator(messages: Record<string, unknown>) {
 
 // Every code the catalog screens can receive has a human sentence in both languages (never a raw code, never UNKNOWN).
 const IN_USE = [["base_unit_id", "has_moves"], ["track_batches", "has_moves"], ["kind", "has_moves"], ["units", "referenced"],
+  // final fix wave (DB I-1 / M-1): an open document holds the stock identity; is_weighed cannot be cleared
+  ["base_unit_id", "open_documents"], ["track_batches", "open_documents"], ["kind", "open_documents"], ["is_weighed", "open_documents"],
+  ["is_weighed", "has_moves"],
   ["price_currency", "has_prices"], ["price_currency", "prices_unchanged"], ["price_currency", "has_branch_prices"],
   ["is_active", "has_items"], ["is_active", "has_children"]];
 const FIELD_CODES = ["inactive", "not_found", "duplicate", "base_factor", "base_unit_required", "last_default", "default_list", "too_many_barcodes",
@@ -39,6 +42,18 @@ describe.each([["ar", ar], ["en", en]])("catalog messages (%s)", (_name, message
     for (const code of FIELD_CODES) expect(fieldMessage(t, "code", code)).toBeTruthy();
     expect(fieldMessage(t, "units[1].factor", "base_factor")).not.toBe(t("field.invalid"));
     expect(fieldMessage(t, "scale_code", "required")).not.toBe(t("field.required"));
+  });
+  it("open documents are named in the refusal (DB I-1)", () => {
+    const msg = errorMessage(t, { ok: false, code: "IN_USE", detail: { field: "base_unit_id", reason: "open_documents", documents: ["TRF-MAIN-000001", "CNT-MAIN-000002"] } });
+    expect(msg).toContain("TRF-MAIN-000001, CNT-MAIN-000002");
+  });
+  it("invisible characters and non-ASCII digits are named at their field (DB I-4)", () => {
+    for (const [field, code] of [["code", "invalid_chars"], ["units[0].barcodes[2]", "invalid_chars"], ["scale_code", "invalid_chars"],
+      ["import.code", "invalid_chars"], ["import.barcodes", "invalid_chars"], ["import.scale_code", "invalid_chars"]]) {
+      const msg = fieldMessage(t, field, code);
+      expect(msg).not.toBe(t("field.invalid_chars"));
+      expect(msg).not.toBe(t("field.invalid"));
+    }
   });
   it("duplicates name what clashed", () => {
     for (const field of ["code", "scale_code", "barcode", "name_ar"]) {
