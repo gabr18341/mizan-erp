@@ -350,8 +350,8 @@ begin
   select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname) into v_callers
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval' and n.nspname in ('public', 'private');
-  return next is(v_callers, 'public.sales_invoice_post,public.stock_adjustment_post,public.stock_adjustment_reverse,public.stock_transfer_receive',
-    'the callers of private.verify_approval are the three inventory approvals and the sales invoice post');
+  return next is(v_callers, 'public.sales_invoice_post,public.sales_return_post,public.stock_adjustment_post,public.stock_adjustment_reverse,public.stock_transfer_receive',
+    'the callers of private.verify_approval are the three inventory approvals, the sales invoice post and the sales return post');
   select string_agg(n.nspname || '.' || p.proname, ',') into v_bad
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval' and n.nspname in ('public', 'private')

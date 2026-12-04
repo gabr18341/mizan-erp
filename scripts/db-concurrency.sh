@@ -1718,3 +1718,54 @@ aj_two "$SCK" "$(si_post_e $D)" "$TO" "$(si_save 4 $TW 1 | sed "s/jsonb_build_ob
 tr_one_wins DOCUMENT_NOT_DRAFT "21e post first"
 [ $r1 -eq 0 ] && [ "$(si_status $D)" = "posted" ] && [ "$(si_entries $D)" -ge 1 ] || fail "21e: the post in B2 won (status $(si_status $D))"
 echo "ok - 21: sales invoices from two sessions: two posts (one DOCUMENT_NOT_DRAFT), post vs cancel in both orders, the last unit from two drafts with allow_negative_stock = false (one INSUFFICIENT_STOCK, the loser writes nothing), a draft save vs the stop of its warehouse (both orders), a branch move vs a post by the old branch's manager (both orders); one entry pair per posted invoice, stock moved once, no number gap, the ledger gap unchanged"
+
+# ---------------------------------------------------------------- 22. (T004 Task 3) sales returns from two sessions
+sr_sell() { # item qty -> a POSTED invoice of the owner
+  local v; v=$(si_draft "$1" "$2") || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select ($(si_post_e "$v")); commit;" >/dev/null || return 1
+  echo "$v"
+}
+sr_line() { "${P[@]}" -c "select id from public.sales_invoice_lines where invoice_id = '$1' order by line_no limit 1"; }
+sr_e() { # invoice line qty request_id -> the return call (cash refund at 10 a unit)
+  echo "public.sales_return_post('$TC', jsonb_build_object('request_id','$4','invoice_id','$1','lines',jsonb_build_array(jsonb_build_object('original_line_id','$2','qty',$3)),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',$3 * 10,'currency','SDG'))))"
+}
+sr_count() { "${P[@]}" -c "select count(*) from public.sales_returns where company_id = '$TC' and original_invoice_id = '$1'"; }
+sr_qty() { "${P[@]}" -c "select coalesce(sum(l.qty), 0) from public.sales_return_lines l join public.sales_returns r on r.id = l.return_id where r.company_id = '$TC' and r.original_invoice_id = '$1'"; }
+sr_uuid() { cat /proc/sys/kernel/random/uuid; }
+sr_ties() { # as si_ties, but the numbers of the invoices are checked per branch (each branch has its own sequence, 21e posted one in B2)
+  [ "$(tr_gap)" = "$TGAP4" ] || fail "$1: the gap between stock value and ledger(inventory) moved: $TGAP4 -> $(tr_gap)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
+  gap=$("${P[@]}" -c "select count(*) from (select branch_id from public.sales_invoices where company_id = '$TC' and number is not null group by branch_id having max(right(number, 6)::int) <> count(*)) x")
+  [ "$gap" = "0" ] || fail "$1: the invoice numbers have a gap"
+  gap=$("${P[@]}" -c "select count(*) from (select branch_id from public.sales_returns where company_id = '$TC' group by branch_id having max(right(number, 6)::int) <> count(*)) x")
+  [ "$gap" = "0" ] || fail "$1: the return numbers have a gap"
+}
+# 22a. two returns of 3 of a line sold 5 (different request ids): one wins, the other says exceeds_returnable; 3 back in stock, one return, one revenue and one cost entry
+B1=$(si_bal 1)
+V=$(sr_sell 1 5) || fail "22a sale"; L=$(sr_line "$V")
+aj_two "$TO" "$(sr_e $V $L 3 $(sr_uuid))" "$TO" "$(sr_e $V $L 3 $(sr_uuid))"
+tr_one_wins exceeds_returnable "22a"
+[ "$(sr_count $V)" = "1" ] && [ "$(sr_qty $V)" = "3.000000" ] && [ "$(si_bal 1)" = "$(echo "$B1" | awk '{printf "%.6f", $1 - 5 + 3}')" ] \
+  && [ "$("${P[@]}" -c "select count(*) from public.journal_entries e join public.sales_returns r on r.id = e.source_id where e.company_id = '$TC' and r.original_invoice_id = '$V' and e.source_type in ('sales_return', 'sales_return_cogs')")" = "2" ] \
+  || fail "22a: one return of 3, the stock back once, two entries (count $(sr_count $V), qty $(sr_qty $V), balance $(si_bal 1) from $B1)"
+sr_ties "22a"
+# 22b. one request id from two sessions of one user: both succeed, one return (the second replays), the stock came back once
+V=$(sr_sell 2 4) || fail "22b sale"; L=$(sr_line "$V"); B2=$(si_bal 2); R=$(sr_uuid)
+aj_two "$TO" "$(sr_e $V $L 1 $R)" "$TO" "$(sr_e $V $L 1 $R)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "22b: the same request twice: both succeed (the second replays): $(cat "$T"/t*.err)"
+[ "$(sr_count $V)" = "1" ] && [ "$(sr_qty $V)" = "1.000000" ] && [ "$(si_bal 2)" = "$(echo "$B2" | awk '{printf "%.6f", $1 + 1}')" ] \
+  && [ "$(cat "$T"/t*.out | grep -c replayed)" = "1" ] || fail "22b: one return, the stock back once, exactly one session replayed (count $(sr_count $V), qty $(sr_qty $V))"
+sr_ties "22b"
+# 22c. a return vs the cancel of its invoice, both orders: the return first makes the cancel IN_USE has_returns; the cancel first makes the return not_posted
+V=$(sr_sell 2 2) || fail "22c sale"; L=$(sr_line "$V")
+aj_two "$TO" "$(sr_e $V $L 1 $(sr_uuid))" "$TO" "$(si_cancel_e $V)"
+tr_one_wins has_returns "22c return first"
+[ "$(si_status $V)" = "posted" ] && [ "$(sr_count $V)" = "1" ] || fail "22c: the return won, the invoice stays posted (status $(si_status $V))"
+V=$(sr_sell 2 2) || fail "22c sale 2"; L=$(sr_line "$V")
+aj_two "$TO" "$(si_cancel_e $V)" "$TO" "$(sr_e $V $L 1 $(sr_uuid))"
+tr_one_wins not_posted "22c cancel first"
+[ "$(si_status $V)" = "cancelled" ] && [ "$(sr_count $V)" = "0" ] || fail "22c: the cancel won, no return (status $(si_status $V), returns $(sr_count $V))"
+sr_ties "22c"
+echo "ok - 22: sales returns from two sessions: two returns of one line (one exceeds_returnable, the stock back once, one entry pair), one request id twice (one return, one replay), a return vs the cancel of its invoice in both orders (has_returns / not_posted); balance = sum(moves), the ledger gap unchanged"

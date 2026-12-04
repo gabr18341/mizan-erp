@@ -177,8 +177,17 @@ sales_invoice_lines company_id, invoice_id, line_no, item_id, item_unit_id, qty,
                     header_discount (حصة خصم الفاتورة بالسنت، أكبر باقٍ), tax_id null, tax_rate null, tax_inclusive null,
                     net, tax_amount, line_total, batch_id null (الدفعة التي سمّاها المستخدم), weight_from_barcode bool
 sales_invoice_line_batches company_id, invoice_id, line_id, item_id, batch_id, base_qty      -- توزيع FEFO عند الترحيل
-sales_returns       نفس بنية الفاتورة + original_invoice_id null
-sales_return_lines  ... + original_line_id null
+sales_returns       (T004 Task 3) company_id, branch_id, warehouse_id (المخزن الذي عادت إليه البضاعة), original_invoice_id null (null = مرتجع بلا فاتورة ومعتمد),
+                    number (RET)، return_date، customer_id، price_list_id null، currency، price_rate null، exchange_rate، invoice_discount، subtotal، discount_total،
+                    tax_total، total (> 0)، total_base، cash_refund (المردود من صندوق/بنك)، balance_credit (المخصوم من رصيد العميل) [cash_refund + balance_credit = total]،
+                    status ('posted' فقط: لا مسودة ولا إلغاء)، notes، client_request_id (إلزامي) + request_hash (md5 للحمولة بلا request_id)، approved_by null
+                    (إلزامي إن لم تكن فاتورة)، journal_entry_id (قيد الإيراد)، created_at/by
+                    unique(company_id, number), unique(company_id, client_request_id)   -- صفوف لا تتغير (المحرس نفسه المستعمل في document_payments)
+                    -- لا عمود لقيد التكلفة عمداً: قيد التكلفة (source 'sales_return_cogs') منفصل ومخفي عمّن لا يملك inventory.cost.view (يُستدل عليه بالمصدر لا بعمود يكشفه)
+sales_return_lines  company_id, return_id, line_no, original_line_id null (null = مرتجع بلا فاتورة)، item_id, item_unit_id, qty, factor, base_qty, unit_price, list_price,
+                    gross, discount, header_discount, discount_net (حصة الخصم بلا ضريبة، أساس الطرف 4122)، tax_id/tax_rate/tax_inclusive، net, tax_amount,
+                    line_total (= net + tax_amount)، batch_id null (الدفعة التي سمّاها المستخدم؛ تشغيلات العودة الفعلية من حركات المخزون بـ source_line_id)
+                    -- كل مبلغ في السطر تراكمي: round(الأصل × الكمية المرتجعة تراكمياً ÷ المباعة، 2) − ما أخذته المرتجعات السابقة، فمجموع الأجزاء = الأصل بالسنت
 document_payments   company_id, branch_id, document_type ('sales_invoice','sales_return','purchase_invoice','purchase_return'),
                     document_id, line_no, method ('cash','bank','credit','cash_usd'), cash_account_id null (null تماماً لـ credit),
                     currency, amount, rate, amount_base, change_amount, reference, attachment_path

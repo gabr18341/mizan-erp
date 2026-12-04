@@ -1170,6 +1170,124 @@ isOneToOne: false;
       referencedColumns: ["company_id","id"];
     }
                   ]
+                },"sales_return_lines": {
+                  Row: {
+                    "base_qty": number,"batch_id": string | null,"company_id": string,"discount": number,"discount_net": number,"factor": number,"gross": number,"header_discount": number,"id": string,"item_id": string,"item_unit_id": string,"line_no": number,"line_total": number,"list_price": number | null,"net": number,"original_line_id": string | null,"qty": number,"return_id": string,"tax_amount": number,"tax_id": string | null,"tax_inclusive": boolean | null,"tax_rate": number | null,"unit_price": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base_qty": number,"batch_id"?: string | null,"company_id": string,"discount"?: number,"discount_net"?: number,"factor": number,"gross": number,"header_discount"?: number,"id"?: string,"item_id": string,"item_unit_id": string,"line_no": number,"line_total": number,"list_price"?: number | null,"net": number,"original_line_id"?: string | null,"qty": number,"return_id": string,"tax_amount": number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_price": number
+                  }
+                  Update: {
+                    "base_qty"?: number,"batch_id"?: string | null,"company_id"?: string,"discount"?: number,"discount_net"?: number,"factor"?: number,"gross"?: number,"header_discount"?: number,"id"?: string,"item_id"?: string,"item_unit_id"?: string,"line_no"?: number,"line_total"?: number,"list_price"?: number | null,"net"?: number,"original_line_id"?: string | null,"qty"?: number,"return_id"?: string,"tax_amount"?: number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_price"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sales_return_lines_company_id_fkey";
+      columns: ["company_id"];
+isOneToOne: false;
+      referencedRelation: "companies";
+      referencedColumns: ["id"];
+    },{
+      foreignKeyName: "sales_return_lines_company_id_item_id_batch_id_fkey";
+      columns: ["company_id","item_id","batch_id"];
+isOneToOne: false;
+      referencedRelation: "batches";
+      referencedColumns: ["company_id","item_id","id"];
+    },{
+      foreignKeyName: "sales_return_lines_company_id_item_id_fkey";
+      columns: ["company_id","item_id"];
+isOneToOne: false;
+      referencedRelation: "items";
+      referencedColumns: ["company_id","id"];
+    },{
+      foreignKeyName: "sales_return_lines_company_id_item_id_item_unit_id_fkey";
+      columns: ["company_id","item_id","item_unit_id"];
+isOneToOne: false;
+      referencedRelation: "item_units";
+      referencedColumns: ["company_id","item_id","id"];
+    },{
+      foreignKeyName: "sales_return_lines_company_id_original_line_id_fkey";
+      columns: ["company_id","original_line_id"];
+isOneToOne: false;
+      referencedRelation: "sales_invoice_lines";
+      referencedColumns: ["company_id","id"];
+    },{
+      foreignKeyName: "sales_return_lines_company_id_return_id_fkey";
+      columns: ["company_id","return_id"];
+isOneToOne: false;
+      referencedRelation: "sales_returns";
+      referencedColumns: ["company_id","id"];
+    },{
+      foreignKeyName: "sales_return_lines_company_id_tax_id_fkey";
+      columns: ["company_id","tax_id"];
+isOneToOne: false;
+      referencedRelation: "taxes";
+      referencedColumns: ["company_id","id"];
+    }
+                  ]
+                },"sales_returns": {
+                  Row: {
+                    "approved_by": string | null,"balance_credit": number,"branch_id": string,"cash_refund": number,"client_request_id": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"customer_id": string,"discount_total": number,"exchange_rate": number,"id": string,"invoice_discount": number,"journal_entry_id": string,"notes": string | null,"number": string,"original_invoice_id": string | null,"price_list_id": string | null,"price_rate": number | null,"request_hash": string,"return_date": string,"status": string,"subtotal": number,"tax_total": number,"total": number,"total_base": number,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approved_by"?: string | null,"balance_credit": number,"branch_id": string,"cash_refund": number,"client_request_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency": string,"customer_id": string,"discount_total": number,"exchange_rate": number,"id"?: string,"invoice_discount"?: number,"journal_entry_id": string,"notes"?: string | null,"number": string,"original_invoice_id"?: string | null,"price_list_id"?: string | null,"price_rate"?: number | null,"request_hash": string,"return_date": string,"status"?: string,"subtotal": number,"tax_total": number,"total": number,"total_base": number,"warehouse_id": string
+                  }
+                  Update: {
+                    "approved_by"?: string | null,"balance_credit"?: number,"branch_id"?: string,"cash_refund"?: number,"client_request_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"customer_id"?: string,"discount_total"?: number,"exchange_rate"?: number,"id"?: string,"invoice_discount"?: number,"journal_entry_id"?: string,"notes"?: string | null,"number"?: string,"original_invoice_id"?: string | null,"price_list_id"?: string | null,"price_rate"?: number | null,"request_hash"?: string,"return_date"?: string,"status"?: string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"total_base"?: number,"warehouse_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sales_returns_company_id_approved_by_fkey";
+      columns: ["company_id","approved_by"];
+isOneToOne: false;
+      referencedRelation: "company_members";
+      referencedColumns: ["company_id","id"];
+    },{
+      foreignKeyName: "sales_returns_company_id_branch_id_fkey";
+      columns: ["company_id","branch_id"];
+isOneToOne: false;
+      referencedRelation: "branches";
+      referencedColumns: ["company_id","id"];
+    },{
+      foreignKeyName: "sales_returns_company_id_customer_id_fkey";
+      columns: ["company_id","customer_id"];
+isOneToOne: false;
+      referencedRelation: "customers";
+      referencedColumns: ["company_id","id"];
+    },{
+      foreignKeyName: "sales_returns_company_id_fkey";
+      columns: ["company_id"];
+isOneToOne: false;
+      referencedRelation: "companies";
+      referencedColumns: ["id"];
+    },{
+      foreignKeyName: "sales_returns_company_id_journal_entry_id_fkey";
+      columns: ["company_id","journal_entry_id"];
+isOneToOne: false;
+      referencedRelation: "journal_entries";
+      referencedColumns: ["company_id","id"];
+    },{
+      foreignKeyName: "sales_returns_company_id_original_invoice_id_fkey";
+      columns: ["company_id","original_invoice_id"];
+isOneToOne: false;
+      referencedRelation: "sales_invoices";
+      referencedColumns: ["company_id","id"];
+    },{
+      foreignKeyName: "sales_returns_company_id_price_list_id_fkey";
+      columns: ["company_id","price_list_id"];
+isOneToOne: false;
+      referencedRelation: "price_lists";
+      referencedColumns: ["company_id","id"];
+    },{
+      foreignKeyName: "sales_returns_company_id_warehouse_id_fkey";
+      columns: ["company_id","warehouse_id"];
+isOneToOne: false;
+      referencedRelation: "warehouses";
+      referencedColumns: ["company_id","id"];
+    }
+                  ]
                 },"stock_adjustment_line_costs": {
                   Row: {
                     "adjustment_id": string,"company_id": string,"cost_amount": number,"id": string,"line_id": string
@@ -2284,6 +2402,9 @@ isOneToOne: false
                            },
 "sales_quote_to_invoice":
 { Args: { "p_company_id": string,"p_quote_id": string }; Returns: string
+                           },
+"sales_return_post":
+{ Args: { "p_approval"?: Json,"p_company_id": string,"p_return": Json }; Returns: Json
                            },
 "scale_barcode_parse":
 { Args: { "p_barcode": string,"p_company_id": string }; Returns: Json
