@@ -258,7 +258,7 @@ export const platformRepo = {
       db.from("company_members").select("role,all_branches").eq("company_id", companyId)
         .eq("user_id", userId).eq("status", "active").maybeSingle(),
       platformRepo.myCompanies(),
-      db.from("branches").select("id,code,name_ar,name_en,is_active").eq("company_id", companyId).order("code"),
+      db.from("branches").select("id,code,name_ar,name_en,is_active,created_at").eq("company_id", companyId).order("code"),
     ]);
     if (company.error) readFailed("company", company.error);
     if (member.error) readFailed("member", member.error);
@@ -284,7 +284,7 @@ export const platformRepo = {
       role: member.data.role,
       allBranches: member.data.all_branches,
       branches: (branches.data ?? []).map((b) => ({
-        id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, isActive: b.is_active,
+        id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, isActive: b.is_active, createdAt: b.created_at,
       })),
       can: {
         settings: has.has("settings.manage"),
