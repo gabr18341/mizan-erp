@@ -56,6 +56,10 @@
 #      item FOR KEY SHARE from its read) => item_upsert waits and is refused IN_USE open_documents; item_upsert first (FOR UPDATE) => the save
 #      waits, reads the NEW base and refuses 2.5 kilo as fraction_base_qty (shown red by removing the FOR KEY SHARE of the save's item read:
 #      the save then stores 2.5 in a whole-only base).
+#  18. (final fix wave, M-10 / Task 6 m-1) a count start that is claiming item X (uncommitted) vs a stock_count_record on ANOTHER open
+#      count of the same warehouse that creates a lazy line of X: the record waits for the warehouse claim, then is refused
+#      item_in_open_count and X is held by one count only; the record re-checks its claim after the insert, so a conflict is never masked
+#      by the insert's ON CONFLICT.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1448,3 +1452,35 @@ aj_two "$TO" "$(bx_rebase 2)" "$TO" "$(bx_save 2)"
 tr_one_wins fraction_base_qty "17b"
 [ $r1 -eq 0 ] && [ "$(bx_base 2)" = "صندوق تزامن" ] && [ "$(bx_lines 2)" = "0" ] || fail "17b: the base change won, no line in the old base (base $(bx_base 2), lines $(bx_lines 2))"
 echo "ok - 17: a base-unit change vs a write-off save of the item, both orders: the save wins and item_upsert is refused open_documents, or item_upsert wins and the save reads the new base (fraction_base_qty); never a quantity stored in the old base"
+# ---------------------------------------------------------------- 18. (final fix wave, M-10) a start claiming X vs a record creating X's lazy line on another count
+"${P[@]}" <<'SQL' || fail "18 fixture"
+do $$
+declare v_c uuid; v_o uuid; v_b uuid; v_u uuid; v_wh uuid; v_1 uuid := gen_random_uuid(); v_2 uuid := gen_random_uuid();
+begin
+  select company, owner, b, u into v_c, v_o, v_b, v_u from public.zz_tr;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  v_wh := (public.warehouse_upsert(v_c, jsonb_build_object('branch_id', v_b, 'code', 'WCH', 'name_ar', 'مخزن الجرد المتزامن')) ->> 'id')::uuid;
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_1, v_c, 'CNH1', 'CNH1', v_u), (v_2, v_c, 'CNH2', 'CNH2', v_u);
+  insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_1, v_u, 1), (v_c, v_2, v_u, 1);
+  perform private.apply_stock_move(v_c, v_b, v_wh, v_1, null, 5, 2, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  drop table if exists public.zz_ch;
+  create table public.zz_ch (wh uuid, i1 uuid, i2 uuid);
+  insert into public.zz_ch values (v_wh, v_1, v_2);
+end $$;
+SQL
+read -r CHW CH1 CH2 < <("${P[@]}" -F ' ' -c "select wh, i1, i2 from public.zz_ch")
+# count B: the whole warehouse (its sheet holds CNH1 only: CNH2 has no stock yet)
+CB=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_count_start('$TC', '$CHW', '{}'::jsonb) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "18 count B"
+"${P[@]}" -c "select private.apply_stock_move('$TC', '$TB', '$CHW', '$CH2', null, 3, 2, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now())" >/dev/null || fail "18 receipt"
+aj_two "$TO" "(public.stock_count_start('$TC', '$CHW', jsonb_build_object('item_ids', jsonb_build_array('$CH2'))) ->> 'id')" \
+       "$TO" "public.stock_count_record('$TC', '$CB', jsonb_build_array(jsonb_build_object('item_id','$CH2','counted_qty',3)))"
+tr_one_wins item_in_open_count "18"
+[ $r1 -eq 0 ] || fail "18: the start (count A) should win"
+CA=$(grep -Eo '[0-9a-f-]{36}' "$T/t1.out" | head -1)
+[ "$("${P[@]}" -c "select count(*) from public.stock_count_open_items where company_id = '$TC' and warehouse_id = '$CHW' and item_id = '$CH2'")" = "1" ] \
+  && [ "$("${P[@]}" -c "select count_id from public.stock_count_open_items where company_id = '$TC' and warehouse_id = '$CHW' and item_id = '$CH2'")" = "$CA" ] \
+  && [ "$("${P[@]}" -c "select count(*) from public.stock_count_lines where count_id = '$CB' and item_id = '$CH2'")" = "0" ] \
+  || fail "18: CNH2 is held by count A only, and count B has no line of it"
+"${P[@]}" -c "begin; $TCLAIMS select public.stock_count_cancel('$TC', '$CA')::text; select public.stock_count_cancel('$TC', '$CB')::text; commit;" >/dev/null || fail "18 cleanup"
+echo "ok - 18: a start claiming X vs a record creating X's lazy line on another open count: the record is refused item_in_open_count, X is held by one count"

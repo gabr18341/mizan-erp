@@ -339,3 +339,24 @@ begin
   return next is((select count(*) from private.rate_hits where key = 'u:' || v_u || ':approval_request_v2'), 20::bigint, 'the specific counter u:<uid>:approval_request_v2');
   return next throws_ok($q$select private.check_request()$q$, 'PT429', 'RATE_LIMITED', 'the 21st approval_request_v2 in a minute => PT429 (20 per minute, as approval_request)');
 end $$;
+
+-- ------------------------------------------------------------------ final fix wave (M-12): every caller of private.verify_approval binds a context
+-- A call without p_context accepts any legacy token of the permission (no document, no reason): every function of the database that calls it
+-- must pass jsonb_build_object('type', ...) as the fourth argument, in every call it makes. Structural over pg_proc, so a new caller is caught.
+create or replace function tests.test_apc_10_every_caller_passes_a_context()
+returns setof text language plpgsql as $$
+declare v_callers text; v_bad text;
+begin
+  select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname) into v_callers
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval';
+  return next is(v_callers, 'public.stock_adjustment_post,public.stock_adjustment_reverse,public.stock_transfer_receive',
+    'the callers of private.verify_approval are the three inventory approvals');
+  select string_agg(n.nspname || '.' || p.proname, ',') into v_bad
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval'
+     and (select count(*) from regexp_matches(p.prosrc, 'private\.verify_approval\(', 'g'))
+         <> (select count(*) from regexp_matches(p.prosrc,
+               'private\.verify_approval\(\s*[a-z_]+\s*,\s*[a-z_]+\s*,\s*''[a-z._]+''\s*,\s*jsonb_build_object\(\s*''type''', 'g'));
+  return next is(v_bad, null, 'every one of their calls passes a context jsonb_build_object(''type'', ...) as the fourth argument');
+end $$;
