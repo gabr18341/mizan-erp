@@ -7,7 +7,8 @@ import type { CsvWords } from "../reports";
 
 const W = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
-const words: CsvWords = { moveType: (t) => `mt:${t}`, status: (s) => `st:${s}`, reason: (r) => `rs:${r}`, level: (l) => `lv:${l}`, kind: (k) => `k:${k}`, neverSold: "never" };
+const words: CsvWords = { moveType: (t) => `mt:${t}`, status: (s) => `st:${s}`, reason: (r) => `rs:${r}`, level: (l) => `lv:${l}`, kind: (k) => `k:${k}`, neverSold: "never",
+  count: (k, n) => `${k}#${n}` };
 const COST_KEY = /cost|value|avg|rounding/i;
 
 describe("the ten report definitions (migration 11)", () => {
@@ -150,5 +151,37 @@ describe("refused filter values come back as typed, and a choice must be in the 
     // a list that was not loaded (the report has no such filter) checks nothing
     expect(checkChoices(q, { warehouses: null, categories: null, branchId: null })).toEqual({});
     expect(checkChoices({}, { warehouses: [], categories: [], branchId: null })).toEqual({});
+  });
+});
+
+describe("the export has the page's columns, and its totals rows say what they count (minors 5, 6)", () => {
+  const card = toView("item-card", { item: { id: "i", code: "A", name_ar: "أ", base_unit: "حبة" }, from: "2026-01-01", to: "2026-12-04", opening: { qty: 0 }, cost_visible: true,
+    totals: { in: 2, out: 0, closing: 2 }, rows: [{ move_id: "m", move_date: "2026-01-02T08:00:00Z", move_type: "opening", warehouse_code: "W", batch_no: null, qty: 2, balance: 2,
+      unit_cost_base: 1.5, cost_amount: 3, cost_diff_amount: 0, rounding_amount: 0 }] }, true);
+  it("item card: the cost columns are the page's two (amount, cost difference)", () => {
+    const tb = toTable(card, words, (x) => x);
+    expect(tb.columns.filter((c) => c.cost).map((c) => c.key)).toEqual(["costAmount", "costDiff"]);
+    expect(tb.rows[0]).toHaveLength(tb.columns.length);
+    for (const r of tb.totals) expect(r).toHaveLength(tb.columns.length);
+  });
+  const cd = toView("count-differences", { from: "a", to: "b", totals: { gains: 1, losses: 2, lines: 3, gain_value: 10, loss_value: 20, net_value: -10 },
+    rows: [{ count_id: "c", number: "CNT-1", posted_at: "t", warehouse_code: "W", item_id: "i", code: "A", name_ar: "أ", batch_no: null,
+      book_qty: 1, moves_after: 0, counted_qty: 2, diff_qty: 1, status: "gain", value: 10, cost_diff_amount: 0, rounding_amount: 0 }] }, true);
+  it("count differences: the page's value column only; the totals name their counts and keep the difference column empty", () => {
+    const tb = toTable(cd, words, (x) => x);
+    expect(tb.columns.filter((c) => c.cost).map((c) => c.key)).toEqual(["value"]);
+    const diff = tb.columns.findIndex((c) => c.key === "diff");
+    expect(tb.totals.map((r) => r[diff])).toEqual([null, null, null]);
+    expect(tb.totals.map((r) => r[0])).toEqual(["k:gains — gains#1", "k:losses — losses#2", "k:net"]);
+    expect(tb.totals.map((r) => r[tb.columns.length - 1])).toEqual(["10", "20", "-10"]);
+  });
+  it("write-offs: a reason's totals are words in the kind column, not «1 / 1» in the quantity column", () => {
+    const wo = toView("write-offs", { from: "a", to: "b", rows: [], totals: { written_off: 2, reversed: 1, by_reason: [{ reason: "damaged", written_off: 2, reversed: 1 }] } }, false);
+    const tb = toTable(wo, words, (x) => x);
+    const qty = tb.columns.findIndex((c) => c.key === "qty");
+    const kind = tb.columns.findIndex((c) => c.key === "kind");
+    expect(tb.totals[0][qty]).toBeNull();
+    expect(tb.totals[0][kind]).toBe("writtenOff#2 / reversed#1");
+    expect(tb.totals[0][0]).toBe("k:byReason");
   });
 });

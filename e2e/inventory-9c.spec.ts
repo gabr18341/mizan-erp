@@ -290,6 +290,68 @@ test.describe("item form: a factor smaller than the whole-only base (R52)", () =
   });
 });
 
+// fix round 1, minors (UI review 2, 4, 9, 10, 14, 15, 16 and the coordinator's screenshot review)
+test.describe("report and settings minors (fix round 1)", () => {
+  const R = "/design/inventory/reports";
+  test("a bad ?after= says so, with a link to the first page, instead of a blank body (minor 2)", async ({ page }) => {
+    await page.goto(`${R}/balances?after=@@@`);
+    const alert = page.getByRole("main").getByRole("status").filter({ hasText: "رابط الصفحة هذا لم يعد صالحاً" });
+    await expect(alert).toBeVisible();
+    await expect(alert.getByRole("link", { name: "الصفحة الأولى" })).toHaveAttribute("href", `${R}/balances`);
+  });
+  test("an unknown report is a real 404 (minor 14)", async ({ page }) => {
+    const res = await page.goto(`${R}/nope`);
+    expect(res?.status()).toBe(404);
+  });
+  test("the item card shows on screen the period the server used (minor 4)", async ({ page }) => {
+    await page.goto(`${R}/item-card`);
+    const period = page.getByRole("main").getByRole("definition").filter({ hasText: /^من 01\/01\/2026 إلى 04\/12\/2026$/ });
+    await expect(period).toBeVisible();
+  });
+  test("one currency form: the in-transit value reads SDG like the table, never «ج.س» (screenshot review, minor 9)", async ({ page }) => {
+    await page.goto(`${R}/valuation`);
+    const note = page.getByRole("main").getByText(/^في الطريق \(خارج قيمة الأصناف\):/);
+    await expect(note).toContainText("SDG");
+    await expect(page.getByRole("main")).not.toContainText("ج.س");
+  });
+  test("an item's name and code sit on one line in one cell (screenshot review 04, 51)", async ({ page }) => {
+    await page.goto(`${R}/valuation`);
+    const cell = page.getByRole("row").nth(1).getByRole("cell").first();
+    const [name, code] = [cell.getByText("سكر الأمل 1 كيلو", { exact: true }), cell.getByText("SUG1", { exact: true })];
+    const [a, b] = [(await name.boundingBox())!, (await code.boundingBox())!];
+    expect(Math.abs((a.y + a.height / 2) - (b.y + b.height / 2))).toBeLessThan(4);
+  });
+  test("phones: a quantity and its unit are one value, never the unit in the label column (minor 10)", async ({ browser }) => {
+    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })).newPage();
+    await page.goto(`${R}/balances`);
+    const cell = page.getByRole("row").nth(1).getByRole("cell").filter({ hasText: "264" });
+    await expect(cell.locator(":scope > *")).toHaveCount(1);
+    await expect(cell.locator(":scope > *")).toHaveText(/^264\s*حبة$/);
+  });
+  test("the Khartoum storekeeper's previews show only his warehouse's rows (minor 16)", async ({ page }) => {
+    for (const kind of ["count-differences", "write-offs"]) {
+      await page.goto(`${R}/${kind}?as=store`);
+      await expect(page.getByRole("table").first()).toBeVisible();
+      await expect(page.getByRole("main").getByText(/^MAIN(-2)?$/)).toHaveCount(0);
+    }
+  });
+  test("«صلاحياتك في المخزون» says granted or not granted for each permission (screenshot review)", async ({ page }) => {
+    await page.goto("/design/settings/inventory?as=store");
+    const mine = page.getByRole("region", { name: "صلاحياتك في المخزون" });
+    await expect(mine.getByRole("term")).toHaveCount(8);
+    const status = (term: string) => mine.getByRole("term").filter({ hasText: new RegExp(`^${term}$`) }).locator("xpath=following-sibling::*[1]");
+    await expect(status("الجرد")).toHaveText("ممنوحة");
+    await expect(status("رؤية التكلفة")).toHaveText("غير ممنوحة");
+  });
+  test("the «changed for your company» tag sits on the cell's line, beside the checkbox (minor 15)", async ({ page }) => {
+    await page.goto("/design/settings/inventory");
+    const box = page.getByRole("checkbox", { name: "رؤية التكلفة — مدير فرع", exact: true });
+    const tag = box.locator("xpath=ancestor::td[1]").getByText("معدّلة لشركتك");
+    const [a, b] = [(await tag.boundingBox())!, (await box.boundingBox())!];
+    expect(Math.abs((a.y + a.height / 2) - (b.y + b.height / 2))).toBeLessThan(8);
+  });
+});
+
 test.describe("inventory settings (previews)", () => {
   test("the owner: the five permissions by role, a changed one tagged, the negative-stock switch with its one-sentence effect", async ({ page }) => {
     await page.goto("/design/settings/inventory");
@@ -305,7 +367,7 @@ test.describe("inventory settings (previews)", () => {
     await expect(page.getByRole("note", { name: "الصلاحيات حسب الدور" })).toBeVisible();
     await expect(page.getByRole("checkbox")).toHaveCount(0);
     await expect(page.getByRole("switch", { name: "السماح بالرصيد السالب" })).toBeDisabled();
-    await expect(page.getByRole("listitem").filter({ hasText: /^الجرد$/ })).toHaveCount(1);
+    await expect(page.getByRole("region", { name: "صلاحياتك في المخزون" }).getByRole("term").filter({ hasText: /^الجرد$/ })).toHaveCount(1);
   });
 });
 
