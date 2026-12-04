@@ -37,9 +37,8 @@
 --     Batches (M-2): a line sold from several batches comes back earliest expiry first unless the line names batches: batch_id (the whole line into one batch) or
 --     batches:[{batch_id, qty}] (qty in the line's unit, the exact split, each batch capped at what was sold from it minus what came back to it: batches/exceeds_returnable
 --     {batch_id, sold, returned, returnable}; batches/sum_mismatch, not_original, duplicate, conflict with batch_id, not_tracked). The UI must ask when a line had several batches.
---     Negative stock (M-1, ruling S23): the engine records the cost correction of a sale made below zero on the later RECEIPT (stock_move_costs.cost_diff_amount), not on the
---     sale move. When such a correction exists after the sale, the part of the sale move that went below zero (computed from the item's quantity before the move) is re-costed
---     at the item's CURRENT average for the return; the part sold from real stock keeps its booked cost; a sale whose deficit has not been corrected keeps its booked cost.
+--     Negative stock (ruling S25): units sold below zero are returned at the cost of the receipts that covered them (see the replay in the allocation loop); the part
+--     sold from positive stock and a deficit not yet refilled keep the booked cost; the returned quantity is pro-rated by quantity over the whole corrected cost of the batch.
 --  F. Approval (return WITHOUT an invoice): sales.return.approve, approval_request_v2 context {type:'sales_return', id: the request_id, reason:
 --     'return:<total>:<cash refund>:<customer>:<warehouse>:<return date>:<md5 of the lines (item, unit, qty, price, batch, total)>'}; the refusal APPROVAL_REQUIRED {reason:'no_invoice', context} names it. A holder of the permission posts
 --     his own return (approved_by = himself, audit self_approved_return true); a token of the permission lets a caller without it post; a changed payload no longer matches
@@ -48,8 +47,10 @@
 --     else the oldest active one). With an invoice the cash refunded in all its returns may not exceed what the invoice was paid (paid_amount + the explicit receipt
 --     allocations): refund_exceeds_paid {max}; so a cash refund on an unpaid credit invoice is refused and the customer's balance is reduced instead. The credit row
 --     is refused for the cash customer (credit_cash_customer).
---  (USD, M-3) The base of the receivable credits of all the returns of one invoice is round(sum of the USD credits x the invoice rate): a one-line SDG correction on ar (no
---     party) carries the cent that rounding each return alone would move, and the engine's rounding line balances the entry.
+--  (USD) A return books the receivable in USD at the invoice's rate, each return rounded in base on its own: over several returns of one invoice the base of the
+--     receivable can differ by a cent from the invoice's own (the party sub-ledger and the control account `ar` stay equal: both carry the same lines). A correcting line
+--     is not possible: a journal line needs an amount above zero, so a party line of 0 USD does not exist, and a party-less line on `ar` would split the control account
+--     from its sub-ledger. The cent stays on the receivable and the returns account, as the rounding of the conversion.
 --  H. THE OPEN-AMOUNT RULE (one rule, for Task 4): a return NEVER changes the original invoice (paid_amount and balance_due stay frozen) and writes no
 --     voucher_allocations (they belong to vouchers). Its credit row is a credit line of the customer's ledger on an entry whose source_type is 'sales_return', so
 --     private.check_credit and private.customer_balance already count it as a CREDIT ON ACCOUNT (every customer credit line of a posted entry that is not a 'sales_invoice'
@@ -345,10 +346,6 @@ declare
   v_bq jsonb;
   v_x jsonb;
   v_bad boolean;
-  v_curavg numeric;
-  v_adjk numeric;
-  v_pcred numeric;
-  v_dlt numeric;
   a record;
   r record;
   v_mv jsonb;
@@ -650,6 +647,11 @@ begin
 
     -- -------------------------------------------------------------- the lines
     if v_has_inv then
+      -- the items of the original lines are locked here (after the invoice, customer and warehouse), so the cost replay below reads them without a concurrent move
+      perform private.lock_items((select array_agg(distinct l.item_id order by l.item_id) from public.sales_invoice_lines l
+                                   where l.company_id = p_company_id and l.invoice_id = v_inv.id
+                                     and l.id in (select (e ->> 'original_line_id')::uuid from jsonb_array_elements(v_lines) e
+                                                   where jsonb_typeof(e) = 'object' and (e ->> 'original_line_id') ~* c_uuid)));
       -- WITH an invoice: each line names an original line and a quantity in its unit; the amounts are the proportional, cumulative parts (decision D), the
       -- batches and the cost come from the sale moves of the original line (decision E)
       for v_line in select e from jsonb_array_elements(v_lines) e loop
@@ -704,8 +706,13 @@ begin
           else
             v_bq := '[]'::jsonb;
             for v_x in select e from jsonb_array_elements(v_line -> 'batches') e loop
-              v_txt := case when jsonb_typeof(v_x) = 'object' and jsonb_typeof(v_x -> 'qty') in ('number', 'string') then v_x ->> 'qty' end;
-              if jsonb_typeof(v_x) <> 'object' or exists (select 1 from jsonb_object_keys(v_x) k where k not in ('batch_id', 'qty'))
+              if jsonb_typeof(v_x) <> 'object' then
+                v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batches', 'code', 'invalid');
+                v_bq := null;
+                exit;
+              end if;
+              v_txt := case when jsonb_typeof(v_x -> 'qty') in ('number', 'string') then v_x ->> 'qty' end;
+              if exists (select 1 from jsonb_object_keys(v_x) k where k not in ('batch_id', 'qty'))
                  or jsonb_typeof(v_x -> 'batch_id') is distinct from 'string' or (v_x ->> 'batch_id') !~* c_uuid
                  or v_txt is null or v_txt !~ '^[0-9]{1,14}(\.[0-9]{1,6})?$' or v_txt::numeric <= 0 then
                 v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batches', 'code', 'invalid');
@@ -773,21 +780,38 @@ begin
             v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batches', 'code', 'not_original');
             continue;
           end if;
-          -- the item's current average: the cost of units that were sold on negative stock and corrected by a later receipt (M-1, ruling S23)
-          v_curavg := coalesce((select ic.avg_cost_base from public.item_costs ic where ic.company_id = p_company_id and ic.item_id = v_ol.item_id), 0);
+          -- S25 (units sold below zero): the engine books the real cost of a deficit on the RECEIPT that refills it (cost_diff = deficit covered x (receipt unit
+          -- cost - the average before)), so the units that were sold below zero end up costed at the unit cost of the inbound moves that covered them. The item's
+          -- non-transit moves are replayed in posting order (created_at, id), the way the engine computes its quantity: the part of a sale move that went below zero
+          -- takes the next free positions of the deficit queue, an inbound move into a negative balance refills the oldest open positions first (FIFO), at its
+          -- own unit cost (stock_move_costs.unit_cost_base). A refilled unit costs what the covering receipt cost; the part of the sale from positive stock and any
+          -- part of the deficit not refilled yet keep the booked cost. The returned quantity is pro-rated over the batch's whole (corrected) cost by quantity.
+          -- The item rows are locked before (see lock_items above the lines), so the replay is not stale.
           v_left := v_base;
           for a in
-            select s.batch_id, s.sold_q, s.sold_k, s.neg_q, s.neg_old, coalesce(t.ret_q, 0) as ret_q, coalesce(t.ret_k, 0) as ret_k
-              from (select m.batch_id, - sum(m.qty) as sold_q, - sum(k.cost_amount) as sold_k, sum(z.neg_q) as neg_q, sum(round(z.neg_q * coalesce(k.avg_cost_before, 0), 2)) as neg_old
+            select s.batch_id, s.sold_q, s.adj_k, coalesce(t.ret_q, 0) as ret_q, coalesce(t.ret_k, 0) as ret_k
+              from (with seq as (
+                      select x.id, x.qty, x.created_at, kc.unit_cost_base, coalesce(sum(x.qty) over w, 0) as qb
+                        from public.stock_moves x
+                        join public.warehouses wh on wh.company_id = x.company_id and wh.id = x.warehouse_id and wh.kind <> 'transit'
+                        left join public.stock_move_costs kc on kc.company_id = x.company_id and kc.move_id = x.id
+                       where x.company_id = p_company_id and x.item_id = v_ol.item_id
+                      window w as (order by x.created_at, x.id rows between unbounded preceding and 1 preceding)),
+                    flows as (
+                      select q.*, case when q.qty < 0 then greatest(- q.qty - greatest(q.qb, 0), 0) else 0 end as neg,
+                                  case when q.qty > 0 then least(q.qty, greatest(- q.qb, 0)) else 0 end as cov
+                        from seq q),
+                    pos as (
+                      select f.*, coalesce(sum(f.neg) over w2, 0) as nlo, coalesce(sum(f.cov) over w2, 0) as clo
+                        from flows f window w2 as (order by f.created_at, f.id rows between unbounded preceding and 1 preceding))
+                    select m.batch_id, - sum(m.qty) as sold_q,
+                           sum(- k.cost_amount - z.cov_q * (- k.cost_amount) / (- m.qty) + z.cov_cost) as adj_k
                       from public.stock_moves m join public.stock_move_costs k on k.company_id = m.company_id and k.move_id = m.id
+                      join pos sm on sm.id = m.id
                      cross join lateral (
-                       -- the part of this sale move that went below zero, when a later receipt has since corrected the cost (stock_move_costs.cost_diff_amount):
-                       -- the correction is recorded on the receipt, not on the sale, so those units are re-costed at the current average
-                       select case when exists (select 1 from public.stock_moves x2 join public.stock_move_costs k2 on k2.company_id = x2.company_id and k2.move_id = x2.id
-                                                 where x2.company_id = m.company_id and x2.item_id = m.item_id and x2.created_at > m.created_at and k2.cost_diff_amount <> 0)
-                                   then greatest(- m.qty - greatest((select coalesce(sum(x.qty), 0) from public.stock_moves x
-                                                                      where x.company_id = m.company_id and x.item_id = m.item_id and x.created_at < m.created_at), 0), 0)
-                                   else 0 end as neg_q) z
+                       select coalesce(sum(o.ov), 0) as cov_q, coalesce(sum(o.ov * o.uc), 0) as cov_cost
+                         from (select greatest(0, least(sm.nlo + sm.neg, i.clo + i.cov) - greatest(sm.nlo, i.clo)) as ov, coalesce(i.unit_cost_base, 0) as uc
+                                 from pos i where i.cov > 0 and sm.neg > 0) o) z
                      where m.company_id = p_company_id and m.source_type = 'sales_invoice' and m.source_id = v_inv.id and m.source_line_id = v_ol.id and m.move_type = 'sale'
                      group by m.batch_id) s
               left join (select m.batch_id, sum(m.qty) as ret_q, sum(k.cost_amount) as ret_k
@@ -816,8 +840,7 @@ begin
             if v_take <= 0 then
               continue;
             end if;
-            v_adjk := a.sold_k - a.neg_old + round(a.neg_q * v_curavg, 2);
-            v_acost := greatest(round(v_adjk * (a.ret_q + v_take) / a.sold_q, 2) - a.ret_k, 0);
+            v_acost := greatest(round(a.adj_k * (a.ret_q + v_take) / a.sold_q, 2) - a.ret_k, 0);
             v_alloc := v_alloc || jsonb_build_object('batch_id', a.batch_id, 'base_qty', v_take, 'cost', v_acost);
             v_left := v_left - v_take;
           end loop;
@@ -1024,7 +1047,9 @@ begin
       v_rr := 'return:' || v_tot::text || ':' || v_cash::text || ':' || v_cust.id::text || ':' || coalesce(v_wh.id::text, '-') || ':' || v_date::text || ':'
               || md5((select coalesce(string_agg((x ->> 'item_id') || '/' || (x ->> 'item_unit_id') || '/' || (x ->> 'qty') || '/' || (x ->> 'unit_price') || '/'
                                                  || coalesce(x ->> 'batch_id', '-') || '/' || (x ->> 'line_total'), ',' order by (x ->> 'line_no')::int), '')
-                        from jsonb_array_elements(v_rows) x));
+                        from jsonb_array_elements(v_rows) x)
+                     || '|' || (select coalesce(string_agg((y ->> 'method') || '/' || (y ->> 'amount') || '/' || coalesce(y ->> 'account_id', '-'), ',' order by (y ->> 'line_no')::int), '')
+                                  from jsonb_array_elements(v_prows) y));
       v_own := private.has_permission(p_company_id, 'sales.return.approve');
       if v_own then
         v_appr := v_member;
@@ -1082,15 +1107,6 @@ begin
     end loop;
     if v_credit > 0 then
       v_jl := v_jl || (jsonb_build_object('account_key', 'ar', 'credit', v_credit, 'branch_id', v_branch, 'party_type', 'customer', 'party_id', v_cust.id, 'memo', v_desc) || v_fx);
-      if v_has_inv and v_cur = 'USD' then
-        -- M-3: the base of the receivable credits of all the returns of one invoice is round(sum of the USD credits x rate), like the invoice's own debit: a one-line SDG
-        -- correction on ar (no party) carries the cent that per-return rounding moved, and the engine's rounding line balances the entry
-        select coalesce(sum(x.balance_credit), 0) into v_pcred from public.sales_returns x where x.company_id = p_company_id and x.original_invoice_id = v_inv.id;
-        v_dlt := (private.round_money((v_pcred + v_credit) * v_rate) - private.round_money(v_pcred * v_rate)) - private.round_money(v_credit * v_rate);
-        if v_dlt <> 0 then
-          v_jl := v_jl || jsonb_build_object('account_key', 'ar', 'currency', 'SDG', case when v_dlt > 0 then 'credit' else 'debit' end, abs(v_dlt), 'branch_id', v_branch, 'memo', v_desc);
-        end if;
-      end if;
     end if;
     select coalesce(sum((x ->> 'net')::numeric + (x ->> 'discount_net')::numeric), 0) into v_gross from jsonb_array_elements(v_rows) x;
     if v_gross > 0 then

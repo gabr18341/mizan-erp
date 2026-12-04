@@ -115,36 +115,103 @@ begin
   o := tests.sret_go(r, inv, jsonb_build_array(tests.sret_l(ln, 1)), 'credit', 'USD');
   return next is(tests.sinv_lines((o ->> 'journal_entry_id')::uuid), 'ar:C:9018.42 sales_returns:D:9018.42', 'return 2: 3.34 USD = 9,018.42 again (cumulative 6.68 = 18,036.84)');
   o := tests.sret_go(r, inv, jsonb_build_array(tests.sret_l(ln, 1)), 'credit', 'USD');
-  return next is(tests.sinv_lines((o ->> 'journal_entry_id')::uuid), 'ar:C:9018.42 ar:D:0.01 rounding:C:0.01 sales_returns:D:9018.42', 'return 3: the cumulative base of the receivable is 27,055.25, so this part is 9,018.41 (a 0.01 SDG correction on the receivable)');
-  return next is(tests.stk_key_balance(c, 'ar'), 0::numeric, 'M-3: no residual is left on the receivable in base');
-  return next is((select (private.check_credit(c, cu, 0) ->> 'balance')::numeric), 0::numeric, '... nor in the customer''s USD balance');
-  return next is(tests.stk_key_balance(c, 'sales_returns') + tests.stk_key_balance(c, 'sales'), 0.01::numeric, 'the cent lands on the returns account (3 x 9,018.42 = 27,055.26 against the sale''s 27,055.25) ...');
-  return next is(tests.stk_key_balance(c, 'rounding'), -0.01::numeric, '... and the engine''s rounding line offsets it');
+  return next is(tests.sinv_lines((o ->> 'journal_entry_id')::uuid), 'ar:C:9018.42 sales_returns:D:9018.42', 'return 3: 9,018.42 again (the cent stays where the conversion rounds it)');
+  return next is(tests.stk_key_balance(c, 'ar'), -0.01::numeric, 'the receivable in base: 27,055.25 - 3 x 9,018.42 = -0.01 (the conversion rounds each return alone)');
+  return next is(tests.stk_key_balance(c, 'ar'), tests.sinv_party_balance(c, cu), 'N-3: the control account ar equals the sum of the party lines in base (no party-less correction line)');
+  return next is((select (private.check_credit(c, cu, 0) ->> 'balance')::numeric), 0::numeric, 'the customer''s USD balance is exactly 0');
+  return next is(tests.stk_key_balance(c, 'sales_returns') + tests.stk_key_balance(c, 'sales'), 0.01::numeric, 'the same cent on the returns account (3 x 9,018.42 against the sale''s 27,055.25)');
+  return next is(tests.stk_key_balance(c, 'rounding'), 0::numeric, 'and nothing on the rounding account: every entry balances without it');
 end $$;
 
--- ------------------------------------------------------------------ 13 S23: units sold on negative stock come back at the cost finally attributed to them
-create or replace function tests.test_sret_13_negative_stock_cost()
+-- ------------------------------------------------------------------ 13 S25: units sold on negative stock come back at the cost of the receipts that covered them
+-- a new stock item (no stock) and a receipt of it into W; V = the item's stock value, A its average
+create or replace function tests.sret_ni(r jsonb, p_code text)
+returns uuid language plpgsql as $$
+begin return tests.stk_item(tests.tr_k(r, 'company'), tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), p_code); end $$;
+create or replace function tests.sret_rcv(r jsonb, p_item uuid, p_q numeric, p_cost numeric)
+returns void language plpgsql as $$
+begin perform tests.stk_doc(tests.tr_k(r, 'company'), tests.tr_k(r, 'main'), tests.tr_k(r, 'w'), p_item, p_q, p_cost); end $$;
+create or replace function tests.sret_va(p_company uuid, p_item uuid)
+returns text language plpgsql as $$
+begin perform tests.as_postgres(); return (select stock_value_base::text || ':' || trim_scale(avg_cost_base) from public.item_costs where company_id = p_company and item_id = p_item); end $$;
+create or replace function tests.sret_inv_ok(p_company uuid)
+returns boolean language plpgsql as $$
+begin perform tests.as_postgres(); return tests.stk_key_balance(p_company, 'inventory') = (select coalesce(sum(stock_value_base), 0) from public.item_costs where company_id = p_company); end $$;
+
+create or replace function tests.test_sret_13_negative_stock_exact_cover()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.sinv_new('sr13@x.test'); c uuid := tests.tr_k(r, 'company'); i uuid := tests.tr_k(r, 'ci'); inv uuid; ln uuid; o jsonb; v_inv0 numeric; v_cogs0 numeric;
+  r jsonb := tests.sinv_new('sr13@x.test'); c uuid := tests.tr_k(r, 'company'); i uuid; j uuid; inv uuid; ln uuid; o jsonb; v_cogs0 numeric;
 begin
-  -- C1 has no stock: 10 are sold on negative stock (booked at cost 0), then 20 arrive at 20 each: the engine charges the real cost (200) to cost of goods sold
-  inv := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(i, 10, 30))) ->> 'id')::uuid;
-  ln := tests.sret_lid(inv);
-  perform tests.tr_stock(r, 'w', 'ci', 20, 20);
-  perform tests.as_postgres();
-  v_inv0 := tests.stk_key_balance(c, 'inventory'); v_cogs0 := tests.stk_key_balance(c, 'cogs');
-  return next is((select stock_value_base::text || ':' || avg_cost_base from public.item_costs where company_id = c and item_id = i), '200.00:20.0000000000', 'before the return: Q 10, value 200, average 20; the receipt charged 200 to cost of goods sold');
-  return next is(v_cogs0, 200::numeric, '... the sale itself booked 0');
+  -- shape 1: 10 sold at zero stock (booked 0), then a receipt of exactly 10 at 20: the average stays 0, but the engine charged 200 to cost of goods sold
+  i := tests.sret_ni(r, 'N1');
+  perform tests.as_postgres(); v_cogs0 := tests.stk_key_balance(c, 'cogs');
+  inv := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(i, 10, 30))) ->> 'id')::uuid; ln := tests.sret_lid(inv);
+  perform tests.sret_rcv(r, i, 10, 20);
+  return next is(tests.sret_va(c, i), '0.00:0', 'shape 1 before the return: Q 0, value 0, average 0');
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 200::numeric, '... the receipt charged 200 to cost of goods sold');
   o := tests.sret_go(r, inv, jsonb_build_array(tests.sret_l(ln, 4)), 'cash');
-  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 80::numeric, 'return 4: the cost is 4 x 20 = 80, not the 0 the sale booked');
-  return next is(tests.stk_key_balance(c, 'inventory') - v_inv0, 80::numeric, 'inventory +80');
-  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, -80::numeric, 'cost of goods sold -80');
-  return next is((select avg_cost_base from public.item_costs where company_id = c and item_id = i), 20::numeric, 'the average is unchanged (20)');
-  o := tests.sret_go(r, inv, jsonb_build_array(tests.sret_l(ln, 6)), 'cash');
-  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 120::numeric, 'the rest (6): 120, so the two returns give back the 200 the sale ended up costing');
-  return next is(tests.stk_key_balance(c, 'cogs'), 0::numeric, 'cost of goods sold nets to zero for a fully returned sale');
-  return next is((select stock_value_base::text || ':' || avg_cost_base from public.item_costs where company_id = c and item_id = i), '400.00:20.0000000000', 'the stock: 20 pieces at 20, the average undisturbed');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 80::numeric, 'return 4: 4 x 20 = 80 (the cost of the receipt that covered them), not the 0 the sale booked');
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 120::numeric, 'cost of goods sold ends at 120 for the 6 kept');
+  return next is(tests.sret_va(c, i), '80.00:20', 'value 80, average 20 as the engine has it (4 pieces back at 20)');
+  return next ok(tests.sret_inv_ok(c), 'valuation = the inventory account');
+  -- shape 2: 10 sold at zero stock, a receipt of 20 at 20 (covers 10), then 10 at 30: the average is 25 but the sale cost 200
+  j := tests.sret_ni(r, 'N2');
+  perform tests.as_postgres(); v_cogs0 := tests.stk_key_balance(c, 'cogs');
+  inv := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(j, 10, 30))) ->> 'id')::uuid; ln := tests.sret_lid(inv);
+  perform tests.sret_rcv(r, j, 20, 20);
+  perform tests.sret_rcv(r, j, 10, 30);
+  return next is(tests.sret_va(c, j), '500.00:25', 'shape 2 before the return: Q 20, value 500, average 25');
+  o := tests.sret_go(r, inv, jsonb_build_array(tests.sret_l(ln, 10)), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 200::numeric, 'the full return books 200 (what the sale ended up costing), not 250 (the average)');
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 0::numeric, 'cost of goods sold nets to zero for the fully returned sale');
+  return next is(tests.sret_va(c, j), '700.00:23.3333333333', 'value 700 for 30 pieces: the average as the engine has it');
+  return next ok(tests.sret_inv_ok(c), 'valuation = the inventory account');
+end $$;
+
+create or replace function tests.test_sret_16_negative_stock_other_shapes()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('sr16@x.test'); c uuid := tests.tr_k(r, 'company'); i uuid; inv uuid; ln uuid; inv2 uuid; ln2 uuid; o jsonb; v_cogs0 numeric;
+begin
+  -- shape 3 and a sale partly above, partly below zero: 10 in stock at 10; A sells 4 (from stock, 40); B sells 10 (6 from stock at 10, 4 below zero booked at 10);
+  -- a receipt of 4 at 20 refills B's deficit only (cost difference 40)
+  i := tests.sret_ni(r, 'N3');
+  perform tests.sret_rcv(r, i, 10, 10);
+  perform tests.as_postgres(); v_cogs0 := tests.stk_key_balance(c, 'cogs');
+  inv := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(i, 4, 30))) ->> 'id')::uuid; ln := tests.sret_lid(inv);
+  inv2 := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(i, 10, 30))) ->> 'id')::uuid; ln2 := tests.sret_lid(inv2);
+  perform tests.sret_rcv(r, i, 4, 20);
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 180::numeric, 'before the returns: cost of goods sold 40 (A) + 100 (B) + 40 (the refilled 4 cost 20, not 10)');
+  o := tests.sret_go(r, inv, jsonb_build_array(tests.sret_l(ln, 4)), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 40::numeric, 'shape 3: the sale made from stock keeps its booked cost although a later receipt had a cost difference');
+  o := tests.sret_go(r, inv2, jsonb_build_array(tests.sret_l(ln2, 10)), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 140::numeric, 'the sale partly below zero: 6 x 10 from stock + 4 x 20 refilled = 140');
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 0::numeric, 'cost of goods sold nets to zero after both returns');
+  return next ok(tests.sret_inv_ok(c), 'valuation = the inventory account');
+  -- a deficit refilled by two receipts at different costs: 10 sold at zero stock; 4 at 20 then 6 at 30 arrive
+  i := tests.sret_ni(r, 'N4');
+  perform tests.as_postgres(); v_cogs0 := tests.stk_key_balance(c, 'cogs');
+  inv := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(i, 10, 30))) ->> 'id')::uuid; ln := tests.sret_lid(inv);
+  perform tests.sret_rcv(r, i, 4, 20);
+  perform tests.sret_rcv(r, i, 6, 30);
+  o := tests.sret_go(r, inv, jsonb_build_array(tests.sret_l(ln, 10)), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 260::numeric, 'two receipts at different costs: 4 x 20 + 6 x 30 = 260 for the whole sale');
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 0::numeric, 'cost of goods sold nets to zero');
+  return next is(tests.sret_va(c, i), '260.00:26', '10 pieces worth 260: average 26');
+  return next ok(tests.sret_inv_ok(c), 'valuation = the inventory account');
+  -- a deficit not refilled yet: 10 sold at zero stock; only 4 at 20 arrived
+  i := tests.sret_ni(r, 'N5');
+  perform tests.as_postgres(); v_cogs0 := tests.stk_key_balance(c, 'cogs');
+  inv := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(i, 10, 30))) ->> 'id')::uuid; ln := tests.sret_lid(inv);
+  perform tests.sret_rcv(r, i, 4, 20);
+  o := tests.sret_go(r, inv, jsonb_build_array(tests.sret_l(ln, 10)), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 80::numeric, 'a part still open: the 4 refilled cost 20 each, the 6 not refilled keep the booked 0: 80');
+  -- the engine, not the return, then values the 6 returned units that refill the still-open deficit at the return's average unit cost (80 / 10 = 8): a cost
+  -- difference of 48 to cost of goods sold and a stock of 4 pieces worth 32 (average 8). Documented limitation of returning into an open deficit.
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 48::numeric, 'cost of goods sold: the engine charges 48 for the returned units that refill the open deficit');
+  return next is(tests.sret_va(c, i), '32.00:8', 'the stock: 4 pieces, value 32, average 8 as the engine has it');
+  return next ok(tests.sret_inv_ok(c), 'valuation = the inventory account');
 end $$;
 
 -- ------------------------------------------------------------------ 14 M-2: a line sold from several batches: the caller's split, capped per batch
@@ -169,6 +236,8 @@ begin
   return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"batches","code":"conflict"}]'::jsonb, 'batch_id and batches together: conflict');
   e := tests.sret_err(r, 'user', tests.sret_pl(inv, jsonb_build_array(tests.sret_l(ln, 2, jsonb_build_object('batches', jsonb_build_array(jsonb_build_object('batch_id', b1, 'qty', 1), jsonb_build_object('batch_id', b1, 'qty', 1))))), jsonb_build_array(tests.sinv_p('cash', 60))));
   return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"batches","code":"duplicate"}]'::jsonb, 'a batch named twice: duplicate');
+  e := tests.sret_err(r, 'user', tests.sret_pl(inv, jsonb_build_array(tests.sret_l(ln, 1, '{"batches":[1]}'::jsonb)), jsonb_build_array(tests.sinv_p('cash', 30))));
+  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"batches","code":"invalid"}]'::jsonb, 'a batches element that is not an object: invalid (no raw error)');
   -- 4 back as 3 into LOT-2 and 1 into LOT-1 (the caller's split, not FEFO order)
   o := tests.sret_post(r, 'user', tests.sret_pl(inv, jsonb_build_array(tests.sret_l(ln, 4, jsonb_build_object('batches', jsonb_build_array(jsonb_build_object('batch_id', b2, 'qty', 3), jsonb_build_object('batch_id', b1, 'qty', 1))))), jsonb_build_array(tests.sinv_p('cash', 120))));
   return next is((select jsonb_agg(x order by x ->> 'batch_id') from jsonb_array_elements(o -> 'batches') x), (select jsonb_agg(x order by x ->> 'batch_id') from jsonb_array_elements(jsonb_build_array(
@@ -199,4 +268,21 @@ begin
                    'count_number', (select number from public.stock_counts where id = k1), 'count_date', v_c)), 'on the day of a posted count: return_date/before_count {count_id, count_number, count_date}');
   o := tests.sret_post(r, 'user', tests.sret_pl(inv, jsonb_build_array(tests.sret_l(ln, 1)), jsonb_build_array(tests.sinv_p('cash', 25)), jsonb_build_object('return_date', v_c + 1)));
   return next is(o ->> 'return_date', (v_c + 1)::text, 'the day after the count posts');
+end $$;
+
+-- ------------------------------------------------------------------ 17 the approval context of a return without an invoice binds the box the refund leaves from
+create or replace function tests.test_sret_17_approval_binds_the_box()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('sr17@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); w uuid := tests.tr_k(r, 'w'); v_b2 uuid; e1 jsonb; e2 jsonb; p jsonb;
+begin
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_b2 := (public.cash_account_upsert(c, jsonb_build_object('kind', 'cash', 'branch_id', tests.tr_k(r, 'main'), 'name', 'خزينة ثانية')) ->> 'id')::uuid;
+  perform tests.sinv_price(r, 'a', 25);
+  perform tests.sinv_role(r, 'sales.return.approve', false);
+  p := jsonb_build_object('request_id', gen_random_uuid(), 'warehouse_id', w, 'lines', jsonb_build_array(tests.sinv_l(a, 1, 25)));
+  e1 := tests.sret_err(r, 'mgr_u', p || jsonb_build_object('payments', jsonb_build_array(tests.sinv_p('cash', 25, jsonb_build_object('cash_account_id', tests.tr_k(r, 'box'))))));
+  e2 := tests.sret_err(r, 'mgr_u', p || jsonb_build_object('payments', jsonb_build_array(tests.sinv_p('cash', 25, jsonb_build_object('cash_account_id', v_b2)))));
+  return next is(e1 ->> 'code' || ':' || (e2 ->> 'code'), 'APPROVAL_REQUIRED:APPROVAL_REQUIRED', 'both need an approval');
+  return next isnt(e1 -> 'detail' -> 'context' ->> 'reason', e2 -> 'detail' -> 'context' ->> 'reason', 'a token for the refund from one box does not cover the refund from another: the context differs');
 end $$;
