@@ -38,6 +38,27 @@ export const upsertBranchSchema = z.object({
 });
 export type UpsertBranchInput = z.infer<typeof upsertBranchSchema>;
 
+// warehouse_upsert: a new warehouse needs a branch, a code and an Arabic name; an edit sends only what changes (the RPC keeps the rest).
+// null clears the English name. The branch of an existing warehouse cannot change (the RPC says so).
+export const upsertWarehouseSchema = z
+  .object({
+    companyId: z.uuid(),
+    id: z.uuid().optional(),
+    branchId: z.uuid().optional(),
+    code: z.string().trim().regex(/^[A-Za-z0-9_-]{1,20}$/).optional(),
+    nameAr: text(120).optional(),
+    nameEn: optionalText(120).nullable(),
+    isDefaultSales: z.boolean().optional(),
+    isActive: z.boolean().optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.id) return;
+    for (const key of ["branchId", "code", "nameAr"] as const) {
+      if (v[key] === undefined) ctx.addIssue({ code: "custom", path: [key], message: "required" });
+    }
+  });
+export type UpsertWarehouseInput = z.infer<typeof upsertWarehouseSchema>;
+
 export const updateMemberSchema = z
   .object({
     companyId: z.uuid(),

@@ -252,6 +252,9 @@
       "warehouse_id": {
         "transit": "\"In transit\" is not a warehouse to choose — choose a normal warehouse",
         "inactive": "This warehouse is inactive — choose another"
+      },
+      "is_default_sales": {
+        "inactive": "The default sales warehouse cannot be stopped — make another warehouse in the branch the default first, then stop this one"
       }
     },
     "duplicate": {
@@ -348,6 +351,9 @@
       },
       "code": {
         "invalid_chars": "The code holds a hidden character (no-break space, direction mark or zero-width space) — clear it and type it again"
+      },
+      "is_default_sales": {
+        "inactive": "A stopped warehouse cannot be the default for sales — make another warehouse the default or keep this one active"
       }
     }
   },
@@ -537,6 +543,7 @@
     "branchesDesc": "Your company's branches and their details",
     "membersDesc": "Who works with you and what they can do",
     "terminalsDesc": "Registered POS devices",
+    "warehousesDesc": "Your branches' warehouses: add, edit and stop them",
     "branches": {
       "title": "Branches",
       "add": "Add a branch",
@@ -592,6 +599,9 @@
       "revoke": "Revoke",
       "revokeConfirm": "Revoke this device? It cannot sell until it is registered again.",
       "revoked": "Device revoked"
+    },
+    "warehouses": {
+      "title": "Warehouses"
     },
     "inventory": {
       "title": "Inventory settings",
@@ -1190,6 +1200,8 @@
       "writeOffsDesc": "Damaged, expired and lost, with approval",
       "opening": "Opening stock",
       "openingDesc": "Starting quantities and their cost",
+      "warehouses": "Warehouses",
+      "warehousesDesc": "Each branch's warehouses: add or edit one, and choose the default warehouse for sales.",
       "reports": "Reports",
       "reportsDesc": "Balances, item card, expiry, slow-moving, count differences and write-offs.",
       "settings": "Inventory settings",
@@ -1369,6 +1381,49 @@
       "saved": "Unit saved",
       "allowsFractions": "Takes fractions",
       "allowsFractionsHint": "Such as 1.5 kg or 0.25 L. Turn it off for units you count (piece, carton): they take whole numbers only. Weighed items always take 3 decimals in their own unit."
+    },
+    "warehouses": {
+      "eyebrow": "Inventory",
+      "title": "Warehouses",
+      "intro": "Your company's warehouses by branch. Active warehouses appear in transfers, counts, write-offs and opening stock.",
+      "add": "Add a warehouse",
+      "addTitle": "New warehouse",
+      "editTitle": "Edit warehouse",
+      "edit": "Edit",
+      "branch": "Branch",
+      "chooseBranch": "Choose the branch",
+      "branchFixed": "Branch: {branch} — a warehouse's branch cannot change after it is created.",
+      "code": "Code",
+      "codeHint": "A short code in Latin letters and digits, such as KH2",
+      "codeInvalid": "The code takes Latin letters, digits and hyphens only, up to 20 characters",
+      "name": "Name",
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English (optional)",
+      "defaultColumn": "Sales",
+      "defaultBadge": "Default for sales",
+      "isDefaultSales": "The default warehouse for sales in this branch",
+      "defaultHint": "The branch's sales come out of it. If the branch has another default warehouse, that one becomes an ordinary warehouse.",
+      "isActive": "The warehouse is active",
+      "inactiveHint": "A stopped warehouse does not appear in new documents; its stock stays as it is.",
+      "status": "Status",
+      "active": "Active",
+      "inactive": "Stopped",
+      "actions": "Actions",
+      "setDefault": "Make default for sales",
+      "stop": "Stop",
+      "restart": "Restart",
+      "saved": "Warehouse saved",
+      "stopped": "Warehouse stopped",
+      "restarted": "Warehouse restarted",
+      "madeDefault": "“{name}” is now the default warehouse for sales",
+      "branchInactive": "Stopped branch",
+      "empty": "No warehouses yet.",
+      "emptyManage": "No warehouses yet — add your first one so it appears in transfers, counts and write-offs.",
+      "emptyBranch": "No warehouses in this branch.",
+      "emptyBranchManage": "No warehouses in this branch yet — add one so it appears in the branch's documents.",
+      "currentBranchNote": "This page shows the current branch only. Choose “All branches” in the branch switcher to see the rest.",
+      "readOnly": "This page shows the warehouses for reference. Whoever has the settings permission (the owner) adds and edits them.",
+      "duplicateCode": "This code is used by another warehouse in your company — choose a different code"
     },
     "priceLists": {
       "eyebrow": "Inventory",

@@ -15,6 +15,18 @@ export type BranchRow = {
   isActive: boolean;
 };
 
+/** A normal warehouse (the transit warehouse is not listed: only transfers manage it). */
+export type WarehouseRow = {
+  id: string;
+  branchId: string;
+  code: string;
+  nameAr: string;
+  nameEn: string | null;
+  /** the branch's default warehouse for sales (at most one per branch) */
+  isDefaultSales: boolean;
+  isActive: boolean;
+};
+
 export type MemberRow = {
   id: string;
   userId: string | null;
