@@ -5,7 +5,7 @@
 --     Sending and receiving keep their rules (send: inventory.transfer over the SOURCE branch; receive: over the destination).
 --  B. O22 units.allows_fractions boolean not null default false. A quantity entered in a unit that does not allow fractions is a whole
 --     number. A weighed item (items.is_weighed) takes at most 3 decimals in its BASE unit, always (the scale's grams), whatever that unit's
---     flag; in any other unit the unit's own flag decides (review m-1, made explicit). One rule, private.qty_fraction_ok,
+--     flag; in any other unit the unit's own flag decides (review m-1, made explicit). One rule, private.qty_fraction_check,
 --     checked where each quantity path validates its lines, signatures unchanged, error {line|row, field, code:'fraction_not_allowed'}
 --     inside VALIDATION_FAILED (the field of the quantity: qty, qty_received, counted_qty):
 --       private.opening_stock_rows (opening_stock_validate and opening_stock_apply), stock_transfer_save_draft (qty in the line's unit),
@@ -13,6 +13,12 @@
 --       stock_adjustment_save_draft (qty in the line's unit).
 --     Not a quantity path: min_stock (a threshold in the base unit) and the sales side (T004). The base quantity stored (qty x factor) is
 --     unchanged.
+--     R54 (controller ruling): on a base unit that does not allow fractions, a quantity entered in another unit must also be whole once
+--     converted (qty x factor; a weighed item: at most 3 decimals in its base): VALIDATION_FAILED {line|row, field (qty / qty_received),
+--     code:'fraction_base_qty', unit, qty, base_unit, base_qty} in opening stock, transfer save, transfer receive (the received quantity x the
+--     line's stored factor; a replay is not re-validated) and write-off save; the count is entered in the base unit, so O22 is R54 there.
+--     A base unit that allows fractions adds nothing. Invariant: an item's balance always obeys its base unit's fraction rule; the sales/POS
+--     and purchase paths of T004/T005 must call private.qty_fraction_check too.
 --     R52 (owner ruling on review I-1, option c): a unit factor that is not a whole number needs a base unit that takes fractions, so a
 --     whole-only base unit never holds a fractional balance and a count in the base unit can always record what is there. item_upsert refuses
 --     such a factor (VALIDATION_FAILED {field:'units[i].factor', code:'fraction_base'}: make the smallest unit the base), which also refuses
@@ -21,7 +27,7 @@
 --     unit_upsert writes the flag (key allows_fractions, boolean) and refuses turning it off while a fractional quantity of the unit is open:
 --     IN_USE {field:'allows_fractions', reason:'fractions_in_use', documents:[numbers, at most 20], balances:<items with a fractional balance>},
 --     or while it is the base unit of an item with a non-integer factor: IN_USE {field:'allows_fractions', reason:'fractional_factors',
---     items:[codes, at most 20]} (R52).
+--     items:[codes, at most 20]} (R52). The open lines it looks at include the BASE quantity of lines of items based on the unit (R54).
 --     onboarding_create_company: كيلو, جرام and لتر allow fractions, حبة and كرتونة do not.
 --     Existing data (BACKFILL T003-12, only when the column is added, so a re-run never overrides an owner's later choice): the seeded
 --     continuous units (name كيلو / جرام / لتر) allow fractions; any other unit allows them ONLY when a fractional quantity of it is
@@ -42,7 +48,7 @@ set local lock_timeout = '5s';
 
 -- ================================================================ B. the column, the backfill, the guard
 -- ==== BEGIN BACKFILL T003-12 ====
--- (the O22 rule is written four times: private.qty_fraction_ok, here, GUARD T003-12 and the IN_USE query of unit_upsert; change all four)
+-- (the O22 rule is written four times: private.qty_fraction_check, here, GUARD T003-12 and the IN_USE query of unit_upsert; change all four)
 do $mz12_backfill$
 begin
   if not exists (select 1 from pg_attribute a where a.attrelid = 'public.units'::regclass and a.attname = 'allows_fractions' and not a.attisdropped) then
@@ -52,6 +58,14 @@ begin
         select l.company_id, l.item_id, l.unit_id, l.qty from public.stock_transfer_lines l
         union all select l.company_id, l.item_id, l.unit_id, l.qty_received from public.stock_transfer_lines l where l.qty_received is not null
         union all select l.company_id, l.item_id, l.unit_id, l.qty from public.stock_adjustment_lines l
+        -- R54: the base quantity of every transfer and write-off line, in the item's base unit (an open pre-12 draft of «0.5 كيلو» of a
+        -- piece-based item would otherwise send half a piece later: send uses the stored base quantity)
+        union all select l.company_id, l.item_id, i.base_unit_id, l.base_qty from public.stock_transfer_lines l
+                    join public.items i on i.company_id = l.company_id and i.id = l.item_id
+        union all select l.company_id, l.item_id, i.base_unit_id, l.received_base_qty from public.stock_transfer_lines l
+                    join public.items i on i.company_id = l.company_id and i.id = l.item_id where l.received_base_qty is not null
+        union all select l.company_id, l.item_id, i.base_unit_id, l.base_qty from public.stock_adjustment_lines l
+                    join public.items i on i.company_id = l.company_id and i.id = l.item_id
         union all select l.company_id, l.item_id, i.base_unit_id, l.counted_qty from public.stock_count_lines l
                     join public.items i on i.company_id = l.company_id and i.id = l.item_id where l.counted_qty is not null
         union all select sb.company_id, sb.item_id, i.base_unit_id, sb.qty from public.stock_balances sb
@@ -64,7 +78,9 @@ begin
       update public.units u set allows_fractions = true
        where u.name_ar in ('كيلو', 'جرام', 'لتر')
           or exists (select 1 from frac f where f.company_id = u.company_id and f.unit_id = u.id)
-          -- R52: the base unit of an item with a non-integer factor (its balance in that unit may be fractional)
+          -- R52: the base unit of an item with a non-integer factor (its balance in that unit may be fractional). This switches the unit on
+          -- for the whole company (review N-7): kept so that nothing existing becomes invalid; once such items' factors are fixed (or the
+          -- smallest unit made their base), the owner can turn it off again in the units screen (unit_upsert checks that nothing is open)
           or exists (select 1 from public.items i join public.item_units iu on iu.company_id = i.company_id and iu.item_id = i.id
                       where i.company_id = u.company_id and i.base_unit_id = u.id and iu.factor <> trunc(iu.factor))
     $mz12_backfill_q$;
@@ -73,7 +89,7 @@ end $mz12_backfill$;
 -- ==== END BACKFILL T003-12 ====
 
 -- ==== BEGIN GUARD T003-12 ====
--- (the O22 rule is written four times: private.qty_fraction_ok, BACKFILL T003-12, here and the IN_USE query of unit_upsert; change all four)
+-- (the O22 rule is written four times: private.qty_fraction_check, BACKFILL T003-12, here and the IN_USE query of unit_upsert; change all four)
 do $mz12_guard$
 declare
   v_n int;
@@ -85,7 +101,14 @@ begin
     union all select l.company_id, 'transfer receipt ' || l.id::text, l.item_id, l.unit_id, l.qty_received from public.stock_transfer_lines l where l.qty_received is not null
     union all select l.company_id, 'write-off line ' || l.id::text, l.item_id, l.unit_id, l.qty from public.stock_adjustment_lines l
     union all select l.company_id, 'count line ' || l.id::text, l.item_id, i.base_unit_id, l.counted_qty from public.stock_count_lines l
-                join public.items i on i.company_id = l.company_id and i.id = l.item_id where l.counted_qty is not null),
+                join public.items i on i.company_id = l.company_id and i.id = l.item_id where l.counted_qty is not null
+    -- R54: the base quantity of OPEN lines (transfer drafts and transfers in transit, write-off drafts) against the base unit
+    union all select l.company_id, 'transfer line (base) ' || l.id::text, l.item_id, i.base_unit_id, l.base_qty from public.stock_transfer_lines l
+                join public.stock_transfers t on t.company_id = l.company_id and t.id = l.transfer_id
+                join public.items i on i.company_id = l.company_id and i.id = l.item_id where t.status in ('draft', 'sent')
+    union all select l.company_id, 'write-off line (base) ' || l.id::text, l.item_id, i.base_unit_id, l.base_qty from public.stock_adjustment_lines l
+                join public.stock_adjustments a on a.company_id = l.company_id and a.id = l.adjustment_id
+                join public.items i on i.company_id = l.company_id and i.id = l.item_id where a.status = 'draft'),
   bad as (
     select q.what from q
       join public.items i on i.company_id = q.company_id and i.id = q.item_id
@@ -111,29 +134,59 @@ begin
 end $mz12_guard$;
 -- ==== END GUARD T003-12 ====
 
--- ================================================================ private.qty_fraction_ok
--- The one rule of O22, for the five quantity paths below: a whole p_qty is always fine; a weighed item in its BASE unit takes at most 3
--- decimals, always (the scale's grams), even when that unit allows more; otherwise the unit's flag decides. Volatile: before it accepts a
--- fraction through the flag it takes the unit row FOR SHARE, so unit_upsert (which takes it FOR UPDATE before it looks for open fractions)
--- and a save that adds a fraction never pass each other. Not security definer (review m-10): only the definer functions below call it, so
--- it already runs as their owner. (The rule is written four times: here, BACKFILL T003-12, GUARD T003-12 and unit_upsert's IN_USE query.)
-create or replace function private.qty_fraction_ok(p_company uuid, p_item uuid, p_unit uuid, p_qty numeric)
-returns boolean
+-- ================================================================ private.qty_fraction_check
+-- The one rule of O22 and R54, for the five quantity paths below. Null when the quantity is fine, else the error's code and words:
+--  * O22, the entered quantity in its unit: whole, unless the unit allows fractions; a weighed item in its BASE unit takes at most 3
+--    decimals, always (the scale's grams), even when that unit allows more -> {code:'fraction_not_allowed'};
+--  * R54 (controller ruling), the quantity converted to the item's base unit when the line is in another unit: on a base unit that does not
+--    allow fractions, qty x factor must be whole (a weighed item: at most 3 decimals) -> {code:'fraction_base_qty', unit, qty, base_unit,
+--    base_qty} (names and plain numbers for the message «0.5 كيلو = 0.5 حبة …»). A base unit that allows fractions adds nothing.
+-- Invariant: the balance of an item always obeys its base unit's fraction rule; later sales/POS and purchase paths call this same check.
+-- Volatile: before it accepts a fraction through a flag it takes that unit row FOR SHARE (the entered unit for O22, the base unit for R54),
+-- so unit_upsert (FOR UPDATE, then it looks for open fractions) and a save that adds one never pass each other. Not security definer: only
+-- the definer functions below call it. (The rule is written four times: here, BACKFILL T003-12, GUARD T003-12 and unit_upsert's IN_USE query.)
+create or replace function private.qty_fraction_check(p_company uuid, p_item uuid, p_unit uuid, p_qty numeric, p_factor numeric)
+returns jsonb
 language plpgsql set search_path = ''
-as $mz12_qty_fraction_ok$
+as $mz12_qty_fraction_check$
 declare
+  v_weighed boolean;
+  v_base uuid;
   v_allows boolean;
+  v_b numeric;
 begin
-  if p_qty is null or p_qty = trunc(p_qty) then
-    return true;
+  if p_qty is null then
+    return null;
   end if;
-  if exists (select 1 from public.items i where i.company_id = p_company and i.id = p_item and i.is_weighed and i.base_unit_id = p_unit) then
-    return p_qty = round(p_qty, 3);
+  select i.is_weighed, i.base_unit_id into v_weighed, v_base from public.items i where i.company_id = p_company and i.id = p_item;
+  if not found then
+    return null;                                    -- the callers only ask for an item they found
   end if;
-  select u.allows_fractions into v_allows from public.units u where u.company_id = p_company and u.id = p_unit for share;
-  return coalesce(v_allows, false);
-end $mz12_qty_fraction_ok$;
-revoke all on function private.qty_fraction_ok(uuid, uuid, uuid, numeric) from public, anon, authenticated;
+  -- O22: the entered quantity in its unit (in the base unit this is also R54's rule)
+  if v_weighed and v_base = p_unit then
+    return case when p_qty = round(p_qty, 3) then null else jsonb_build_object('code', 'fraction_not_allowed') end;
+  end if;
+  if p_qty <> trunc(p_qty) then
+    select u.allows_fractions into v_allows from public.units u where u.company_id = p_company and u.id = p_unit for share;
+    if not coalesce(v_allows, false) then
+      return jsonb_build_object('code', 'fraction_not_allowed');
+    end if;
+  end if;
+  -- R54: converted to a base unit that does not allow fractions
+  if p_unit is distinct from v_base and p_factor is not null then
+    v_b := p_qty * p_factor;
+    if v_b <> trunc(v_b) and not (v_weighed and v_b = round(v_b, 3)) then
+      select u.allows_fractions into v_allows from public.units u where u.company_id = p_company and u.id = v_base for share;
+      if not coalesce(v_allows, false) then
+        return jsonb_build_object('code', 'fraction_base_qty',
+          'unit', (select u.name_ar from public.units u where u.company_id = p_company and u.id = p_unit), 'qty', trim_scale(p_qty)::text,
+          'base_unit', (select u.name_ar from public.units u where u.company_id = p_company and u.id = v_base), 'base_qty', trim_scale(v_b)::text);
+      end if;
+    end if;
+  end if;
+  return null;
+end $mz12_qty_fraction_check$;
+revoke all on function private.qty_fraction_check(uuid, uuid, uuid, numeric, numeric) from public, anon, authenticated;
 
 -- ================================================================ private.opening_stock_rows (latest earlier body: 20261218000006)
 create or replace function private.opening_stock_rows(p_company uuid, p_rows jsonb)
@@ -141,6 +194,7 @@ returns jsonb
 language plpgsql security definer set search_path = ''
 as $mz12_opening_stock_rows$
 declare
+  v_fx jsonb;                                       -- T003 9c (R54)
   v_errs jsonb[] := '{}';
   v_outs jsonb[] := '{}';
   v_post jsonb[] := '{}';
@@ -314,9 +368,13 @@ begin
     else
       v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'qty', 'code', 'invalid'));
     end if;
-    -- T003 9c (O22): a quantity in a unit that does not allow fractions is a whole number (a weighed item: up to 3 decimals in its base unit)
-    if v_ifound and v_qty is not null and v_unit is not null and not private.qty_fraction_ok(p_company, v_item.id, v_unit, v_qty) then
-      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'qty', 'code', 'fraction_not_allowed'));
+    -- T003 9c (O22) / R54: a quantity in a unit that does not allow fractions is a whole number (a weighed item: up to 3 decimals in its base unit),
+    -- and on a whole-only base unit the quantity converted to base is too (fraction_not_allowed / fraction_base_qty)
+    if v_ifound and v_qty is not null and v_unit is not null then
+      v_fx := private.qty_fraction_check(p_company, v_item.id, v_unit, v_qty, v_factor);
+      if v_fx is not null then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'qty') || v_fx);
+      end if;
     end if;
     v_txt := case when jsonb_typeof(v_row -> 'unit_cost') in ('number', 'string') then v_row ->> 'unit_cost' end;
     if coalesce(jsonb_typeof(v_row -> 'unit_cost'), 'null') = 'null' then
@@ -386,6 +444,7 @@ returns jsonb
 language plpgsql security definer set search_path = ''
 as $mz12_transfer_save$
 declare
+  v_fx jsonb;                                       -- T003 9c (R54)
   v_errors jsonb := '[]'::jsonb;
   v_k text;
   v_id uuid;
@@ -624,9 +683,12 @@ begin
       else
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty', 'code', 'invalid');
       end if;
-      -- T003 9c (O22): the quantity in the line's unit
-      if v_itemf and v_qty is not null and v_factor is not null and not private.qty_fraction_ok(p_company_id, v_item.id, v_unit, v_qty) then
-        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty', 'code', 'fraction_not_allowed');
+      -- T003 9c (O22) / R54: the quantity in the line's unit, and on a whole-only base unit the quantity converted to base
+      if v_itemf and v_qty is not null and v_factor is not null then
+        v_fx := private.qty_fraction_check(p_company_id, v_item.id, v_unit, v_qty, v_factor);
+        if v_fx is not null then
+          v_errors := v_errors || (jsonb_build_object('line', v_i, 'field', 'qty') || v_fx);
+        end if;
       end if;
       -- batch
       if v_itemf then
@@ -716,6 +778,7 @@ returns jsonb
 language plpgsql security definer set search_path = ''
 as $mz12_transfer_receive$
 declare
+  v_fx jsonb;                                       -- T003 9c (R54)
   v_errors jsonb := '[]'::jsonb;
   v_k text;
   v_req uuid;
@@ -900,8 +963,11 @@ begin
       elsif v_qbase <> round(v_qbase, 6) then
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty_received', 'code', 'invalid');
         continue;
-      elsif not private.qty_fraction_ok(p_company_id, v_ln.item_id, v_ln.unit_id, v_q) then   -- T003 9c (O22): the received quantity, in the line's unit
-        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty_received', 'code', 'fraction_not_allowed');
+      end if;
+      -- T003 9c (O22) / R54: the received quantity in the line's unit, and on a whole-only base unit qty_received x the line's stored factor
+      v_fx := private.qty_fraction_check(p_company_id, v_ln.item_id, v_ln.unit_id, v_q, v_ln.factor);
+      if v_fx is not null then
+        v_errors := v_errors || (jsonb_build_object('line', v_i, 'field', 'qty_received') || v_fx);
         continue;
       end if;
       if v_q < v_ln.qty then
@@ -1209,7 +1275,7 @@ begin
         end if;
       end if;
       -- T003 9c (O22): a count is entered in the item's base unit
-      if v_itemf and not private.qty_fraction_ok(p_company_id, v_item.id, v_item.base_unit_id, (v_el ->> 'counted_qty')::numeric) then
+      if v_itemf and private.qty_fraction_check(p_company_id, v_item.id, v_item.base_unit_id, (v_el ->> 'counted_qty')::numeric, 1) is not null then
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'counted_qty', 'code', 'fraction_not_allowed');
       end if;
       if jsonb_array_length(v_errors) = v_n0 then
@@ -1299,6 +1365,7 @@ returns jsonb
 language plpgsql security definer set search_path = ''
 as $mz12_write_off_save$
 declare
+  v_fx jsonb;                                       -- T003 9c (R54)
   c_uuid constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
   v_uid uuid := auth.uid();
   v_errors jsonb := '[]'::jsonb;
@@ -1496,9 +1563,12 @@ begin
       else
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty', 'code', 'invalid');
       end if;
-      -- T003 9c (O22): the quantity in the line's unit
-      if v_itemf and v_qty is not null and v_factor is not null and not private.qty_fraction_ok(p_company_id, v_item.id, v_unit, v_qty) then
-        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty', 'code', 'fraction_not_allowed');
+      -- T003 9c (O22) / R54: the quantity in the line's unit, and on a whole-only base unit the quantity converted to base
+      if v_itemf and v_qty is not null and v_factor is not null then
+        v_fx := private.qty_fraction_check(p_company_id, v_item.id, v_unit, v_qty, v_factor);
+        if v_fx is not null then
+          v_errors := v_errors || (jsonb_build_object('line', v_i, 'field', 'qty') || v_fx);
+        end if;
       end if;
       -- batch
       if v_itemf then
@@ -1692,9 +1762,9 @@ begin
   end if;
   -- T003 9c (O22): turning fractions off is refused while a fractional quantity of the unit is open: a line of an open document (transfer draft or
   -- sent, write-off draft, count in progress or submitted; a count is in the item's base unit) or a balance of an item whose base unit it is.
-  -- The unit row is locked above (for update) and every quantity path reads the flag through private.qty_fraction_ok, which takes the row
+  -- The unit row is locked above (for update) and every quantity path reads the flags through private.qty_fraction_check, which takes the row
   -- for share before it accepts a fraction, so a save that is adding a fraction either committed before this check (and is seen) or waits
-  -- and then sees the flag off. The O22 rule is written four times: private.qty_fraction_ok, BACKFILL T003-12, GUARD T003-12 and here (the
+  -- and then sees the flag off. The O22/R54 rule is written four times: private.qty_fraction_check, BACKFILL T003-12, GUARD T003-12 and here (the
   -- set-based ones cannot call the helper per row cheaply): a change to the rule is made in all four.
   if not v_new and v_cur.allows_fractions and not v_frac then
     with q as (
@@ -1706,6 +1776,17 @@ begin
       select a.number, l.item_id, l.unit_id, l.qty
         from public.stock_adjustments a join public.stock_adjustment_lines l on l.company_id = a.company_id and l.adjustment_id = a.id
        where a.company_id = p_company_id and a.status = 'draft' and l.unit_id = v_id
+      -- R54: the BASE quantity of open lines of items based on this unit, whatever unit the line was entered in
+      union all
+      select t.number, l.item_id, i.base_unit_id, l.base_qty
+        from public.stock_transfers t join public.stock_transfer_lines l on l.company_id = t.company_id and l.transfer_id = t.id
+        join public.items i on i.company_id = l.company_id and i.id = l.item_id
+       where t.company_id = p_company_id and t.status in ('draft', 'sent') and i.base_unit_id = v_id and l.unit_id <> v_id
+      union all
+      select a.number, l.item_id, i.base_unit_id, l.base_qty
+        from public.stock_adjustments a join public.stock_adjustment_lines l on l.company_id = a.company_id and l.adjustment_id = a.id
+        join public.items i on i.company_id = l.company_id and i.id = l.item_id
+       where a.company_id = p_company_id and a.status = 'draft' and i.base_unit_id = v_id and l.unit_id <> v_id
       union all
       select k.number, l.item_id, i.base_unit_id, l.counted_qty
         from public.stock_counts k join public.stock_count_lines l on l.company_id = k.company_id and l.count_id = k.id

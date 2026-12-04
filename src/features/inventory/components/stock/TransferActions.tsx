@@ -21,7 +21,7 @@ import type { Warning } from "@/lib/actions/result";
 import type { ApproverOption, Me } from "@/types/stock";
 import { cancelTransferAction, receiveTransferAction, sendTransferAction } from "../../actions";
 import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
-import { approvalRefusal, receivePlan, shortageContext, shortagePath } from "./stock-model";
+import { approvalRefusal, baseQtyIssue, receivePlan, shortageContext, shortagePath } from "./stock-model";
 import { useDraftDirty } from "./DraftScope";
 import { isolated, unbroken } from "./stock-format";
 import type { ReactNode } from "react";
@@ -33,7 +33,9 @@ const stale = (r: { ok: boolean; code?: string; detail?: unknown }) =>
 
 const StockApproval = dynamic(() => import("./StockApproval").then((m) => m.StockApproval), { ssr: false });
 
-export type ReceiveRow = { lineId: string; lineNo: number; item: string; batch: string | null; unit: string; sent: string; decimals: number };
+export type ReceiveRow = { lineId: string; lineNo: number; item: string; batch: string | null; unit: string; sent: string; decimals: number;
+  /** R54: present only on a whole-only base when the line is in another unit: the received quantity x factor must be whole */
+  base?: { factor: string; unit: string; isWeighed: boolean } };
 
 /** Draft: send / cancel. Sent: cancel (source side) and the receipt (destination side). Every button relies on the RPC's refusal. */
 export function TransferActions({ companyId, transfer, me, canSend, canReceive, rows, approvers, names, summary, preview }: {
@@ -51,6 +53,14 @@ export function TransferActions({ companyId, transfer, me, canSend, canReceive, 
   const ta = useTranslations("inventory.stock.approval");
   const dirty = useDraftDirty();
   const ui = useUiMessages();
+  const te = useTranslations("errors");
+  const baseError = (r: ReceiveRow): string | undefined => {
+    const text = entries[r.lineId]?.text ?? "";
+    if (!r.base) return undefined;
+    // the row carries the rule only on a whole-only base in another unit: ask the shared helper with that shape
+    const issue = baseQtyIssue({ isWeighed: r.base.isWeighed, baseUnitId: "base" }, "line", r.base.factor, text, { base: false });
+    return issue ? te("field.fraction_base_qty", { qty: text, unit: r.unit, base_qty: issue.baseQty, base_unit: r.base.unit }) : undefined;
+  };
   const router = useRouter();
   const docErrors = useDocErrors();
   const intent = useIntentKey();
@@ -158,7 +168,7 @@ export function TransferActions({ companyId, transfer, me, canSend, canReceive, 
                 { key: "sent", header: t("sentQty"), kind: "num", cell: (r) => `${fmtNum(r.sent)} ${r.unit}` },
                 {
                   key: "received", header: t("receivedQty"), size: "l", cell: (r) => (
-                    <QuantityInput labelHidden label={`${t("receivedQty")} — ${r.item}${r.batch ? ` ${r.batch}` : ""}`} value={entries[r.lineId]?.text ?? ""} unit={r.unit} decimals={r.decimals} messages={ui.quantity}
+                    <QuantityInput labelHidden label={`${t("receivedQty")} — ${r.item}${r.batch ? ` ${r.batch}` : ""}`} value={entries[r.lineId]?.text ?? ""} unit={r.unit} decimals={r.decimals} messages={ui.quantity} error={baseError(r)}
                       onChange={(text) => setEntries({ ...entries, [r.lineId]: { text, note: entries[r.lineId]?.note ?? "" } })} />
                   ),
                 },

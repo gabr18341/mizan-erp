@@ -15,7 +15,8 @@ import { fetchLookup } from "../lookup-client";
 
 type FieldErr = { field: string; code: string; line?: number; row?: number } & Record<string, unknown>;
 
-const valuesOf = (e: Record<string, unknown>) =>
+/** the extra keys of a field error as message values (fraction_base_qty: unit, qty, base_unit, base_qty) */
+export const valuesOf = (e: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(e).filter(([k, v]) => k !== "field" && k !== "code" && (typeof v === "string" || typeof v === "number"))) as Record<string, string | number>;
 
 export type DocErrors = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; rows: Record<number, Record<string, string>> };

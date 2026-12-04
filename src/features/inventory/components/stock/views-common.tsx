@@ -31,7 +31,7 @@ export function step(key: string, label: string, names: DocNames, by: string | n
   return { key, label, who: personLabel(names, by, ctx.me, who), when: fmtWhen(at) };
 }
 
-export function toEditorLines(lines: { id: string; itemId: string; unitId: string; qty: string; batchId: string | null; note: string | null; reason?: string }[], names: DocNames, locale: string, fractions: Record<string, boolean>, docReason?: string): EditorLine[] {
+export function toEditorLines(lines: { id: string; itemId: string; unitId: string; qty: string; batchId: string | null; note: string | null; reason?: string; factor?: string }[], names: DocNames, locale: string, fractions: Record<string, boolean>, docReason?: string): EditorLine[] {
   return lines.map((l) => {
     const item = names.items[l.itemId];
     return {
@@ -39,6 +39,8 @@ export function toEditorLines(lines: { id: string; itemId: string; unitId: strin
       units: [{ value: l.unitId, label: unitLabel(names, l.unitId, locale) }], qty: l.qty, batchId: l.batchId ?? "", trackBatches: !!item?.trackBatches,
       batches: l.batchId ? [{ id: l.batchId, batchNo: names.batches[l.batchId]?.batchNo ?? "", expiryDate: names.batches[l.batchId]?.expiryDate ?? null, qty: null }] : [],
       isWeighed: !!item?.isWeighed, baseUnitId: item?.baseUnitId ?? null,
+      // R54: the saved line's own factor (another unit chosen later has none here: the server decides)
+      factors: l.factor ? { [l.unitId]: l.factor } : {}, baseUnitName: item?.baseUnitId ? unitLabel(names, item.baseUnitId, locale) : undefined,
       decimals: qtyDecimalsFor({ isWeighed: !!item?.isWeighed, baseUnitId: item?.baseUnitId ?? null }, l.unitId, fractions), note: l.note ?? "", reason: l.reason && l.reason !== docReason ? l.reason : "",
     };
   });

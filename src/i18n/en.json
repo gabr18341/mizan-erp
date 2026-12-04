@@ -113,7 +113,8 @@
       "stale": "The draft changed — refresh and check it",
       "not_reversible": "This document cannot be undone",
       "period_closed": "This date's period is closed",
-      "fraction_not_allowed": "This unit does not take fractions — enter a whole number"
+      "fraction_not_allowed": "This unit does not take fractions — enter a whole number",
+      "fraction_base_qty": "{qty} {unit} = {base_qty} {base_unit}: the base unit «{base_unit}» does not take fractions — enter a quantity that is a whole number of «{base_unit}»"
     },
     "limit": {
       "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade",

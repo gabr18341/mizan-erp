@@ -115,9 +115,16 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
         rows={doc.lines.map((l) => ({
           lineId: l.id, lineNo: l.lineNo, item: itemLabel(names, l.itemId, locale), batch: l.batchId ? batchOf(l.batchId) : null, unit: unitOf(l), sent: l.qty,
           decimals: qtyDecimalsFor({ isWeighed: !!names.items[l.itemId]?.isWeighed, baseUnitId: names.items[l.itemId]?.baseUnitId ?? null }, l.unitId, ctx.fractions),
+          ...receiveBase(l, names, locale, ctx.fractions),
         }))} />
     </Stack>
     </DraftScope>
   );
 }
 
+/** R54: the receive row's base rule, only on a whole-only base when the line is in another unit (the received quantity x factor must be whole) */
+function receiveBase(l: { itemId: string; unitId: string; factor: string }, names: DocNames, locale: string, fractions: Record<string, boolean>) {
+  const item = names.items[l.itemId];
+  if (!item || item.baseUnitId === l.unitId || fractions[item.baseUnitId] !== false) return {};
+  return { base: { factor: l.factor, unit: unitLabel(names, item.baseUnitId, locale), isWeighed: item.isWeighed } };
+}

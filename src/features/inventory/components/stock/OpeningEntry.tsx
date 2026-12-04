@@ -22,7 +22,7 @@ import type { QuantityProblem } from "@/lib/money/numerals";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Warning } from "@/lib/actions/result";
 import { applyOpeningAction, validateOpeningAction } from "../../actions";
-import { DocWarnings, isConflict, useDocErrors } from "./doc-client";
+import { DocWarnings, isConflict, useDocErrors, valuesOf } from "./doc-client";
 import { checkImportFile } from "../import-file";
 import { readImportFile } from "../import-parser";
 import { OPENING_HEADERS, buildOpeningTemplateCsv, openingTableToRows } from "./opening-import";
@@ -85,11 +85,11 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
     try {
       const res = await validateOpeningAction({ companyId, rows: payload }).catch(() => undefined);
       if (!res || !res.ok) { setError(docErrors(res, !res).form); setCheck(null); return; }
-      const d = res.data as { valid: boolean; errors: { row: number; field: string; code: string }[]; rows: number; items: number; entry_date: string | null; truncated: boolean };
+      const d = res.data as { valid: boolean; errors: ({ row: number; field: string; code: string } & Record<string, unknown>)[]; rows: number; items: number; entry_date: string | null; truncated: boolean };
       const byRow: Record<number, Record<string, string>> = {};
       for (const e of d.errors ?? []) {
         if (e.row === undefined) continue;
-        (byRow[e.row] ??= {})[e.field] = fieldMessage(te, e.field, e.code);
+        (byRow[e.row] ??= {})[e.field] = fieldMessage(te, e.field, e.code, valuesOf(e));   // R54: fraction_base_qty names both units
       }
       const formLevel = (d.errors ?? []).find((e) => e.row === undefined);
       if (formLevel) setError(te.has(`form.${formLevel.field}.${formLevel.code}`) ? te(`form.${formLevel.field}.${formLevel.code}`) : fieldMessage(te, formLevel.field, formLevel.code));

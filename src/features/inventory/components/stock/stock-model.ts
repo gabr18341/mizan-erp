@@ -33,6 +33,33 @@ export function qtyDecimalsFor(item: { isWeighed: boolean; baseUnitId: string | 
 }
 
 /**
+ * R54, the client mirror of the server's fraction_base_qty (private.qty_fraction_check stays the rule): on a base unit that does not allow
+ * fractions, a quantity entered in another unit must be whole once converted (qty x factor; a weighed item: at most 3 decimals). Null when
+ * fine or when the page does not know enough (no factor, the base unit's flag unknown, text that is not a number yet).
+ */
+export function baseQtyIssue(item: { isWeighed: boolean; baseUnitId: string | null }, unitId: string, factor: string | undefined, qty: string,
+  fractions: Record<string, boolean>): { baseQty: string } | null {
+  if (!item.baseUnitId || unitId === item.baseUnitId || factor === undefined || fractions[item.baseUnitId] !== false) return null;
+  if (!/^\d+(\.\d+)?$/.test(qty) || !/^\d+(\.\d+)?$/.test(factor)) return null;
+  const b = mulDec(qty, factor);
+  const [, frac = ""] = b.split(".");
+  const ok = frac.length === 0 || (item.isWeighed && frac.length <= 3);
+  return ok ? null : { baseQty: b };
+}
+
+/** exact product of two plain decimals as a plain decimal (no binary rounding: 0.3 x 24 = 7.2), trailing zeros dropped */
+function mulDec(a: string, b: string): string {
+  const [ai, af = ""] = a.split(".");
+  const [bi, bf = ""] = b.split(".");
+  const p = (BigInt(ai + af) * BigInt(bi + bf)).toString();
+  const scale = af.length + bf.length;
+  const padded = p.padStart(scale + 1, "0");
+  const int = padded.slice(0, padded.length - scale) || "0";
+  const frac = padded.slice(padded.length - scale).replace(/0+$/, "");
+  return frac ? `${BigInt(int).toString()}.${frac}` : BigInt(int).toString();
+}
+
+/**
  * m-k: the branches a transfer list is read for. The shell's branch when one is chosen; for a member limited to some branches, every
  * active branch he covers (not only the first); an all-branch member without a chosen branch is not filtered (RLS shows him all).
  */

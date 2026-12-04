@@ -15,11 +15,13 @@ import type { LookupItem } from "@/types/inventory";
 import type { BatchOption } from "@/types/stock";
 import { ADJUSTMENT_REASONS } from "@/types/stock";
 import { fetchItemStock, useItemSearch } from "./doc-client";
-import { qtyDecimalsFor } from "./stock-model";
+import { baseQtyIssue, qtyDecimalsFor } from "./stock-model";
 import type { LineDraft, LineProblem } from "./stock-model";
 import { fmtIsoDate, fmtNum } from "./stock-format";
 
-export type EditorLine = LineDraft & { itemLabel: string; itemCode: string; units: { value: string; label: string }[]; batches: BatchOption[]; isWeighed: boolean; baseUnitId: string | null };
+export type EditorLine = LineDraft & { itemLabel: string; itemCode: string; units: { value: string; label: string }[]; batches: BatchOption[]; isWeighed: boolean; baseUnitId: string | null;
+  /** R54: the factors the page knows (unit id -> factor) and the base unit's name, for the client mirror of fraction_base_qty */
+  factors?: Record<string, string>; baseUnitName?: string };
 
 let seq = 0;
 const newKey = () => `l${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -32,6 +34,7 @@ export function lineFor(item: LookupItem, locale: string, fractions: Record<stri
     key: newKey(), itemId: item.id, itemLabel: locale === "en" && item.nameEn ? item.nameEn : item.nameAr, itemCode: item.code,
     unitId: matched?.unitId ?? "", units: item.units.map((u) => ({ value: u.unitId, label: u.nameAr })) /* item_lookup names units in Arabic only (minor 9) */, qty: "", batchId: "", trackBatches: false,
     batches: [], isWeighed: item.isWeighed, baseUnitId: base?.unitId ?? null,
+    factors: Object.fromEntries(item.units.map((u) => [u.unitId, u.factor])), baseUnitName: base?.nameAr,
     decimals: qtyDecimalsFor({ isWeighed: item.isWeighed, baseUnitId: base?.unitId ?? null }, matched?.unitId ?? "", fractions), note: "", reason: "",
   };
 }
@@ -55,6 +58,13 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, fractions, li
   const tw = useTranslations("inventory.stock.writeOffs");
   const locale = useLocale();
   const ui = useUiMessages();
+  const te = useTranslations("errors");
+  // R54 at the quantity field: on a whole-only base, the quantity in another unit must be whole once converted (the server decides too)
+  const baseError = (l: EditorLine): string | undefined => {
+    const issue = baseQtyIssue(l, l.unitId, l.factors?.[l.unitId], l.qty, fractions);
+    if (!issue) return undefined;
+    return te("field.fraction_base_qty", { qty: l.qty, unit: l.units.find((u) => u.value === l.unitId)?.label ?? "", base_qty: issue.baseQty, base_unit: l.baseUnitName ?? "" });
+  };
   const search = useItemSearch(companyId, branchId);
 
   const update = (key: string, patch: Partial<EditorLine>) => onChange((cur) => cur.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -112,7 +122,7 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, fractions, li
             {
               // the quantity keeps its box and unit beside it (I-8, R48: the width is on the box, not the cell)
               key: "qty", header: tc("qty"), size: "qty" as const, cell: (l) => (
-                <QuantityInput labelHidden label={`${tc("qty")} — ${l.itemLabel}`} value={l.qty} onChange={(v) => update(l.key, { qty: v })} decimals={l.decimals} messages={ui.quantity}
+                <QuantityInput labelHidden label={`${tc("qty")} — ${l.itemLabel}`} value={l.qty} onChange={(v) => update(l.key, { qty: v })} decimals={l.decimals} messages={ui.quantity} error={baseError(l)}
                   units={l.units} unitValue={l.unitId} onUnitChange={(u) => update(l.key, { unitId: u, decimals: qtyDecimalsFor(l, u, fractions) })} unitLabel={`${tc("unit")} — ${l.itemLabel}`} disabled={disabled} />
               ),
             },
