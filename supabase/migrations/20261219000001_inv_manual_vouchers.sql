@@ -69,9 +69,14 @@
 --     today is refused (VALIDATION_FAILED doc_date/future); the fiscal period of the date must be open (the existing PERIOD_CLOSED {date}, unchanged);
 --     a receive date before the send date is refused (doc_date/before_send); a reversal of a write-off and the cancel of a sent transfer are dated
 --     today and are refused when today is before the original's date (doc_date/before_original, doc_date/before_send: unreachable but for a clock or
---     time-zone change); an invalid value is doc_date/invalid. Anyone who may post the document may back-date it: the period lock is the control.
---     Effects: the stock moves' move_date (a past date: midday of that day in the company's time zone, so that every report sorts and filters by the
---     business date; today: the real timestamp) and the journal entry's entry_date are the document date; numbering is unaffected; stock_moves.created_at,
+--     time-zone change); an invalid value is doc_date/invalid; a date before the company's first fiscal year is doc_date/no_fiscal_period.
+--     (O33, controller ruling S16) A BACK-dated document (doc_date before today in the company's zone) is refused, per line, when its date is on or before the
+--     day of the latest POSTED count that covered the item (a counted line) in the document's warehouse (the source warehouse of a send, the destination of a
+--     receive): VALIDATION_FAILED {line, field:'doc_date', code:'before_count', count_id, count_number, count_date}, because that count's adjustment already
+--     absorbed the movement; and when it is before the item's (not undone) opening-stock date in that warehouse: {line, field:'doc_date', code:'before_opening',
+--     opening_date}. Judged at POST / SEND / RECEIVE only (a count can be posted after the draft was saved); never for a document dated today, a reversal or a cancel. Anyone who may post the document may back-date it: the period lock is the control.
+--     Effects: the stock moves' move_date (a past date: the END of that day, minus a microsecond, in the company's time zone, so that every report filters by the
+--     business date and a back-dated move sorts after that day's real moves, ties falling back to the posting time; today: the real timestamp) and the journal entry's entry_date are the document date; numbering is unaffected; stock_moves.created_at,
 --     posted_at / sent_at / received_at and the audit log keep the real timestamps and users. COST AND BALANCE ARE CURRENT: a back-dated document is
 --     posted at the CURRENT moving-average cost and against the CURRENT balance (the average is never recomputed backwards, sufficiency and the
 --     negative-stock policy are judged on today's balance, FEFO and expiry on the document date); say so wherever a date is chosen.
@@ -1428,6 +1433,7 @@ declare
   v_date date;
   v_today date;
   v_mat timestamptz;                -- the moves' timestamp (O32)
+  v_derr jsonb;                     -- the per-line refusals of a back-dated document (O33)
   v_errors jsonb := '[]'::jsonb;
   r record;
   a record;
@@ -1505,19 +1511,24 @@ begin
     select c.timezone into v_tz from public.companies c where c.id = p_company_id;
     v_tz := coalesce(v_tz, 'Africa/Khartoum');
     v_today := (v_at at time zone v_tz)::date;
-    -- O32: the document date (a draft without one = today). Everything below is dated with it: the moves (a past date: midday of that day in the company's
+    -- O32: the document date (a draft without one = today). Everything below is dated with it: the moves (a past date: the END of that day in the company's
     -- time zone, so they sort by business date) and the entry. Cost, balances and FEFO are the CURRENT ones (the moving average is never recomputed backwards).
     v_date := coalesce(v_doc.doc_date, v_today);
     if v_date > v_today then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
         detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'doc_date', 'code', 'future')))::text;
     end if;
-    perform private.assert_period_open(p_company_id, v_date);
-    if v_date < v_today then
-      v_mat := (v_date + time '12:00') at time zone v_tz;
-    else
-      v_mat := v_at;
+    -- O33: a back-dated document is refused, per line, on or before the day of the latest posted count that covered the item in the warehouse
+    -- (before_count) and before its opening-stock date (before_opening); a date with no fiscal period is doc_date/no_fiscal_period
+    v_derr := private.stock_doc_date_errors(p_company_id, v_doc.warehouse_id, v_date,
+                (select coalesce(jsonb_agg(jsonb_build_object('line', l.line_no, 'item_id', l.item_id) order by l.line_no), '[]'::jsonb)
+                   from public.stock_voucher_lines l where l.company_id = p_company_id and l.voucher_id = v_doc.id));
+    if jsonb_array_length(v_derr) > 0 then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_derr)::text;
     end if;
+    perform private.assert_period_open(p_company_id, v_date);
+    -- a back-dated move is stamped at the END of its day (minus a microsecond): it sorts after that day's real moves, ties fall back to the posting time
+    v_mat := case when v_date < v_today then ((v_date + 1)::timestamp at time zone v_tz) - interval '1 microsecond' else v_at end;
 
     if v_doc.direction = 'receipt' then
       for r in select l.id, l.line_no, l.item_id, l.batch_no, l.expiry_date, k.unit_cost_base
@@ -2729,6 +2740,59 @@ begin
   return v_result;
 end $mz12_item_upsert$;
 
+-- ================================================================ O33: private.stock_doc_date_errors
+-- The refusals of a BACK-dated document (p_date before today in the company's time zone), for the lines [{line, item_id}] of a document in one warehouse.
+-- Returns a jsonb array of VALIDATION_FAILED errors, empty when none (always empty for a document dated today): a date with no fiscal period (one error
+-- {field:'doc_date', code:'no_fiscal_period'}, nothing else is judged); then per line {line, field:'doc_date', code:'before_count', count_id, count_number,
+-- count_date} when p_date is on or before the day (company zone) a POSTED count of the warehouse that covered the item (a line with a counted quantity: an
+-- uncounted line is skipped by the count post and adjusted nothing) was posted, the latest such count being named; and {line, field:'doc_date',
+-- code:'before_opening', opening_date} when p_date is before the date of an opening move of the item in the warehouse that was not undone. Called under the
+-- item locks of the posting RPC (a count post takes them too), before the period check. Cost per call: one probe per line through stock_count_lines_item_batch_idx
+-- and stock_counts (primary key), one through stock_moves_opening_item_idx; it runs only for back-dated documents.
+create index stock_counts_posted_idx on public.stock_counts (company_id, warehouse_id, posted_at) where status = 'posted';
+create or replace function private.stock_doc_date_errors(p_company uuid, p_warehouse uuid, p_date date, p_lines jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_tz text;
+  v_errors jsonb;
+begin
+  select coalesce(c.timezone, 'Africa/Khartoum') into v_tz from public.companies c where c.id = p_company;
+  v_tz := coalesce(v_tz, 'Africa/Khartoum');
+  if p_date is null or p_date >= (now() at time zone v_tz)::date then
+    return '[]'::jsonb;
+  end if;
+  if not exists (select 1 from public.fiscal_periods f where f.company_id = p_company and f.start_date <= p_date and f.end_date >= p_date)
+     and private.ensure_fiscal_year(p_company, p_date) is null then
+    return jsonb_build_array(jsonb_build_object('field', 'doc_date', 'code', 'no_fiscal_period'));
+  end if;
+  select coalesce(jsonb_agg(q.e order by (q.e ->> 'line')::int, q.e ->> 'code'), '[]'::jsonb) into v_errors
+    from (
+      select jsonb_build_object('line', x.line, 'field', 'doc_date', 'code', 'before_count', 'count_id', k.id, 'count_number', k.number,
+                                'count_date', (k.posted_at at time zone v_tz)::date) as e
+        from jsonb_to_recordset(p_lines) as x(line int, item_id uuid)
+        cross join lateral (
+          select kk.id, kk.number, kk.posted_at
+            from public.stock_count_lines cl
+            join public.stock_counts kk on kk.company_id = cl.company_id and kk.id = cl.count_id
+           where cl.company_id = p_company and cl.item_id = x.item_id and cl.counted_qty is not null
+             and kk.warehouse_id = p_warehouse and kk.status = 'posted'
+             and kk.posted_at >= (p_date::timestamp at time zone v_tz)
+           order by kk.posted_at desc, kk.id desc limit 1) k
+      union all
+      select jsonb_build_object('line', x.line, 'field', 'doc_date', 'code', 'before_opening', 'opening_date', o.d) as e
+        from jsonb_to_recordset(p_lines) as x(line int, item_id uuid)
+        cross join lateral (
+          select max((m.move_date at time zone v_tz)::date) as d
+            from public.stock_moves m
+           where m.company_id = p_company and m.item_id = x.item_id and m.warehouse_id = p_warehouse and m.move_type = 'opening'
+             and not exists (select 1 from public.stock_moves r where r.company_id = m.company_id and r.move_type = 'opening_reversal' and r.source_line_id = m.id)) o
+       where o.d is not null and p_date < o.d) q;
+  return v_errors;
+end $$;
+revoke execute on function private.stock_doc_date_errors(uuid, uuid, date, jsonb) from public, anon, authenticated;
+
 -- ================================================================ O32: the document date of the documents of earlier tasks
 -- Owner decision O32 (2026-12-04): stock documents accept a past date. The column is named doc_date everywhere (payload field and column); a transfer has
 -- two business dates: doc_date = the SEND date and receive_date = the receive date. The tables of production carry no posted stock document yet (no
@@ -3104,6 +3168,7 @@ declare
   v_date date;
   v_today date;
   v_mat timestamptz;                -- the moves' timestamp (O32)
+  v_derr jsonb;                     -- the per-line refusals of a back-dated document (O33)
   r record;
   v_mv jsonb;
   v_w jsonb;
@@ -3202,8 +3267,16 @@ begin
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
         detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'doc_date', 'code', 'future')))::text;
     end if;
+    -- O33: a back-dated document is refused, per line, on or before the day of the latest posted count that covered the item in the warehouse
+    -- (before_count) and before its opening-stock date (before_opening); a date with no fiscal period is doc_date/no_fiscal_period
+    v_derr := private.stock_doc_date_errors(p_company_id, v_doc.warehouse_id, v_date,
+                (select coalesce(jsonb_agg(jsonb_build_object('line', l.line_no, 'item_id', l.item_id) order by l.line_no), '[]'::jsonb)
+                   from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id));
+    if jsonb_array_length(v_derr) > 0 then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_derr)::text;
+    end if;
     perform private.assert_period_open(p_company_id, v_date);
-    v_mat := case when v_date < v_today then (v_date + time '12:00') at time zone v_tz else v_at end;
+    v_mat := case when v_date < v_today then ((v_date + 1)::timestamp at time zone v_tz) - interval '1 microsecond' else v_at end;   -- the end of the day (see the voucher post)
 
     for r in select l.* from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id
               order by l.item_id, l.batch_id nulls first, l.line_no loop
@@ -3622,6 +3695,7 @@ declare
   v_date date;
   v_today date;
   v_mat timestamptz;                -- the moves' timestamp (O32)
+  v_derr jsonb;                     -- the per-line refusals of a back-dated document (O33)
   v_at timestamptz := now();
   v_transit uuid;
   v_items uuid[];
@@ -3685,8 +3759,16 @@ begin
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
         detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'doc_date', 'code', 'future')))::text;
   end if;
+  -- O33: a back-dated document is refused, per line, on or before the day of the latest posted count that covered the item in the warehouse
+  -- (before_count) and before its opening-stock date (before_opening); a date with no fiscal period is doc_date/no_fiscal_period
+  v_derr := private.stock_doc_date_errors(p_company_id, v_doc.source_warehouse_id, v_date,
+              (select coalesce(jsonb_agg(jsonb_build_object('line', l.line_no, 'item_id', l.item_id) order by l.line_no), '[]'::jsonb)
+                 from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id));
+  if jsonb_array_length(v_derr) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_derr)::text;
+  end if;
   perform private.assert_period_open(p_company_id, v_date);
-  v_mat := case when v_date < v_today then (v_date + time '12:00') at time zone v_tz else v_at end;
+  v_mat := case when v_date < v_today then ((v_date + 1)::timestamp at time zone v_tz) - interval '1 microsecond' else v_at end;
   select w.id into v_transit from public.warehouses w where w.company_id = p_company_id and w.kind = 'transit';
   if v_transit is null and not v_doc.auto_receive then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
@@ -3745,7 +3827,7 @@ end $$;
 -- ================================================================ stock_transfer_receive (O32; latest earlier body: 20261218000012)
 -- Added: p_lines in its object form {request_id?, doc_date?, lines} takes the receive date (absent, or the array form = today). Not in the future
 -- (VALIDATION_FAILED doc_date/future), not before the send date (doc_date/before_send), its period open (PERIOD_CLOSED, now also for a receipt with no value);
--- it dates the moves and the entries and is kept as receive_date. The receive hash includes the date. Everything else is the earlier body.
+-- it dates the moves and the entries and is kept as receive_date. The receive hash does not include the date: a replay of a received transfer answers the original result. Everything else is the earlier body.
 create or replace function public.stock_transfer_receive(p_company_id uuid, p_transfer_id uuid, p_lines jsonb, p_approval jsonb default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -3785,6 +3867,7 @@ declare
   v_today date;
   v_dd date;                        -- the receive date asked for (O32)
   v_mat timestamptz;                -- the moves' timestamp (O32)
+  v_derr jsonb;                     -- the per-line refusals of a back-dated document (O33)
   v_at timestamptz := now();
   r record;
   v_x numeric;
@@ -3887,7 +3970,7 @@ begin
   if jsonb_array_length(v_errors) > 0 then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
   end if;
-  v_md5 := md5(v_arr::text || coalesce(v_dd::text, ''));   -- O32: a replay with another date is a conflict; no date = the earlier hash
+  v_md5 := md5(v_arr::text);   -- the date is not part of the hash: a replay of a received transfer answers the original result whatever date it carries
 
   select * into v_pre from public.stock_transfers t where t.company_id = p_company_id and t.id = p_transfer_id;
   if not found then
@@ -4019,8 +4102,16 @@ begin
     select w.id into v_transit from public.warehouses w where w.company_id = p_company_id and w.kind = 'transit';
     -- O32: the receive date dates the moves and the entries; cost (the cost carried from the send) and the transit balance are the stored / CURRENT ones
     v_date := v_doc.receive_date;
+    -- O33: a back-dated document is refused, per line, on or before the day of the latest posted count that covered the item in the warehouse
+    -- (before_count) and before its opening-stock date (before_opening); a date with no fiscal period is doc_date/no_fiscal_period
+    v_derr := private.stock_doc_date_errors(p_company_id, v_doc.dest_warehouse_id, v_date,
+                (select coalesce(jsonb_agg(jsonb_build_object('line', l.line_no, 'item_id', l.item_id) order by l.line_no), '[]'::jsonb)
+                   from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id));
+    if jsonb_array_length(v_derr) > 0 then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_derr)::text;
+    end if;
     perform private.assert_period_open(p_company_id, v_date);
-    v_mat := case when v_date < v_today then (v_date + time '12:00') at time zone v_tz else v_at end;
+    v_mat := case when v_date < v_today then ((v_date + 1)::timestamp at time zone v_tz) - interval '1 microsecond' else v_at end;
 
     for r in select l.*, k.cost_amount as x from public.stock_transfer_lines l
                left join public.stock_transfer_line_costs k on k.company_id = l.company_id and k.line_id = l.id
