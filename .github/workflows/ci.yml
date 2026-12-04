@@ -328,6 +328,10 @@ jobs:
           for f in $(find test-results -name error-context.md 2>/dev/null); do
             echo "===BEGIN $f==="; cat "$f"; echo "===END $f==="
           done
+      - name: Annotate failed tests
+        # The job's annotations are readable where the log is not: every failed test as "file:line title" (the github reporter names ten).
+        if: failure()
+        run: node scripts/annotate-playwright-failures.mjs test-results/results.json
       - name: Upload traces on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

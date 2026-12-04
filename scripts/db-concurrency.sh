@@ -77,7 +77,19 @@ set -uo pipefail
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
-fail() { echo "FAIL: $*"; exit 1; }
+# Under GitHub Actions a failed section is also a workflow annotation (the job's annotations are readable where its log is not):
+# the section is the message's leading id ("4a: ..." -> "4a"), the message is cut to 1 KB and escaped for workflow commands.
+fail() {
+  echo "FAIL: $*"
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    local msg="$*" sec="${*%%:*}"
+    [ "${#sec}" -gt 12 ] && sec="section"
+    msg="${msg:0:1000}"; msg="${msg//'%'/%25}"; msg="${msg//$'\r'/%0D}"; msg="${msg//$'\n'/%0A}"
+    sec="${sec//'%'/%25}"; sec="${sec//:/%3A}"; sec="${sec//,/%2C}"
+    echo "::error title=concurrency ${sec}::${msg}"
+  fi
+  exit 1
+}
 
 "${P[@]}" <<'SQL' || fail "fixture"
 do $$
