@@ -419,8 +419,9 @@ declare
   v_id uuid;
   v_party boolean;   -- CA
   v_w boolean;       -- CA: the wholesale template row 1133
+  v_member uuid;     -- O7
 begin
-  perform private.authorize(p_company_id, 'accounting.accounts.manage', p_branch_id);
+  v_member := private.authorize(p_company_id, 'accounting.accounts.manage', p_branch_id);
 
   -- the valid keys are the system keys, which every company has
   if p_key is null
@@ -428,6 +429,14 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(
         jsonb_build_object('field', 'key', 'code', 'invalid')))::text;
+  end if;
+
+  -- O7 (owner decision, final fix wave): re-mapping a party / stock key (ar, ap, inventory) moves where every customer, supplier and
+  -- stock balance is kept: the owner only, at company and at branch level. Every other key keeps accounting.accounts.manage.
+  if p_key in ('ar', 'ap', 'inventory')
+     and not exists (select 1 from public.company_members m where m.id = v_member and m.company_id = p_company_id and m.role = 'owner') then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
+      detail = jsonb_build_object('permission', 'owner')::text;
   end if;
 
   -- CA: row lock (was share): the history check below and the flag must not race a concurrent account_deactivate
