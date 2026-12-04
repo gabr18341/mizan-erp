@@ -61,6 +61,25 @@
 --     calls the seed instead of redefining onboarding_create_company, because 20270112000001 (sales, later in the order) redefines it from an
 --     earlier body and would silently drop a call added here. The BACKFILL for existing companies is the marked block below (seeds a company
 --     only when it has no reason yet, so an owner's later edits survive a re-run).
+--  K. (O32, owner decision 2026-12-04 «تقبل السندات المخزنية تاريخاً سابق»; controller ruling S15) STOCK DOCUMENTS ACCEPT A PAST DATE: manual vouchers
+--     (issue and receipt), write-offs, transfers (the send date and the receive date). Not counts (anchored to their start) and not opening stock.
+--     Field and column: doc_date ('YYYY-MM-DD', the company's calendar). It is an optional field of the save_draft payloads (voucher, write-off,
+--     transfer: the SEND date) and of the receive payload (object form of p_lines: the RECEIVE date), so no RPC signature changes. Absent = today in the
+--     company's time zone, evaluated when the document posts / sends / receives (a draft stores null until it is given a date). Rules: a date after
+--     today is refused (VALIDATION_FAILED doc_date/future); the fiscal period of the date must be open (the existing PERIOD_CLOSED {date}, unchanged);
+--     a receive date before the send date is refused (doc_date/before_send); a reversal of a write-off and the cancel of a sent transfer are dated
+--     today and are refused when today is before the original's date (doc_date/before_original, doc_date/before_send: unreachable but for a clock or
+--     time-zone change); an invalid value is doc_date/invalid. Anyone who may post the document may back-date it: the period lock is the control.
+--     Effects: the stock moves' move_date (a past date: midday of that day in the company's time zone, so that every report sorts and filters by the
+--     business date; today: the real timestamp) and the journal entry's entry_date are the document date; numbering is unaffected; stock_moves.created_at,
+--     posted_at / sent_at / received_at and the audit log keep the real timestamps and users. COST AND BALANCE ARE CURRENT: a back-dated document is
+--     posted at the CURRENT moving-average cost and against the CURRENT balance (the average is never recomputed backwards, sufficiency and the
+--     negative-stock policy are judged on today's balance, FEFO and expiry on the document date); say so wherever a date is chosen.
+--     Columns: stock_vouchers.doc_date, stock_adjustments.doc_date (a reversal's own date), stock_transfers.doc_date (send) and receive_date;
+--     existing rows are backfilled with the company-time date of their real timestamp; checks keep posted / sent / received rows dated.
+--     Redefined here for it (same signatures, grants kept by create or replace; each section below names its latest earlier body): stock_adjustment_save_draft,
+--     stock_adjustment_post, stock_adjustment_reverse, stock_transfer_save_draft, stock_transfer_send, stock_transfer_receive, stock_transfer_cancel, and
+--     the report report_goods_in_transit (days in transit from the send date); stock_voucher_save_draft / post / list / get are this file's own.
 set local lock_timeout = '5s';
 
 -- ================================================================ permissions
@@ -539,6 +558,7 @@ create table public.stock_vouchers (
   branch_id         uuid not null,                          -- the warehouse's branch
   reason_id         uuid not null,
   note              text check (note is null or char_length(note) <= 400),
+  doc_date          date,                                   -- O32: the business date of the document (a past date is allowed); null on a draft = the day it is posted
   client_request_id uuid,                                   -- save_draft creation
   request_hash      text check (request_hash is null or request_hash ~ '^[0-9a-f]{32}$'),
   post_request_id   uuid,
@@ -553,6 +573,7 @@ create table public.stock_vouchers (
   updated_by        uuid,
   unique (company_id, id),
   unique (company_id, number),
+  check (status <> 'posted' or doc_date is not null),
   foreign key (company_id, warehouse_id) references public.warehouses (company_id, id) on delete restrict,
   foreign key (company_id, branch_id) references public.branches (company_id, id) on delete restrict,
   foreign key (company_id, reason_id) references public.stock_voucher_reasons (company_id, id) on delete restrict
@@ -901,17 +922,17 @@ revoke execute on function public.stock_voucher_reason_list(uuid, jsonb) from pu
 grant execute on function public.stock_voucher_reason_list(uuid, jsonb) to authenticated;
 
 -- ================================================================ stock_voucher_save_draft
--- p_voucher per decision D: {id?, request_id?, direction, warehouse_id, reason_id, note?, lines:[{item_id, unit_id?, qty, note?, batch_id? (issue),
+-- p_voucher per decision D: {id?, request_id?, direction, warehouse_id, reason_id, note?, doc_date? (O32, decision K), lines:[{item_id, unit_id?, qty, note?, batch_id? (issue),
 -- batch_no? / expiry_date? / unit_cost? (receipt)}]}. Creates a draft (number ISS-<branch code>-<n> or ADD-<branch code>-<n>) or, with id,
 -- replaces the header and the lines of a draft. Nothing moves and nothing is posted. Permission inventory.voucher + the warehouse's branch (and the
 -- stored draft's). unit_cost needs inventory.cost.view (decision E).
--- Result {id, number, status:'draft', direction, warehouse_id, branch_id, reason_id, created, lines:[{line_id, line_no, item_id, unit_id, qty, base_qty,
+-- Result {id, number, status:'draft', direction, warehouse_id, branch_id, reason_id, doc_date (null when none given), created, lines:[{line_id, line_no, item_id, unit_id, qty, base_qty,
 -- batch_id, batch_no, expiry_date [, unit_cost (per entered unit; only for inventory.cost.view)]}], warnings:[]} (+ replayed:true).
 -- Errors: NOT_AUTHENTICATED, NOT_A_MEMBER, INSUFFICIENT_PERMISSION {permission} (inventory.voucher; inventory.cost.view for unit_cost, or for editing a
 -- draft that holds explicit costs without it), BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND (id), DOCUMENT_NOT_DRAFT {status},
 -- DUPLICATE {field:'request_id'}, VALIDATION_FAILED {errors:[{field, code, line?}]}: voucher (invalid), unknown keys (unknown), lines (invalid |
 -- too_many_lines {max}), id (invalid), request_id (invalid | conflict), direction (required | invalid | immutable), warehouse_id (required | invalid |
--- not_found | transit | inactive), reason_id (required | invalid | not_found | wrong_direction | inactive), note (invalid), per line {line, field}:
+-- not_found | transit | inactive), reason_id (required | invalid | not_found | wrong_direction | inactive), note (invalid), doc_date (invalid | future), per line {line, field}:
 -- item_id (required | invalid | not_found | not_stock), unit_id (invalid | not_found), qty (invalid | fraction_not_allowed | fraction_base_qty),
 -- batch_id (invalid | not_tracked | not_found | not_allowed), batch_no (BATCH_REQUIRED | invalid | not_tracked), expiry_date (required | invalid |
 -- not_tracked | conflict | not_allowed), unit_cost (invalid | not_allowed), note (invalid), line (invalid).
@@ -957,6 +978,7 @@ declare
   v_rows jsonb := '[]'::jsonb;
   v_hash text;
   v_replay boolean := false;
+  v_dd date;
 begin
   perform private.authorize(p_company_id, 'inventory.voucher');
   v_cost := private.has_permission(p_company_id, 'inventory.cost.view');
@@ -967,7 +989,7 @@ begin
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'voucher', 'code', 'invalid')))::text;
   end if;
   for v_k in select k from jsonb_object_keys(p_voucher) k loop
-    if v_k not in ('id', 'request_id', 'direction', 'warehouse_id', 'reason_id', 'note', 'lines') then
+    if v_k not in ('id', 'request_id', 'direction', 'warehouse_id', 'reason_id', 'note', 'doc_date', 'lines') then
       v_errors := v_errors || jsonb_build_object('field', v_k, 'code', 'unknown');
     end if;
   end loop;
@@ -1089,6 +1111,23 @@ begin
         v_note := nullif(btrim(p_voucher ->> 'note'), '');
       else
         v_errors := v_errors || jsonb_build_object('field', 'note', 'code', 'invalid');
+      end if;
+    end if;
+
+    -- O32: the document date. Optional ('YYYY-MM-DD', the company's calendar); absent = the day the document is posted. A past date is allowed
+    -- (the period of that date must be open when the document posts); a date after today in the company's time zone is not.
+    if coalesce(jsonb_typeof(p_voucher -> 'doc_date'), 'null') <> 'null' then
+      if jsonb_typeof(p_voucher -> 'doc_date') = 'string' and (p_voucher ->> 'doc_date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+        begin
+          v_dd := (p_voucher ->> 'doc_date')::date;
+        exception when others then
+          v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'invalid');
+        end;
+      else
+        v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'invalid');
+      end if;
+      if v_dd is not null and v_dd > (now() at time zone coalesce((select c.timezone from public.companies c where c.id = p_company_id), 'Africa/Khartoum'))::date then
+        v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'future');
       end if;
     end if;
 
@@ -1259,10 +1298,10 @@ begin
 
     -- -------------------------------------------------------------- the document (its row is the first lock), then the number's sequence row
     if v_id is null then
-      insert into public.stock_vouchers (company_id, number, direction, status, warehouse_id, branch_id, reason_id, note, client_request_id, request_hash,
+      insert into public.stock_vouchers (company_id, number, direction, status, warehouse_id, branch_id, reason_id, note, doc_date, client_request_id, request_hash,
                                          created_by, updated_by)
       values (p_company_id, private.next_number(p_company_id, v_wh.branch_id, case v_dir when 'issue' then 'iss' else 'add' end), v_dir, 'draft',
-              v_wh.id, v_wh.branch_id, v_reason.id, v_note, v_req, v_hash, v_uid, v_uid)
+              v_wh.id, v_wh.branch_id, v_reason.id, v_note, v_dd, v_req, v_hash, v_uid, v_uid)
       returning * into v_doc;
     else
       select * into v_doc from public.stock_vouchers v where v.company_id = p_company_id and v.id = v_id for update;
@@ -1279,7 +1318,7 @@ begin
         raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION', detail = jsonb_build_object('permission', 'inventory.cost.view')::text;
       end if;
       update public.stock_vouchers v
-         set warehouse_id = v_wh.id, branch_id = v_wh.branch_id, reason_id = v_reason.id, note = v_note, updated_at = now(), updated_by = v_uid
+         set warehouse_id = v_wh.id, branch_id = v_wh.branch_id, reason_id = v_reason.id, note = v_note, doc_date = v_dd, updated_at = now(), updated_by = v_uid
        where v.company_id = p_company_id and v.id = v_id and v.status = 'draft'
        returning * into v_doc;
       delete from public.stock_voucher_line_costs k where k.company_id = p_company_id and k.voucher_id = v_doc.id;
@@ -1295,11 +1334,11 @@ begin
       join public.stock_voucher_lines l on l.company_id = p_company_id and l.voucher_id = v_doc.id and l.line_no = (x ->> 'line_no')::int
      where x ->> 'unit_cost_base' is not null;
     perform private.audit_event(p_company_id, 'stock_voucher_save_draft', 'stock_vouchers', v_doc.id, v_doc.number,
-      jsonb_build_object('direction', v_doc.direction, 'reason_id', v_doc.reason_id, 'lines', jsonb_array_length(v_rows), 'created', v_id is null));
+      jsonb_build_object('direction', v_doc.direction, 'reason_id', v_doc.reason_id, 'doc_date', v_doc.doc_date, 'lines', jsonb_array_length(v_rows), 'created', v_id is null));
   end if;
 
   return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'direction', v_doc.direction, 'warehouse_id', v_doc.warehouse_id,
-    'branch_id', v_doc.branch_id, 'reason_id', v_doc.reason_id, 'created', (v_id is null and not v_replay),
+    'branch_id', v_doc.branch_id, 'reason_id', v_doc.reason_id, 'doc_date', v_doc.doc_date, 'created', (v_id is null and not v_replay),
     'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'item_id', l.item_id, 'unit_id', l.unit_id, 'qty', l.qty,
                                                            'base_qty', l.base_qty, 'batch_id', l.batch_id, 'batch_no', l.batch_no, 'expiry_date', l.expiry_date)
                                         || case when v_cost and k.unit_cost_base is not null
@@ -1359,14 +1398,14 @@ grant execute on function public.stock_voucher_cancel(uuid, uuid, text) to authe
 
 -- ================================================================ stock_voucher_post
 -- draft -> posted, the only step that moves stock (decisions A, E, F). p_request_id per H. Everything is judged now: the warehouse still usable, the
--- reason (active, of the voucher's direction, with a usable account: account_not_mapped / account_invalid), the fiscal period of today (PERIOD_CLOSED),
+-- reason (active, of the voucher's direction, with a usable account: account_not_mapped / account_invalid), the fiscal period of the document date (decision K: its doc_date, or today; PERIOD_CLOSED),
 -- every receipt line's cost (cost_required, naming the lines), batch expiry conflicts, the stock (INSUFFICIENT_STOCK with allow_negative_stock = false, else
 -- the NEGATIVE_STOCK warning); nothing is written on any error. An issue line of a batch-tracked item without a batch is allocated FEFO.
--- Result {id, number, status:'posted', direction, warehouse_id, branch_id, reason_id, entry_id (null when nothing has a value), created:false,
+-- Result {id, number, status:'posted', direction, warehouse_id, branch_id, reason_id, doc_date (the date used), entry_id (null when nothing has a value), created:false,
 -- lines:[{line_id, line_no, item_id, unit_id, qty, base_qty, batch_id, batch_no, expiry_date}], batches:[{line_no, batch_id, base_qty}] (the batch of every
 -- move: FEFO splits included), warnings:[{code, line, detail}] [, total_cost (only for inventory.cost.view)]} (+ replayed:true with warnings: null).
 -- Errors: NOT_AUTHENTICATED, NOT_A_MEMBER, INSUFFICIENT_PERMISSION {inventory.voucher.post}, BRANCH_OUT_OF_SCOPE, SUBSCRIPTION_READ_ONLY, NOT_FOUND,
--- DOCUMENT_NOT_DRAFT {status}, DUPLICATE {field:'request_id'}, VALIDATION_FAILED {errors}: request_id (conflict), warehouse_id (transit | inactive), reason_id
+-- DOCUMENT_NOT_DRAFT {status}, DUPLICATE {field:'request_id'}, VALIDATION_FAILED {errors}: request_id (conflict), doc_date (future), warehouse_id (transit | inactive), reason_id
 -- (inactive | account_not_mapped | account_invalid), per line {line, field}: unit_cost (cost_required, + item_id), expiry_date (conflict); and what the
 -- engine raises: INSUFFICIENT_STOCK {item_id, warehouse_id, batch_id?, available, requested}, PERIOD_CLOSED {date}, EXPIRED_BATCH {batch_id, expiry_date} (FEFO allocation under expired_batch_policy 'block', see decision F).
 create or replace function public.stock_voucher_post(p_company_id uuid, p_voucher_id uuid, p_request_id uuid default null)
@@ -1387,6 +1426,8 @@ declare
   v_tz text;
   v_at timestamptz := now();
   v_date date;
+  v_today date;
+  v_mat timestamptz;                -- the moves' timestamp (O32)
   v_errors jsonb := '[]'::jsonb;
   r record;
   a record;
@@ -1462,8 +1503,21 @@ begin
     select array_agg(distinct l.item_id) into v_items from public.stock_voucher_lines l where l.company_id = p_company_id and l.voucher_id = v_doc.id;
     perform private.lock_items(v_items);
     select c.timezone into v_tz from public.companies c where c.id = p_company_id;
-    v_date := (v_at at time zone coalesce(v_tz, 'Africa/Khartoum'))::date;
+    v_tz := coalesce(v_tz, 'Africa/Khartoum');
+    v_today := (v_at at time zone v_tz)::date;
+    -- O32: the document date (a draft without one = today). Everything below is dated with it: the moves (a past date: midday of that day in the company's
+    -- time zone, so they sort by business date) and the entry. Cost, balances and FEFO are the CURRENT ones (the moving average is never recomputed backwards).
+    v_date := coalesce(v_doc.doc_date, v_today);
+    if v_date > v_today then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'doc_date', 'code', 'future')))::text;
+    end if;
     perform private.assert_period_open(p_company_id, v_date);
+    if v_date < v_today then
+      v_mat := (v_date + time '12:00') at time zone v_tz;
+    else
+      v_mat := v_at;
+    end if;
 
     if v_doc.direction = 'receipt' then
       for r in select l.id, l.line_no, l.item_id, l.batch_no, l.expiry_date, k.unit_cost_base
@@ -1503,7 +1557,7 @@ begin
           -- no batch named: an untracked item is one move without a batch; a tracked one is split FEFO (the earliest expiry first)
           for a in select f.batch_id, f.base_qty from private.allocate_fefo(p_company_id, v_doc.warehouse_id, r.item_id, r.base_qty, v_date) f loop
             v_mv := private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, a.batch_id, - a.base_qty, null,
-                      'manual_issue', 'stock_voucher', v_doc.id, r.id, v_at);
+                      'manual_issue', 'stock_voucher', v_doc.id, r.id, v_mat);
             for v_w in select w from jsonb_array_elements(v_mv -> 'warnings') w loop
               v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
             end loop;
@@ -1511,7 +1565,7 @@ begin
           end loop;
         else
           v_mv := private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, r.batch_id, - r.base_qty, null,
-                    'manual_issue', 'stock_voucher', v_doc.id, r.id, v_at);
+                    'manual_issue', 'stock_voucher', v_doc.id, r.id, v_mat);
           for v_w in select w from jsonb_array_elements(v_mv -> 'warnings') w loop
             v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
           end loop;
@@ -1532,7 +1586,7 @@ begin
           end if;
         end if;
         v_mv := private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, v_bid, r.base_qty, r.unit_cost_base,
-                  'manual_receipt', 'stock_voucher', v_doc.id, r.id, v_at);
+                  'manual_receipt', 'stock_voucher', v_doc.id, r.id, v_mat);
         for v_w in select w from jsonb_array_elements(v_mv -> 'warnings') w loop
           v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
         end loop;
@@ -1560,14 +1614,14 @@ begin
     end if;
 
     update public.stock_vouchers v
-       set status = 'posted', posted_at = v_at, posted_by = v_uid, post_request_id = p_request_id, updated_at = now()
+       set status = 'posted', doc_date = v_date, posted_at = v_at, posted_by = v_uid, post_request_id = p_request_id, updated_at = now()
      where v.company_id = p_company_id and v.id = v_doc.id and v.status = 'draft'
      returning * into v_doc;
     if not found then
       raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', 'posted')::text;
     end if;
     perform private.audit_event(p_company_id, 'stock_voucher_post', 'stock_vouchers', v_doc.id, v_doc.number,
-      jsonb_build_object('direction', v_doc.direction, 'reason_id', v_doc.reason_id, 'entry_id', v_entry,
+      jsonb_build_object('direction', v_doc.direction, 'reason_id', v_doc.reason_id, 'doc_date', v_doc.doc_date, 'entry_id', v_entry,
                          'lines', (select count(*) from public.stock_voucher_lines l where l.company_id = p_company_id and l.voucher_id = v_doc.id)));
   else
     select e.id into v_entry from public.journal_entries e
@@ -1578,7 +1632,7 @@ begin
   end if;
 
   return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'direction', v_doc.direction, 'warehouse_id', v_doc.warehouse_id,
-    'branch_id', v_doc.branch_id, 'reason_id', v_doc.reason_id, 'entry_id', v_entry, 'created', false,
+    'branch_id', v_doc.branch_id, 'reason_id', v_doc.reason_id, 'doc_date', v_doc.doc_date, 'entry_id', v_entry, 'created', false,
     'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'item_id', l.item_id, 'unit_id', l.unit_id, 'qty', l.qty,
                                                            'base_qty', l.base_qty, 'batch_id', l.batch_id, 'batch_no', l.batch_no, 'expiry_date', l.expiry_date)
                                         order by l.line_no), '[]'::jsonb)
@@ -1595,10 +1649,11 @@ grant execute on function public.stock_voucher_post(uuid, uuid, uuid) to authent
 
 -- ================================================================ stock_voucher_list
 -- STABLE read (never counted against the caller's rpc budget). p_filters = {direction?, status? (text or array of draft | posted | cancelled), warehouse_id?,
--- branch_id?, reason_id?, item_id? (a voucher with a line of that item), from? / to? ('YYYY-MM-DD', the company-time date of creation, to inclusive),
--- q? (part of the number), limit? (1..500, default 100), offset? (default 0)}. Newest first (created_at, id). Needs inventory.voucher,
+-- branch_id?, reason_id?, item_id? (a voucher with a line of that item), from? / to? ('YYYY-MM-DD', the BUSINESS date: doc_date, or for a draft without one the
+-- company-time date of creation; to inclusive),
+-- q? (part of the number), limit? (1..500, default 100), offset? (default 0)}. Newest first (business date, created_at, id). Needs inventory.voucher,
 -- inventory.voucher.post or inventory.cost.view; only the vouchers of the caller's branches. Result {rows:[{id, number, direction, status, warehouse_id,
--- warehouse_code, warehouse_name_ar, branch_id, branch_name_ar, reason_id, reason_name_ar, reason_name_en, note, lines, created_at, created_by, posted_at,
+-- warehouse_code, warehouse_name_ar, branch_id, branch_name_ar, reason_id, reason_name_ar, reason_name_en, note, doc_date (null on a draft without a date), lines, created_at, created_by, posted_at,
 -- posted_by, cancelled_at [, total_cost (posted vouchers; only for inventory.cost.view)]}], has_more, limit, offset, cost_visible}.
 -- Errors: NOT_AUTHENTICATED, NOT_A_MEMBER, INSUFFICIENT_PERMISSION {inventory.voucher}, VALIDATION_FAILED {errors:[{field, code:'invalid'}]}.
 create or replace function public.stock_voucher_list(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
@@ -1681,30 +1736,30 @@ begin
   end if;
 
   with q as (
-    select v.*
+    select v.*, coalesce(v.doc_date, (v.created_at at time zone v_tz)::date) as eff_date
       from public.stock_vouchers v
      where v.company_id = p_company_id and private.can_access_branch(p_company_id, v.branch_id)
        and (v_dir is null or v.direction = v_dir) and (v_status is null or v.status = any (v_status))
        and (v_wh is null or v.warehouse_id = v_wh) and (v_br is null or v.branch_id = v_br) and (v_reason is null or v.reason_id = v_reason)
-       and (v_from is null or (v.created_at at time zone v_tz)::date >= v_from) and (v_to is null or (v.created_at at time zone v_tz)::date <= v_to)
+       and (v_from is null or coalesce(v.doc_date, (v.created_at at time zone v_tz)::date) >= v_from) and (v_to is null or coalesce(v.doc_date, (v.created_at at time zone v_tz)::date) <= v_to)
        and (v_q is null or v.number ilike '%' || replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%')
        and (v_item is null or exists (select 1 from public.stock_voucher_lines l where l.company_id = v.company_id and l.voucher_id = v.id and l.item_id = v_item))
-     order by v.created_at desc, v.id desc
+     order by coalesce(v.doc_date, (v.created_at at time zone v_tz)::date) desc, v.created_at desc, v.id desc
      limit v_limit + 1 offset v_off)
   select count(*)::int,
          coalesce(jsonb_agg(
            jsonb_build_object('id', q.id, 'number', q.number, 'direction', q.direction, 'status', q.status, 'warehouse_id', q.warehouse_id,
                               'warehouse_code', w.code, 'warehouse_name_ar', w.name_ar, 'branch_id', q.branch_id, 'branch_name_ar', b.name_ar,
-                              'reason_id', q.reason_id, 'reason_name_ar', r.name_ar, 'reason_name_en', r.name_en, 'note', q.note,
+                              'reason_id', q.reason_id, 'reason_name_ar', r.name_ar, 'reason_name_en', r.name_en, 'note', q.note, 'doc_date', q.doc_date,
                               'lines', (select count(*) from public.stock_voucher_lines l where l.company_id = q.company_id and l.voucher_id = q.id),
                               'created_at', q.created_at, 'created_by', q.created_by, 'posted_at', q.posted_at, 'posted_by', q.posted_by,
                               'cancelled_at', q.cancelled_at)
            || case when v_cost and q.status = 'posted'
                    then jsonb_build_object('total_cost', (select coalesce(sum(k.cost_amount), 0) from public.stock_voucher_line_costs k
                                                            where k.company_id = q.company_id and k.voucher_id = q.id)) else '{}'::jsonb end
-           order by q.created_at desc, q.id desc) filter (where q.rn <= v_limit), '[]'::jsonb)
+           order by q.eff_date desc, q.created_at desc, q.id desc) filter (where q.rn <= v_limit), '[]'::jsonb)
     into v_n, v_rows
-    from (select q0.*, row_number() over (order by q0.created_at desc, q0.id desc) as rn from q q0) q
+    from (select q0.*, row_number() over (order by q0.eff_date desc, q0.created_at desc, q0.id desc) as rn from q q0) q
     join public.warehouses w on w.company_id = q.company_id and w.id = q.warehouse_id
     join public.branches b on b.company_id = q.company_id and b.id = q.branch_id
     join public.stock_voucher_reasons r on r.company_id = q.company_id and r.id = q.reason_id;
@@ -1716,7 +1771,7 @@ grant execute on function public.stock_voucher_list(uuid, jsonb) to authenticate
 -- ================================================================ stock_voucher_get
 -- STABLE read: one voucher with its lines, for the editor and the print. Needs inventory.voucher, inventory.voucher.post or inventory.cost.view and the
 -- voucher's branch (BRANCH_OUT_OF_SCOPE). Result {voucher:{id, number, direction, status, warehouse_id, warehouse_code, warehouse_name_ar, branch_id,
--- branch_name_ar, reason_id, reason_name_ar, reason_name_en, note, created_at, created_by, updated_at, updated_by, posted_at, posted_by, cancelled_at,
+-- branch_name_ar, reason_id, reason_name_ar, reason_name_en, note, doc_date (null on a draft without a date), created_at, created_by, updated_at, updated_by, posted_at, posted_by, cancelled_at,
 -- cancelled_by, cancel_reason, entry_id (posted, with a value)}, lines:[{line_id, line_no, item_id, item_code, item_name_ar, unit_id, unit_name_ar, factor,
 -- qty, base_qty, batch_id, batch_no, expiry_date, note, batches:[{batch_id, batch_no, expiry_date, base_qty}] (posted: the batch of every move, FEFO splits
 -- included), cost_known (receipt lines: true when the item has a known cost; a flag, no amount) [, unit_cost (explicit, per entered unit), cost_amount
@@ -1745,7 +1800,7 @@ begin
   return jsonb_build_object(
     'voucher', (select jsonb_build_object('id', v.id, 'number', v.number, 'direction', v.direction, 'status', v.status, 'warehouse_id', v.warehouse_id,
                                           'warehouse_code', w.code, 'warehouse_name_ar', w.name_ar, 'branch_id', v.branch_id, 'branch_name_ar', b.name_ar,
-                                          'reason_id', v.reason_id, 'reason_name_ar', r.name_ar, 'reason_name_en', r.name_en, 'note', v.note,
+                                          'reason_id', v.reason_id, 'reason_name_ar', r.name_ar, 'reason_name_en', r.name_en, 'note', v.note, 'doc_date', v.doc_date,
                                           'created_at', v.created_at, 'created_by', v.created_by, 'updated_at', v.updated_at, 'updated_by', v.updated_by,
                                           'posted_at', v.posted_at, 'posted_by', v.posted_by, 'cancelled_at', v.cancelled_at, 'cancelled_by', v.cancelled_by,
                                           'cancel_reason', v.cancel_reason, 'entry_id', v_entry)
@@ -2674,8 +2729,1528 @@ begin
   return v_result;
 end $mz12_item_upsert$;
 
+-- ================================================================ O32: the document date of the documents of earlier tasks
+-- Owner decision O32 (2026-12-04): stock documents accept a past date. The column is named doc_date everywhere (payload field and column); a transfer has
+-- two business dates: doc_date = the SEND date and receive_date = the receive date. The tables of production carry no posted stock document yet (no
+-- stock moves), but every existing row is made consistent anyway: a posted / sent / received document gets the company-time date of its real timestamp.
+-- A draft has no date until it is saved with one (null = the day it is posted / sent). Audit rows keep the real timestamps (posted_at, sent_at, ...).
+alter table public.stock_adjustments add column doc_date date;
+alter table public.stock_transfers add column doc_date date;
+alter table public.stock_transfers add column receive_date date;
+alter table public.stock_adjustments disable trigger audit_stock_adjustments;
+alter table public.stock_transfers disable trigger audit_stock_transfers;
+update public.stock_adjustments a
+   set doc_date = (a.posted_at at time zone coalesce((select c.timezone from public.companies c where c.id = a.company_id), 'Africa/Khartoum'))::date
+ where a.posted_at is not null;
+update public.stock_transfers t
+   set doc_date = (t.sent_at at time zone coalesce((select c.timezone from public.companies c where c.id = t.company_id), 'Africa/Khartoum'))::date,
+       receive_date = case when t.received_at is not null
+                           then (t.received_at at time zone coalesce((select c.timezone from public.companies c where c.id = t.company_id), 'Africa/Khartoum'))::date end
+ where t.sent_at is not null;
+alter table public.stock_adjustments enable trigger audit_stock_adjustments;
+alter table public.stock_transfers enable trigger audit_stock_transfers;
+alter table public.stock_adjustments add constraint stock_adjustments_doc_date_chk check (posted_at is null or doc_date is not null);
+alter table public.stock_transfers add constraint stock_transfers_doc_date_chk check (sent_at is null or doc_date is not null);
+alter table public.stock_transfers add constraint stock_transfers_receive_date_chk
+  check ((received_at is null) = (receive_date is null) and (receive_date is null or receive_date >= doc_date));
+
+-- ================================================================ stock_adjustment_save_draft (O32; latest earlier body: 20261218000012)
+-- Added: the optional payload field doc_date (stored on the draft, part of the content hash, returned). Everything else is the earlier body.
+create or replace function public.stock_adjustment_save_draft(p_company_id uuid, p_adjustment jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $mz12_write_off_save$
+declare
+  v_fx jsonb;                                       -- T003 9c (R54)
+  c_uuid constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+  v_uid uuid := auth.uid();
+  v_errors jsonb := '[]'::jsonb;
+  v_k text;
+  v_id uuid;
+  v_req uuid;
+  v_note text;
+  v_reason text;
+  v_wh public.warehouses%rowtype;
+  v_whf boolean := false;
+  v_pre public.stock_adjustments%rowtype;
+  v_prev public.stock_adjustments%rowtype;
+  v_doc public.stock_adjustments%rowtype;
+  v_lines jsonb;
+  v_line jsonb;
+  v_i int := 0;
+  v_txt text;
+  v_item public.items%rowtype;
+  v_itemf boolean;
+  v_unit uuid;
+  v_factor numeric;
+  v_qty numeric;
+  v_base numeric;
+  v_batch uuid;
+  v_lreason text;
+  v_lnote text;
+  v_n0 int;
+  v_rows jsonb := '[]'::jsonb;
+  v_hash text;
+  v_chash text;
+  v_same boolean := false;
+  v_replay boolean := false;
+  v_dd date;
+begin
+  perform private.authorize(p_company_id, 'inventory.transfer');
+
+  -- ---------------------------------------------------------------- shape
+  if p_adjustment is null or jsonb_typeof(p_adjustment) <> 'object' then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'adjustment', 'code', 'invalid')))::text;
+  end if;
+  for v_k in select k from jsonb_object_keys(p_adjustment) k loop
+    if v_k not in ('id', 'request_id', 'warehouse_id', 'reason', 'note', 'doc_date', 'lines') then
+      v_errors := v_errors || jsonb_build_object('field', v_k, 'code', 'unknown');
+    end if;
+  end loop;
+  if coalesce(jsonb_typeof(p_adjustment -> 'request_id'), 'null') <> 'null' then
+    if jsonb_typeof(p_adjustment -> 'request_id') = 'string' and (p_adjustment ->> 'request_id') ~* c_uuid then
+      v_req := (p_adjustment ->> 'request_id')::uuid;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'request_id', 'code', 'invalid');
+    end if;
+  end if;
+  if coalesce(jsonb_typeof(p_adjustment -> 'id'), 'null') <> 'null' then
+    if jsonb_typeof(p_adjustment -> 'id') = 'string' and (p_adjustment ->> 'id') ~* c_uuid then
+      v_id := (p_adjustment ->> 'id')::uuid;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'id', 'code', 'invalid');
+    end if;
+  end if;
+  v_lines := p_adjustment -> 'lines';
+  if jsonb_typeof(v_lines) is distinct from 'array' or jsonb_array_length(v_lines) = 0 then
+    v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'invalid');
+  elsif jsonb_array_length(v_lines) > 200 then
+    v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'too_many_lines', 'max', 200);
+  end if;
+  if jsonb_array_length(v_errors) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  -- ---------------------------------------------------------------- the stored draft's branch, the new warehouse's branch
+  if v_id is not null then
+    select * into v_pre from public.stock_adjustments a where a.company_id = p_company_id and a.id = v_id and a.kind = 'write_off';
+    if not found then
+      raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+    end if;
+    perform private.authorize(p_company_id, 'inventory.transfer', v_pre.branch_id);
+  end if;
+  if jsonb_typeof(p_adjustment -> 'warehouse_id') = 'string' and (p_adjustment ->> 'warehouse_id') ~* c_uuid then
+    select * into v_wh from public.warehouses w where w.company_id = p_company_id and w.id = (p_adjustment ->> 'warehouse_id')::uuid;
+    v_whf := found;
+  end if;
+  if v_whf then
+    perform private.authorize(p_company_id, 'inventory.transfer', v_wh.branch_id);
+  end if;
+  v_hash := md5((p_adjustment - 'request_id' - 'id')::text);
+
+  -- ---------------------------------------------------------------- the replay of a creation, after the scope
+  if v_id is null and v_req is not null then
+    perform pg_advisory_xact_lock(hashtextextended('stock_adjustment_save_draft:' || p_company_id::text || ':' || v_req::text, 0));
+    select * into v_prev from public.stock_adjustments a where a.company_id = p_company_id and a.client_request_id = v_req;
+    if found then
+      perform private.authorize(p_company_id, 'inventory.transfer', v_prev.branch_id);
+      if v_prev.created_by is distinct from v_uid then
+        raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'request_id')::text;
+      end if;
+      if v_prev.request_hash is distinct from v_hash then
+        raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+          detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'request_id', 'code', 'conflict')))::text;
+      end if;
+      v_replay := true;
+      v_doc := v_prev;
+    end if;
+  end if;
+
+  if not v_replay then
+    if v_id is not null and v_pre.status <> 'draft' then
+      raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_pre.status)::text;
+    end if;
+
+    -- -------------------------------------------------------------- the header
+    if v_whf then
+      if v_wh.kind = 'transit' then
+        v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'transit');
+      elsif not v_wh.is_active then
+        v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'inactive');
+      end if;
+    elsif coalesce(jsonb_typeof(p_adjustment -> 'warehouse_id'), 'null') = 'null' then
+      v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'required');
+    elsif jsonb_typeof(p_adjustment -> 'warehouse_id') <> 'string' or (p_adjustment ->> 'warehouse_id') !~* c_uuid then
+      v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'invalid');
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'not_found');
+    end if;
+    if coalesce(jsonb_typeof(p_adjustment -> 'reason'), 'null') = 'null' then
+      v_errors := v_errors || jsonb_build_object('field', 'reason', 'code', 'required');
+    elsif jsonb_typeof(p_adjustment -> 'reason') = 'string' and (p_adjustment ->> 'reason') in ('expired', 'damaged', 'lost', 'other') then
+      v_reason := p_adjustment ->> 'reason';
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'reason', 'code', 'invalid');
+    end if;
+    if coalesce(jsonb_typeof(p_adjustment -> 'note'), 'null') <> 'null' then
+      if jsonb_typeof(p_adjustment -> 'note') = 'string' and char_length(btrim(p_adjustment ->> 'note')) <= 400 then
+        v_note := nullif(btrim(p_adjustment ->> 'note'), '');
+      else
+        v_errors := v_errors || jsonb_build_object('field', 'note', 'code', 'invalid');
+      end if;
+    end if;
+
+    -- O32: the document date. Optional ('YYYY-MM-DD', the company's calendar); absent = the day the document is posted. A past date is allowed
+    -- (the period of that date must be open when the document posts); a date after today in the company's time zone is not.
+    if coalesce(jsonb_typeof(p_adjustment -> 'doc_date'), 'null') <> 'null' then
+      if jsonb_typeof(p_adjustment -> 'doc_date') = 'string' and (p_adjustment ->> 'doc_date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+        begin
+          v_dd := (p_adjustment ->> 'doc_date')::date;
+        exception when others then
+          v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'invalid');
+        end;
+      else
+        v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'invalid');
+      end if;
+      if v_dd is not null and v_dd > (now() at time zone coalesce((select c.timezone from public.companies c where c.id = p_company_id), 'Africa/Khartoum'))::date then
+        v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'future');
+      end if;
+    end if;
+
+    -- -------------------------------------------------------------- the lines
+    for v_line in select e from jsonb_array_elements(v_lines) e loop
+      v_i := v_i + 1;
+      v_n0 := jsonb_array_length(v_errors);
+      v_item := null; v_itemf := false; v_unit := null; v_factor := null; v_qty := null; v_base := null; v_batch := null; v_lreason := v_reason; v_lnote := null;
+      if jsonb_typeof(v_line) <> 'object' then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'line', 'code', 'invalid');
+        continue;
+      end if;
+      for v_k in select k from jsonb_object_keys(v_line) k loop
+        if v_k not in ('item_id', 'unit_id', 'qty', 'batch_id', 'reason', 'note') then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', v_k, 'code', 'unknown');
+        end if;
+      end loop;
+      -- item
+      if coalesce(jsonb_typeof(v_line -> 'item_id'), 'null') = 'null' then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'required');
+      elsif jsonb_typeof(v_line -> 'item_id') <> 'string' or (v_line ->> 'item_id') !~* c_uuid then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'invalid');
+      else
+        select * into v_item from public.items i where i.company_id = p_company_id and i.id = (v_line ->> 'item_id')::uuid
+           for key share;   -- final fix wave (I-1): item_upsert (FOR UPDATE) never changes the item between this read and the line
+        v_itemf := found;
+        if not v_itemf then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'not_found');
+        elsif v_item.kind <> 'stock' then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'not_stock');
+          v_itemf := false;
+        end if;
+      end if;
+      -- unit: one of the item's units, or (absent) its base unit
+      if coalesce(jsonb_typeof(v_line -> 'unit_id'), 'null') = 'null' then
+        if v_itemf then
+          v_unit := v_item.base_unit_id;
+          select iu.factor into v_factor from public.item_units iu where iu.company_id = p_company_id and iu.item_id = v_item.id and iu.unit_id = v_unit;
+          v_factor := coalesce(v_factor, 1);
+        end if;
+      elsif jsonb_typeof(v_line -> 'unit_id') <> 'string' or (v_line ->> 'unit_id') !~* c_uuid then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'unit_id', 'code', 'invalid');
+      elsif v_itemf then
+        v_unit := (v_line ->> 'unit_id')::uuid;
+        select iu.factor into v_factor from public.item_units iu where iu.company_id = p_company_id and iu.item_id = v_item.id and iu.unit_id = v_unit;
+        if v_factor is null then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'unit_id', 'code', 'not_found');
+        end if;
+      end if;
+      -- quantity
+      v_txt := case when jsonb_typeof(v_line -> 'qty') in ('number', 'string') then v_line ->> 'qty' end;
+      if v_txt is not null and v_txt ~ '^[0-9]{1,14}(\.[0-9]{1,6})?$' and v_txt::numeric > 0 then
+        v_qty := v_txt::numeric;
+        if v_factor is not null then
+          v_base := v_qty * v_factor;
+          if v_base <> round(v_base, 6) or v_base >= 100000000000000 or v_base <= 0 then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty', 'code', 'invalid');
+            v_base := null;
+          end if;
+        end if;
+      else
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty', 'code', 'invalid');
+      end if;
+      -- T003 9c (O22) / R54: the quantity in the line's unit, and on a whole-only base unit the quantity converted to base
+      if v_itemf and v_qty is not null and v_factor is not null then
+        v_fx := private.qty_fraction_check(p_company_id, v_item.id, v_unit, v_qty, v_factor);
+        if v_fx is not null then
+          v_errors := v_errors || (jsonb_build_object('line', v_i, 'field', 'qty') || v_fx);
+        end if;
+      end if;
+      -- batch
+      if v_itemf then
+        if coalesce(jsonb_typeof(v_line -> 'batch_id'), 'null') = 'null' then
+          if v_item.track_batches then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batch_id', 'code', 'BATCH_REQUIRED');
+          end if;
+        elsif not v_item.track_batches then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batch_id', 'code', 'not_tracked');
+        elsif jsonb_typeof(v_line -> 'batch_id') <> 'string' or (v_line ->> 'batch_id') !~* c_uuid then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batch_id', 'code', 'invalid');
+        else
+          select b.id into v_batch from public.batches b
+           where b.company_id = p_company_id and b.item_id = v_item.id and b.id = (v_line ->> 'batch_id')::uuid;
+          if v_batch is null then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batch_id', 'code', 'not_found');
+          end if;
+        end if;
+      end if;
+      -- the line's own reason (optional override) and note
+      if coalesce(jsonb_typeof(v_line -> 'reason'), 'null') <> 'null' then
+        if jsonb_typeof(v_line -> 'reason') = 'string' and (v_line ->> 'reason') in ('expired', 'damaged', 'lost', 'other') then
+          v_lreason := v_line ->> 'reason';
+        else
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'reason', 'code', 'invalid');
+        end if;
+      end if;
+      if coalesce(jsonb_typeof(v_line -> 'note'), 'null') <> 'null' then
+        if jsonb_typeof(v_line -> 'note') = 'string' and char_length(btrim(v_line ->> 'note')) <= 400 then
+          v_lnote := nullif(btrim(v_line ->> 'note'), '');
+        else
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'note', 'code', 'invalid');
+        end if;
+      end if;
+      if v_lreason = 'other' and v_lnote is null and v_note is null
+         and not exists (select 1 from jsonb_array_elements(v_errors) e where (e ->> 'line')::int = v_i and e ->> 'field' = 'note') then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'note', 'code', 'required');
+      end if;
+      if jsonb_array_length(v_errors) = v_n0 then
+        v_rows := v_rows || jsonb_build_object('line_no', v_i, 'item_id', v_item.id, 'batch_id', v_batch, 'unit_id', v_unit, 'factor', trim_scale(v_factor),
+                                               'qty', trim_scale(v_qty), 'base_qty', trim_scale(v_base), 'reason', v_lreason, 'note', v_lnote);
+      end if;
+    end loop;
+    if jsonb_array_length(v_errors) > 0 then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
+    end if;
+
+    -- the normalised content (E2): what an approver sees; scale-trimmed numbers, so 2 and 2.0 are the same content
+    v_chash := md5((jsonb_build_object('warehouse_id', v_wh.id, 'reason', v_reason, 'note', v_note, 'lines', v_rows)
+                    || case when v_dd is not null then jsonb_build_object('doc_date', v_dd) else '{}'::jsonb end)::text);   -- O32: a date is part of the content (a new version)
+
+    -- -------------------------------------------------------------- the document (its row is the first lock), then the number's sequence row
+    if v_id is null then
+      insert into public.stock_adjustments (company_id, number, kind, status, warehouse_id, branch_id, reason, note, doc_date, makers, client_request_id, request_hash,
+                                            content_hash, created_by, updated_by)
+      values (p_company_id, private.next_number(p_company_id, v_wh.branch_id, 'adj'), 'write_off', 'draft', v_wh.id, v_wh.branch_id, v_reason, v_note, v_dd,
+              array[v_uid], v_req, v_hash, v_chash, v_uid, v_uid)
+      returning * into v_doc;
+    else
+      select * into v_doc from public.stock_adjustments a where a.company_id = p_company_id and a.id = v_id for update;
+      if v_doc.status <> 'draft' then
+        raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_doc.status)::text;
+      end if;
+      if v_doc.content_hash is not distinct from v_chash then
+        v_same := true;                                  -- E2: an identical save changes nothing (no version, no maker, no audit row)
+      else
+        update public.stock_adjustments a
+           set warehouse_id = v_wh.id, branch_id = v_wh.branch_id, reason = v_reason, note = v_note, doc_date = v_dd,
+               makers = case when v_uid = any (a.makers) then a.makers else array_append(a.makers, v_uid) end,
+               version = a.version + 1, content_hash = v_chash,
+               updated_at = now(), updated_by = v_uid
+         where a.company_id = p_company_id and a.id = v_id and a.status = 'draft'
+         returning * into v_doc;
+        delete from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id;
+      end if;
+    end if;
+    if not v_same then
+      insert into public.stock_adjustment_lines (company_id, adjustment_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, reason, note)
+      select p_company_id, v_doc.id, (x ->> 'line_no')::int, (x ->> 'item_id')::uuid, (x ->> 'batch_id')::uuid, (x ->> 'unit_id')::uuid,
+             (x ->> 'factor')::numeric, (x ->> 'qty')::numeric, (x ->> 'base_qty')::numeric, x ->> 'reason', x ->> 'note'
+        from jsonb_array_elements(v_rows) x;
+      perform private.audit_event(p_company_id, 'stock_adjustment_save_draft', 'stock_adjustments', v_doc.id, v_doc.number,
+        jsonb_build_object('reason', v_doc.reason, 'doc_date', v_doc.doc_date, 'lines', jsonb_array_length(v_rows), 'created', v_id is null, 'version', v_doc.version));
+    end if;
+  end if;
+
+  return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'kind', v_doc.kind, 'warehouse_id', v_doc.warehouse_id,
+    'reason', v_doc.reason, 'doc_date', v_doc.doc_date, 'version', v_doc.version, 'created', (v_id is null and not v_replay),
+    'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'item_id', l.item_id, 'batch_id', l.batch_id,
+                                                           'unit_id', l.unit_id, 'qty', l.qty, 'base_qty', l.base_qty, 'reason', l.reason) order by l.line_no), '[]'::jsonb)
+                from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
+    'warnings', '[]'::jsonb)
+    || case when v_replay then jsonb_build_object('replayed', true) else '{}'::jsonb end;
+end $mz12_write_off_save$;
+
+-- ================================================================ stock_adjustment_post (O32; latest earlier body: 20261218000010)
+-- Added: the draft's doc_date (absent = today) is the date of the moves and of the entry; refused when in the future (VALIDATION_FAILED doc_date/future) or
+-- when its period is closed (PERIOD_CLOSED, as before); the posted row keeps it. posted_at stays the real timestamp. Everything else is the earlier body.
+create or replace function public.stock_adjustment_post(p_company_id uuid, p_adjustment_id uuid, p_approval jsonb default null, p_request_id uuid default null)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_member uuid;
+  v_role text;
+  v_pre public.stock_adjustments%rowtype;
+  v_prev public.stock_adjustments%rowtype;
+  v_doc public.stock_adjustments%rowtype;
+  v_wh public.warehouses%rowtype;
+  v_replay boolean := false;
+  v_approver uuid;
+  v_self boolean := false;
+  v_au uuid;
+  v_items uuid[];
+  v_tz text;
+  v_at timestamptz := now();
+  v_date date;
+  v_today date;
+  v_mat timestamptz;                -- the moves' timestamp (O32)
+  r record;
+  v_mv jsonb;
+  v_w jsonb;
+  v_x numeric;
+  v_warn jsonb := '[]'::jsonb;
+  v_loss numeric := 0;
+  v_entry uuid;
+  v_jl jsonb;
+begin
+  v_member := private.authorize(p_company_id, 'inventory.transfer');
+  select * into v_pre from public.stock_adjustments a where a.company_id = p_company_id and a.id = p_adjustment_id and a.kind = 'write_off';
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  perform private.authorize(p_company_id, 'inventory.transfer', v_pre.branch_id);
+
+  -- ---------------------------------------------------------------- the replay, after the scope
+  if p_request_id is not null then
+    perform pg_advisory_xact_lock(hashtextextended('stock_adjustment_post:' || p_company_id::text || ':' || p_request_id::text, 0));
+    select * into v_prev from public.stock_adjustments a where a.company_id = p_company_id and a.post_request_id = p_request_id;
+    if found then
+      perform private.authorize(p_company_id, 'inventory.transfer', v_prev.branch_id);
+      if v_prev.posted_by is distinct from v_uid then
+        raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'request_id')::text;
+      end if;
+      if v_prev.id <> p_adjustment_id then
+        raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+          detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'request_id', 'code', 'conflict')))::text;
+      end if;
+      v_replay := true;
+      v_doc := v_prev;
+    end if;
+  end if;
+
+  if not v_replay then
+    -- -------------------------------------------------------------- the document row lock, then the state
+    select * into v_doc from public.stock_adjustments a where a.company_id = p_company_id and a.id = p_adjustment_id for update;
+    -- final fix wave (I-2): the scope is judged again on the row as locked (a concurrent save may have moved the draft to another
+    -- branch); the own-session approval below relies on it
+    if v_doc.branch_id is distinct from v_pre.branch_id then
+      perform private.authorize(p_company_id, 'inventory.transfer', v_doc.branch_id);
+    end if;
+    if v_doc.status <> 'draft' then
+      raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_doc.status)::text;
+    end if;
+    select * into v_wh from public.warehouses w where w.company_id = p_company_id and w.id = v_doc.warehouse_id;
+    if v_wh.kind = 'transit' or not v_wh.is_active then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'warehouse_id',
+                   'code', case when v_wh.kind = 'transit' then 'transit' else 'inactive' end)))::text;
+    end if;
+
+    -- -------------------------------------------------------------- the approval (E): an approver who holds inventory.adjust, covers the branch, is no maker
+    -- a supplied token is ALWAYS verified, consumed and recorded first; the owner exception applies only when no token is given (R37 m-3)
+    select m.role into v_role from public.company_members m where m.company_id = p_company_id and m.id = v_member;
+    if p_approval is not null and jsonb_typeof(p_approval) = 'object' and coalesce(p_approval ->> 'token', '') <> '' then
+      -- E2 / R38: the context is built HERE from the version read under the row lock: a token issued for another version simply does not match
+      v_approver := private.verify_approval(p_company_id, p_approval, 'inventory.adjust',
+                      jsonb_build_object('type', 'stock_write_off', 'id', v_doc.id, 'reason', 'post-v' || v_doc.version));
+      select m.user_id into v_au from public.company_members m where m.company_id = p_company_id and m.id = v_approver;
+      if v_au = any (v_doc.makers) then
+        raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'write_off')::text;
+      end if;
+      if not exists (select 1 from public.company_members m
+                      where m.company_id = p_company_id and m.id = v_approver
+                        and (m.all_branches or exists (select 1 from public.member_branches mb
+                                                        where mb.company_id = p_company_id and mb.member_id = m.id and mb.branch_id = v_doc.branch_id))) then
+        raise exception using errcode = 'P0001', message = 'INVALID_APPROVER', detail = jsonb_build_object('reason', 'approver_branch')::text;
+      end if;
+    else
+      if v_role = 'owner' and v_uid = any (v_doc.makers) then
+        v_self := true;                                    -- O16: the owner approves the draft he made
+      elsif v_uid = any (v_doc.makers) or not private.has_permission(p_company_id, 'inventory.adjust') then
+        raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'write_off')::text;
+      end if;
+      v_approver := v_member;                              -- the caller's own scope over the branch was checked above, on the locked row
+      -- E2: the own session approves the version it saw
+      if p_approval is null or jsonb_typeof(p_approval) <> 'object'
+         or jsonb_typeof(p_approval -> 'version') is distinct from 'number'
+         or (p_approval -> 'version')::text !~ '^[1-9][0-9]{0,8}$' or (p_approval -> 'version')::text::int <> v_doc.version then
+        raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+          detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'version', 'code', 'stale')))::text;
+      end if;
+    end if;
+    perform set_config('mizan.approver_id', v_approver::text, true);
+
+    -- -------------------------------------------------------------- the items ascending, the fiscal period, then the engine
+    select array_agg(distinct l.item_id) into v_items from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id;
+    perform private.lock_items(v_items);
+    select c.timezone into v_tz from public.companies c where c.id = p_company_id;
+    v_tz := coalesce(v_tz, 'Africa/Khartoum');
+    v_today := (v_at at time zone v_tz)::date;
+    -- O32: the document date (a draft without one = today): the moves and the entry carry it; cost, balances and sufficiency are the CURRENT ones
+    v_date := coalesce(v_doc.doc_date, v_today);
+    if v_date > v_today then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'doc_date', 'code', 'future')))::text;
+    end if;
+    perform private.assert_period_open(p_company_id, v_date);
+    v_mat := case when v_date < v_today then (v_date + time '12:00') at time zone v_tz else v_at end;
+
+    for r in select l.* from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id
+              order by l.item_id, l.batch_id nulls first, l.line_no loop
+      v_mv := private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, r.batch_id, - r.base_qty, null,
+                'write_off', 'stock_adjustment', v_doc.id, r.id, v_mat);
+      for v_w in select w from jsonb_array_elements(v_mv -> 'warnings') w loop
+        v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
+      end loop;
+      v_x := - (v_mv ->> 'cost_amount')::numeric;          -- exactly what the engine returned
+      insert into public.stock_adjustment_line_costs (company_id, adjustment_id, line_id, cost_amount) values (p_company_id, v_doc.id, r.id, v_x);
+      v_loss := v_loss + v_x;
+    end loop;
+
+    -- ONE entry: exactly the engine's cost_amounts, aggregated (two lines whatever the number of document lines)
+    if v_loss > 0 then
+      v_jl := jsonb_build_array(
+        jsonb_build_object('account_key', 'inventory_loss', 'branch_id', v_doc.branch_id, 'debit', v_loss, 'memo', 'إتلاف وهالك مخزون'),
+        jsonb_build_object('account_key', 'inventory', 'branch_id', v_doc.branch_id, 'credit', v_loss, 'memo', 'إتلاف وهالك مخزون'));
+      v_entry := private.post_journal(p_company_id, v_doc.branch_id, v_date, 'stock_adjustment', v_doc.id, 'إتلاف مخزون ' || v_doc.number, v_jl);
+    end if;
+
+    update public.stock_adjustments a
+       set status = 'posted', doc_date = v_date, posted_at = v_at, posted_by = v_uid, approved_by = v_approver, self_approved = v_self,
+           post_request_id = p_request_id, updated_at = now()
+     where a.company_id = p_company_id and a.id = v_doc.id and a.status = 'draft'
+     returning * into v_doc;
+    if not found then
+      raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', 'posted')::text;
+    end if;
+    perform private.audit_event(p_company_id, 'stock_adjustment_post', 'stock_adjustments', v_doc.id, v_doc.number,
+      jsonb_build_object('reason', v_doc.reason, 'doc_date', v_doc.doc_date, 'lines', (select count(*) from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
+                         'entry_id', v_entry, 'approved_by_member', v_approver, 'self_approved', v_self, 'made_by_users', to_jsonb(v_doc.makers),
+                         'version', v_doc.version));
+  else
+    select e.id into v_entry from public.journal_entries e
+     where e.company_id = p_company_id and e.source_type = 'stock_adjustment' and e.source_id = v_doc.id;
+  end if;
+
+  return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'kind', v_doc.kind, 'warehouse_id', v_doc.warehouse_id,
+    'reason', v_doc.reason, 'doc_date', v_doc.doc_date, 'version', v_doc.version, 'entry_id', v_entry, 'created', false,
+    'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'item_id', l.item_id, 'batch_id', l.batch_id,
+                                                           'unit_id', l.unit_id, 'qty', l.qty, 'base_qty', l.base_qty, 'reason', l.reason) order by l.line_no), '[]'::jsonb)
+                from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
+    'warnings', case when v_replay then 'null'::jsonb else v_warn end)
+    || case when v_replay then jsonb_build_object('replayed', true) else '{}'::jsonb end;
+end $$;
+
+-- ================================================================ stock_transfer_save_draft (O32; latest earlier body: 20261218000012)
+-- Added: the optional payload field doc_date = the SEND date (absent = the day the transfer is sent), stored on the draft and returned.
+create or replace function public.stock_transfer_save_draft(p_company_id uuid, p_transfer jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $mz12_transfer_save$
+declare
+  v_fx jsonb;                                       -- T003 9c (R54)
+  v_errors jsonb := '[]'::jsonb;
+  v_k text;
+  v_id uuid;
+  v_req uuid;
+  v_staged boolean := false;
+  v_note text;
+  v_cur public.stock_transfers%rowtype;
+  v_prev public.stock_transfers%rowtype;
+  v_sw public.warehouses%rowtype;
+  v_dw public.warehouses%rowtype;
+  v_swf boolean := false;
+  v_dwf boolean := false;
+  v_lines jsonb;
+  v_line jsonb;
+  v_i int := 0;
+  v_txt text;
+  v_item public.items%rowtype;
+  v_itemf boolean;
+  v_unit uuid;
+  v_factor numeric;
+  v_qty numeric;
+  v_base numeric;
+  v_batch uuid;
+  v_bt boolean;
+  v_lnote text;
+  v_seen text[] := '{}';
+  v_key text;
+  v_rows jsonb := '[]'::jsonb;
+  v_hash text;
+  v_replay boolean := false;
+  v_created boolean := false;
+  v_number text;
+  v_auto boolean;
+  v_n0 int;
+  v_dd date;
+begin
+  perform private.authorize(p_company_id, 'inventory.transfer');
+
+  -- ---------------------------------------------------------------- shape (header only)
+  if p_transfer is null or jsonb_typeof(p_transfer) <> 'object' then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'transfer', 'code', 'invalid')))::text;
+  end if;
+  for v_k in select k from jsonb_object_keys(p_transfer) k loop
+    if v_k not in ('id', 'request_id', 'source_warehouse_id', 'dest_warehouse_id', 'note', 'staged', 'doc_date', 'lines') then
+      v_errors := v_errors || jsonb_build_object('field', v_k, 'code', 'unknown');
+    end if;
+  end loop;
+  if coalesce(jsonb_typeof(p_transfer -> 'id'), 'null') <> 'null' then
+    begin
+      if jsonb_typeof(p_transfer -> 'id') <> 'string' then raise exception 'x'; end if;
+      v_id := (p_transfer ->> 'id')::uuid;
+    exception when others then
+      v_errors := v_errors || jsonb_build_object('field', 'id', 'code', 'invalid');
+    end;
+  end if;
+  if coalesce(jsonb_typeof(p_transfer -> 'request_id'), 'null') <> 'null' then
+    begin
+      if jsonb_typeof(p_transfer -> 'request_id') <> 'string' then raise exception 'x'; end if;
+      v_req := (p_transfer ->> 'request_id')::uuid;
+    exception when others then
+      v_errors := v_errors || jsonb_build_object('field', 'request_id', 'code', 'invalid');
+    end;
+  end if;
+  if coalesce(jsonb_typeof(p_transfer -> 'staged'), 'null') <> 'null' then
+    if jsonb_typeof(p_transfer -> 'staged') = 'boolean' then
+      v_staged := (p_transfer ->> 'staged')::boolean;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'staged', 'code', 'invalid');
+    end if;
+  end if;
+  v_lines := p_transfer -> 'lines';
+  if jsonb_typeof(v_lines) is distinct from 'array' or jsonb_array_length(v_lines) = 0 then
+    v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'invalid');
+  elsif jsonb_array_length(v_lines) > 200 then
+    v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'too_many_lines', 'max', 200);
+  end if;
+  if jsonb_array_length(v_errors) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  -- ---------------------------------------------------------------- the warehouses named, their branches' scope, the stored draft
+  if jsonb_typeof(p_transfer -> 'source_warehouse_id') = 'string' then
+    begin
+      select * into v_sw from public.warehouses w where w.company_id = p_company_id and w.id = (p_transfer ->> 'source_warehouse_id')::uuid;
+      v_swf := found;
+    exception when others then
+      v_swf := false;
+    end;
+  end if;
+  if jsonb_typeof(p_transfer -> 'dest_warehouse_id') = 'string' then
+    begin
+      select * into v_dw from public.warehouses w where w.company_id = p_company_id and w.id = (p_transfer ->> 'dest_warehouse_id')::uuid;
+      v_dwf := found;
+    exception when others then
+      v_dwf := false;
+    end;
+  end if;
+  if v_swf and v_sw.branch_id is not null then
+    perform private.authorize(p_company_id, 'inventory.transfer', v_sw.branch_id);
+  end if;
+  if v_id is not null then
+    select * into v_cur from public.stock_transfers t where t.company_id = p_company_id and t.id = v_id for update;
+    if not found then
+      raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+    end if;
+    perform private.authorize(p_company_id, 'inventory.transfer', v_cur.source_branch_id);
+    if v_cur.status <> 'draft' then
+      raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_cur.status)::text;
+    end if;
+  end if;
+  v_hash := md5((p_transfer - 'request_id')::text);
+
+  -- ---------------------------------------------------------------- the replay (a new document only), after the scope
+  if v_id is null and v_req is not null then
+    perform pg_advisory_xact_lock(hashtextextended('stock_transfer_draft:' || p_company_id::text || ':' || v_req::text, 0));
+    select * into v_prev from public.stock_transfers t where t.company_id = p_company_id and t.client_request_id = v_req;
+    if found then
+      perform private.authorize(p_company_id, 'inventory.transfer', v_prev.source_branch_id);
+      if v_prev.created_by is distinct from auth.uid() then
+        raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'request_id')::text;
+      end if;
+      if v_prev.request_hash is distinct from v_hash then
+        raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+          detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'request_id', 'code', 'conflict')))::text;
+      end if;
+      v_replay := true;
+      v_id := v_prev.id;
+      v_cur := v_prev;
+    end if;
+  end if;
+
+  if not v_replay then
+    -- -------------------------------------------------------------- the header, state-dependent
+    if v_swf then
+      if v_sw.kind = 'transit' then
+        v_errors := v_errors || jsonb_build_object('field', 'source_warehouse_id', 'code', 'transit');
+      elsif not v_sw.is_active then
+        v_errors := v_errors || jsonb_build_object('field', 'source_warehouse_id', 'code', 'inactive');
+      end if;
+    elsif coalesce(jsonb_typeof(p_transfer -> 'source_warehouse_id'), 'null') = 'null' then
+      v_errors := v_errors || jsonb_build_object('field', 'source_warehouse_id', 'code', 'required');
+    elsif jsonb_typeof(p_transfer -> 'source_warehouse_id') <> 'string' or (p_transfer ->> 'source_warehouse_id') !~* '^[0-9a-f-]{36}$' then
+      v_errors := v_errors || jsonb_build_object('field', 'source_warehouse_id', 'code', 'invalid');
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'source_warehouse_id', 'code', 'not_found');
+    end if;
+    if v_dwf then
+      if v_dw.kind = 'transit' then
+        v_errors := v_errors || jsonb_build_object('field', 'dest_warehouse_id', 'code', 'transit');
+      elsif not v_dw.is_active then
+        v_errors := v_errors || jsonb_build_object('field', 'dest_warehouse_id', 'code', 'inactive');
+      elsif v_swf and v_sw.id = v_dw.id then
+        v_errors := v_errors || jsonb_build_object('field', 'dest_warehouse_id', 'code', 'same');
+      end if;
+    elsif coalesce(jsonb_typeof(p_transfer -> 'dest_warehouse_id'), 'null') = 'null' then
+      v_errors := v_errors || jsonb_build_object('field', 'dest_warehouse_id', 'code', 'required');
+    elsif jsonb_typeof(p_transfer -> 'dest_warehouse_id') <> 'string' or (p_transfer ->> 'dest_warehouse_id') !~* '^[0-9a-f-]{36}$' then
+      v_errors := v_errors || jsonb_build_object('field', 'dest_warehouse_id', 'code', 'invalid');
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'dest_warehouse_id', 'code', 'not_found');
+    end if;
+    if coalesce(jsonb_typeof(p_transfer -> 'note'), 'null') <> 'null' then
+      if jsonb_typeof(p_transfer -> 'note') = 'string' and char_length(btrim(p_transfer ->> 'note')) <= 400 then
+        v_note := nullif(btrim(p_transfer ->> 'note'), '');
+      else
+        v_errors := v_errors || jsonb_build_object('field', 'note', 'code', 'invalid');
+      end if;
+    end if;
+
+    -- O32: the document date. Optional ('YYYY-MM-DD', the company's calendar); absent = the day the document is posted. A past date is allowed
+    -- (the period of that date must be open when the document posts); a date after today in the company's time zone is not.
+    if coalesce(jsonb_typeof(p_transfer -> 'doc_date'), 'null') <> 'null' then
+      if jsonb_typeof(p_transfer -> 'doc_date') = 'string' and (p_transfer ->> 'doc_date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+        begin
+          v_dd := (p_transfer ->> 'doc_date')::date;
+        exception when others then
+          v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'invalid');
+        end;
+      else
+        v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'invalid');
+      end if;
+      if v_dd is not null and v_dd > (now() at time zone coalesce((select c.timezone from public.companies c where c.id = p_company_id), 'Africa/Khartoum'))::date then
+        v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'future');
+      end if;
+    end if;
+
+    -- -------------------------------------------------------------- the lines
+    for v_line in select e from jsonb_array_elements(v_lines) e loop
+      v_i := v_i + 1;
+      v_n0 := jsonb_array_length(v_errors);
+      v_item := null; v_itemf := false; v_unit := null; v_factor := null; v_qty := null; v_base := null; v_batch := null; v_bt := false; v_lnote := null;
+      if jsonb_typeof(v_line) <> 'object' then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'line', 'code', 'invalid');
+        continue;
+      end if;
+      for v_k in select k from jsonb_object_keys(v_line) k loop
+        if v_k not in ('item_id', 'unit_id', 'qty', 'batch_id', 'note') then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', v_k, 'code', 'unknown');
+        end if;
+      end loop;
+      -- item
+      if coalesce(jsonb_typeof(v_line -> 'item_id'), 'null') = 'null' then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'required');
+      else
+        begin
+          if jsonb_typeof(v_line -> 'item_id') <> 'string' then raise exception 'x'; end if;
+          select * into v_item from public.items i where i.company_id = p_company_id and i.id = (v_line ->> 'item_id')::uuid
+             for key share;   -- final fix wave (I-1): item_upsert (FOR UPDATE) never changes the item between this read and the line
+          v_itemf := found;
+          if not v_itemf then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'not_found');
+          elsif v_item.kind <> 'stock' then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'not_stock');
+            v_itemf := false;
+          elsif not v_item.is_active then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'inactive');
+            v_itemf := false;
+          end if;
+        exception when others then
+          v_itemf := false;
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'invalid');
+        end;
+      end if;
+      -- unit (one of the item's units)
+      if coalesce(jsonb_typeof(v_line -> 'unit_id'), 'null') = 'null' then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'unit_id', 'code', 'required');
+      else
+        begin
+          if jsonb_typeof(v_line -> 'unit_id') <> 'string' then raise exception 'x'; end if;
+          v_unit := (v_line ->> 'unit_id')::uuid;
+          if v_itemf then
+            select iu.factor into v_factor from public.item_units iu
+             where iu.company_id = p_company_id and iu.item_id = v_item.id and iu.unit_id = v_unit;
+            if v_factor is null then
+              v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'unit_id', 'code', 'not_found');
+            end if;
+          end if;
+        exception when others then
+          v_unit := null;
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'unit_id', 'code', 'invalid');
+        end;
+      end if;
+      -- quantity
+      v_txt := case when jsonb_typeof(v_line -> 'qty') in ('number', 'string') then v_line ->> 'qty' end;
+      if v_txt is not null and v_txt ~ '^[0-9]{1,14}(\.[0-9]{1,6})?$' and v_txt::numeric > 0 then
+        v_qty := v_txt::numeric;
+        if v_factor is not null then
+          v_base := v_qty * v_factor;
+          if v_base <> round(v_base, 6) or v_base >= 100000000000000 then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty', 'code', 'invalid');
+            v_base := null;
+          end if;
+        end if;
+      else
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty', 'code', 'invalid');
+      end if;
+      -- T003 9c (O22) / R54: the quantity in the line's unit, and on a whole-only base unit the quantity converted to base
+      if v_itemf and v_qty is not null and v_factor is not null then
+        v_fx := private.qty_fraction_check(p_company_id, v_item.id, v_unit, v_qty, v_factor);
+        if v_fx is not null then
+          v_errors := v_errors || (jsonb_build_object('line', v_i, 'field', 'qty') || v_fx);
+        end if;
+      end if;
+      -- batch
+      if v_itemf then
+        if coalesce(jsonb_typeof(v_line -> 'batch_id'), 'null') = 'null' then
+          if v_item.track_batches then
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batch_id', 'code', 'BATCH_REQUIRED');
+          end if;
+        elsif not v_item.track_batches then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batch_id', 'code', 'not_tracked');
+        else
+          begin
+            if jsonb_typeof(v_line -> 'batch_id') <> 'string' then raise exception 'x'; end if;
+            select b.id into v_batch from public.batches b
+             where b.company_id = p_company_id and b.item_id = v_item.id and b.id = (v_line ->> 'batch_id')::uuid;
+            if v_batch is null then
+              v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batch_id', 'code', 'not_found');
+            end if;
+          exception when others then
+            v_batch := null;
+            v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'batch_id', 'code', 'invalid');
+          end;
+        end if;
+      end if;
+      if coalesce(jsonb_typeof(v_line -> 'note'), 'null') <> 'null' then
+        if jsonb_typeof(v_line -> 'note') = 'string' and char_length(btrim(v_line ->> 'note')) <= 400 then
+          v_lnote := nullif(btrim(v_line ->> 'note'), '');
+        else
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'note', 'code', 'invalid');
+        end if;
+      end if;
+      -- one (item, batch) once
+      if v_itemf and jsonb_array_length(v_errors) = v_n0 then
+        v_key := v_item.id::text || ':' || coalesce(v_batch::text, '');
+        if v_key = any (v_seen) then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'duplicate');
+        end if;
+        v_seen := v_seen || v_key;
+      end if;
+      if jsonb_array_length(v_errors) = v_n0 then
+        v_rows := v_rows || jsonb_build_object('line_no', v_i, 'item_id', v_item.id, 'batch_id', v_batch, 'unit_id', v_unit, 'factor', v_factor,
+                                               'qty', v_qty, 'base_qty', v_base, 'note', v_lnote);
+      end if;
+    end loop;
+    if jsonb_array_length(v_errors) > 0 then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
+    end if;
+
+    -- -------------------------------------------------------------- write
+    v_auto := v_sw.branch_id = v_dw.branch_id and not v_staged;
+    if v_id is null then
+      v_created := true;
+      v_id := gen_random_uuid();
+      v_number := private.next_number(p_company_id, v_sw.branch_id, 'trf');
+      insert into public.stock_transfers (id, company_id, number, status, source_warehouse_id, dest_warehouse_id, source_branch_id, dest_branch_id,
+                                          note, doc_date, auto_receive, client_request_id, request_hash, created_by, updated_by)
+      values (v_id, p_company_id, v_number, 'draft', v_sw.id, v_dw.id, v_sw.branch_id, v_dw.branch_id, v_note, v_dd, v_auto, v_req, v_hash,
+              auth.uid(), auth.uid());
+    else
+      v_number := v_cur.number;
+      update public.stock_transfers t
+         set source_warehouse_id = v_sw.id, dest_warehouse_id = v_dw.id, source_branch_id = v_sw.branch_id, dest_branch_id = v_dw.branch_id,
+             note = v_note, doc_date = v_dd, auto_receive = v_auto, request_hash = v_hash, updated_at = now(), updated_by = auth.uid()
+       where t.company_id = p_company_id and t.id = v_id;
+      delete from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_id;
+    end if;
+    insert into public.stock_transfer_lines (company_id, transfer_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, note)
+    select p_company_id, v_id, (x ->> 'line_no')::int, (x ->> 'item_id')::uuid, (x ->> 'batch_id')::uuid, (x ->> 'unit_id')::uuid,
+           (x ->> 'factor')::numeric, (x ->> 'qty')::numeric, (x ->> 'base_qty')::numeric, x ->> 'note'
+      from jsonb_array_elements(v_rows) x;
+    perform private.audit_event(p_company_id, 'stock_transfer_save_draft', 'stock_transfers', v_id, v_number,
+      jsonb_build_object('created', v_created, 'lines', jsonb_array_length(v_rows), 'auto_receive', v_auto, 'doc_date', v_dd));
+  else
+    v_number := v_cur.number;
+    v_auto := v_cur.auto_receive;
+    v_dd := v_cur.doc_date;
+  end if;
+
+  return jsonb_build_object('id', v_id, 'number', v_number, 'status', 'draft', 'auto_receive', v_auto, 'doc_date', v_dd, 'created', v_created,
+    'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'item_id', l.item_id, 'qty', l.qty) order by l.line_no), '[]'::jsonb)
+                from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_id),
+    'warnings', '[]'::jsonb)
+    || case when v_replay then jsonb_build_object('replayed', true) else '{}'::jsonb end;
+end $mz12_transfer_save$;
+
+-- ================================================================ stock_transfer_send (O32; latest earlier body: 20261218000007)
+-- Added: the draft's doc_date (absent = today) is the send date: it dates the moves and the entry (VALIDATION_FAILED doc_date/future; PERIOD_CLOSED when its
+-- period is closed, now also for a transfer with no value), and the row keeps it; an automatic same-branch receipt takes the same date as its receive_date.
+create or replace function public.stock_transfer_send(p_company_id uuid, p_transfer_id uuid)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_pre public.stock_transfers%rowtype;
+  v_doc public.stock_transfers%rowtype;
+  v_status text;
+  v_errors jsonb;
+  v_tz text;
+  v_date date;
+  v_today date;
+  v_mat timestamptz;                -- the moves' timestamp (O32)
+  v_at timestamptz := now();
+  v_transit uuid;
+  v_items uuid[];
+  r record;
+  v_out jsonb;
+  v_in jsonb;
+  v_x numeric;
+  v_w jsonb;
+  v_warn jsonb := '[]'::jsonb;
+  v_costs jsonb := '{}'::jsonb;
+  v_lines jsonb := '[]'::jsonb;
+  v_entry uuid;
+begin
+  perform private.authorize(p_company_id, 'inventory.transfer');
+  select * into v_pre from public.stock_transfers t where t.company_id = p_company_id and t.id = p_transfer_id;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  perform private.authorize(p_company_id, 'inventory.transfer', v_pre.source_branch_id);
+  select c.timezone into v_tz from public.companies c where c.id = p_company_id;
+  v_tz := coalesce(v_tz, 'Africa/Khartoum');
+  v_today := (v_at at time zone v_tz)::date;
+
+  -- the one atomic transition (the update takes the document lock first)
+  update public.stock_transfers t
+     set status = case when t.auto_receive then 'received' else 'sent' end,
+         sent_at = now(), sent_by = auth.uid(), doc_date = coalesce(t.doc_date, v_today),
+         received_at = case when t.auto_receive then now() end, received_by = case when t.auto_receive then auth.uid() end,
+         receive_date = case when t.auto_receive then coalesce(t.doc_date, v_today) end,
+         updated_at = now(), updated_by = auth.uid()
+   where t.company_id = p_company_id and t.id = p_transfer_id and t.status = 'draft'
+  returning * into v_doc;
+  if not found then
+    select t.status into v_status from public.stock_transfers t where t.company_id = p_company_id and t.id = p_transfer_id;
+    raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_status)::text;
+  end if;
+  if v_doc.source_branch_id <> v_pre.source_branch_id then
+    perform private.authorize(p_company_id, 'inventory.transfer', v_doc.source_branch_id);
+  end if;
+
+  -- what the draft named must still be usable
+  select coalesce(jsonb_agg(e order by (e ->> 'line')::int nulls first), '[]'::jsonb) into v_errors from (
+    select jsonb_build_object('line', l.line_no, 'field', 'item_id', 'code', case when i.kind <> 'stock' then 'not_stock' else 'inactive' end) e
+      from public.stock_transfer_lines l join public.items i on i.company_id = l.company_id and i.id = l.item_id
+     where l.company_id = p_company_id and l.transfer_id = v_doc.id and (i.kind <> 'stock' or not i.is_active)
+    union all
+    select jsonb_build_object('field', 'source_warehouse_id', 'code', 'inactive') from public.warehouses w
+     where w.company_id = p_company_id and w.id = v_doc.source_warehouse_id and not w.is_active
+    union all
+    select jsonb_build_object('field', 'dest_warehouse_id', 'code', 'inactive') from public.warehouses w
+     where w.company_id = p_company_id and w.id = v_doc.dest_warehouse_id and not w.is_active) q;
+  if jsonb_array_length(v_errors) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  select array_agg(distinct l.item_id) into v_items from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id;
+  perform private.lock_items(v_items);
+  -- O32: the send date (a draft without one = today) dates the moves and the entry; an automatic receipt carries the same date
+  v_date := v_doc.doc_date;
+  if v_date > v_today then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'doc_date', 'code', 'future')))::text;
+  end if;
+  perform private.assert_period_open(p_company_id, v_date);
+  v_mat := case when v_date < v_today then (v_date + time '12:00') at time zone v_tz else v_at end;
+  select w.id into v_transit from public.warehouses w where w.company_id = p_company_id and w.kind = 'transit';
+  if v_transit is null and not v_doc.auto_receive then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'transit_warehouse', 'code', 'not_found')))::text;
+  end if;
+
+  for r in select l.* from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id
+            order by l.item_id, l.batch_id nulls first, l.line_no loop
+    v_out := private.apply_stock_move(p_company_id, v_doc.source_branch_id, v_doc.source_warehouse_id, r.item_id, r.batch_id, - r.base_qty, null,
+               'transfer_out', 'stock_transfer', v_doc.id, r.id, v_mat);
+    v_x := - (v_out ->> 'cost_amount')::numeric;
+    for v_w in select w from jsonb_array_elements(v_out -> 'warnings') w loop
+      v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
+    end loop;
+    if v_doc.auto_receive then
+      -- out and in in one transaction: the destination takes exactly what left the source; nothing is posted
+      v_in := private.apply_stock_move(p_company_id, v_doc.dest_branch_id, v_doc.dest_warehouse_id, r.item_id, r.batch_id, r.base_qty, null,
+                'transfer_in', 'stock_transfer', v_doc.id, r.id, v_mat, v_x);
+      for v_w in select w from jsonb_array_elements(v_in -> 'warnings') w loop
+        v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
+      end loop;
+    else
+      v_in := private.apply_stock_move(p_company_id, v_doc.source_branch_id, v_transit, r.item_id, r.batch_id, r.base_qty, null,
+                'transfer_in', 'stock_transfer', v_doc.id, r.id, v_mat);
+      insert into public.stock_transfer_line_costs (company_id, transfer_id, line_id, cost_amount) values (p_company_id, v_doc.id, r.id, v_x);
+      v_costs := v_costs || jsonb_build_object(r.line_no::text, v_x);
+    end if;
+  end loop;
+
+  if v_doc.auto_receive then
+    update public.stock_transfer_lines l set qty_received = l.qty, received_base_qty = l.base_qty
+     where l.company_id = p_company_id and l.transfer_id = v_doc.id;
+  else
+    -- one pair per line, in line order
+    for r in select l.line_no from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id order by l.line_no loop
+      v_x := (v_costs ->> r.line_no::text)::numeric;
+      if v_x > 0 then
+        v_lines := v_lines || jsonb_build_array(
+          jsonb_build_object('account_key', 'goods_in_transit', 'branch_id', v_doc.source_branch_id, 'debit', v_x, 'memo', 'سطر ' || r.line_no),
+          jsonb_build_object('account_key', 'inventory', 'branch_id', v_doc.source_branch_id, 'credit', v_x, 'memo', 'سطر ' || r.line_no));
+      end if;
+    end loop;
+    if jsonb_array_length(v_lines) > 0 then
+      v_entry := private.post_journal(p_company_id, v_doc.source_branch_id, v_date, 'stock_transfer_send', v_doc.id,
+                   'تحويل مخزني — إرسال ' || v_doc.number, v_lines);
+    end if;
+  end if;
+
+  perform private.audit_event(p_company_id, 'stock_transfer_send', 'stock_transfers', v_doc.id, v_doc.number,
+    jsonb_build_object('lines', (select count(*) from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id),
+                       'auto_received', v_doc.auto_receive, 'doc_date', v_doc.doc_date, 'entry_id', v_entry));
+  return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'auto_received', v_doc.auto_receive, 'doc_date', v_doc.doc_date,
+                            'entry_id', v_entry, 'warnings', v_warn);
+end $$;
+
+-- ================================================================ stock_transfer_receive (O32; latest earlier body: 20261218000012)
+-- Added: p_lines in its object form {request_id?, doc_date?, lines} takes the receive date (absent, or the array form = today). Not in the future
+-- (VALIDATION_FAILED doc_date/future), not before the send date (doc_date/before_send), its period open (PERIOD_CLOSED, now also for a receipt with no value);
+-- it dates the moves and the entries and is kept as receive_date. The receive hash includes the date. Everything else is the earlier body.
+create or replace function public.stock_transfer_receive(p_company_id uuid, p_transfer_id uuid, p_lines jsonb, p_approval jsonb default null)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $mz12_transfer_receive$
+declare
+  v_fx jsonb;                                       -- T003 9c (R54)
+  v_errors jsonb := '[]'::jsonb;
+  v_k text;
+  v_req uuid;
+  v_arr jsonb;
+  v_el jsonb;
+  v_i int := 0;
+  v_txt text;
+  v_md5 text;
+  v_pre public.stock_transfers%rowtype;
+  v_prev public.stock_transfers%rowtype;
+  v_doc public.stock_transfers%rowtype;
+  v_status text;
+  v_pass int;
+  v_replay boolean := false;
+  v_seen uuid[] := '{}';
+  v_lid uuid;
+  v_ln public.stock_transfer_lines%rowtype;
+  v_q numeric;
+  v_qbase numeric;
+  v_note text;
+  v_short boolean := false;
+  v_plan jsonb := '[]'::jsonb;        -- {line_id, q, base, note} per payload element
+  v_covered int := 0;
+  v_approver uuid;
+  v_role text;                        -- the receiver's company role (the owner exception)
+  v_self boolean := false;            -- an owner receiving a shortage approves it himself
+  v_items uuid[];
+  v_transit uuid;
+  v_tz text;
+  v_date date;
+  v_today date;
+  v_dd date;                        -- the receive date asked for (O32)
+  v_mat timestamptz;                -- the moves' timestamp (O32)
+  v_at timestamptz := now();
+  r record;
+  v_x numeric;
+  v_part numeric;
+  v_loss numeric;
+  v_out jsonb;
+  v_in jsonb;
+  v_w jsonb;
+  v_warn jsonb := '[]'::jsonb;
+  v_res jsonb := '{}'::jsonb;         -- line_no -> {part, loss}
+  v_rl jsonb := '[]'::jsonb;
+  v_sl jsonb := '[]'::jsonb;
+  v_entry uuid;
+  v_sentry uuid;
+begin
+  perform private.authorize(p_company_id, 'inventory.transfer');
+
+  -- ---------------------------------------------------------------- shape
+  if jsonb_typeof(p_lines) = 'array' then
+    v_arr := p_lines;
+  elsif jsonb_typeof(p_lines) = 'object' and (p_lines ? 'lines' or p_lines ? 'request_id') then
+    for v_k in select k from jsonb_object_keys(p_lines) k loop
+      if v_k not in ('lines', 'request_id', 'doc_date') then
+        v_errors := v_errors || jsonb_build_object('field', v_k, 'code', 'unknown');
+      end if;
+    end loop;
+    if coalesce(jsonb_typeof(p_lines -> 'request_id'), 'null') <> 'null' then
+      begin
+        if jsonb_typeof(p_lines -> 'request_id') <> 'string' then raise exception 'x'; end if;
+        v_req := (p_lines ->> 'request_id')::uuid;
+      exception when others then
+        v_errors := v_errors || jsonb_build_object('field', 'request_id', 'code', 'invalid');
+      end;
+    end if;
+    -- O32: the document date. Optional ('YYYY-MM-DD', the company's calendar); absent = the day the document is posted. A past date is allowed
+    -- (the period of that date must be open when the document posts); a date after today in the company's time zone is not.
+    if coalesce(jsonb_typeof(p_lines -> 'doc_date'), 'null') <> 'null' then
+      if jsonb_typeof(p_lines -> 'doc_date') = 'string' and (p_lines ->> 'doc_date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+        begin
+          v_dd := (p_lines ->> 'doc_date')::date;
+        exception when others then
+          v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'invalid');
+        end;
+      else
+        v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'invalid');
+      end if;
+      if v_dd is not null and v_dd > (now() at time zone coalesce((select c.timezone from public.companies c where c.id = p_company_id), 'Africa/Khartoum'))::date then
+        v_errors := v_errors || jsonb_build_object('field', 'doc_date', 'code', 'future');
+      end if;
+    end if;
+    if jsonb_array_length(v_errors) > 0 then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
+    end if;
+    v_arr := p_lines -> 'lines';
+  end if;
+  if jsonb_typeof(v_arr) is distinct from 'array' or jsonb_array_length(v_arr) = 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'lines', 'code', 'invalid')))::text;
+  elsif jsonb_array_length(v_arr) > 200 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'lines', 'code', 'too_many_lines', 'max', 200)))::text;
+  end if;
+  for v_el in select e from jsonb_array_elements(v_arr) e loop
+    v_i := v_i + 1;
+    v_lid := null;
+    if jsonb_typeof(v_el) <> 'object' then
+      v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'line', 'code', 'invalid');
+      continue;
+    end if;
+    for v_k in select k from jsonb_object_keys(v_el) k loop
+      if v_k not in ('line_id', 'qty_received', 'note') then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', v_k, 'code', 'unknown');
+      end if;
+    end loop;
+    if coalesce(jsonb_typeof(v_el -> 'line_id'), 'null') = 'null' then
+      v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'line_id', 'code', 'required');
+    else
+      begin
+        if jsonb_typeof(v_el -> 'line_id') <> 'string' then raise exception 'x'; end if;
+        v_lid := (v_el ->> 'line_id')::uuid;
+        if v_lid = any (v_seen) then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'line_id', 'code', 'duplicate');
+        end if;
+        v_seen := v_seen || v_lid;
+      exception when others then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'line_id', 'code', 'invalid');
+      end;
+    end if;
+    v_txt := case when jsonb_typeof(v_el -> 'qty_received') in ('number', 'string') then v_el ->> 'qty_received' end;
+    if coalesce(jsonb_typeof(v_el -> 'qty_received'), 'null') = 'null' then
+      v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty_received', 'code', 'required');
+    elsif v_txt is null or v_txt !~ '^[0-9]{1,14}(\.[0-9]{1,6})?$' then
+      v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty_received', 'code', 'invalid');
+    end if;
+    if coalesce(jsonb_typeof(v_el -> 'note'), 'null') <> 'null'
+       and (jsonb_typeof(v_el -> 'note') <> 'string' or char_length(btrim(v_el ->> 'note')) > 400) then
+      v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'note', 'code', 'invalid');
+    end if;
+  end loop;
+  if jsonb_array_length(v_errors) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+  v_md5 := md5(v_arr::text || coalesce(v_dd::text, ''));   -- O32: a replay with another date is a conflict; no date = the earlier hash
+
+  select * into v_pre from public.stock_transfers t where t.company_id = p_company_id and t.id = p_transfer_id;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  perform private.authorize(p_company_id, 'inventory.transfer', v_pre.dest_branch_id);
+  select c.timezone into v_tz from public.companies c where c.id = p_company_id;
+  v_tz := coalesce(v_tz, 'Africa/Khartoum');
+  v_today := (v_at at time zone v_tz)::date;
+  -- O32: the receive date (absent = today) is never before the send date (judged before the transition: the table check would refuse the row)
+  if v_pre.doc_date is not null and coalesce(v_dd, v_today) < v_pre.doc_date then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'doc_date', 'code', 'before_send')))::text;
+  end if;
+
+  -- ---------------------------------------------------------------- the replay, then the one atomic transition (a second pass finds the
+  -- winner of a race that carried the same request_id)
+  -- one request_id is serialised per company: a second transfer using it waits, then finds the first and answers request_id/conflict
+  -- (never a raw unique violation of stock_transfers_receive_request_uq)
+  if v_req is not null then
+    perform pg_advisory_xact_lock(hashtextextended('stock_transfer_receive:' || p_company_id::text || ':' || v_req::text, 0));
+  end if;
+  for v_pass in 1..2 loop
+    if v_req is not null then
+      select * into v_prev from public.stock_transfers t where t.company_id = p_company_id and t.receive_request_id = v_req;
+      if found then
+        perform private.authorize(p_company_id, 'inventory.transfer', v_prev.dest_branch_id);
+        if v_prev.received_by is distinct from auth.uid() then
+          raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'request_id')::text;
+        end if;
+        if v_prev.id <> p_transfer_id or v_prev.receive_hash is distinct from v_md5 then
+          raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+            detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'request_id', 'code', 'conflict')))::text;
+        end if;
+        v_replay := true;
+        v_doc := v_prev;
+        exit;
+      end if;
+    end if;
+    if v_pass = 2 then
+      select t.status into v_status from public.stock_transfers t where t.company_id = p_company_id and t.id = p_transfer_id;
+      raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_status)::text;
+    end if;
+    update public.stock_transfers t
+       set status = 'received', received_at = now(), received_by = auth.uid(), receive_date = coalesce(v_dd, v_today), receive_request_id = v_req, receive_hash = v_md5,
+           updated_at = now(), updated_by = auth.uid()
+     where t.company_id = p_company_id and t.id = p_transfer_id and t.status = 'sent'
+    returning * into v_doc;
+    exit when found;
+  end loop;
+
+  if not v_replay then
+    if v_doc.dest_branch_id <> v_pre.dest_branch_id then
+      perform private.authorize(p_company_id, 'inventory.transfer', v_doc.dest_branch_id);
+    end if;
+
+    -- -------------------------------------------------------------- the lines against the stored ones
+    v_i := 0;
+    for v_el in select e from jsonb_array_elements(v_arr) e loop
+      v_i := v_i + 1;
+      select * into v_ln from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id and l.id = (v_el ->> 'line_id')::uuid;
+      if not found then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'line_id', 'code', 'not_found');
+        continue;
+      end if;
+      v_covered := v_covered + 1;
+      v_q := (v_el ->> 'qty_received')::numeric;
+      v_note := nullif(btrim(v_el ->> 'note'), '');
+      v_qbase := v_q * v_ln.factor;
+      if v_q > v_ln.qty then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty_received', 'code', 'exceeds_sent');
+        continue;
+      elsif v_qbase <> round(v_qbase, 6) then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'qty_received', 'code', 'invalid');
+        continue;
+      end if;
+      -- T003 9c (O22) / R54: the received quantity in the line's unit, and on a whole-only base unit qty_received x the line's stored factor
+      v_fx := private.qty_fraction_check(p_company_id, v_ln.item_id, v_ln.unit_id, v_q, v_ln.factor);
+      if v_fx is not null then
+        v_errors := v_errors || (jsonb_build_object('line', v_i, 'field', 'qty_received') || v_fx);
+        continue;
+      end if;
+      if v_q < v_ln.qty then
+        v_short := true;
+        if v_note is null then
+          v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'note', 'code', 'required');
+        end if;
+      end if;
+      v_plan := v_plan || jsonb_build_object('line_id', v_ln.id, 'q', v_q, 'base', v_qbase, 'note', v_note);
+    end loop;
+    if v_covered < (select count(*) from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id)
+       and not exists (select 1 from jsonb_array_elements(v_errors) e where e ->> 'field' = 'line_id') then
+      v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'incomplete');
+    end if;
+    if jsonb_array_length(v_errors) > 0 then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
+    end if;
+
+    -- -------------------------------------------------------------- the approval of a shortage (O6): another member holding inventory.adjust
+    perform set_config('mizan.approver_id', '', true);
+    if v_short then
+      select m.role into v_role from public.company_members m where m.company_id = p_company_id and m.user_id = auth.uid() and m.status = 'active';
+      if v_role = 'owner' and (p_approval is null or jsonb_typeof(p_approval) <> 'object' or coalesce(p_approval ->> 'token', '') = '') then
+        v_self := true;                                  -- O16: the owner approves his own shortage; no approver is recorded (only when NO token is supplied: R37 m-3,
+                                                         -- a supplied token is always verified, consumed and recorded, by the branch below)
+      else
+        if p_approval is null or jsonb_typeof(p_approval) <> 'object' or coalesce(p_approval ->> 'token', '') = '' then
+          raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'transfer_shortage')::text;
+        end if;
+        v_approver := private.verify_approval(p_company_id, p_approval, 'inventory.adjust',
+                        jsonb_build_object('type', 'stock_transfer', 'id', v_doc.id, 'reason', 'transfer_shortage'));
+        if exists (select 1 from public.company_members m where m.company_id = p_company_id and m.id = v_approver and m.user_id = auth.uid()) then
+          raise exception using errcode = 'P0001', message = 'APPROVAL_REQUIRED', detail = jsonb_build_object('reason', 'transfer_shortage')::text;
+        end if;
+        -- R32: the loss is charged to the SOURCE branch, so the approver must cover it (all_branches or a member_branches row)
+        if not exists (select 1 from public.company_members m
+                        where m.company_id = p_company_id and m.id = v_approver
+                          and (m.all_branches or exists (select 1 from public.member_branches mb
+                                                          where mb.company_id = p_company_id and mb.member_id = m.id and mb.branch_id = v_doc.source_branch_id))) then
+          raise exception using errcode = 'P0001', message = 'INVALID_APPROVER', detail = jsonb_build_object('reason', 'approver_branch')::text;
+        end if;
+        update public.stock_transfers t set shortage_approved_by = v_approver where t.company_id = p_company_id and t.id = v_doc.id;
+      end if;
+    end if;
+
+    -- -------------------------------------------------------------- the moves (items locked ascending first)
+    select array_agg(distinct l.item_id) into v_items from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id;
+    perform private.lock_items(v_items);
+    select w.id into v_transit from public.warehouses w where w.company_id = p_company_id and w.kind = 'transit';
+    -- O32: the receive date dates the moves and the entries; cost (the cost carried from the send) and the transit balance are the stored / CURRENT ones
+    v_date := v_doc.receive_date;
+    perform private.assert_period_open(p_company_id, v_date);
+    v_mat := case when v_date < v_today then (v_date + time '12:00') at time zone v_tz else v_at end;
+
+    for r in select l.*, k.cost_amount as x from public.stock_transfer_lines l
+               left join public.stock_transfer_line_costs k on k.company_id = l.company_id and k.line_id = l.id
+              where l.company_id = p_company_id and l.transfer_id = v_doc.id
+              order by l.item_id, l.batch_id nulls first, l.line_no loop
+      v_x := coalesce(r.x, 0);
+      select (e ->> 'base')::numeric, e ->> 'note' into v_qbase, v_note from jsonb_array_elements(v_plan) e where (e ->> 'line_id')::uuid = r.id;
+      v_part := case when v_qbase = r.base_qty then v_x when v_qbase = 0 then 0 else round(v_x * v_qbase / r.base_qty, 2) end;
+      if v_qbase > 0 then
+        v_out := private.apply_stock_move(p_company_id, v_doc.source_branch_id, v_transit, r.item_id, r.batch_id, - v_qbase, null,
+                   'transfer_out', 'stock_transfer', v_doc.id, r.id, v_mat);
+        v_in := private.apply_stock_move(p_company_id, v_doc.dest_branch_id, v_doc.dest_warehouse_id, r.item_id, r.batch_id, v_qbase, null,
+                  'transfer_in', 'stock_transfer', v_doc.id, r.id, v_mat, v_part);
+        v_part := (v_in ->> 'cost_amount')::numeric;           -- exactly what the engine returned
+        for v_w in select w from jsonb_array_elements(v_in -> 'warnings') w loop
+          v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
+        end loop;
+      end if;
+      if r.base_qty - v_qbase > 0 then
+        v_out := private.apply_stock_move(p_company_id, v_doc.source_branch_id, v_transit, r.item_id, r.batch_id, - (r.base_qty - v_qbase), null,
+                   'write_off', 'stock_transfer', v_doc.id, r.id, v_mat);
+      end if;
+      v_res := v_res || jsonb_build_object(r.line_no::text, jsonb_build_object('part', v_part, 'loss', v_x - v_part));
+    end loop;
+
+    -- -------------------------------------------------------------- the entries, one pair per line in line order
+    for r in select l.line_no from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id order by l.line_no loop
+      v_part := (v_res -> r.line_no::text ->> 'part')::numeric;
+      v_loss := (v_res -> r.line_no::text ->> 'loss')::numeric;
+      if v_part > 0 then
+        v_rl := v_rl || jsonb_build_array(
+          jsonb_build_object('account_key', 'inventory', 'branch_id', v_doc.dest_branch_id, 'debit', v_part, 'memo', 'سطر ' || r.line_no),
+          jsonb_build_object('account_key', 'goods_in_transit', 'branch_id', v_doc.source_branch_id, 'credit', v_part, 'memo', 'سطر ' || r.line_no));
+      end if;
+      if v_loss > 0 then
+        v_sl := v_sl || jsonb_build_array(
+          jsonb_build_object('account_key', 'inventory_loss', 'branch_id', v_doc.source_branch_id, 'debit', v_loss, 'memo', 'سطر ' || r.line_no),
+          jsonb_build_object('account_key', 'goods_in_transit', 'branch_id', v_doc.source_branch_id, 'credit', v_loss, 'memo', 'سطر ' || r.line_no));
+      end if;
+    end loop;
+    if jsonb_array_length(v_rl) > 0 then
+      v_entry := private.post_journal(p_company_id, v_doc.dest_branch_id, v_date, 'stock_transfer_receive', v_doc.id,
+                   'تحويل مخزني — استلام ' || v_doc.number, v_rl);
+    end if;
+    if jsonb_array_length(v_sl) > 0 then
+      v_sentry := private.post_journal(p_company_id, v_doc.source_branch_id, v_date, 'stock_transfer_shortage', v_doc.id,
+                    'تحويل مخزني — نقص عند الاستلام ' || v_doc.number, v_sl);
+    end if;
+
+    update public.stock_transfer_lines l
+       set qty_received = (p ->> 'q')::numeric, received_base_qty = (p ->> 'base')::numeric, receive_note = p ->> 'note'
+      from jsonb_array_elements(v_plan) p
+     where l.company_id = p_company_id and l.transfer_id = v_doc.id and l.id = (p ->> 'line_id')::uuid;
+
+    perform private.audit_event(p_company_id, 'stock_transfer_receive', 'stock_transfers', v_doc.id, v_doc.number,
+      jsonb_build_object('lines', jsonb_array_length(v_plan), 'shortage', v_short, 'doc_date', v_doc.receive_date, 'entry_id', v_entry, 'shortage_entry_id', v_sentry,
+                         'self_approved', v_self));
+  else
+    select e.id into v_entry from public.journal_entries e
+     where e.company_id = p_company_id and e.source_type = 'stock_transfer_receive' and e.source_id = v_doc.id;
+    select e.id into v_sentry from public.journal_entries e
+     where e.company_id = p_company_id and e.source_type = 'stock_transfer_shortage' and e.source_id = v_doc.id;
+    v_short := exists (select 1 from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id and l.qty_received < l.qty);
+  end if;
+
+  return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', 'received', 'shortage', v_short, 'doc_date', v_doc.doc_date, 'receive_date', v_doc.receive_date,
+    'entry_id', v_entry, 'shortage_entry_id', v_sentry,
+    'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'qty_sent', l.qty, 'qty_received', l.qty_received,
+                                                           'qty_short', l.qty - l.qty_received) order by l.line_no), '[]'::jsonb)
+                from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id),
+    'warnings', case when v_replay then '[]'::jsonb else v_warn end)
+    || case when v_replay then jsonb_build_object('replayed', true) else '{}'::jsonb end;
+end $mz12_transfer_receive$;
+
+-- ================================================================ stock_transfer_cancel (O32; latest earlier body: 20261218000007)
+-- Added: cancelling a SENT transfer (it brings the goods back, dated today) is refused when today is before the send date (doc_date/before_send, only
+-- reachable through a clock or time-zone change) and when today's period is closed (PERIOD_CLOSED, now also for a transfer with no value).
+create or replace function public.stock_transfer_cancel(p_company_id uuid, p_transfer_id uuid, p_reason text default null)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_reason text;
+  v_pre public.stock_transfers%rowtype;
+  v_doc public.stock_transfers%rowtype;
+  v_status text;
+  v_was_sent boolean;
+  v_items uuid[];
+  v_transit uuid;
+  v_tz text;
+  v_date date;
+  v_at timestamptz := now();
+  r record;
+  v_in jsonb;
+  v_w jsonb;
+  v_warn jsonb := '[]'::jsonb;
+  v_back jsonb := '{}'::jsonb;
+  v_lines jsonb := '[]'::jsonb;
+  v_amt numeric;
+  v_entry uuid;
+begin
+  perform private.authorize(p_company_id, 'inventory.transfer');
+  v_reason := nullif(regexp_replace(coalesce(p_reason, ''), '^[[:space:] ]+|[[:space:] ]+$', '', 'g'), '');
+  if char_length(v_reason) > 400 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'reason', 'code', 'invalid')))::text;
+  end if;
+  select * into v_pre from public.stock_transfers t where t.company_id = p_company_id and t.id = p_transfer_id;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  perform private.authorize(p_company_id, 'inventory.transfer', v_pre.source_branch_id);
+
+  update public.stock_transfers t
+     set status = 'cancelled', cancelled_at = now(), cancelled_by = auth.uid(), cancel_reason = v_reason, updated_at = now(), updated_by = auth.uid()
+   where t.company_id = p_company_id and t.id = p_transfer_id and t.status in ('draft', 'sent')
+  returning * into v_doc;
+  if not found then
+    select t.status into v_status from public.stock_transfers t where t.company_id = p_company_id and t.id = p_transfer_id;
+    raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_status)::text;
+  end if;
+  -- final fix wave (I-2): the scope is judged again on the row as updated (locked): a concurrent save may have moved the draft's source
+  -- to another branch; a refusal rolls the update back
+  if v_doc.source_branch_id <> v_pre.source_branch_id then
+    perform private.authorize(p_company_id, 'inventory.transfer', v_doc.source_branch_id);
+  end if;
+  v_was_sent := v_doc.sent_at is not null;
+
+  if v_was_sent then
+    select array_agg(distinct l.item_id) into v_items from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id;
+    perform private.lock_items(v_items);
+    select w.id into v_transit from public.warehouses w where w.company_id = p_company_id and w.kind = 'transit';
+    select c.timezone into v_tz from public.companies c where c.id = p_company_id;
+    v_date := (v_at at time zone v_tz)::date;
+    -- O32: a cancel is dated today and never before the send date; its period must be open
+    if v_date < v_doc.doc_date then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'doc_date', 'code', 'before_send')))::text;
+    end if;
+    perform private.assert_period_open(p_company_id, v_date);
+    for r in select l.*, k.cost_amount as x from public.stock_transfer_lines l
+               left join public.stock_transfer_line_costs k on k.company_id = l.company_id and k.line_id = l.id
+              where l.company_id = p_company_id and l.transfer_id = v_doc.id
+              order by l.item_id, l.batch_id nulls first, l.line_no loop
+      perform private.apply_stock_move(p_company_id, v_doc.source_branch_id, v_transit, r.item_id, r.batch_id, - r.base_qty, null,
+                'transfer_out', 'stock_transfer_cancel', v_doc.id, r.id, v_at);
+      v_in := private.apply_stock_move(p_company_id, v_doc.source_branch_id, v_doc.source_warehouse_id, r.item_id, r.batch_id, r.base_qty, null,
+                'transfer_in', 'stock_transfer_cancel', v_doc.id, r.id, v_at, coalesce(r.x, 0));
+      for v_w in select w from jsonb_array_elements(v_in -> 'warnings') w loop
+        v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
+      end loop;
+      v_back := v_back || jsonb_build_object(r.line_no::text, (v_in ->> 'cost_amount')::numeric);
+    end loop;
+    for r in select l.line_no from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id order by l.line_no loop
+      v_amt := (v_back ->> r.line_no::text)::numeric;
+      if v_amt > 0 then
+        v_lines := v_lines || jsonb_build_array(
+          jsonb_build_object('account_key', 'inventory', 'branch_id', v_doc.source_branch_id, 'debit', v_amt, 'memo', 'سطر ' || r.line_no),
+          jsonb_build_object('account_key', 'goods_in_transit', 'branch_id', v_doc.source_branch_id, 'credit', v_amt, 'memo', 'سطر ' || r.line_no));
+      end if;
+    end loop;
+    if jsonb_array_length(v_lines) > 0 then
+      v_entry := private.post_journal(p_company_id, v_doc.source_branch_id, v_date, 'stock_transfer_cancel', v_doc.id,
+                   'تحويل مخزني — إلغاء ' || v_doc.number, v_lines);
+    end if;
+  end if;
+
+  perform private.audit_event(p_company_id, 'stock_transfer_cancel', 'stock_transfers', v_doc.id, v_doc.number,
+    jsonb_build_object('was_sent', v_was_sent, 'reason', v_reason, 'entry_id', v_entry));
+  return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', 'cancelled', 'was_sent', v_was_sent, 'entry_id', v_entry,
+                            'warnings', v_warn);
+end $$;
+
+-- ================================================================ report_goods_in_transit (O32; latest earlier body: 20261218000011)
+-- Added: the business date: days_in_transit = today - the send date (doc_date), rows ordered by (doc_date, sent_at, id), and each row carries doc_date next to
+-- sent_at (the real timestamp). Everything else is the earlier body.
+create or replace function public.report_goods_in_transit(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql security definer set search_path = '' set statement_timeout = '15s'
+as $$
+declare
+  v_member uuid;
+  v_a record;
+  v_tr jsonb;
+  v_trunc boolean;
+  v_items jsonb;
+begin
+  v_member := private.authorize(p_company_id, null, null, false);
+  select * into v_a from private.inv_report_args(p_company_id, v_member, p_filters, 'tr');
+
+  select coalesce(jsonb_agg(x.j order by x.ord) filter (where x.ord <= v_a.o_limit), '[]'::jsonb), count(*) > v_a.o_limit
+    into v_tr, v_trunc
+    from (
+      select t.id, row_number() over (order by t.doc_date, t.sent_at, t.id) as ord,
+             jsonb_build_object('id', t.id, 'number', t.number, 'source_warehouse_code', sw.code, 'dest_warehouse_code', dw.code,
+               'doc_date', t.doc_date, 'sent_at', t.sent_at, 'days_in_transit', v_a.o_today - t.doc_date,
+               'lines', (select coalesce(jsonb_agg(jsonb_build_object('code', i.code, 'name_ar', i.name_ar, 'batch_no', b.batch_no,
+                                                                      'base_qty', l.base_qty::numeric(20, 6)) order by l.line_no), '[]'::jsonb)
+                           from public.stock_transfer_lines l
+                           join public.items i on i.company_id = l.company_id and i.id = l.item_id
+                           left join public.batches b on b.company_id = l.company_id and b.item_id = l.item_id and b.id = l.batch_id
+                          where l.company_id = t.company_id and l.transfer_id = t.id)) as j
+        from public.stock_transfers t
+        join public.warehouses sw on sw.company_id = t.company_id and sw.id = t.source_warehouse_id
+        join public.warehouses dw on dw.company_id = t.company_id and dw.id = t.dest_warehouse_id
+       where t.company_id = p_company_id and t.status = 'sent'
+         and (t.source_branch_id = any (v_a.o_branches) or t.dest_branch_id = any (v_a.o_branches))
+         and (v_a.o_req_wh is null or cardinality(v_a.o_req_wh) = 0
+              or t.source_warehouse_id = any (v_a.o_req_wh) or t.dest_warehouse_id = any (v_a.o_req_wh))
+       order by t.doc_date, t.sent_at, t.id
+       limit v_a.o_limit + 1) x;
+
+  select coalesce(jsonb_agg(jsonb_build_object('code', s.code, 'name_ar', s.name_ar, 'qty', s.q::numeric(20, 6)) order by s.code), '[]'::jsonb)
+    into v_items
+    from (select i.code, i.name_ar, sum(l.base_qty) as q
+            from public.stock_transfers t
+            join public.stock_transfer_lines l on l.company_id = t.company_id and l.transfer_id = t.id
+            join public.items i on i.company_id = l.company_id and i.id = l.item_id
+           where t.company_id = p_company_id and t.status = 'sent'
+             and (t.source_branch_id = any (v_a.o_branches) or t.dest_branch_id = any (v_a.o_branches))
+             and (v_a.o_req_wh is null or cardinality(v_a.o_req_wh) = 0
+                  or t.source_warehouse_id = any (v_a.o_req_wh) or t.dest_warehouse_id = any (v_a.o_req_wh))
+           group by i.id) s;
+
+  return jsonb_build_object('transfers', v_tr, 'items', v_items, 'truncated', v_trunc);
+end $$;
+
 -- ================================================================ stock_adjustment_reverse (S13; latest earlier body: 20261218000010)
--- Same signature and grants. Added: a reversal into a stopped warehouse is refused early with VALIDATION_FAILED {field:'warehouse_id', code:'inactive', warehouse_id}.
+-- Same signature and grants. Added: a reversal into a stopped warehouse is refused early with VALIDATION_FAILED {field:'warehouse_id', code:'inactive', warehouse_id};
+-- (O32) the reversal document is dated today (doc_date, returned) and is refused when today is before the original's date (doc_date/before_original).
 create or replace function public.stock_adjustment_reverse(p_company_id uuid, p_adjustment_id uuid, p_reason text, p_approval jsonb default null, p_request_id uuid default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -2785,10 +4360,17 @@ begin
     perform set_config('mizan.approver_id', v_approver::text, true);
 
     -- -------------------------------------------------------------- the reversal document (the number's sequence row), its lines, the items ascending
-    insert into public.stock_adjustments (company_id, number, kind, status, warehouse_id, branch_id, reason, note, makers, reverse_request_id, reverses_id,
+    -- O32: a reversal is dated today and never before the original's date
+    select c.timezone into v_tz from public.companies c where c.id = p_company_id;
+    v_date := (v_at at time zone coalesce(v_tz, 'Africa/Khartoum'))::date;
+    if v_date < v_orig.doc_date then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'doc_date', 'code', 'before_original')))::text;
+    end if;
+    insert into public.stock_adjustments (company_id, number, kind, status, warehouse_id, branch_id, reason, note, doc_date, makers, reverse_request_id, reverses_id,
                                           posted_at, posted_by, approved_by, self_approved, created_by, updated_by)
     values (p_company_id, private.next_number(p_company_id, v_orig.branch_id, 'adr'), 'reversal', 'posted', v_orig.warehouse_id, v_orig.branch_id, v_orig.reason,
-            v_reason, array[v_uid], p_request_id, v_orig.id, v_at, v_uid, v_approver, v_self, v_uid, v_uid)
+            v_reason, v_date, array[v_uid], p_request_id, v_orig.id, v_at, v_uid, v_approver, v_self, v_uid, v_uid)
     returning * into v_doc;
     insert into public.stock_adjustment_lines (company_id, adjustment_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, reason, note)
     select l.company_id, v_doc.id, l.line_no, l.item_id, l.batch_id, l.unit_id, l.factor, l.qty, l.base_qty, l.reason, l.note
@@ -2796,8 +4378,6 @@ begin
 
     select array_agg(distinct l.item_id) into v_items from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id;
     perform private.lock_items(v_items);
-    select c.timezone into v_tz from public.companies c where c.id = p_company_id;
-    v_date := (v_at at time zone coalesce(v_tz, 'Africa/Khartoum'))::date;
     perform private.assert_period_open(p_company_id, v_date);
 
     for r in select l.*, k.cost_amount as x
@@ -2836,7 +4416,7 @@ begin
       raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', 'reversed')::text;
     end if;
     perform private.audit_event(p_company_id, 'stock_adjustment_reverse', 'stock_adjustments', v_doc.id, v_doc.number,
-      jsonb_build_object('reverses_id', v_orig.id, 'lines', (select count(*) from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
+      jsonb_build_object('reverses_id', v_orig.id, 'doc_date', v_doc.doc_date, 'lines', (select count(*) from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
                          'entry_id', v_entry, 'approved_by_member', v_approver, 'self_approved', v_self, 'posted_by_user', v_orig.posted_by));
   else
     select e.id into v_entry from public.journal_entries e
@@ -2844,7 +4424,7 @@ begin
   end if;
 
   return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'kind', v_doc.kind, 'reverses_id', v_doc.reverses_id,
-    'warehouse_id', v_doc.warehouse_id, 'reason', v_doc.reason, 'entry_id', v_entry, 'created', not v_replay,
+    'warehouse_id', v_doc.warehouse_id, 'reason', v_doc.reason, 'doc_date', v_doc.doc_date, 'entry_id', v_entry, 'created', not v_replay,
     'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'line_no', l.line_no, 'item_id', l.item_id, 'batch_id', l.batch_id,
                                                            'unit_id', l.unit_id, 'qty', l.qty, 'base_qty', l.base_qty, 'reason', l.reason) order by l.line_no), '[]'::jsonb)
                 from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),

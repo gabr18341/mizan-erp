@@ -518,6 +518,14 @@ begin
     raise exception 'upgrade: every branch with an active normal warehouse must have exactly one default sales warehouse';
   end if;
 
+  -- O32: every posted write-off, sent transfer and received transfer carries its business date (the migration backfills the company-time date of the real timestamp)
+  if exists (select 1 from public.stock_adjustments a where a.posted_at is not null and a.doc_date is null)
+     or exists (select 1 from public.stock_transfers t where t.sent_at is not null and t.doc_date is null)
+     or exists (select 1 from public.stock_transfers t where (t.received_at is null) <> (t.receive_date is null) or t.receive_date < t.doc_date)
+     or exists (select 1 from public.stock_vouchers v where v.status = 'posted' and v.doc_date is null) then
+    raise exception 'upgrade: a posted stock document has no document date';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
