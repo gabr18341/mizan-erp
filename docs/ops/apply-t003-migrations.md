@@ -178,7 +178,7 @@ Stop if any answer differs from what is written next to it, and find out why fir
      `my_effective_permissions` (from 12) and the new screens need 01..12.
    Onboarding during the apply is safe: each later file backfills what an earlier onboarding version did not set.
 
-Repo file md5s at the commit being applied, `afe68c6` (produced with `md5sum supabase/migrations/202612180000*.sql`; the block's md5 is of the
+Repo file md5s at the commit being applied (computed at `afe68c6`; no migration file changes after it in the final fix wave) (produced with `md5sum supabase/migrations/202612180000*.sql`; the block's md5 is of the
 restored text, which equals the file byte for byte; recompute if the commit differs):
 
 | file | md5 |
