@@ -16,12 +16,12 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { VoucherDirection, VoucherReason } from "@/types/voucher";
 import type { WarehouseOption } from "@/types/stock";
 import { saveVoucherAction } from "../../actions";
-import { DocDateField, useCompanyToday } from "./DocDateField";
+import { DocDateField } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, previewSaved, useIntentKey } from "./doc-client";
-import { docDatePayload } from "./doc-date";
-import { useOwnSave, useReportDraft } from "./DraftScope";
+import { docDatePayload, withoutDateError } from "./doc-date";
+import { useDateRefusal, useOwnSave, useReportDraft } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 import { useVoucherErrors } from "./voucher-client";
@@ -37,8 +37,10 @@ export type VoucherDraftValues = { id?: string; warehouseId: string; reasonId: s
  * the voucher date (today by default, a past day allowed, O32), note and lines. A draft moves nothing; stock, cost and the reason's account are judged when it is posted. The unit-cost column of a
  * receipt exists only for a member who holds inventory.cost.view (`costVisible`): without it no cost is rendered, read or sent.
  */
-export function VoucherEditor({ companyId, direction, warehouses, reasons, fractions, branchNames, initial, canSave, costVisible, costLabels, preview }: {
-  companyId: string; direction: VoucherDirection; warehouses: WarehouseOption[]; reasons: VoucherReason[]; fractions: Record<string, boolean>; branchNames: Record<string, string>;
+export function VoucherEditor({ companyId, today, direction, warehouses, reasons, fractions, branchNames, initial, canSave, costVisible, costLabels, preview }: {
+  companyId: string;
+  /** The company's day as the server computed it for this render (never the device's clock). */
+  today: string; direction: VoucherDirection; warehouses: WarehouseOption[]; reasons: VoucherReason[]; fractions: Record<string, boolean>; branchNames: Record<string, string>;
   initial: VoucherDraftValues; canSave: boolean; costVisible: boolean; costLabels?: VoucherCostLabels;
   /** Design previews: problems / errors to show at once, `saveAs` answers a save «saved» instead of calling the server. */
   preview?: { problems?: Record<string, LineProblem>; errors?: VoucherErrors; saveAs?: string; stallMs?: number };
@@ -60,7 +62,7 @@ export function VoucherEditor({ companyId, direction, warehouses, reasons, fract
   const own = useOwnSave(busy, pickerRef);
   const wh = warehouses.find((w) => w.id === v.warehouseId);
   const reason = reasons.find((r) => r.id === v.reasonId);
-  const today = useCompanyToday();
+  const refusal = useDateRefusal();
   const sigOpts = { direction, costVisible, today };
   const savedSig = voucherSignature(initial, initial.lines, sigOpts);
   useReportDraft(initial.id ? voucherSignature(v, v.lines, sigOpts) : savedSig, savedSig);
@@ -118,7 +120,7 @@ export function VoucherEditor({ companyId, direction, warehouses, reasons, fract
           </Columns>
           {reasons.filter((r) => r.isActive).length === 0 ? <Alert tone="warning">{t("noReasons")}</Alert> : null}
           {unusable ? <Alert tone="warning">{t("reasonUnusableHint")}</Alert> : null}
-          <DocDateField label={t("docDate")} value={v.docDate} onChange={(docDate) => setV((cur) => ({ ...cur, docDate }))} disabled={!canSave || busy} error={errors.fields.doc_date} />
+          <DocDateField label={t("docDate")} value={v.docDate} today={today} onChange={(docDate) => { setV((cur) => ({ ...cur, docDate })); setErrors(withoutDateError); refusal.clear(); }} disabled={!canSave || busy} error={errors.fields.doc_date ?? refusal.text} />
           <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave || busy} error={errors.fields.note}
             onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />
           <Text variant="meta">{t("postingDay")}</Text>

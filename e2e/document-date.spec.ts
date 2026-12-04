@@ -201,6 +201,113 @@ test.describe("lists show the document date, with when it was made beside it", (
   });
 });
 
+const COUNT_SENTENCE = (item: string) => new RegExp(`«${item}»: جُرد في هذا المخزن بالجرد CNT-MAIN-000007 بتاريخ 01/12/2026، فلا يُقبل مستند بهذا التاريخ أو قبله — اختر 02/12/2026 أو ما بعده`);
+
+test.describe("the company's day comes from the server, never from the device's clock", () => {
+  for (const [name, shift] of [["a phone one day ahead", 1], ["a phone one day behind", -1]] as const) {
+    test(`${name}: the field still fills itself with the company's day and refuses the day after it`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date(Date.now() + shift * 86_400_000));
+      await page.goto(`${P}/issue-voucher-new?filled=1`);
+      const field = await dateField(page, "تاريخ الإذن");
+      // a day after the COMPANY's today is refused with the company's day named, whatever the phone thinks
+      await field.fill("01/01/2099");
+      await field.blur();
+      await expect(page.getByText(`التاريخ لا يكون بعد ${today()}`)).toBeVisible();
+    });
+  }
+});
+
+test.describe("a refusal of the date stays only while the date is the one refused", () => {
+  for (const [name, url, label] of [
+    ["voucher", `${P}/issue-voucher-new?error=date`, "تاريخ الإذن"],
+    ["write-off", `${P}/write-off-new?error=date`, "تاريخ الإتلاف"],
+    ["transfer", `${P}/transfer-new?error=date`, "تاريخ الإرسال"],
+  ] as const) {
+    test(`${name}: changing the date removes the old sentence`, async ({ page }) => {
+      await page.goto(url);
+      const sentence = page.getByText("لا يُقبل تاريخ في المستقبل — اختر اليوم أو يوماً سابقاً");
+      await expect(sentence.first()).toBeVisible();
+      const field = page.getByLabel(label, { exact: true });
+      await hydrated(field);
+      await field.fill("26/11/2026");
+      await expect(sentence).toHaveCount(0);
+    });
+  }
+});
+
+test.describe("a date that clashes with a posted count or an opening balance (O33): said on the date, naming the item, the count and the first allowed day", () => {
+  test("voucher post: the dialog says it, the open editor's date field says it too, and changing the date clears the field", async ({ page }) => {
+    await page.goto(`${P}/issue-voucher-draft?dated=1&error=count`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("CNT-MAIN-000007");
+    await expect(dialog.getByText(COUNT_SENTENCE("سكر الأمل 1 كيلو"))).toBeVisible();
+    expect(await page.locator("body").innerText()).not.toMatch(/before_count|doc_date|VALIDATION_FAILED|voucher\.internal/);
+    // the editor behind marks its date field with the same sentence
+    await expect(page.getByText(COUNT_SENTENCE("سكر الأمل 1 كيلو"))).toHaveCount(2);
+    await dialog.getByRole("button", { name: "عُد" }).first().click();
+    const field = page.getByLabel("تاريخ الإذن", { exact: true });
+    await hydrated(field);
+    await field.fill("02/12/2026");
+    // the field's own copy is gone; what stays is the actions' banner, which belongs to the stored draft until it is saved again
+    await expect(page.getByText(COUNT_SENTENCE("سكر الأمل 1 كيلو")).filter({ visible: true })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "رحّل إذن الصرف" })).toBeDisabled();
+  });
+  test("voucher post: before the item's opening balance names the opening date", async ({ page }) => {
+    await page.goto(`${P}/issue-voucher-draft?dated=1&error=opening`);
+    await expect(page.getByRole("dialog")).toContainText("رصيده الافتتاحي في هذا المخزن بتاريخ 01/01/2026");
+    await expect(page.getByRole("dialog")).toContainText("لبن بودرة");
+  });
+  test("a date before the company's first fiscal year is refused on the field", async ({ page }) => {
+    await page.goto(`${P}/issue-voucher-new?error=nofiscal`);
+    await expect(page.getByText("لا توجد سنة مالية لهذا التاريخ — اختر تاريخاً أحدث").first()).toBeVisible();
+  });
+  test("transfer send: the dialog and the editor's date field", async ({ page }) => {
+    await page.goto(`${P}/transfer-draft?dated=1&sendFail=count`);
+    await clickHydrated(page.getByRole("button", { name: "أرسل التحويل" }));
+    await page.getByRole("dialog").getByRole("button", { name: "أرسل التحويل" }).click();
+    await expect(page.getByRole("dialog")).toContainText("CNT-MAIN-000007");
+    await expect(page.getByRole("dialog")).toContainText("02/12/2026");
+    await expect(page.getByText(/CNT-MAIN-000007/)).toHaveCount(2);
+  });
+  test("write-off post: the dialog and the editor's date field", async ({ page }) => {
+    await page.goto(`${P}/write-off-draft?dated=1&postFail=count`);
+    await clickHydrated(page.getByRole("button", { name: "نفّذ الإتلاف" }));
+    await page.getByRole("dialog").getByRole("button", { name: "نفّذ الإتلاف" }).click();
+    await expect(page.getByRole("dialog")).toContainText("CNT-MAIN-000007");
+    await expect(page.getByText(/CNT-MAIN-000007/)).toHaveCount(2);
+  });
+  test("receive: said once, on the receive date field", async ({ page }) => {
+    await page.goto(`${P}/transfer-receive?refused=count`);
+    await dateField(page, "تاريخ الاستلام").catch(() => undefined);
+    await clickHydrated(page.getByRole("button", { name: "كل السطور وصلت كاملة" }));
+    await page.getByRole("button", { name: "استلم التحويل" }).click();
+    await expect(page.getByText(/CNT-MAIN-000007/)).toHaveCount(1);
+    await expect(page.getByText(/02\/12\/2026 أو ما بعده/)).toBeVisible();
+  });
+});
+
+test.describe("the receive dialog keeps the «not before the send date» hint beside the past-date hint", () => {
+  test("both are shown for a past receive day", async ({ page }) => {
+    await page.goto(`${P}/transfer-receive?receiveDate=past`);
+    await expect(page.getByText(PAST_HINT)).toBeVisible();
+    await expect(page.getByText(/لا يسبق تاريخ الإرسال \(01\/12\/2026\)/)).toBeVisible();
+  });
+});
+
+test.describe("print: transfers and write-offs carry their document date", () => {
+  for (const [name, url, texts] of [
+    ["a received transfer", `${P}/transfer-received`, ["تاريخ الإرسال", "01/12/2026"]],
+    ["a posted write-off", `${P}/write-off-posted`, ["تاريخ المستند", "26/11/2026"]],
+    ["a sent transfer", `${P}/transfer-draft?dated=1`, ["تاريخ الإرسال"]],
+  ] as const) {
+    test(`${name}: the header with the date is visible when printing`, async ({ page }) => {
+      await page.goto(url);
+      await page.emulateMedia({ media: "print" });
+      for (const t of texts) await expect(page.locator("main").first().getByText(t, { exact: false }).first()).toBeVisible();
+    });
+  }
+});
+
 // Screenshots for review: both sizes, prefix 12-.
 test.describe("document date: screenshots", () => {
   const SHOTS: [string, string][] = [
@@ -212,6 +319,9 @@ test.describe("document date: screenshots", () => {
     ["12-write-off-past-date", `${P}/write-off-new?dated=1`],
     ["12-transfer-past-date", `${P}/transfer-new?dated=1`],
     ["12-lists-voucher-date", `${P}/issue-vouchers`],
+    ["13-voucher-post-refused-before-count", `${P}/issue-voucher-draft?dated=1&error=count`],
+    ["13-voucher-post-refused-before-opening", `${P}/issue-voucher-draft?dated=1&error=opening`],
+    ["13-transfer-receive-refused-before-count", `${P}/transfer-receive?refused=count`],
   ];
   for (const [size, viewport] of Object.entries(SIZES)) {
     for (const [name, url] of SHOTS) {
@@ -220,6 +330,11 @@ test.describe("document date: screenshots", () => {
         await page.setViewportSize(viewport);
         await page.goto(url);
         await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+        if (name === "13-transfer-receive-refused-before-count") {
+          await clickHydrated(page.getByRole("button", { name: "كل السطور وصلت كاملة" }));
+          await page.getByRole("button", { name: "استلم التحويل" }).click();
+          await expect(page.getByText(/CNT-MAIN-000007/)).toBeVisible();
+        }
         if (name === "12-transfer-receive-closed-period") {
           await clickHydrated(page.getByRole("button", { name: "كل السطور وصلت كاملة" }));
           await page.getByRole("button", { name: "استلم التحويل" }).click();

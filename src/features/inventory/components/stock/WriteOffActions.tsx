@@ -18,7 +18,7 @@ import type { ApproverOption, Me } from "@/types/stock";
 import { cancelAdjustmentAction, postAdjustmentAction, reverseAdjustmentAction } from "../../actions";
 import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
 import { approvalRefusal, postPath, reversePath, writeOffContext } from "./stock-model";
-import { useDraftDirty } from "./DraftScope";
+import { useDraftDirty, useReportDateRefusal } from "./DraftScope";
 import { isolated } from "./stock-format";
 
 const StockApproval = dynamic(() => import("./StockApproval").then((m) => m.StockApproval), { ssr: false });
@@ -32,15 +32,17 @@ const isStale = (r: ActionResult<unknown>) =>
  * version shown with the lines (post-v<n>). A refusal because the draft changed reloads the page and asks again; a token is never
  * retried with another version.
  */
-export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, approvers, warehouse, reverseLink, summary, preview }: {
+export function WriteOffActions({ companyId, lineItems, doc, me, canDraft, canAdjust, approvers, warehouse, reverseLink, summary, preview }: {
   companyId: string;
+  /** The item names of the stored lines in order (line 1 first), for the date refusals that name an item. */
+  lineItems: string[];
   doc: { id: string; number: string; kind: "write_off" | "reversal"; status: "draft" | "posted" | "cancelled" | "reversed"; version: number; makers: string[]; postedBy: string | null; approvedBy: string | null };
   me: Me | null; canDraft: boolean; canAdjust: boolean; approvers: ApproverOption[]; warehouse: string;
   /** Where the reversal document will be: `${prefix}<id>` carrying the current branch. */
   reverseLink: { prefix: string; branch: string | null };
   /** The lines as shown, for the approver. */
   summary: ReactNode;
-  preview?: { approval?: "post" | "reverse"; stale?: boolean; replayed?: boolean };
+  preview?: { approval?: "post" | "reverse"; stale?: boolean; replayed?: boolean; /** design previews: the answer to a post (a refusal of its date) */ failPost?: ActionResult<never> };
 }) {
   const t = useTranslations("inventory.stock.writeOffs");
   const tc = useTranslations("inventory.stock.common");
@@ -48,6 +50,7 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
   const ui = useUiMessages();
   const router = useRouter();
   const docErrors = useDocErrors();
+  const reportDateRefusal = useReportDateRefusal();
   const postIntent = useIntentKey();
   const reverseIntent = useIntentKey();
   const [dialog, setDialog] = useState<"post" | "reverse" | "cancel" | null>(null);
@@ -66,8 +69,9 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
   /** Runs the post or the reversal; returns an error sentence for the dialog, or null. */
   async function run(kind: "post" | "reverse", token?: string): Promise<string | null> {
     setPending(true); setError(null);
+    if (kind === "post") reportDateRefusal(null);
     try {
-      const res = await (kind === "post"
+      const res = await (kind === "post" && preview?.failPost ? Promise.resolve(preview.failPost) : kind === "post"
         ? postAdjustmentAction({ companyId, adjustmentId: doc.id, version: doc.version, requestId: postIntent.get(), approvalToken: token })
         : reverseAdjustmentAction({ companyId, adjustmentId: doc.id, reason, requestId: reverseIntent.get(), approvalToken: token })).catch(() => undefined);
       if (!res) return docErrors(undefined, true).form;
@@ -80,7 +84,10 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
         if (res.code === "APPROVAL_REQUIRED" && !token) { setDialog(null); setApproval(kind); return null; }
         const why = token ? approvalRefusal(res, "token") : null;
         if (why === "notAllowed" || why === "expired") return ta(`refusal.${why}`);
-        return docErrors(res).form;
+        // the post is judged on the draft's date: its refusals name the date, which the open editor marks too
+        const e = docErrors(res, false, kind === "post" ? { dateEditable: true, lineItem: (n) => lineItems[n - 1] ?? "" } : undefined);
+        if (kind === "post") reportDateRefusal(e.fields.doc_date ?? null);
+        return e.form;
       }
       (kind === "post" ? postIntent : reverseIntent).reset();
       setDialog(null); setApproval(null); setNotice(null);

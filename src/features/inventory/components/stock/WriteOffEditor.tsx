@@ -16,14 +16,14 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { AdjustmentReason, WarehouseOption } from "@/types/stock";
 import { ADJUSTMENT_REASONS } from "@/types/stock";
 import { saveAdjustmentAction } from "../../actions";
-import { DocDateField, useCompanyToday } from "./DocDateField";
+import { DocDateField } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from "./doc-client";
 import type { DocErrors } from "./doc-client";
-import { docDatePayload } from "./doc-date";
+import { docDatePayload, withoutDateError } from "./doc-date";
 import { docSignature, linePayloads, writeOffHead } from "./stock-model";
-import { useOwnSave, useReportDraft } from "./DraftScope";
+import { useDateRefusal, useOwnSave, useReportDraft } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 
@@ -35,8 +35,10 @@ export type WriteOffDraftValues = { id?: string; warehouseId: string; reason: Ad
  * day allowed, O32), note, lines. A draft moves nothing and
  * stock is not checked until it is carried out. Each save that changes the content makes a new version (an approval covers one version).
  */
-export function WriteOffEditor({ companyId, warehouses, fractions, branchNames, initial, canSave, preview }: {
-  companyId: string; warehouses: WarehouseOption[]; fractions: Record<string, boolean>; branchNames: Record<string, string>; initial: WriteOffDraftValues; canSave: boolean;
+export function WriteOffEditor({ companyId, today, warehouses, fractions, branchNames, initial, canSave, preview }: {
+  companyId: string;
+  /** The company's day as the server computed it for this render (never the device's clock). */
+  today: string; warehouses: WarehouseOption[]; fractions: Record<string, boolean>; branchNames: Record<string, string>; initial: WriteOffDraftValues; canSave: boolean;
   /** Design previews: `saveAs` answers a save «saved» (PREVIEW_SAVE_MS later) with this number instead of calling the server;
    *  `stallMs` shortens the stall time of the re-read. */
   preview?: { problems?: Record<string, LineProblem>; errors?: DocErrors; saveAs?: string; stallMs?: number };
@@ -62,11 +64,13 @@ export function WriteOffEditor({ companyId, warehouses, fractions, branchNames, 
   // the confirmation, the focus and the scroll to it outlast the remount (R3-1, round 3 minor 1, M4-1)
   const own = useOwnSave(busy, pickerRef);
   const wh = warehouses.find((w) => w.id === v.warehouseId);
-  const today = useCompanyToday();
+  const refusal = useDateRefusal();
   const head = (x: WriteOffDraftValues) => writeOffHead(x, today);
   const savedSig = docSignature(head(initial), initial.lines);
   // a new document has nothing stored yet: nothing to compare
   useReportDraft(initial.id ? docSignature(head(v), v.lines) : savedSig, savedSig);
+
+  const lineItem = (n: number) => v.lines[n - 1]?.itemLabel ?? "";
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -86,7 +90,7 @@ export function WriteOffEditor({ companyId, warehouses, fractions, branchNames, 
       if (!res) { setErrors(docErrors(undefined, true)); return; }
       if (!res.ok) {
         if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict") }); return; }
-        setErrors(docErrors(res)); return;
+        setErrors(docErrors(res, false, { dateEditable: true, lineItem })); return;
       }
       setErrors(NO_ERRORS);
       intent.reset();
@@ -109,7 +113,7 @@ export function WriteOffEditor({ companyId, warehouses, fractions, branchNames, 
             <Select label={t("reason")} value={v.reason} disabled={!canSave || busy} error={errors.fields.reason} onChange={(e) => setV((cur) => ({ ...cur, reason: e.target.value as AdjustmentReason }))}
               options={ADJUSTMENT_REASONS.map((r) => ({ value: r, label: t(`reasons.${r}`) }))} />
           </Columns>
-          <DocDateField label={t("docDate")} value={v.docDate} onChange={(docDate) => setV((cur) => ({ ...cur, docDate }))} disabled={!canSave || busy} error={errors.fields.doc_date} />
+          <DocDateField label={t("docDate")} value={v.docDate} today={today} onChange={(docDate) => { setV((cur) => ({ ...cur, docDate })); setErrors(withoutDateError); refusal.clear(); }} disabled={!canSave || busy} error={errors.fields.doc_date ?? refusal.text} />
           <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave || busy} error={errors.fields.note}
             hint={v.reason === "other" ? t("otherNote") : undefined} onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />
         </Stack>

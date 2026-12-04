@@ -12,7 +12,7 @@ import type { LookupItem } from "@/types/inventory";
 import type { ItemStock } from "@/types/stock";
 import { fetchLookup } from "../lookup-client";
 import { docErrorsOf } from "./doc-errors";
-import type { DocErrors, FieldErr } from "./doc-errors";
+import type { DocErrorOpts, DocErrors, FieldErr } from "./doc-errors";
 
 export { NO_ERRORS, valuesOf } from "./doc-errors";
 export type { DocErrors } from "./doc-errors";
@@ -20,7 +20,7 @@ export type { DocErrors } from "./doc-errors";
 /** The hook form: the `errors` translator of the page's locale. */
 export function useDocErrors() {
   const te = useTranslations("errors");
-  return (result: ActionResult<unknown> | undefined | null, network?: boolean): DocErrors => docErrorsOf(te, result, network);
+  return (result: ActionResult<unknown> | undefined | null, network?: boolean, opts?: DocErrorOpts): DocErrors => docErrorsOf(te, result, network, opts);
 }
 
 /** True when the failure is the server's "this request id was used for different content". */

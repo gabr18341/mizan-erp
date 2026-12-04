@@ -25,7 +25,7 @@ export function canOpen(shell: ShellData, area: Area): boolean {
 export async function stockCtx(companyId: string, sp: Sp, area: Area): Promise<{ shell: ShellData; ctx: StockCtx } | null> {
   const shell = await getShell(companyId);
   if (!shell || !canOpen(shell, area)) return null;
-  const [me, locale, units] = await Promise.all([stockService.me(companyId), getLocale(), inventoryService.listUnits(companyId)]);
+  const [me, locale, units, day] = await Promise.all([stockService.me(companyId), getLocale(), inventoryService.listUnits(companyId), stockService.companyDay(companyId)]);
   const c = shell.can;
   return {
     shell,
@@ -35,6 +35,7 @@ export async function stockCtx(companyId: string, sp: Sp, area: Area): Promise<{
       accessible: new Set(shell.branches.filter((b) => b.isActive).map((b) => b.id)),
       can: { transfer: c.stockTransfer, count: c.stockCount, countPost: c.stockCountPost, adjust: c.stockAdjust, opening: c.stockOpening, costView: c.costView, voucher: c.stockVoucher, voucherPost: c.stockVoucherPost },
       fractions: Object.fromEntries(units.map((u) => [u.id, u.allowsFractions])),
+      timezone: day.timezone, today: day.today,
     },
   };
 }

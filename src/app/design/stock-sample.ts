@@ -2,6 +2,7 @@ import type { StockCtx } from "@/features/inventory/components/stock/views-commo
 import type {
   AdjustmentDetail, AdjustmentRow, ApproverOption, CountDetail, CountRow, DocNames, OpeningDetail, OpeningRow, TransferDetail, TransferRow, WarehouseOption,
 } from "@/types/stock";
+import { todayIso } from "@/lib/date/dates";
 import { CAT, U } from "./inventory-sample";
 import { sampleShell } from "./sample";
 
@@ -50,13 +51,16 @@ export const sampleApprovers: ApproverOption[] = [
 const branchNames = Object.fromEntries(sampleShell.branches.map((b) => [b.id, b.nameAr]));
 /** O22: piece and carton are whole numbers, kilo takes 3 decimals. */
 export const sampleFractions: Record<string, boolean> = { [U.piece]: false, [U.carton]: false, [U.kilo]: true };
+/** The preview company's zone, and its day as the server computes it (the preview page recomputes it at every render). */
+export const PREVIEW_TZ = "Africa/Khartoum";
+const day = { timezone: PREVIEW_TZ, today: todayIso(PREVIEW_TZ) };
 const all = { transfer: true, count: true, countPost: true, adjust: true, opening: true, costView: true, voucher: true, voucherPost: true };
-export const ownerCtx: StockCtx = { companyId: sampleShell.company.id, me: { userId: PEOPLE.owner, memberId: M.owner, role: "owner" }, branch: null, branchNames, accessible: new Set([B1, B2]), allBranches: true, can: all, fractions: sampleFractions };
+export const ownerCtx: StockCtx = { companyId: sampleShell.company.id, me: { userId: PEOPLE.owner, memberId: M.owner, role: "owner" }, branch: null, branchNames, accessible: new Set([B1, B2]), allBranches: true, can: all, fractions: sampleFractions, ...day };
 /** A storekeeper limited to the Khartoum branch, without inventory.cost.view nor inventory.adjust. */
 export const storeCtx: StockCtx = {
   companyId: sampleShell.company.id, me: { userId: PEOPLE.store, memberId: M.store, role: "storekeeper" }, branch: B2, branchNames: { [B2]: branchNames[B2] },
   accessible: new Set([B2]), allBranches: false, can: { transfer: true, count: true, countPost: false, adjust: false, opening: false, costView: false, voucher: true, voucherPost: true },
-  fractions: sampleFractions,
+  fractions: sampleFractions, ...day,
 };
 export const storeWarehouses = sampleWarehouses.filter((w) => w.branchId === B2);
 /** O21: what stock_transfer_destinations gives the limited storekeeper: every active warehouse of the company, with its branch name. */

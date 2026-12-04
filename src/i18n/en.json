@@ -374,7 +374,10 @@
         "future": "A future date is not accepted — pick today or an earlier day",
         "invalid": "This date is not valid — pick an existing day from the calendar",
         "before_send": "The receive date is before the send date — pick the send day or later",
-        "before_original": "The date is before the original document's date — pick a later day"
+        "before_original": "The date is before the original document's date — pick a later day",
+        "no_fiscal_period": "There is no fiscal year for this date — pick a later date",
+        "before_count": "\"{item}\": it was counted in this warehouse by count {count} on {date}, so a document dated that day or earlier is not accepted — pick {next} or later",
+        "before_opening": "\"{item}\": its opening balance in this warehouse is dated {date}, so a document dated before it is not accepted — pick {date} or later"
       }
     },
     "voucher": {
@@ -417,7 +420,10 @@
         },
         "doc_date": {
           "future": "A future date is not accepted — pick today or an earlier day",
-          "invalid": "This date is not valid — pick an existing day from the calendar"
+          "invalid": "This date is not valid — pick an existing day from the calendar",
+          "no_fiscal_period": "There is no fiscal year for this date — pick a later date",
+          "before_count": "\"{item}\": it was counted in this warehouse by count {count} on {date}, so a document dated that day or earlier is not accepted — pick {next} or later",
+          "before_opening": "\"{item}\": its opening balance in this warehouse is dated {date}, so a document dated before it is not accepted — pick {date} or later"
         }
       },
       "line": {
@@ -467,7 +473,9 @@
         }
       }
     },
-    "periodClosedOn": "The accounting period of {date} is closed — ask the accountant to open it, or pick another date"
+    "periodClosedOn": "The accounting period of {date} is closed — ask the accountant to open it, or pick another date",
+    "periodClosedDate": "The accounting period of {date} is closed — ask the accountant to open it",
+    "dateClock": "Today's date is before the document's date — check the clock or time zone, then try again"
   },
   "fields": {
     "email": "Email",

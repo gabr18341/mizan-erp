@@ -56,7 +56,7 @@ export async function TransferNewView({ ctx, warehouses, destinations, defaultWa
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("newTitle")} />
-      <TransferEditor companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave={ctx.can.transfer} preview={preview}
+      <TransferEditor today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave={ctx.can.transfer} preview={preview}
         initial={initial ?? { sourceWarehouseId: defaultWarehouseId, destWarehouseId: "", staged: false, note: "", docDate: "", lines: [] }} />
     </Stack>
   );
@@ -106,7 +106,7 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
       {editing ? (
         <>
           {/* keyed on the stored version: a read after a save here or elsewhere starts the editor from what the server holds (I-A) */}
-          <TransferEditor key={doc.updatedAt} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave
+          <TransferEditor key={doc.updatedAt} today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave
             preview={preview?.editor}
             initial={{ id: doc.id, sourceWarehouseId: doc.sourceWarehouseId, destWarehouseId: doc.destWarehouseId, staged: !doc.autoReceive, note: doc.note ?? "", docDate: initialDocDate(doc.docDate), lines: toEditorLines(doc.lines, names, locale, ctx.fractions) }} />
           {/* outside the key: my own save's confirmation outlasts the remount its re-read causes (R3-1) */}
@@ -115,7 +115,7 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
       ) : doc.status === "sent" && canReceive ? null : (
         <Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>
       )}
-      <TransferActions companyId={ctx.companyId} me={ctx.me} canSend={canSend} canReceive={canReceive} approvers={approvers} preview={preview?.actions}
+      <TransferActions today={ctx.today} companyId={ctx.companyId} me={ctx.me} canSend={canSend} canReceive={canReceive} approvers={approvers} preview={preview?.actions}
         transfer={{ id: doc.id, number: doc.number, status: doc.status, from, to, lineCount: doc.lines.length, updatedAt: doc.updatedAt, sendDate: doc.docDate }}
         names={{ lines: tc("lineCount", { count: doc.lines.length }) }} summary={doc.status === "draft" ? linesTable : undefined}
         rows={doc.lines.map((l) => ({

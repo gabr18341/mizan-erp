@@ -15,14 +15,14 @@ import { Heading, Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { WarehouseOption } from "@/types/stock";
 import { saveTransferAction } from "../../actions";
-import { DocDateField, useCompanyToday } from "./DocDateField";
+import { DocDateField } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from "./doc-client";
 import type { DocErrors } from "./doc-client";
-import { docDatePayload } from "./doc-date";
+import { docDatePayload, withoutDateError } from "./doc-date";
 import { docSignature, linePayloads, transferHead } from "./stock-model";
-import { useOwnSave, useReportDraft } from "./DraftScope";
+import { useDateRefusal, useOwnSave, useReportDraft } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 
@@ -34,8 +34,10 @@ export type TransferDraftValues = { id?: string; sourceWarehouseId: string; dest
  * company-level state, not a warehouse). Saving creates or replaces the draft (stock_transfer_save_draft); nothing moves until it is
  * sent. The source defaults to a warehouse of the shell's current branch (R42).
  */
-export function TransferEditor({ companyId, warehouses, destinations, fractions, branchNames, initial, canSave, preview }: {
-  companyId: string; warehouses: WarehouseOption[];
+export function TransferEditor({ companyId, today, warehouses, destinations, fractions, branchNames, initial, canSave, preview }: {
+  companyId: string;
+  /** The company's day as the server computed it for this render (never the device's clock). */
+  today: string; warehouses: WarehouseOption[];
   /** Where it may go: every active normal warehouse of the company, names only (stockService.transferDestinations, O21). */
   destinations: WarehouseOption[];
   /** O22: unit id -> allows_fractions. */
@@ -70,7 +72,7 @@ export function TransferEditor({ companyId, warehouses, destinations, fractions,
   const dst = destinations.find((w) => w.id === v.destWarehouseId);
   // staged as the server stores it: between branches a draft always reads back staged (I4-1)
   const branchOf = (id: string) => (warehouses.find((w) => w.id === id) ?? destinations.find((w) => w.id === id))?.branchId;
-  const today = useCompanyToday();
+  const refusal = useDateRefusal();
   const head = (x: TransferDraftValues) => transferHead(x, branchOf, today);
   const savedSig = docSignature(head(initial), initial.lines);
   // a new document has nothing stored yet: nothing to compare
@@ -79,6 +81,8 @@ export function TransferEditor({ companyId, warehouses, destinations, fractions,
   // a destination in a branch the member does not cover carries its branch name from the destinations read (O21)
   const branchName = (w: WarehouseOption) => branchNames[w.branchId] ?? (locale === "en" && w.branchNameEn ? w.branchNameEn : w.branchName) ?? "";
   const whOption = (w: WarehouseOption) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchName(w)}` });
+
+  const lineItem = (n: number) => v.lines[n - 1]?.itemLabel ?? "";
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -98,7 +102,7 @@ export function TransferEditor({ companyId, warehouses, destinations, fractions,
       if (!res) { setErrors(docErrors(undefined, true)); return; }
       if (!res.ok) {
         if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict") }); return; }
-        setErrors(docErrors(res)); return;
+        setErrors(docErrors(res, false, { dateEditable: true, lineItem })); return;
       }
       setErrors(NO_ERRORS);
       intent.reset();
@@ -131,7 +135,7 @@ export function TransferEditor({ companyId, warehouses, destinations, fractions,
               <Checkbox label={t("staged")} checked={v.staged} disabled={!canSave || busy} onChange={(e) => setV((cur) => ({ ...cur, staged: e.target.checked }))} />
             </Stack>
           ) : null}
-          <DocDateField label={t("sendDate")} value={v.docDate} onChange={(docDate) => setV((cur) => ({ ...cur, docDate }))} disabled={!canSave || busy} error={errors.fields.doc_date} />
+          <DocDateField label={t("sendDate")} value={v.docDate} today={today} onChange={(docDate) => { setV((cur) => ({ ...cur, docDate })); setErrors(withoutDateError); refusal.clear(); }} disabled={!canSave || busy} error={errors.fields.doc_date ?? refusal.text} />
           <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave || busy} error={errors.fields.note} onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />
         </Stack>
       </Card>

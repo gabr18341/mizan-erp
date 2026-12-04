@@ -1,6 +1,7 @@
 import "server-only";
 import Decimal from "decimal.js";
 import { fail, ok } from "@/lib/actions/result";
+import { todayIso } from "@/lib/date/dates";
 import { parseQuantity } from "@/lib/money/numerals";
 import type { ActionResult } from "@/lib/actions/result";
 import { scaleLabelRejected } from "@/lib/inventory/ean13";
@@ -211,6 +212,11 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
 
   return {
     me: (companyId: string) => repo.me(companyId),
+    /** The company's calendar day NOW, in companies.timezone, computed here on the server (a page never trusts the device's clock for it). */
+    async companyDay(companyId: string): Promise<{ timezone: string; today: string }> {
+      const timezone = await repo.companyTimezone(companyId);
+      return { timezone, today: todayIso(timezone) };
+    },
     names,
     warehouses: (companyId: string) => repo.warehouses(companyId),
     /** Every normal warehouse the member can see, stopped ones too (report filters: stock can sit in a stopped warehouse). */

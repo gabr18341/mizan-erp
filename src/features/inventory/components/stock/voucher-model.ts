@@ -5,7 +5,7 @@ import { parseQuantity } from "@/lib/money/numerals";
 import type { ActionResult } from "@/lib/actions/result";
 import type { VoucherDirection } from "@/types/voucher";
 import type { LineProblem } from "./stock-model";
-import { docDateSignature } from "./doc-date";
+import { docDateSignature, isLineDateError, lineDateValues } from "./doc-date";
 import { storedQty } from "./stock-model";
 
 /** the route segment of a direction (under /inventory) */
@@ -109,7 +109,7 @@ export function voucherSignature(head: { warehouseId: string; reasonId: string; 
 export type Msg = { key: string; values?: Record<string, string | number> };
 export type VoucherErrorPlan = {
   /** the banner (null = nothing beyond the marked fields and lines) */
-  form: Msg | null; fields: Record<string, Msg>; lines: Record<number, Msg[]>;
+  form: Msg | null; fields: Record<string, Msg | Msg[]>; lines: Record<number, Msg[]>;
   /** DOCUMENT_NOT_DRAFT: nothing to scold, the page is read again */
   quiet?: "notDraft";
 };
@@ -129,8 +129,9 @@ export const HEADER_ERRORS: Record<string, readonly string[]> = {
   warehouse_id: ["required", "invalid", "not_found", "transit", "inactive"],
   reason_id: ["required", "invalid", "not_found", "wrong_direction", "inactive", "account_not_mapped", "account_invalid"],
   note: ["invalid"], lines: ["invalid", "too_many_lines"], request_id: ["conflict"],
-  // the document date (O32): a future or impossible day; before_send / before_original belong to transfers and reversals
-  doc_date: ["future", "invalid"],
+  // the document date (O32): a future or impossible day, a day before the first fiscal year, and (per line, at posting) a day on or before a
+  // posted count of the item or before its opening balance; before_send / before_original belong to transfers and reversals
+  doc_date: ["future", "invalid", "no_fiscal_period", "before_count", "before_opening"],
 };
 export const LINE_ERRORS: Record<string, readonly string[]> = {
   item_id: ["required", "invalid", "not_found", "not_stock"], unit_id: ["invalid", "not_found"], qty: ["invalid"],
@@ -206,9 +207,16 @@ export function voucherErrorPlan(res: ActionResult<unknown> | undefined, ctx: Pl
 
   let unplaced: Msg | null = null;
   let anyLine = false;
+  const dateLines: Msg[] = [];
   for (const e of detail.errors ?? []) {
     const field = String(e.field ?? "");
     const code = String(e.code ?? "");
+    // a refusal of the DATE (a posted count or the opening balance is later), raised per line: said on the date, naming the item
+    if (isLineDateError(field, code)) {
+      const item = e.line !== undefined ? itemName(ctx.lines[e.line - 1]?.itemId) : "";
+      dateLines.push({ key: `voucher.header.doc_date.${code}`, values: lineDateValues(e, item) });
+      continue;
+    }
     if (e.line !== undefined) {
       anyLine = true;
       if (field === "qty" && (code === "fraction_not_allowed" || code === "fraction_base_qty")) { addLine(e.line, { key: `field.${code}`, values: extra(e) }); continue; }
@@ -227,6 +235,7 @@ export function voucherErrorPlan(res: ActionResult<unknown> | undefined, ctx: Pl
     }
     unplaced ??= { key: "voucher.internal" };
   }
+  if (dateLines.length > 0) plan.fields.doc_date = dateLines.length === 1 && !plan.fields.doc_date ? dateLines[0] : [...(plan.fields.doc_date ? [plan.fields.doc_date as Msg] : []), ...dateLines];
   if (!plan.form) plan.form = unplaced ?? { key: anyLine || Object.keys(plan.fields).length ? "VALIDATION_FAILED" : "voucher.internal" };
   return plan;
 }
@@ -241,7 +250,8 @@ export type VoucherErrorsView = { form: string | null; fields: Record<string, st
 export function planMessages(plan: VoucherErrorPlan, say: (m: Msg) => string): VoucherErrorsView {
   return {
     form: plan.form ? say(plan.form) : null,
-    fields: Object.fromEntries(Object.entries(plan.fields).map(([k, m]) => [k, say(m)])),
+    // several refusals of the date (one per refused line) are said together
+    fields: Object.fromEntries(Object.entries(plan.fields).map(([k, m]) => [k, Array.isArray(m) ? m.map(say).join(" · ") : say(m)])),
     lines: Object.fromEntries(Object.entries(plan.lines).map(([n, ms]) => [Number(n), ms.map(say).join(" · ")])),
     rows: {},
     ...(plan.form && GENERIC_BANNERS.has(plan.form.key) ? { genericForm: true } : {}),

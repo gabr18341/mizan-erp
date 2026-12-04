@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -14,7 +14,7 @@ import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { VoucherDirection } from "@/types/voucher";
 import { cancelVoucherAction, postVoucherAction } from "../../actions";
 import { DocWarnings, isConflict, useIntentKey } from "./doc-client";
-import { useDraftDirty } from "./DraftScope";
+import { useDraftDirty, useReportDateRefusal } from "./DraftScope";
 import { useVoucherErrors } from "./voucher-client";
 import { dialogRefusals } from "./voucher-model";
 
@@ -37,6 +37,7 @@ export function VoucherActions({ companyId, doc, lines, canDraft, canPost, costV
   const ui = useUiMessages();
   const router = useRouter();
   const voucherErrors = useVoucherErrors({ costVisible });
+  const reportDateRefusal = useReportDateRefusal();
   const postIntent = useIntentKey();
   const planCtx = { itemNames: Object.fromEntries(lines.map((l) => [l.itemId, l.itemName])), lines: lines.map((l) => ({ itemId: l.itemId, batchId: l.batchId })) };
   const refusals = (v: { fields: Record<string, string>; lines: Record<number, string> }) => dialogRefusals(v, (n) => t("lineN", { n }));
@@ -54,11 +55,17 @@ export function VoucherActions({ companyId, doc, lines, canDraft, canPost, costV
     preview?.replayed ? { text: t("posted"), data: { replayed: true, warnings: null }, warnings: [] } : null,
   );
   const dirty = useDraftDirty();
+  // design previews: the refusal that opens the dialog marks the open editor's date field like a real post would
+  useEffect(() => {
+    if (preview?.error) reportDateRefusal(voucherErrors(preview.error, planCtx).fields.doc_date ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function run(kind: "post" | "cancel") {
     if (inFlight.current) return;
     inFlight.current = true;
     setPending(true); setError(null); setLineErrors([]);
+    if (kind === "post") reportDateRefusal(null);
     try {
       const res = await (kind === "post"
         ? postVoucherAction({ companyId, voucherId: doc.id, requestId: postIntent.get() })
@@ -69,6 +76,8 @@ export function VoucherActions({ companyId, doc, lines, canDraft, canPost, costV
         // not a draft any more (posted or cancelled by someone else, or by this very request): close quietly and read the page again
         if (plan.quiet) { setDialog(null); setNotice(t("changedMeanwhile")); router.refresh(); return; }
         // the reasons the posting was refused are shown with their lines named (the dialog shows the lines)
+        // a refusal about the draft's date is also marked on the open editor's date field
+        reportDateRefusal(plan.fields.doc_date ?? null);
         const specific = refusals(plan);
         // the generic «check the marked fields» banner is only for when nothing specific is listed under it
         setError(specific.length > 0 && plan.genericForm ? null : plan.form);

@@ -97,7 +97,7 @@ export async function VoucherNewView({ ctx, direction, warehouses, reasons, defa
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t(`${direction}.newTitle`)} intro={intro} />
-      <VoucherEditor companyId={ctx.companyId} direction={direction} warehouses={warehouses} reasons={reasons} fractions={ctx.fractions} branchNames={ctx.branchNames}
+      <VoucherEditor today={ctx.today} companyId={ctx.companyId} direction={direction} warehouses={warehouses} reasons={reasons} fractions={ctx.fractions} branchNames={ctx.branchNames}
         canSave={ctx.can.voucher} costVisible={ctx.can.costView} costLabels={costLabels} preview={preview}
         initial={initial ?? { warehouseId: defaultWarehouseId, reasonId: first?.id ?? "", note: "", docDate: "", lines: [] }} />
     </Stack>
@@ -159,7 +159,7 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
       {editing ? (
         <>
           {/* keyed on the stored update time: a read that brings another save starts the editor from it */}
-          <VoucherEditor key={doc.updatedAt ?? doc.createdAt} companyId={ctx.companyId} direction={dir} warehouses={warehouses} reasons={reasons} fractions={ctx.fractions} branchNames={ctx.branchNames}
+          <VoucherEditor key={doc.updatedAt ?? doc.createdAt} today={ctx.today} companyId={ctx.companyId} direction={dir} warehouses={warehouses} reasons={reasons} fractions={ctx.fractions} branchNames={ctx.branchNames}
             canSave costVisible={doc.costVisible} costLabels={costLabels} preview={editorPreview}
             initial={{ id: doc.id, warehouseId: doc.warehouseId, reasonId: doc.reasonId, note: doc.note ?? "", docDate: initialDocDate(doc.docDate), lines: toVoucherEditorLines(doc, names, locale, ctx.fractions, averages) }} />
           <DraftSavedNotice />

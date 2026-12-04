@@ -444,6 +444,15 @@ export const stockRepo = {
     }));
   },
 
+  /** companies.timezone (every member reads the company row under RLS): the zone of the company's calendar days. */
+  async companyTimezone(companyId: string): Promise<string> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("timezone").eq("id", companyId).maybeSingle();
+    if (error) readFailed("companies", error);
+    if (!data?.timezone) throw new Error("the company's time zone could not be read");
+    return data.timezone;
+  },
+
   /** When a transfer last changed (a draft saved in another session moves it): send compares it with the page's (m-e). */
   async transferUpdatedAt(companyId: string, id: string): Promise<string | null> {
     const db = await createServerClient();
