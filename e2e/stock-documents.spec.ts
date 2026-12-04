@@ -370,13 +370,16 @@ test.describe("inventory reports, settings and effective permissions (T003 9c, d
     // click (never check()/uncheck(): the control settles to the server's answer), then the status sentence, then the state
     await cell.click();
     await expect(page.getByRole("status").filter({ hasText: /^مُنحت «رؤية التكلفة» لدور أمين مخزن\.$/ })).toHaveCount(1, { timeout: 20_000 });
-    await expect(cell).toBeChecked();
+    // the server-settled state, not the optimistic one: read the page again (N-1)
+    await page.reload();
+    await expect(cell).toBeChecked({ timeout: 20_000 });
     const neg = page.getByRole("switch", { name: "السماح بالرصيد السالب" });
     await expect(neg).toBeChecked();
     await expect(neg).toBeEnabled();
     await page.getByText("السماح بالرصيد السالب", { exact: true }).click();   // through the label
     await expect(page.getByRole("status").filter({ hasText: /^صار الرصيد السالب غير مسموح\.$/ })).toHaveCount(1, { timeout: 20_000 });
-    await expect(neg).not.toBeChecked();
+    await page.reload();
+    await expect(neg).not.toBeChecked({ timeout: 20_000 });
     // the storekeeper's shell reads my_effective_permissions: the valuation is offered now
     await store.goto(`${w.url}/inventory/reports`);
     await expect(store.getByRole("link", { name: "تقييم المخزون بالتكلفة", exact: true })).toBeVisible({ timeout: 20_000 });
@@ -401,7 +404,8 @@ test.describe("an override that REMOVES a permission (T003 9c fix round 1, datab
     await expect(cell).toBeChecked({ timeout: 20_000 });
     await cell.click();
     await expect(page.getByRole("status").filter({ hasText: /^سُحبت «رؤية التكلفة» من دور مدير فرع\.$/ })).toHaveCount(1, { timeout: 20_000 });
-    await expect(cell).not.toBeChecked();
+    await page.reload();
+    await expect(cell).not.toBeChecked({ timeout: 20_000 });
     // the manager's shell reads his effective permissions again: no valuation in the menu, the page is restricted, the export refused
     await mgr.goto(`${w.url}/inventory/reports`);
     await expect(mgr.getByRole("link", { name: "أرصدة المخزون", exact: true })).toBeVisible({ timeout: 20_000 });
