@@ -634,7 +634,8 @@ begin
       else
         begin
           if jsonb_typeof(v_line -> 'item_id') <> 'string' then raise exception 'x'; end if;
-          select * into v_item from public.items i where i.company_id = p_company_id and i.id = (v_line ->> 'item_id')::uuid;
+          select * into v_item from public.items i where i.company_id = p_company_id and i.id = (v_line ->> 'item_id')::uuid
+             for key share;   -- final fix wave (I-1): item_upsert (FOR UPDATE) never changes the item between this read and the line
           v_itemf := found;
           if not v_itemf then
             v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'not_found');
@@ -1246,7 +1247,8 @@ begin
       v_i := v_i + 1;
       v_n0 := jsonb_array_length(v_errors);
       v_batch := null;
-      select * into v_item from public.items i where i.company_id = p_company_id and i.id = (v_el ->> 'item_id')::uuid;
+      select * into v_item from public.items i where i.company_id = p_company_id and i.id = (v_el ->> 'item_id')::uuid
+         for key share;   -- final fix wave (I-1): item_upsert (FOR UPDATE) never changes the item between this read and the line
       v_itemf := found;
       if not v_itemf then
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'not_found');
@@ -1524,7 +1526,8 @@ begin
       elsif jsonb_typeof(v_line -> 'item_id') <> 'string' or (v_line ->> 'item_id') !~* c_uuid then
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'invalid');
       else
-        select * into v_item from public.items i where i.company_id = p_company_id and i.id = (v_line ->> 'item_id')::uuid;
+        select * into v_item from public.items i where i.company_id = p_company_id and i.id = (v_line ->> 'item_id')::uuid
+           for key share;   -- final fix wave (I-1): item_upsert (FOR UPDATE) never changes the item between this read and the line
         v_itemf := found;
         if not v_itemf then
           v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'item_id', 'code', 'not_found');
@@ -1839,7 +1842,9 @@ begin
 end $mz12_unit_upsert$;
 
 -- ================================================================ item_upsert (latest earlier body: 20261218000011)
--- Errors as before, plus VALIDATION_FAILED {field:'units[i].factor', code:'fraction_base'} (R52, see the header).
+-- Errors as before, plus VALIDATION_FAILED {field:'units[i].factor', code:'fraction_base'} (R52, see the header), and (final fix wave, I-1 /
+-- M-1) IN_USE {field: base_unit_id | track_batches | is_weighed | kind, reason:'open_documents', documents:[numbers, at most 20]} while an open
+-- document holds the item, IN_USE {field:'is_weighed', reason:'has_moves'} when the weighed flag is cleared on an item with moves.
 create or replace function public.item_upsert(p_company_id uuid, p_item jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -1884,6 +1889,8 @@ declare
   v_cname text;
   v_pgdetail text;
   v_ref_active boolean;               -- T003 Task 8 (R39 m-2): is the category / unit a NEW reference active
+  v_field text;                       -- final fix wave (I-1 / M-1): the stock-identity field that changes
+  v_docs jsonb;                       -- final fix wave (I-1): the open documents that hold the item
   r record;
   v_result jsonb;
 begin
@@ -2377,8 +2384,12 @@ begin
   if not v_new then
     -- quantities are stored in base units, so the factor of a non-base unit may change; track_batches and the base unit may not
     -- (T003 Task 3 review I3: the kind may not leave 'stock' either, it would strand the item's stock and its ledger value)
+    -- final fix wave (M-1): nor may is_weighed be cleared: a weighed item on a whole-only base legitimately holds up to 3 decimals
     if v_track is distinct from v_cur.track_batches or v_base is distinct from v_cur.base_unit_id
-       or (v_cur.kind = 'stock' and v_kind <> 'stock') then
+       or (v_cur.kind = 'stock' and v_kind <> 'stock') or (v_cur.is_weighed and not v_weighed) then
+      v_field := case when v_track is distinct from v_cur.track_batches then 'track_batches'
+                      when v_base is distinct from v_cur.base_unit_id then 'base_unit_id'
+                      when v_cur.is_weighed and not v_weighed then 'is_weighed' else 'kind' end;
       -- public.stock_moves comes with Task 3; until then no item has moves
       if to_regclass('public.stock_moves') is not null then
         execute 'select exists (select 1 from public.stock_moves m where m.company_id = $1 and m.item_id = $2)'
@@ -2386,10 +2397,30 @@ begin
       end if;
       if v_moves then
         raise exception using errcode = 'P0001', message = 'IN_USE',
-          detail = jsonb_build_object('field',
-            case when v_track is distinct from v_cur.track_batches then 'track_batches'
-                 when v_base is distinct from v_cur.base_unit_id then 'base_unit_id' else 'kind' end,
-            'reason', 'has_moves')::text;
+          detail = jsonb_build_object('field', v_field, 'reason', 'has_moves')::text;
+      end if;
+      -- final fix wave (I-1): an OPEN document holds quantities of the item in its current base unit (a transfer draft or a sent transfer, a
+      -- write-off draft, a count in progress or submitted, which holds its items in stock_count_open_items), so it holds the stock identity
+      -- like a move: a new base would re-scale them, and the other three would change how they post. The item row is locked FOR UPDATE above
+      -- (the item first, as everywhere); every document writer takes the item row FOR KEY SHARE when it reads the item (and the line insert
+      -- references it), so a save either committed before this check (and is seen here) or waits for this answer and reads the new row.
+      select coalesce(jsonb_agg(d.doc order by d.doc), '[]'::jsonb) into v_docs
+        from (select distinct x.doc from (
+                select t.number as doc
+                  from public.stock_transfers t join public.stock_transfer_lines l on l.company_id = t.company_id and l.transfer_id = t.id
+                 where t.company_id = p_company_id and t.status in ('draft', 'sent') and l.item_id = v_id
+                union all
+                select a.number
+                  from public.stock_adjustments a join public.stock_adjustment_lines l on l.company_id = a.company_id and l.adjustment_id = a.id
+                 where a.company_id = p_company_id and a.status = 'draft' and l.item_id = v_id
+                union all
+                select k.number
+                  from public.stock_count_open_items o join public.stock_counts k on k.company_id = o.company_id and k.id = o.count_id
+                 where o.company_id = p_company_id and o.item_id = v_id) x
+              order by x.doc limit 20) d;
+      if jsonb_array_length(v_docs) > 0 then
+        raise exception using errcode = 'P0001', message = 'IN_USE',
+          detail = jsonb_build_object('field', v_field, 'reason', 'open_documents', 'documents', v_docs)::text;
       end if;
     end if;
   end if;
