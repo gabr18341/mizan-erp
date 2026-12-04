@@ -10,6 +10,8 @@ import type { PlanCtx, VoucherLineDraft } from "../components/stock/voucher-mode
 const line = (o: Partial<VoucherLineDraft> = {}): VoucherLineDraft => ({ key: "k1", itemId: "i1", unitId: "u1", qty: "5", batchId: "", trackBatches: false, decimals: 0, note: "", ...o });
 const get = (root: unknown, path: string): unknown => path.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), root);
 
+import realStock from "./fixtures/ci21-insufficient-stock.json";
+
 describe("the cost column model (O27: cost only for a cost holder, only on a receipt)", () => {
   it("is shown for a receipt with inventory.cost.view and nowhere else", () => {
     expect(costColumnShown("receipt", true)).toBe(true);
@@ -111,6 +113,13 @@ describe("voucherErrorPlan (B: every server error in plain Arabic, on its field 
       form: { key: "voucher.fixLines" }, lines: { 1: [{ key: "voucher.insufficientStock", values: { available: "5", requested: "12" } }] },
     });
     expect(plan("INSUFFICIENT_STOCK", { item_id: "i2", batch_id: "b1", available: "0", requested: "3" }).lines).toHaveProperty("2");
+  });
+  it("INSUFFICIENT_STOCK as the REAL RPC answered it in CI (numbers, an extra warehouse_id) reads «السطر 1: الرصيد لا يكفي: المتاح 0 والمطلوب 500»", () => {
+    const { _source, ...real } = realStock as { _source: string; ok: false; code: "INSUFFICIENT_STOCK"; detail: { item_id: string } };
+    void _source;
+    const v = voucherErrorPlan(real, { ...ctx, itemNames: { [real.detail.item_id]: "سكر" }, lines: [{ itemId: real.detail.item_id, batchId: "" }] });
+    expect(v.lines[1]).toEqual([{ key: "voucher.insufficientStock", values: { available: "0", requested: "500" } }]);
+    expect(v.form).toEqual({ key: "voucher.fixLines" });
   });
   it("INSUFFICIENT_STOCK for an item on no line names the item in the banner", () => {
     expect(plan("INSUFFICIENT_STOCK", { item_id: "zz", available: "1", requested: "2" }).form).toEqual({ key: "voucher.insufficientStockItem", values: { available: "1", requested: "2", item: "" } });

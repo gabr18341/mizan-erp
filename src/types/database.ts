@@ -1,3 +1,4 @@
+
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
@@ -315,23 +316,23 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
-      foreignKeyName: "document_payments_company_id_branch_id_fkey";
-      columns: ["company_id","branch_id"];
-isOneToOne: false;
-      referencedRelation: "branches";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "document_payments_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "document_payments_company_id_cash_account_id_fkey";
-      columns: ["company_id","cash_account_id"];
-isOneToOne: false;
-      referencedRelation: "cash_accounts";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "document_payments_company_id_cash_account_id_fkey"
+      columns: ["company_id","cash_account_id"]
+isOneToOne: false
+      referencedRelation: "cash_accounts"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "document_payments_company_id_fkey";
-      columns: ["company_id"];
-isOneToOne: false;
-      referencedRelation: "companies";
-      referencedColumns: ["id"];
+      foreignKeyName: "document_payments_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
     }
                   ]
                 },"document_sequences": {
@@ -933,29 +934,29 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
-      foreignKeyName: "sales_invoice_line_batches_company_id_fkey";
-      columns: ["company_id"];
-isOneToOne: false;
-      referencedRelation: "companies";
-      referencedColumns: ["id"];
+      foreignKeyName: "sales_invoice_line_batches_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
     },{
-      foreignKeyName: "sales_invoice_line_batches_company_id_invoice_id_fkey";
-      columns: ["company_id","invoice_id"];
-isOneToOne: false;
-      referencedRelation: "sales_invoices";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoice_line_batches_company_id_invoice_id_fkey"
+      columns: ["company_id","invoice_id"]
+isOneToOne: false
+      referencedRelation: "sales_invoices"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoice_line_batches_company_id_item_id_batch_id_fkey";
-      columns: ["company_id","item_id","batch_id"];
-isOneToOne: false;
-      referencedRelation: "batches";
-      referencedColumns: ["company_id","item_id","id"];
+      foreignKeyName: "sales_invoice_line_batches_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
     },{
-      foreignKeyName: "sales_invoice_line_batches_company_id_line_id_fkey";
-      columns: ["company_id","line_id"];
-isOneToOne: false;
-      referencedRelation: "sales_invoice_lines";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoice_line_batches_company_id_line_id_fkey"
+      columns: ["company_id","line_id"]
+isOneToOne: false
+      referencedRelation: "sales_invoice_lines"
+      referencedColumns: ["company_id","id"]
     }
                   ]
                 },"sales_invoice_lines": {
@@ -971,41 +972,41 @@ isOneToOne: false;
                   }
                   Relationships: [
                     {
-      foreignKeyName: "sales_invoice_lines_company_id_fkey";
-      columns: ["company_id"];
-isOneToOne: false;
-      referencedRelation: "companies";
-      referencedColumns: ["id"];
+      foreignKeyName: "sales_invoice_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
     },{
-      foreignKeyName: "sales_invoice_lines_company_id_invoice_id_fkey";
-      columns: ["company_id","invoice_id"];
-isOneToOne: false;
-      referencedRelation: "sales_invoices";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoice_lines_company_id_invoice_id_fkey"
+      columns: ["company_id","invoice_id"]
+isOneToOne: false
+      referencedRelation: "sales_invoices"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoice_lines_company_id_item_id_batch_id_fkey";
-      columns: ["company_id","item_id","batch_id"];
-isOneToOne: false;
-      referencedRelation: "batches";
-      referencedColumns: ["company_id","item_id","id"];
+      foreignKeyName: "sales_invoice_lines_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
     },{
-      foreignKeyName: "sales_invoice_lines_company_id_item_id_fkey";
-      columns: ["company_id","item_id"];
-isOneToOne: false;
-      referencedRelation: "items";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoice_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoice_lines_company_id_item_id_item_unit_id_fkey";
-      columns: ["company_id","item_id","item_unit_id"];
-isOneToOne: false;
-      referencedRelation: "item_units";
-      referencedColumns: ["company_id","item_id","id"];
+      foreignKeyName: "sales_invoice_lines_company_id_item_id_item_unit_id_fkey"
+      columns: ["company_id","item_id","item_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","id"]
     },{
-      foreignKeyName: "sales_invoice_lines_company_id_tax_id_fkey";
-      columns: ["company_id","tax_id"];
-isOneToOne: false;
-      referencedRelation: "taxes";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoice_lines_company_id_tax_id_fkey"
+      columns: ["company_id","tax_id"]
+isOneToOne: false
+      referencedRelation: "taxes"
+      referencedColumns: ["company_id","id"]
     }
                   ]
                 },"sales_invoices": {
@@ -1021,71 +1022,71 @@ isOneToOne: false;
                   }
                   Relationships: [
                     {
-      foreignKeyName: "sales_invoices_company_id_approved_by_fkey";
-      columns: ["company_id","approved_by"];
-isOneToOne: false;
-      referencedRelation: "company_members";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoices_company_id_approved_by_fkey"
+      columns: ["company_id","approved_by"]
+isOneToOne: false
+      referencedRelation: "company_members"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoices_company_id_branch_id_fkey";
-      columns: ["company_id","branch_id"];
-isOneToOne: false;
-      referencedRelation: "branches";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoices_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoices_company_id_cogs_entry_id_fkey";
-      columns: ["company_id","cogs_entry_id"];
-isOneToOne: false;
-      referencedRelation: "journal_entries";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoices_company_id_cogs_entry_id_fkey"
+      columns: ["company_id","cogs_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoices_company_id_cogs_reversal_entry_id_fkey";
-      columns: ["company_id","cogs_reversal_entry_id"];
-isOneToOne: false;
-      referencedRelation: "journal_entries";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoices_company_id_cogs_reversal_entry_id_fkey"
+      columns: ["company_id","cogs_reversal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoices_company_id_customer_id_fkey";
-      columns: ["company_id","customer_id"];
-isOneToOne: false;
-      referencedRelation: "customers";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoices_company_id_customer_id_fkey"
+      columns: ["company_id","customer_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoices_company_id_fkey";
-      columns: ["company_id"];
-isOneToOne: false;
-      referencedRelation: "companies";
-      referencedColumns: ["id"];
+      foreignKeyName: "sales_invoices_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
     },{
-      foreignKeyName: "sales_invoices_company_id_journal_entry_id_fkey";
-      columns: ["company_id","journal_entry_id"];
-isOneToOne: false;
-      referencedRelation: "journal_entries";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoices_company_id_journal_entry_id_fkey"
+      columns: ["company_id","journal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoices_company_id_price_list_id_fkey";
-      columns: ["company_id","price_list_id"];
-isOneToOne: false;
-      referencedRelation: "price_lists";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoices_company_id_price_list_id_fkey"
+      columns: ["company_id","price_list_id"]
+isOneToOne: false
+      referencedRelation: "price_lists"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoices_company_id_quote_id_fkey";
-      columns: ["company_id","quote_id"];
-isOneToOne: false;
-      referencedRelation: "sales_quotes";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoices_company_id_quote_id_fkey"
+      columns: ["company_id","quote_id"]
+isOneToOne: false
+      referencedRelation: "sales_quotes"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoices_company_id_reversal_entry_id_fkey";
-      columns: ["company_id","reversal_entry_id"];
-isOneToOne: false;
-      referencedRelation: "journal_entries";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoices_company_id_reversal_entry_id_fkey"
+      columns: ["company_id","reversal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_invoices_company_id_warehouse_id_fkey";
-      columns: ["company_id","warehouse_id"];
-isOneToOne: false;
-      referencedRelation: "warehouses";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_invoices_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
     }
                   ]
                 },"sales_quote_lines": {
@@ -1101,35 +1102,35 @@ isOneToOne: false;
                   }
                   Relationships: [
                     {
-      foreignKeyName: "sales_quote_lines_company_id_fkey";
-      columns: ["company_id"];
-isOneToOne: false;
-      referencedRelation: "companies";
-      referencedColumns: ["id"];
+      foreignKeyName: "sales_quote_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
     },{
-      foreignKeyName: "sales_quote_lines_company_id_item_id_fkey";
-      columns: ["company_id","item_id"];
-isOneToOne: false;
-      referencedRelation: "items";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_quote_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_quote_lines_company_id_item_id_item_unit_id_fkey";
-      columns: ["company_id","item_id","item_unit_id"];
-isOneToOne: false;
-      referencedRelation: "item_units";
-      referencedColumns: ["company_id","item_id","id"];
+      foreignKeyName: "sales_quote_lines_company_id_item_id_item_unit_id_fkey"
+      columns: ["company_id","item_id","item_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","id"]
     },{
-      foreignKeyName: "sales_quote_lines_company_id_quote_id_fkey";
-      columns: ["company_id","quote_id"];
-isOneToOne: false;
-      referencedRelation: "sales_quotes";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_quote_lines_company_id_quote_id_fkey"
+      columns: ["company_id","quote_id"]
+isOneToOne: false
+      referencedRelation: "sales_quotes"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_quote_lines_company_id_tax_id_fkey";
-      columns: ["company_id","tax_id"];
-isOneToOne: false;
-      referencedRelation: "taxes";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_quote_lines_company_id_tax_id_fkey"
+      columns: ["company_id","tax_id"]
+isOneToOne: false
+      referencedRelation: "taxes"
+      referencedColumns: ["company_id","id"]
     }
                   ]
                 },"sales_quotes": {
@@ -1145,29 +1146,29 @@ isOneToOne: false;
                   }
                   Relationships: [
                     {
-      foreignKeyName: "sales_quotes_company_id_branch_id_fkey";
-      columns: ["company_id","branch_id"];
-isOneToOne: false;
-      referencedRelation: "branches";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_quotes_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_quotes_company_id_customer_id_fkey";
-      columns: ["company_id","customer_id"];
-isOneToOne: false;
-      referencedRelation: "customers";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_quotes_company_id_customer_id_fkey"
+      columns: ["company_id","customer_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_quotes_company_id_fkey";
-      columns: ["company_id"];
-isOneToOne: false;
-      referencedRelation: "companies";
-      referencedColumns: ["id"];
+      foreignKeyName: "sales_quotes_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
     },{
-      foreignKeyName: "sales_quotes_company_id_price_list_id_fkey";
-      columns: ["company_id","price_list_id"];
-isOneToOne: false;
-      referencedRelation: "price_lists";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_quotes_company_id_price_list_id_fkey"
+      columns: ["company_id","price_list_id"]
+isOneToOne: false
+      referencedRelation: "price_lists"
+      referencedColumns: ["company_id","id"]
     }
                   ]
                 },"sales_return_lines": {
@@ -1183,47 +1184,47 @@ isOneToOne: false;
                   }
                   Relationships: [
                     {
-      foreignKeyName: "sales_return_lines_company_id_fkey";
-      columns: ["company_id"];
-isOneToOne: false;
-      referencedRelation: "companies";
-      referencedColumns: ["id"];
+      foreignKeyName: "sales_return_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
     },{
-      foreignKeyName: "sales_return_lines_company_id_item_id_batch_id_fkey";
-      columns: ["company_id","item_id","batch_id"];
-isOneToOne: false;
-      referencedRelation: "batches";
-      referencedColumns: ["company_id","item_id","id"];
+      foreignKeyName: "sales_return_lines_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
     },{
-      foreignKeyName: "sales_return_lines_company_id_item_id_fkey";
-      columns: ["company_id","item_id"];
-isOneToOne: false;
-      referencedRelation: "items";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_return_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_return_lines_company_id_item_id_item_unit_id_fkey";
-      columns: ["company_id","item_id","item_unit_id"];
-isOneToOne: false;
-      referencedRelation: "item_units";
-      referencedColumns: ["company_id","item_id","id"];
+      foreignKeyName: "sales_return_lines_company_id_item_id_item_unit_id_fkey"
+      columns: ["company_id","item_id","item_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","id"]
     },{
-      foreignKeyName: "sales_return_lines_company_id_original_line_id_fkey";
-      columns: ["company_id","original_line_id"];
-isOneToOne: false;
-      referencedRelation: "sales_invoice_lines";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_return_lines_company_id_original_line_id_fkey"
+      columns: ["company_id","original_line_id"]
+isOneToOne: false
+      referencedRelation: "sales_invoice_lines"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_return_lines_company_id_return_id_fkey";
-      columns: ["company_id","return_id"];
-isOneToOne: false;
-      referencedRelation: "sales_returns";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_return_lines_company_id_return_id_fkey"
+      columns: ["company_id","return_id"]
+isOneToOne: false
+      referencedRelation: "sales_returns"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_return_lines_company_id_tax_id_fkey";
-      columns: ["company_id","tax_id"];
-isOneToOne: false;
-      referencedRelation: "taxes";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_return_lines_company_id_tax_id_fkey"
+      columns: ["company_id","tax_id"]
+isOneToOne: false
+      referencedRelation: "taxes"
+      referencedColumns: ["company_id","id"]
     }
                   ]
                 },"sales_returns": {
@@ -1239,53 +1240,53 @@ isOneToOne: false;
                   }
                   Relationships: [
                     {
-      foreignKeyName: "sales_returns_company_id_approved_by_fkey";
-      columns: ["company_id","approved_by"];
-isOneToOne: false;
-      referencedRelation: "company_members";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_returns_company_id_approved_by_fkey"
+      columns: ["company_id","approved_by"]
+isOneToOne: false
+      referencedRelation: "company_members"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_returns_company_id_branch_id_fkey";
-      columns: ["company_id","branch_id"];
-isOneToOne: false;
-      referencedRelation: "branches";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_returns_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_returns_company_id_customer_id_fkey";
-      columns: ["company_id","customer_id"];
-isOneToOne: false;
-      referencedRelation: "customers";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_returns_company_id_customer_id_fkey"
+      columns: ["company_id","customer_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_returns_company_id_fkey";
-      columns: ["company_id"];
-isOneToOne: false;
-      referencedRelation: "companies";
-      referencedColumns: ["id"];
+      foreignKeyName: "sales_returns_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
     },{
-      foreignKeyName: "sales_returns_company_id_journal_entry_id_fkey";
-      columns: ["company_id","journal_entry_id"];
-isOneToOne: false;
-      referencedRelation: "journal_entries";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_returns_company_id_journal_entry_id_fkey"
+      columns: ["company_id","journal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_returns_company_id_original_invoice_id_fkey";
-      columns: ["company_id","original_invoice_id"];
-isOneToOne: false;
-      referencedRelation: "sales_invoices";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_returns_company_id_original_invoice_id_fkey"
+      columns: ["company_id","original_invoice_id"]
+isOneToOne: false
+      referencedRelation: "sales_invoices"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_returns_company_id_price_list_id_fkey";
-      columns: ["company_id","price_list_id"];
-isOneToOne: false;
-      referencedRelation: "price_lists";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_returns_company_id_price_list_id_fkey"
+      columns: ["company_id","price_list_id"]
+isOneToOne: false
+      referencedRelation: "price_lists"
+      referencedColumns: ["company_id","id"]
     },{
-      foreignKeyName: "sales_returns_company_id_warehouse_id_fkey";
-      columns: ["company_id","warehouse_id"];
-isOneToOne: false;
-      referencedRelation: "warehouses";
-      referencedColumns: ["company_id","id"];
+      foreignKeyName: "sales_returns_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
     }
                   ]
                 },"stock_adjustment_line_costs": {

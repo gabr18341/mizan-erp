@@ -1,0 +1,6 @@
+{
+  "_source": "CI run of PR #21 (vouchers-db.spec.ts, negative stock off): the server action's answer to posting an issue voucher of 500 from a warehouse holding nothing, as the real RPC returned it (numbers, not strings; warehouse_id present)",
+  "ok": false,
+  "code": "INSUFFICIENT_STOCK",
+  "detail": { "item_id": "cee002ba-3cd9-48f9-9d43-157763d6fcd1", "available": 0, "requested": 500, "warehouse_id": "9c898318-ca42-41b7-9b0a-2440079e0e52" }
+}
