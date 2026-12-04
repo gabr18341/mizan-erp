@@ -4,37 +4,50 @@
 --     this read gives names only: no balance, cost or member. inventory.transfer (any branch: no branch check), read-only companies read.
 --     Sending and receiving keep their rules (send: inventory.transfer over the SOURCE branch; receive: over the destination).
 --  B. O22 units.allows_fractions boolean not null default false. A quantity entered in a unit that does not allow fractions is a whole
---     number; a weighed item (items.is_weighed) takes up to 3 decimals in its base unit whatever the flag. One rule, private.qty_fraction_ok,
+--     number. A weighed item (items.is_weighed) takes at most 3 decimals in its BASE unit, always (the scale's grams), whatever that unit's
+--     flag; in any other unit the unit's own flag decides (review m-1, made explicit). One rule, private.qty_fraction_ok,
 --     checked where each quantity path validates its lines, signatures unchanged, error {line|row, field, code:'fraction_not_allowed'}
 --     inside VALIDATION_FAILED (the field of the quantity: qty, qty_received, counted_qty):
 --       private.opening_stock_rows (opening_stock_validate and opening_stock_apply), stock_transfer_save_draft (qty in the line's unit),
 --       stock_transfer_receive (qty_received, in the line's unit), stock_count_record (counted_qty, in the item's base unit),
 --       stock_adjustment_save_draft (qty in the line's unit).
---     Not a quantity path: item_upsert / import_items_* (unit factors and min_stock are not quantities entered in a unit; min_stock is a
---     threshold in the base unit) and the sales side (T004). The base quantity stored (qty x factor) is unchanged.
+--     Not a quantity path: min_stock (a threshold in the base unit) and the sales side (T004). The base quantity stored (qty x factor) is
+--     unchanged.
+--     R52 (owner ruling on review I-1, option c): a unit factor that is not a whole number needs a base unit that takes fractions, so a
+--     whole-only base unit never holds a fractional balance and a count in the base unit can always record what is there. item_upsert refuses
+--     such a factor (VALIDATION_FAILED {field:'units[i].factor', code:'fraction_base'}: make the smallest unit the base), which also refuses
+--     moving an item to a whole-only base while it keeps such a factor; private.import_items_rows refuses such a row ({row, field:'units',
+--     code:'fraction_base'}; a unit the import creates does not take fractions).
 --     unit_upsert writes the flag (key allows_fractions, boolean) and refuses turning it off while a fractional quantity of the unit is open:
---     IN_USE {field:'allows_fractions', reason:'fractions_in_use', documents:[numbers, at most 20], balances:<items with a fractional balance>}.
+--     IN_USE {field:'allows_fractions', reason:'fractions_in_use', documents:[numbers, at most 20], balances:<items with a fractional balance>},
+--     or while it is the base unit of an item with a non-integer factor: IN_USE {field:'allows_fractions', reason:'fractional_factors',
+--     items:[codes, at most 20]} (R52).
 --     onboarding_create_company: كيلو, جرام and لتر allow fractions, حبة and كرتونة do not.
 --     Existing data (BACKFILL T003-12, only when the column is added, so a re-run never overrides an owner's later choice): the seeded
 --     continuous units (name كيلو / جرام / لتر) allow fractions; any other unit allows them ONLY when a fractional quantity of it is
 --     recorded anywhere (document lines of any status, counts, balances, stock moves; the weighed-item exemption counts as whole), so
---     nothing that exists becomes invalid. GUARD T003-12 then aborts the migration if a stored entered quantity still breaks the rule.
+--     nothing that exists becomes invalid; and (R52) the base unit of every item with a non-integer factor allows fractions — the option that
+--     never blocks an apply on data that was valid before (the alternative, refusing such items, would abort the deploy). GUARD T003-12 then
+--     aborts the migration if a stored entered quantity, or such a factor on a whole-only base, still breaks the rules.
 --  C. public.my_effective_permissions(p_company_id): the CALLER's own effective permission keys (role defaults with the company's
 --     overrides, exactly private.role_grants), his role and branch scope; nothing about other members. Membership only, read-only companies
 --     read. The shell's permission hints use it.
 --  A and C are STABLE with statement_timeout 15s (R53): PostgREST runs them in a read-only transaction, so they write nothing and the
 --     rate-limit hook never counts them against the caller's rpc:* budget (no user-keyed rule names them; invariant 13 holds).
--- Every redefined function is the latest earlier body (named at each) plus the lines marked "T003 9c (O22)"; signatures, security definer,
--- search_path, statement_timeout, grants (create or replace keeps them), authorization order, locks and audit are unchanged.
+-- Every redefined function is the latest earlier body (named at each) plus the lines marked "T003 9c (O22)" / "T003 9c (R52)"; signatures,
+-- security definer, search_path, statement_timeout, grants (create or replace keeps them), authorization order, locks and audit are unchanged.
+-- Dollar quoting: every body and DO block has its own tag, mz12_ followed by its name; there is no empty tag and no q tag, so a staging
+-- wrapper may use either (review m-9).
 set local lock_timeout = '5s';
 
 -- ================================================================ B. the column, the backfill, the guard
 -- ==== BEGIN BACKFILL T003-12 ====
-do $$
+-- (the O22 rule is written four times: private.qty_fraction_ok, here, GUARD T003-12 and the IN_USE query of unit_upsert; change all four)
+do $mz12_backfill$
 begin
   if not exists (select 1 from pg_attribute a where a.attrelid = 'public.units'::regclass and a.attname = 'allows_fractions' and not a.attisdropped) then
     alter table public.units add column allows_fractions boolean not null default false;
-    execute $q$
+    execute $mz12_backfill_q$
       with q as (
         select l.company_id, l.item_id, l.unit_id, l.qty from public.stock_transfer_lines l
         union all select l.company_id, l.item_id, l.unit_id, l.qty_received from public.stock_transfer_lines l where l.qty_received is not null
@@ -51,13 +64,17 @@ begin
       update public.units u set allows_fractions = true
        where u.name_ar in ('كيلو', 'جرام', 'لتر')
           or exists (select 1 from frac f where f.company_id = u.company_id and f.unit_id = u.id)
-    $q$;
+          -- R52: the base unit of an item with a non-integer factor (its balance in that unit may be fractional)
+          or exists (select 1 from public.items i join public.item_units iu on iu.company_id = i.company_id and iu.item_id = i.id
+                      where i.company_id = u.company_id and i.base_unit_id = u.id and iu.factor <> trunc(iu.factor))
+    $mz12_backfill_q$;
   end if;
-end $$;
+end $mz12_backfill$;
 -- ==== END BACKFILL T003-12 ====
 
 -- ==== BEGIN GUARD T003-12 ====
-do $$
+-- (the O22 rule is written four times: private.qty_fraction_ok, BACKFILL T003-12, here and the IN_USE query of unit_upsert; change all four)
+do $mz12_guard$
 declare
   v_n int;
   v_list text;
@@ -80,37 +97,49 @@ begin
     v_list := array_to_string(v_bad[1:20], ', ');
     raise exception 'T003-12 guard: % stored quantities are fractional in a unit that does not allow fractions (first: %); nothing was changed', v_n, v_list;
   end if;
-end $$;
+  -- R52: no item keeps a non-integer factor on a base unit that does not take fractions
+  select array_agg(x.code order by x.code) into v_bad
+    from (select distinct i.company_id::text || ':' || i.code as code from public.items i
+            join public.item_units iu on iu.company_id = i.company_id and iu.item_id = i.id
+            join public.units u on u.company_id = i.company_id and u.id = i.base_unit_id
+           where iu.factor <> trunc(iu.factor) and not u.allows_fractions) x;
+  v_n := coalesce(cardinality(v_bad), 0);
+  if v_n > 0 then
+    raise exception 'T003-12 guard: % items have a non-integer unit factor on a base unit that does not allow fractions (first: %); nothing was changed',
+      v_n, array_to_string(v_bad[1:20], ', ');
+  end if;
+end $mz12_guard$;
 -- ==== END GUARD T003-12 ====
 
 -- ================================================================ private.qty_fraction_ok
--- The one rule of O22, for the five quantity paths below: true when p_qty is whole, when the unit allows fractions, or for a weighed item
--- in its base unit with at most 3 decimals. Volatile: before it accepts a fraction through the flag it takes the unit row FOR SHARE, so
--- unit_upsert (which takes it FOR UPDATE before it looks for open fractions) and a save that adds a fraction never pass each other.
+-- The one rule of O22, for the five quantity paths below: a whole p_qty is always fine; a weighed item in its BASE unit takes at most 3
+-- decimals, always (the scale's grams), even when that unit allows more; otherwise the unit's flag decides. Volatile: before it accepts a
+-- fraction through the flag it takes the unit row FOR SHARE, so unit_upsert (which takes it FOR UPDATE before it looks for open fractions)
+-- and a save that adds a fraction never pass each other. Not security definer (review m-10): only the definer functions below call it, so
+-- it already runs as their owner. (The rule is written four times: here, BACKFILL T003-12, GUARD T003-12 and unit_upsert's IN_USE query.)
 create or replace function private.qty_fraction_ok(p_company uuid, p_item uuid, p_unit uuid, p_qty numeric)
 returns boolean
-language plpgsql security definer set search_path = ''
-as $$
+language plpgsql set search_path = ''
+as $mz12_qty_fraction_ok$
 declare
   v_allows boolean;
 begin
   if p_qty is null or p_qty = trunc(p_qty) then
     return true;
   end if;
-  if exists (select 1 from public.items i where i.company_id = p_company and i.id = p_item and i.is_weighed and i.base_unit_id = p_unit)
-     and p_qty = round(p_qty, 3) then
-    return true;
+  if exists (select 1 from public.items i where i.company_id = p_company and i.id = p_item and i.is_weighed and i.base_unit_id = p_unit) then
+    return p_qty = round(p_qty, 3);
   end if;
   select u.allows_fractions into v_allows from public.units u where u.company_id = p_company and u.id = p_unit for share;
   return coalesce(v_allows, false);
-end $$;
+end $mz12_qty_fraction_ok$;
 revoke all on function private.qty_fraction_ok(uuid, uuid, uuid, numeric) from public, anon, authenticated;
 
 -- ================================================================ private.opening_stock_rows (latest earlier body: 20261218000006)
 create or replace function private.opening_stock_rows(p_company uuid, p_rows jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
-as $$
+as $mz12_opening_stock_rows$
 declare
   v_errs jsonb[] := '{}';
   v_outs jsonb[] := '{}';
@@ -348,14 +377,14 @@ begin
 
   return jsonb_build_object('errors', v_all, 'rows', to_jsonb(v_outs), 'branches', to_jsonb(v_branches), 'value', v_value,
                             'truncated', v_trunc);
-end $$;
+end $mz12_opening_stock_rows$;
 revoke execute on function private.opening_stock_rows(uuid, jsonb) from public, anon, authenticated;
 
 -- ================================================================ stock_transfer_save_draft (latest earlier body: 20261218000007)
 create or replace function public.stock_transfer_save_draft(p_company_id uuid, p_transfer jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
-as $$
+as $mz12_transfer_save$
 declare
   v_errors jsonb := '[]'::jsonb;
   v_k text;
@@ -679,13 +708,13 @@ begin
                 from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_id),
     'warnings', '[]'::jsonb)
     || case when v_replay then jsonb_build_object('replayed', true) else '{}'::jsonb end;
-end $$;
+end $mz12_transfer_save$;
 
 -- ================================================================ stock_transfer_receive (latest earlier body: 20261218000007)
 create or replace function public.stock_transfer_receive(p_company_id uuid, p_transfer_id uuid, p_lines jsonb, p_approval jsonb default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
-as $$
+as $mz12_transfer_receive$
 declare
   v_errors jsonb := '[]'::jsonb;
   v_k text;
@@ -996,13 +1025,13 @@ begin
                 from public.stock_transfer_lines l where l.company_id = p_company_id and l.transfer_id = v_doc.id),
     'warnings', case when v_replay then '[]'::jsonb else v_warn end)
     || case when v_replay then jsonb_build_object('replayed', true) else '{}'::jsonb end;
-end $$;
+end $mz12_transfer_receive$;
 
 -- ================================================================ stock_count_record (latest earlier body: 20261218000009)
 create or replace function public.stock_count_record(p_company_id uuid, p_count_id uuid, p_lines jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
-as $$
+as $mz12_count_record$
 declare
   v_errors jsonb := '[]'::jsonb;
   v_k text;
@@ -1262,13 +1291,13 @@ begin
     'lines_total', (select count(*) from public.stock_count_lines l where l.company_id = p_company_id and l.count_id = p_count_id),
     'warnings', '[]'::jsonb)
     || case when v_replay then jsonb_build_object('replayed', true) else '{}'::jsonb end;
-end $$;
+end $mz12_count_record$;
 
 -- ================================================================ stock_adjustment_save_draft (latest earlier body: 20261218000010)
 create or replace function public.stock_adjustment_save_draft(p_company_id uuid, p_adjustment jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
-as $$
+as $mz12_write_off_save$
 declare
   c_uuid constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
   v_uid uuid := auth.uid();
@@ -1562,7 +1591,7 @@ begin
                 from public.stock_adjustment_lines l where l.company_id = p_company_id and l.adjustment_id = v_doc.id),
     'warnings', '[]'::jsonb)
     || case when v_replay then jsonb_build_object('replayed', true) else '{}'::jsonb end;
-end $$;
+end $mz12_write_off_save$;
 
 -- ================================================================ unit_upsert (latest earlier body: 20261218000011)
 -- p_unit: {id?, name_ar, name_en?, is_active?, allows_fractions?}. Returns {id, name_ar, name_en, is_active, allows_fractions, created}.
@@ -1571,7 +1600,7 @@ end $$;
 create or replace function public.unit_upsert(p_company_id uuid, p_unit jsonb)
 returns jsonb
 language plpgsql security definer set search_path = '' set statement_timeout = '15s'
-as $$
+as $mz12_unit_upsert$
 declare
   v_errors jsonb := '[]'::jsonb;
   v_id uuid;
@@ -1665,16 +1694,14 @@ begin
   -- sent, write-off draft, count in progress or submitted; a count is in the item's base unit) or a balance of an item whose base unit it is.
   -- The unit row is locked above (for update) and every quantity path reads the flag through private.qty_fraction_ok, which takes the row
   -- for share before it accepts a fraction, so a save that is adding a fraction either committed before this check (and is seen) or waits
-  -- and then sees the flag off.
+  -- and then sees the flag off. The O22 rule is written four times: private.qty_fraction_ok, BACKFILL T003-12, GUARD T003-12 and here (the
+  -- set-based ones cannot call the helper per row cheaply): a change to the rule is made in all four.
   if not v_new and v_cur.allows_fractions and not v_frac then
     with q as (
       select t.number as doc, l.item_id, l.unit_id, l.qty
         from public.stock_transfers t join public.stock_transfer_lines l on l.company_id = t.company_id and l.transfer_id = t.id
        where t.company_id = p_company_id and t.status in ('draft', 'sent') and l.unit_id = v_id
-      union all
-      select t.number, l.item_id, l.unit_id, l.qty_received
-        from public.stock_transfers t join public.stock_transfer_lines l on l.company_id = t.company_id and l.transfer_id = t.id
-       where t.company_id = p_company_id and t.status in ('draft', 'sent') and l.unit_id = v_id and l.qty_received is not null
+
       union all
       select a.number, l.item_id, l.unit_id, l.qty
         from public.stock_adjustments a join public.stock_adjustment_lines l on l.company_id = a.company_id and l.adjustment_id = a.id
@@ -1698,6 +1725,17 @@ begin
       raise exception using errcode = 'P0001', message = 'IN_USE',
         detail = jsonb_build_object('field', 'allows_fractions', 'reason', 'fractions_in_use', 'documents', v_docs, 'balances', v_bal)::text;
     end if;
+    -- T003 9c (R52): nor while the unit is the base of an item with a non-integer factor (that item's balance in the unit may be fractional);
+    -- item_upsert takes this row FOR SHARE before it accepts such a factor, so the two never pass each other
+    select coalesce(jsonb_agg(x.code order by x.code), '[]'::jsonb) into v_docs
+      from (select distinct i.code from public.items i
+              join public.item_units iu on iu.company_id = i.company_id and iu.item_id = i.id
+             where i.company_id = p_company_id and i.base_unit_id = v_id and iu.factor <> trunc(iu.factor)
+             order by i.code limit 20) x;
+    if jsonb_array_length(v_docs) > 0 then
+      raise exception using errcode = 'P0001', message = 'IN_USE',
+        detail = jsonb_build_object('field', 'allows_fractions', 'reason', 'fractional_factors', 'items', v_docs)::text;
+    end if;
   end if;
 
   begin
@@ -1717,13 +1755,1142 @@ begin
 
   return jsonb_build_object('id', v_id, 'name_ar', v_name_ar, 'name_en', v_name_en, 'is_active', v_active, 'allows_fractions', v_frac,   -- T003 9c (O22)
                             'created', v_new);
-end $$;
+end $mz12_unit_upsert$;
+
+-- ================================================================ item_upsert (latest earlier body: 20261218000011)
+-- Errors as before, plus VALIDATION_FAILED {field:'units[i].factor', code:'fraction_base'} (R52, see the header).
+create or replace function public.item_upsert(p_company_id uuid, p_item jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $mz12_item_upsert$
+declare
+  v_errors jsonb := '[]'::jsonb;
+  v_id uuid;
+  v_new boolean;
+  v_cur public.items%rowtype;
+  v_code text;
+  v_name_ar text;
+  v_name_en text;
+  v_category uuid;
+  v_kind text;
+  v_base uuid;
+  v_currency text;
+  v_tax uuid;
+  v_track boolean;
+  v_weighed boolean;
+  v_scale text;
+  v_alert int;
+  v_min numeric;
+  v_active boolean;
+  v_has_units boolean;
+  v_has_prices boolean;
+  v_units jsonb;
+  v_prices jsonb;
+  v_pu jsonb := '[]'::jsonb;        -- parsed units: [{unit_id, factor, barcodes | null}]
+  v_pp jsonb := '[]'::jsonb;        -- parsed prices: [{price_list_id, unit_id, price}]
+  v_unit_ids uuid[] := '{}';
+  v_all_barcodes text[] := '{}';
+  v_e jsonb;
+  v_i int;
+  v_b jsonb;
+  v_j int;
+  v_tmp uuid;
+  v_num numeric;
+  v_txt text;
+  v_moves boolean := false;
+  v_prices_change boolean := false;
+  v_dup text;
+  v_cname text;
+  v_pgdetail text;
+  v_ref_active boolean;               -- T003 Task 8 (R39 m-2): is the category / unit a NEW reference active
+  r record;
+  v_result jsonb;
+begin
+  perform private.authorize(p_company_id, 'inventory.items.manage');
+
+  if p_item is null or jsonb_typeof(p_item) <> 'object' then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'item', 'code', 'invalid')))::text;
+  end if;
+
+  -- ---------------------------------------------------------------- identity
+  if coalesce(jsonb_typeof(p_item -> 'id'), 'null') <> 'null' then
+    begin
+      if jsonb_typeof(p_item -> 'id') <> 'string' then raise exception 'x'; end if;
+      v_id := (p_item ->> 'id')::uuid;
+    exception when others then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(
+          jsonb_build_object('field', 'id', 'code', 'invalid')))::text;
+    end;
+    select * into v_cur from public.items i where i.company_id = p_company_id and i.id = v_id for update;
+    if not found then
+      raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+    end if;
+  end if;
+  v_new := v_id is null;
+
+  -- start from the stored row (update) or the defaults (create); a key present then overrides
+  if v_new then
+    v_kind := 'stock'; v_currency := 'SDG'; v_track := false; v_weighed := false; v_alert := 30; v_active := true;
+  else
+    v_code := v_cur.code; v_name_ar := v_cur.name_ar; v_name_en := v_cur.name_en; v_category := v_cur.category_id;
+    v_kind := v_cur.kind; v_base := v_cur.base_unit_id; v_currency := v_cur.price_currency; v_tax := v_cur.tax_id;
+    v_track := v_cur.track_batches; v_weighed := v_cur.is_weighed; v_scale := v_cur.scale_code;
+    v_alert := v_cur.expiry_alert_days; v_min := v_cur.min_stock; v_active := v_cur.is_active;
+  end if;
+
+  -- ---------------------------------------------------------------- scalar fields
+  if v_new or p_item ? 'code' then
+    v_code := null;
+    if jsonb_typeof(p_item -> 'code') = 'string' then v_code := btrim(p_item ->> 'code'); end if;
+    if v_code is null or v_code = '' or char_length(v_code) > 60 then
+      v_errors := v_errors || jsonb_build_object('field', 'code', 'code', 'invalid');
+    end if;
+  end if;
+  if v_new or p_item ? 'name_ar' then
+    v_name_ar := null;
+    if jsonb_typeof(p_item -> 'name_ar') = 'string' then v_name_ar := btrim(p_item ->> 'name_ar'); end if;
+    if v_name_ar is null or v_name_ar = '' or char_length(v_name_ar) > 200 then
+      v_errors := v_errors || jsonb_build_object('field', 'name_ar', 'code', 'invalid');
+    end if;
+  end if;
+  if p_item ? 'name_en' then
+    v_name_en := null;
+    if jsonb_typeof(p_item -> 'name_en') = 'string' then
+      v_name_en := nullif(btrim(p_item ->> 'name_en'), '');
+      if char_length(v_name_en) > 200 then
+        v_errors := v_errors || jsonb_build_object('field', 'name_en', 'code', 'invalid');
+      end if;
+    elsif jsonb_typeof(p_item -> 'name_en') <> 'null' then
+      v_errors := v_errors || jsonb_build_object('field', 'name_en', 'code', 'invalid');
+    end if;
+  end if;
+  if p_item ? 'kind' then
+    if jsonb_typeof(p_item -> 'kind') = 'string' and (p_item ->> 'kind') in ('stock', 'service') then
+      v_kind := p_item ->> 'kind';
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'kind', 'code', 'invalid');
+    end if;
+  end if;
+  if p_item ? 'price_currency' then
+    if jsonb_typeof(p_item -> 'price_currency') = 'string' and (p_item ->> 'price_currency') in ('SDG', 'USD') then
+      v_currency := p_item ->> 'price_currency';
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'price_currency', 'code', 'invalid');
+    end if;
+  end if;
+  if p_item ? 'track_batches' then
+    if jsonb_typeof(p_item -> 'track_batches') = 'boolean' then
+      v_track := (p_item ->> 'track_batches')::boolean;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'track_batches', 'code', 'invalid');
+    end if;
+  end if;
+  if p_item ? 'is_weighed' then
+    if jsonb_typeof(p_item -> 'is_weighed') = 'boolean' then
+      v_weighed := (p_item ->> 'is_weighed')::boolean;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'is_weighed', 'code', 'invalid');
+    end if;
+  end if;
+  if p_item ? 'is_active' then
+    if jsonb_typeof(p_item -> 'is_active') = 'boolean' then
+      v_active := (p_item ->> 'is_active')::boolean;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'is_active', 'code', 'invalid');
+    end if;
+  end if;
+  if p_item ? 'scale_code' then
+    v_scale := null;
+    if jsonb_typeof(p_item -> 'scale_code') = 'string' then
+      v_scale := btrim(p_item ->> 'scale_code');
+      if v_scale !~ '^[0-9]{1,12}$' then
+        v_errors := v_errors || jsonb_build_object('field', 'scale_code', 'code', 'invalid');
+        v_scale := null;
+      else
+        -- canonical form: '00123' and '123' are the same scale code (the scale's item-code field is compared as a number)
+        v_scale := regexp_replace(v_scale, '^0+(?=[0-9])', '');
+      end if;
+    elsif jsonb_typeof(p_item -> 'scale_code') <> 'null' then
+      v_errors := v_errors || jsonb_build_object('field', 'scale_code', 'code', 'invalid');
+    end if;
+  end if;
+  if p_item ? 'expiry_alert_days' and jsonb_typeof(p_item -> 'expiry_alert_days') <> 'null' then
+    if jsonb_typeof(p_item -> 'expiry_alert_days') = 'number'
+       and (p_item ->> 'expiry_alert_days')::numeric = trunc((p_item ->> 'expiry_alert_days')::numeric)
+       and (p_item ->> 'expiry_alert_days')::numeric between 0 and 3650 then
+      v_alert := (p_item ->> 'expiry_alert_days')::int;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'expiry_alert_days', 'code', 'invalid');
+    end if;
+  elsif p_item ? 'expiry_alert_days' then
+    v_alert := 30;
+  end if;
+  if p_item ? 'min_stock' then
+    v_min := null;
+    if jsonb_typeof(p_item -> 'min_stock') = 'number' then
+      v_num := (p_item ->> 'min_stock')::numeric;
+      if v_num < 0 or v_num >= 100000000000000 or v_num <> round(v_num, 6) then
+        v_errors := v_errors || jsonb_build_object('field', 'min_stock', 'code', 'invalid');
+      else
+        v_min := v_num;
+      end if;
+    elsif jsonb_typeof(p_item -> 'min_stock') <> 'null' then
+      v_errors := v_errors || jsonb_build_object('field', 'min_stock', 'code', 'invalid');
+    end if;
+  end if;
+
+  -- ---------------------------------------------------------------- references: category, base unit, tax
+  if p_item ? 'category_id' then
+    v_category := null;
+    if jsonb_typeof(p_item -> 'category_id') = 'string' then
+      begin
+        v_tmp := (p_item ->> 'category_id')::uuid;
+        if exists (select 1 from public.item_categories c where c.company_id = p_company_id and c.id = v_tmp) then
+          v_category := v_tmp;
+          -- T003 Task 8 (R39 m-2): a NEW reference to an inactive category is refused; the row is locked FOR SHARE so that a deactivation
+          -- (item_category_upsert takes it FOR UPDATE) waits for this transaction and then finds the item (IN_USE), or has committed and is seen here
+          if v_tmp is distinct from v_cur.category_id then
+            select c.is_active into v_ref_active from public.item_categories c where c.company_id = p_company_id and c.id = v_tmp for share;
+            if not v_ref_active then
+              v_errors := v_errors || jsonb_build_object('field', 'category_id', 'code', 'inactive');
+            end if;
+          end if;
+        else
+          v_errors := v_errors || jsonb_build_object('field', 'category_id', 'code', 'not_found');
+        end if;
+      exception when invalid_text_representation then
+        v_errors := v_errors || jsonb_build_object('field', 'category_id', 'code', 'invalid');
+      end;
+    elsif jsonb_typeof(p_item -> 'category_id') <> 'null' then
+      v_errors := v_errors || jsonb_build_object('field', 'category_id', 'code', 'invalid');
+    end if;
+  end if;
+  if p_item ? 'tax_id' then
+    v_tax := null;
+    if jsonb_typeof(p_item -> 'tax_id') = 'string' then
+      begin
+        v_tmp := (p_item ->> 'tax_id')::uuid;
+        if exists (select 1 from public.taxes t where t.company_id = p_company_id and t.id = v_tmp) then
+          v_tax := v_tmp;
+        else
+          v_errors := v_errors || jsonb_build_object('field', 'tax_id', 'code', 'not_found');
+        end if;
+      exception when invalid_text_representation then
+        v_errors := v_errors || jsonb_build_object('field', 'tax_id', 'code', 'invalid');
+      end;
+    elsif jsonb_typeof(p_item -> 'tax_id') <> 'null' then
+      v_errors := v_errors || jsonb_build_object('field', 'tax_id', 'code', 'invalid');
+    end if;
+  end if;
+  if v_new or p_item ? 'base_unit_id' then
+    v_base := null;
+    if jsonb_typeof(p_item -> 'base_unit_id') = 'string' then
+      begin
+        v_tmp := (p_item ->> 'base_unit_id')::uuid;
+        if exists (select 1 from public.units u where u.company_id = p_company_id and u.id = v_tmp) then
+          v_base := v_tmp;
+          -- T003 Task 8 (R39 m-2), as the category above (unit_upsert locks the row FOR UPDATE). A unit the item ALREADY holds in item_units is
+          -- not a new reference (round 2): making it the base unit is allowed even when it has been deactivated since.
+          if v_tmp is distinct from v_cur.base_unit_id
+             and not exists (select 1 from public.item_units iu where iu.company_id = p_company_id and iu.item_id = v_cur.id and iu.unit_id = v_tmp) then
+            select u.is_active into v_ref_active from public.units u where u.company_id = p_company_id and u.id = v_tmp for share;
+            if not v_ref_active then
+              v_errors := v_errors || jsonb_build_object('field', 'base_unit_id', 'code', 'inactive');
+            end if;
+          end if;
+        else
+          v_errors := v_errors || jsonb_build_object('field', 'base_unit_id', 'code', 'not_found');
+        end if;
+      exception when invalid_text_representation then
+        v_errors := v_errors || jsonb_build_object('field', 'base_unit_id', 'code', 'invalid');
+      end;
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'base_unit_id', 'code', 'invalid');
+    end if;
+  end if;
+
+  -- cross-field rules
+  if v_weighed and v_scale is null then
+    v_errors := v_errors || jsonb_build_object('field', 'scale_code', 'code', 'required');
+  elsif not v_weighed and v_scale is not null then
+    v_errors := v_errors || jsonb_build_object('field', 'scale_code', 'code', 'not_allowed');
+  end if;
+  if v_kind = 'service' and v_track then
+    v_errors := v_errors || jsonb_build_object('field', 'track_batches', 'code', 'not_allowed');
+  end if;
+
+  -- ---------------------------------------------------------------- units
+  v_has_units := p_item ? 'units';
+  if v_new and not v_has_units then
+    v_errors := v_errors || jsonb_build_object('field', 'units', 'code', 'required');
+  elsif v_has_units then
+    v_units := p_item -> 'units';
+    if jsonb_typeof(v_units) <> 'array' or jsonb_array_length(v_units) = 0 or jsonb_array_length(v_units) > 20 then
+      v_errors := v_errors || jsonb_build_object('field', 'units', 'code', 'invalid');
+    else
+      for v_e, v_i in select e.value, (e.ordinality - 1)::int from jsonb_array_elements(v_units) with ordinality e loop
+        declare
+          v_uid uuid;
+          v_factor numeric;
+          v_bcs jsonb := null;
+        begin
+          if jsonb_typeof(v_e) <> 'object' then
+            v_errors := v_errors || jsonb_build_object('field', format('units[%s]', v_i), 'code', 'invalid');
+            continue;
+          end if;
+          -- unit
+          v_uid := null;
+          if jsonb_typeof(v_e -> 'unit_id') = 'string' then
+            begin
+              v_tmp := (v_e ->> 'unit_id')::uuid;
+              if not exists (select 1 from public.units u where u.company_id = p_company_id and u.id = v_tmp) then
+                v_errors := v_errors || jsonb_build_object('field', format('units[%s].unit_id', v_i), 'code', 'not_found');
+              elsif v_tmp = any (v_unit_ids) then
+                v_errors := v_errors || jsonb_build_object('field', format('units[%s].unit_id', v_i), 'code', 'duplicate');
+              else
+                v_uid := v_tmp;
+                v_unit_ids := v_unit_ids || v_tmp;
+                -- T003 Task 8 (R39 m-2): a unit the item does not have yet must be active (locked FOR SHARE, as above)
+                if not exists (select 1 from public.item_units iu where iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id = v_tmp) then
+                  select u.is_active into v_ref_active from public.units u where u.company_id = p_company_id and u.id = v_tmp for share;
+                  if not v_ref_active then
+                    v_errors := v_errors || jsonb_build_object('field', format('units[%s].unit_id', v_i), 'code', 'inactive');
+                  end if;
+                end if;
+              end if;
+            exception when invalid_text_representation then
+              v_errors := v_errors || jsonb_build_object('field', format('units[%s].unit_id', v_i), 'code', 'invalid');
+            end;
+          else
+            v_errors := v_errors || jsonb_build_object('field', format('units[%s].unit_id', v_i), 'code', 'invalid');
+          end if;
+          -- factor: > 0, numeric(20,6)
+          if jsonb_typeof(v_e -> 'factor') = 'number' then
+            v_num := (v_e ->> 'factor')::numeric;
+            if v_num <= 0 or v_num >= 100000000000000 or v_num <> round(v_num, 6) then
+              v_errors := v_errors || jsonb_build_object('field', format('units[%s].factor', v_i), 'code', 'invalid');
+            else
+              v_factor := v_num;
+            end if;
+          else
+            v_errors := v_errors || jsonb_build_object('field', format('units[%s].factor', v_i), 'code', 'invalid');
+          end if;
+          -- the base unit: factor exactly 1
+          if v_uid is not null and v_uid is not distinct from v_base then
+            if v_factor is not null and v_factor <> 1 then
+              v_errors := v_errors || jsonb_build_object('field', format('units[%s].factor', v_i), 'code', 'base_factor');
+            end if;
+          -- T003 9c (R52): a factor that is not a whole number makes part of a base unit, so the base unit must take fractions (else a count in
+          -- the base unit could not record the balance); the answer is to make the smallest unit the base. This also refuses moving the item to
+          -- a whole-only base while it keeps such a factor (the payload's factors are relative to the new base). The base unit row is taken FOR
+          -- SHARE, so unit_upsert (FOR UPDATE, then it looks for such factors) and this save never pass each other.
+          elsif v_factor is not null and v_factor <> trunc(v_factor) and v_base is not null
+                and not coalesce((select u.allows_fractions from public.units u where u.company_id = p_company_id and u.id = v_base for share), false) then
+            v_errors := v_errors || jsonb_build_object('field', format('units[%s].factor', v_i), 'code', 'fraction_base');
+          end if;
+          -- barcodes: this unit's complete set (key present), each unique in the payload
+          if v_e ? 'barcodes' then
+            if jsonb_typeof(v_e -> 'barcodes') <> 'array' or jsonb_array_length(v_e -> 'barcodes') > 20 then
+              v_errors := v_errors || jsonb_build_object('field', format('units[%s].barcodes', v_i), 'code', 'invalid');
+            else
+              v_bcs := '[]'::jsonb;
+              for v_b, v_j in select b.value, (b.ordinality - 1)::int from jsonb_array_elements(v_e -> 'barcodes') with ordinality b loop
+                v_txt := null;
+                if jsonb_typeof(v_b) = 'string' then v_txt := btrim(v_b #>> '{}'); end if;
+                if v_txt is null or v_txt !~ '^[^[:space:][:cntrl:]]{1,64}$' then
+                  v_errors := v_errors || jsonb_build_object('field', format('units[%s].barcodes[%s]', v_i, v_j), 'code', 'invalid');
+                elsif v_txt = any (v_all_barcodes) then
+                  -- the same barcode twice in one payload (two units or two items' worth of data)
+                  raise exception using errcode = 'P0001', message = 'DUPLICATE',
+                    detail = jsonb_build_object('field', 'barcode', 'barcode', v_txt)::text;
+                else
+                  v_all_barcodes := v_all_barcodes || v_txt;
+                  v_bcs := v_bcs || to_jsonb(v_txt);
+                end if;
+              end loop;
+            end if;
+          end if;
+          if v_uid is not null and v_factor is not null then
+            v_pu := v_pu || jsonb_build_object('unit_id', v_uid, 'factor', v_factor, 'barcodes', v_bcs);
+          end if;
+        end;
+      end loop;
+      -- the unit list must carry the base unit (with factor 1)
+      if v_base is not null and not (v_base = any (v_unit_ids)) then
+        v_errors := v_errors || jsonb_build_object('field', 'units', 'code', 'base_unit_required');
+      end if;
+    end if;
+  elsif p_item ? 'base_unit_id' and v_base is distinct from v_cur.base_unit_id then
+    -- a new base unit needs the unit list that carries its factor 1
+    v_errors := v_errors || jsonb_build_object('field', 'units', 'code', 'required');
+  end if;
+
+  -- ---------------------------------------------------------------- prices
+  v_has_prices := p_item ? 'prices';
+  if v_has_prices then
+    v_prices := p_item -> 'prices';
+    if jsonb_typeof(v_prices) <> 'array' or jsonb_array_length(v_prices) > 500 then
+      v_errors := v_errors || jsonb_build_object('field', 'prices', 'code', 'invalid');
+    else
+      for v_e, v_i in select e.value, (e.ordinality - 1)::int from jsonb_array_elements(v_prices) with ordinality e loop
+        declare
+          v_pl uuid;
+          v_unit_ref uuid;
+          v_price numeric;
+        begin
+          if jsonb_typeof(v_e) <> 'object' then
+            v_errors := v_errors || jsonb_build_object('field', format('prices[%s]', v_i), 'code', 'invalid');
+            continue;
+          end if;
+          if jsonb_typeof(v_e -> 'price_list_id') = 'string' then
+            begin
+              v_tmp := (v_e ->> 'price_list_id')::uuid;
+              if exists (select 1 from public.price_lists l where l.company_id = p_company_id and l.id = v_tmp) then
+                v_pl := v_tmp;
+              else
+                v_errors := v_errors || jsonb_build_object('field', format('prices[%s].price_list_id', v_i), 'code', 'not_found');
+              end if;
+            exception when invalid_text_representation then
+              v_errors := v_errors || jsonb_build_object('field', format('prices[%s].price_list_id', v_i), 'code', 'invalid');
+            end;
+          else
+            v_errors := v_errors || jsonb_build_object('field', format('prices[%s].price_list_id', v_i), 'code', 'invalid');
+          end if;
+          if jsonb_typeof(v_e -> 'unit_id') = 'string' then
+            begin
+              v_tmp := (v_e ->> 'unit_id')::uuid;
+              -- the price is of one of the item's units: the payload's unit list, else the stored one
+              if v_has_units then
+                if v_tmp = any (v_unit_ids) then v_unit_ref := v_tmp; end if;
+              elsif not v_new and exists (select 1 from public.item_units iu
+                                           where iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id = v_tmp) then
+                v_unit_ref := v_tmp;
+              end if;
+              if v_unit_ref is null then
+                v_errors := v_errors || jsonb_build_object('field', format('prices[%s].unit_id', v_i), 'code', 'not_in_item');
+              end if;
+            exception when invalid_text_representation then
+              v_errors := v_errors || jsonb_build_object('field', format('prices[%s].unit_id', v_i), 'code', 'invalid');
+            end;
+          else
+            v_errors := v_errors || jsonb_build_object('field', format('prices[%s].unit_id', v_i), 'code', 'invalid');
+          end if;
+          -- numeric(20,4), not negative
+          if jsonb_typeof(v_e -> 'price') = 'number' then
+            v_num := (v_e ->> 'price')::numeric;
+            if v_num < 0 or v_num >= 10000000000000000 or v_num <> round(v_num, 4) then
+              v_errors := v_errors || jsonb_build_object('field', format('prices[%s].price', v_i), 'code', 'invalid');
+            else
+              v_price := v_num;
+            end if;
+          else
+            v_errors := v_errors || jsonb_build_object('field', format('prices[%s].price', v_i), 'code', 'invalid');
+          end if;
+          if v_pl is not null and v_unit_ref is not null and v_price is not null then
+            if exists (select 1 from jsonb_array_elements(v_pp) x
+                        where (x ->> 'price_list_id')::uuid = v_pl and (x ->> 'unit_id')::uuid = v_unit_ref) then
+              v_errors := v_errors || jsonb_build_object('field', format('prices[%s]', v_i), 'code', 'duplicate');
+            else
+              v_pp := v_pp || jsonb_build_object('price_list_id', v_pl, 'unit_id', v_unit_ref, 'price', v_price);
+            end if;
+          end if;
+        end;
+      end loop;
+    end if;
+  end if;
+
+  if jsonb_array_length(v_errors) > 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+
+  -- ---------------------------------------------------------------- uniqueness with a clear message
+  if exists (select 1 from public.items i where i.company_id = p_company_id and lower(i.code) = lower(v_code)
+                and i.id is distinct from v_id) then
+    raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'code')::text;
+  end if;
+  if v_scale is not null and exists (select 1 from public.items i where i.company_id = p_company_id
+                                       and i.scale_code = v_scale and i.id is distinct from v_id) then
+    raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'scale_code')::text;
+  end if;
+  if cardinality(v_all_barcodes) > 0 then
+    select b.barcode into v_dup
+      from public.item_barcodes b
+     where b.company_id = p_company_id and b.barcode = any (v_all_barcodes) and b.item_id is distinct from v_id
+     limit 1;
+    if v_dup is not null then
+      raise exception using errcode = 'P0001', message = 'DUPLICATE',
+        detail = jsonb_build_object('field', 'barcode', 'barcode', v_dup)::text;
+    end if;
+  end if;
+
+  -- ---------------------------------------------------------------- prices through item_upsert need inventory.prices.manage
+  if v_has_prices then
+    if v_new then
+      v_prices_change := jsonb_array_length(v_pp) > 0;
+    else
+      v_prices_change :=
+        exists (select 1 from jsonb_to_recordset(v_pp) as x(price_list_id uuid, unit_id uuid, price numeric)
+                 where not exists (select 1 from public.item_prices ip
+                                     join public.item_units iu on iu.company_id = ip.company_id and iu.id = ip.item_unit_id
+                                    where ip.company_id = p_company_id and ip.item_id = v_id
+                                      and ip.price_list_id = x.price_list_id and iu.unit_id = x.unit_id and ip.price = x.price))
+        or exists (select 1 from public.item_prices ip
+                    join public.item_units iu on iu.company_id = ip.company_id and iu.id = ip.item_unit_id
+                   where ip.company_id = p_company_id and ip.item_id = v_id
+                     and not exists (select 1 from jsonb_to_recordset(v_pp) as x(price_list_id uuid, unit_id uuid, price numeric)
+                                      where x.price_list_id = ip.price_list_id and x.unit_id = iu.unit_id));
+    end if;
+    if v_prices_change then
+      perform private.authorize(p_company_id, 'inventory.prices.manage');
+    end if;
+  end if;
+
+  -- ---------------------------------------------------------------- dropping a unit that has prices needs inventory.prices.manage
+  if not v_new and v_has_units then
+    if exists (select 1 from public.item_units iu
+                where iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id <> all (v_unit_ids)
+                  and (exists (select 1 from public.item_prices ip where ip.company_id = p_company_id and ip.item_unit_id = iu.id)
+                       or exists (select 1 from public.branch_item_prices b where b.company_id = p_company_id and b.item_unit_id = iu.id))) then
+      perform private.authorize(p_company_id, 'inventory.prices.manage');
+      -- branch prices of the dropped units: every branch they sit in must be in the caller's scope (BRANCH_OUT_OF_SCOPE)
+      for r in select distinct b.branch_id
+                 from public.branch_item_prices b
+                 join public.item_units iu on iu.company_id = b.company_id and iu.id = b.item_unit_id
+                where b.company_id = p_company_id and iu.item_id = v_id and iu.unit_id <> all (v_unit_ids)
+                order by b.branch_id loop
+        perform private.authorize(p_company_id, 'inventory.prices.manage', r.branch_id);
+      end loop;
+    end if;
+  end if;
+
+  -- ---------------------------------------------------------------- a currency change must not reinterpret stored prices
+  if not v_new and v_currency is distinct from v_cur.price_currency then
+    if exists (select 1 from public.branch_item_prices b join public.item_units iu on iu.company_id = b.company_id and iu.id = b.item_unit_id
+                where b.company_id = p_company_id and iu.item_id = v_id) then
+      raise exception using errcode = 'P0001', message = 'IN_USE',
+        detail = jsonb_build_object('field', 'price_currency', 'reason', 'has_branch_prices')::text;
+    end if;
+    if exists (select 1 from public.item_prices ip where ip.company_id = p_company_id and ip.item_id = v_id) then
+      -- the stored prices are in the old currency: only a holder of prices.manage may replace them, and every one must change
+      perform private.authorize(p_company_id, 'inventory.prices.manage');
+      if not v_has_prices then
+        raise exception using errcode = 'P0001', message = 'IN_USE',
+          detail = jsonb_build_object('field', 'price_currency', 'reason', 'has_prices')::text;
+      end if;
+      if exists (select 1 from jsonb_to_recordset(v_pp) as x(price_list_id uuid, unit_id uuid, price numeric)
+                  join public.item_units iu on iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id = x.unit_id
+                  join public.item_prices ip on ip.company_id = p_company_id and ip.item_unit_id = iu.id
+                                            and ip.price_list_id = x.price_list_id
+                 where ip.price = x.price and ip.price <> 0) then   -- 0 means the same in both currencies
+        raise exception using errcode = 'P0001', message = 'IN_USE',
+          detail = jsonb_build_object('field', 'price_currency', 'reason', 'prices_unchanged')::text;
+      end if;
+    end if;
+  end if;
+
+  -- ---------------------------------------------------------------- items with stock moves keep their stock identity
+  if not v_new then
+    -- quantities are stored in base units, so the factor of a non-base unit may change; track_batches and the base unit may not
+    -- (T003 Task 3 review I3: the kind may not leave 'stock' either, it would strand the item's stock and its ledger value)
+    if v_track is distinct from v_cur.track_batches or v_base is distinct from v_cur.base_unit_id
+       or (v_cur.kind = 'stock' and v_kind <> 'stock') then
+      -- public.stock_moves comes with Task 3; until then no item has moves
+      if to_regclass('public.stock_moves') is not null then
+        execute 'select exists (select 1 from public.stock_moves m where m.company_id = $1 and m.item_id = $2)'
+          into v_moves using p_company_id, v_id;
+      end if;
+      if v_moves then
+        raise exception using errcode = 'P0001', message = 'IN_USE',
+          detail = jsonb_build_object('field',
+            case when v_track is distinct from v_cur.track_batches then 'track_batches'
+                 when v_base is distinct from v_cur.base_unit_id then 'base_unit_id' else 'kind' end,
+            'reason', 'has_moves')::text;
+      end if;
+    end if;
+  end if;
+
+  -- ---------------------------------------------------------------- write
+  begin
+    if v_new then
+      insert into public.items (company_id, code, name_ar, name_en, category_id, kind, base_unit_id, price_currency, tax_id,
+                                track_batches, is_weighed, scale_code, expiry_alert_days, min_stock, is_active,
+                                created_by, updated_by)
+      values (p_company_id, v_code, v_name_ar, v_name_en, v_category, v_kind, v_base, v_currency, v_tax,
+              v_track, v_weighed, v_scale, v_alert, v_min, v_active, auth.uid(), auth.uid())
+      returning id into v_id;
+    else
+      update public.items i
+         set code = v_code, name_ar = v_name_ar, name_en = v_name_en, category_id = v_category, kind = v_kind,
+             base_unit_id = v_base, price_currency = v_currency, tax_id = v_tax, track_batches = v_track,
+             is_weighed = v_weighed, scale_code = v_scale, expiry_alert_days = v_alert, min_stock = v_min,
+             is_active = v_active, updated_at = now(), updated_by = auth.uid()
+       where i.company_id = p_company_id and i.id = v_id;
+      if v_currency is distinct from v_cur.price_currency then
+        perform private.audit_event(p_company_id, 'price_currency_change', 'items', v_id, v_code,
+          jsonb_build_object('from', v_cur.price_currency, 'to', v_currency));
+      end if;
+    end if;
+
+    if v_has_units then
+      -- units that are no longer listed go, with their barcodes and prices; a unit a document still uses => IN_USE
+      for r in select iu.id from public.item_units iu
+                where iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id <> all (v_unit_ids)
+                order by iu.id loop
+        begin
+          delete from public.item_barcodes where company_id = p_company_id and item_unit_id = r.id;
+          delete from public.item_prices where company_id = p_company_id and item_unit_id = r.id;
+          delete from public.branch_item_prices where company_id = p_company_id and item_unit_id = r.id;
+          delete from public.item_units where company_id = p_company_id and id = r.id;
+        exception when foreign_key_violation then
+          raise exception using errcode = 'P0001', message = 'IN_USE',
+            detail = jsonb_build_object('field', 'units', 'reason', 'referenced')::text;
+        end;
+      end loop;
+
+      insert into public.item_units (company_id, item_id, unit_id, factor, created_by, updated_by)
+      select p_company_id, v_id, x.unit_id, x.factor, auth.uid(), auth.uid()
+        from jsonb_to_recordset(v_pu) as x(unit_id uuid, factor numeric)
+      on conflict (company_id, item_id, unit_id) do update
+        set factor = excluded.factor, updated_at = now(), updated_by = auth.uid()
+        where public.item_units.factor is distinct from excluded.factor;
+
+      -- barcodes of the units that carry the key: drop what is no longer listed, add what is new
+      delete from public.item_barcodes b
+       using jsonb_to_recordset(v_pu) as x(unit_id uuid, factor numeric, barcodes jsonb),
+             public.item_units iu
+       where x.barcodes is not null and jsonb_typeof(x.barcodes) = 'array'
+         and iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id = x.unit_id
+         and b.company_id = p_company_id and b.item_unit_id = iu.id
+         and not (b.barcode in (select jsonb_array_elements_text(x.barcodes)));
+      insert into public.item_barcodes (company_id, item_id, item_unit_id, barcode, created_by, updated_by)
+      select p_company_id, v_id, iu.id, bc.barcode, auth.uid(), auth.uid()
+        from jsonb_to_recordset(v_pu) as x(unit_id uuid, factor numeric, barcodes jsonb)
+        join public.item_units iu on iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id = x.unit_id
+        cross join lateral jsonb_array_elements_text(case when jsonb_typeof(x.barcodes) = 'array' then x.barcodes else '[]'::jsonb end) as bc(barcode)
+       where not exists (select 1 from public.item_barcodes b
+                          where b.company_id = p_company_id and b.item_unit_id = iu.id and b.barcode = bc.barcode);
+    end if;
+
+    if v_has_prices then
+      delete from public.item_prices ip
+       where ip.company_id = p_company_id and ip.item_id = v_id
+         and not exists (select 1 from jsonb_to_recordset(v_pp) as x(price_list_id uuid, unit_id uuid, price numeric)
+                           join public.item_units iu on iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id = x.unit_id
+                          where x.price_list_id = ip.price_list_id and iu.id = ip.item_unit_id);
+      insert into public.item_prices (company_id, price_list_id, item_id, item_unit_id, price, created_by, updated_by)
+      select p_company_id, x.price_list_id, v_id, iu.id, x.price, auth.uid(), auth.uid()
+        from jsonb_to_recordset(v_pp) as x(price_list_id uuid, unit_id uuid, price numeric)
+        join public.item_units iu on iu.company_id = p_company_id and iu.item_id = v_id and iu.unit_id = x.unit_id
+      on conflict (company_id, price_list_id, item_unit_id) do update
+        set price = excluded.price, updated_at = now(), updated_by = auth.uid()
+        where public.item_prices.price is distinct from excluded.price;
+    end if;
+  exception when unique_violation then
+    get stacked diagnostics v_cname = constraint_name, v_pgdetail = pg_exception_detail;
+    raise exception using errcode = 'P0001', message = 'DUPLICATE',
+      detail = (jsonb_build_object('field', case v_cname
+                                              when 'items_company_code_uq' then 'code'
+                                              when 'items_company_scale_code_uq' then 'scale_code'
+                                              when 'item_barcodes_company_id_barcode_key' then 'barcode'
+                                              else 'item' end)
+                || case when v_cname = 'item_barcodes_company_id_barcode_key'
+                        then jsonb_build_object('barcode', substring(v_pgdetail from '^Key \(company_id, barcode\)=\([^,]+, (.*)\) already exists\.$'))
+                        else '{}'::jsonb end)::text;
+  end;
+
+  select jsonb_build_object(
+           'id', v_id, 'code', v_code, 'created', v_new,
+           'units', coalesce((select jsonb_agg(jsonb_build_object(
+                        'item_unit_id', iu.id, 'unit_id', iu.unit_id, 'factor', iu.factor,
+                        'barcodes', coalesce((select jsonb_agg(b.barcode order by b.barcode) from public.item_barcodes b
+                                               where b.company_id = p_company_id and b.item_unit_id = iu.id), '[]'::jsonb))
+                        order by iu.factor, iu.id)
+                       from public.item_units iu where iu.company_id = p_company_id and iu.item_id = v_id), '[]'::jsonb),
+           'warnings', '[]'::jsonb)
+    into v_result;
+  return v_result;
+end $mz12_item_upsert$;
+
+-- ================================================================ private.import_items_rows (latest earlier body: 20261218000011)
+-- Errors as before, plus {row, field:'units', code:'fraction_base'} (R52, see the header).
+create or replace function private.import_items_rows(p_company uuid, p_rows jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $mz12_import_items_rows$
+declare
+  v_errs jsonb[] := '{}';
+  v_post jsonb[] := '{}';
+  v_items jsonb[] := '{}';
+  v_units jsonb[] := '{}';
+  v_bcs jsonb[] := '{}';
+  v_prices jsonb[] := '{}';
+  v_trunc boolean := false;
+  v_row jsonb;
+  v_i int := 0;
+  v_last int;
+  v_n0 int;
+  v_k text;
+  v_t text;
+  v_txt text;
+  v_bad boolean;
+  v_num numeric;
+  v_uar jsonb;
+  v_uen jsonb;
+  v_cats jsonb;
+  v_taxes jsonb;
+  v_newcat jsonb := '{}'::jsonb;
+  v_newun jsonb := '{}'::jsonb;
+  v_list_retail uuid;
+  v_list_whole uuid;
+  v_code text;
+  v_name text;
+  v_cat_txt text;
+  v_cat_id uuid;
+  v_tax_txt text;
+  v_tax_id uuid;
+  v_cur text;
+  v_min numeric;
+  v_ret numeric;
+  v_who numeric;
+  v_track boolean;
+  v_weighed boolean;
+  v_wbad boolean;
+  v_scale text;
+  v_sbad boolean;
+  v_schars boolean;
+  v_base_name text;
+  v_base_id uuid;
+  v_base_key text;
+  v_base_listed boolean;
+  v_part text;
+  v_uname text;
+  v_ftxt text;
+  v_factor numeric;
+  v_uid uuid;
+  v_ukey text;
+  v_seen text[];
+  v_uinv boolean;
+  v_udup boolean;
+  v_ubase boolean;
+  v_ents jsonb[];
+  v_btok text[];
+  v_rowbc text[];
+  v_binv boolean;
+  v_e jsonb;
+  v_errors jsonb;
+  v_entries int := 0;
+  v_max_entries constant int := 30000;
+  v_uj jsonb;
+  v_uinact boolean;
+  v_ufmt boolean;
+  v_fmt boolean;
+  v_bchars boolean;
+  v_base_frac boolean;                              -- T003 9c (R52)
+begin
+  -- units by lower(private.trim_ws(name_ar)) (one unit per such name: units_company_name_ci_uq) and by lower(name_en): {id, a (is_active)}
+  select coalesce(jsonb_object_agg(lower(private.trim_ws(u.name_ar)), jsonb_build_object('id', u.id, 'a', u.is_active, 'f', u.allows_fractions)), '{}'::jsonb) into v_uar
+    from public.units u where u.company_id = p_company;
+  select coalesce(jsonb_object_agg(x.k, x.j), '{}'::jsonb) into v_uen
+    from (select lower(u.name_en) as k, (array_agg(jsonb_build_object('id', u.id, 'a', u.is_active, 'f', u.allows_fractions) order by u.created_at, u.id))[1] as j
+            from public.units u where u.company_id = p_company and u.name_en is not null group by lower(u.name_en)) x;
+  select coalesce(jsonb_object_agg(x.name_ar, jsonb_build_object('n', x.n, 'id', x.id, 'a', x.a)), '{}'::jsonb) into v_cats
+    from (select c.name_ar, count(*) as n, (array_agg(c.id order by c.id))[1] as id, bool_and(c.is_active) as a
+            from public.item_categories c where c.company_id = p_company group by c.name_ar) x;
+  select coalesce(jsonb_object_agg(x.name_ar, jsonb_build_object('n', x.n, 'id', x.id)), '{}'::jsonb) into v_taxes
+    from (select t.name_ar, count(*) as n, (array_agg(t.id order by t.id))[1] as id
+            from public.taxes t where t.company_id = p_company and t.is_active group by t.name_ar) x;
+  select l.id into v_list_retail from public.price_lists l where l.company_id = p_company and l.is_default and l.is_active;
+  select l.id into v_list_whole from public.price_lists l where l.company_id = p_company and l.name_ar = 'جملة' and l.is_active;
+
+  for v_row in select e from jsonb_array_elements(p_rows) e loop
+    v_i := v_i + 1;
+    if cardinality(v_errs) >= 500 then
+      v_trunc := true;
+      exit;
+    end if;
+    v_n0 := cardinality(v_errs);
+    -- every per-row variable starts empty: nothing of an earlier row may leak into this one
+    v_code := null; v_name := null; v_cat_txt := null; v_cat_id := null; v_tax_txt := null; v_tax_id := null; v_cur := 'SDG';
+    v_min := null; v_ret := null; v_who := null; v_track := false; v_weighed := false; v_wbad := false; v_scale := null; v_sbad := false; v_schars := false;
+    v_base_name := null; v_base_id := null; v_base_key := null; v_base_listed := false; v_seen := '{}'; v_uinv := false; v_udup := false;
+    v_ubase := false; v_ents := '{}'; v_btok := '{}'; v_binv := false; v_uinact := false; v_ufmt := false; v_bchars := false;
+    v_base_frac := false;                           -- T003 9c (R52): a unit the import creates does not take fractions
+
+    if jsonb_typeof(v_row) <> 'object' then
+      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'row', 'code', 'invalid'));
+      continue;
+    end if;
+    for v_k in select jsonb_object_keys(v_row) loop
+      if v_k not in ('code', 'name_ar', 'category', 'base_unit', 'units', 'barcodes', 'price_currency', 'price_retail', 'price_wholesale',
+                     'tax', 'min_stock', 'track_batches', 'is_weighed', 'scale_code') then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', v_k, 'code', 'unknown'));
+      end if;
+    end loop;
+
+    -- ---------------------------------------------------------------- code, name
+    v_t := jsonb_typeof(v_row -> 'code');
+    if v_t in ('boolean', 'array', 'object') then
+      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'code', 'code', 'invalid'));
+    else
+      v_code := case when v_t in ('string', 'number') then nullif(private.trim_ws(v_row ->> 'code'), '') end;
+      if v_code is null then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'code', 'code', 'required'));
+      elsif char_length(v_code) > 60 then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'code', 'code', 'invalid'));
+      end if;
+    end if;
+    v_t := jsonb_typeof(v_row -> 'name_ar');
+    if v_t in ('boolean', 'array', 'object') then
+      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'name_ar', 'code', 'invalid'));
+    else
+      v_name := case when v_t in ('string', 'number') then nullif(private.trim_ws(v_row ->> 'name_ar'), '') end;
+      if v_name is null then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'name_ar', 'code', 'required'));
+      elsif char_length(v_name) > 200 then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'name_ar', 'code', 'invalid'));
+      end if;
+    end if;
+
+    -- ---------------------------------------------------------------- category: found by its name anywhere in the tree, else created at the top
+    v_t := jsonb_typeof(v_row -> 'category');
+    if v_t in ('boolean', 'array', 'object') then
+      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'category', 'code', 'invalid'));
+    else
+      v_cat_txt := case when v_t in ('string', 'number') then nullif(private.trim_ws(v_row ->> 'category'), '') end;
+      if v_cat_txt is not null then
+        if char_length(v_cat_txt) > 120 then
+          v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'category', 'code', 'invalid'));
+        elsif v_cats ? v_cat_txt then
+          if (v_cats -> v_cat_txt ->> 'n')::int > 1 then
+            v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'category', 'code', 'ambiguous'));
+          elsif not (v_cats -> v_cat_txt ->> 'a')::boolean then
+            v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'category', 'code', 'inactive'));
+          else
+            v_cat_id := (v_cats -> v_cat_txt ->> 'id')::uuid;
+          end if;
+        elsif not (v_newcat ? v_cat_txt) then
+          v_newcat := v_newcat || jsonb_build_object(v_cat_txt, true);
+        end if;
+      end if;
+    end if;
+
+    -- ---------------------------------------------------------------- tax: the name of an active tax
+    v_t := jsonb_typeof(v_row -> 'tax');
+    if v_t in ('boolean', 'array', 'object') then
+      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'tax', 'code', 'invalid'));
+    else
+      v_tax_txt := case when v_t in ('string', 'number') then nullif(private.trim_ws(v_row ->> 'tax'), '') end;
+      if v_tax_txt is not null then
+        if not (v_taxes ? v_tax_txt) then
+          v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'tax', 'code', 'not_found'));
+        elsif (v_taxes -> v_tax_txt ->> 'n')::int > 1 then
+          v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'tax', 'code', 'ambiguous'));
+        else
+          v_tax_id := (v_taxes -> v_tax_txt ->> 'id')::uuid;
+        end if;
+      end if;
+    end if;
+
+    -- ---------------------------------------------------------------- currency
+    v_t := jsonb_typeof(v_row -> 'price_currency');
+    if v_t in ('boolean', 'array', 'object', 'number') then
+      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'price_currency', 'code', 'invalid'));
+    elsif v_t = 'string' and private.trim_ws(v_row ->> 'price_currency') <> '' then
+      v_cur := upper(private.trim_ws(v_row ->> 'price_currency'));
+      if v_cur not in ('SDG', 'USD') then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'price_currency', 'code', 'invalid'));
+        v_cur := 'SDG';
+      end if;
+    end if;
+
+    -- ---------------------------------------------------------------- numbers: min_stock (6 decimals), the two prices (4 decimals), all >= 0
+    foreach v_k in array array['min_stock', 'price_retail', 'price_wholesale'] loop
+      v_num := null; v_txt := null; v_bad := false; v_fmt := false;
+      v_t := jsonb_typeof(v_row -> v_k);
+      if v_t in ('string', 'number') then
+        v_txt := nullif(private.trim_ws(v_row ->> v_k), '');
+      elsif v_t in ('boolean', 'array', 'object') then
+        v_bad := true;
+      end if;
+      if v_txt is not null then
+        if v_txt ~ '[,،٬]' then
+          v_fmt := true;       -- a decimal comma or a thousands mark: 1,5 and 1,500 cannot be told apart, so none is guessed
+        else
+          v_txt := translate(v_txt, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫', '01234567890123456789.');   -- Arabic-Indic and Persian digits, the Arabic decimal separator
+        end if;
+        if v_fmt then
+          null;
+        elsif v_txt !~ '^[0-9]+([.][0-9]+)?$' then
+          v_bad := true;
+        else
+          v_num := v_txt::numeric;
+          if v_k = 'min_stock' then
+            if v_num >= 100000000000000 or v_num <> round(v_num, 6) then v_bad := true; end if;
+          elsif v_num >= 10000000000000000 or v_num <> round(v_num, 4) then
+            v_bad := true;
+          end if;
+        end if;
+      end if;
+      if v_fmt then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', v_k, 'code', 'number_format'));
+        v_num := null;
+      elsif v_bad then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', v_k, 'code', 'invalid'));
+        v_num := null;
+      elsif v_num is not null and v_k = 'price_retail' and v_list_retail is null then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', v_k, 'code', 'no_price_list'));
+        v_num := null;
+      elsif v_num is not null and v_k = 'price_wholesale' and v_list_whole is null then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', v_k, 'code', 'no_price_list'));
+        v_num := null;
+      end if;
+      if v_k = 'min_stock' then v_min := v_num;
+      elsif v_k = 'price_retail' then v_ret := v_num;
+      else v_who := v_num;
+      end if;
+    end loop;
+
+    -- ---------------------------------------------------------------- booleans
+    foreach v_k in array array['track_batches', 'is_weighed'] loop
+      v_bad := false;
+      v_t := jsonb_typeof(v_row -> v_k);
+      if v_t in ('boolean', 'number', 'string') then
+        v_txt := lower(private.trim_ws(v_row ->> v_k));
+        if v_txt in ('true', '1', 'yes', 'y', 'نعم') then
+          if v_k = 'track_batches' then v_track := true; else v_weighed := true; end if;
+        elsif v_txt not in ('', 'false', '0', 'no', 'n', 'لا') then
+          v_bad := true;
+        end if;
+      elsif v_t in ('array', 'object') then
+        v_bad := true;
+      end if;
+      if v_bad then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', v_k, 'code', 'invalid'));
+        if v_k = 'is_weighed' then v_wbad := true; end if;
+      end if;
+    end loop;
+
+    -- ---------------------------------------------------------------- scale code (canonical: no leading zeros) and the weighed flag
+    v_t := jsonb_typeof(v_row -> 'scale_code');
+    if v_t in ('boolean', 'array', 'object') then
+      v_sbad := true;
+    elsif v_t in ('string', 'number') and private.trim_ws(v_row ->> 'scale_code') <> '' then
+      v_txt := private.trim_ws(v_row ->> 'scale_code');
+      if v_txt ~ '[^\x01-\x7F]' then
+        v_sbad := true; v_schars := true;        -- Arabic-Indic or Persian digits, a mark inside the code: invalid_chars, as for a barcode
+      elsif v_txt !~ '^[0-9]{1,12}$' then
+        v_sbad := true;
+      else
+        v_scale := regexp_replace(v_txt, '^0+(?=[0-9])', '');
+      end if;
+    end if;
+    if v_sbad then
+      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'scale_code', 'code', case when v_schars then 'invalid_chars' else 'invalid' end));
+    elsif not v_wbad then
+      if v_weighed and v_scale is null then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'scale_code', 'code', 'required'));
+      elsif not v_weighed and v_scale is not null then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'scale_code', 'code', 'not_allowed'));
+      end if;
+    end if;
+
+    -- ---------------------------------------------------------------- base unit: by its arabic name, then its english name, else created
+    v_t := jsonb_typeof(v_row -> 'base_unit');
+    if v_t in ('boolean', 'array', 'object') then
+      v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'base_unit', 'code', 'invalid'));
+    else
+      v_base_name := case when v_t in ('string', 'number') then nullif(private.trim_ws(v_row ->> 'base_unit'), '') end;
+      if v_base_name is null then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'base_unit', 'code', 'required'));
+      elsif char_length(v_base_name) > 60 then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'base_unit', 'code', 'invalid'));
+        v_base_name := null;
+      else
+        v_uj := v_uar -> lower(v_base_name);
+        if v_uj is null then v_uj := v_uen -> lower(v_base_name); end if;
+        v_base_id := (v_uj ->> 'id')::uuid;
+        v_base_frac := coalesce((v_uj ->> 'f')::boolean, false);   -- T003 9c (R52)
+        if v_uj is not null and not (v_uj ->> 'a')::boolean then
+          v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'base_unit', 'code', 'inactive'));
+        end if;
+        v_base_key := coalesce(v_base_id::text, 'n:' || lower(v_base_name));
+        if v_base_id is null and not (v_newun ? lower(v_base_name)) then
+          v_newun := v_newun || jsonb_build_object(lower(v_base_name), v_base_name);      -- key: the case-insensitive name, value: the first spelling
+        end if;
+      end if;
+    end if;
+
+    -- ---------------------------------------------------------------- units "name:factor;name:factor" (the base unit is always factor 1)
+    v_t := jsonb_typeof(v_row -> 'units');
+    if v_t in ('boolean', 'array', 'object') then
+      v_uinv := true;
+    elsif v_t in ('string', 'number') and private.trim_ws(v_row ->> 'units') <> '' then
+      foreach v_part in array regexp_split_to_array(private.trim_ws(v_row ->> 'units'), '\s*[;؛]\s*') loop
+        v_part := private.trim_ws(v_part);
+        if v_part = '' then continue; end if;
+        if v_part !~ '^[^:]+:[^:]+$' then v_uinv := true; continue; end if;
+        v_uname := private.trim_ws(split_part(v_part, ':', 1));
+        v_ftxt := private.trim_ws(split_part(v_part, ':', 2));
+        if v_ftxt ~ '[,،٬]' then v_ufmt := true; continue; end if;
+        v_ftxt := translate(v_ftxt, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫', '01234567890123456789.');
+        if v_uname = '' or char_length(v_uname) > 60 or v_ftxt !~ '^[0-9]+([.][0-9]{1,6})?$' then
+          v_uinv := true;
+          continue;
+        end if;
+        v_factor := v_ftxt::numeric;
+        if v_factor <= 0 or v_factor >= 100000000000000 then v_uinv := true; continue; end if;
+        v_uj := v_uar -> lower(v_uname);
+        if v_uj is null then v_uj := v_uen -> lower(v_uname); end if;
+        v_uid := (v_uj ->> 'id')::uuid;
+        v_ukey := coalesce(v_uid::text, 'n:' || lower(v_uname));
+        if v_base_key is not null and v_ukey = v_base_key then
+          -- the base unit named again: the same name with factor 1 is accepted, another factor or another name for it is not
+          if lower(v_uname) = lower(v_base_name) and not v_base_listed then
+            v_base_listed := true;
+            if v_factor <> 1 then v_ubase := true; end if;
+          else
+            v_udup := true;
+          end if;
+          continue;
+        end if;
+        if v_ukey = any (v_seen) then v_udup := true; continue; end if;
+        v_seen := array_append(v_seen, v_ukey);
+        if v_uj is not null and not (v_uj ->> 'a')::boolean then v_uinact := true; end if;
+        if v_uid is null and not (v_newun ? lower(v_uname)) then
+          v_newun := v_newun || jsonb_build_object(lower(v_uname), v_uname);
+        end if;
+        v_ents := array_append(v_ents, jsonb_build_object('unit_id', v_uid, 'name', lower(v_uname), 'factor', v_factor));
+      end loop;
+      if cardinality(v_seen) + 1 > 20 then v_uinv := true; end if;
+    end if;
+    if v_uinv then v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'units', 'code', 'invalid')); end if;
+    if v_udup then v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'units', 'code', 'duplicate')); end if;
+    if v_ubase then v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'units', 'code', 'base_factor')); end if;
+    if v_ufmt then v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'units', 'code', 'number_format')); end if;
+    if v_uinact then v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'units', 'code', 'inactive')); end if;
+    -- T003 9c (R52): as item_upsert, a factor that is not a whole number needs a base unit that takes fractions (the flag is read again FOR SHARE,
+    -- so a concurrent unit_upsert that turns it off and this import never pass each other)
+    if exists (select 1 from unnest(v_ents) x where (x ->> 'factor')::numeric <> trunc((x ->> 'factor')::numeric)) then
+      if v_base_frac and v_base_id is not null then
+        select u.allows_fractions into v_base_frac from public.units u where u.company_id = p_company and u.id = v_base_id for share;
+      end if;
+      if not coalesce(v_base_frac, false) then
+        v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'units', 'code', 'fraction_base'));
+      end if;
+    end if;
+
+    -- ---------------------------------------------------------------- barcodes "a;b" of the base unit (the duplicates come from the set-based pass below)
+    v_t := jsonb_typeof(v_row -> 'barcodes');
+    if v_t in ('boolean', 'array', 'object') then
+      v_binv := true;
+    elsif v_t in ('string', 'number') and private.trim_ws(v_row ->> 'barcodes') <> '' then
+      foreach v_part in array regexp_split_to_array(private.trim_ws(v_row ->> 'barcodes'), '\s*[;؛]\s*') loop
+        v_part := private.trim_ws(v_part);
+        if v_part = '' then continue; end if;
+        if v_part !~ '^[^[:space:][:cntrl:]]{1,64}$' then
+          v_binv := true;
+        elsif v_part !~ '^[\x21-\x7E]+$' then
+          v_bchars := true;      -- Arabic-Indic digits and any other non-ASCII character: a scanner never emits them
+        else
+          v_btok := array_append(v_btok, v_part);
+        end if;
+      end loop;
+      if cardinality(v_btok) > 20 then v_binv := true; end if;
+    end if;
+    if v_binv then v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'barcodes', 'code', 'invalid')); end if;
+    if v_bchars then v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'barcodes', 'code', 'invalid_chars')); end if;
+
+    -- the size of the work: the item, its units (the base unit included), barcodes and prices (see decision B)
+    v_entries := v_entries + 2 + cardinality(v_seen) + cardinality(v_btok)
+                 + case when v_ret is not null then 1 else 0 end + case when v_who is not null then 1 else 0 end;
+    if v_entries > v_max_entries then
+      return jsonb_build_object('too_many_entries', true, 'max_entries', v_max_entries);
+    end if;
+
+    -- ---------------------------------------------------------------- the resolved row (only of a row without errors)
+    if cardinality(v_errs) = v_n0 then
+      v_items := array_append(v_items, jsonb_build_object('row', v_i, 'ck', lower(v_code), 'code', v_code, 'name_ar', v_name,
+        'cat_id', v_cat_id, 'cat_name', case when v_cat_id is null then v_cat_txt end,
+        'base_unit_id', v_base_id, 'base_unit', case when v_base_id is null then lower(v_base_name) end,
+        'currency', v_cur, 'tax_id', v_tax_id, 'track', v_track, 'weighed', v_weighed, 'scale', v_scale, 'min_stock', v_min));
+      v_units := array_append(v_units, jsonb_build_object('ck', lower(v_code), 'unit_id', v_base_id, 'name', lower(v_base_name), 'factor', 1));
+      foreach v_e in array v_ents loop
+        v_units := array_append(v_units, jsonb_build_object('ck', lower(v_code)) || v_e);
+      end loop;
+      foreach v_part in array v_btok loop
+        v_bcs := array_append(v_bcs, jsonb_build_object('ck', lower(v_code), 'barcode', v_part));
+      end loop;
+      if v_ret is not null then
+        v_prices := array_append(v_prices, jsonb_build_object('ck', lower(v_code), 'list_id', v_list_retail, 'price', v_ret));
+      end if;
+      if v_who is not null then
+        v_prices := array_append(v_prices, jsonb_build_object('ck', lower(v_code), 'list_id', v_list_whole, 'price', v_who));
+      end if;
+    end if;
+  end loop;
+
+  -- ---------------------------------------------------------------- the payload-wide pass: codes, barcodes and scale codes already taken or repeated
+  v_last := case when v_trunc then v_i - 1 else v_i end;
+  select coalesce(array_agg(q.e order by q.n, q.o), '{}'::jsonb[]) into v_post
+    from (
+      with r as (
+        select x.n::int as n, x.v from jsonb_array_elements(p_rows) with ordinality x(v, n)
+         where x.n <= v_last and jsonb_typeof(x.v) = 'object'),
+      c as (
+        select r.n, lower(private.trim_ws(r.v ->> 'code')) as k from r
+         where jsonb_typeof(r.v -> 'code') in ('string', 'number') and private.trim_ws(r.v ->> 'code') <> '' and char_length(private.trim_ws(r.v ->> 'code')) <= 60),
+      cx as (select c.n, c.k, row_number() over (partition by c.k order by c.n) as rn from c),
+      b as (
+        select r.n, private.trim_ws(t.tok) as tok
+          from r, lateral regexp_split_to_table(case when jsonb_typeof(r.v -> 'barcodes') in ('string', 'number')
+                                                     then private.trim_ws(r.v ->> 'barcodes') else '' end, '\s*[;؛]\s*') t(tok)
+         where private.trim_ws(t.tok) ~ '^[\x21-\x7E]{1,64}$'),
+      bx as (select b.n, b.tok, row_number() over (partition by b.tok order by b.n) as rn from b),
+      s as (
+        select r.n, regexp_replace(private.trim_ws(r.v ->> 'scale_code'), '^0+(?=[0-9])', '') as k from r
+         where jsonb_typeof(r.v -> 'scale_code') in ('string', 'number') and private.trim_ws(r.v ->> 'scale_code') ~ '^[0-9]{1,12}$'
+           and lower(private.trim_ws(coalesce(r.v ->> 'is_weighed', ''))) in ('true', '1', 'yes', 'y', 'نعم')),
+      sx as (select s.n, s.k, row_number() over (partition by s.k order by s.n) as rn from s)
+      select distinct n, o, e from (
+        select c.n, 1 as o, jsonb_build_object('row', c.n, 'field', 'code', 'code', 'duplicate') as e from c
+         where exists (select 1 from public.items i where i.company_id = p_company and lower(i.code) = c.k)
+        union all
+        select cx.n, 2, jsonb_build_object('row', cx.n, 'field', 'code', 'code', 'duplicate_row') from cx where cx.rn > 1
+        union all
+        select b.n, 3, jsonb_build_object('row', b.n, 'field', 'barcodes', 'code', 'duplicate') from b
+         where exists (select 1 from public.item_barcodes ib where ib.company_id = p_company and ib.barcode = b.tok)
+        union all
+        select bx.n, 4, jsonb_build_object('row', bx.n, 'field', 'barcodes', 'code', 'duplicate_row') from bx where bx.rn > 1
+        union all
+        select s.n, 5, jsonb_build_object('row', s.n, 'field', 'scale_code', 'code', 'duplicate') from s
+         where exists (select 1 from public.items i where i.company_id = p_company and i.scale_code = s.k)
+        union all
+        select sx.n, 6, jsonb_build_object('row', sx.n, 'field', 'scale_code', 'code', 'duplicate_row') from sx where sx.rn > 1
+      ) u
+    ) q;
+
+  select coalesce(jsonb_agg(t.e order by (t.e ->> 'row')::int, t.o), '[]'::jsonb) into v_errors
+    from unnest(v_errs || v_post) with ordinality t(e, o);
+  if jsonb_array_length(v_errors) > 500 then
+    v_trunc := true;
+    select jsonb_agg(t.e order by t.n) into v_errors from (select e, n from jsonb_array_elements(v_errors) with ordinality x(e, n) where n <= 500) t;
+  end if;
+
+  return jsonb_build_object('too_many_entries', false, 'errors', v_errors, 'truncated', v_trunc,
+    'items', to_jsonb(v_items), 'units', to_jsonb(v_units), 'barcodes', to_jsonb(v_bcs), 'prices', to_jsonb(v_prices),
+    'new_categories', (select coalesce(jsonb_agg(k), '[]'::jsonb) from jsonb_object_keys(v_newcat) k),
+    'new_units', (select coalesce(jsonb_agg(e.value), '[]'::jsonb) from jsonb_each_text(v_newun) e));
+end $mz12_import_items_rows$;
 
 -- ================================================================ onboarding_create_company (latest earlier body: 20261218000005)
 create or replace function public.onboarding_create_company(p_payload jsonb)
 returns jsonb
 language plpgsql security definer set search_path = ''
-as $$
+as $mz12_onboarding$
 declare
   v_uid uuid := auth.uid();
   v_errors jsonb := '[]'::jsonb;
@@ -1910,7 +3077,7 @@ begin
   -- ---------------------------------------------------------------- end T003 Task 1
 
   return jsonb_build_object('company_id', v_company, 'branch_id', v_branch);
-end $$;
+end $mz12_onboarding$;
 
 -- ================================================================ A. stock_transfer_destinations (O21)
 -- STABLE (R53): a read; PostgREST runs it read-only, so the rate-limit hook does not count it (no user-keyed rule names it,
@@ -1919,7 +3086,7 @@ end $$;
 create or replace function public.stock_transfer_destinations(p_company_id uuid)
 returns jsonb
 language plpgsql stable security definer set search_path = '' set statement_timeout = '15s'
-as $$
+as $mz12_transfer_destinations$
 declare
   v_result jsonb;
 begin
@@ -1932,7 +3099,7 @@ begin
     join public.branches b on b.company_id = w.company_id and b.id = w.branch_id
    where w.company_id = p_company_id and w.kind = 'normal' and w.is_active and b.is_active;
   return jsonb_build_object('warehouses', v_result);
-end $$;
+end $mz12_transfer_destinations$;
 revoke execute on function public.stock_transfer_destinations(uuid) from public, anon;
 grant execute on function public.stock_transfer_destinations(uuid) to authenticated;
 
@@ -1943,7 +3110,7 @@ grant execute on function public.stock_transfer_destinations(uuid) to authentica
 create or replace function public.my_effective_permissions(p_company_id uuid)
 returns jsonb
 language plpgsql stable security definer set search_path = '' set statement_timeout = '15s'
-as $$
+as $mz12_my_effective_permissions$
 declare
   v_member uuid;
   v_role text;
@@ -1964,6 +3131,6 @@ begin
                     where b.company_id = p_company_id
                       and (v_all or exists (select 1 from public.member_branches mb
                                              where mb.company_id = p_company_id and mb.member_id = v_member and mb.branch_id = b.id))));
-end $$;
+end $mz12_my_effective_permissions$;
 revoke execute on function public.my_effective_permissions(uuid) from public, anon;
 grant execute on function public.my_effective_permissions(uuid) to authenticated;

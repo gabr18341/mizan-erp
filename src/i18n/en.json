@@ -148,7 +148,8 @@
         "has_children": "This category has active sub-categories — deactivate them first"
       },
       "allows_fractions": {
-        "fractions_in_use": "Fractions cannot be turned off for this unit yet: it still has fractional quantities{documents_count, plural, =0 {} other { in the open documents {documents}}}{balances, plural, =0 {} one { and in the balance of one item} other { and in the balances of # items}} — finish or cancel those documents and correct the balances with a count, then try again"
+        "fractions_in_use": "Fractions cannot be turned off for this unit yet: it still has fractional quantities{documents_count, plural, =0 {} one { in the open document {documents}} other { in the open documents {documents}}}{balances, plural, =0 {} one { and in the balance of one item} other { and in the balances of # items}} — finish or cancel those documents and correct the balances with a count, then try again",
+        "fractional_factors": "Fractions cannot be turned off for this unit yet: it is the base unit of items with a fractional unit factor: {items}. Make the smallest unit the base of those items or make their factors whole numbers, then try again"
       }
     },
     "form": {
@@ -254,8 +255,10 @@
     "fieldAt": {
       "units": {
         "factor": {
-          "base_factor": "The base unit's factor is always 1"
-        }
+          "base_factor": "The base unit's factor is always 1",
+          "fraction_base": "The base unit does not take fractions, so a factor cannot be a fraction — make the smallest unit the base (e.g. piece as the base, carton 24)"
+        },
+        "fraction_base": "A fractional factor on a base unit that does not take fractions — make the smallest unit the base (e.g. piece, units carton:24)"
       },
       "scale_code": {
         "required": "A weighed item needs a scale code"

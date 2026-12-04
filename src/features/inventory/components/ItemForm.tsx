@@ -16,7 +16,7 @@ import type { CategoryRow, CostLabels, Currency, ItemDetail, PriceListRow, TaxOp
 import { generateBarcodeAction, saveItemAction, setBranchPriceAction } from "../actions";
 import { fmtNum, nameOf } from "./format";
 import {
-  buildItemInput, emptyForm, formFromDetail, newUnitKey, priceErrorKeys, priceKey, pricesEditable, setBaseUnit, unitFactorProblems,
+  buildItemInput, emptyForm, formFromDetail, fractionalFactorKeys, newUnitKey, priceErrorKeys, priceKey, pricesEditable, setBaseUnit, unitFactorProblems,
 } from "./item-form-model";
 import type { ItemFormState } from "./item-form-model";
 
@@ -49,6 +49,7 @@ export function ItemForm({
 }) {
   const t = useTranslations("inventory.item");
   const c = useTranslations("common");
+  const te = useTranslations("errors");
   const locale = useLocale();
   const router = useRouter();
   const form = useActionForm(saveItemAction);
@@ -78,6 +79,8 @@ export function ItemForm({
   const baseName = unitLabel(f.baseUnitId);
   const set = <K extends keyof ItemFormState>(key: K, value: ItemFormState[K]) => { setSaved(false); setF((s) => ({ ...s, [key]: value })); };
   const err = (...keys: string[]) => keys.map((k) => form.fields[k]).find(Boolean);
+  // R52: a fractional factor on a whole-only base unit, said at the factor as it is typed (the server refuses it the same way)
+  const fractional = new Set(fractionalFactorKeys(f, units));
 
   function addBarcode(key: string) {
     const v = (barcodeDraft[key] ?? "").trim();
@@ -117,6 +120,7 @@ export function ItemForm({
     e.preventDefault();
     // after a base-unit change every other unit's factor is asked again: nothing is sent until each is given
     if (unitFactorProblems(f).length > 0) { setFactorsBlocked(true); return; }
+    if (fractional.size > 0) return;
     setFactorsBlocked(false);
     const res = await form.submit(buildItemInput(companyId, f, original));
     if (res?.ok) {
@@ -209,7 +213,8 @@ export function ItemForm({
             {err("units") ? <Banner tone="error">{err("units")}</Banner> : null}
             {f.units.map((u, i) => {
               const n = i + 1;
-              const factorErr = err(`units[${i}].factor`, `units.${i}.factor`) ?? (factorsBlocked && u.factor.trim() === "" ? t("factorPending") : undefined);
+              const factorErr = err(`units[${i}].factor`, `units.${i}.factor`) ?? (fractional.has(u.key) ? te("fieldAt.units.factor.fraction_base") : undefined)
+                ?? (factorsBlocked && u.factor.trim() === "" ? t("factorPending") : undefined);
               const unitErr = err(`units[${i}].unitId`, `units[${i}].unit_id`, `units.${i}.unitId`);
               return (
                 <div className="mz-unit-box" key={u.key}>

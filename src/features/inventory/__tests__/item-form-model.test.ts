@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ItemDetail } from "@/types/inventory";
 import {
-  buildItemInput, emptyForm, formFromDetail, priceErrorKeys, priceKey, pricesEditable, setBaseUnit, unitFactorProblems,
+  buildItemInput, emptyForm, formFromDetail, fractionalFactorKeys, priceErrorKeys, priceKey, pricesEditable, setBaseUnit, unitFactorProblems,
 } from "../components/item-form-model";
 
 const C = "11111111-1111-4111-8111-111111111111";
@@ -190,5 +190,22 @@ describe("switching the base unit back restores the saved factors (m-16)", () =>
     const was = original.units.find((u) => u.unitId === CARTON)!;
     expect(carton.factor).toBe(was.factor);
     expect(unitFactorProblems(g)).toEqual([]);
+  });
+});
+
+describe("fractionalFactorKeys (R52): a fractional factor needs a base unit that takes fractions", () => {
+  const units = [{ id: PIECE, allowsFractions: false }, { id: CARTON, allowsFractions: false }];
+  it("names the units with a non-integer factor on a whole-only base, as typed (Arabic digits too)", () => {
+    const f = formFromDetail(DETAIL);
+    expect(fractionalFactorKeys(f, units)).toEqual([]);
+    const g = { ...f, units: f.units.map((u, i) => (i === 1 ? { ...u, factor: "٠٫٥" } : u)) };
+    expect(fractionalFactorKeys(g, units)).toEqual([g.units[1].key]);
+    // an empty or unparsable factor is another check's business
+    expect(fractionalFactorKeys({ ...f, units: f.units.map((u, i) => (i === 1 ? { ...u, factor: "" } : u)) }, units)).toEqual([]);
+  });
+  it("says nothing when the base unit takes fractions (or is unknown)", () => {
+    const g = { ...formFromDetail(DETAIL), units: formFromDetail(DETAIL).units.map((u, i) => (i === 1 ? { ...u, factor: "0.5" } : u)) };
+    expect(fractionalFactorKeys(g, [{ id: PIECE, allowsFractions: true }])).toEqual([]);
+    expect(fractionalFactorKeys(g, [])).toEqual([]);
   });
 });

@@ -129,6 +129,20 @@ export function unitFactorProblems(f: ItemFormState): string[] {
   return f.units.filter((u) => u !== base && u.factor.trim() === "").map((u) => u.key);
 }
 
+/**
+ * R52: the units whose factor is not a whole number while the base unit does not take fractions (keys). item_upsert refuses them at
+ * units[i].factor (fraction_base); the form says it at the factor as it is typed and sends nothing until it is fixed.
+ */
+export function fractionalFactorKeys(f: ItemFormState, units: readonly { id: string; allowsFractions?: boolean }[]): string[] {
+  if (units.find((u) => u.id === f.baseUnitId)?.allowsFractions !== false) return [];
+  const base = f.units.find((u) => u.unitId === f.baseUnitId) ?? f.units[0];
+  return f.units.filter((u) => {
+    if (u === base) return false;
+    const n = Number(asDecimal(u.factor));
+    return u.factor.trim() !== "" && Number.isFinite(n) && n > 0 && !Number.isInteger(n);
+  }).map((u) => u.key);
+}
+
 /** Item prices can be written only with both permissions: item_upsert needs items.manage for the item and prices.manage for prices. */
 export const pricesEditable = (canManage: boolean, canPrices: boolean) => canManage && canPrices;
 
