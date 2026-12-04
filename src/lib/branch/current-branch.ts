@@ -42,7 +42,8 @@ export function shellBranch(
 ): { current: string | null; shown: string; scope: "branch" | "company" | "mine"; allOption: "company" | "mine" | null } {
   const current = currentBranchId(sp, member.branches);
   const active = member.branches.filter((b) => b.isActive);
-  const allOption = member.allBranches ? "company" : active.length > 1 ? "mine" : null;
+  // a limited member with several active branches, or none (N-4: the switcher's "all" value then needs its option too)
+  const allOption = member.allBranches ? "company" : active.length !== 1 ? "mine" : null;
   if (current) return { current, shown: current, scope: "branch", allOption };
   if (member.allBranches) return { current, shown: "all", scope: "company", allOption };
   if (active.length === 1) return { current, shown: active[0].id, scope: "branch", allOption };
