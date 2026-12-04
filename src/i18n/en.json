@@ -128,13 +128,16 @@
       "has_children": "Active accounts sit under this one — deactivate them first",
       "balance": "The box balance is not zero — transfer it first, then deactivate",
       "base_unit_id": {
-        "has_moves": "The item has stock movements, so its base unit cannot change"
+        "has_moves": "The item has stock movements, so its base unit cannot change",
+        "open_documents": "The item is on open documents: {documents} — their quantities are in the current base unit, so it cannot change until they are posted or cancelled"
       },
       "track_batches": {
-        "has_moves": "The item has stock movements, so batch tracking cannot change"
+        "has_moves": "The item has stock movements, so batch tracking cannot change",
+        "open_documents": "The item is on open documents: {documents} — batch tracking cannot change until they are posted or cancelled"
       },
       "kind": {
-        "has_moves": "The item has stock movements, so its type cannot change"
+        "has_moves": "The item has stock movements, so its type cannot change",
+        "open_documents": "The item is on open documents: {documents} — its type cannot change until they are posted or cancelled"
       },
       "units": {
         "referenced": "One of the units is used in documents or movements, so it cannot be removed or have its factor changed"
@@ -151,6 +154,10 @@
       "allows_fractions": {
         "fractions_in_use": "Fractions cannot be turned off for this unit yet: it still has fractional quantities{documents_count, plural, =0 {} one { in the open document {documents}} other { in the open documents {documents}}}{balances, plural, =0 {} one { and in the balance of one item} other { and in the balances of # items}} — finish or cancel those documents and correct the balances with a count, then try again",
         "fractional_factors": "Fractions cannot be turned off for this unit yet: it is the base unit of items with a fractional unit factor: {items}. Make the smallest unit the base of those items or make their factors whole numbers, then try again"
+      },
+      "is_weighed": {
+        "has_moves": "The item has stock movements, so it cannot stop being weighed (its balance may hold fractions its base unit does not take)",
+        "open_documents": "The item is on open documents: {documents} — it cannot stop being weighed until they are posted or cancelled"
       }
     },
     "form": {
@@ -259,10 +266,14 @@
           "base_factor": "The base unit's factor is always 1",
           "fraction_base": "The base unit does not take fractions, so a factor cannot be a fraction — make the smallest unit the base (e.g. piece as the base, carton 24)"
         },
-        "fraction_base": "A fractional factor on a base unit that does not take fractions — make the smallest unit the base (e.g. piece, units carton:24)"
+        "fraction_base": "A fractional factor on a base unit that does not take fractions — make the smallest unit the base (e.g. piece, units carton:24)",
+        "barcodes": {
+          "invalid_chars": "A barcode is Latin digits and letters only, as a scanner reads it — no Arabic digits, no hidden marks"
+        }
       },
       "scale_code": {
-        "required": "A weighed item needs a scale code"
+        "required": "A weighed item needs a scale code",
+        "invalid_chars": "A scale code is Latin digits only (0-9) — no Arabic digits, no hidden marks"
       },
       "parent_id": {
         "cycle": "A category cannot sit under itself or one of its children",
@@ -271,15 +282,18 @@
       "import": {
         "code": {
           "duplicate": "The code already exists in your items",
-          "duplicate_row": "The code appears twice in the file"
+          "duplicate_row": "The code appears twice in the file",
+          "invalid_chars": "The code holds a hidden character (no-break space or direction mark) — correct it in the file"
         },
         "barcodes": {
           "duplicate": "One of the barcodes is already used",
-          "duplicate_row": "A barcode appears twice in the file"
+          "duplicate_row": "A barcode appears twice in the file",
+          "invalid_chars": "A barcode is Latin digits and letters only — no Arabic digits, no hidden marks"
         },
         "scale_code": {
           "duplicate": "The scale code is already used",
-          "duplicate_row": "The scale code appears twice in the file"
+          "duplicate_row": "The scale code appears twice in the file",
+          "invalid_chars": "A scale code is Latin digits only (0-9) — no Arabic digits, no hidden marks"
         },
         "name_ar": {
           "duplicate": "The name already exists in your items"
@@ -331,6 +345,9 @@
       },
       "qty": {
         "decimals": "At most 3 decimal places"
+      },
+      "code": {
+        "invalid_chars": "The code holds a hidden character (no-break space, direction mark or zero-width space) — clear it and type it again"
       }
     }
   },
