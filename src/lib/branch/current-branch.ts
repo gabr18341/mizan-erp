@@ -50,10 +50,25 @@ export function shellBranch(
   return { current, shown: "all", scope: "mine", allOption };
 }
 
-/** The default branch of a document field: the current branch, else the member's first active branch. Never "all branches". */
-export function documentBranchId(current: string | null, branches: readonly { id: string; isActive: boolean }[]): string | null {
+/**
+ * The company's MAIN branch among `branches` (O36): there is no flag for it, it is the branch onboarding created first, so the OLDEST
+ * active branch (created_at, then code). `branches` are the ones the member can see, so a member without the main branch gets the oldest
+ * of his own by the same rule. Branches without a known creation time come after the dated ones.
+ */
+export function mainBranchId(branches: readonly { id: string; isActive: boolean; code?: string; createdAt?: string }[]): string | null {
+  return activeBranchesByAge(branches)[0]?.id ?? null;
+}
+
+/** The active branches, the main one first: oldest (created_at), then code. */
+export function activeBranchesByAge<B extends { isActive: boolean; code?: string; createdAt?: string }>(branches: readonly B[]): B[] {
+  const rank = (b: { createdAt?: string }) => b.createdAt ?? "\uffff";
+  return branches.filter((b) => b.isActive).sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : (a.code ?? "") < (b.code ?? "") ? -1 : (a.code ?? "") > (b.code ?? "") ? 1 : 0));
+}
+
+/** The default branch of a document field: the current branch; with «all branches» the company's main branch. Never "all branches". */
+export function documentBranchId(current: string | null, branches: readonly { id: string; isActive: boolean; code?: string; createdAt?: string }[]): string | null {
   if (current && branches.some((b) => b.id === current && b.isActive)) return current;
-  return branches.find((b) => b.isActive)?.id ?? null;
+  return mainBranchId(branches);
 }
 
 /** The query string with `branch` set to `branchId` (or removed for null); every other parameter is kept as it was. */

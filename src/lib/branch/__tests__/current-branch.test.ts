@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BRANCH_PARAM, branchParams, currentBranchId, documentBranchId, hrefWithBranch, searchWithBranch, shellBranch } from "../current-branch";
+import { BRANCH_PARAM, branchParams, currentBranchId, documentBranchId, mainBranchId, hrefWithBranch, searchWithBranch, shellBranch } from "../current-branch";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -82,5 +82,33 @@ describe("shellBranch: the ONE rule the shell's switcher and the inventory repor
     const b = shellBranch({}, { allBranches: false, branches: [{ id: C, isActive: false }] });
     expect(b.shown).toBe("all");
     expect(b.allOption).toBe("mine");
+  });
+});
+
+describe("the main branch (O36): no flag, the oldest active branch the member can see", () => {
+  const KH = { id: A, code: "KH", isActive: true, createdAt: "2026-12-02T10:00:00Z" };
+  const MAIN = { id: B, code: "MAIN", isActive: true, createdAt: "2026-12-01T09:00:00Z" };
+  it("all branches: the oldest, whatever the code order (KH sorts before MAIN)", () => {
+    expect(mainBranchId([KH, MAIN])).toBe(B);
+    expect(documentBranchId(null, [KH, MAIN])).toBe(B);
+  });
+  it("a specific branch in the shell is kept, even when it is not the main one", () => {
+    expect(documentBranchId(A, [KH, MAIN])).toBe(A);
+  });
+  it("a member without the main branch: the oldest of his own", () => {
+    expect(documentBranchId(null, [KH])).toBe(A);
+    const KH2 = { id: C, code: "AA", isActive: true, createdAt: "2026-12-03T10:00:00Z" };
+    expect(documentBranchId(null, [KH2, KH])).toBe(A);
+  });
+  it("the main branch stopped: the next by the same rule; a stopped current branch is not taken", () => {
+    expect(documentBranchId(null, [KH, { ...MAIN, isActive: false }])).toBe(A);
+    expect(documentBranchId(B, [KH, { ...MAIN, isActive: false }])).toBe(A);
+    expect(mainBranchId([{ ...MAIN, isActive: false }])).toBeNull();
+  });
+  it("same creation time: by code; no creation time known: dated ones first, then by code", () => {
+    const t = "2026-12-01T09:00:00Z";
+    expect(mainBranchId([{ id: A, code: "KH", isActive: true, createdAt: t }, { id: B, code: "AB", isActive: true, createdAt: t }])).toBe(B);
+    expect(mainBranchId([{ id: A, code: "A", isActive: true }, { id: B, code: "Z", isActive: true, createdAt: t }])).toBe(B);
+    expect(mainBranchId([{ id: A, code: "Z", isActive: true }, { id: B, code: "A", isActive: true }])).toBe(B);
   });
 });

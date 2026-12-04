@@ -364,11 +364,11 @@ export const stockRepo = {
   /** Normal (not transit) active warehouses of the branches the caller can see (RLS). Goods in transit are not a warehouse to pick. */
   async warehouses(companyId: string, includeInactive = false): Promise<WarehouseOption[]> {
     const db = await createServerClient();
-    let q = db.from("warehouses").select("id,code,name_ar,name_en,branch_id,is_active").eq("company_id", companyId).eq("kind", "normal");
+    let q = db.from("warehouses").select("id,code,name_ar,name_en,branch_id,is_active,is_default_sales").eq("company_id", companyId).eq("kind", "normal");
     if (!includeInactive) q = q.eq("is_active", true);
     const { data, error } = await q.order("code");
     if (error) readFailed("warehouses", error);
-    return (data ?? []).filter((w) => w.branch_id).map((w) => ({ id: w.id, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, branchId: w.branch_id as string, ...(includeInactive && w.is_active === false ? { isActive: false } : {}) }));
+    return (data ?? []).filter((w) => w.branch_id).map((w) => ({ id: w.id, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, branchId: w.branch_id as string, ...(w.is_default_sales ? { isDefaultSales: true as const } : {}), ...(includeInactive && w.is_active === false ? { isActive: false } : {}) }));
   },
 
   async itemRefs(companyId: string, ids: string[]): Promise<ItemRef[]> {

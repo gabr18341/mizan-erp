@@ -3,7 +3,8 @@ import { z } from "zod";
 import { nameOf } from "@/features/inventory/components/format";
 import type { StockCtx } from "@/features/inventory/components/stock/views-common";
 import { inventoryService, stockService } from "@/features/inventory/service";
-import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
+import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import type { ShellData } from "@/types/platform";
 import type { WarehouseOption } from "@/types/stock";
 import { getShell } from "../shell-data";
@@ -40,10 +41,9 @@ export async function stockCtx(companyId: string, sp: Sp, area: Area): Promise<{
   };
 }
 
-/** A document's own branch field starts from the current branch (never "all branches"): its first warehouse. */
+/** A new document's warehouse (O36): the current branch's default sales warehouse; with all branches the main branch's. */
 export function defaultWarehouse(warehouses: WarehouseOption[], shell: ShellData, ctx: StockCtx): string {
-  const branch = documentBranchId(ctx.branch, shell.branches);
-  return (warehouses.find((w) => w.branchId === branch) ?? warehouses[0])?.id ?? "";
+  return defaultWarehouseId(warehouses, shell.branches, ctx.branch);
 }
 
 export const isUuid = (id: string) => z.uuid().safeParse(id).success;

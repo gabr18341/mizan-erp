@@ -188,6 +188,20 @@ test.describe("stock vouchers with the database", () => {
     expect(await responses()).not.toMatch(/73,?502|7,?350/);
   });
 
+  test("all branches shown (O36): a new receipt starts in the main branch's warehouse, though KH sorts first by code", async ({ page }) => {
+    test.setTimeout(120_000);
+    const w = await world(page);
+    await page.goto(`${w.url}/inventory/receipt-vouchers/new`);
+    await expect(page.getByRole("heading", { level: 1, name: "إذن إضافة جديد" })).toBeVisible();
+    await expect(page.getByLabel("المخزن", { exact: true })).toHaveValue(w.main.warehouse);
+    // the same for a write-off
+    await page.goto(`${w.url}/inventory/write-offs/new`);
+    await expect(page.getByLabel("المخزن", { exact: true })).toHaveValue(w.main.warehouse);
+    // a branch chosen in the shell is kept
+    await page.goto(`${w.url}/inventory/receipt-vouchers/new?branch=${w.kh.branch}`);
+    await expect(page.getByLabel("المخزن", { exact: true })).toHaveValue(w.kh.warehouse);
+  });
+
   test("a back-dated receipt (O32): saved with yesterday's date, the draft keeps it, posting uses it; the list and the header show the document date, the real days stay beside it", async ({ page }) => {
     test.setTimeout(240_000);
     const w = await world(page);
