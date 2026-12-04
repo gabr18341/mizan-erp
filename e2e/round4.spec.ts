@@ -212,3 +212,15 @@ test("a dialog left open on a page that Next hides does not block the next page,
   await page.goBack();
   await expect(page.getByRole("dialog").getByRole("heading", { name: "حفظ قيد التنفيذ" })).toBeVisible();
 });
+
+test("an approval dialog on a page that Next hides forgets the typed PIN: back on the page, the dialog is there and the PIN is empty (final fix wave, UI M-5)", async ({ page }) => {
+  await page.goto("/design/inventory/stock/write-off-draft?as=store&approval=1");
+  const dlg = page.getByRole("dialog");
+  await dlg.getByLabel("رمز PIN للمعتمِد").fill("4321");
+  await expect(dlg.getByLabel("رمز PIN للمعتمِد")).toHaveValue("4321");
+  await page.evaluate(() => (window as unknown as { next: { router: { push: (u: string) => void } } }).next.router.push("/design/trial-balance"));
+  await expect(page).toHaveURL(/\/design\/trial-balance$/);
+  await page.goBack();
+  await expect(page.getByRole("dialog").getByLabel("رمز PIN للمعتمِد")).toBeVisible();
+  await expect(page.getByRole("dialog").getByLabel("رمز PIN للمعتمِد")).toHaveValue("");
+});
