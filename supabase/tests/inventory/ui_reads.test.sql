@@ -647,3 +647,84 @@ begin
   return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c,
          jsonb_build_object('id', tests.tr_k(r, 'kx'), 'is_weighed', true, 'scale_code', '81'))), null, 'turning is_weighed on is not held');
 end $$;
+
+-- ------------------------------------------------------------------ final fix wave, DB I-4: identifiers a scanner and a person can find
+-- One explicit character list (not the database's collation): the invisible characters (C0/C1 controls, no-break and other Unicode spaces,
+-- soft hyphen, the Arabic letter mark, bidi marks / embeddings / isolates, zero-width characters, word joiner, variation selectors, BOM,
+-- Hangul fillers). A code or name loses them at its ends (private.trim_ws, as the import always did); a code that still holds one inside is
+-- refused code/invalid_chars. A barcode is printable ASCII (U+0021-U+007E) only: a scanner never sends Arabic-Indic digits or marks
+-- (units[i].barcodes[j]/invalid_chars); blanks and controls inside stay /invalid. The column checks hold the same rules.
+create or replace function tests.test_ur_23_item_code_and_barcode_chars()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ur_new('ur23@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); v jsonb;
+begin
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  -- edges: trimmed (NBSP before, RLM after; ZWSP and BOM around)
+  v := public.item_upsert(c, tests.inv_item(U&'\00A0X1\200F', p));
+  return next is(v ->> 'code', 'X1', 'a code wrapped in NBSP / RLM is stored trimmed (X1): findable, no look-alike duplicate');
+  return next is((select code from public.items where id = (v ->> 'id')::uuid), 'X1', '... as stored');
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item(U&'\200Bx1\FEFF', p))) -> 'detail',
+    '{"field":"code"}'::jsonb, 'ZWSP / BOM around a code that differs only by case: trimmed, then DUPLICATE code');
+  -- inside: refused
+  return next is(tests.inv_verrs(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item(U&'X\200B2', p))),
+    '[{"field":"code","code":"invalid_chars"}]'::jsonb, 'a zero-width space inside a code: code/invalid_chars');
+  return next is(tests.inv_verrs(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item(U&'X\00A02', p))),
+    '[{"field":"code","code":"invalid_chars"}]'::jsonb, 'a no-break space inside a code: code/invalid_chars');
+  return next is(tests.inv_verrs(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item(U&'X\202E2', p))),
+    '[{"field":"code","code":"invalid_chars"}]'::jsonb, 'a bidi override inside a code: code/invalid_chars');
+  return next ok((public.item_upsert(c, tests.inv_item('A 12', p)) ->> 'id') is not null, 'an ordinary space inside a code stays valid (A 12)');
+  return next ok((public.item_upsert(c, tests.inv_item('صنف-٣', p)) ->> 'id') is not null, 'Arabic letters and digits in a CODE stay valid (a code is typed, not scanned)');
+  -- the name loses its invisible ends too
+  v := public.item_upsert(c, tests.inv_item('NM1', p, jsonb_build_object('name_ar', U&'\200Fسكر\00A0')));
+  return next is((select name_ar from public.items where id = (v ->> 'id')::uuid), 'سكر', 'the Arabic name is trimmed of RLM / NBSP');
+  -- barcodes
+  return next is(tests.inv_verrs(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('BC1', p, jsonb_build_object('units',
+           jsonb_build_array(jsonb_build_object('unit_id', p, 'factor', 1, 'barcodes', jsonb_build_array('١٢٣٤', U&'12\200B34', 'ABC-12', '۱۲۳'))))))),
+    '[{"field":"units[0].barcodes[0]","code":"invalid_chars"},{"field":"units[0].barcodes[1]","code":"invalid_chars"},{"field":"units[0].barcodes[3]","code":"invalid_chars"}]'::jsonb,
+    'Arabic-Indic and Persian digits and a zero-width space in a barcode: invalid_chars at each; ASCII letters and a dash stay valid');
+  return next is(tests.inv_verrs(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('BC2', p, jsonb_build_object('units',
+           jsonb_build_array(jsonb_build_object('unit_id', p, 'factor', 1, 'barcodes', jsonb_build_array('12 34', E'12\t34'))))))),
+    '[{"field":"units[0].barcodes[0]","code":"invalid"},{"field":"units[0].barcodes[1]","code":"invalid"}]'::jsonb,
+    'a blank or a tab inside a barcode stays invalid');
+  v := public.item_upsert(c, tests.inv_item('BC3', p, jsonb_build_object('units',
+         jsonb_build_array(jsonb_build_object('unit_id', p, 'factor', 1, 'barcodes', jsonb_build_array(U&'\200F6221000123'))))));
+  return next is(v -> 'units' -> 0 -> 'barcodes', '["6221000123"]'::jsonb, 'an RLM before a barcode is trimmed: what a scanner sends is found');
+end $$;
+
+create or replace function tests.test_ur_24_scale_code_single_error()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ur_new('ur24@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece');
+begin
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  return next is(tests.inv_verrs(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('SW1', p, '{"is_weighed":true,"scale_code":"٧٧"}'::jsonb))),
+    '[{"field":"scale_code","code":"invalid_chars"}]'::jsonb, 'a weighed item with an Arabic-digit scale code: ONE error, scale_code/invalid_chars (no spurious required)');
+  return next is(tests.inv_verrs(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('SW2', p, '{"is_weighed":true,"scale_code":"7x"}'::jsonb))),
+    '[{"field":"scale_code","code":"invalid"}]'::jsonb, '... an ASCII scale code that is not digits: ONE error, scale_code/invalid');
+  return next is(tests.inv_verrs(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('SW3', p, '{"is_weighed":true}'::jsonb))),
+    '[{"field":"scale_code","code":"required"}]'::jsonb, '... no scale code at all: scale_code/required');
+  return next is(tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, tests.inv_item('SW4', p, jsonb_build_object('is_weighed', true, 'scale_code', U&' 078\200F')))), null,
+    '... blanks and marks around a good scale code are trimmed (078 = 78)');
+end $$;
+
+create or replace function tests.test_ur_25_identifier_column_checks_and_import()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.ur_new('ur25@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); v_i uuid; v_iu uuid; v jsonb;
+begin
+  perform tests.as_postgres();
+  return next throws_ok(format($q$insert into public.items (company_id, code, name_ar, base_unit_id) values (%L, %L, 'x', %L)$q$, c, U&'Z1\200F', p),
+    '23514', null, 'the column check refuses a code holding an invisible character');
+  return next throws_ok(format($q$insert into public.items (company_id, code, name_ar, base_unit_id) values (%L, ' Z2', 'x', %L)$q$, c, p),
+    '23514', null, '... and a code with a blank at its end');
+  insert into public.items (company_id, code, name_ar, base_unit_id) values (c, 'Z3', 'x', p) returning id into v_i;
+  insert into public.item_units (company_id, item_id, unit_id, factor) values (c, v_i, p, 1) returning id into v_iu;
+  return next throws_ok(format($q$insert into public.item_barcodes (company_id, item_id, item_unit_id, barcode) values (%L, %L, %L, '١٢٣٤')$q$, c, v_i, v_iu),
+    '23514', null, 'the column check refuses a barcode in Arabic-Indic digits');
+  return next lives_ok(format($q$insert into public.item_barcodes (company_id, item_id, item_unit_id, barcode) values (%L, %L, %L, 'AB-12/x')$q$, c, v_i, v_iu),
+    '... and keeps printable ASCII');
+  -- the import: the same rules
+  perform tests.set_claims(tests.tr_k(r, 'user'));
+  v := public.import_items_validate(c, jsonb_build_array(
+    tests.ii_row(U&'I\200B1', 'حبة'), tests.ii_row(U&'\00A0I2\200F', 'حبة'), tests.ii_row('I3', 'حبة', jsonb_build_object('barcodes', U&'12\00A034'))));
+  return next is(v -> 'errors', '[{"row":1,"field":"code","code":"invalid_chars"},{"row":3,"field":"barcodes","code":"invalid_chars"}]'::jsonb,
+    'the import: a zero-width space inside a code is code/invalid_chars (its ends are trimmed: row 2 passes), a no-break space inside a barcode barcodes/invalid_chars');
+end $$;
