@@ -1289,12 +1289,12 @@ echo "ok - 13g: item import vs the deactivation of a unit and of a category, bot
 # The quantity paths take the unit row FOR SHARE (private.qty_fraction_ok) before they accept a fraction; item_upsert takes the BASE unit row
 # FOR SHARE before it accepts a non-integer factor; unit_upsert takes the row FOR UPDATE and only then looks for open fractions and for such
 # factors. Both orders, for each pair: exactly one wins and the other gives the project's answer; never a fraction on a whole-only unit.
-read -r FV FY FI < <("${P[@]}" -F ' ' -c "begin; $TCLAIMS
+read -r FV FY < <("${P[@]}" -F ' ' -c "begin; $TCLAIMS
   select (public.unit_upsert('$TC', '{\"name_ar\":\"علبة ك\",\"allows_fractions\":true}'::jsonb) ->> 'id'),
-         (public.unit_upsert('$TC', '{\"name_ar\":\"صندوق ك\",\"allows_fractions\":true}'::jsonb) ->> 'id'),
-         (public.item_upsert('$TC', jsonb_build_object('code','FR1','name_ar','FR1','kind','stock','base_unit_id','$TU','price_currency','SDG','track_batches',false,'is_weighed',false,
-            'units', jsonb_build_array(jsonb_build_object('unit_id','$TU','factor',1), jsonb_build_object('unit_id', (select id from public.units where company_id = '$TC' and name_ar = 'علبة ك'),'factor',2)))) ->> 'id');
-  commit;" | grep -E '^[0-9a-f-]{36} ') || fail "14 fixture"
+         (public.unit_upsert('$TC', '{\"name_ar\":\"صندوق ك\",\"allows_fractions\":true}'::jsonb) ->> 'id');
+  commit;" | grep -E '^[0-9a-f-]{36} ') || fail "14 fixture units"
+FI=$("${P[@]}" -c "begin; $TCLAIMS select public.item_upsert('$TC', jsonb_build_object('code','FR1','name_ar','FR1','kind','stock','base_unit_id','$TU','price_currency','SDG','track_batches',false,'is_weighed',false,
+       'units', jsonb_build_array(jsonb_build_object('unit_id','$TU','factor',1), jsonb_build_object('unit_id','$FV','factor',2)))) ->> 'id'; commit;" | grep -E '^[0-9a-f-]{36}$') || fail "14 fixture item"
 fr_save() { echo "public.stock_transfer_save_draft('$TC', jsonb_build_object('source_warehouse_id','$TW','dest_warehouse_id','$TW2','lines',jsonb_build_array(jsonb_build_object('item_id','$FI','unit_id','$FV','qty',1.5))))"; }
 fr_off() { echo "public.unit_upsert('$TC', jsonb_build_object('id','$1','allows_fractions',false))"; }
 fr_item() { echo "public.item_upsert('$TC', jsonb_build_object('code','$1','name_ar','$1','kind','stock','base_unit_id','$FY','price_currency','SDG','track_batches',false,'is_weighed',false,
