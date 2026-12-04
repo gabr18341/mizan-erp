@@ -56,8 +56,9 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/inventor
   const words: CsvWords = {
     moveType: (m) => (t.has(`moveTypes.${m}`) ? t(`moveTypes.${m}`) : m),
     status: (s) => t(`values.${s}`), reason: (r) => t(`values.${reasonKey(r)}`), level: (l) => t(l === "item" ? "values.levelItem" : "values.levelWarehouse"),
-    kind: (k) => (["opening", "in", "out", "closing", "gains", "losses", "net", "allTransfers"].includes(k) ? t(`totals.${k === "gains" ? "gainsShort" : k === "losses" ? "lossesShort" : k}`) : t(`values.${k}`)),
+    kind: (k) => (["opening", "in", "out", "closing", "gains", "losses", "net", "allTransfers", "byReason"].includes(k) ? t(`totals.${k === "gains" ? "gainsShort" : k === "losses" ? "lossesShort" : k}`) : t(`values.${k}`)),
     neverSold: t("values.neverSold"),
+    count: (key, n) => t(`totals.${key}`, { count: n }),
   };
   const dayOf = (ts: string) => (ts ? new Intl.DateTimeFormat("en-GB", { timeZone: COMPANY_TZ, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(ts)) : "");
   const table = toTable(res.view, words, dayOf);

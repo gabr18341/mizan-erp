@@ -622,7 +622,8 @@
       },
       "mine": {
         "title": "Your inventory permissions",
-        "none": "Your role has no inventory permission.",
+        "granted": "Granted",
+        "notGranted": "Not granted",
         "intro": "What your role may do in your company now (after the owner's changes).",
         "keys": {
           "inventory_transfer": "Transfers and write-off drafts",
@@ -1136,7 +1137,7 @@
       "costDiff": "Cost difference",
       "rounding": "Rounding",
       "totalValue": "Stock value",
-      "inTransitValue": "In transit (outside the items' value): SDG {value}",
+      "inTransitValue": "In transit (not in the items' value): <value></value>",
       "exact": "The value equals the inventory account's balance in the books (every warehouse of the company).",
       "approx": "A partial scope: value = quantity × average cost, rounded — not the account balance.",
       "now": "The value now — valuation as of a past date is not available.",
@@ -1916,7 +1917,7 @@
       "comma": "Type the number without a comma, with a decimal point, e.g. 1500.5",
       "format": "Type digits only, with at most one decimal point, e.g. 12.5",
       "grouping": "The thousands separator «٬» goes every three digits, e.g. ١٬٥٠٠, or type the number without it",
-      "whole": "This unit takes whole numbers only",
+      "whole": "This unit does not take fractions — enter a whole number",
       "decimals": "{n, plural, one {At most # digit after the decimal point} other {At most # digits after the decimal point}}"
     },
     "table": {
@@ -1937,7 +1938,6 @@
     "eyebrow": "Inventory",
     "title": "Inventory reports",
     "intro": "Stock balances, item movements and alerts in one place. Each report shows your branches only, exports to Excel and prints.",
-    "open": "Open the report",
     "kinds": {
       "balances": {
         "title": "Stock balances",
@@ -2005,7 +2005,6 @@
       "reasonAll": "All reasons",
       "includeZero": "Show zero balances too",
       "show": "Show",
-      "reset": "Clear filters",
       "csv": "Download Excel (CSV)",
       "print": "Print",
       "invalid": "Invalid value — correct or clear it",
@@ -2021,9 +2020,9 @@
       "csvCapped": "The file does not hold every line: narrow the report and export again.",
       "next": "Next page",
       "first": "First page",
+      "badAfter": "This page link is no longer valid (the filters may have changed) — start again from the first page.",
       "pages": "Report pages",
-      "restricted": "This report is shown only to members who may see cost.",
-      "error": "The report could not be loaded"
+      "restricted": "This report is shown only to members who may see cost."
     },
     "empty": {
       "balances": "No stock in this scope.",
@@ -2082,7 +2081,8 @@
       "reason": "Reason",
       "pairNumber": "Counterpart",
       "writtenOff": "Written off",
-      "reversed": "Reversed"
+      "reversed": "Reversed",
+      "period": "Period"
     },
     "values": {
       "levelItem": "Item (company)",
@@ -2098,7 +2098,6 @@
       "lost": "Lost",
       "other": "Other",
       "neverSold": "Never sold",
-      "noBatch": "—",
       "daysLeft": "{days, plural, =0 {today} one {# day} other {# days}}",
       "daysAgo": "{days, plural, =0 {today} one {# day ago} other {# days ago}}"
     },
@@ -2129,7 +2128,6 @@
       "byItem": "Totals by item",
       "allTransfers": "All transfers",
       "items": "{count, plural, =0 {No items} one {One item} other {# items}}",
-      "netLines": "Net",
       "gainsShort": "Gains",
       "lossesShort": "Losses",
       "net": "Net"

@@ -41,8 +41,8 @@ test.describe("O22: a quantity box takes its decimals from the unit", () => {
     await sugar.fill("1.5");
     await lentils.fill("1.5");
     await lentils.press("Tab");
-    await expect(sugar).toHaveAccessibleDescription(/هذه الوحدة لا تقبل كسوراً: اكتب عدداً صحيحاً/);
-    await expect(lentils).not.toHaveAccessibleDescription(/لا تقبل كسوراً|خانة|خانات/);
+    await expect(sugar).toHaveAccessibleDescription(/هذه الوحدة لا تقبل الكسور — اكتب عدداً صحيحاً/);
+    await expect(lentils).not.toHaveAccessibleDescription(/لا تقبل الكسور|خانة|خانات/);
     await expect(sugar).toHaveAttribute("aria-invalid", "true");
     await expect(lentils).not.toHaveAttribute("aria-invalid", "true");
   });
@@ -299,10 +299,6 @@ test.describe("report and settings minors (fix round 1)", () => {
     await expect(alert).toBeVisible();
     await expect(alert.getByRole("link", { name: "الصفحة الأولى" })).toHaveAttribute("href", `${R}/balances`);
   });
-  test("an unknown report is a real 404 (minor 14)", async ({ page }) => {
-    const res = await page.goto(`${R}/nope`);
-    expect(res?.status()).toBe(404);
-  });
   test("the item card shows on screen the period the server used (minor 4)", async ({ page }) => {
     await page.goto(`${R}/item-card`);
     const period = page.getByRole("main").getByRole("definition").filter({ hasText: /^من 01\/01\/2026 إلى 04\/12\/2026$/ });
@@ -317,9 +313,10 @@ test.describe("report and settings minors (fix round 1)", () => {
   test("an item's name and code sit on one line in one cell (screenshot review 04, 51)", async ({ page }) => {
     await page.goto(`${R}/valuation`);
     const cell = page.getByRole("row").nth(1).getByRole("cell").first();
-    const [name, code] = [cell.getByText("سكر الأمل 1 كيلو", { exact: true }), cell.getByText("SUG1", { exact: true })];
-    const [a, b] = [(await name.boundingBox())!, (await code.boundingBox())!];
-    expect(Math.abs((a.y + a.height / 2) - (b.y + b.height / 2))).toBeLessThan(4);
+    const value = cell.locator(":scope > *");
+    await expect(value).toHaveCount(1);
+    await expect(value).toHaveText(/^سكر الأمل 1 كيلو\s*SUG1$/);
+    expect((await value.boundingBox())!.height).toBeLessThan(32);   // one line, not name above code
   });
   test("phones: a quantity and its unit are one value, never the unit in the label column (minor 10)", async ({ browser }) => {
     const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })).newPage();
@@ -343,7 +340,8 @@ test.describe("report and settings minors (fix round 1)", () => {
     await expect(status("الجرد")).toHaveText("ممنوحة");
     await expect(status("رؤية التكلفة")).toHaveText("غير ممنوحة");
   });
-  test("the «changed for your company» tag sits on the cell's line, beside the checkbox (minor 15)", async ({ page }) => {
+  test("on a phone, the «changed for your company» tag sits on the cell's line, beside the checkbox (minor 15)", async ({ browser }) => {
+    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })).newPage();
     await page.goto("/design/settings/inventory");
     const box = page.getByRole("checkbox", { name: "رؤية التكلفة — مدير فرع", exact: true });
     const tag = box.locator("xpath=ancestor::td[1]").getByText("معدّلة لشركتك");

@@ -7,10 +7,11 @@ import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { CellCheckbox, Switch } from "@/components/ui/inputs";
-import { Stack } from "@/components/ui/layout";
-import { List, ListItem } from "@/components/ui/List";
+import { Row, Stack } from "@/components/ui/layout";
+import { DescriptionList } from "@/components/ui/List";
 import { Restricted } from "@/components/ui/Restricted";
 import { LiveStatus } from "@/components/ui/states";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Tag } from "@/components/ui/Tag";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
@@ -29,6 +30,9 @@ export type SettingsData = {
 };
 
 const key = (p: string) => p.replace(/\./g, "_");
+/** every inventory permission, in the order «صلاحياتك في المخزون» lists them, each with granted / not granted */
+const INVENTORY_PERMS = ["inventory.transfer", "inventory.count", "inventory.count.post", "inventory.adjust", "inventory.opening", "inventory.cost.view",
+  "inventory.items.manage", "inventory.prices.manage"] as const;
 const without = <T,>(o: Record<string, T>, id: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id)) as Record<string, T>;
 
 /**
@@ -94,11 +98,11 @@ export function InventorySettings({ data }: { data: SettingsData }) {
                   const c = m.cells.find((x) => x.role === r.code && x.permission === p);
                   if (!c) return <Text variant="meta" as="span">{t("permissions.notApplicable")}</Text>;
                   return (
-                    <Stack>
+                    <Row>
                       <CellCheckbox label={t("permissions.cell", { permission: label(p), role: r.name })} checked={asked[`${c.role}:${p}`] ?? c.granted}
                         disabled={!data.isOwner} pending={Boolean(inFlight[`${c.role}:${p}`])} onChange={(v) => void toggle(c, r.name, v)} />
                       {c.overridden ? <Tag>{t("permissions.changed")}</Tag> : null}
-                    </Stack>
+                    </Row>
                   );
                 },
               })),
@@ -108,13 +112,12 @@ export function InventorySettings({ data }: { data: SettingsData }) {
       ) : (
         <Restricted title={t("permissions.title")}>{t("permissions.restricted")}</Restricted>
       )}
-      <Card>
+      <Card aria-label={t("mine.title")}>
         <Stack>
           <Heading>{t("mine.title")}</Heading>
           <Text variant="meta">{t("mine.intro")}</Text>
-          {data.mine.length ? (
-            <List>{data.mine.map((p) => <ListItem key={p}>{t.has(`mine.keys.${key(p)}`) ? t(`mine.keys.${key(p)}`) : p}</ListItem>)}</List>
-          ) : <Text>{t("mine.none")}</Text>}
+          <DescriptionList items={INVENTORY_PERMS.map((p) => ({ term: t(`mine.keys.${key(p)}`),
+            value: data.mine.includes(p) ? <StatusBadge tone="posted">{t("mine.granted")}</StatusBadge> : <StatusBadge tone="draft">{t("mine.notGranted")}</StatusBadge> }))} />
         </Stack>
       </Card>
     </Stack>

@@ -50,7 +50,7 @@ async function Body({ params, searchParams }: { params: Promise<{ report: string
       <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read}
         warehouses={warehouses} categories={sampleCategories}
         nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null}
-        firstHref={sp.after ? `${path}?${searchOf(sp, {}, ["after"])}` : null}
+        firstHref={sp.after ? (searchOf(sp, {}, ["after"]) ? `${path}?${searchOf(sp, {}, ["after"])}` : path) : null}
         csvHref={`${path}?${searchOf(sp, { format: "csv" })}`} />
     </AppShell>
   );

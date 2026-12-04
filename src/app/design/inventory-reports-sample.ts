@@ -91,11 +91,12 @@ function stripCost(v: unknown): unknown {
 /** The sample answer of a report: `cost` as a holder of inventory.cost.view; `state` empty (no rows) or capped (the RPC's cap reached). */
 export function sampleReport(kind: InventoryReport, o: { cost: boolean; state?: "empty" | "capped"; warehouse?: string }): unknown {
   let raw = JSON.parse(JSON.stringify(RAW[kind])) as Record<string, unknown>;
-  // a member limited to one branch: the RPC answers for his warehouses only
-  // (a sample whose rows are all elsewhere keeps them, so the screenshot still shows the layout without cost)
+  // a member limited to one branch: the RPC answers for his warehouses only. A sample whose rows are all elsewhere is shown as the
+  // same rows in HIS warehouse (minor 16: the preview never shows another branch's warehouse to him), so the layout is still seen
   if (o.warehouse && Array.isArray(raw.rows)) {
-    const mine = (raw.rows as Record<string, unknown>[]).filter((r) => !("warehouse_code" in r) || r.warehouse_code === o.warehouse);
-    if (mine.length) raw.rows = mine;
+    const rows = raw.rows as Record<string, unknown>[];
+    const mine = rows.filter((r) => !("warehouse_code" in r) || r.warehouse_code === o.warehouse);
+    raw.rows = mine.length ? mine : rows.map((r) => ({ ...r, warehouse_code: o.warehouse }));
   }
   if (o.state === "empty") {
     raw = { ...raw, rows: [], transfers: [], items: [], truncated: false, next: null };

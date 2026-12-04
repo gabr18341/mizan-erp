@@ -302,7 +302,9 @@ export type CsvColumn = { key: string; cost?: boolean };
 export type CsvTable = { columns: CsvColumn[]; rows: (string | null)[][]; totals: (string | null)[][] };
 
 /** Words of the cells that are codes in the data (move types, statuses, reasons, levels), already translated by the caller. */
-export type CsvWords = { moveType: (t: string) => string; status: (s: string) => string; reason: (r: string) => string; level: (l: string) => string; kind: (k: string) => string; neverSold: string };
+export type CsvWords = { moveType: (t: string) => string; status: (s: string) => string; reason: (r: string) => string; level: (l: string) => string; kind: (k: string) => string; neverSold: string;
+  /** a count in words (inventoryReports.totals.<key> with {count}: «سطرا زيادة», «حركة عكس واحدة») */
+  count: (key: "gains" | "losses" | "writtenOff" | "reversed", n: number) => string };
 
 const day = (iso: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "");
 
@@ -319,10 +321,11 @@ export function toTable(v: ReportView, w: CsvWords, dayOf: (ts: string) => strin
     case "item-card": {
       const cost = v.costVisible;
       const columns: CsvColumn[] = [{ key: "date" }, { key: "moveType" }, { key: "warehouse" }, { key: "batch" }, { key: "qty" }, { key: "balance" },
-        ...(cost ? [{ key: "unitCost", cost: true }, { key: "costAmount", cost: true }, { key: "costDiff", cost: true }, { key: "rounding", cost: true }] : [])];
-      const pad = cost ? [null, null, null, null] : [];
+        // the page's cost columns: the cost amount and the cost difference (minor 5)
+        ...(cost ? [{ key: "costAmount", cost: true }, { key: "costDiff", cost: true }] : [])];
+      const pad = cost ? [null, null] : [];
       return { columns, rows: v.rows.map((r) => [dayOf(r.date), w.moveType(r.moveType), r.warehouse, r.batch, r.qty, r.balance,
-        ...(cost ? [r.cost?.unitCost ?? null, r.cost?.amount ?? null, r.cost?.diff ?? null, r.cost?.rounding ?? null] : [])]),
+        ...(cost ? [r.cost?.amount ?? null, r.cost?.diff ?? null] : [])]),
         totals: [[null, w.kind("opening"), null, null, null, v.opening, ...pad], [null, w.kind("in"), null, null, v.totals.in, null, ...pad],
           [null, w.kind("out"), null, null, v.totals.out, null, ...pad], [null, w.kind("closing"), null, null, null, v.totals.closing, ...pad]] };
     }
@@ -345,19 +348,21 @@ export function toTable(v: ReportView, w: CsvWords, dayOf: (ts: string) => strin
     case "count-differences": {
       const cost = v.costVisible;
       return { columns: [...["postedAt", "number", "warehouse", "code", "item", "batch", "book", "movesAfter", "counted", "diff", "status"].map((key) => ({ key })),
-        ...(cost ? [{ key: "value", cost: true }, { key: "costDiff", cost: true }, { key: "rounding", cost: true }] : [])],
+        ...(cost ? [{ key: "value", cost: true }] : [])],   // the page's value column (minor 5)
         rows: v.rows.map((r) => [dayOf(r.postedAt), r.number, r.warehouse, r.code, r.name, r.batch, r.book, r.movesAfter, r.counted, r.diff, w.status(r.status),
-          ...(cost ? [r.cost?.value ?? null, r.cost?.diff ?? null, r.cost?.rounding ?? null] : [])]),
-        totals: cost ? [[w.kind("gains"), null, null, null, null, null, null, null, null, String(v.totals.gains), null, v.totals.gainValue ?? null, null, null],
-          [w.kind("losses"), null, null, null, null, null, null, null, null, String(v.totals.losses), null, v.totals.lossValue ?? null, null, null],
-          [w.kind("net"), null, null, null, null, null, null, null, null, String(v.totals.lines), null, v.totals.netValue ?? null, null, null]]
-          : [[w.kind("gains"), null, null, null, null, null, null, null, null, String(v.totals.gains), null], [w.kind("losses"), null, null, null, null, null, null, null, null, String(v.totals.losses), null]] };
+          ...(cost ? [r.cost?.value ?? null] : [])]),
+        // the totals say what they count in their first cell; the difference column stays empty (it is a quantity, minor 6)
+        totals: [[`${w.kind("gains")} — ${w.count("gains", v.totals.gains)}`, ...Array<null>(10).fill(null), ...(cost ? [v.totals.gainValue ?? null] : [])],
+          [`${w.kind("losses")} — ${w.count("losses", v.totals.losses)}`, ...Array<null>(10).fill(null), ...(cost ? [v.totals.lossValue ?? null] : [])],
+          ...(cost ? [[w.kind("net"), ...Array<null>(10).fill(null), v.totals.netValue ?? null]] : [])] };
     }
     case "write-offs": {
       const cost = v.costVisible;
       return { columns: [...["date", "number", "kind", "reason", "code", "item", "warehouse", "batch", "qty", "pairNumber"].map((key) => ({ key })), ...(cost ? [{ key: "value", cost: true }] : [])],
         rows: v.rows.map((r) => [day(r.date), r.number, w.kind(r.kind), w.reason(r.reason), r.code, r.name, r.warehouse, r.batch, r.qty, r.pairNumber, ...(cost ? [r.value ?? null] : [])]),
-        totals: v.totals.byReason.map((b) => [null, null, null, w.reason(b.reason), null, null, null, null, `${b.writtenOff} / ${b.reversed}`, null, ...(cost ? [b.value ?? null] : [])]) };
+        // a reason's totals: «حسب السبب» first, the counts in words in the kind column, the quantity column empty (minor 6)
+        totals: v.totals.byReason.map((b) => [w.kind("byReason"), null, `${w.count("writtenOff", b.writtenOff)} / ${w.count("reversed", b.reversed)}`, w.reason(b.reason),
+          null, null, null, null, null, null, ...(cost ? [b.value ?? null] : [])]) };
     }
   }
 }

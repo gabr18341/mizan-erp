@@ -96,9 +96,9 @@ test.describe("shared components gallery (design preview)", () => {
     await qty.fill("1,500");
     await expect(page.getByText("بلا فاصلة")).toBeVisible();
     await qty.fill("٢٫٥");
-    await expect(page.getByText("لا تقبل كسوراً")).toBeVisible(); // pieces take whole numbers
+    await expect(page.getByText("لا تقبل الكسور")).toBeVisible(); // pieces take whole numbers
     await page.getByLabel("الوحدة", { exact: true }).selectOption("k");
-    await expect(page.getByText("لا تقبل كسوراً")).toHaveCount(0);
+    await expect(page.getByText("لا تقبل الكسور")).toHaveCount(0);
     await qty.fill("1.2345");
     await expect(page.getByText("الحد الأقصى 3 خانات")).toBeVisible();
     // R41a: a loose Arabic thousands separator, two decimal points and an exponent are refused, never reshaped

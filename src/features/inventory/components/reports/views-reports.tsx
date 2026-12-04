@@ -56,6 +56,10 @@ const money = (v: string) => {
 };
 const M = ({ v }: { v: string }) => <Amount value={money(v)} />;
 const code = (c: string) => <Text variant="code" as="span">{unbroken(c)}</Text>;
+/** an item's name and code as one value on one line (screenshot review: one cell, not two stacked boxes) */
+const nameCode = (name: string, c: string) => <Text as="span">{name} {code(c)}</Text>;
+/** a quantity with its unit as ONE value, so a phone card never puts the unit in the label column (minor 10) */
+const QU = ({ v, unit }: { v: string; unit: string }) => <Text as="span"><Q v={v} /> {unit}</Text>;
 const reasonKey = (r: string) => (r === "expired" ? "expiredReason" : r);
 
 // ====================================================================== the hub
@@ -109,6 +113,7 @@ export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, rea
       <PageHeader eyebrow={t("title")} title={title} intro={t(`kinds.${kind}.desc`)} noPrint />
       <Filters kind={kind} ctx={ctx} query={query} errors={errors} raw={raw} warehouses={warehouses} categories={categories} csvHref={csvHref} t={t}
         csvEnabled={read?.status === "ok"} />
+      {errors.after ? <Alert tone="warning" action={firstHref ? <Link href={firstHref}>{t("states.first")}</Link> : undefined}>{t("states.badAfter")}</Alert> : null}
       {read === null ? null : read.status === "needItem" ? <EmptyState>{t("filters.needItem")}</EmptyState>
         : read.status === "itemNotFound" ? <Alert tone="warning">{t("filters.itemNotFound", { code: read.code })}</Alert>
         : read.status === "error" ? <Alert tone="error">{read.message}</Alert>
@@ -220,11 +225,11 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
           <Capped show={view.truncated} count={view.rows.length} t={t} paged />
           {empty ?? (
             <Card><DataTable label={label} rows={view.rows} rowKey={(r) => r.key} columns={[
-              { key: "item", header: col("item"), kind: "name", cell: (r) => <Stack><Text as="span">{r.name}</Text>{code(r.code)}</Stack> },
+              { key: "item", header: col("item"), kind: "name", cell: (r) => nameCode(r.name, r.code) },
               { key: "warehouse", header: col("warehouse"), cell: (r) => code(r.warehouse) },
               { key: "batch", header: col("batch"), cell: (r) => (r.batch ? <>{code(r.batch)}{r.expiry ? <Text variant="meta" as="span"> {fmtIsoDate(r.expiry)}</Text> : null}</> : "—") },
-              { key: "qty", header: col("qty"), kind: "num", cell: (r) => <><Q v={r.qty} /> {r.baseUnit}</> },
-              { key: "display", header: col("displayQty"), kind: "num", cell: (r) => <><Q v={r.displayQty} /> {r.displayUnit}</> },
+              { key: "qty", header: col("qty"), kind: "num", cell: (r) => <QU v={r.qty} unit={r.baseUnit} /> },
+              { key: "display", header: col("displayQty"), kind: "num", cell: (r) => <QU v={r.displayQty} unit={r.displayUnit} /> },
             ]} /></Card>
           )}
         </Stack>
@@ -239,13 +244,13 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
             <Card><DataTable label={tc("valuationTitle")} rows={view.rows} rowKey={(r) => r.key}
               footer={{ item: t("totals.items", { count: view.totals.items }), value: <M v={view.totals.value} /> }}
               columns={[
-                { key: "item", header: col("item"), kind: "name", cell: (r) => <Stack><Text as="span">{r.name}</Text>{code(r.code)}</Stack> },
+                { key: "item", header: col("item"), kind: "name", cell: (r) => nameCode(r.name, r.code) },
                 { key: "qty", header: col("qty"), kind: "num", cell: (r) => <Q v={r.qty} /> },
                 { key: "avg", header: tc("avgCost"), kind: "num", cell: (r) => <Amount value={fmtRate(r.avgCost)} /> },
                 { key: "value", header: tc("value"), kind: "num", cell: (r) => <M v={r.value} /> },
               ]} /></Card>
           )}
-          {view.totals.inTransit !== null ? <Note>{tc("inTransitValue", { value: money(view.totals.inTransit) })}</Note> : null}
+          {view.totals.inTransit !== null ? <Note>{tc.rich("inTransitValue", { value: () => <M v={view.totals.inTransit!} /> })}</Note> : null}
         </Stack>
       );
     case "item-card": {
@@ -267,6 +272,8 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
             <DescriptionList items={[
               { term: col("item"), value: <>{item ? nameOf({ nameAr: item.nameAr, nameEn: item.nameEn }, ctx.locale) : view.item.name} {code(view.item.code)}</> },
               { term: col("baseUnit"), value: view.item.baseUnit },
+              // the period the server used (empty date fields: the fiscal year's start to today), on screen too (minor 4)
+              ...(view.from ? [{ term: col("period"), value: t("window", { from: fmtIsoDate(view.from), to: fmtIsoDate(view.to) }) }] : []),
               { term: t("totals.opening"), value: <Q v={view.opening} /> },
               { term: t("totals.in"), value: <Q v={view.totals.in} /> },
               { term: t("totals.out"), value: <Q v={view.totals.out} /> },
@@ -286,8 +293,8 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
           <Capped show={view.truncated} count={view.rows.length} t={t} />
           {empty ?? (
             <Card><DataTable label={label} rows={view.rows} rowKey={(r) => r.key} columns={[
-              { key: "item", header: col("item"), kind: "name", cell: (r) => <Stack><Text as="span">{r.name}</Text>{code(r.code)}</Stack> },
-              { key: "level", header: col("level"), cell: (r) => (r.level === "item" ? t("values.levelItem") : <>{t("values.levelWarehouse")} {r.warehouse ? code(r.warehouse) : null}</>) },
+              { key: "item", header: col("item"), kind: "name", cell: (r) => nameCode(r.name, r.code) },
+              { key: "level", header: col("level"), cell: (r) => (r.level === "item" ? t("values.levelItem") : <Text as="span">{t("values.levelWarehouse")} {r.warehouse ? code(r.warehouse) : null}</Text>) },
               { key: "min", header: col("minStock"), kind: "num", cell: (r) => <Q v={r.min} /> },
               { key: "qty", header: col("qty"), kind: "num", cell: (r) => <Q v={r.qty} /> },
               { key: "shortage", header: col("shortage"), kind: "num", cell: (r) => <Q v={r.shortage} /> },
@@ -301,7 +308,7 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
           <Capped show={view.truncated} count={view.rows.length} t={t} />
           {empty ?? (
             <Card><DataTable label={label} rows={view.rows} rowKey={(r) => r.key} rowState={(r) => (r.status === "expired" ? "bad" : undefined)} columns={[
-              { key: "item", header: col("item"), kind: "name", cell: (r) => <Stack><Text as="span">{r.name}</Text>{code(r.code)}</Stack> },
+              { key: "item", header: col("item"), kind: "name", cell: (r) => nameCode(r.name, r.code) },
               { key: "batch", header: col("batch"), cell: (r) => code(r.batch) },
               { key: "warehouse", header: col("warehouse"), cell: (r) => code(r.warehouse) },
               { key: "qty", header: col("qty"), kind: "num", cell: (r) => <Q v={r.qty} /> },
@@ -319,7 +326,7 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
           <Capped show={view.truncated} count={view.rows.length} t={t} />
           {empty ?? (
             <Card><DataTable label={label} rows={view.rows} rowKey={(r) => r.key} columns={[
-              { key: "item", header: col("item"), kind: "name", cell: (r) => <Stack><Text as="span">{r.name}</Text>{code(r.code)}</Stack> },
+              { key: "item", header: col("item"), kind: "name", cell: (r) => nameCode(r.name, r.code) },
               { key: "warehouse", header: col("warehouse"), cell: (r) => code(r.warehouse) },
               { key: "batch", header: col("batch"), cell: (r) => (r.batch ? code(r.batch) : "—") },
               { key: "qty", header: col("qty"), kind: "num", cell: (r) => <Q v={r.qty} /> },
@@ -347,7 +354,7 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
                   <Heading>{t("totals.byItem")}</Heading>
                   <Note>{t("notes.transitItems")}</Note>
                   <DataTable label={t("totals.byItem")} rows={view.items} rowKey={(r) => r.code} columns={[
-                    { key: "item", header: col("item"), kind: "name", cell: (r) => <Stack><Text as="span">{r.name}</Text>{code(r.code)}</Stack> },
+                    { key: "item", header: col("item"), kind: "name", cell: (r) => nameCode(r.name, r.code) },
                     { key: "qty", header: col("qty"), kind: "num", cell: (r) => <Q v={r.qty} /> },
                   ]} />
                 </Stack>
@@ -364,7 +371,7 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
           <Capped show={view.truncated} count={view.rows.length} t={t} />
           {empty ?? (
             <Card><DataTable label={label} rows={view.rows} rowKey={(r) => r.key} columns={[
-              { key: "item", header: col("item"), kind: "name", cell: (r) => <Stack><Text as="span">{r.name}</Text>{code(r.code)}</Stack> },
+              { key: "item", header: col("item"), kind: "name", cell: (r) => nameCode(r.name, r.code) },
               { key: "qty", header: col("qty"), kind: "num", cell: (r) => <Q v={r.qty} /> },
               { key: "last", header: col("lastSale"), cell: (r) => (r.lastSale ? fmtIsoDate(r.lastSale) : t("values.neverSold")) },
               { key: "since", header: col("daysSince"), kind: "num", cell: (r) => (r.daysSince === null ? "—" : t("values.daysLeft", { days: r.daysSince })) },
@@ -389,7 +396,7 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
           <Capped show={view.truncated} count={view.rows.length} t={t} />
           {empty ?? (
             <Card><DataTable label={label} rows={view.rows} rowKey={(r) => r.key} columns={[
-              { key: "item", header: col("item"), kind: "name", cell: (r) => <Stack><Text as="span">{r.name}</Text>{code(r.code)}</Stack> },
+              { key: "item", header: col("item"), kind: "name", cell: (r) => nameCode(r.name, r.code) },
               { key: "number", header: col("number"), cell: (r) => <Stack>{code(r.number)}<Text variant="meta" as="span">{fmtWhen(r.postedAt)}</Text></Stack> },
               { key: "warehouse", header: col("warehouse"), cell: (r) => <Stack>{code(r.warehouse)}{r.batch ? code(r.batch) : null}</Stack> },
               { key: "book", header: col("book"), kind: "num", cell: (r) => <Q v={r.book} /> },
@@ -427,7 +434,7 @@ function Body({ view, ctx, t, tc, item }: { view: ReportView; ctx: ReportScreenC
           <Capped show={view.truncated} count={view.rows.length} t={t} />
           {empty ?? (
             <Card><DataTable label={label} rows={view.rows} rowKey={(r) => r.key} rowState={(r) => (r.kind === "reversal" ? "inactive" : undefined)} columns={[
-              { key: "item", header: col("item"), kind: "name", cell: (r) => <Stack><Text as="span">{r.name}</Text>{code(r.code)}</Stack> },
+              { key: "item", header: col("item"), kind: "name", cell: (r) => nameCode(r.name, r.code) },
               { key: "date", header: col("date"), cell: (r) => fmtIsoDate(r.date) },
               { key: "number", header: col("number"), cell: (r) => <Stack>{code(r.number)}<Text variant="meta" as="span">{t(`values.${r.kind}`)}</Text></Stack> },
               { key: "reason", header: col("reason"), cell: (r) => t(`values.${reasonKey(r.reason)}`) },
