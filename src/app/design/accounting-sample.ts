@@ -133,6 +133,7 @@ const RAW: Raw[] = [
   ["a0000000-0000-4000-8000-000000000078", "a0000000-0000-4000-8000-000000000070", "5518", "مصروف الزكاة", "Zakat Expense", "expense", false, "debit", null],];
 
 const BOX_CODES = new Set(["1111", "1121"]);
+const CONTROL_CODES = new Set(["1131", "1141", "2111"]);
 
 export const sampleAccounts: AccountRow[] = RAW.map(([id, parentId, code, nameAr, nameEn, type, isGroup, nb, systemKey]) => ({
   id,
@@ -145,6 +146,7 @@ export const sampleAccounts: AccountRow[] = RAW.map(([id, parentId, code, nameAr
   currency: "SDG",
   normalBalance: nb as AccountRow["normalBalance"],
   systemKey,
+  isControl: CONTROL_CODES.has(code),
   isActive: true,
   isCashBox: BOX_CODES.has(code),
 }));

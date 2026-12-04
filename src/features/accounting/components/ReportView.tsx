@@ -44,6 +44,29 @@ export function ReportView({ kind, data, companyId, nextHref, branches = [], who
   /** Every branch of the company is in scope (labels the reconciliation total as the company balance). */
   wholeCompany?: boolean;
 }) {
+  // Cash, tax, fx, inter-branch and ledger results say when lines of cost-restricted entries were left out for this caller.
+  const omitted = (data as { restricted_lines_omitted?: boolean } | null)?.restricted_lines_omitted === true;
+  return (
+    <>
+      {omitted ? <RestrictedNote /> : null}
+      <ReportBody kind={kind} data={data} companyId={companyId} nextHref={nextHref} branches={branches} wholeCompany={wholeCompany} />
+    </>
+  );
+}
+
+function RestrictedNote() {
+  const t = useTranslations("accounting.reports");
+  return <Banner tone="warn">{t("restrictedOmitted")}</Banner>;
+}
+
+function ReportBody({ kind, data, companyId, nextHref, branches = [], wholeCompany = false }: {
+  kind: ReportKind;
+  data: unknown;
+  companyId: string;
+  nextHref?: string | null;
+  branches?: BranchName[];
+  wholeCompany?: boolean;
+}) {
   switch (kind) {
     case "trial-balance":
     case "income-statement":

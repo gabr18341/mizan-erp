@@ -1,0 +1,141 @@
+# Shared UI components
+
+Every screen is composed from these components. Every `.tsx` file under `src` except `src/components/ui` (features, pages, and any new
+file under `src/components` or `src/lib`) may not use raw `<button> <input> <select> <textarea> <table> <dialog> <form> <label>
+<fieldset> <style>`, `createElement` of those, `motion.button` and similar, `role="dialog"`, `dangerouslySetInnerHTML`, nor `className` /
+`style` (also spread in): that is enforced by ESLint (`no-restricted-syntax`, `eslint.config.mjs`) and fails CI. A need the library does not
+meet (a hidden input, a server-action form, a download link, a third-party widget that needs `className`) is met by adding or extending a
+component here (`HiddenInput`, `Form action`, `DownloadLink`, ...), never by an exception in feature code. Variants come from props. Texts always come from i18n
+(`useTranslations`) and are passed in as props; no component here contains a hard-coded sentence.
+
+Existing screens (accounting, platform, the 9a catalog screens) are on the legacy allowlist `eslint-legacy-ui-files.json`; it
+can only shrink (`__tests__/ui-rule.test.ts`). To widen the rule to a new area nothing is needed: new files are covered at once.
+To migrate a legacy file: move it onto these components, delete its line from the JSON and from `PINNED` in the test.
+
+A live gallery of everything below: `/design/components` (design preview mode).
+
+All components are RTL-correct (logical CSS properties), keep 44 px touch targets, and are safe to render on the server unless noted "client".
+
+## Layout (`layout.tsx`)
+| Component | Props | Use |
+|---|---|---|
+| `Stack` | `gap?: "md"\|"lg"`, `noPrint?` | vertical rhythm; `lg` between sections |
+| `Row` | `noPrint?` | horizontal group that wraps (buttons) |
+| `Actions` | | row actions aligned to the end |
+| `Columns` | | two columns from tablet up |
+| `Grow` | `basis?: number` | a Row child that takes the free width |
+| `Panel` | | bordered group inside a card |
+| `FilterBar` | | filter controls in an auto-fit grid |
+| `StickyBar` | | save bar kept in view above the bottom nav |
+| `NoPrint` / `PrintPreview` | | hide on paper / scaled on-screen preview of a print layout |
+| `PrintOnly` | | shown on paper only (a report's print header); hidden on screen (`mz-print-only`) |
+
+```tsx
+<Stack gap="lg"><PageHeader title="…" /><Card><Row><Button variant="primary">…</Button></Row></Card></Stack>
+```
+
+## Text (`text.tsx`)
+- `PageHeader { eyebrow?, title, intro?, actions?, noPrint? }` the only place for the page h1.
+- `Heading { level?: "page"|"feature", id? }`, `Text { variant?: "body"|"meta"|"code"|"num"|"label", as?, testId? }`, `SrOnly`.
+- `Tag` (small label next to a name), `Link { href, tap?, onClick? }` (text link; for a button-looking link use `Button href`).
+
+## Messages (`Alert.tsx`)
+- `Alert { tone?: "info"|"success"|"warning"|"error", action? }` one component for every message. Errors are announced (`role="alert"`).
+- `ErrorAlert { error }` the form-level error line: renders nothing when `error` is empty. Field-level errors are the `error` prop of the inputs.
+- Server error code to text: `useActionForm()` (`.error` for the form, `.fields` per field) and `useErrorMessages()`; never write error sentences in a component.
+
+```tsx
+const form = useActionForm(saveAction);
+<ErrorAlert error={form.error} /> <TextInput label={t("name")} error={form.fields.name} … />
+```
+
+## Inputs (`inputs.tsx`, built on `Field`)
+`TextInput`, `NumberInput { integer? }` (ltr + keypad), `CodeInput` (ltr), `Select { options? | children }`, `Textarea`,
+`Checkbox { label, error? }`, `RadioGroup { legend, name, value, options, onChange, errors? }`, `Fieldset { disabled?, gap? }`,
+`CellInput { label, invalid? }` (an input inside a table cell: the accessible name is required).
+All take `label`, `hint?`, `error?` plus the normal input attributes. `FileInput` (client): `{ label, buttonLabel, statusText, loadingHint, accept?, disabled?, onFile }`
+localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }` (noValidate, stacked).
+`Button` (existing; same props and look) gained `pending` and `pendingLabel`: disabled, `aria-busy`, no double submit.
+
+## Data (`DataTable.tsx`, `List.tsx`, `Tree.tsx`, `Pagination.tsx`, `states.tsx`)
+- `DataTable<T> { columns, rows, rowKey, rowState?, rowAttrs?, cards? = true, dense?, label? }`. Columns are declared once:
+  `{ key, header, kind?: "text"|"name"|"num"|"actions", mobileLabel?, rowHeader?, hidden?, cell, cellTestId?, cellTone? }`.
+  On a phone each row is a card (`data-label` from the header). `hidden: true` (use it for permission-based columns such as cost)
+  removes the column completely: its header and cells are never rendered, but this does NOT keep data off the page: `rows` passed to a client component are serialized into the page payload whether or not a column renders them. The caller must not select or pass hidden data (cost: read it on the server only when the member may see it).
+- `List { variant?: "plain"|"results"|"chips" }` + `ListItem`, `DescriptionList { items: {term,value}[] }`, `Chip { removeLabel, onRemove, note? }`.
+- `Tree { rows: {id, depth, label, after?, inactive?, actions?}[] }`, `Pagination { firstHref, nextHref, firstLabel, nextLabel }`,
+  `EmptyState { action? }`, `LoadingState`, `StatusBadge`, `Amount` (existing).
+- `LiveStatus { children?, statusRef?, focusable? }`: a polite status line that stays mounted (empty, it takes no room), so a message put
+  into it later is announced once. Place it outside anything that remounts (a draft's confirmation outside the editor keyed on the stored
+  version). `statusRef` lets the parent scroll it into view; `focusable` (tabIndex -1, never in the Tab order) lets a script focus it
+  instead of a text box on a touch screen. Gallery: «سطر الحالة (LiveStatus)».
+
+```tsx
+<DataTable rows={items} rowKey={(r) => r.id} columns={[
+  { key: "name", header: t("name"), kind: "name", cell: (r) => r.name },
+  { key: "cost", header: t("cost"), kind: "num", hidden: !canSeeCost, cell: (r) => <Amount … /> },
+]} />
+```
+
+## Dialogs (`Dialog.tsx` existing, `dialogs.tsx`, `ApprovalDialog.tsx`; all client)
+- `Dialog` (existing) gained `dismissible?` (default true; `false` disables the close button and Escape).
+- `FormDialog { open, title, onClose, onSubmit, pending?, error?, submitLabel, cancelLabel, wide?, stall? }` fields as children, Save/Cancel built in. While `pending` the submit button is busy and the dialog cannot be dismissed.
+- `ConfirmDialog { open, title, onClose, onConfirm, confirmLabel, cancelLabel, backLabel?, stall?, pending?, confirmDisabled?, tone?: "default"|"danger", reason?: { label, value, onChange, required?, error?, hint? }, notices? }` ask before something irreversible; state what will happen as the children. `tone="danger"` styles the button; a required `reason` keeps it off until a non-blank reason is typed. Not dismissible while `pending`.
+- `ApprovalDialog { open, title, description?, pinLabel, requiredMessage?, submitLabel, cancelLabel, onApprove(pin), onClose, pending?, error?, fieldError?, stall? }` manager PIN. The PIN is cleared after use, after a refusal and when `onApprove` throws or rejects (`runApproval`). Password managers are told not to save or fill it (`data-1p-ignore`, `data-lpignore`, `data-bwignore`, `data-form-type="other"`, `autocomplete="off"`, no `name`): a PIN is a one-off approval code, not the user's password, and a saved PIN would let anyone at that device approve. TanStack Query keeps mutation variables, so callers using `useActionForm` should reset the mutation after an approval. For the 9b discount/void approvals.
+- Stalled requests (m3-5): `stall: { message, onStalled?, afterMs? }` (message = `useUiMessages().stalled`). Without an answer after `afterMs` (60 s, `PENDING_STALL_MS`) the dialog shows the message, Cancel/Escape work again and `onStalled` runs once, so the caller can mark the outcome as unknown (the bulk price update locks its list). Opt-in: dialogs that do not pass it (the live accounting ones) behave as before. `usePendingStall(active, onStalled?, ms?)` gives the same for a hand-built Dialog.
+- Messages (m3-3): no shared component holds a sentence. `useUiMessages()` (`@/lib/hooks/useUiMessages`, i18n namespace `ui`, ICU plurals) returns `date`, `quantity`, `tableErrors` (DataTable `errorSummary`, required with `rowError`), `pickerCount` (ItemPicker `countLabel`), `lineAdded` / `lineRemoved` (LineItemsGrid `addedMessage` / `removedMessage`, plus `errorSummary`) and `stalled`.
+- Printing: `LabelSheet` (client; barcode labels laid out in millimetres from `src/lib/inventory/label-layout`), lazy-load it with `next/dynamic`.
+
+## Documents, pickers, dates, switches (fix round 2, for stock documents and reports)
+- `LineItemsGrid<T> { rows, rowKey, columns, onAdd, onRemove, addLabel, removeLabel(row,i), removeHeader, rowErrors?(row,i), totals?, emptyLabel?, maxRows?, disabled?, label?, addedMessage?, removedMessage? }` the lines of a document: a DataTable of editable cells (cards on a phone), a remove button per line (accessible name from `removeLabel`), an add button, per-line errors under their line (from `lines[i].field` server errors), and a totals row. The grid has no money or quantity logic: totals come from the caller: sum with `sumDecimal(values, scale = 6)` from `@/lib/money/decimal-sum` (BigInt micro-units, exact, no floats, no decimal.js; returns null for a non-number or too many decimals). Focus follows the action (a new line gets focus on its first control; after a remove, on the line that took its place, else the add button) and a polite live region announces the add/remove.
+- `DataTable` also takes `footer` (totals by column key; hidden columns are left out) and `rowError`.
+- `ItemPicker { label, query, onQueryChange, options, onPick, onEnter?, loading?, loadingLabel, emptyLabel, countLabel, hint?, error?, disabled?, inputRef? }` (`inputRef`: the search box, to give it focus again after a save; one polite status node is always rendered; only its text changes, m3-7) search-as-you-type combobox (ARIA combobox + listbox, arrows, Enter, Escape). It only displays `options` (`{ id, primary, secondary?, meta? }`); the parent owns the query, the debounce and the request to `/api/inventory/lookup`. Scanner safe: Enter never submits the form; with nothing highlighted it calls `onEnter(query)` so the parent can resolve the exact code. Keyboard model: `combobox-model.ts`.
+- `QuantityInput { label, value, onChange, messages, unit? | units+unitValue+onUnitChange+unitLabel, hint?, error?, decimals? }`: Arabic-Indic/Persian digits become Latin and U+066B becomes "." as typed; nothing is dropped (`normalizeQuantity`). Read the value with `parseQuantity(text, { decimals?, signed? })` from `@/lib/money/numerals`, which returns `{ ok, value }` or the problem. Ruling R41a: an ASCII or Arabic comma is REFUSED; U+066C is accepted only in strict 3-digit groups (١٬٥٠٠ = 1500, «٢٬٥» refused, the same rule as `parseAmountInput`); "1.5.2", "1e3", a sign (unless `signed`), full-width digits and any other stray character are refused, never reshaped; spaces, NBSP and RLM/LRM around the number are trimmed; `decimals` (0 for pieces, 3 for kg) refuses more places. `quantityMessage(problem, messages, decimals)` gives the field error; `messages` = `useUiMessages().quantity`. Label counts (whole) and printer offsets (signed) use the same rules. Accounting amounts use `parseAmountInput`, which is unchanged. No conversion between units.
+- `DateInput { label, value, onChange, messages, hint?, error?, required?, defaultToday?, min?, max?, name?, refuse? }` (C3-2): the value is ISO yyyy-mm-dd ("" while no valid date is entered) and the field always shows day/month/year, whatever the browser locale. Digits only work (an iPhone's numeric keypad has no "/"): `25122026` shows `25/12/2026`, the "/" inserted as the next part starts (`maskDateInput`); "/", "-", ".", spaces, Arabic-Indic/Persian digits and a pasted ISO date are accepted. Problems (unfinished, a day that does not exist such as 31/02, outside `min`..`max`, missing when `required`) are shown on blur or submit, never on the first keystroke, linked by aria-describedby. A calendar button (named "اختر من التقويم — <label>") opens the platform's own picker: an invisible native date input lies over it (a tap opens iOS/Android's picker), the button calls `showPicker()` for keyboard users; the picked day is written back. `name` adds a hidden input with the ISO value. `messages` = `useUiMessages().date` (`@/lib/hooks/useUiMessages`). `DateRange { from, to, onChange, fromLabel, toLabel, invalidMessage, messages, hint?, required?, fromError?, toError?, min?, max? }` refuses an end before the start under the end date.
+- `Switch { label, checked, onChange, hint? }` (role=switch), `CellCheckbox { label, checked, onChange }` for a permissions matrix, `HiddenInput { name, value }`, `Form { action }` for server actions.
+- `DownloadLink { href, filename?, variant? }` a plain anchor with `download` (never `next/link`, so an export route is not prefetched).
+- `Restricted { title }` what a section shows instead of data the member may not see (it never receives the data); `Warnings { warnings, unavailable }` the warnings of an RPC: `null` (a replayed request) says they are not available, `[]` or `undefined` shows nothing.
+- `Alert tone="success"` now has its own look (a check mark), distinct from info.
+
+## Tabs and the document header (T003 9b)
+- `Tabs { label, items: { id, label, href, count? }[], active }` (`Tabs.tsx`, server-safe): views of one list as links (the view is
+  in the URL, e.g. `?tab=incoming`, so the server reads it and it works before JavaScript). The current one has `aria-current="page"`
+  and is underlined and bold; on a phone the row scrolls sideways. It is a navigation of links, NOT an ARIA `tablist`: no arrow-key
+  handling is expected or wanted (Tab moves between the links).
+- `DocumentHeader { eyebrow?, title, status: { tone, label }, meta?, timeline: { key, label, who?, when? }[], timelineLabel, links?, actions? }`
+  (`DocumentHeader.tsx`, server-safe): the top of a stock document. The number is the page h1 with a `StatusBadge`; `meta` is a
+  `DescriptionList` of facts; `timeline` is an ordered list of the steps so far (created, sent, received, posted, reversed, cancelled)
+  with who and when already formatted by the caller; `links` names related documents (a reversal and the original it reverses).
+- `ApprovalDialog` gained `approver?: { label, options, value, onChange, error?, emptyMessage? }` (who approves; no option shows
+  `emptyMessage` and turns approving off) and `children` (what is being approved, shown before the PIN). `FormDialog` gained
+  `submitDisabled?` (default off: unchanged markup).
+- `DataTable` column `size?: "s"|"m"|"l"|"xl"|"date"|"qty"` (the floor of the box in that column of an `editable` table: its control's room plus 40px, set on the box, never on the cell — R48; `qty` is a quantity over its unit select) and `gridFrom?: "md"|"lg"|"xl"` (an editable table is a grid from 1024 / 1280 (default) / 1440 px and cards below; pick the width where its floors leave ≥40px spare, `e2e/editable-widths.spec.ts` measures it; gallery: «جدول قابل للتحرير») and
+  `mobileOnly?` (a line title shown only in the phone's cards).
+- **Behaviour changes of shared components (9b):** `DateInput` (m5-1, below) now returns focus to the calendar button after a pick
+  and its hidden native input is uncontrolled; `Field`/inputs/`QuantityInput`/`DateInput` gained `labelHidden`; `DataTable` gained
+  `editable`, `size`, `mobileOnly`. All other defaults are unchanged.
+- `DateInput` (m5-1): a day from the platform's picker is checked like a typed one (`nativeDatePick` in `@/lib/date/dates`: outside
+  min/max it is shown with its error and not given to the parent; a year still being typed, 0002, is unfinished). After a pick, focus
+  goes back to the calendar button (the opener) only when the native control had focus and is not being typed into (no showPicker).
+
+## Formatting, one place each
+Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/one/two/few/many/other). Money: `Amount`
+(client-safe, strings only). Numbers and quantities: `fmtNum` / `fmtRate` (`format-lite`), never `decimal.js` in a client bundle.
+
+## Reports and settings (T003 9c)
+- `DateFilter { label, name, defaultValue, hint?, error?, min?, max? }` (client): a date of a GET filter form. It starts from the URL's value
+  (ISO) and keeps its own state; the visible field is submitted under `name` as typed (day/month/year), so the form works before
+  JavaScript loads and the URL keeps the filter. The server reads the text with `filterDate` (`@/lib/inventory/reports`: ISO or
+  day/month/year, Arabic-Indic digits too). Gallery: «تصفية تقرير (DateFilter) وطباعته (PrintAction)».
+- `DateInput` gained `textName?` (the visible field carries the name; no hidden ISO input; exclusive with `name`) and the m5-3 fix:
+  the typed text is shown while it is there (`shown = typed ? typed.text : isoToDisplay(value)`), so a parent that applies `onChange`
+  later (a transition, a URL-driven filter) does not bring the old date back meanwhile; a different value from the parent still
+  replaces the typed text. Gallery: «تاريخ بأب متأخر». Default behaviour otherwise unchanged.
+- `PrintAction { label, pageCss? }` (client): the print button of a report page. While the page is shown it puts `mz-print-report` on
+  `<html>` and one `@page` rule (A4 landscape, `REPORT_PAGE_CSS`) through `usePrintScope`, removed when the page is hidden or unmounted,
+  so nothing leaks into another page's printout. Print-only styles live under `html.mz-print-report` (src/styles/app.css).
+- Report screens: `Form action={path}` (a GET form), `FilterBar` of shared inputs with `defaultValue` + `name`, `HiddenInput` for the
+  shell's `?branch=`, `DataTable footer` for the server's totals, `Pagination` for `after`, `DownloadLink` for the CSV route,
+  `Restricted` for the cost-only report, `EmptyState` / `LoadingState`, `Alert` for the cap («تظهر أول N سطر»).
+- Settings: `CellCheckbox` (one per role and permission, accessible name «permission — role»), `Switch`, `Tag` («معدّلة لشركتك»),
+  `LiveStatus` (the confirmation), `Restricted` (the roles table for a member who may not read the overrides).

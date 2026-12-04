@@ -102,6 +102,15 @@ export function makeAccountingService(repo: AccountingRepo) {
     listFiscalYears: (companyId: string) => repo.listFiscalYears(companyId),
     hasOpeningEntries: (companyId: string, from: string, to: string) => repo.hasOpeningEntries(companyId, from, to),
     listOpeningImportBatches: (companyId: string) => repo.listOpeningImportBatches(companyId),
+    /**
+     * Task CC: whether the opening tools are closed to this caller because the company's opening data holds stock cost the caller
+     * may not see. Read with the existing opening_balances_validate and no rows: its cost guard answers before any row work
+     * (INSUFFICIENT_PERMISSION, detail.code cost_restricted); for everyone else the empty list is a plain VALIDATION_FAILED.
+     */
+    async openingToolsRestricted(companyId: string): Promise<boolean> {
+      const res = await repo.openingBalancesValidate(companyId, []);
+      return !res.ok && res.code === "INSUFFICIENT_PERMISSION" && (res.detail as { code?: string } | undefined)?.code === "cost_restricted";
+    },
     /** T002D: the reads the opening page does on load (import rows the caller may see, fiscal years), for the undo dialog. */
     async openingState(i: OpeningStateInput): Res {
       const [batches, years] = await Promise.all([repo.listOpeningImportBatches(i.companyId), repo.listFiscalYears(i.companyId)]);

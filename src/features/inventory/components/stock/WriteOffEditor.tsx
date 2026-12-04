@@ -1,0 +1,125 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition } from "react";
+import { usePendingStall } from "@/components/ui/use-pending-stall";
+import type { FormEvent } from "react";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Form } from "@/components/ui/Form";
+import { Select, Textarea } from "@/components/ui/inputs";
+import { Columns, Row, StickyBar, Stack } from "@/components/ui/layout";
+import { Heading, Text } from "@/components/ui/text";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
+import type { AdjustmentReason, WarehouseOption } from "@/types/stock";
+import { ADJUSTMENT_REASONS } from "@/types/stock";
+import { saveAdjustmentAction } from "../../actions";
+import { DocLinesEditor } from "./DocLinesEditor";
+import type { EditorLine } from "./DocLinesEditor";
+import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from "./doc-client";
+import type { DocErrors } from "./doc-client";
+import { docSignature, linePayloads, writeOffHead } from "./stock-model";
+import { useOwnSave, useReportDraft } from "./DraftScope";
+import type { LineProblem } from "./stock-model";
+import { nameOf } from "./stock-format";
+
+export type WriteOffDraftValues = { id?: string; warehouseId: string; reason: AdjustmentReason; note: string; lines: EditorLine[] };
+
+/**
+ * A write-off draft (stock_adjustment_save_draft): warehouse, reason (a line may have its own), note, lines. A draft moves nothing and
+ * stock is not checked until it is carried out. Each save that changes the content makes a new version (an approval covers one version).
+ */
+export function WriteOffEditor({ companyId, warehouses, fractions, branchNames, initial, canSave, preview }: {
+  companyId: string; warehouses: WarehouseOption[]; fractions: Record<string, boolean>; branchNames: Record<string, string>; initial: WriteOffDraftValues; canSave: boolean;
+  /** Design previews: `saveAs` answers a save «saved» (PREVIEW_SAVE_MS later) with this number instead of calling the server;
+   *  `stallMs` shortens the stall time of the re-read. */
+  preview?: { problems?: Record<string, LineProblem>; errors?: DocErrors; saveAs?: string; stallMs?: number };
+}) {
+  const t = useTranslations("inventory.stock.writeOffs");
+  const tc = useTranslations("inventory.stock.common");
+  const locale = useLocale();
+  const router = useRouter();
+  const docErrors = useDocErrors();
+  const intent = useIntentKey();
+  const [v, setV] = useState(initial);
+  const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
+  const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
+  const [pending, setPending] = useState(false);
+  // the re-read (or the move to the new document) that follows a save: until it is in, entry waits, so nothing typed meanwhile is
+  // dropped by the remount it causes (round 3 minor 2)
+  const [rereading, startReread] = useTransition();
+  // a re-read that never answers (a stalled line) must not hold entry forever: after the shared stall time entry is released and the
+  // page says it could not refresh, with a reload; the save itself was confirmed (M4-2)
+  const rereadStalled = usePendingStall(rereading, undefined, preview?.stallMs);
+  const busy = pending || (rereading && !rereadStalled);
+  const pickerRef = useRef<HTMLInputElement>(null);
+  // the confirmation, the focus and the scroll to it outlast the remount (R3-1, round 3 minor 1, M4-1)
+  const own = useOwnSave(busy, pickerRef);
+  const wh = warehouses.find((w) => w.id === v.warehouseId);
+  const head = writeOffHead;
+  const savedSig = docSignature(head(initial), initial.lines);
+  // a new document has nothing stored yet: nothing to compare
+  useReportDraft(initial.id ? docSignature(head(v), v.lines) : savedSig, savedSig);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    own.clear();
+    const lines = linePayloads(v.lines);
+    if (!lines.ok) { setProblems(lines.problems); return; }
+    setProblems({});
+    setPending(true);
+    try {
+      const res = await (preview?.saveAs ? previewSaved({ id: v.id ?? "", number: preview.saveAs }) : saveAdjustmentAction({
+        companyId, id: v.id, requestId: v.id ? undefined : intent.get(), warehouseId: v.warehouseId, reason: v.reason, note: v.note,
+        lines: lines.lines.map((l) => ({ ...l, reason: (l.reason || undefined) as AdjustmentReason | undefined })),
+      })).catch(() => undefined);
+      if (!res) { setErrors(docErrors(undefined, true)); return; }
+      if (!res.ok) {
+        if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict") }); return; }
+        setErrors(docErrors(res)); return;
+      }
+      setErrors(NO_ERRORS);
+      intent.reset();
+      const d = res.data as { id: string; number: string };
+      if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
+      else startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/write-offs/${d.id}`, wh?.branchId ?? null)));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (warehouses.length === 0) return <Text>{tc("noWarehouse")}</Text>;
+  return (
+    <Form onSubmit={submit}>
+      <Card>
+        <Stack>
+          <Columns>
+            <Select label={tc("warehouse")} value={v.warehouseId} disabled={!canSave || busy} error={errors.fields.warehouse_id} onChange={(e) => setV((cur) => ({ ...cur, warehouseId: e.target.value }))}
+              options={warehouses.map((w) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchNames[w.branchId] ?? ""}` }))} />
+            <Select label={t("reason")} value={v.reason} disabled={!canSave || busy} error={errors.fields.reason} onChange={(e) => setV((cur) => ({ ...cur, reason: e.target.value as AdjustmentReason }))}
+              options={ADJUSTMENT_REASONS.map((r) => ({ value: r, label: t(`reasons.${r}`) }))} />
+          </Columns>
+          <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave || busy} error={errors.fields.note}
+            hint={v.reason === "other" ? t("otherNote") : undefined} onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />
+        </Stack>
+      </Card>
+      <Card>
+        <Stack>
+          <Heading>{tc("lines")}</Heading>
+          <DocLinesEditor companyId={companyId} branchId={wh?.branchId ?? null} warehouseId={v.warehouseId} fractions={fractions} lines={v.lines} withReason
+            onChange={(update) => setV((cur) => ({ ...cur, lines: update(cur.lines) }))} problems={problems} serverErrors={errors.lines} disabled={!canSave || busy} label={tc("lines")} pickerRef={pickerRef} />
+        </Stack>
+      </Card>
+      <ErrorAlert error={errors.form} />
+      {rereadStalled ? <Alert tone="warning" action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</Alert> : null}
+      {canSave ? (
+        <StickyBar>
+          <Row><Button variant="primary" type="submit" pending={busy} pendingLabel={t("saving")} disabled={v.lines.length === 0}>{t("save")}</Button></Row>
+        </StickyBar>
+      ) : null}
+    </Form>
+  );
+}

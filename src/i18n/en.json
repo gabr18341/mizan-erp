@@ -23,6 +23,8 @@
     "NOT_AUTHENTICATED": "Sign in, then try again",
     "NOT_A_MEMBER": "You are not a member of this company — ask the owner for an invite",
     "INSUFFICIENT_PERMISSION": "You do not have permission for this — ask the owner",
+    "approverBranch": "This approver does not cover the branch that bears the shortage — ask a manager of that branch to approve",
+    "costRestricted": "This involves stock cost, which your account cannot see — ask the owner for the cost permission",
     "BRANCH_OUT_OF_SCOPE": "This branch is outside your account — pick another branch",
     "SUBSCRIPTION_READ_ONLY": "The subscription has ended, so you can only view — renew to continue",
     "VALIDATION_FAILED": "Check the marked fields and fix them",
@@ -33,6 +35,8 @@
     "CREDIT_LIMIT_EXCEEDED": "The customer is over the credit limit — collect first or ask for approval",
     "BATCH_REQUIRED": "Choose the batch before continuing",
     "INSUFFICIENT_BATCH_QTY": "The quantity is more than the batch holds — lower it",
+    "INSUFFICIENT_STOCK": "There is not enough stock for this quantity — lower it or receive stock first",
+    "EXPIRED_BATCH": "This batch has expired — choose another batch",
     "APPROVAL_REQUIRED": "This needs the supervisor's approval — ask them to enter their PIN",
     "INVALID_APPROVER": "The approval PIN is wrong — check it and try again",
     "TERMINAL_NOT_ACTIVE": "This POS device is not active — ask the owner to approve it",
@@ -56,7 +60,22 @@
       "immutable": "This value cannot change after creation",
       "in_use": "The account is in use, so it cannot become a group",
       "not_found": "Not found — refresh and pick from the list",
+      "exceeds_sent": "The received quantity is more than what was sent — lower it",
+      "incomplete": "List every line of the transfer",
+      "transit": "The transit warehouse is managed by transfers only — choose another warehouse",
+      "unknown": "This field is not recognised",
+      "duplicate": "Duplicated — it already appears on another line",
+      "same": "The two warehouses must be different",
+      "not_tracked": "This item does not track batches",
+      "not_stock": "This is not a stock item",
+      "out_of_scope": "This item is outside the scope of this count — choose another item",
+      "item_in_open_count": "This item is already on another open count of this warehouse — post or cancel that count first",
+      "nothing_counted": "Nothing has been counted yet — record at least one quantity before submitting",
       "system_only": "Only the system posts to this account",
+      "control_account": "Control account: fed by documents only, so no manual entry and no other role",
+      "system_account": "Goods in transit is fed by stock transfers only, so it takes no opening balance",
+      "cost_account_type": "A cost role takes an expense account (goods in transit: an asset account) that is not a cash box and has no other system role",
+      "control_account_required": "Customers, suppliers and stock map to a control account, or to a new account with no activity — this account already has activity",
       "group": "Choose a posting account, not a group",
       "inactive": "This item is inactive — choose another",
       "not_expense": "Choose an expense type",
@@ -73,7 +92,29 @@
       "too_many_lines": "Too many lines",
       "parent_mismatch": "The account type must match the parent account's type",
       "system": "This is a core chart account the system relies on, so its code and place cannot change — you can rename it",
-      "cash_box_branch": "This is another branch's cash box account — post it on the box's own branch"
+      "cash_box_branch": "This is another branch's cash box account — post it on the box's own branch",
+      "base_factor": "The base unit's factor is always 1",
+      "base_unit_required": "The base unit must be one of the units",
+      "last_default": "There must be at least one default price list",
+      "default_list": "Make another list the default first",
+      "too_many_barcodes": "More barcodes than allowed for a unit",
+      "overflow": "The number is too large",
+      "number_format": "Write the number with a decimal point, not a decimal comma (فاصلة عشرية) — e.g. 3.25 (Arabic digits ٣٫٢٥ are accepted)",
+      "invalid_chars": "The value has characters that are not allowed",
+      "duplicate_row": "Repeated in the file — remove one of the rows",
+      "too_many_rows": "The file is too large — the limit is {max} rows, split it into two files",
+      "too_many_entries": "The file has more units, barcodes and prices than allowed — split it into two files",
+      "ambiguous": "The name matches more than one — write the full name exactly",
+      "no_price_list": "The price list does not exist",
+      "not_in_item": "This unit is not one of the item's units",
+      "parent_inactive": "The parent category is inactive — choose another",
+      "BATCH_REQUIRED": "This item tracks batches — choose the batch",
+      "already_opened": "This item already has opening stock in this warehouse",
+      "stale": "The draft changed — refresh and check it",
+      "not_reversible": "This document cannot be undone",
+      "period_closed": "This date's period is closed",
+      "fraction_not_allowed": "This unit does not take fractions — enter a whole number",
+      "fraction_base_qty": "{qty} {unit} = {base_qty} {base_unit}: the base unit «{base_unit}» does not take fractions — enter a quantity that is a whole number of «{base_unit}»"
     },
     "limit": {
       "max_branches": "You have reached the branch limit of your plan — deactivate a branch or contact Mizan to upgrade",
@@ -85,7 +126,39 @@
       "has_entries": "This account has entries, so it cannot be deactivated",
       "mapped": "This account is mapped to an automatic posting — change the mapping first",
       "has_children": "Active accounts sit under this one — deactivate them first",
-      "balance": "The box balance is not zero — transfer it first, then deactivate"
+      "balance": "The box balance is not zero — transfer it first, then deactivate",
+      "base_unit_id": {
+        "has_moves": "The item has stock movements, so its base unit cannot change",
+        "open_documents": "The item is on open documents: {documents} — their quantities are in the current base unit, so it cannot change until they are posted or cancelled"
+      },
+      "track_batches": {
+        "has_moves": "The item has stock movements, so batch tracking cannot change",
+        "open_documents": "The item is on open documents: {documents} — batch tracking cannot change until they are posted or cancelled"
+      },
+      "kind": {
+        "has_moves": "The item has stock movements, so its type cannot change",
+        "open_documents": "The item is on open documents: {documents} — its type cannot change until they are posted or cancelled"
+      },
+      "units": {
+        "referenced": "One of the units is used in documents or movements, so it cannot be removed or have its factor changed"
+      },
+      "price_currency": {
+        "has_prices": "The item has prices in its current currency — to change the currency send every price again in the new one",
+        "prices_unchanged": "You changed the currency without changing the prices — write the prices in the new currency",
+        "has_branch_prices": "The item has branch-specific prices — delete them first, then change the currency"
+      },
+      "is_active": {
+        "has_items": "This category has items — move or deactivate them first",
+        "has_children": "This category has active sub-categories — deactivate them first"
+      },
+      "allows_fractions": {
+        "fractions_in_use": "Fractions cannot be turned off for this unit yet: it still has fractional quantities{documents_count, plural, =0 {} one { in the open document {documents}} other { in the open documents {documents}}}{balances, plural, =0 {} one { and in the balance of one item} other { and in the balances of # items}} — finish or cancel those documents and correct the balances with a count, then try again",
+        "fractional_factors": "Fractions cannot be turned off for this unit yet: it is the base unit of items with a fractional unit factor: {items}. Make the smallest unit the base of those items or make their factors whole numbers, then try again"
+      },
+      "is_weighed": {
+        "has_moves": "The item has stock movements, so it cannot stop being weighed (its balance may hold fractions its base unit does not take)",
+        "open_documents": "The item is on open documents: {documents} — it cannot stop being weighed until they are posted or cancelled"
+      }
     },
     "form": {
       "request_id": {
@@ -95,7 +168,8 @@
         "no_fiscal_period": "No fiscal year covers this date — choose a date inside the fiscal year"
       },
       "entry_date": {
-        "invalid": "Invalid date — choose a valid date"
+        "invalid": "Invalid date — choose a valid date",
+        "period_closed": "January's period (start of the fiscal year) is closed — reopen it, then apply"
       },
       "fiscal_year": {
         "no_fiscal_period": "There is no current fiscal year — check the periods page"
@@ -119,7 +193,9 @@
         "not_reversible": "This is an automatic entry — cancel the document that created it instead"
       },
       "lines": {
-        "invalid": "Add at least two lines"
+        "invalid": "Add at least two lines",
+        "nothing_counted": "Nothing counted yet — record at least one quantity before sending",
+        "incomplete": "Confirm every line of the transfer on receipt"
       },
       "rows": {
         "too_many_lines": "This batch has more rows than one entry can take — reduce them",
@@ -158,7 +234,120 @@
       "opening": {
         "nothing_to_undo": "No opening balances are applied for this year",
         "incomplete_previous_year": "An opening import of an earlier year stopped before it finished — it must be undone first, and only the owner can undo it",
-        "incomplete_import": "This year has an opening-balance import that stopped before it finished ({applied} of {batch_count} batches applied) — ask the owner to undo it from the opening balances screen (reopening January first if it is closed), then close the year"
+        "incomplete_import": "This year has an opening-balance import that stopped before it finished ({applied} of {batch_count, plural, one {# batch} other {# batches}} applied) — ask the owner to undo it from the opening balances screen (reopening January first if it is closed), then close the year"
+      },
+      "version": {
+        "stale": "The draft changed after you opened it — we reloaded it; check it and ask for approval again"
+      },
+      "opening_id": {
+        "not_reversible": "{reason, select, later_move {An item of this document moved after it (sale, transfer or count) — it cannot be undone} cost_difference {This document produced a cost difference — it cannot be undone} negative_before {One of its items was below zero before it — it cannot be undone} other {This document cannot be undone}}"
+      },
+      "adjustment_id": {
+        "not_reversible": "A reversal document cannot be reversed"
+      },
+      "scope": {
+        "too_many_lines": "The sheet has more than {max} lines — count one category or chosen items",
+        "item_in_open_count": "An item in this scope is on another open count of this warehouse — post or cancel that count, or change the scope"
+      },
+      "warehouse_id": {
+        "transit": "\"In transit\" is not a warehouse to choose — choose a normal warehouse",
+        "inactive": "This warehouse is inactive — choose another"
+      }
+    },
+    "duplicate": {
+      "code": "The code is used by another item — choose a different one",
+      "scale_code": "The scale code is used by another item — choose a different one",
+      "barcode": "The barcode {barcode} is used by another item or unit — choose a different one",
+      "name_ar": "That name already exists — choose a different one"
+    },
+    "fieldAt": {
+      "units": {
+        "factor": {
+          "base_factor": "The base unit's factor is always 1",
+          "fraction_base": "The base unit does not take fractions, so a factor cannot be a fraction — make the smallest unit the base (e.g. piece as the base, carton 24)"
+        },
+        "fraction_base": "A fractional factor on a base unit that does not take fractions — make the smallest unit the base (e.g. piece, units carton:24)",
+        "barcodes": {
+          "invalid_chars": "A barcode is Latin digits and letters only, as a scanner reads it — no Arabic digits, no hidden marks"
+        }
+      },
+      "scale_code": {
+        "required": "A weighed item needs a scale code",
+        "invalid_chars": "A scale code is Latin digits only (0-9) — no Arabic digits, no hidden marks"
+      },
+      "parent_id": {
+        "cycle": "A category cannot sit under itself or one of its children",
+        "inactive": "The parent category is inactive — choose another"
+      },
+      "import": {
+        "code": {
+          "duplicate": "The code already exists in your items",
+          "duplicate_row": "The code appears twice in the file",
+          "invalid_chars": "The code holds a hidden character (no-break space or direction mark) — correct it in the file"
+        },
+        "barcodes": {
+          "duplicate": "One of the barcodes is already used",
+          "duplicate_row": "A barcode appears twice in the file",
+          "invalid_chars": "A barcode is Latin digits and letters only — no Arabic digits, no hidden marks"
+        },
+        "scale_code": {
+          "duplicate": "The scale code is already used",
+          "duplicate_row": "The scale code appears twice in the file",
+          "invalid_chars": "A scale code is Latin digits only (0-9) — no Arabic digits, no hidden marks"
+        },
+        "name_ar": {
+          "duplicate": "The name already exists in your items"
+        },
+        "base_unit": {
+          "not_found": "The base unit does not exist — write the name of an existing unit",
+          "inactive": "The base unit is inactive"
+        },
+        "category": {
+          "inactive": "The category is inactive — choose another"
+        },
+        "price_retail": {
+          "no_price_list": "There is no retail price list — create it first"
+        },
+        "price_wholesale": {
+          "no_price_list": "There is no wholesale price list — create it first"
+        }
+      },
+      "scope": {
+        "too_many_lines": "The sheet has more than {max} lines — count one category or chosen items",
+        "item_in_open_count": "An item in this scope is on another open count of this warehouse — post or cancel that count, or change the scope"
+      },
+      "lines": {
+        "too_many_lines": "More than {max} lines — split the document",
+        "nothing_counted": "Nothing counted yet — record at least one quantity before sending",
+        "incomplete": "Confirm every line of the transfer on receipt"
+      },
+      "warehouse_id": {
+        "transit": "\"In transit\" is not a warehouse to choose — choose a normal warehouse"
+      },
+      "dest_warehouse_id": {
+        "same": "Choose a warehouse other than the sending one"
+      },
+      "rows": {
+        "too_many_rows": "More than {max} lines — split them over several rounds"
+      },
+      "note": {
+        "required": "With \"other reason\" write a note"
+      },
+      "qty_received": {
+        "exceeds_sent": "More than was sent — reduce it"
+      },
+      "item": {
+        "already_opened": "This item already has opening stock in this warehouse — correct it with a count",
+        "duplicate_row": "Duplicate line — remove one"
+      },
+      "expiry_date": {
+        "conflict": "This batch has another expiry date"
+      },
+      "qty": {
+        "decimals": "At most 3 decimal places"
+      },
+      "code": {
+        "invalid_chars": "The code holds a hidden character (no-break space, direction mark or zero-width space) — clear it and type it again"
       }
     }
   },
@@ -276,17 +465,20 @@
     "company": "Company",
     "branch": "Branch",
     "allBranches": "All branches",
+    "allMyBranches": "All your branches",
     "nav": "Main navigation",
     "mobileNav": "Bottom navigation",
     "main": "Content",
-    "logoutFailed": "Could not sign out — try again"
+    "logoutFailed": "Could not sign out — try again",
+    "permissionsUnavailable": "Your permissions could not be loaded right now — the menus are reduced. Reload the page in a moment."
   },
   "nav": {
     "home": "Home",
     "settings": "Settings",
     "admin": "Platform admin",
     "accounting": "Accounting",
-    "expense": "I paid an expense"
+    "expense": "I paid an expense",
+    "inventory": "Inventory"
   },
   "banner": {
     "trial": "Free trial — {days, plural, =0 {ends today} one {ends in # day} other {ends in # days}}",
@@ -400,7 +592,70 @@
       "revoke": "Revoke",
       "revokeConfirm": "Revoke this device? It cannot sell until it is registered again.",
       "revoked": "Device revoked"
-    }
+    },
+    "inventory": {
+      "title": "Inventory settings",
+      "eyebrow": "Settings",
+      "intro": "Who sees cost and manages items and prices in your company, and whether stock may go below zero.",
+      "ownerOnly": "Only the owner changes these settings. Every change is kept in the audit log.",
+      "permissions": {
+        "title": "Permissions by role",
+        "intro": "Tick a box to give the role the permission in your company. The owner always holds every permission.",
+        "restricted": "The role permissions table is shown to the owner only.",
+        "changed": "Changed for your company",
+        "notApplicable": "—",
+        "cell": "{permission} — {role}",
+        "saved": "{granted, select, true {Granted} other {Removed}} “{permission}” {granted, select, true {to} other {from}} {role}.",
+        "perms": {
+          "inventory_cost_view": {
+            "label": "See cost",
+            "desc": "Cost and value in items and reports."
+          },
+          "inventory_items_manage": {
+            "label": "Manage items",
+            "desc": "Items, units, categories and import (branch manager only)."
+          },
+          "inventory_prices_manage": {
+            "label": "Manage prices",
+            "desc": "Price lists, branch prices and percentage updates (branch manager only)."
+          },
+          "pos_price_override": {
+            "label": "Change the price at the till",
+            "desc": "Sell at another price than the list's."
+          },
+          "sales_discount_approve": {
+            "label": "Approve discounts",
+            "desc": "A discount above the allowed limit."
+          }
+        }
+      },
+      "negative": {
+        "title": "Negative stock",
+        "label": "Allow negative stock",
+        "hint": "When off, any issue (a sale, a transfer, a write-off) above the stock on hand is refused with “not enough stock”; counts and undoing opening stock are not affected.",
+        "on": "Allowed: stock is issued even beyond the balance, with a warning.",
+        "off": "Not allowed: an issue beyond the balance is refused.",
+        "savedOn": "Negative stock is now allowed.",
+        "savedOff": "Negative stock is now not allowed."
+      },
+      "mine": {
+        "title": "Your inventory permissions",
+        "granted": "Granted",
+        "notGranted": "Not granted",
+        "intro": "What your role may do in your company now (after the owner's changes).",
+        "keys": {
+          "inventory_transfer": "Transfers and write-off drafts",
+          "inventory_count": "Counts",
+          "inventory_count_post": "Post counts",
+          "inventory_adjust": "Approve write-offs and shortages",
+          "inventory_opening": "Opening stock",
+          "inventory_cost_view": "See cost",
+          "inventory_items_manage": "Manage items",
+          "inventory_prices_manage": "Manage prices"
+        }
+      }
+    },
+    "inventoryDesc": "Who sees cost and manages items and prices in your company, and whether stock may go below zero."
   },
   "admin": {
     "eyebrow": "Platform admin",
@@ -567,6 +822,8 @@
       "deactivated": "Account deactivated",
       "system": "System account",
       "systemHint": "System account: only the name can change",
+      "control": "Control",
+      "controlHint": "Control account: fed by documents and vouchers; it takes no manual entry and no direct opening balance — only the name can change",
       "inactive": "Inactive",
       "group": "Group",
       "search": "Search by code or name",
@@ -593,6 +850,7 @@
       "total": "Amount",
       "account": "Account",
       "accountChoose": "Choose the account",
+      "controlTag": "Control",
       "debit": "Debit",
       "credit": "Credit",
       "memo": "Line memo",
@@ -727,6 +985,7 @@
       "applied": "Opening balances applied in entry {number}",
       "alreadyApplied": "Opening balances were already applied for this year — if they are wrong, ask the owner to undo them, then import again",
       "rowError": "Row {n}: {message}",
+      "controlAccount": "Control account: its opening balance comes in through the customers / suppliers / stock screens",
       "applyConfirm": "Apply the opening balances? One entry is posted and cannot be repeated for this year.",
       "applyConfirmBatches": "Apply the opening balances? There are many rows, so they go in {count, plural, one {# batch} other {# batches}}, one entry each, and cannot be repeated for this year.",
       "appliedMany": "Opening balances applied in {count, plural, one {# entry} other {# entries}}, the last one {number}",
@@ -857,6 +1116,7 @@
       "computed": "Computed",
       "consolidated": "Consolidated",
       "inSdg": "Amounts in Sudanese pounds (SDG)",
+      "restrictedOmitted": "Entries that carry stock cost are left out because your account cannot see cost: opening balances, running balances and totals here are computed from the visible lines only, so they may not be complete",
       "truncated": "Only the first {count} lines were exported — narrow the dates or branch to export the rest",
       "reclassified": "Reclassified",
       "reclassifiedHint": "A credit inter-branch balance: shown under this branch's current liabilities",
@@ -874,5 +1134,1029 @@
     },
     "interbranchWarning": "The inter-branch account (1155) is not zero for the company: {amount} {side} — review the branch reconciliation",
     "interbranchWarningLink": "Branch reconciliation"
+  },
+  "inventoryCost": {
+    "avgColumn": "Average cost",
+    "lastColumn": "Last cost",
+    "title": "Cost",
+    "avg": "Average cost (per {unit})",
+    "last": "Last cost (per {unit})",
+    "none": "No cost yet — it appears after the item's first receipt",
+    "opening": {
+      "unitCost": "Unit cost",
+      "value": "Opening stock value: SDG {value}"
+    },
+    "reports": {
+      "valuationTitle": "Stock valuation at cost",
+      "avgCost": "Average cost",
+      "value": "Value",
+      "unitCost": "Unit cost",
+      "costAmount": "Cost",
+      "costDiff": "Cost difference",
+      "rounding": "Rounding",
+      "totalValue": "Stock value",
+      "inTransitValue": "In transit (not in the items' value): <value></value>",
+      "exact": "The value equals the inventory account's balance in the books (every warehouse of the company).",
+      "approx": "A partial scope: value = quantity × average cost, rounded — not the account balance.",
+      "now": "The value now — valuation as of a past date is not available.",
+      "gainValue": "Gain value",
+      "lossValue": "Loss value",
+      "netValue": "Net",
+      "woValue": "Net written-off value"
+    }
+  },
+  "inventory": {
+    "eyebrow": "Inventory",
+    "title": "Inventory and items",
+    "intro": "Your items, their units and prices in one place. Add an item once, then sell, buy and count it.",
+    "sections": {
+      "items": "Items",
+      "itemsDesc": "Find an item by name, code or barcode; add or edit an item.",
+      "categories": "Categories",
+      "categoriesDesc": "Organise items into categories and sub-categories.",
+      "units": "Units",
+      "unitsDesc": "Piece, carton, kilo… the units you count items in.",
+      "priceLists": "Price lists",
+      "priceListsDesc": "Retail, wholesale and your own lists, and a percentage price update in one go.",
+      "import": "Import items",
+      "importDesc": "Upload an Excel or CSV file to add your items at once.",
+      "labels": "Barcode labels",
+      "labelsDesc": "Print item labels with price and barcode on A4 paper or a label printer.",
+      "transfers": "Transfers",
+      "transfersDesc": "Send and receive between warehouses",
+      "counts": "Stock counts",
+      "countsDesc": "Count stock from your phone and post it",
+      "writeOffs": "Write-offs",
+      "writeOffsDesc": "Damaged, expired and lost, with approval",
+      "opening": "Opening stock",
+      "openingDesc": "Starting quantities and their cost",
+      "reports": "Reports",
+      "reportsDesc": "Balances, item card, expiry, slow-moving, count differences and write-offs.",
+      "settings": "Inventory settings",
+      "settingsDesc": "Who sees cost and manages items and prices, and whether stock may go negative."
+    },
+    "lookup": {
+      "title": "Search results",
+      "clear": "Clear search",
+      "searching": "Searching…",
+      "failed": "The search failed — check the connection and try again",
+      "none": "No active item has this name, code or barcode",
+      "noPrice": "No price",
+      "branchPrice": "Branch price",
+      "matchBarcode": "Barcode",
+      "matchCode": "Code",
+      "matchName": "Name",
+      "rateMissing": "There is no dollar rate — enter it so dollar-priced items show a pound price",
+      "rateStale": "The dollar rate is old — update it so pound prices are right",
+      "scaleRejected": "This barcode looks like a scale label but its check digit is wrong — weigh again or type the code",
+      "noneHint": "Search covers active items only — if the item is stopped, find it in Items with the Stopped or All filter."
+    },
+    "items": {
+      "eyebrow": "Inventory",
+      "title": "Items",
+      "add": "New item",
+      "import": "Import from file",
+      "search": "Search by name, code or barcode",
+      "empty": "No items match — add an item or change the filters",
+      "first": "Back to the first page",
+      "next": "Next page",
+      "weighed": "Weighed",
+      "batches": "Batches",
+      "columns": {
+        "code": "Code",
+        "name": "Name",
+        "category": "Category",
+        "unit": "Unit",
+        "price": "Retail price",
+        "status": "Status"
+      },
+      "filters": {
+        "category": "Category",
+        "allCategories": "All categories",
+        "kind": "Type",
+        "allKinds": "All types",
+        "status": "Status"
+      },
+      "kind": {
+        "stock": "Stock",
+        "service": "Service"
+      },
+      "status": {
+        "active": "Active",
+        "inactive": "Inactive",
+        "all": "All"
+      },
+      "labels": "Print labels"
+    },
+    "item": {
+      "eyebrow": "Items",
+      "newTitle": "New item",
+      "save": "Save item",
+      "saved": "Item saved",
+      "basics": "Basics",
+      "code": "Code",
+      "nameAr": "Arabic name",
+      "nameEn": "English name",
+      "kind": "Type",
+      "kindStock": "Stock (has a balance)",
+      "kindService": "Service (no balance)",
+      "category": "Category",
+      "noCategory": "No category",
+      "tax": "Tax",
+      "noTax": "No tax",
+      "isActive": "Item is active",
+      "trackBatches": "Track batches and expiry dates",
+      "expiryAlertDays": "Alert before expiry (days)",
+      "minStock": "Minimum stock",
+      "minStockHint": "In {unit} — we warn you when it is reached",
+      "isWeighed": "Weighed item (sold by weight on the scale)",
+      "scaleCode": "Scale code",
+      "scaleHint": "The code the scale prints on its label for this item",
+      "units": "Units and barcodes",
+      "unitsIntro": "The base unit has factor 1. Other units are written as the number of base units in them, e.g. carton = 24 pieces.",
+      "baseUnit": "Base unit",
+      "baseRow": "Unit {n} — base: {unit}",
+      "unitRow": "Unit {n}",
+      "unit": "Unit",
+      "unitN": "Unit {n}",
+      "chooseUnit": "Choose a unit",
+      "factorN": "Factor {n}",
+      "factorBlank": "How many {base} in this unit",
+      "factorHint": "1 {unit} = {factor} {base}",
+      "addUnit": "Add unit",
+      "removeUnit": "Remove unit {n}",
+      "barcodes": "Barcodes",
+      "noBarcodes": "No barcode for this unit yet",
+      "newBarcode": "New barcode for unit {n}",
+      "addBarcode": "Add barcode to unit {n}",
+      "removeBarcode": "Remove barcode {code}",
+      "generate": "Generate a barcode for unit {n}",
+      "generateAfterSave": "Save the item first, then generate the barcode",
+      "generateFailed": "Could not generate the barcode — try again",
+      "generateNetwork": "Could not connect — check the internet and try again",
+      "prices": "Prices",
+      "currency": "Pricing currency",
+      "currencySdg": "Sudanese pound",
+      "currencyUsd": "US dollar",
+      "currencySdgHint": "Prices are written in pounds",
+      "currencyUsdHint": "Prices are written in dollars and the system works out the pound price from today's dollar rate",
+      "currencyChanged": "You changed the pricing currency: write every price again in the new currency before saving.",
+      "priceList": "Price list",
+      "priceLabel": "{list} price — {unit}",
+      "pricesReadOnly": "You cannot edit prices — only the rest of the data is saved",
+      "pricesInvalid": "Check the marked prices and correct them",
+      "sdgTitle": "Pound price now",
+      "sdgIntro": "Worked out by the system from today's dollar rate; it changes when the rate does.",
+      "rateMissing": "There is no dollar rate — enter it first",
+      "rateStale": "The dollar rate is old — update it",
+      "branchPriceTag": "Branch price",
+      "branchPrices": "Branch prices",
+      "branchPricesIntro": "A price for one branch wins over the list price (in {currency}). Leave it empty and save to delete it.",
+      "noBranchPrices": "No branch-specific prices",
+      "branch": "Branch",
+      "branchPrice": "Branch price",
+      "branchPriceHint": "Leave empty to delete the branch price",
+      "saveBranchPrice": "Save branch price",
+      "branchPriceSaved": "Branch price saved",
+      "branchPriceDeleted": "Branch price deleted",
+      "deleteBranchPrice": "Delete",
+      "readOnly": "You have the prices permission only — prices are read-only here. Editing the item needs the manage items permission.",
+      "pricesNeedItems": "Saving prices needs both manage items and manage prices — prices are read-only.",
+      "factorPending": "Enter this unit's factor in the new base unit before saving",
+      "factorSuggest": "Suggested factor: {value}",
+      "factorApply": "Use suggestion",
+      "baseSwitchNote": "Barcodes and prices stay with their own unit. The previous base unit is now an ordinary unit — enter its factor before saving.",
+      "sdgInactive": "This item is priced in dollars and is stopped, so no pound price is computed now."
+    },
+    "categories": {
+      "eyebrow": "Inventory",
+      "title": "Categories",
+      "add": "New category",
+      "addChild": "Add under it",
+      "addTitle": "New category",
+      "edit": "Edit",
+      "editTitle": "Edit category",
+      "empty": "No categories yet — add the first one",
+      "inactive": "Inactive",
+      "nameAr": "Arabic name",
+      "nameEn": "English name",
+      "parent": "Parent category",
+      "noParent": "None (top level)",
+      "stop": "Deactivate",
+      "restart": "Reactivate",
+      "stopped": "Category deactivated",
+      "restarted": "Category reactivated",
+      "saved": "Category saved"
+    },
+    "units": {
+      "eyebrow": "Inventory",
+      "title": "Units",
+      "add": "New unit",
+      "addTitle": "New unit",
+      "edit": "Edit",
+      "editTitle": "Edit unit",
+      "empty": "No units yet",
+      "inactive": "Inactive",
+      "active": "Active",
+      "status": "Status",
+      "actions": "Actions",
+      "nameAr": "Arabic name",
+      "nameEn": "English name",
+      "stop": "Deactivate",
+      "restart": "Reactivate",
+      "stopped": "Unit deactivated",
+      "restarted": "Unit reactivated",
+      "saved": "Unit saved",
+      "allowsFractions": "Takes fractions",
+      "allowsFractionsHint": "Such as 1.5 kg or 0.25 L. Turn it off for units you count (piece, carton): they take whole numbers only. Weighed items always take 3 decimals in their own unit."
+    },
+    "priceLists": {
+      "eyebrow": "Inventory",
+      "title": "Price lists",
+      "add": "New list",
+      "addTitle": "New price list",
+      "edit": "Edit",
+      "editTitle": "Edit list",
+      "nameAr": "Arabic name",
+      "nameEn": "English name",
+      "status": "Status",
+      "actions": "Actions",
+      "default": "Default",
+      "active": "Active",
+      "inactive": "Inactive",
+      "makeDefault": "Make default",
+      "stop": "Deactivate",
+      "restart": "Reactivate",
+      "madeDefault": "The list is now the default",
+      "stopped": "List deactivated",
+      "restarted": "List reactivated",
+      "saved": "List saved",
+      "bulk": "Bulk price update",
+      "bulkTitle": "Bulk price update",
+      "bulkList": "Price list",
+      "bulkCategory": "Category",
+      "bulkScopeAll": "All items",
+      "bulkScopeCategory": "category «{category}» and below",
+      "bulkPercent": "Percent %",
+      "bulkPercentHint": "Positive to raise, negative to lower, from -90 to 500",
+      "bulkReview": "Review the update",
+      "bulkBack": "Go back and edit",
+      "bulkApply": "Apply the update",
+      "bulkConfirm": "{count, plural, one {# price} other {# prices}} in list “{list}” ({scope}) will change by {percent}%. This cannot be undone automatically — to go back you would have to edit the prices yourself.",
+      "bulkBranchNote": "Branch-specific prices do not change.",
+      "bulkNone": "No prices match, so nothing would change.",
+      "bulkDone": "{count, plural, one {# price} other {# prices}} updated",
+      "bulkRefused": "The update was not applied: {message}",
+      "bulkUncertain": "We do not know whether the update was applied — it may have been applied. Review the prices before trying again; Apply is disabled here so it is not repeated.",
+      "bulkReviewLink": "Review prices in Items",
+      "bulkReviewed": "I reviewed the prices and want to continue",
+      "bulkLocked": "We could not confirm the result of an earlier update to this list. Open the prices and review them first, then confirm that you did.",
+      "bulkUncertainRetry": "We do not know whether the update was applied — it may have been applied. Retrying from here is safe: it is sent as the same request, so if it was applied the server answers with that result and does not apply it again.",
+      "bulkRetry": "Retry the same request"
+    },
+    "import": {
+      "eyebrow": "Inventory",
+      "title": "Import items",
+      "intro": "Download the template, fill it in, then upload it. Every row is checked before any item is added, and nothing is added until the file has no errors. Up to {max} rows per file.",
+      "template": "Download the template",
+      "file": "Items file",
+      "fileHint": "An Excel (xlsx) or CSV file",
+      "noPermission": "You cannot manage items",
+      "checking": "Reading and checking the file…",
+      "unreadable": "The file could not be read — make sure it is a valid xlsx or CSV",
+      "problem": {
+        "empty": "The file is empty",
+        "missing": "The column «{column}» is missing from the file",
+        "unknown": "The column «{column}» is not known and will be ignored",
+        "duplicate": "The column «{column}» appears twice in the file",
+        "tooLarge": "The file is larger than {max} MB — split it into smaller files",
+        "wrongType": "This file type is not supported — use xlsx or CSV (save an old xls file as xlsx)"
+      },
+      "clean": "The file is clean: {rows, plural, one {# row} other {# rows}}, {items, plural, one {# item} other {# items}} ready to add.",
+      "hasErrors": "{count, plural, one {# row has an error} other {# rows have errors}} — correct the file and upload it again.",
+      "truncated": "Only the first errors are shown — correct them and upload again to see the rest.",
+      "col": {
+        "line": "Line",
+        "status": "Status"
+      },
+      "ok": "OK",
+      "apply": "Apply the import",
+      "applyBlocked": "The import is blocked until every marked row is corrected.",
+      "done": "Import finished: {items, plural, one {# item} other {# items}} added",
+      "doneDetail": "{categories, plural, =0 {no new categories} one {# new category} other {# new categories}}, {units, plural, =0 {no new units} one {# new unit} other {# new units}}, {barcodes, plural, =0 {no new barcodes} one {# barcode} other {# barcodes}}, {prices, plural, =0 {no prices} one {# price} other {# prices}}.",
+      "toItems": "Open items",
+      "another": "Import another file",
+      "choose": "Choose a file",
+      "chosen": "Chosen file: {name}",
+      "loading": "Getting the page ready… file choosing turns on in a moment"
+    },
+    "labels": {
+      "eyebrow": "Inventory",
+      "title": "Barcode labels",
+      "intro": "Choose items, quantities, the price list and the size, check the sheet, then print.",
+      "search": "Search an item by name, code or barcode",
+      "none": "No active item matches this search",
+      "add": "Add",
+      "remove": "Remove",
+      "empty": "No items chosen yet — search and add the units you want labels for",
+      "qty": "Labels",
+      "noPrice": "No price",
+      "columns": {
+        "item": "Item",
+        "unit": "Unit",
+        "price": "Price"
+      },
+      "priceList": "Price list",
+      "layout": "Size",
+      "skip": "Labels already used on the first sheet",
+      "skipHint": "0 to {max} — for a sheet that was partly used",
+      "layouts": {
+        "a4-3x8": "A4 sheet — 24 labels (70×37 mm)",
+        "a4-4x11": "A4 sheet — 44 labels (48.5×25.4 mm)",
+        "roll-50x30": "Label printer — 50×30 mm",
+        "roll-40x25": "Label printer — 40×25 mm"
+      },
+      "summary": "{labels, plural, =0 {No labels} one {# label} other {# labels}} on {pages, plural, =0 {no sheets} one {# sheet} other {# sheets}}",
+      "capped": "At most {max} labels per print — print in batches",
+      "print": "Print labels",
+      "undrawable": "A barcode cannot be drawn for these items (invalid code): {items}",
+      "branch": "Branch",
+      "pricedFromBranch": "Prices from list “{list}” for branch “{branch}” — the branch's own price when it has one",
+      "pricedFromList": "Prices from list “{list}”",
+      "summaryRoll": "{labels, plural, =0 {No labels} one {# label} other {# labels}}",
+      "offsetTop": "Printer offset from the top (mm)",
+      "offsetRight": "Printer offset from the right (mm)",
+      "offsetHint": "If the labels print slightly off, enter the offset in millimetres (kept in this browser)",
+      "tightMargins": "This sheet has almost no margin ({top} mm top and bottom): most printers cut off the edge, so print borderless or set the offset",
+      "tooDense": "The barcode of these items is too long for this size and may not scan: {items} — choose a larger size or a shorter code",
+      "repriceMissing": "{count, plural, one {# item} other {# items}} did not appear in the new price answer — its price was removed, add it again",
+      "repriceFailed": "Prices could not be updated ({reason}); the labels keep the prices of list «{list}» for branch «{branch}», and you can print them as they are.",
+      "repriceFailedList": "Prices could not be updated ({reason}); the labels keep the prices of list «{list}», and you can print them as they are.",
+      "failedNetwork": "check the connection and try again"
+    },
+    "stock": {
+      "common": {
+        "warehouse": "Warehouse",
+        "fromWarehouse": "From warehouse",
+        "toWarehouse": "To warehouse",
+        "branch": "Branch",
+        "item": "Item",
+        "unit": "Unit",
+        "qty": "Quantity",
+        "batch": "Batch",
+        "chooseBatch": "Choose the batch",
+        "batchQty": "{batch} — on hand {qty}",
+        "batchExpiry": "expires {date}",
+        "note": "Note",
+        "docNote": "Note on the document",
+        "lines": "Lines",
+        "number": "Number",
+        "status": "Status",
+        "date": "Date",
+        "created": "Date",
+        "open": "Open",
+        "remove": "Remove",
+        "removeLine": "Remove {item}",
+        "back": "Back",
+        "cancel": "Cancel",
+        "addItem": "Add an item by name, code or barcode",
+        "searching": "Searching…",
+        "noItem": "No item with this name or code",
+        "pickHint": "Scan the barcode or type the name, then choose",
+        "notFound": "We could not find this document, or it is outside your branches.",
+        "lineCount": "{count, plural, =0 {no lines} one {one line} other {# lines}}",
+        "timeline": "Document history",
+        "you": "You",
+        "someone": "A former member",
+        "empty": "No documents yet.",
+        "warningsUnavailable": "The same request was sent again, so the saved result came back: its warnings are not available this time (this is not \"no warnings\").",
+        "noWarehouse": "There is no warehouse in your branches you can work on.",
+        "requestConflict": "The form changed since the previous attempt — check it and save again.",
+        "retrySafe": "If the connection drops, press the same button again: it will not be recorded twice.",
+        "problems": {
+          "item": "Choose the item",
+          "qty": "Enter a quantity above zero",
+          "batch": "Choose the batch for this item",
+          "missing": "Enter the quantity received (zero if nothing arrived)",
+          "exceeds": "More than was sent — reduce it",
+          "noteRequired": "Write the reason for the shortage in the note"
+        },
+        "warning": {
+          "NEGATIVE_STOCK": "An item's stock in the warehouse went below zero — check the quantities or receive the missing stock",
+          "EXPIRED_BATCH": "Stock left from an expired batch",
+          "ZERO_COST": "Stock rose for an item that has no cost yet",
+          "RATE_STALE": "The dollar rate is old",
+          "other": "System warning: {code}"
+        },
+        "saveFirst": "Save your changes first: what is on screen differs from the saved draft, and the action works on the saved one.",
+        "otherBranchWarehouse": "A warehouse of another branch",
+        "latestOnly": "Showing the latest {count} documents only.",
+        "editsDiscarded": "The draft changed on the server (saved here or in another session), so it now shows what is saved. Your unsaved edits to it were discarded — type again what you still need.",
+        "rereadStalled": "The page could not refresh after the save, so what you see may not be what is stored. Reload the page before you edit or save again.",
+        "reload": "Reload the page"
+      },
+      "approval": {
+        "approver": "Approver",
+        "approverLabel": "{who} — {role}",
+        "pin": "Approver's PIN",
+        "submit": "Approve",
+        "cancel": "Cancel",
+        "none": "Nobody else in this branch may approve — ask the owner.",
+        "required": "Enter the PIN",
+        "locked": "This approver's PIN is locked after wrong attempts — wait until {time} and try again",
+        "wrongPin": "Wrong PIN, or this approver has not set one yet — check it or choose another approver",
+        "stale": "The draft changed after you opened it — we reloaded it; check it and ask for approval again.",
+        "shownVersion": "Version {version}",
+        "refusal": {
+          "notAllowed": "This approver may not approve this document because they took part in it — choose another approver",
+          "expired": "The approval expired (two minutes) or was used — ask for it again"
+        }
+      },
+      "transfers": {
+        "eyebrow": "Inventory",
+        "title": "Transfers between warehouses",
+        "intro": "Move goods between your warehouses. What is sent stays \"in transit\" at company level until the other warehouse receives it.",
+        "new": "New transfer",
+        "newTitle": "New transfer",
+        "tabs": {
+          "label": "Transfer views",
+          "outgoing": "Outgoing",
+          "incoming": "Incoming",
+          "all": "All"
+        },
+        "status": {
+          "draft": "Draft",
+          "sent": "In transit",
+          "received": "Received",
+          "cancelled": "Cancelled"
+        },
+        "columns": {
+          "number": "Number",
+          "from": "From",
+          "to": "To",
+          "status": "Status",
+          "date": "Date"
+        },
+        "staged": "Two steps: send, then receive, even within the same branch",
+        "sameBranchHint": "Both warehouses are in the same branch: the transfer is received as soon as it is sent, unless you choose two steps.",
+        "save": "Save the draft",
+        "saving": "Saving…",
+        "saved": "Draft {number} saved.",
+        "send": "Send the transfer",
+        "sending": "Sending…",
+        "sendConfirm": "You will send {lines} from {from} to {to}. The quantities leave {from} now and only come back if the transfer is cancelled.",
+        "sendTitle": "Send the transfer",
+        "sent": "The transfer was sent and is in transit.",
+        "autoReceived": "The transfer was sent and received at once (same branch).",
+        "alreadyDone": "This transfer had already been sent — the page was refreshed.",
+        "cancel": "Cancel the transfer",
+        "cancelTitle": "Cancel the transfer",
+        "cancelReason": "Reason (optional)",
+        "cancelDraft": "The draft is cancelled and nothing moves.",
+        "cancelSent": "The quantities come back from transit to {from} as they left.",
+        "cancelled": "The transfer was cancelled.",
+        "receive": "Receive the transfer",
+        "receiving": "Receiving…",
+        "receiveTitle": "Receipt",
+        "receiveIntro": "For each line enter what actually arrived. The receipt is one final step: what does not arrive now is recorded as a shortage of {from}.",
+        "allAsSent": "Every line arrived in full",
+        "sentQty": "Sent",
+        "receivedQty": "Received",
+        "shortQty": "Short",
+        "received": "The transfer was received.",
+        "receivedShort": "The transfer was received and the shortage recorded ({lines}).",
+        "shortTitle": "Shortage on receipt",
+        "shortIntro": "{lines} arrived short; {from} bears the shortage. Someone who may approve for that branch approves it (not the receiver).",
+        "shortSelf": "You are the owner: you approve the shortage yourself, and the audit log records it.",
+        "approveShortage": "Approve the shortage of transfer {number}",
+        "shortLine": "{item}: sent {sent} {unit}, arrived {received}",
+        "waitingReceive": "Waiting to be received at {to}.",
+        "notYours": "Receiving is for someone working on the receiving warehouse's branch.",
+        "steps": {
+          "created": "Created",
+          "sent": "Sent",
+          "received": "Received",
+          "cancelled": "Cancelled",
+          "shortApproved": "Approved the shortage"
+        },
+        "facts": {
+          "from": "From",
+          "to": "To",
+          "autoReceive": "Received at once",
+          "staged": "Two steps",
+          "cancelReason": "Cancel reason"
+        },
+        "editTitle": "Edit the draft",
+        "changed": "The draft changed after you opened it (saved in another session) — we reloaded it; check its lines, then send it."
+      },
+      "counts": {
+        "eyebrow": "Inventory",
+        "title": "Stock counts",
+        "intro": "Count what is on the shelves and record it from your phone. Posting the count makes the stock equal to what you counted.",
+        "new": "Start a count",
+        "newTitle": "New count",
+        "tabs": {
+          "label": "Count views",
+          "open": "Open",
+          "done": "Done"
+        },
+        "status": {
+          "in_progress": "Counting",
+          "submitted": "Waiting for posting",
+          "posted": "Posted",
+          "cancelled": "Cancelled"
+        },
+        "columns": {
+          "number": "Number",
+          "warehouse": "Warehouse",
+          "scope": "Scope",
+          "status": "Status",
+          "date": "Started"
+        },
+        "scope": {
+          "label": "What do you count?",
+          "all": "Every item in the warehouse",
+          "category": "One category",
+          "items": "Items I choose",
+          "categoryName": "Category: {name}",
+          "itemsCount": "{count, plural, one {one item} other {# items}}"
+        },
+        "category": "Category",
+        "chooseCategory": "Choose the category",
+        "items": "Chosen items",
+        "noItems": "No item chosen yet",
+        "capHint": "A sheet holds at most 2000 lines: for a large warehouse count one category at a time; counts run side by side.",
+        "openHint": "An item cannot be on two open counts of the same warehouse.",
+        "start": "Start the count",
+        "starting": "Starting…",
+        "entry": "Counting",
+        "entryIntro": "Scan or search the item and type the total in the base unit. The last number you type is the one that counts.",
+        "counted": "Counted",
+        "book": "Book",
+        "diff": "Difference",
+        "movesAfter": "Moves after start",
+        "progress": "{counted, plural, =0 {no line counted} one {one line counted} other {# lines counted}} of {total}",
+        "notCounted": "Not counted",
+        "zeroHint": "Zero means \"counted, found none\"; empty means \"not counted\".",
+        "save": "Save the count",
+        "saving": "Saving…",
+        "savedN": "{count, plural, one {one line saved} other {# lines saved}}.",
+        "unsaved": "{count, plural, one {one line not saved yet} other {# lines not saved yet}}",
+        "submit": "Send for review",
+        "submitTitle": "Send the count for review",
+        "submitConfirm": "Counting stops and the sheet goes to whoever posts it. Lines not counted do not change.",
+        "submitted": "The count was sent for review.",
+        "post": "Post the count",
+        "postTitle": "Post the count",
+        "postConfirm": "Each counted line's stock becomes what was counted, taking into account what was sold or received after the count started. This cannot be undone; correct it with a new count.",
+        "posted": "The count was posted: {adjusted, plural, =0 {no stock changed} one {one line's stock changed} other {# lines' stock changed}}.",
+        "cancel": "Cancel the count",
+        "cancelTitle": "Cancel the count",
+        "cancelReason": "Reason (optional)",
+        "cancelConfirm": "The count is cancelled, no stock changes, and its items are free for a new count.",
+        "cancelled": "The count was cancelled.",
+        "blind": "Book quantities appear once the count is sent for review, so counting stays independent.",
+        "notInSheet": "This item is not on the sheet; it is added if it is within the count's scope.",
+        "steps": {
+          "started": "Started",
+          "submitted": "Sent for review",
+          "posted": "Posted",
+          "cancelled": "Cancelled"
+        },
+        "facts": {
+          "scope": "Scope",
+          "cancelReason": "Cancel reason"
+        },
+        "find": "Search the sheet",
+        "showing": "{shown} of {total}",
+        "submitBlocked": "Fix the refused numbers and save the count before sending: {items}",
+        "diffsChanged": "{count, plural, one {One line's difference} other {# lines' differences}} changed since you opened the page, because stock moved — the figures were refreshed; check them before posting.",
+        "bookAtStart": "Book at start",
+        "bookNow": "Book now",
+        "diffToPost": "Difference on posting",
+        "movedHeader": "Note",
+        "moved": "Stock moved since the count started",
+        "previewNote": "\"Difference on posting\" = counted − book now (it includes what was sold or received during the count). It is computed again at posting.",
+        "alreadyDone": {
+          "submit": "This count was already sent for review — we refreshed the page.",
+          "post": "This count was already posted — we refreshed the page.",
+          "cancel": "This count was already cancelled — we refreshed the page."
+        },
+        "recheckFailed": "The balances could not be checked again now — what is posted is computed at posting."
+      },
+      "writeOffs": {
+        "eyebrow": "Inventory",
+        "title": "Write-offs",
+        "intro": "Record what was damaged, expired or lost. A draft moves nothing; carrying it out needs approval from someone other than who prepared it.",
+        "new": "New write-off",
+        "newTitle": "New write-off",
+        "tabs": {
+          "label": "Write-off views",
+          "drafts": "Drafts",
+          "posted": "Carried out",
+          "all": "All"
+        },
+        "status": {
+          "draft": "Draft",
+          "posted": "Carried out",
+          "reversed": "Reversed",
+          "cancelled": "Cancelled"
+        },
+        "kind": {
+          "write_off": "Write-off",
+          "reversal": "Write-off reversal"
+        },
+        "columns": {
+          "number": "Number",
+          "warehouse": "Warehouse",
+          "reason": "Reason",
+          "status": "Status",
+          "date": "Date"
+        },
+        "reason": "Reason",
+        "lineReason": "Line reason",
+        "reasonAndNote": "Line reason and note",
+        "sameAsDoc": "Document's reason",
+        "reasons": {
+          "expired": "Expired",
+          "damaged": "Damaged",
+          "lost": "Lost",
+          "other": "Other reason"
+        },
+        "otherNote": "With \"other reason\" write a note on the document or the line.",
+        "save": "Save the draft",
+        "saving": "Saving…",
+        "saved": "Draft {number} saved.",
+        "version": "Version",
+        "makers": "Prepared by",
+        "post": "Carry out the write-off",
+        "posting": "Carrying out…",
+        "postTitle": "Carry out the write-off",
+        "postConfirm": "These quantities leave {warehouse} now. It cannot be deleted afterwards; it is reversed with a reversal document.",
+        "askApproval": "Ask for approval to carry it out",
+        "approveTitle": "Approve carrying out {number}",
+        "approveIntro": "The approver approves these lines as shown (version {version}). If the draft changes afterwards, approval is asked again.",
+        "posted": "The write-off was carried out.",
+        "selfApproved": "The owner approved it himself",
+        "reverse": "Reverse the write-off",
+        "reverseTitle": "Reverse the write-off",
+        "reversing": "Reversing…",
+        "reverseConfirm": "A separate reversal document is created that returns the quantities to {warehouse} and their batches as they left, dated today.",
+        "reverseReason": "Reason for the reversal",
+        "askReverseApproval": "Ask for approval to reverse",
+        "approveReverseTitle": "Approve reversing {number}",
+        "reversed": "The write-off was reversed: {number}.",
+        "cancel": "Cancel the draft",
+        "cancelTitle": "Cancel the draft",
+        "cancelReason": "Reason (optional)",
+        "cancelConfirm": "The draft is cancelled and nothing moves.",
+        "cancelled": "The draft was cancelled.",
+        "reversalOf": "Reversal of {number}",
+        "reversedBy": "Reversal document {number}",
+        "steps": {
+          "created": "Created",
+          "edited": "Last edited",
+          "posted": "Carried out",
+          "approved": "Approved",
+          "reversed": "Reversed",
+          "cancelled": "Cancelled"
+        },
+        "facts": {
+          "warehouse": "Warehouse",
+          "reason": "Reason",
+          "version": "Version",
+          "cancelReason": "Cancel reason",
+          "note": "Note"
+        },
+        "editTitle": "Edit the draft",
+        "approvalNeeded": "You prepared this draft or may not approve: the approver types their PIN here."
+      },
+      "opening": {
+        "eyebrow": "Inventory",
+        "title": "Opening stock",
+        "intro": "Enter the starting quantities of each warehouse. It is applied once per item, warehouse and batch.",
+        "dateNote": "Opening stock is recorded on the first day of the current fiscal year. If January's period is closed, applying is refused until it is reopened, and any cost difference is dated that day too.",
+        "capHint": "At most 1000 lines at a time; split larger lists into several rounds.",
+        "entryTitle": "New entry",
+        "listTitle": "Applied before",
+        "warehouseCode": "Warehouse code",
+        "itemCode": "Item code",
+        "unit": "Unit",
+        "qty": "Quantity",
+        "batchNo": "Batch number",
+        "expiry": "Expiry date",
+        "addRow": "Add a line",
+        "removeRow": "Remove line {n}",
+        "rowN": "Line {n}",
+        "validate": "Check the lines",
+        "validating": "Checking…",
+        "valid": "The lines are fine: {rows, plural, one {one line} other {# lines}} and {items, plural, one {one item} other {# items}}.",
+        "invalid": "{count, plural, one {One line has an error} other {# lines have errors}} — fix them and check again. Nothing was applied.",
+        "truncated": "Only the first 500 errors are shown.",
+        "apply": "Apply the opening stock",
+        "applying": "Applying…",
+        "applyTitle": "Apply the opening stock",
+        "applyConfirm": "{rows, plural, one {One line} other {# lines}} will enter the warehouses, dated the first day of the fiscal year.",
+        "applied": "The opening stock was applied ({rows, plural, one {one line} other {# lines}}).",
+        "validateFirst": "Check the lines first; any change after the check needs a new check.",
+        "columns": {
+          "date": "Entry date",
+          "rows": "Lines",
+          "status": "Status",
+          "created": "Applied on"
+        },
+        "status": {
+          "posted": "Applied",
+          "undone": "Undone"
+        },
+        "undo": "Undo this opening stock",
+        "undoTitle": "Undo the opening stock",
+        "undoing": "Undoing…",
+        "undoConfirm": "This document's quantities leave the warehouses on its original date {date}, and its entry is reversed on the same date. It is refused if its fiscal year is closed or one of its items moved after it (sale, transfer, count).",
+        "undoReason": "Reason for undoing",
+        "undone": "The opening stock was undone.",
+        "ownerOnly": "Only the owner may undo.",
+        "steps": {
+          "applied": "Applied",
+          "undone": "Undone"
+        },
+        "facts": {
+          "date": "Entry date",
+          "rows": "Lines",
+          "undoReason": "Reason for undoing"
+        },
+        "moves": "Quantities (base unit)",
+        "restricted": "This screen is for members who hold both the opening stock and the see-cost permissions.",
+        "notReversible": {
+          "later_move": "An item of this document moved after it (sale, transfer or count) — it cannot be undone",
+          "cost_difference": "This document produced a cost difference — it cannot be undone",
+          "negative_before": "One of its items was below zero before it — it cannot be undone",
+          "other": "This document cannot be undone"
+        },
+        "yearClosed": "This document's fiscal year is closed for good, so it cannot be undone",
+        "line": "Line",
+        "batchAndExpiry": "Batch and expiry",
+        "backToGrid": "Drop the file and go back to typing",
+        "fileLine": "Line {line} of the file",
+        "openDocument": "Open the document",
+        "fromFile": "From a file",
+        "fileHint": "A CSV or Excel file with the template's columns, at most 1000 lines and 5 MB. Every line is checked, then exactly what was checked is applied once.",
+        "template": "Download the template",
+        "fileLabel": "Opening stock file",
+        "chooseFile": "Choose a file",
+        "noFile": "No file chosen",
+        "reading": "Reading the file…",
+        "fileLoading": "Wait a moment until the page is ready",
+        "readRows": "Read {count, plural, one {one line} other {# lines}} from the file. Check them before applying.",
+        "restrictedTitle": "You do not have access to this screen",
+        "file": {
+          "wrong_type": "Choose a CSV or Excel (.xlsx) file",
+          "too_large": "The file is larger than {max} MB — split it",
+          "empty": "The file is empty",
+          "empty_file": "The file has no lines",
+          "missing_column": "Column «{column}» is missing",
+          "unknown_column": "Unknown column «{column}» — use the template's columns",
+          "duplicate_column": "Column «{column}» appears twice",
+          "too_many_rows": "The file has more than {max} lines — split it over several rounds",
+          "read_failed": "The file could not be read — save it as CSV (UTF-8) or Excel and try again"
+        }
+      }
+    }
+  },
+  "ui": {
+    "date": {
+      "placeholder": "dd/mm/yyyy",
+      "format": "Type the date as day/month/year, e.g. 31/12/2026",
+      "notReal": "This date does not exist in the calendar",
+      "before": "The date cannot be before {date}",
+      "after": "The date cannot be after {date}",
+      "required": "The date is required",
+      "pick": "Pick from the calendar"
+    },
+    "quantity": {
+      "comma": "Type the number without a comma, with a decimal point, e.g. 1500.5",
+      "format": "Type digits only, with at most one decimal point, e.g. 12.5",
+      "grouping": "The thousands separator «٬» goes every three digits, e.g. ١٬٥٠٠, or type the number without it",
+      "whole": "This unit does not take fractions — enter a whole number",
+      "decimals": "{n, plural, one {At most # digit after the decimal point} other {At most # digits after the decimal point}}"
+    },
+    "table": {
+      "errorSummary": "{count, plural, one {# line has an error} other {# lines have errors}}"
+    },
+    "picker": {
+      "count": "{count, plural, =0 {No results} one {# result} other {# results}}"
+    },
+    "grid": {
+      "added": "{count, plural, one {Line added, # line in the document} other {Line added, # lines in the document}}",
+      "removed": "{count, plural, =0 {Line removed, no lines left} one {Line removed, # line left} other {Line removed, # lines left}}"
+    },
+    "dialog": {
+      "stalled": "No answer yet. The request may or may not have gone through: you can close this window, and check the result before you try again."
+    }
+  },
+  "inventoryReports": {
+    "eyebrow": "Inventory",
+    "title": "Inventory reports",
+    "intro": "Stock balances, item movements and alerts in one place. Each report shows your branches only, exports to Excel and prints.",
+    "kinds": {
+      "balances": {
+        "title": "Stock balances",
+        "desc": "The quantity of each item in each warehouse and batch, in the base and display units."
+      },
+      "valuation": {
+        "title": "Stock valuation",
+        "desc": "The value of the stock now, per item and in total."
+      },
+      "item-card": {
+        "title": "Item card",
+        "desc": "Every movement of one item in a period, with the balance after each."
+      },
+      "low-stock": {
+        "title": "Below minimum",
+        "desc": "Items whose stock fell below their minimum, and by how much."
+      },
+      "expiry": {
+        "title": "Expiry",
+        "desc": "Expired batches and batches close to expiry, the earliest first."
+      },
+      "negative-stock": {
+        "title": "Negative balances",
+        "desc": "Where more was sold or issued than there was, per warehouse and batch."
+      },
+      "in-transit": {
+        "title": "Goods in transit",
+        "desc": "Sent transfers not yet received, and their quantities by item."
+      },
+      "slow-moving": {
+        "title": "Slow-moving items",
+        "desc": "Items in stock that have not sold for a number of days."
+      },
+      "count-differences": {
+        "title": "Count differences",
+        "desc": "Gains and losses of posted counts."
+      },
+      "write-offs": {
+        "title": "Write-offs",
+        "desc": "What was written off and what was reversed, by reason."
+      }
+    },
+    "filters": {
+      "label": "Filters",
+      "branch": "Branch",
+      "branchAll": "All branches (the whole company)",
+      "branchMine": "All your branches",
+      "branchHint": "Change the branch with the choice at the top of the page.",
+      "warehouse": "Warehouse",
+      "warehouseAll": "All warehouses",
+      "warehouseInactive": "{name} (stopped)",
+      "category": "Category",
+      "categoryAll": "All categories",
+      "categoryHint": "Includes its sub-categories.",
+      "item": "Item code",
+      "itemHint": "Type the item's code as on its card.",
+      "itemRequiredHint": "The item card is for one item: type its code.",
+      "from": "From",
+      "to": "To",
+      "windowHint": "Without dates: from the start of the fiscal year to today.",
+      "days": "Days",
+      "daysExpiryHint": "Empty: each item's own alert days (30 by default).",
+      "daysSlowHint": "90 days by default.",
+      "reason": "Reason",
+      "reasonAll": "All reasons",
+      "includeZero": "Show zero balances too",
+      "show": "Show",
+      "csv": "Download Excel (CSV)",
+      "print": "Print",
+      "invalid": "Invalid value — correct or clear it",
+      "itemNotFound": "No item with the code “{code}” — check the code",
+      "warehouseNotInList": "Not a warehouse of the current branch — choose from the list or change the branch",
+      "notInList": "Not in the list — choose from the list or clear it",
+      "needItem": "Type an item code and press Show to see its card."
+    },
+    "states": {
+      "loading": "Loading the report…",
+      "capped": "{count, plural, one {Only the first line is shown} other {Only the first # lines are shown}} — narrow it by warehouse, category or item, or download the file.",
+      "pagedCapped": "{count, plural, one {One line on this page} other {# lines on this page}} and the report has more — go to the next page or narrow it.",
+      "csvCapped": "The file does not hold every line: narrow the report and export again.",
+      "next": "Next page",
+      "first": "First page",
+      "badAfter": "This page link is no longer valid (the filters may have changed) — start again from the first page.",
+      "pages": "Report pages",
+      "restricted": "This report is shown only to members who may see cost."
+    },
+    "empty": {
+      "balances": "No stock in this scope.",
+      "item-card": "No movements of this item in this period.",
+      "low-stock": "No item is below its minimum.",
+      "expiry": "No expired or soon-expiring batch.",
+      "negative-stock": "No negative balance.",
+      "in-transit": "Nothing is in transit.",
+      "slow-moving": "No slow-moving item for this period.",
+      "count-differences": "No count differences in this period.",
+      "write-offs": "No write-offs in this period.",
+      "valuation": "No stock in this scope."
+    },
+    "notes": {
+      "lowItemLevel": "An item's minimum is compared with the whole company's stock, so it shows for members who see every branch without a warehouse filter. A warehouse minimum shows in any scope.",
+      "slowSales": "Sales are counted from sale movements: a cancelled or reversed sale invoice still counts as a sale here. Until sales start, every item in stock shows.",
+      "transitItems": "The totals by item cover every sent, unreceived transfer in scope, not only the lines shown.",
+      "countWindow": "The period is by the day the count was posted.",
+      "writeOffPair": "A reversed write-off names its reversal; a reversal names the write-off it reverses.",
+      "negativeBatch": "“In warehouse” is the item's total there: a negative batch of an item whose total is positive means a sale was booked to the wrong batch.",
+      "baseUnit": "Quantities are in the item's base unit."
+    },
+    "columns": {
+      "code": "Code",
+      "item": "Item",
+      "warehouse": "Warehouse",
+      "batch": "Batch",
+      "expiry": "Expiry",
+      "qty": "Quantity",
+      "baseUnit": "Base unit",
+      "displayQty": "In display unit",
+      "displayUnit": "Display unit",
+      "level": "Level",
+      "minStock": "Minimum",
+      "shortage": "Short by",
+      "status": "Status",
+      "daysLeft": "Days left",
+      "warehouseQty": "In warehouse",
+      "number": "Document",
+      "from": "From",
+      "to": "To",
+      "sentAt": "Sent",
+      "daysInTransit": "Days in transit",
+      "lines": "Lines",
+      "lastSale": "Last sale",
+      "daysSince": "Days since last sale",
+      "date": "Date",
+      "moveType": "Movement",
+      "balance": "Balance",
+      "postedAt": "Posted",
+      "book": "Book",
+      "movesAfter": "Moved after start",
+      "counted": "Counted",
+      "diff": "Difference",
+      "kind": "Type",
+      "reason": "Reason",
+      "pairNumber": "Counterpart",
+      "writtenOff": "Written off",
+      "reversed": "Reversed",
+      "period": "Period"
+    },
+    "values": {
+      "levelItem": "Item (company)",
+      "levelWarehouse": "Warehouse",
+      "expired": "Expired",
+      "near": "Soon",
+      "gain": "Gain",
+      "loss": "Loss",
+      "write_off": "Write-off",
+      "reversal": "Reversal",
+      "expiredReason": "Expired",
+      "damaged": "Damaged",
+      "lost": "Lost",
+      "other": "Other",
+      "neverSold": "Never sold",
+      "daysLeft": "{days, plural, =0 {today} one {# day} other {# days}}",
+      "daysAgo": "{days, plural, =0 {today} one {# day ago} other {# days ago}}"
+    },
+    "moveTypes": {
+      "purchase_receipt": "Purchase receipt",
+      "purchase_return": "Purchase return",
+      "sale": "Sale",
+      "sale_return": "Sale return",
+      "transfer_out": "Transfer out",
+      "transfer_in": "Transfer in",
+      "count_adjust": "Count adjustment",
+      "opening": "Opening stock",
+      "write_off": "Write-off",
+      "opening_reversal": "Opening undone",
+      "write_off_reversal": "Write-off reversed"
+    },
+    "totals": {
+      "label": "Total",
+      "opening": "Opening balance",
+      "in": "In",
+      "out": "Out",
+      "closing": "Closing balance",
+      "gains": "{count, plural, =0 {No gains} one {One gain line} other {# gain lines}}",
+      "losses": "{count, plural, =0 {No losses} one {One loss line} other {# loss lines}}",
+      "writtenOff": "{count, plural, =0 {No write-offs} one {One write-off} other {# write-offs}}",
+      "reversed": "{count, plural, =0 {No reversals} one {One reversal} other {# reversals}}",
+      "byReason": "By reason",
+      "byItem": "Totals by item",
+      "allTransfers": "All transfers",
+      "items": "{count, plural, =0 {No items} one {One item} other {# items}}",
+      "gainsShort": "Gains",
+      "lossesShort": "Losses",
+      "net": "Net"
+    },
+    "window": "From {from} to {to}",
+    "print": {
+      "title": "{report} — {company}",
+      "printedAt": "Printed {when}",
+      "scope": "Scope: {scope}"
+    }
   }
 }

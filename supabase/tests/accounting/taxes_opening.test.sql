@@ -166,14 +166,14 @@ begin
     jsonb_build_object('account_id', (select id from public.accounts where company_id = (r2 ->> 'company')::uuid and code = '1111'),
                        'debit', 5),                                                    -- 7 another company's account
     tests.ob_row('3111', 'credit', 1000),                                              -- 8 ok
-    jsonb_build_object('account_code', '1131', 'debit', 5, 'credit', 5),               -- 9 both sides
-    jsonb_build_object('account_code', '1131'),                                        -- 10 no amount
+    jsonb_build_object('account_code', '1132', 'debit', 5, 'credit', 5),               -- 9 both sides
+    jsonb_build_object('account_code', '1132'),                                        -- 10 no amount
     to_jsonb('x'::text),                                                               -- 11 not an object
-    tests.ob_row('1131', 'debit', 5.005),                                              -- 12 3 decimals in SDG
-    tests.ob_row('1131', 'debit', -5),                                                 -- 13 negative
+    tests.ob_row('1132', 'debit', 5.005),                                              -- 12 3 decimals in SDG
+    tests.ob_row('1132', 'debit', -5),                                                 -- 13 negative
     jsonb_build_object('debit', 5),                                                    -- 14 no account
-    tests.ob_row('1131', 'debit', 5, '{"party_type":"customer"}'),                     -- 15 party without id
-    tests.ob_row('1131', 'debit', 5, '{"party_type":"alien","party_id":"00000000-0000-0000-0000-000000000001"}'));  -- 16 bad party type
+    tests.ob_row('1132', 'debit', 5, '{"party_type":"customer"}'),                     -- 15 party without id
+    tests.ob_row('1132', 'debit', 5, '{"party_type":"alien","party_id":"00000000-0000-0000-0000-000000000001"}'));  -- 16 bad party type
   v_expected := '2:account:not_found,3:account:group,4:account:inactive,5:account:not_allowed,6:account:not_allowed,'
                 '7:account:not_found,9:amount:both_sides,10:amount:required,11:row:invalid,12:amount:invalid,13:debit:invalid,'
                 '14:account:required,15:party:invalid,16:party:invalid';
@@ -220,8 +220,8 @@ begin
   perform tests.set_claims((r ->> 'user')::uuid);
   v_res := tests.ob_apply(v_c, jsonb_build_array(
     tests.ob_row('1111', 'debit', 1000),
-    tests.ob_row('1131', 'debit', 500, jsonb_build_object('party_type', 'customer', 'party_id', v_cust, 'memo', 'رصيد عميل')),
-    tests.ob_row('2111', 'credit', 300, jsonb_build_object('party_type', 'supplier', 'party_id', v_supp))));
+    tests.ob_row('1132', 'debit', 500, jsonb_build_object('party_type', 'customer', 'party_id', v_cust, 'memo', 'رصيد عميل')),
+    tests.ob_row('2112', 'credit', 300, jsonb_build_object('party_type', 'supplier', 'party_id', v_supp))));
   select * into v_e from public.journal_entries where company_id = v_c and id = (v_res ->> 'entry_id')::uuid;
   return next is(v_e.source_type, 'opening', 'one entry, source_type opening');
   return next is(v_e.status, 'posted', 'posted');
@@ -234,9 +234,9 @@ begin
   return next is((select sum(debit) - sum(credit) from public.journal_lines where entry_id = v_e.id), 0::numeric, 'the entry balances');
   return next is((select credit from public.journal_lines where entry_id = v_e.id and account_id = v_open), 1200::numeric, '3214 is credited with the difference 1000 + 500 - 300 = 1200');
   return next is((select branch_id from public.journal_lines where entry_id = v_e.id and account_id = v_open), v_b, 'the 3214 line is on the branch');
-  return next is((select party_id from public.journal_lines where entry_id = v_e.id and account_id = tests.acc_id(v_c, 'ar')), v_cust, 'AR line keeps the party');
-  return next is((select party_type from public.journal_lines where entry_id = v_e.id and account_id = tests.acc_id(v_c, 'ap')), 'supplier', 'AP line keeps the party type');
-  return next is((select memo from public.journal_lines where entry_id = v_e.id and account_id = tests.acc_id(v_c, 'ar')), 'رصيد عميل', 'row memo kept');
+  return next is((select party_id from public.journal_lines where entry_id = v_e.id and account_id = (select id from public.accounts where company_id = v_c and code = '1132')), v_cust, 'AR line keeps the party');
+  return next is((select party_type from public.journal_lines where entry_id = v_e.id and account_id = (select id from public.accounts where company_id = v_c and code = '2112')), 'supplier', 'AP line keeps the party type');
+  return next is((select memo from public.journal_lines where entry_id = v_e.id and account_id = (select id from public.accounts where company_id = v_c and code = '1132')), 'رصيد عميل', 'row memo kept');
   return next is((select count(*)::int from public.journal_lines where entry_id = v_e.id and account_id = v_open and party_id is not null), 0, '3214 line has no party');
   -- the owner's warning (amendment B)
   return next is(jsonb_array_length(v_res -> 'warnings'), 1, 'one warning');
@@ -263,7 +263,7 @@ declare
   v_rows jsonb; v_res jsonb;
 begin
   perform tests.set_claims((r ->> 'user')::uuid);
-  v_rows := jsonb_build_array(tests.ob_row('1111', 'debit', 1000), tests.ob_row('1131', 'debit', 250.50), tests.ob_row('3111', 'credit', 1250.50));
+  v_rows := jsonb_build_array(tests.ob_row('1111', 'debit', 1000), tests.ob_row('1132', 'debit', 250.50), tests.ob_row('3111', 'credit', 1250.50));
   v_res := tests.ob_validate(v_c, v_rows);
   return next is(v_res -> 'valid', 'true'::jsonb, 'validate: valid');
   return next is((v_res ->> 'difference')::numeric, 0::numeric, 'validate: difference 0');
@@ -287,7 +287,7 @@ declare
 begin
   perform tests.set_claims((r ->> 'user')::uuid);
   -- credits exceed debits: 3214 is debited, the balance is +400
-  v_rows := jsonb_build_array(tests.ob_row('1111', 'debit', 100), tests.ob_row('2111', 'credit', 500));
+  v_rows := jsonb_build_array(tests.ob_row('1111', 'debit', 100), tests.ob_row('2112', 'credit', 500));
   v_v := tests.ob_validate(v_c, v_rows);
   return next is((v_v ->> 'difference')::numeric, -400::numeric, 'validate: difference = debits - credits = -400');
   return next is(v_v -> 'warnings' -> 0 ->> 'code', 'OPENING_NOT_ZERO', 'validate: OPENING_NOT_ZERO');
@@ -317,7 +317,7 @@ begin
   -- B2 by code, main by id, the rest default to the main branch
   v_res := tests.ob_apply(v_c, jsonb_build_array(
     tests.ob_row('1112', 'debit', 1000, '{"branch":"B2"}'),
-    tests.ob_row('1131', 'debit', 200, jsonb_build_object('branch', v_main)),
+    tests.ob_row('1132', 'debit', 200, jsonb_build_object('branch', v_main)),
     tests.ob_row('3111', 'credit', 700)));
   v_e := (v_res ->> 'entry_id')::uuid;
   return next is((select count(*)::int from public.journal_lines where entry_id = v_e and branch_id = v_b2), 2, 'B2 has its row and its 3214 line');
@@ -365,24 +365,24 @@ begin
   return next is(tests.ob_errs(tests.ob_validate(v_c, jsonb_build_array(
       tests.ob_row(v_usd_code, 'debit', 100, '{"exchange_rate":2500}'),                       -- 1 ok
       tests.ob_row(v_usd_code, 'debit', 100, '{"exchange_rate":2600}'),                       -- 2 another USD rate
-      tests.ob_row('1131', 'debit', 40, '{"currency":"USD"}'),                                -- 3 USD without a rate
+      tests.ob_row('1132', 'debit', 40, '{"currency":"USD"}'),                                -- 3 USD without a rate
       tests.ob_row(v_usd_code, 'debit', 10, '{"currency":"SDG"}'),                            -- 4 USD box with SDG
-      tests.ob_row('1131', 'debit', 40, '{"currency":"USD","exchange_rate":2500}'),           -- 5 ok
+      tests.ob_row('1132', 'debit', 40, '{"currency":"USD","exchange_rate":2500}'),           -- 5 ok
       tests.ob_row('1111', 'debit', 40, '{"exchange_rate":2}'),                               -- 6 SDG with a rate
-      tests.ob_row('1131', 'debit', 0.00001, '{"currency":"USD","exchange_rate":2500}'),      -- 7 5 decimals in USD
-      tests.ob_row('1131', 'debit', 1, '{"currency":"EUR","exchange_rate":2500}')))),         -- 8 unknown currency
+      tests.ob_row('1132', 'debit', 0.00001, '{"currency":"USD","exchange_rate":2500}'),      -- 7 5 decimals in USD
+      tests.ob_row('1132', 'debit', 1, '{"currency":"EUR","exchange_rate":2500}')))),         -- 8 unknown currency
     '2:exchange_rate:conflict,3:exchange_rate:required,4:currency:account_currency,6:exchange_rate:invalid,7:amount:invalid,8:currency:invalid',
     'USD rows: one rate per currency, a rate is required, the account currency is respected');
   v_res := tests.ob_apply(v_c, jsonb_build_array(
     tests.ob_row(v_usd_code, 'debit', 100, '{"exchange_rate":2500}'),
-    tests.ob_row('1131', 'debit', 40, jsonb_build_object('currency', 'USD', 'exchange_rate', 2500, 'party_type', 'customer', 'party_id', v_cust)),
-    tests.ob_row('2111', 'credit', 50000)));
+    tests.ob_row('1132', 'debit', 40, jsonb_build_object('currency', 'USD', 'exchange_rate', 2500, 'party_type', 'customer', 'party_id', v_cust)),
+    tests.ob_row('2112', 'credit', 50000)));
   v_e := (v_res ->> 'entry_id')::uuid;
   return next is((select debit from public.journal_lines where entry_id = v_e and account_id = v_usd), 250000::numeric, 'USD box: 100 x 2500 = 250000 SDG');
   return next is((select amount_currency from public.journal_lines where entry_id = v_e and account_id = v_usd), 100::numeric, 'the line keeps the USD amount');
   return next is((select currency from public.journal_lines where entry_id = v_e and account_id = v_usd), 'USD', 'currency USD');
   return next is((select exchange_rate from public.journal_lines where entry_id = v_e and account_id = v_usd), 2500::numeric, 'rate 2500');
-  return next is((select currency || ':' || amount_currency || ':' || debit from public.journal_lines where entry_id = v_e and account_id = tests.acc_id(v_c, 'ar')),
+  return next is((select currency || ':' || amount_currency || ':' || debit from public.journal_lines where entry_id = v_e and account_id = (select id from public.accounts where company_id = v_c and code = '1132')),
     'USD:40.0000:100000.0000', 'a USD-denominated customer balance on the SDG AR account');
   return next is((select credit from public.journal_lines where entry_id = v_e and account_id = v_open), 300000::numeric, '3214 (SDG) takes 250000 + 100000 - 50000 = 300000');
   return next is((select currency from public.journal_lines where entry_id = v_e and account_id = v_open), 'SDG', 'the 3214 line is SDG');

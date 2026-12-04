@@ -6,7 +6,7 @@ export function Banner({
   action,
   children,
 }: {
-  tone?: "warn" | "error" | "info";
+  tone?: "warn" | "error" | "info" | "success";
   action?: ReactNode;
   children: ReactNode;
 }) {

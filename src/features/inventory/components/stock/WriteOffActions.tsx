@@ -1,0 +1,161 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/dialogs";
+import { Link } from "@/components/ui/Link";
+import { Row, Stack } from "@/components/ui/layout";
+import { Text } from "@/components/ui/text";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { hrefWithBranch } from "@/lib/branch/current-branch";
+import type { ActionResult, Warning } from "@/lib/actions/result";
+import type { ApproverOption, Me } from "@/types/stock";
+import { cancelAdjustmentAction, postAdjustmentAction, reverseAdjustmentAction } from "../../actions";
+import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
+import { approvalRefusal, postPath, reversePath, writeOffContext } from "./stock-model";
+import { useDraftDirty } from "./DraftScope";
+import { isolated } from "./stock-format";
+
+const StockApproval = dynamic(() => import("./StockApproval").then((m) => m.StockApproval), { ssr: false });
+
+const isStale = (r: ActionResult<unknown>) =>
+  !r.ok && r.code === "VALIDATION_FAILED" && ((r.detail as { errors?: { field: string; code: string }[] } | undefined)?.errors ?? []).some((e) => e.field === "version" && e.code === "stale");
+
+/**
+ * Draft: carry out (post) or cancel. Posted write-off: reverse (a separate reversal document). Who may carry out from their own session
+ * (the owner, or an approver who is not a maker) is a hint from postPath/reversePath; anyone else asks an approver's PIN, bound to the
+ * version shown with the lines (post-v<n>). A refusal because the draft changed reloads the page and asks again; a token is never
+ * retried with another version.
+ */
+export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, approvers, warehouse, reverseLink, summary, preview }: {
+  companyId: string;
+  doc: { id: string; number: string; kind: "write_off" | "reversal"; status: "draft" | "posted" | "cancelled" | "reversed"; version: number; makers: string[]; postedBy: string | null; approvedBy: string | null };
+  me: Me | null; canDraft: boolean; canAdjust: boolean; approvers: ApproverOption[]; warehouse: string;
+  /** Where the reversal document will be: `${prefix}<id>` carrying the current branch. */
+  reverseLink: { prefix: string; branch: string | null };
+  /** The lines as shown, for the approver. */
+  summary: ReactNode;
+  preview?: { approval?: "post" | "reverse"; stale?: boolean; replayed?: boolean };
+}) {
+  const t = useTranslations("inventory.stock.writeOffs");
+  const tc = useTranslations("inventory.stock.common");
+  const ta = useTranslations("inventory.stock.approval");
+  const ui = useUiMessages();
+  const router = useRouter();
+  const docErrors = useDocErrors();
+  const postIntent = useIntentKey();
+  const reverseIntent = useIntentKey();
+  const [dialog, setDialog] = useState<"post" | "reverse" | "cancel" | null>(null);
+  const [approval, setApproval] = useState<"post" | "reverse" | null>(preview?.approval ?? null);
+  const [reason, setReason] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(preview?.stale ? ta("stale") : null);
+  const [done, setDone] = useState<{ text: ReactNode; data?: unknown; warnings?: Warning[] } | null>(
+    preview?.replayed ? { text: t("posted"), data: { replayed: true, warnings: null }, warnings: [] } : null,
+  );
+  const dirty = useDraftDirty();
+  const post = me ? postPath(me, doc, canAdjust) : "approval";
+  const rev = me ? reversePath(me, doc, canAdjust) : "approval";
+
+  /** Runs the post or the reversal; returns an error sentence for the dialog, or null. */
+  async function run(kind: "post" | "reverse", token?: string): Promise<string | null> {
+    setPending(true); setError(null);
+    try {
+      const res = await (kind === "post"
+        ? postAdjustmentAction({ companyId, adjustmentId: doc.id, version: doc.version, requestId: postIntent.get(), approvalToken: token })
+        : reverseAdjustmentAction({ companyId, adjustmentId: doc.id, reason, requestId: reverseIntent.get(), approvalToken: token })).catch(() => undefined);
+      if (!res) return docErrors(undefined, true).form;
+      if (!res.ok) {
+        if (isStale(res)) {
+          // the approver saw another version: start over from the new content (never re-send this token)
+          postIntent.reset(); setApproval(null); setDialog(null); setNotice(ta("stale")); router.refresh(); return null;
+        }
+        if (isConflict(res)) { (kind === "post" ? postIntent : reverseIntent).reset(); return tc("requestConflict"); }
+        if (res.code === "APPROVAL_REQUIRED" && !token) { setDialog(null); setApproval(kind); return null; }
+        const why = token ? approvalRefusal(res, "token") : null;
+        if (why === "notAllowed" || why === "expired") return ta(`refusal.${why}`);
+        return docErrors(res).form;
+      }
+      (kind === "post" ? postIntent : reverseIntent).reset();
+      setDialog(null); setApproval(null); setNotice(null);
+      const d = res.data as { id?: string; number?: string };
+      setDone(kind === "post"
+        ? { text: t("posted"), data: res.data, warnings: res.warnings }
+        : { text: <>{t("reversed", { number: d.number ?? "" })} {d.id ? <Link href={hrefWithBranch(`${reverseLink.prefix}${d.id}`, reverseLink.branch)}>{t("reversedBy", { number: d.number ?? "" })}</Link> : null}</>, data: res.data, warnings: res.warnings });
+      router.refresh();
+      return null;
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function cancel() {
+    setPending(true); setError(null);
+    try {
+      const res = await cancelAdjustmentAction({ companyId, adjustmentId: doc.id, reason }).catch(() => undefined);
+      if (!res || !res.ok) { setError(docErrors(res, !res).form); return; }
+      setDialog(null); setDone({ text: t("cancelled") }); router.refresh();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const draft = doc.status === "draft" && doc.kind === "write_off";
+  const reversible = doc.status === "posted" && doc.kind === "write_off";
+  return (
+    <Stack>
+      {notice ? <Alert tone="warning">{notice}</Alert> : null}
+      {done ? <Alert tone="success">{done.text}</Alert> : null}
+      {done ? <DocWarnings data={done.data} warnings={done.warnings} /> : null}
+      {!done && draft && canDraft ? (
+        <Stack>
+          {post === "approval" ? <Text variant="meta">{t("approvalNeeded")}</Text> : null}
+          {dirty ? <Alert tone="warning">{tc("saveFirst")}</Alert> : null}
+          <Row>
+            {post === "self"
+              ? <Button variant="primary" disabled={dirty} onClick={() => { setError(null); setDialog("post"); }}>{t("post")}</Button>
+              : <Button variant="primary" disabled={dirty} onClick={() => { setError(null); setApproval("post"); }}>{t("askApproval")}</Button>}
+            <Button variant="danger" onClick={() => { setError(null); setDialog("cancel"); }}>{t("cancel")}</Button>
+          </Row>
+        </Stack>
+      ) : null}
+      {!done && reversible && canDraft ? (
+        <Row><Button variant="danger" onClick={() => { setError(null); setDialog("reverse"); }}>{t("reverse")}</Button></Row>
+      ) : null}
+      <ErrorAlert error={dialog || approval ? null : error} />
+
+      <ConfirmDialog open={dialog === "post"} title={t("postTitle")} onClose={() => setDialog(null)} onConfirm={() => void run("post").then(setError)}
+        confirmLabel={t("post")} cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}>
+        <Text>{t("postConfirm", { warehouse })}</Text>
+        {summary}
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog === "reverse"} title={t("reverseTitle")} onClose={() => { setDialog(null); setReason(""); }}
+        onConfirm={() => { if (rev === "approval") { setDialog(null); setApproval("reverse"); } else void run("reverse").then(setError); }}
+        confirmLabel={rev === "approval" ? t("askReverseApproval") : t("reverse")} cancelLabel={tc("back")} tone="danger" pending={pending} stall={{ message: ui.stalled }}
+        notices={<ErrorAlert error={error} />} reason={{ label: t("reverseReason"), value: reason, onChange: setReason, required: true }}>
+        <Text>{t("reverseConfirm", { warehouse })}</Text>
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog === "cancel"} title={t("cancelTitle")} onClose={() => { setDialog(null); setReason(""); }} onConfirm={() => void cancel()}
+        confirmLabel={t("cancel")} cancelLabel={tc("back")} tone="danger" pending={pending} notices={<ErrorAlert error={error} />}
+        reason={{ label: t("cancelReason"), value: reason, onChange: setReason }}>
+        <Text>{t("cancelConfirm")}</Text>
+      </ConfirmDialog>
+      {approval ? (
+        <StockApproval open companyId={companyId} approvers={approvers}
+          title={approval === "post" ? t("approveTitle", { number: isolated(doc.number) }) : t("approveReverseTitle", { number: isolated(doc.number) })}
+          context={approval === "post" ? writeOffContext(doc.id, { post: doc.version }) : writeOffContext(doc.id, "reverse")}
+          onToken={(token) => run(approval, token)} onClose={() => setApproval(null)}>
+          {approval === "post" ? <Text>{t("approveIntro", { version: doc.version })}</Text> : <Text>{t("reverseConfirm", { warehouse })}</Text>}
+          {approval === "reverse" && reason ? <Text variant="meta">{`${t("reverseReason")}: ${reason}`}</Text> : null}
+          {summary}
+        </StockApproval>
+      ) : null}
+    </Stack>
+  );
+}

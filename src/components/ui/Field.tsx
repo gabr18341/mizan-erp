@@ -1,7 +1,7 @@
 import { useId } from "react";
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 
-type Base = { label: string; hint?: string; error?: string };
+type Base = { label: string; hint?: string; error?: string; /** The label is read by screen readers only (a field inside a table cell, whose column header shows it). */ labelHidden?: boolean };
 type InputProps = Base & { as?: "input" } & Omit<InputHTMLAttributes<HTMLInputElement>, "id">;
 type SelectProps = Base & { as: "select"; children: ReactNode } & Omit<SelectHTMLAttributes<HTMLSelectElement>, "id">;
 type TextareaProps = Base & { as: "textarea" } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id">;
@@ -10,7 +10,7 @@ type TextareaProps = Base & { as: "textarea" } & Omit<TextareaHTMLAttributes<HTM
 export function Field(props: InputProps | SelectProps | TextareaProps) {
   const id = useId();
   const noteId = `${id}-note`;
-  const { label, hint, error, as: kind = "input", ...rest } = props;
+  const { label, hint, error, labelHidden, as: kind = "input", ...rest } = props;
   const note = error ?? hint;
   const common = {
     id,
@@ -20,7 +20,7 @@ export function Field(props: InputProps | SelectProps | TextareaProps) {
   };
   return (
     <div className={`mz-field${error ? " mz-field--error" : ""}`}>
-      <label htmlFor={id} className="mz-field__label">
+      <label htmlFor={id} className={labelHidden ? "mz-sr" : "mz-field__label"}>
         {label}
       </label>
       {kind === "select" ? (

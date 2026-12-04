@@ -32,7 +32,7 @@ export function ReportPreview({ kind, data, filters, wholeCompany }: {
         <AppShell data={{ ...sampleShell, role: "accountant" }} rate={sampleRate}>
           <div className="mz-stack mz-stack--lg">
             <Heading kind={kind} />
-            <ReportFilters kind={kind} companyId={c} filters={filters} branches={sampleShell.branches} accounts={sampleAccounts}
+            <ReportFilters key={(filters.branchIds ?? []).join(",")} kind={kind} companyId={c} filters={filters} branches={sampleShell.branches} accounts={sampleAccounts}
               exportHref="#" />
             <ReportView kind={kind} data={data} companyId={c}
               wholeCompany={wholeCompany ?? isWholeCompany(sampleShell.allBranches, sampleShell.branches, filters.branchIds)}

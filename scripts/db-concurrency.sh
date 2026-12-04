@@ -1,0 +1,1486 @@
+#!/usr/bin/env bash
+# T003 Task 3: the stock engine under real concurrency (two psql sessions; pgTAP runs in one session and cannot show this).
+# Needs a migrated database and LOCAL_DB_URL (the CI local stack). It COMMITS its own fixture company, so run it on a throwaway
+# database, after the pgTAP bundle.
+#   1. negative control: two sessions that lock the items [A, B] and [B, A] by hand in that order DO deadlock (40P01);
+#   2. private.lock_items with the same two orders: both sessions finish, nothing deadlocks;
+#   3. the last piece sold from two sessions at the same moment: no deadlock, the balance ends at -1 and exactly one of the
+#      two results carries NEGATIVE_STOCK, and the invariant balance = sum(moves) holds;
+#   4. (R18) a move WITHOUT lock_items racing item_upsert(track_batches = true), in both orders: the engine locks the item itself
+#      (FOR NO KEY UPDATE), so the move is refused (batch_id/required) or item_upsert is refused (IN_USE has_moves), never both
+#      applied. (b) is made deterministic with a fixture trigger that pauses the move after the engine read the item and before it
+#      writes anything: without the engine's item lock item_upsert slips in and both are applied (shown red by removing the lock);
+#   5. a cost-difference entry racing fiscal_period_close: the move waits for the period lock, then is refused with PERIOD_CLOSED
+#      and nothing is written;
+#   6. (I-N1) two documents that each insert a row referencing the SAME item (a batch: FOR KEY SHARE on the item) and then call
+#      the engine, one without and one with lock_items: both commit, no deadlock (FOR UPDATE on the item row would deadlock them).
+#   7. (see below) the opening-balances confidentiality guard under check-then-read races;
+#   8. (T003 Task 4) opening stock double submit from two sessions: with one request_id exactly one document is posted and the
+#      other session replays it; without a request_id the second session is refused (already_opened); either way one entry,
+#      one move, and the inventory ledger equals the stock value.
+#   9. (T003 Task EN) allow_negative_stock = false: the last unit sold from two sessions: exactly one sale, the other refused with
+#      INSUFFICIENT_STOCK, balance 0 (the check runs under the item lock the engine takes itself).
+#  10. (T003 Task 5) stock transfers: (a) two sends of one draft, (b) two receives of one sent transfer, (c) receive vs cancel in both
+#      orders, (d) a send vs a sale of the same item with allow_negative_stock = false: one wins, the other is refused
+#      (DOCUMENT_NOT_DRAFT / INSUFFICIENT_STOCK), nothing is posted twice, goods_in_transit and the stock ledger tie; (e) one receive
+#      request_id used on two different transfers at once: the first receives, the second gets request_id/conflict (never a raw unique
+#      violation); (f) (T003 Task AP) one bound approval token spent from two sessions at once: exactly one verify_approval succeeds,
+#      the token is consumed and audited once.
+#  11. (T003 Task 6) stock counts: (a) two posts of one submitted count, (b) post vs cancel in both orders, (c) a post waiting on a sale
+#      that holds the item: the difference is computed AFTER the item lock (counted - (book + the sale)), the balance ends at the counted
+#      quantity, (d) two starts of one warehouse on the same item: one wins, the other item_in_open_count, and (g) on disjoint items: both win, (e) a start waiting on an in-flight sale: the snapshot
+#      holds the committed balance, (f) one record request_id from two sessions: recorded once, the other replays.
+#  12. (T003 Task 7, round 2) stock write-offs: (a) two posts of one draft, (b) one post request_id from two sessions, (c) the last unit
+#      posted from two drafts (allow_negative_stock = false), (d) post vs cancel in both orders, (e) two reversals of one posted write-off,
+#      (f) a reversal restoring the last unit vs a sale of it, (g) two write-offs of the same two items in opposite line orders with every
+#      move paused by a fixture trigger (a real interleaving: it deadlocks without the item locks and the item ordering),
+#      (h) (R37 I-1) an edit vs a post of one draft by NON-OWNER members (own session, version n) in both orders: the post wins and posts
+#      exactly the version it named (the edit is refused DOCUMENT_NOT_DRAFT), or the edit wins and the post is refused version/stale;
+#      (i) the same with a TOKEN: the post wins with the content the approver saw, or the edit wins and the older token is refused
+#      (bare INVALID_APPROVER) and stays unused; (R38) a token carries the version the approver saw (reason post-v<n>): issued for version 1 after the edit
+#      (X1) or while the edit is uncommitted (X2, an edit that commits late) it is refused on version 2, and so is a token with the unversioned reason post.
+#  13. (T003 Task 8) the item import and the catalog writers from two sessions: (a) one import request_id from two sessions: one job, the
+#      other session replays it, (b) the same codes without a request_id: the second is refused row by row (duplicate), nothing doubles,
+#      (c) an import racing item_upsert for one code (the unique index decides): exactly one item, the loser gets DUPLICATE {field:'code'},
+#      (d) two category moves racing into a cycle (A under B, B under A): one wins, the other is refused parent_id/cycle,
+#      (e) (R39 I-2) the three-node race: C under B exists, A is moved under C while B is moved under A: the row locks do not meet, only the
+#      company-wide category lock stops the second (cycle); shown red by removing the lock (both commit and the tree has a cycle),
+#      (f) (R39 m-2) item_upsert into a category racing its deactivation, the item_upsert paused between its check and its insert: the
+#      deactivation waits for the row lock the check took and is refused IN_USE has_items (without it the item lands in an inactive category),
+#      (g) (R39 round 2, I-A) the item import vs the deactivation of the unit or category it names, in both orders (unit and category).
+#  16. (final fix wave, DB I-2) branch scope is judged on the LOCKED row: while the owner moves a draft from branch B2 to the main branch
+#      (and holds the row), a B2-only manager posts the write-off and a B2-only storekeeper cancels a write-off draft and a transfer draft.
+#      Owner first: the member waits, then is refused BRANCH_OUT_OF_SCOPE and nothing of his is written (the document stays a draft in
+#      MAIN). Member first: his post / cancel in B2 wins and the owner's move is refused DOCUMENT_NOT_DRAFT.
+#  17. (final fix wave, DB I-1) item_upsert changing an item's base unit vs a write-off save of that item, both orders: the save first (it holds the
+#      item FOR KEY SHARE from its read) => item_upsert waits and is refused IN_USE open_documents; item_upsert first (FOR UPDATE) => the save
+#      waits, reads the NEW base and refuses 2.5 kilo as fraction_base_qty (shown red by removing the FOR KEY SHARE of the save's item read:
+#      the save then stores 2.5 in a whole-only base).
+#  18. (final fix wave, M-10 / Task 6 m-1) a count start that is claiming item X (uncommitted) vs a stock_count_record on ANOTHER open
+#      count of the same warehouse that creates a lazy line of X: the record waits for the warehouse claim, then is refused
+#      item_in_open_count and X is held by one count only; the record re-checks its claim after the insert, so a conflict is never masked
+#      by the insert's ON CONFLICT.
+set -uo pipefail
+: "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
+P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL: $*"; exit 1; }
+
+"${P[@]}" <<'SQL' || fail "fixture"
+do $$
+declare
+  v_o uuid := gen_random_uuid(); r jsonb; v_c uuid; v_b uuid; v_w uuid; v_u uuid; v_p uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'concurrency@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_o, 'concurrency') on conflict (user_id) do nothing;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'Concurrency',
+         'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  perform set_config('request.jwt.claims', '', true);
+  v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
+  update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
+  select id into v_w from public.warehouses where company_id = v_c and kind = 'normal';
+  select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
+  select id into v_p from public.fiscal_periods
+   where company_id = v_c and start_date <= (now() at time zone 'Africa/Khartoum')::date and end_date >= (now() at time zone 'Africa/Khartoum')::date;
+  insert into public.items (id, company_id, code, name_ar, base_unit_id) values
+    ('00000000-0000-0000-0000-00000000000a', v_c, 'A', 'A', v_u), ('00000000-0000-0000-0000-00000000000b', v_c, 'B', 'B', v_u),
+    ('00000000-0000-0000-0000-0000000000a1', v_c, 'R1', 'R1', v_u), ('00000000-0000-0000-0000-0000000000a2', v_c, 'R2', 'R2', v_u),
+    ('00000000-0000-0000-0000-0000000000a3', v_c, 'NEG', 'NEG', v_u),
+    ('00000000-0000-0000-0000-0000000000a4', v_c, 'D1', 'D1', v_u), ('00000000-0000-0000-0000-0000000000a5', v_c, 'D2', 'D2', v_u);
+  perform private.apply_stock_move(v_c, v_b, v_w, '00000000-0000-0000-0000-00000000000a', null, 1, 10, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  perform private.apply_stock_move(v_c, v_b, v_w, '00000000-0000-0000-0000-00000000000b', null, 5, 10, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  perform private.apply_stock_move(v_c, v_b, v_w, '00000000-0000-0000-0000-0000000000a3', null, 10, 100, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  perform private.apply_stock_move(v_c, v_b, v_w, '00000000-0000-0000-0000-0000000000a3', null, -15, null, 'sale', 'fixture', gen_random_uuid(), null, now());
+  drop table if exists public.zz_concurrency;
+  create table public.zz_concurrency (company uuid, branch uuid, wh uuid, owner uuid, period uuid);
+  insert into public.zz_concurrency values (v_c, v_b, v_w, v_o, v_p);
+  -- a fixture hook: with the GUC zz.pause = '1' the first cost-row insert of a move sleeps (after the engine read the item,
+  -- before it wrote anything)
+  create or replace function public.zz_pause() returns trigger language plpgsql as $f$
+  begin
+    if current_setting('zz.pause', true) = '1' then perform pg_sleep(1.5); end if;
+    return new;
+  end $f$;
+  drop trigger if exists zz_pause on public.item_costs;
+  create trigger zz_pause before insert on public.item_costs for each row execute function public.zz_pause();
+end $$;
+SQL
+read -r C B W O PER < <("${P[@]}" -F ' ' -c "select company, branch, wh, owner, period from public.zz_concurrency")
+CLAIMS="select set_config('request.jwt.claims', '{\"sub\":\"$O\",\"role\":\"authenticated\"}', true);"
+A=00000000-0000-0000-0000-00000000000a
+BB=00000000-0000-0000-0000-00000000000b
+
+# ---------------------------------------------------------------- 1. negative control: hand locks in opposite order deadlock
+"${P[@]}" -c "begin; select 1 from public.items where id = '$A' for update; select pg_sleep(1.5); select 1 from public.items where id = '$BB' for update; commit;" >"$T/n1.out" 2>"$T/n1.err" & p1=$!
+"${P[@]}" -c "begin; select 1 from public.items where id = '$BB' for update; select pg_sleep(1.5); select 1 from public.items where id = '$A' for update; commit;" >"$T/n2.out" 2>"$T/n2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+if [ $((r1 + r2)) -eq 0 ] || ! cat "$T/n1.err" "$T/n2.err" | grep -q "deadlock detected"; then
+  fail "negative control: expected one of the two opposite-order sessions to die with a deadlock (exit $r1/$r2)"
+fi
+echo "ok - control: items locked by hand in opposite orders deadlock (as expected)"
+
+# ---------------------------------------------------------------- 2. lock_items: [A,B] and [B,A]
+mv_sql() { # item
+  echo "select private.apply_stock_move('$C', '$B', '$W', '$1', null, -1, null, 'sale', 'conc', gen_random_uuid(), null, now())::text;"
+}
+"${P[@]}" -c "begin; select private.lock_items(array['$A', '$BB']::uuid[]); select pg_sleep(1.5); $(mv_sql $A) $(mv_sql $BB) commit;" >"$T/l1.out" 2>"$T/l1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; select private.lock_items(array['$BB', '$A']::uuid[]); select pg_sleep(0.2); $(mv_sql $BB) $(mv_sql $A) commit;" >"$T/l2.out" 2>"$T/l2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "lock_items [A,B] / [B,A]: a session failed: $(cat "$T/l1.err" "$T/l2.err")"
+echo "ok - lock_items [A,B] and [B,A]: both finished, no deadlock"
+
+# ---------------------------------------------------------------- 3. the last piece from two devices
+# item A holds 1 - 1 (session 1 above) - 1 (session 2 above) = -1; reset it to exactly 1 with a receipt of 2 first
+"${P[@]}" -c "select private.apply_stock_move('$C', '$B', '$W', '$A', null, 2, 10, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());" >/dev/null || fail "refill"
+before=$("${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where item_id = '$A'")
+[ "$before" = "1.000000" ] || fail "expected a balance of 1 before the race, got $before"
+for n in 1 2; do
+  "${P[@]}" -c "begin; select private.lock_items(array['$A']::uuid[]); select pg_sleep(1); $(mv_sql $A) commit;" >"$T/s$n.out" 2>"$T/s$n.err" &
+  eval "p$n=\$!"
+  sleep 0.3
+done
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "last piece: a session failed: $(cat "$T/s1.err" "$T/s2.err")"
+after=$("${P[@]}" -c "select sum(qty) from public.stock_balances where item_id = '$A'")
+[ "$after" = "-1.000000" ] || fail "last piece: the balance should end at -1, got $after"
+neg=$(cat "$T/s1.out" "$T/s2.out" | grep -c NEGATIVE_STOCK || true)
+[ "$neg" = "1" ] || fail "last piece: exactly one result should carry NEGATIVE_STOCK, got $neg"
+bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves group by 1, 2, 3
+                     except select item_id, warehouse_id, batch_id, qty from public.stock_balances) x")
+[ "$bad" = "0" ] || fail "balance != sum(moves) after the race"
+echo "ok - last piece sold from two sessions: balance -1, one NEGATIVE_STOCK warning, no deadlock, balance = sum(moves)"
+
+# ---------------------------------------------------------------- 4. R18: the engine locks the item itself
+R1=00000000-0000-0000-0000-0000000000a1
+R2=00000000-0000-0000-0000-0000000000a2
+mv_in() { echo "select private.apply_stock_move('$C', '$B', '$W', '$1', null, 5, 10, 'purchase_receipt', 'conc', gen_random_uuid(), null, now())::text;"; }
+# 4a. item_upsert(track_batches = true) first and slow; a batch-less move (no lock_items) starts behind it
+"${P[@]}" -c "begin; $CLAIMS select public.item_upsert('$C', '{\"id\":\"$R1\",\"track_batches\":true}'::jsonb)::text; select pg_sleep(1.5); commit;" >"$T/u1.out" 2>"$T/u1.err" & p1=$!
+sleep 0.5
+"${P[@]}" -c "begin; $(mv_in $R1) commit;" >"$T/u2.out" 2>"$T/u2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "4a: item_upsert failed: $(cat "$T/u1.err")"
+[ $r2 -ne 0 ] && grep -q "VALIDATION_FAILED" "$T/u2.err" && grep -q "required" "$T/u2.err" || fail "4a: the batch-less move should be refused with batch_id/required, got: $(cat "$T/u2.out" "$T/u2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$R1'")" = "0" ] || fail "4a: a move was written for a batch-tracked item without a batch"
+echo "ok - R18 (a): item_upsert(track_batches) first: the move without lock_items is refused (batch_id/required), nothing written"
+# 4b. a move first, paused by the fixture hook after the engine read the item and before it wrote anything;
+# item_upsert(track_batches = true) starts behind it
+"${P[@]}" -c "begin; set local zz.pause = '1'; $(mv_in $R2) commit;" >"$T/v1.out" 2>"$T/v1.err" & p1=$!
+sleep 0.5
+"${P[@]}" -c "begin; $CLAIMS select public.item_upsert('$C', '{\"id\":\"$R2\",\"track_batches\":true}'::jsonb)::text; commit;" >"$T/v2.out" 2>"$T/v2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "4b: the move failed: $(cat "$T/v1.err")"
+[ $r2 -ne 0 ] && grep -q "IN_USE" "$T/v2.err" || fail "4b: item_upsert should be refused with IN_USE, got: $(cat "$T/v2.out" "$T/v2.err")"
+[ "$("${P[@]}" -c "select track_batches from public.items where id = '$R2'")" = "f" ] || fail "4b: track_batches changed under a move"
+echo "ok - R18 (b): a move first: item_upsert(track_batches) is refused (IN_USE has_moves)"
+
+# ---------------------------------------------------------------- 5. a cost-difference entry racing fiscal_period_close
+NEG=00000000-0000-0000-0000-0000000000a3
+moves_before=$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$NEG'")
+"${P[@]}" -c "begin; $CLAIMS select public.fiscal_period_close('$C', '$PER')::text; select pg_sleep(1.5); commit;" >"$T/c1.out" 2>"$T/c1.err" & p1=$!
+sleep 0.5
+"${P[@]}" -c "begin; select private.apply_stock_move('$C', '$B', '$W', '$NEG', null, 10, 130, 'purchase_receipt', 'conc', gen_random_uuid(), null, now())::text; commit;" >"$T/c2.out" 2>"$T/c2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "5: fiscal_period_close failed: $(cat "$T/c1.err")"
+[ $r2 -ne 0 ] && grep -q "PERIOD_CLOSED" "$T/c2.err" || fail "5: the move should be refused with PERIOD_CLOSED once the period closes, got: $(cat "$T/c2.out" "$T/c2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$NEG'")" = "$moves_before" ] || fail "5: a move was written after PERIOD_CLOSED"
+[ "$("${P[@]}" -c "select sum(qty) from public.stock_balances where item_id = '$NEG'")" = "-5.000000" ] || fail "5: the balance changed"
+echo "ok - period lock: a cost-difference entry waiting behind fiscal_period_close is refused with PERIOD_CLOSED, nothing written"
+
+# ---------------------------------------------------------------- 6. documents that insert an item-referencing row first (I-N1)
+D1=00000000-0000-0000-0000-0000000000a4
+D2=00000000-0000-0000-0000-0000000000a5
+mv_d() { echo "select private.apply_stock_move('$C', '$B', '$W', '$1', null, 5, 10, 'purchase_receipt', 'conc', gen_random_uuid(), null, now())::text;"; }
+ins_batch() { echo "insert into public.batches (company_id, item_id, batch_no) values ('$C', '$1', '$2');"; }
+# 6a. both without lock_items
+"${P[@]}" -c "begin; $(ins_batch $D1 X1) select pg_sleep(1.5); $(mv_d $D1) commit;" >"$T/d1.out" 2>"$T/d1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $(ins_batch $D1 X2) select pg_sleep(0.3); $(mv_d $D1) commit;" >"$T/d2.out" 2>"$T/d2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "6a: two documents that insert a batch of the same item and then call the engine must both commit: $(cat "$T/d1.err" "$T/d2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$D1'")" = "2" ] || fail "6a: expected 2 moves"
+# 6b. both with lock_items after the insert
+"${P[@]}" -c "begin; $(ins_batch $D2 X1) select pg_sleep(1.5); select private.lock_items(array['$D2']::uuid[]); $(mv_d $D2) commit;" >"$T/e1.out" 2>"$T/e1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $(ins_batch $D2 X2) select pg_sleep(0.3); select private.lock_items(array['$D2']::uuid[]); $(mv_d $D2) commit;" >"$T/e2.out" 2>"$T/e2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "6b: same with lock_items: both must commit: $(cat "$T/e1.err" "$T/e2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$D2'")" = "2" ] || fail "6b: expected 2 moves"
+echo "ok - I-N1: two documents that insert a batch of the same item and then call the engine (with and without lock_items) both commit, no deadlock"
+
+# ---------------------------------------------------------------- 7. (re-review I-N1) cost confidentiality of the opening balances: check-then-read
+# A member whose inventory.cost.view was revoked must never get the 3214 balance once a restricted entry (cost line + 3214 line, the
+# shape of Task 4's opening stock) is committed. The R21 guard of opening_balances_validate / apply runs first and again right before
+# the amount-bearing answer; apply also takes the opening advisory lock before the first guard. Deterministic: a fixture hook makes
+# private.round_money (called per opening row, between the first guard and the 3214 reads) sleep when zz.pause_open = 1, and session
+# A commits the restricted entry inside that window (7a validate, 7c apply) or while holding the opening lock (7b apply).
+"${P[@]}" <<'SQL' || fail "7 fixture"
+do $$
+declare
+  v_tag text; v_o uuid; v_e uuid; r jsonb; v_c uuid; v_b uuid;
+begin
+  drop table if exists public.zz_open;
+  create table public.zz_open (tag text, company uuid, branch uuid, owner uuid, ext uuid);
+  foreach v_tag in array array['v', 'b', 'c', 'd'] loop
+    v_o := gen_random_uuid(); v_e := gen_random_uuid();
+    insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at) values
+      (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzo-' || v_tag || '@x.test', now(), now()),
+      (v_e, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zze-' || v_tag || '@x.test', now(), now());
+    insert into public.profiles (user_id, full_name) values (v_o, 'o'), (v_e, 'e') on conflict (user_id) do nothing;
+    perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+    r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'Open ' || v_tag, 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+    v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
+    update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
+    insert into public.company_members (company_id, user_id, role, all_branches, status) values (v_c, v_e, 'external_accountant', true, 'active');
+    perform public.role_override_set(v_c, 'external_accountant', 'inventory.cost.view', false);
+    perform set_config('request.jwt.claims', '', true);
+    insert into public.zz_open values (v_tag, v_c, v_b, v_o, v_e);
+  end loop;
+  -- the hook: one sleep per opening row while zz.pause_open = 1
+  create or replace function private.round_money(p_value numeric, p_scale int default 2) returns numeric
+  language plpgsql immutable set search_path = '' as $f$
+  begin
+    if current_setting('zz.pause_open', true) = '1' then perform pg_sleep(2); end if;
+    return round(p_value, p_scale);
+  end $f$;
+  -- the second hook (7d): the 2nd call of private.is_member in a session that sets zz.pause_guard = 1 sleeps. In the batch form of
+  -- opening_balances_validate the 1st call is the first guard and the 2nd is the final guard, so the sleep sits INSIDE the final
+  -- guard: its snapshot is taken, the restricted entry commits, then the guard answers from the old snapshot and the call goes on.
+  create or replace function private.is_member(p_company uuid) returns boolean
+  language plpgsql stable security definer set search_path = '' as $f$
+  declare v_n int;
+  begin
+    if current_setting('zz.pause_guard', true) = '1' then
+      v_n := coalesce(nullif(current_setting('zz.ism', true), '')::int, 0) + 1;
+      perform set_config('zz.ism', v_n::text, false);
+      if v_n = 2 then perform pg_sleep(2); end if;
+    end if;
+    return exists (select 1 from public.company_members m
+                    where m.company_id = p_company and m.user_id = auth.uid() and m.status = 'active');
+  end $f$;
+end $$;
+SQL
+open_vars() { read -r OC OB OO OE < <("${P[@]}" -F ' ' -c "select company, branch, owner, ext from public.zz_open where tag = '$1'"); }
+RESTRICTED_ENTRY() { # posts Dr 5111 / Cr 3214 (the shape of an opening stock entry) as a committed, restricted entry
+  echo "select private.post_journal('$OC', '$OB', (now() at time zone 'Africa/Khartoum')::date, 'opening_stock', gen_random_uuid(), 'x', jsonb_build_array(
+    jsonb_build_object('account_id', (select id from public.accounts where company_id = '$OC' and system_key = 'cogs'), 'debit', 515151),
+    jsonb_build_object('account_id', (select id from public.accounts where company_id = '$OC' and system_key = 'opening_balance'), 'credit', 515151)))::text;"
+}
+EXT_CLAIMS() { echo "select set_config('request.jwt.claims', '{\"sub\":\"$OE\",\"role\":\"authenticated\"}', true);"; }
+OWN_CLAIMS() { echo "select set_config('request.jwt.claims', '{\"sub\":\"$OO\",\"role\":\"authenticated\"}', true);"; }
+BATCH() { echo "'{\"import_id\":\"$1\",\"batch_no\":1,\"batch_count\":1,\"rows\":[{\"account_code\":\"1111\",\"debit\":5}]}'::jsonb"; }
+
+# 7a. validate: the restricted entry commits while opening_rows runs
+open_vars v
+"${P[@]}" -c "begin; $(OWN_CLAIMS) select pg_sleep(0.6); $(RESTRICTED_ENTRY) commit;" >"$T/f1.out" 2>"$T/f1.err" & p1=$!
+"${P[@]}" -c "select set_config('zz.pause_open', '1', false); $(EXT_CLAIMS) select public.opening_balances_validate('$OC', $(BATCH $(cat /proc/sys/kernel/random/uuid)))::text;" >"$T/f2.out" 2>"$T/f2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "7a: the owner's restricted entry failed: $(cat "$T/f1.err")"
+if [ $r2 -eq 0 ] || ! grep -q cost_restricted "$T/f2.err" || grep -q 515151 "$T/f2.out" "$T/f2.err"; then
+  fail "7a: validate must be refused with cost_restricted when the restricted entry commits during the call, got: $(cat "$T/f2.out" "$T/f2.err")"
+fi
+echo "ok - 7a: validate re-checks the guard before answering: a restricted opening entry that commits mid-call is refused, no figure returned"
+
+# 7b. apply: the restricted entry is committed by a session that holds the opening lock while apply waits for it
+open_vars b
+"${P[@]}" -c "begin; $(OWN_CLAIMS) select pg_advisory_xact_lock(hashtextextended('opening:$OC', 0)); $(RESTRICTED_ENTRY) select pg_sleep(1.5); commit;" >"$T/g1.out" 2>"$T/g1.err" & p1=$!
+sleep 0.5
+"${P[@]}" -c "$(EXT_CLAIMS) select public.opening_balances_apply('$OC', $(BATCH $(cat /proc/sys/kernel/random/uuid)))::text;" >"$T/g2.out" 2>"$T/g2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "7b: the owner's restricted entry failed: $(cat "$T/g1.err")"
+if [ $r2 -eq 0 ] || ! grep -q cost_restricted "$T/g2.err" || grep -q 515151 "$T/g2.out" "$T/g2.err"; then
+  fail "7b: apply must be refused with cost_restricted after waiting for the opening lock, got: $(cat "$T/g2.out" "$T/g2.err")"
+fi
+[ "$("${P[@]}" -c "select count(*) from public.opening_import_batches where company_id = '$OC'")" = "0" ] || fail "7b: a batch (and its result) was stored"
+[ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$OC' and source_type = 'opening'")" = "0" ] || fail "7b: an opening entry was posted"
+echo "ok - 7b: apply takes the opening lock before its guard: refused with cost_restricted, nothing stored"
+
+# 7c. apply: the entry commits while apply works (no lock involved): the last guard refuses and rolls everything back
+open_vars c
+"${P[@]}" -c "begin; $(OWN_CLAIMS) select pg_sleep(0.6); $(RESTRICTED_ENTRY) commit;" >"$T/h1.out" 2>"$T/h1.err" & p1=$!
+"${P[@]}" -c "select set_config('zz.pause_open', '1', false); $(EXT_CLAIMS) select public.opening_balances_apply('$OC', $(BATCH $(cat /proc/sys/kernel/random/uuid)))::text;" >"$T/h2.out" 2>"$T/h2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "7c: the owner's restricted entry failed: $(cat "$T/h1.err")"
+if [ $r2 -eq 0 ] || ! grep -q cost_restricted "$T/h2.err" || grep -q 515151 "$T/h2.out" "$T/h2.err"; then
+  fail "7c: apply must be refused with cost_restricted when the restricted entry commits during the call, got: $(cat "$T/h2.out" "$T/h2.err")"
+fi
+[ "$("${P[@]}" -c "select count(*) from public.opening_import_batches where company_id = '$OC'")" = "0" ] || fail "7c: a batch result was stored"
+[ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$OC' and source_type = 'opening'")" = "0" ] || fail "7c: an opening entry was left behind"
+[ "$("${P[@]}" -c "select count(*) from audit.log where company_id = '$OC' and action = 'opening_apply'")" = "0" ] || fail "7c: an opening_apply audit event was left behind"
+echo "ok - 7c: apply's last guard refuses and rolls back the posted entry, the stored batch result and the audit event"
+
+# 7d. (re-review 2, I-N1b) validate, batch form: the restricted entry commits INSIDE the final guard (the hook above sleeps in its
+# 2nd private.is_member call). Every amount is read into a variable before the guard, so the answer holds the pre-commit figure (0 here)
+# and never the restricted one; the call must not read journal_lines in a statement that runs after the guard.
+open_vars d
+"${P[@]}" -c "begin; $(OWN_CLAIMS) select pg_sleep(0.8); $(RESTRICTED_ENTRY) commit;" >"$T/i1.out" 2>"$T/i1.err" & p1=$!
+"${P[@]}" -c "select set_config('zz.pause_guard', '1', false); select set_config('zz.ism', '0', false); $(EXT_CLAIMS) select public.opening_balances_validate('$OC', $(BATCH $(cat /proc/sys/kernel/random/uuid)))::text;" >"$T/i2.out" 2>"$T/i2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "7d: the owner's restricted entry failed: $(cat "$T/i1.err")"
+if grep -q 515151 "$T/i2.out" "$T/i2.err"; then
+  fail "7d: validate (batch form) returned the restricted amount when the entry committed inside its final guard: $(cat "$T/i2.out" "$T/i2.err")"
+fi
+[ $r2 -eq 0 ] || grep -q cost_restricted "$T/i2.err" || fail "7d: unexpected failure: $(cat "$T/i2.err")"
+echo "ok - 7d: validate (batch form) reads every amount before its final guard: a restricted entry that commits inside the guard reaches no answer"
+
+# restore what section 7 replaced (the database is throwaway, but a re-run must start from the shipped code)
+"${P[@]}" <<'SQL' || fail "7 restore"
+create or replace function private.round_money(p_value numeric, p_scale int default 2) returns numeric
+  language sql immutable set search_path = '' as $f$ select round(p_value, p_scale) $f$;
+create or replace function private.is_member(p_company uuid) returns boolean
+  language sql stable security definer set search_path = '' as $f$
+  select exists (
+    select 1 from public.company_members m
+     where m.company_id = p_company and m.user_id = auth.uid() and m.status = 'active');
+$f$;
+SQL
+echo "ok - 7: the fixture hooks (private.round_money, private.is_member) are restored to the shipped bodies"
+
+# ---------------------------------------------------------------- 8. opening stock: a double click from two sessions
+"${P[@]}" <<'SQL' || fail "8 fixture"
+do $$
+declare
+  v_o uuid := gen_random_uuid(); r jsonb; v_c uuid; v_b uuid; v_u uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzos@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_o, 'os') on conflict (user_id) do nothing;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'OS', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  perform set_config('request.jwt.claims', '', true);
+  v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
+  update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
+  select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
+  insert into public.items (company_id, code, name_ar, base_unit_id) values (v_c, 'OS1', 'OS1', v_u), (v_c, 'OS2', 'OS2', v_u), (v_c, 'OS3', 'OS3', v_u), (v_c, 'OS4', 'OS4', v_u);
+  insert into public.item_units (company_id, item_id, unit_id, factor)
+    select v_c, i.id, v_u, 1 from public.items i where i.company_id = v_c and i.code in ('OS1', 'OS2', 'OS3', 'OS4');
+  drop table if exists public.zz_os;
+  create table public.zz_os (company uuid, owner uuid, wh text);
+  insert into public.zz_os select v_c, v_o, (select code from public.warehouses where company_id = v_c and kind = 'normal');
+end $$;
+SQL
+read -r SC SO SW < <("${P[@]}" -F ' ' -c "select company, owner, wh from public.zz_os")
+SCLAIMS="select set_config('request.jwt.claims', '{\"sub\":\"$SO\",\"role\":\"authenticated\"}', true);"
+SROWS="jsonb_build_array(jsonb_build_object('warehouse_code','$SW','item_code','OS1','unit','حبة','qty',7.25,'unit_cost',3.3333), jsonb_build_object('warehouse_code','$SW','item_code','OS2','unit','حبة','qty',3,'unit_cost',1.1))"
+SROWS2="jsonb_build_array(jsonb_build_object('warehouse_code','$SW','item_code','OS3','unit','حبة','qty',2.5,'unit_cost',9.99), jsonb_build_object('warehouse_code','$SW','item_code','OS4','unit','حبة','qty',11,'unit_cost',0.37))"
+os_ties() { # $1 label, $2 documents (= entries), $3 moves: ledger of inventory = sum of stock values
+  [ "$("${P[@]}" -c "select (select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id where l.company_id = '$SC' and a.system_key = 'inventory') = (select coalesce(sum(stock_value_base), 0) from public.item_costs where company_id = '$SC')")" = "t" ] || fail "$1: ledger(inventory) != sum(stock_value_base)"
+  [ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$SC' and source_type = 'opening_stock'")" = "$2" ] || fail "$1: expected $2 opening_stock entries"
+  [ "$("${P[@]}" -c "select count(*) from public.stock_moves where company_id = '$SC' and move_type = 'opening'")" = "$3" ] || fail "$1: expected $3 opening moves"
+  [ "$("${P[@]}" -c "select count(*) from public.stock_openings where company_id = '$SC'")" = "$2" ] || fail "$1: expected $2 documents"
+}
+# 8a. the same request_id from two sessions at once: the first holds the opening lock (a sleep after the call), the second replays it
+REQ=$(cat /proc/sys/kernel/random/uuid)
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_apply('$SC', jsonb_build_object('request_id','$REQ','rows',$SROWS))::text; select pg_sleep(1.5); commit;" >"$T/o1.out" 2>"$T/o1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_apply('$SC', jsonb_build_object('request_id','$REQ','rows',$SROWS))::text; commit;" >"$T/o2.out" 2>"$T/o2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "8a: a session failed: $(cat "$T/o1.err" "$T/o2.err")"
+grep -q '"replayed": true' "$T/o2.out" || fail "8a: the second session should replay the first, got: $(cat "$T/o2.out")"
+grep -q replayed "$T/o1.out" && fail "8a: the first session must not be a replay"
+os_ties "8a" 1 2
+echo "ok - 8a: opening stock, same request_id from two sessions: one document, the other session replays it, the ledger ties"
+# 8b. the same rows without a request_id: the second session waits for the opening lock, then sees the keys opened and is refused
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_apply('$SC', $SROWS2)::text; select pg_sleep(1.5); commit;" >"$T/q1.out" 2>"$T/q1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_apply('$SC', $SROWS2)::text; commit;" >"$T/q2.out" 2>"$T/q2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -ne 0 ] && [ $r2 -ne 0 ] && fail "8b: both sessions failed"
+[ $((r1 + r2)) -ne 0 ] || fail "8b: the second submit of the same rows must be refused (already_opened), both succeeded"
+cat "$T/q1.err" "$T/q2.err" | grep -q already_opened || fail "8b: the refusal should be already_opened: $(cat "$T/q1.err" "$T/q2.err")"
+os_ties "8b" 2 4
+echo "ok - 8b: opening stock, same rows from two sessions without a request_id: one is refused (already_opened), nothing posted twice, the ledger ties"
+# 8c. undo of the first document against a new apply of the same keys: both take the opening lock first, so the apply waits, then finds the keys free
+DOC1=$("${P[@]}" -c "select id from public.stock_openings where company_id = '$SC' order by created_at limit 1")
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$DOC1', 'تصحيح')::text; select pg_sleep(1.5); commit;" >"$T/u1.out" 2>"$T/u1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_apply('$SC', $SROWS)::text; commit;" >"$T/u2.out" 2>"$T/u2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "8c: a session failed: $(cat "$T/u1.err" "$T/u2.err")"
+grep -q '"status": "undone"' "$T/u1.out" || fail "8c: the undo should report undone, got: $(cat "$T/u1.out")"
+[ "$("${P[@]}" -c "select status from public.stock_openings where id = '$DOC1'")" = "undone" ] || fail "8c: the first document should be undone"
+[ "$("${P[@]}" -c "select count(*) from public.stock_openings where company_id = '$SC' and status = 'posted'")" = "2" ] || fail "8c: expected 2 posted documents (the re-opened keys and 8b's)"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where company_id = '$SC' and move_type = 'opening_reversal'")" = "2" ] || fail "8c: expected 2 reversal moves"
+os_ties "8c" 3 6
+echo "ok - 8c: opening stock, undo and a re-apply of the same keys from two sessions: the apply waits for the undo, then opens the keys again, the ledger ties"
+# 8d. two undos of the same document at once: one succeeds, the other gets DOCUMENT_NOT_DRAFT, the reversal is posted once
+DOC3=$("${P[@]}" -c "select id from public.stock_openings where company_id = '$SC' and status = 'posted' order by created_at desc limit 1")
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$DOC3', 'a')::text; select pg_sleep(1.5); commit;" >"$T/d1.out" 2>"$T/d1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$DOC3', 'b')::text; commit;" >"$T/d2.out" 2>"$T/d2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "8d: the first undo failed: $(cat "$T/d1.err")"
+[ $r2 -ne 0 ] || fail "8d: the second undo must be refused"
+grep -q DOCUMENT_NOT_DRAFT "$T/d2.err" || fail "8d: the refusal should be DOCUMENT_NOT_DRAFT: $(cat "$T/d2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where company_id = '$SC' and move_type = 'opening_reversal'")" = "4" ] || fail "8d: expected 4 reversal moves in all, one set per undo"
+[ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$SC' and source_type = 'opening_stock' and status = 'reversed'")" = "2" ] || fail "8d: expected 2 reversed entries"
+[ "$("${P[@]}" -c "select undone_reason from public.stock_openings where id = '$DOC3'")" = "a" ] || fail "8d: the first session's reason should be stored"
+os_ties "8d" 3 6
+echo "ok - 8d: opening stock, two undos of one document at once: one wins, the other gets DOCUMENT_NOT_DRAFT, reversed once, the ledger ties"
+# 8e/8f. documents that share an item, undone from two sessions at once (R29): undo of the newer one racing undo of the older one
+"${P[@]}" <<SQL || fail "8e fixture"
+do \$\$
+declare v_u uuid; v_b uuid;
+begin
+  select id into v_u from public.units where company_id = '$SC' and name_ar = 'حبة';
+  select id into v_b from public.branches where company_id = '$SC' order by created_at limit 1;
+  insert into public.warehouses (company_id, branch_id, code, name_ar, kind) values ('$SC', v_b, 'W-E2', 'مخزن هـ2', 'normal');
+  insert into public.items (company_id, code, name_ar, base_unit_id) values ('$SC', 'OS5', 'OS5', v_u), ('$SC', 'OS6', 'OS6', v_u);
+  insert into public.item_units (company_id, item_id, unit_id, factor)
+    select '$SC', i.id, v_u, 1 from public.items i where i.company_id = '$SC' and i.code in ('OS5', 'OS6');
+end \$\$;
+SQL
+os_ledger() { # $1 label
+  [ "$("${P[@]}" -c "select (select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id where l.company_id = '$SC' and a.system_key = 'inventory') = (select coalesce(sum(stock_value_base), 0) from public.item_costs where company_id = '$SC')")" = "t" ] || fail "$1: ledger(inventory) != sum(stock_value_base)"
+  [ "$("${P[@]}" -c "select count(*) from public.item_costs ic where ic.company_id = '$SC' and ((ic.stock_value_base = 0) <> ((select coalesce(sum(sb.qty), 0) from public.stock_balances sb where sb.item_id = ic.item_id) = 0)) ")" = "0" ] || fail "$1: value and quantity disagree about being zero"
+}
+item_state() { "${P[@]}" -c "select coalesce(ic.avg_cost_base, 0)::numeric(30,10)::text || '/' || coalesce(ic.last_cost_base::numeric(30,10)::text, '-') || '/' || coalesce(ic.stock_value_base, 0)::numeric(20,2)::text || '/' || coalesce((select sum(qty) from public.stock_balances sb where sb.item_id = i.id), 0)::numeric(20,6)::text from public.items i left join public.item_costs ic on ic.item_id = i.id where i.company_id = '$SC' and i.code = '$1'"; }
+open_rows() { echo "jsonb_build_array(jsonb_build_object('warehouse_code','$1','item_code','$2','unit','حبة','qty',$3,'unit_cost',$4))"; }
+# 8e. OS5: D1 in SW, D2 in W-E2. Both undos start together (barrier): if D1 wins the lock it is refused (later_move) and the undo of D2 succeeds; if D2 wins, D1 then succeeds
+E0=$(item_state OS5)
+E1=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows "$SW" OS5 4.5 7.77)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+E2=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows W-E2 OS5 2.25 3.4567)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$E1" ] && [ -n "$E2" ] || fail "8e: the two documents were not created"
+# a barrier makes it a real race: a third session holds an advisory lock, both undo sessions queue behind it (shared lock inside their
+# transaction), and when it is released they start together and compete for the opening lock
+BAR=7101
+"${P[@]}" -c "select pg_advisory_lock($BAR); select pg_sleep(1.0); select pg_advisory_unlock($BAR);" >/dev/null 2>&1 & pb=$!
+sleep 0.4
+"${P[@]}" -c "begin; select pg_advisory_xact_lock_shared($BAR); $SCLAIMS select public.opening_stock_undo('$SC', '$E1', 'a')::text; commit;" >"$T/e1.out" 2>"$T/e1.err" & p1=$!
+"${P[@]}" -c "begin; select pg_advisory_xact_lock_shared($BAR); $SCLAIMS select public.opening_stock_undo('$SC', '$E2', 'b')::text; commit;" >"$T/e2.out" 2>"$T/e2.err" & p2=$!
+wait $pb
+wait $p1; r1=$?; wait $p2; r2=$?
+# whichever got the opening lock first: if the undo of D1 went first it was refused (D2 posted); the undo of D2 then succeeded.
+# if the undo of D2 went first, the undo of D1 succeeded after it. Both end states are consistent: check which one happened.
+S1=$("${P[@]}" -c "select status from public.stock_openings where id = '$E1'"); S2=$("${P[@]}" -c "select status from public.stock_openings where id = '$E2'")
+[ "$S2" = "undone" ] || fail "8e: D2 (the newer) must be undone, got $S2 ($(cat "$T/e2.err"))"
+if [ "$r1" -ne 0 ]; then
+  grep -q not_reversible "$T/e1.err" || fail "8e: the refusal of D1 should be not_reversible: $(cat "$T/e1.err")"
+  [ "$S1" = "posted" ] || fail "8e: D1 refused but its status is $S1"
+else
+  [ "$S1" = "undone" ] || fail "8e: D1 succeeded but its status is $S1"
+  [ "$(item_state OS5)" = "$E0" ] || fail "8e: both undone, OS5 should be as before: $(item_state OS5) vs $E0"
+fi
+os_ledger "8e"
+echo "ok - 8e: opening stock, undo of the older and the newer document of one item from two sessions: no deadlock, the older is refused (later_move) or follows the newer, the ledger ties"
+# 8f. OS6, the same documents, but the undo of the NEWER one holds the lock first and the undo of the older one waits behind it: both succeed, exactly as before
+F0=$(item_state OS6)
+F1=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows "$SW" OS6 4.5 7.77)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+F2=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows W-E2 OS6 2.25 3.4567)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$F2', 'b')::text; select pg_sleep(1.2); commit;" >"$T/f2.out" 2>"$T/f2.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$F1', 'a')::text; commit;" >"$T/f1.out" 2>"$T/f1.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "8f: a session failed: $(cat "$T/f1.err" "$T/f2.err")"
+[ "$(item_state OS6)" = "$F0" ] || fail "8f: OS6 should be exactly as before both documents: $(item_state OS6) vs $F0"
+[ "$("${P[@]}" -c "select count(*) from public.stock_openings where id in ('$F1', '$F2') and status = 'undone'")" = "2" ] || fail "8f: both documents should be undone"
+os_ledger "8f"
+echo "ok - 8f: opening stock, undo of the newer document holding the lock and the older one waiting: both succeed, no deadlock, the item is exactly as before, the ledger ties"
+# 8g. O12: undo of an opening racing fiscal_year_close of its year, both orders (the year close takes the same opening lock)
+"${P[@]}" <<SQL || fail "8g fixture"
+do \$\$
+declare v_s date; v_u uuid; v_y uuid; k int;
+begin
+  select id into v_u from public.units where company_id = '$SC' and name_ar = 'حبة';
+  select min(start_date) into v_s from public.fiscal_years where company_id = '$SC';
+  for k in 1..2 loop
+    insert into public.fiscal_years (company_id, start_date, end_date) values ('$SC', (v_s - make_interval(years => k))::date, (v_s - make_interval(years => k - 1))::date - 1) returning id into v_y;
+    insert into public.fiscal_periods (company_id, fiscal_year_id, start_date, end_date, status, closed_at)
+      select '$SC', v_y, ((v_s - make_interval(years => k))::date + make_interval(months => m))::date,
+             ((v_s - make_interval(years => k))::date + make_interval(months => m + 1))::date - 1, 'closed', now() from generate_series(0, 11) m;
+  end loop;
+  insert into public.items (company_id, code, name_ar, base_unit_id) values ('$SC', 'OS7', 'OS7', v_u), ('$SC', 'OS8', 'OS8', v_u);
+  insert into public.item_units (company_id, item_id, unit_id, factor)
+    select '$SC', i.id, v_u, 1 from public.items i where i.company_id = '$SC' and i.code in ('OS7', 'OS8');
+end \$\$;
+SQL
+GA=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows "$SW" OS7 3.5 2.25)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+GB=$("${P[@]}" -c "begin; $SCLAIMS select (public.opening_stock_apply('$SC', $(open_rows "$SW" OS8 2.5 4.75)) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$GA" ] && [ -n "$GB" ] || fail "8g: the documents were not created"
+# the fixture moves the documents' dates into the two closed past years (the periods of both years are closed, so the years can be closed)
+"${P[@]}" -c "update public.stock_openings o set entry_date = (select (min(start_date) + interval '1 day')::date from public.fiscal_years where company_id = '$SC' and start_date = (select min(start_date) from public.fiscal_years where company_id = '$SC') + interval '1 year') where id = '$GA';
+              update public.stock_openings o set entry_date = (select (min(start_date) + interval '1 day')::date from public.fiscal_years where company_id = '$SC') where id = '$GB'" >/dev/null || fail "8g date fixture"
+YA=$("${P[@]}" -c "select f.id from public.fiscal_years f join public.stock_openings o on o.id = '$GA' and o.entry_date between f.start_date and f.end_date where f.company_id = '$SC'")
+YB=$("${P[@]}" -c "select f.id from public.fiscal_years f join public.stock_openings o on o.id = '$GB' and o.entry_date between f.start_date and f.end_date where f.company_id = '$SC'")
+[ -n "$YA" ] && [ -n "$YB" ] && [ "$YA" != "$YB" ] || fail "8g: the two years were not found"
+G0=$(item_state OS7)
+# order A: the undo holds the opening lock first; the year close waits, then closes the year (the undo had checked an open year).
+# R30: the undo posts on the document's entry date, so that period is open for it; the same transaction closes it after the undo
+# (what an owner does before closing the year), so the waiting year close finds every period closed
+PA=$("${P[@]}" -c "update public.fiscal_periods p set status = 'open', closed_at = null from public.stock_openings o
+                   where o.id = '$GA' and p.company_id = '$SC' and o.entry_date between p.start_date and p.end_date returning p.id")
+[ -n "$PA" ] || fail "8g: the period of the entry date was not found"
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$GA', 'a')::text; select public.fiscal_period_close('$SC', '$PA')::text; select pg_sleep(1.2); commit;" >"$T/g1.out" 2>"$T/g1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.fiscal_year_close('$SC', '$YA')::text; commit;" >"$T/g2.out" 2>"$T/g2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "8g order A: a session failed: $(cat "$T/g1.err" "$T/g2.err")"
+[ "$("${P[@]}" -c "select status from public.stock_openings where id = '$GA'")" = "undone" ] || fail "8g order A: the document should be undone"
+[ "$("${P[@]}" -c "select status from public.fiscal_years where id = '$YA'")" = "closed" ] || fail "8g order A: the year should be closed"
+# order B: the year close holds the lock first; the undo waits, then finds the year closed and is refused before any write
+H0=$(item_state OS8)
+"${P[@]}" -c "begin; $SCLAIMS select public.fiscal_year_close('$SC', '$YB')::text; select pg_sleep(1.2); commit;" >"$T/h1.out" 2>"$T/h1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $SCLAIMS select public.opening_stock_undo('$SC', '$GB', 'b')::text; commit;" >"$T/h2.out" 2>"$T/h2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] || fail "8g order B: the year close failed: $(cat "$T/h1.err")"
+[ $r2 -ne 0 ] || fail "8g order B: the undo must be refused in a closed year"
+grep -q year_closed "$T/h2.err" || fail "8g order B: the refusal should be year_closed: $(cat "$T/h2.err")"
+[ "$("${P[@]}" -c "select status from public.stock_openings where id = '$GB'")" = "posted" ] || fail "8g order B: the document should still be posted"
+[ "$(item_state OS8)" = "$H0" ] || fail "8g order B: OS8 must be unchanged"
+os_ledger "8g"
+echo "ok - 8g: opening stock, undo vs fiscal_year_close of the document's year in both orders: the undo before the close succeeds, after it is refused (year_closed) with nothing written, the ledger ties"
+
+# ---------------------------------------------------------------- 9. (T003 Task EN, O10) allow_negative_stock = false: the last unit sold from two sessions
+# The check runs under the item lock the engine takes itself: session 1 sells the last unit and keeps its transaction open for a
+# moment, session 2 (started later, WITHOUT lock_items) queues on the item row and then sees balance 0. Exactly one sale succeeds, the
+# other is refused with INSUFFICIENT_STOCK, the balance ends at 0 and nothing of the refused one is written. Then the same with lock_items
+# in both, and the setting off again leaves the old behaviour (the second sale goes negative with a warning).
+"${P[@]}" <<'SQL' || fail "9 fixture"
+do $$
+declare v_c uuid; v_u uuid;
+begin
+  select company into v_c from public.zz_concurrency;
+  select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
+  insert into public.items (id, company_id, code, name_ar, base_unit_id) values
+    ('00000000-0000-0000-0000-0000000000e1', v_c, 'EN1', 'EN1', v_u), ('00000000-0000-0000-0000-0000000000e2', v_c, 'EN2', 'EN2', v_u),
+    ('00000000-0000-0000-0000-0000000000e3', v_c, 'EN3', 'EN3', v_u);
+  update public.companies set settings = settings || '{"allow_negative_stock": false}'::jsonb where id = v_c;
+end $$;
+SQL
+E1=00000000-0000-0000-0000-0000000000e1
+E2=00000000-0000-0000-0000-0000000000e2
+E3=00000000-0000-0000-0000-0000000000e3
+en_sale() { echo "select private.apply_stock_move('$C', '$B', '$W', '$1', null, -1, null, 'sale', 'conc', gen_random_uuid(), null, now())::text;"; }
+en_fill() { "${P[@]}" -c "select private.apply_stock_move('$C', '$B', '$W', '$1', null, 1, 10, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());" >/dev/null || fail "9 refill $1"; }
+en_check() { # item label: one success, one INSUFFICIENT_STOCK, balance 0, one sale move
+  local item=$1 label=$2
+  { [ $r1 -eq 0 ] && [ $r2 -ne 0 ]; } || { [ $r1 -ne 0 ] && [ $r2 -eq 0 ]; } || fail "$label: exactly one of the two sales must succeed (exit $r1/$r2): $(cat "$T"/en*.err)"
+  cat "$T"/en*.err | grep -q "INSUFFICIENT_STOCK" || fail "$label: the refused sale should say INSUFFICIENT_STOCK: $(cat "$T"/en*.err)"
+  [ "$("${P[@]}" -c "select sum(qty) from public.stock_balances where item_id = '$item'")" = "0.000000" ] || fail "$label: the balance should end at 0"
+  [ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$item' and move_type = 'sale'")" = "1" ] || fail "$label: exactly one sale move"
+  [ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$item' and qty < 0 and move_type = 'sale' and source_type = 'conc'")" = "1" ] || fail "$label: the refused sale left a move"
+}
+# 9a. no lock_items: the engine's own item lock serialises the two sales
+en_fill $E1
+rm -f "$T"/en*.err "$T"/en*.out
+"${P[@]}" -c "begin; $(en_sale $E1) select pg_sleep(1.2); commit;" >"$T/en1.out" 2>"$T/en1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $(en_sale $E1) commit;" >"$T/en2.out" 2>"$T/en2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+en_check $E1 "9a"
+# 9b. both with lock_items first
+en_fill $E2
+rm -f "$T"/en*.err "$T"/en*.out
+"${P[@]}" -c "begin; select private.lock_items(array['$E2']::uuid[]); $(en_sale $E2) select pg_sleep(1.2); commit;" >"$T/en1.out" 2>"$T/en1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; select private.lock_items(array['$E2']::uuid[]); $(en_sale $E2) commit;" >"$T/en2.out" 2>"$T/en2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+en_check $E2 "9b"
+bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves group by 1, 2, 3
+                     except select item_id, warehouse_id, batch_id, qty from public.stock_balances) x")
+[ "$bad" = "0" ] || fail "9: balance != sum(moves) after the races"
+# 9c. the setting off again: today's behaviour (both sales go through, the balance ends at -1)
+en_fill $E3
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$C'" >/dev/null || fail "9c setting"
+rm -f "$T"/en*.err "$T"/en*.out
+"${P[@]}" -c "begin; $(en_sale $E3) select pg_sleep(1.2); commit;" >"$T/en1.out" 2>"$T/en1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $(en_sale $E3) commit;" >"$T/en2.out" 2>"$T/en2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "9c: with the setting absent both sales are allowed: $(cat "$T"/en*.err)"
+[ "$("${P[@]}" -c "select sum(qty) from public.stock_balances where item_id = '$E3'")" = "-1.000000" ] || fail "9c: the balance should end at -1"
+echo "ok - 9: allow_negative_stock = false, the last unit from two sessions (with and without lock_items): exactly one sale, the other INSUFFICIENT_STOCK, balance 0, nothing written; setting absent: both go through (-1)"
+
+# ---------------------------------------------------------------- 10. (T003 Task 5) stock transfers from two sessions
+"${P[@]}" <<'SQL' || fail "10 fixture"
+do $$
+declare
+  v_o uuid := gen_random_uuid(); r jsonb; v_c uuid; v_b uuid; v_b2 uuid; v_w uuid; v_w2 uuid; v_u uuid; i int; v_i uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zztr@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_o, 'tr') on conflict (user_id) do nothing;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'TR', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
+  update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
+  v_b2 := (public.branch_upsert(v_c, '{"code":"B2","name_ar":"فرع 2"}'::jsonb) ->> 'id')::uuid;
+  v_w2 := (public.warehouse_upsert(v_c, jsonb_build_object('branch_id', v_b2, 'code', 'WB2', 'name_ar', 'مخزن 2')) ->> 'id')::uuid;
+  perform set_config('request.jwt.claims', '', true);
+  select id into v_w from public.warehouses where company_id = v_c and kind = 'normal' and branch_id = v_b;
+  select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
+  for i in 1..6 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'TR' || i, 'TR' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, 10, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  end loop;
+  drop table if exists public.zz_tr;
+  create table public.zz_tr (company uuid, owner uuid, w uuid, w2 uuid, b uuid, u uuid);
+  insert into public.zz_tr values (v_c, v_o, v_w, v_w2, v_b, v_u);
+end $$;
+SQL
+read -r TC TO TW TW2 TB TU < <("${P[@]}" -F ' ' -c "select company, owner, w, w2, b, u from public.zz_tr")
+TCLAIMS="select set_config('request.jwt.claims', '{\"sub\":\"$TO\",\"role\":\"authenticated\"}', true);"
+tr_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'TR$1'"; }
+tr_draft() { # item no, qty -> transfer id (source W of the first branch, destination WB2 of the second)
+  "${P[@]}" -c "begin; $TCLAIMS select (public.stock_transfer_save_draft('$TC', jsonb_build_object('source_warehouse_id','$TW','dest_warehouse_id','$TW2','lines',jsonb_build_array(jsonb_build_object('item_id','$(tr_item $1)','unit_id','$TU','qty',$2)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+tr_call() { echo "begin; $TCLAIMS select $1::text; ${2:+select pg_sleep($2);} commit;"; }
+tr_git() { "${P[@]}" -c "select round(coalesce(sum(l.debit - l.credit), 0), 2) from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'goods_in_transit'"; }
+tr_gap() { "${P[@]}" -c "select round((select coalesce(sum(stock_value_base), 0) from public.item_costs where company_id = '$TC') - (select coalesce(sum(l.debit - l.credit), 0) from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'inventory'), 2)"; }
+TGAP0=$(tr_gap)   # the fixture receipts post no entries: the gap between the stock value and the ledger must not move
+tr_ties() { # goods_in_transit = $1 (what is open), the gap stock value - ledger(inventory) unchanged, balance = sum(moves)
+  [ "$(tr_gap)" = "$TGAP0" ] || fail "$2: the gap between stock value and ledger(inventory) moved: $TGAP0 -> $(tr_gap)"
+  [ "$(tr_git)" = "$(echo "$1" | awk '{printf "%.2f", $1}')" ] || fail "$2: goods_in_transit should be $1, is $(tr_git)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$2: balance != sum(moves)"
+}
+tr_entries() { "${P[@]}" -c "select count(*) from public.journal_entries e join public.stock_transfers t on t.id = e.source_id where e.company_id = '$TC' and e.source_type = '$1' and t.id = '$2'"; }
+tr_one_wins() { # label: exactly one of the two sessions succeeded, the other says $1
+  { [ $r1 -eq 0 ] && [ $r2 -ne 0 ]; } || { [ $r1 -ne 0 ] && [ $r2 -eq 0 ]; } || fail "$2: exactly one session must succeed (exit $r1/$r2): $(cat "$T"/t*.err)"
+  cat "$T"/t*.err | grep -q "$1" || fail "$2: the refused session should say $1: $(cat "$T"/t*.err)"
+}
+# 10a. two sends of one draft
+X=$(tr_draft 1 4) || fail "10a draft"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$X')" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$X')")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "10a"
+[ "$(tr_entries stock_transfer_send $X)" = "1" ] || fail "10a: exactly one send entry"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where source_id = '$X'")" = "2" ] || fail "10a: exactly two moves (out of the source, into transit)"
+[ "$("${P[@]}" -c "select status from public.stock_transfers where id = '$X'")" = "sent" ] || fail "10a: status sent"
+tr_ties "$("${P[@]}" -c "select cost_amount from public.stock_transfer_line_costs where transfer_id = '$X'")" "10a"
+echo "ok - 10a: two sends of one draft from two sessions: one wins, the other DOCUMENT_NOT_DRAFT, two moves and one entry, the ledger ties"
+# 10b. two receives of the sent transfer (full receipt: no approval needed)
+LID=$("${P[@]}" -c "select id from public.stock_transfer_lines where transfer_id = '$X'")
+RL="jsonb_build_array(jsonb_build_object('line_id','$LID','qty_received',4))"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "public.stock_transfer_receive('$TC', '$X', $RL)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_transfer_receive('$TC', '$X', $RL)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "10b"
+[ "$(tr_entries stock_transfer_receive $X)" = "1" ] || fail "10b: exactly one receive entry"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where source_id = '$X'")" = "4" ] || fail "10b: four moves in all"
+tr_ties 0.00 "10b"
+echo "ok - 10b: two receives from two sessions: one wins, the other DOCUMENT_NOT_DRAFT, received once, goods_in_transit exactly 0, the ledger ties"
+# 10c. receive vs cancel of a sent transfer, in both orders
+for order in rc cr; do
+  idx=2; [ $order = cr ] && idx=3
+  X=$(tr_draft $idx 4) || fail "10c draft"
+  "${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$X')")" >/dev/null 2>"$T/tsend.err" || fail "10c send: $(cat "$T/tsend.err")"
+  LID=$("${P[@]}" -c "select id from public.stock_transfer_lines where transfer_id = '$X'")
+  RL="jsonb_build_array(jsonb_build_object('line_id','$LID','qty_received',4))"
+  RC="public.stock_transfer_receive('$TC', '$X', $RL)"; CC="public.stock_transfer_cancel('$TC', '$X')"
+  [ $order = rc ] && { A=$RC; Bq=$CC; } || { A=$CC; Bq=$RC; }
+  rm -f "$T"/t*.err "$T"/t*.out
+  "${P[@]}" -c "$(tr_call "$A" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  sleep 0.4
+  "${P[@]}" -c "$(tr_call "$Bq")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+  tr_one_wins DOCUMENT_NOT_DRAFT "10c-$order"
+  st=$("${P[@]}" -c "select status from public.stock_transfers where id = '$X'")
+  { [ $order = rc ] && [ "$st" = received ]; } || { [ $order = cr ] && [ "$st" = cancelled ]; } || fail "10c-$order: the first session should win, status is $st"
+  tr_ties 0.00 "10c-$order"
+done
+echo "ok - 10c: receive vs cancel of a sent transfer in both orders: the first wins, the other DOCUMENT_NOT_DRAFT, goods_in_transit exactly 0, the ledger ties"
+# 10d. a send vs a sale of the same item with allow_negative_stock = false: the whole stock is sent, so the sale is refused
+# (or the sale goes first and the send is refused): exactly one of them, never a negative balance
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "10d setting"
+TSALE() { echo "begin; select private.apply_stock_move('$TC', '$TB', '$TW', '$(tr_item 4)', null, -1, null, 'sale', 'conc', gen_random_uuid(), null, now())::text; ${1:+select pg_sleep($1);} commit;"; }
+X=$(tr_draft 4 10) || fail "10d draft"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$X')" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(TSALE)" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "10d: the send should win and the sale be refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q INSUFFICIENT_STOCK "$T/t2.err" || fail "10d: the sale should say INSUFFICIENT_STOCK: $(cat "$T/t2.err")"
+[ "$("${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where item_id = '$(tr_item 4)' and warehouse_id = '$TW'")" = "0.000000" ] || fail "10d: the source ends at 0"
+[ "$("${P[@]}" -c "select count(*) from public.stock_moves where item_id = '$(tr_item 4)' and move_type = 'sale' and source_type = 'conc'")" = "0" ] || fail "10d: the refused sale left a move"
+# the other order: the sale holds the item first, the send (waiting on the item lock) finds 9 and is refused with INSUFFICIENT_STOCK
+X2=$(tr_draft 5 10) || fail "10d draft 2"
+TSALE5() { echo "begin; select private.apply_stock_move('$TC', '$TB', '$TW', '$(tr_item 5)', null, -1, null, 'sale', 'conc', gen_random_uuid(), null, now())::text; select pg_sleep(1.5); commit;"; }
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(TSALE5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$X2')")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "10d: the sale should win and the send be refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q INSUFFICIENT_STOCK "$T/t2.err" || fail "10d: the send should say INSUFFICIENT_STOCK: $(cat "$T/t2.err")"
+[ "$("${P[@]}" -c "select status from public.stock_transfers where id = '$X2'")" = "draft" ] || fail "10d: the refused send leaves the draft a draft"
+[ "$(tr_entries stock_transfer_send $X2)" = "0" ] || fail "10d: the refused send posted an entry"
+# (the fixture sale posts no journal entry, so only goods_in_transit and balance = sum(moves) are checked here)
+[ "$(tr_git)" = "$("${P[@]}" -c "select round(coalesce(sum(cost_amount), 0), 2) from public.stock_transfer_line_costs where transfer_id = '$X'")" ] || fail "10d: goods_in_transit should hold exactly the open transfer, is $(tr_git)"
+[ "$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3 except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")" = "0" ] || fail "10d: balance != sum(moves)"
+echo "ok - 10d: a send vs a sale with allow_negative_stock = false, in both orders: one wins, the other INSUFFICIENT_STOCK, the refused send leaves a draft, nothing negative, the ledger ties"
+# 10e. (fix round 1, m-3) one receive request_id used on two DIFFERENT transfers at the same moment: the project's answer
+# (request_id/conflict), never a raw unique violation
+XA=$(tr_draft 6 2) || fail "10e draft A"
+XB=$(tr_draft 6 3) || fail "10e draft B"
+for q in $XA $XB; do "${P[@]}" -c "$(tr_call "public.stock_transfer_send('$TC', '$q')")" >/dev/null 2>"$T/tsend.err" || fail "10e send: $(cat "$T/tsend.err")"; done
+RQ=$(cat /proc/sys/kernel/random/uuid)
+rl_of() { "${P[@]}" -c "select id from public.stock_transfer_lines where transfer_id = '$1'"; }
+LA=$(rl_of $XA); LB=$(rl_of $XB)
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "public.stock_transfer_receive('$TC', '$XA', jsonb_build_object('request_id','$RQ','lines',jsonb_build_array(jsonb_build_object('line_id','$LA','qty_received',2))))" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_transfer_receive('$TC', '$XB', jsonb_build_object('request_id','$RQ','lines',jsonb_build_array(jsonb_build_object('line_id','$LB','qty_received',3))))")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "10e: the first session wins, the second is refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q "23505\|duplicate key" "$T/t2.err" && fail "10e: a raw unique violation reached the caller: $(cat "$T/t2.err")"
+grep -q "VALIDATION_FAILED" "$T/t2.err" && grep -q "conflict" "$T/t2.err" || fail "10e: the second session should say request_id/conflict: $(cat "$T/t2.err")"
+[ "$("${P[@]}" -c "select status from public.stock_transfers where id = '$XB'")" = "sent" ] || fail "10e: the refused transfer stays sent"
+echo "ok - 10e: one receive request_id on two transfers at once: the first receives, the second gets request_id/conflict (no raw unique violation), nothing written for it"
+# 10f. (T003 Task AP) one BOUND approval token spent from two sessions at the same moment: the token row is locked (FOR UPDATE), so
+# exactly one verify_approval succeeds and the other is INVALID_APPROVER; the token is consumed once and the use is audited once
+"${P[@]}" -c "update public.company_members set pin_hash = extensions.crypt('4321', extensions.gen_salt('bf')) where company_id = '$TC' and user_id = '$TO'" >/dev/null || fail "10f pin"
+APM=$("${P[@]}" -c "select id from public.company_members where company_id = '$TC' and user_id = '$TO'")
+APDOC=$(cat /proc/sys/kernel/random/uuid)
+APCTX="jsonb_build_object('type','stock_transfer','id','$APDOC','reason','transfer_shortage')"
+APTOK=$("${P[@]}" -c "begin; $TCLAIMS select (public.approval_request_v2('$TC', '$APM', '4321', 'inventory.adjust', $APCTX)) ->> 'approval_token'; commit;" | grep -E '^[A-Za-z0-9_-]{43}$') || fail "10f token"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "private.verify_approval('$TC', jsonb_build_object('token','$APTOK'), 'inventory.adjust', $APCTX)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "private.verify_approval('$TC', jsonb_build_object('token','$APTOK'), 'inventory.adjust', $APCTX)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins INVALID_APPROVER "10f"
+[ "$("${P[@]}" -c "select count(*) from private.approval_tokens where company_id = '$TC' and used_at is not null and context ->> 'id' = '$APDOC'")" = "1" ] || fail "10f: the token is consumed exactly once"
+[ "$("${P[@]}" -c "select count(*) from audit.log where company_id = '$TC' and action = 'approval_used' and new_data -> 'context' ->> 'id' = '$APDOC'")" = "1" ] || fail "10f: exactly one approval_used event"
+echo "ok - 10f: one bound approval token spent from two sessions at once: one wins, the other INVALID_APPROVER, consumed and audited once"
+
+# ---------------------------------------------------------------- 11. (T003 Task 6) stock counts from two sessions
+"${P[@]}" <<'SQL' || fail "11 fixture"
+do $$
+declare v_c uuid; v_b uuid; v_w uuid; v_u uuid; i int; v_i uuid;
+begin
+  select company, b, w, u into v_c, v_b, v_w, v_u from public.zz_tr;
+  for i in 1..8 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'CN' || i, 'CN' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, 10, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  end loop;
+end $$;
+SQL
+cn_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'CN$1'"; }
+cn_prep() { # item no, counted qty, warehouse (default TW) -> a SUBMITTED count of that item (returns its id)
+  local item id wh="${3:-$TW}"
+  item=$(cn_item $1)
+  id=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_count_start('$TC', '$wh', jsonb_build_object('item_ids', jsonb_build_array('$item'))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select public.stock_count_record('$TC', '$id', jsonb_build_array(jsonb_build_object('item_id','$item','counted_qty',$2)))::text; commit;" >/dev/null || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select public.stock_count_submit('$TC', '$id')::text; commit;" >/dev/null || return 1
+  echo "$id"
+}
+cn_bal() { "${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(cn_item $1)'"; }
+cn_moves() { "${P[@]}" -c "select count(*) from public.stock_moves where company_id = '$TC' and source_type = 'stock_count' and source_id = '$1'"; }
+cn_entries() { "${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'stock_count' and source_id = '$1'"; }
+cn_status() { "${P[@]}" -c "select status from public.stock_counts where id = '$1'"; }
+TGAP1=$(tr_gap)   # the fixture receipts post no entries
+cn_ties() { # the gap between the stock value and ledger(inventory) did not move (not checked after a fixture sale: it posts no entry), balance = sum(moves)
+  [ "${2:-}" = nogap ] || [ "$(tr_gap)" = "$TGAP1" ] || fail "$1: the gap between stock value and ledger(inventory) moved: $TGAP1 -> $(tr_gap)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
+}
+# 11a. two posts of one submitted count
+X=$(cn_prep 1 8) || fail "11a prep"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "public.stock_count_post('$TC', '$X')" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_count_post('$TC', '$X')")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "11a"
+[ "$(cn_moves $X)" = "1" ] || fail "11a: exactly one count_adjust move"
+[ "$(cn_entries $X)" = "1" ] || fail "11a: exactly one entry"
+[ "$(cn_bal 1)" = "8.000000" ] || fail "11a: the balance is the counted 8, is $(cn_bal 1)"
+[ "$(cn_status $X)" = "posted" ] || fail "11a: status posted"
+cn_ties "11a"
+echo "ok - 11a: two posts of one count from two sessions: one wins, the other DOCUMENT_NOT_DRAFT, one move, one entry, balance = counted, the ledger ties"
+# 11b. post vs cancel, in both orders
+for order in pc cp; do
+  idx=2; [ $order = cp ] && idx=3
+  X=$(cn_prep $idx 7) || fail "11b prep"
+  PC="public.stock_count_post('$TC', '$X')"; CC="public.stock_count_cancel('$TC', '$X')"
+  [ $order = pc ] && { A=$PC; Bq=$CC; } || { A=$CC; Bq=$PC; }
+  rm -f "$T"/t*.err "$T"/t*.out
+  "${P[@]}" -c "$(tr_call "$A" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  sleep 0.4
+  "${P[@]}" -c "$(tr_call "$Bq")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+  tr_one_wins DOCUMENT_NOT_DRAFT "11b-$order"
+  st=$(cn_status $X)
+  { [ $order = pc ] && [ "$st" = posted ] && [ "$(cn_moves $X)" = "1" ] && [ "$(cn_bal $idx)" = "7.000000" ]; } \
+    || { [ $order = cp ] && [ "$st" = cancelled ] && [ "$(cn_moves $X)" = "0" ] && [ "$(cn_bal $idx)" = "10.000000" ]; } \
+    || fail "11b-$order: the first session should win and leave a consistent state (status $st, moves $(cn_moves $X), balance $(cn_bal $idx))"
+  cn_ties "11b-$order"
+done
+echo "ok - 11b: post vs cancel in both orders: the first wins, the other DOCUMENT_NOT_DRAFT, a cancel moves nothing, the ledger ties"
+# 11c. a post that waits for a sale holding the item: the difference is computed after the item lock
+X=$(cn_prep 4 8) || fail "11c prep"          # book 10 at the start, counted 8
+SALE4() { echo "begin; select private.apply_stock_move('$TC', '$TB', '$TW', '$(cn_item 4)', null, -3, null, 'sale', 'conc', gen_random_uuid(), null, now())::text; select pg_sleep(1.5); commit;"; }
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(SALE4)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "public.stock_count_post('$TC', '$X')")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "11c: both sessions should succeed (exit $r1/$r2): $(cat "$T"/t*.err)"
+[ "$(cn_bal 4)" = "8.000000" ] || fail "11c: the balance must be the counted 8 (the difference is computed after the sale), is $(cn_bal 4)"
+[ "$("${P[@]}" -c "select diff_qty from public.stock_count_lines where count_id = '$X'")" = "1.000000" ] || fail "11c: the difference is 8 - (10 - 3) = +1"
+[ "$("${P[@]}" -c "select moves_after_qty from public.stock_count_lines where count_id = '$X'")" = "-3.000000" ] || fail "11c: moves after the start: -3"
+cn_ties "11c" nogap
+echo "ok - 11c: a post waiting for an in-flight sale: the difference includes the sale (+1), the balance ends at the counted quantity"
+# 11d. (fix round 1, I-1) two starts of one warehouse with OVERLAPPING scopes (the same item): one wins, the other item_in_open_count
+STARTI() { echo "begin; $TCLAIMS select (public.stock_count_start('$TC', '$TW', jsonb_build_object('item_ids', jsonb_build_array('$(cn_item $1)'))) ->> 'id')::text; ${2:+select pg_sleep($2);} commit;"; }
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(STARTI 7 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(STARTI 7)" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins item_in_open_count "11d"
+[ "$("${P[@]}" -c "select count(*) from public.stock_counts where company_id = '$TC' and warehouse_id = '$TW' and status = 'in_progress' and scope -> 'item_ids' ? '$(cn_item 7)'")" = "1" ] || fail "11d: exactly one open count of the item"
+[ "$("${P[@]}" -c "select count(*) from public.stock_count_open_items where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(cn_item 7)'")" = "1" ] || fail "11d: the item is held once"
+"${P[@]}" -c "update public.stock_counts set status = 'cancelled', cancelled_at = now() where company_id = '$TC' and warehouse_id = '$TW' and status = 'in_progress' and scope -> 'item_ids' ? '$(cn_item 7)'; delete from public.stock_count_open_items where company_id = '$TC' and item_id = '$(cn_item 7)'" >/dev/null || fail "11d cleanup"
+echo "ok - 11d: two starts of one warehouse on the same item from two sessions: one wins, the other scope/item_in_open_count, the item is held once"
+# 11g. (fix round 1, I-1) two starts of one warehouse with DISJOINT scopes at the same moment: both win (parallel counts)
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(STARTI 7 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(STARTI 8)" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "11g: both disjoint starts should succeed (exit $r1/$r2): $(cat "$T"/t*.err)"
+[ "$("${P[@]}" -c "select count(*) from public.stock_counts where company_id = '$TC' and warehouse_id = '$TW' and status = 'in_progress' and (scope -> 'item_ids' ? '$(cn_item 7)' or scope -> 'item_ids' ? '$(cn_item 8)')")" = "2" ] || fail "11g: two open counts"
+"${P[@]}" -c "update public.stock_counts set status = 'cancelled', cancelled_at = now() where company_id = '$TC' and warehouse_id = '$TW' and status = 'in_progress' and (scope -> 'item_ids' ? '$(cn_item 7)' or scope -> 'item_ids' ? '$(cn_item 8)'); delete from public.stock_count_open_items where company_id = '$TC' and item_id in ('$(cn_item 7)', '$(cn_item 8)')" >/dev/null || fail "11g cleanup"
+echo "ok - 11g: two starts of one warehouse on disjoint items at the same moment: both win, two parallel open counts"
+# 11e. a start waiting for an in-flight sale: the snapshot holds the committed balance
+SALE5() { echo "begin; select private.apply_stock_move('$TC', '$TB', '$TW', '$(cn_item 5)', null, -2, null, 'sale', 'conc', gen_random_uuid(), null, now())::text; select pg_sleep(1.5); commit;"; }
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(SALE5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+X=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_count_start('$TC', '$TW', jsonb_build_object('item_ids', jsonb_build_array('$(cn_item 5)'))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "11e start: $(cat "$T/t1.err")"
+wait $p1; r1=$?
+[ $r1 -eq 0 ] || fail "11e: the sale should succeed: $(cat "$T/t1.err")"
+[ "$("${P[@]}" -c "select book_qty_at_start from public.stock_count_lines where count_id = '$X'")" = "8.000000" ] || fail "11e: the snapshot must hold the committed balance 8 (the sale came first), is $("${P[@]}" -c "select book_qty_at_start from public.stock_count_lines where count_id = '$X'")"
+"${P[@]}" -c "begin; $TCLAIMS select public.stock_count_cancel('$TC', '$X')::text; commit;" >/dev/null || fail "11e cancel"
+echo "ok - 11e: a start waiting for an in-flight sale: the snapshot holds the committed balance (8), the sale is not counted twice"
+# 11f. one record request_id from two sessions: recorded once, the other replays (or waits and replays)
+X=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_count_start('$TC', '$TW', jsonb_build_object('item_ids', jsonb_build_array('$(cn_item 6)'))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "11f start"
+RQ6=$(cat /proc/sys/kernel/random/uuid)
+REC6="public.stock_count_record('$TC', '$X', jsonb_build_object('request_id','$RQ6','lines',jsonb_build_array(jsonb_build_object('item_id','$(cn_item 6)','counted_qty',9))))"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$REC6" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$REC6")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "11f: both sessions should succeed (one records, one replays): $(cat "$T"/t*.err)"
+grep -q '"replayed": true' "$T/t2.out" || grep -q 'replayed' "$T/t2.out" || fail "11f: the second session should replay: $(cat "$T/t2.out")"
+[ "$("${P[@]}" -c "select count(*) from public.stock_count_record_requests where company_id = '$TC' and request_id = '$RQ6'")" = "1" ] || fail "11f: one request row"
+"${P[@]}" -c "begin; $TCLAIMS select public.stock_count_cancel('$TC', '$X')::text; commit;" >/dev/null || fail "11f cancel"
+echo "ok - 11f: one record request_id from two sessions: recorded once, the other replays, one request row"
+
+# ---------------------------------------------------------------- 12. (T003 Task 7, round 2) stock write-offs: draft / post / cancel / reverse from two sessions
+# The fixture owner drafts, posts and reverses (the owner exception, so no second member is needed); a write-off is a draft that is posted.
+"${P[@]}" <<'SQL' || fail "12 fixture"
+do $$
+declare v_c uuid; v_b uuid; v_w uuid; v_u uuid; i int; v_i uuid;
+begin
+  select company, b, w, u into v_c, v_b, v_w, v_u from public.zz_tr;
+  for i in 1..6 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'AJ' || i, 'AJ' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, case when i in (2, 5) then 1 else 10 end, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  end loop;
+end $$;
+SQL
+aj_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'AJ$1'"; }
+aj_line() { echo "jsonb_build_object('item_id','$(aj_item $1)','unit_id','$TU','qty',$2)"; }
+aj_draft() { # item qty [item qty] -> the draft's id (saved by the owner)
+  local lines="$(aj_line $1 $2)"
+  [ -n "${3:-}" ] && lines="$lines, $(aj_line $3 $4)"
+  "${P[@]}" -c "begin; $TCLAIMS select (public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array($lines))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+aj_rq() { if [ -n "${1:-}" ]; then echo "'$1'::uuid"; else echo "null::uuid"; fi; }
+aj_post() { echo "public.stock_adjustment_post('$TC', '$1', jsonb_build_object('version', (select version from public.stock_adjustments where company_id = '$TC' and id = '$1')), $(aj_rq "${2:-}"))"; }   # draft id [request id] (the owner's own session names the version it reads)
+aj_rev() { echo "public.stock_adjustment_reverse('$TC', '$1', 'تراجع', null, $(aj_rq "${2:-}"))"; }            # posted id [request id]
+aj_cancel() { echo "public.stock_adjustment_cancel('$TC', '$1')"; }
+aj_bal() { "${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(aj_item $1)'"; }
+aj_status() { "${P[@]}" -c "select status from public.stock_adjustments where company_id = '$TC' and id = '$1'"; }
+aj_entries() { "${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'stock_adjustment' and source_id = '$1'"; }
+aj_reversals() { "${P[@]}" -c "select count(*) from public.stock_adjustments where company_id = '$TC' and reverses_id = '$1'"; }
+aj_rentries() { "${P[@]}" -c "select count(*) from public.journal_entries e join public.stock_adjustments r on r.id = e.source_id where e.company_id = '$TC' and e.source_type = 'stock_adjustment_reversal' and r.reverses_id = '$1'"; }
+TGAP2=$(tr_gap)
+aj_ties() { # the gap between stock value and ledger(inventory) did not move (write-offs and reversals post exactly the engine's amounts), balance = sum(moves)
+  [ "$(tr_gap)" = "$TGAP2" ] || fail "$1: the gap between stock value and ledger(inventory) moved: $TGAP2 -> $(tr_gap)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
+}
+# 12a. two posts of one draft: one wins, the other DOCUMENT_NOT_DRAFT; one entry, the stock left once
+D=$(aj_draft 1 3) || fail "12a draft"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_post $D)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$(aj_post $D)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "12a"
+[ "$(aj_status $D)" = "posted" ] && [ "$(aj_entries $D)" = "1" ] || fail "12a: posted once, one entry"
+[ "$(aj_bal 1)" = "7.000000" ] || fail "12a: the stock left once (10 - 3 = 7), is $(aj_bal 1)"
+aj_ties "12a"
+echo "ok - 12a: two posts of one draft from two sessions: one wins, the other DOCUMENT_NOT_DRAFT, one entry, the stock left once, the ledger ties"
+# 12b. one post request_id from two sessions: one posts, the other replays
+D=$(aj_draft 1 2) || fail "12b draft"
+RQ12=$(cat /proc/sys/kernel/random/uuid)
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_post $D $RQ12)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$(aj_post $D $RQ12)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "12b: both sessions should succeed (one posts, one replays): $(cat "$T"/t*.err)"
+grep -q 'replayed' "$T/t2.out" || fail "12b: the second session should replay: $(cat "$T/t2.out")"
+[ "$(aj_entries $D)" = "1" ] && [ "$(aj_bal 1)" = "5.000000" ] || fail "12b: one entry, the stock left once (7 - 2 = 5), is $(aj_bal 1)"
+aj_ties "12b"
+echo "ok - 12b: one post request_id from two sessions: one posts, the other replays, one entry, the stock left once, the ledger ties"
+# 12c. allow_negative_stock = false: two drafts of the last unit posted from two sessions: one wins, the other INSUFFICIENT_STOCK, nothing written for it
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "12c setting"
+D1=$(aj_draft 2 1) || fail "12c draft 1"; D2=$(aj_draft 2 1) || fail "12c draft 2"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_post $D1)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$(aj_post $D2)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins INSUFFICIENT_STOCK "12c"
+[ "$(aj_status $D1)" = "posted" ] && [ "$(aj_status $D2)" = "draft" ] || fail "12c: the first posted, the second is still a draft"
+[ "$(aj_bal 2)" = "0.000000" ] && [ "$(aj_entries $D1)$(aj_entries $D2)" = "10" ] || fail "12c: balance 0, one entry (the refused post left none)"
+aj_ties "12c"
+echo "ok - 12c: allow_negative_stock = false, two drafts of the last unit posted from two sessions: one wins, the other INSUFFICIENT_STOCK, it stays a draft, balance 0"
+# 12d. post vs cancel of one draft, in both orders: one wins, the other DOCUMENT_NOT_DRAFT
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "12d setting off"
+D=$(aj_draft 3 1) || fail "12d draft"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_post $D)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$(aj_cancel $D)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "12d post first"
+[ "$(aj_status $D)" = "posted" ] && [ "$(aj_bal 3)" = "9.000000" ] || fail "12d: the post won (balance 9), status $(aj_status $D)"
+D=$(aj_draft 3 1) || fail "12d draft 2"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_cancel $D)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$(aj_post $D)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "12d cancel first"
+[ "$(aj_status $D)" = "cancelled" ] && [ "$(aj_bal 3)" = "9.000000" ] && [ "$(aj_entries $D)" = "0" ] || fail "12d: the cancel won, no stock effect"
+aj_ties "12d"
+echo "ok - 12d: post vs cancel of one draft in both orders: one wins, the other DOCUMENT_NOT_DRAFT, a cancelled draft moves nothing"
+# 12e. two reversals of one posted write-off: one wins, the other DOCUMENT_NOT_DRAFT; one reversal document, one mirror entry, the stock restored once
+D=$(aj_draft 4 2) || fail "12e draft"
+"${P[@]}" -c "begin; $TCLAIMS select $(aj_post $D)::text; commit;" >/dev/null || fail "12e post"
+[ "$(aj_bal 4)" = "8.000000" ] || fail "12e: balance 8 after the write-off"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_rev $D)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$(aj_rev $D)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+tr_one_wins DOCUMENT_NOT_DRAFT "12e"
+[ "$(aj_status $D)" = "reversed" ] && [ "$(aj_reversals $D)" = "1" ] && [ "$(aj_rentries $D)" = "1" ] || fail "12e: reversed once, one reversal document, one mirror entry"
+[ "$(aj_bal 4)" = "10.000000" ] || fail "12e: the stock is restored once (10), is $(aj_bal 4)"
+aj_ties "12e"
+echo "ok - 12e: two reversals of one posted write-off from two sessions: one wins, the other DOCUMENT_NOT_DRAFT, one reversal, the stock restored once, the ledger ties"
+# 12f. allow_negative_stock = false: a reversal restoring the last unit vs a sale of it: the sale WAITS for the item lock and then succeeds on the restored stock
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "12f setting"
+D=$(aj_draft 5 1) || fail "12f draft"
+"${P[@]}" -c "begin; $TCLAIMS select $(aj_post $D)::text; commit;" >/dev/null || fail "12f post"
+[ "$(aj_bal 5)" = "0.000000" ] || fail "12f: balance 0 after the write-off"
+SALE5="private.apply_stock_move('$TC', '$TB', '$TW', '$(aj_item 5)', null, -1, null, 'sale', 'conc', gen_random_uuid(), null, now())"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_rev $D)" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; select $SALE5::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "12f: the reversal and the sale should both succeed (the sale waits for the restored stock): $(cat "$T"/t*.err)"
+[ "$(aj_bal 5)" = "0.000000" ] && [ "$(aj_status $D)" = "reversed" ] || fail "12f: balance 0 (1 restored, 1 sold), reversed"
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "12f setting off"
+TGAP2=$(tr_gap)    # the fixture sale posts no entry: take the gap again
+echo "ok - 12f: a reversal restoring the last unit vs a sale of it (strict stock): the sale waits for the item lock, then succeeds, balance 0"
+# 12g. two write-offs of the same two items with their lines in OPPOSITE order, each move paused (fixture trigger): both commit, no deadlock.
+# The race is real: a writer that processed its lines in line order without locking the items first would take item A then B while the
+# other takes B then A, and one session would die with 40P01 (shown red by removing lock_items and the item ordering of the post).
+"${P[@]}" <<SQL || fail "12g trigger"
+create or replace function public.zz_slow_move() returns trigger language plpgsql as \$f\$ begin perform pg_sleep(1.2); return new; end \$f\$;
+create trigger zz_slow_move before insert on public.stock_moves for each row
+  when (new.source_type = 'stock_adjustment' and new.item_id in ('$(aj_item 3)', '$(aj_item 4)')) execute function public.zz_slow_move();
+SQL
+D1=$(aj_draft 3 1 4 1) || fail "12g draft 1"; D2=$(aj_draft 4 1 3 1) || fail "12g draft 2"
+B3=$(aj_bal 3); B4=$(aj_bal 4)
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(tr_call "$(aj_post $D1)")" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "$(tr_call "$(aj_post $D2)")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+"${P[@]}" -c "drop trigger zz_slow_move on public.stock_moves; drop function public.zz_slow_move()" >/dev/null || fail "12g trigger cleanup"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "12g: both write-offs should succeed, no deadlock: $(cat "$T"/t*.err)"
+[ "$(aj_status $D1)$(aj_status $D2)" = "postedposted" ] || fail "12g: both posted"
+[ "$(aj_bal 3)" = "$(echo "$B3" | awk '{printf "%.6f", $1 - 2}')" ] && [ "$(aj_bal 4)" = "$(echo "$B4" | awk '{printf "%.6f", $1 - 2}')" ] || fail "12g: each item lost 2, are $(aj_bal 3) / $(aj_bal 4)"
+aj_ties "12g"
+echo "ok - 12g: two write-offs of the same two items in opposite line orders, every move paused: both commit, no deadlock, the ledger ties"
+# 12h / 12i: NON-OWNER members (a storekeeper S who drafts, a manager M with a PIN who approves): edit vs post of one draft
+"${P[@]}" <<'SQL' || fail "12h fixture"
+do $$
+declare v_c uuid; v_s uuid := gen_random_uuid(); v_m uuid := gen_random_uuid(); v_sm uuid; v_mm uuid;
+begin
+  select company into v_c from public.zz_tr;
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at) values
+    (v_s, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzajs@x.test', now(), now()),
+    (v_m, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzajm@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_s, 'zzajs'), (v_m, 'zzajm') on conflict (user_id) do nothing;
+  insert into public.company_members (company_id, user_id, role, all_branches, status) values (v_c, v_s, 'storekeeper', true, 'active') returning id into v_sm;
+  insert into public.company_members (company_id, user_id, role, all_branches, status, pin_hash)
+    values (v_c, v_m, 'branch_manager', true, 'active', extensions.crypt('4321', extensions.gen_salt('bf'))) returning id into v_mm;
+  drop table if exists public.zz_aj;
+  create table public.zz_aj (s_u uuid, s_m uuid, m_u uuid, m_m uuid);
+  insert into public.zz_aj values (v_s, v_sm, v_m, v_mm);
+end $$;
+SQL
+read -r SU SM MU MM < <("${P[@]}" -F ' ' -c "select s_u, s_m, m_u, m_m from public.zz_aj")
+aj_call() { echo "begin; select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\"}', true); select $2::text; ${3:+select pg_sleep($3);} commit;"; }   # user expr [sleep]
+aj_sdraft() { # item qty -> a draft saved by the storekeeper
+  "${P[@]}" -c "$(aj_call "$SU" "(public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array($(aj_line $1 $2)))) ->> 'id')")" | grep -E '^[0-9a-f-]{36}$'
+}
+aj_edit() { echo "public.stock_adjustment_save_draft('$TC', jsonb_build_object('id','$1','warehouse_id','$TW','reason','lost','lines',jsonb_build_array($(aj_line $2 $3))))"; }   # draft item qty
+aj_ver() { "${P[@]}" -c "select version from public.stock_adjustments where company_id = '$TC' and id = '$1'"; }
+aj_qty() { "${P[@]}" -c "select qty from public.stock_adjustment_lines where company_id = '$TC' and adjustment_id = '$1'"; }
+aj_token() { # draft [version] -> a bound post token issued by M for S, for the version the PIN dialog DISPLAYS (default: the current one): reason post-v<n> (R38)
+  local v="${2:-$(aj_ver $1)}"
+  "${P[@]}" -c "$(aj_call "$SU" "(public.approval_request_v2('$TC', '$MM', '4321', 'inventory.adjust', jsonb_build_object('type','stock_write_off','id','$1','reason','post-v$v')) ->> 'approval_token')")" | grep -E '^[A-Za-z0-9_-]{43}$'
+}
+aj_two() { # session 1 (sleeps 1.5 s holding its locks), then session 2 0.4 s later: $1 = user1, $2 = expr1, $3 = user2, $4 = expr2
+  rm -f "$T"/t*.err "$T"/t*.out
+  "${P[@]}" -c "$(aj_call "$1" "$2" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  sleep 0.4
+  "${P[@]}" -c "$(aj_call "$3" "$4")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+}
+B6=$(aj_bal 6)
+# 12h-A: M posts version 1 (holds the row lock), S's edit waits and is refused: the post made exactly the content M named
+D=$(aj_sdraft 6 1) || fail "12h draft A"
+aj_two "$MU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('version', $(aj_ver $D)))" "$SU" "$(aj_edit $D 6 2)"
+tr_one_wins DOCUMENT_NOT_DRAFT "12h-A"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "posted" ] && [ "$(aj_qty $D)" = "1.000000" ] && [ "$(aj_ver $D)" = "1" ] || fail "12h-A: the post won with version 1 (qty 1), status $(aj_status $D) qty $(aj_qty $D)"
+[ "$(aj_bal 6)" = "$(echo "$B6" | awk '{printf "%.6f", $1 - 1}')" ] || fail "12h-A: exactly the named content (1) left, is $(aj_bal 6) from $B6"
+# 12h-B: S's edit goes first (holds the row lock), M's post of version 1 waits and finds version 2: version/stale, nothing written
+D=$(aj_sdraft 6 1) || fail "12h draft B"; V0=$(aj_ver $D); B6=$(aj_bal 6)
+aj_two "$SU" "$(aj_edit $D 6 2)" "$MU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('version', $V0))"
+tr_one_wins stale "12h-B"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "draft" ] && [ "$(aj_ver $D)" = "2" ] && [ "$(aj_qty $D)" = "2.000000" ] || fail "12h-B: the edit won (draft, version 2, qty 2)"
+[ "$(aj_bal 6)" = "$B6" ] && [ "$(aj_entries $D)" = "0" ] || fail "12h-B: nothing was written by the refused post"
+aj_ties "12h"
+echo "ok - 12h: an edit vs a post (non-owner members, own session, version named) in both orders: the post posts exactly the version it named, or is refused version/stale; nothing is written by the loser"
+# 12i-A: S posts with M's token (holds the row lock), S's second session edits: the edit waits and is refused
+D=$(aj_sdraft 6 1) || fail "12i draft A"; TK=$(aj_token $D) || fail "12i token A"; B6=$(aj_bal 6)
+aj_two "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TK'))" "$SU" "$(aj_edit $D 6 2)"
+tr_one_wins DOCUMENT_NOT_DRAFT "12i-A"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "posted" ] && [ "$(aj_qty $D)" = "1.000000" ] || fail "12i-A: the token post won with the content the approver saw (qty 1)"
+[ "$(aj_bal 6)" = "$(echo "$B6" | awk '{printf "%.6f", $1 - 1}')" ] || fail "12i-A: exactly 1 left the stock"
+# 12i-B: the edit goes first, the post with the token issued for the version BEFORE it is refused (bare INVALID_APPROVER) and the token stays unused
+D=$(aj_sdraft 6 1) || fail "12i draft B"; TK=$(aj_token $D) || fail "12i token B"; B6=$(aj_bal 6)
+aj_two "$SU" "$(aj_edit $D 6 2)" "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TK'))"
+tr_one_wins INVALID_APPROVER "12i-B"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "draft" ] && [ "$(aj_ver $D)" = "2" ] || fail "12i-B: the edit won (draft, version 2)"
+[ "$(aj_bal 6)" = "$B6" ] && [ "$(aj_entries $D)" = "0" ] || fail "12i-B: nothing was written by the refused post"
+[ "$("${P[@]}" -c "select count(*) from private.approval_tokens where company_id = '$TC' and context ->> 'id' = '$D' and used_at is not null")" = "0" ] || fail "12i-B: the stale token must stay unused"
+# 12i-X1: tab A shows version 1, tab B saved version 2, the PIN is entered for the version shown (1) AFTER the edit committed: refused, token unused
+D=$(aj_sdraft 6 1) || fail "12i draft X1"; B6=$(aj_bal 6)
+"${P[@]}" -c "$(aj_call "$SU" "$(aj_edit $D 6 4.5)")" >/dev/null 2>"$T/t3.err" || fail "12i-X1 edit: $(cat "$T/t3.err")"
+TKX=$(aj_token $D 1) || fail "12i token X1"
+"${P[@]}" -c "$(aj_call "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TKX', 'version', 1))")" >/dev/null 2>"$T/t3.err" && fail "12i-X1: a token for version 1 must not post version 2"
+grep -q INVALID_APPROVER "$T/t3.err" || fail "12i-X1: INVALID_APPROVER expected: $(cat "$T/t3.err")"
+[ "$(aj_status $D)" = "draft" ] && [ "$(aj_bal 6)" = "$B6" ] || fail "12i-X1: nothing written"
+[ "$("${P[@]}" -c "select count(*) from private.approval_tokens where company_id = '$TC' and context ->> 'id' = '$D' and used_at is not null")" = "0" ] || fail "12i-X1: the token stays unused"
+# 12i-X2: an edit takes its timestamp and COMMITS LATE; the approver looks at the old content (version 1) and his token is issued in between: after the commit the post is refused
+D=$(aj_sdraft 6 1) || fail "12i draft X2"; B6=$(aj_bal 6)
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "$(aj_call "$SU" "$(aj_edit $D 6 3.25)" 2.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.8
+TKX2=$(aj_token $D 1) || fail "12i token X2"     # issued while the edit is uncommitted: the approver still sees version 1
+wait $p1 || fail "12i-X2 edit: $(cat "$T/t1.err")"
+[ "$(aj_ver $D)" = "2" ] || fail "12i-X2: the edit committed (version 2)"
+"${P[@]}" -c "$(aj_call "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TKX2'))")" >/dev/null 2>"$T/t3.err" && fail "12i-X2: the token issued for version 1 must not post version 2"
+grep -q INVALID_APPROVER "$T/t3.err" || fail "12i-X2: INVALID_APPROVER expected: $(cat "$T/t3.err")"
+[ "$(aj_status $D)" = "draft" ] && [ "$(aj_bal 6)" = "$B6" ] || fail "12i-X2: nothing written"
+# a token with the old reason post (no version) does not match either
+TKL=$("${P[@]}" -c "$(aj_call "$SU" "(public.approval_request_v2('$TC', '$MM', '4321', 'inventory.adjust', jsonb_build_object('type','stock_write_off','id','$D','reason','post')) ->> 'approval_token')")" | grep -E '^[A-Za-z0-9_-]{43}$') || fail "12i token legacy"
+"${P[@]}" -c "$(aj_call "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TKL'))")" >/dev/null 2>"$T/t3.err" && fail "12i: a token with reason post (no version) must not post"
+grep -q INVALID_APPROVER "$T/t3.err" || fail "12i: INVALID_APPROVER expected for the unversioned token"
+B6=$(aj_bal 6)
+# and a fresh token (the current version) posts the edited content
+D=$(aj_sdraft 6 1) || fail "12i draft B3"
+"${P[@]}" -c "$(aj_call "$SU" "$(aj_edit $D 6 2)")" >/dev/null 2>&1 || fail "12i edit B3"
+B6=$(aj_bal 6)
+TK=$(aj_token $D) || fail "12i token B2"
+"${P[@]}" -c "$(aj_call "$SU" "public.stock_adjustment_post('$TC', '$D', jsonb_build_object('token', '$TK'))")" >/dev/null 2>"$T/t3.err" || fail "12i-B: the new token posts: $(cat "$T/t3.err")"
+[ "$(aj_status $D)" = "posted" ] && [ "$(aj_bal 6)" = "$(echo "$B6" | awk '{printf "%.6f", $1 - 2}')" ] || fail "12i-B: the edited content (2) left the stock"
+aj_ties "12i"
+echo "ok - 12i: an edit vs a post with a TOKEN (non-owner members) in both orders: the token post makes the content the approver saw, or the older token is refused INVALID_APPROVER and unused; a new token posts the edit"
+
+# ---------------------------------------------------------------- 13. (T003 Task 8) item import and category moves from two sessions
+"${P[@]}" <<'SQL' || fail "13 fixture"
+do $$
+declare
+  v_o uuid := gen_random_uuid(); r jsonb; v_c uuid; v_u uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (v_o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzimp@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_o, 'imp') on conflict (user_id) do nothing;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'IMP', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  perform set_config('request.jwt.claims', '', true);
+  v_c := (r ->> 'company_id')::uuid;
+  update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
+  select id into v_u from public.units where company_id = v_c and name_ar = 'حبة';
+  drop table if exists public.zz_imp;
+  create table public.zz_imp (company uuid, owner uuid, unit uuid);
+  insert into public.zz_imp values (v_c, v_o, v_u);
+end $$;
+SQL
+read -r IC IO IU < <("${P[@]}" -F ' ' -c "select company, owner, unit from public.zz_imp")
+ICLAIMS="select set_config('request.jwt.claims', '{\"sub\":\"$IO\",\"role\":\"authenticated\"}', true);"
+IROWS1="jsonb_build_array(jsonb_build_object('code','IM1','name_ar','صنف 1','base_unit','حبة'), jsonb_build_object('code','IM2','name_ar','صنف 2','base_unit','حبة','barcodes','7000001'))"
+IROWS2="jsonb_build_array(jsonb_build_object('code','IM3','name_ar','صنف 3','base_unit','حبة'), jsonb_build_object('code','IM4','name_ar','صنف 4','base_unit','حبة'))"
+imp_items() { "${P[@]}" -c "select count(*) from public.items where company_id = '$IC'"; }
+imp_jobs() { "${P[@]}" -c "select count(*) from public.import_jobs where company_id = '$IC'"; }
+# 13a. one request_id from two sessions: the first holds the import lock (a sleep after the call), the second replays its result
+REQ=$(cat /proc/sys/kernel/random/uuid)
+"${P[@]}" -c "begin; $ICLAIMS select public.import_items_apply('$IC', jsonb_build_object('request_id','$REQ','rows',$IROWS1))::text; select pg_sleep(1.5); commit;" >"$T/i1.out" 2>"$T/i1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $ICLAIMS select public.import_items_apply('$IC', jsonb_build_object('request_id','$REQ','rows',$IROWS1))::text; commit;" >"$T/i2.out" 2>"$T/i2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "13a: a session failed: $(cat "$T/i1.err" "$T/i2.err")"
+grep -q '"replayed": true' "$T/i2.out" || fail "13a: the second session should replay the first, got: $(cat "$T/i2.out")"
+grep -q replayed "$T/i1.out" && fail "13a: the first session must not be a replay"
+[ "$(imp_items)" = "2" ] && [ "$(imp_jobs)" = "1" ] || fail "13a: expected 2 items and 1 job, got $(imp_items) / $(imp_jobs)"
+echo "ok - 13a: item import, same request_id from two sessions: one job, the other session replays it"
+# 13b. the same rows without a request_id: the second waits for the lock, then finds the codes taken (duplicate, row by row)
+"${P[@]}" -c "begin; $ICLAIMS select public.import_items_apply('$IC', $IROWS2)::text; select pg_sleep(1.5); commit;" >"$T/j1.out" 2>"$T/j1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $ICLAIMS select public.import_items_apply('$IC', $IROWS2)::text; commit;" >"$T/j2.out" 2>"$T/j2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "13b: the first must apply and the second be refused (exit $r1/$r2): $(cat "$T/j1.err" "$T/j2.err")"
+grep -q VALIDATION_FAILED "$T/j2.err" && grep -q duplicate "$T/j2.err" || fail "13b: the refusal should be VALIDATION_FAILED with duplicate rows: $(cat "$T/j2.err")"
+[ "$(imp_items)" = "4" ] && [ "$(imp_jobs)" = "2" ] || fail "13b: expected 4 items and 2 jobs, got $(imp_items) / $(imp_jobs)"
+echo "ok - 13b: item import, same rows from two sessions without a request_id: one applies, the other is refused (duplicate), nothing doubles"
+# 13c. an import racing item_upsert for one code: the unique index decides, exactly one item, the loser is DUPLICATE
+IUPS="public.item_upsert('$IC', jsonb_build_object('code','IM5','name_ar','x','base_unit_id','$IU','units',jsonb_build_array(jsonb_build_object('unit_id','$IU','factor',1))))"
+"${P[@]}" -c "begin; $ICLAIMS select public.import_items_apply('$IC', jsonb_build_array(jsonb_build_object('code','IM5','name_ar','y','base_unit','حبة')))::text; select pg_sleep(1.5); commit;" >"$T/k1.out" 2>"$T/k1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $ICLAIMS select $IUPS::text; commit;" >"$T/k2.out" 2>"$T/k2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "13c: the import (first) must win and item_upsert lose (exit $r1/$r2): $(cat "$T/k1.err" "$T/k2.err")"
+grep -q DUPLICATE "$T/k2.err" || fail "13c: the loser should be DUPLICATE: $(cat "$T/k2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.items where company_id = '$IC' and lower(code) = 'im5'")" = "1" ] || fail "13c: exactly one item IM5"
+echo "ok - 13c: item import vs item_upsert of one code: exactly one item, the loser gets DUPLICATE"
+# 13d. two category moves racing into a cycle: one wins, the other is refused parent_id/cycle (the writers take one lock)
+CA=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', '{\"name_ar\":\"CA\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+CB=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', '{\"name_ar\":\"CB\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$CA" ] && [ -n "$CB" ] || fail "13d: categories"
+"${P[@]}" -c "begin; $ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('id','$CA','parent_id','$CB'))::text; select pg_sleep(1.5); commit;" >"$T/c1.out" 2>"$T/c1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('id','$CB','parent_id','$CA'))::text; commit;" >"$T/c2.out" 2>"$T/c2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "13d: the first move must win and the second be refused (exit $r1/$r2): $(cat "$T/c1.err" "$T/c2.err")"
+grep -q cycle "$T/c2.err" || fail "13d: the loser should be parent_id/cycle: $(cat "$T/c2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.item_categories where company_id = '$IC' and parent_id is not null")" = "1" ] || fail "13d: exactly one of the two has a parent"
+echo "ok - 13d: two category moves into a cycle: one wins, the other is refused (cycle)"
+# 13e. (R39 I-2) the THREE-node race: C is under B; one session moves A under C while another moves B under A. Each move alone is fine, both
+# together close the loop A -> C -> B -> A. The two row locks do not meet (no row is written by both), only the company-wide category lock
+# makes the second session see the first one's move and refuse parent_id/cycle. (13d alone does not guard that lock: the row locks serialise it.)
+EA=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', '{\"name_ar\":\"EA\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+EB=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', '{\"name_ar\":\"EB\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+EC=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('name_ar','EC','parent_id','$EB')) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$EA" ] && [ -n "$EB" ] && [ -n "$EC" ] || fail "13e: categories"
+"${P[@]}" -c "begin; $ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('id','$EA','parent_id','$EC'))::text; select pg_sleep(1.5); commit;" >"$T/e1.out" 2>"$T/e1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('id','$EB','parent_id','$EA'))::text; commit;" >"$T/e2.out" 2>"$T/e2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "13e: the first move must win and the second be refused (exit $r1/$r2): $(cat "$T/e1.err" "$T/e2.err")"
+grep -q cycle "$T/e2.err" || fail "13e: the loser should be parent_id/cycle: $(cat "$T/e2.err")"
+[ "$("${P[@]}" -c "with recursive d as (select id from public.item_categories where id = '$EA' union select c.id from public.item_categories c join d on c.parent_id = d.id) select count(*) from d where id = '$EA' and exists (select 1 from public.item_categories x where x.id = '$EA' and x.parent_id is not null and x.parent_id in (select id from d where id <> '$EA')) ")" = "0" ] || fail "13e: the tree has a cycle"
+[ "$("${P[@]}" -c "select count(*) from public.item_categories where id in ('$EA','$EB') and parent_id is not null")" = "1" ] || fail "13e: exactly one of A and B was moved"
+echo "ok - 13e: three categories (C under B; A under C and B under A at once): one move wins, the other is refused (cycle), the tree stays a tree"
+# 13f. (R39 m-2) item_upsert vs the deactivation of the category it references: the item_upsert reads is_active FOR SHARE, then (paused by a fixture
+# trigger before the insert) writes. The deactivation (row FOR UPDATE) waits for it and then finds the active item: IN_USE has_items. Without the
+# share lock the deactivation commits during the pause and the item lands in an inactive category (shown red by removing the lock).
+"${P[@]}" <<'SQL' || fail "13f fixture"
+create or replace function public.zz_pause_item() returns trigger language plpgsql as $f$
+begin
+  if current_setting('zz.pause_item', true) = '1' then perform pg_sleep(1.5); end if;
+  return new;
+end $f$;
+drop trigger if exists zz_pause_item on public.items;
+create trigger zz_pause_item before insert on public.items for each row execute function public.zz_pause_item();
+SQL
+FK=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', '{\"name_ar\":\"FK\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+[ -n "$FK" ] || fail "13f: category"
+IUPS6="public.item_upsert('$IC', jsonb_build_object('code','IM6','name_ar','x','base_unit_id','$IU','category_id','$FK','units',jsonb_build_array(jsonb_build_object('unit_id','$IU','factor',1))))"
+"${P[@]}" -c "begin; $ICLAIMS select set_config('zz.pause_item', '1', true); select $IUPS6::text; commit;" >"$T/f1.out" 2>"$T/f1.err" & p1=$!
+sleep 0.5
+"${P[@]}" -c "begin; $ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('id','$FK','is_active',false))::text; commit;" >"$T/f2.out" 2>"$T/f2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+"${P[@]}" -c "drop trigger if exists zz_pause_item on public.items; drop function if exists public.zz_pause_item();"
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "13f: the item_upsert must win and the deactivation be refused (exit $r1/$r2): $(cat "$T/f1.err" "$T/f2.err")"
+grep -q IN_USE "$T/f2.err" && grep -q has_items "$T/f2.err" || fail "13f: the deactivation should be IN_USE has_items: $(cat "$T/f2.err")"
+[ "$("${P[@]}" -c "select is_active from public.item_categories where id = '$FK'")" = "t" ] || fail "13f: the category must still be active"
+[ "$("${P[@]}" -c "select count(*) from public.items where company_id = '$IC' and code = 'IM6' and category_id = '$FK'")" = "1" ] || fail "13f: the item must exist in the category"
+echo "ok - 13f: item_upsert into a category vs its deactivation: the deactivation waits for the item and is refused (IN_USE has_items), no active item in an inactive category"
+# 13g. (R39 round 2, I-A) the IMPORT vs the deactivation of the unit or category it names, in both orders. The import locks the rows it
+# references FOR SHARE after its row checks, and counts the inactive ones ABOVE the lock (a filter inside the locked subquery is pushed below
+# the lock by the planner, so no active row is ever locked and neither order is protected: shown red against that text).
+#  (1) the deactivation holds the row first: the import waits for it, then sees `inactive` and writes nothing;
+#  (2) the import is paused before its first item insert, the deactivation arrives: it waits, then finds the item (IN_USE has_items).
+"${P[@]}" <<'SQL' || fail "13g fixture"
+create or replace function public.zz_pause_item() returns trigger language plpgsql as $f$
+begin
+  if current_setting('zz.pause_item', true) = '1' then perform pg_sleep(1.5); end if;
+  return new;
+end $f$;
+drop trigger if exists zz_pause_item on public.items;
+create trigger zz_pause_item before insert on public.items for each row execute function public.zz_pause_item();
+SQL
+# G13_ALL=1 reports every failing case instead of stopping at the first (used to show all four red against the old text)
+g13f() { if [ -n "${G13_ALL:-}" ]; then echo "RED: $1"; else fail "$1"; fi; }
+g13() {   # $1 = u | c, $2 = 1 | 2 (the order), $3 = name
+  local kind=$1 ord=$2 nm=$3 ref id code="IG$1$2" row deact
+  "${P[@]}" -c "delete from private.rate_hits where key like 'c:$IC:%'" >/dev/null
+  if [ "$kind" = u ]; then
+    id=$("${P[@]}" -c "$ICLAIMS select public.unit_upsert('$IC', jsonb_build_object('name_ar','$nm')) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+    row="jsonb_build_object('code','$code','name_ar','x','base_unit','$nm')"
+    deact="public.unit_upsert('$IC', jsonb_build_object('id','$id','is_active',false))"
+  else
+    id=$("${P[@]}" -c "$ICLAIMS select public.item_category_upsert('$IC', jsonb_build_object('name_ar','$nm')) ->> 'id'" | grep -E '^[0-9a-f-]{36}$')
+    row="jsonb_build_object('code','$code','name_ar','x','base_unit','حبة','category','$nm')"
+    deact="public.item_category_upsert('$IC', jsonb_build_object('id','$id','is_active',false))"
+  fi
+  [ -n "$id" ] || { g13f "13g($kind$ord): fixture row"; return 0; }
+  local imp="public.import_items_apply('$IC', jsonb_build_array($row))"
+  rm -f "$T"/g1.* "$T"/g2.*
+  if [ "$ord" = 1 ]; then
+    "${P[@]}" -c "begin; $ICLAIMS select $deact::text; select pg_sleep(1.5); commit;" >"$T/g1.out" 2>"$T/g1.err" & p1=$!
+    sleep 0.4
+    "${P[@]}" -c "begin; $ICLAIMS select $imp::text; commit;" >"$T/g2.out" 2>"$T/g2.err" & p2=$!
+    wait $p1; r1=$?; wait $p2; r2=$?
+    [ $r1 -eq 0 ] && [ $r2 -ne 0 ] || { g13f "13g($kind$ord): the deactivation (first) must win and the import be refused (exit $r1/$r2): $(cat "$T/g1.err" "$T/g2.err")"; return 0; }
+    grep -q inactive "$T/g2.err" || { g13f "13g($kind$ord): the import should be refused rows/inactive: $(cat "$T/g2.err")"; return 0; }
+    [ "$("${P[@]}" -c "select count(*) from public.items where company_id = '$IC' and code = '$code'")" = "0" ] || { g13f "13g($kind$ord): no item may be written"; return 0; }
+  else
+    "${P[@]}" -c "begin; $ICLAIMS select set_config('zz.pause_item', '1', true); select $imp::text; commit;" >"$T/g1.out" 2>"$T/g1.err" & p1=$!
+    sleep 0.6
+    "${P[@]}" -c "begin; $ICLAIMS select $deact::text; commit;" >"$T/g2.out" 2>"$T/g2.err" & p2=$!
+    wait $p1; r1=$?; wait $p2; r2=$?
+    [ $r1 -eq 0 ] && [ $r2 -ne 0 ] || { g13f "13g($kind$ord): the import (first) must win and the deactivation be refused (exit $r1/$r2): $(cat "$T/g1.err" "$T/g2.err")"; return 0; }
+    grep -q IN_USE "$T/g2.err" && grep -q has_items "$T/g2.err" || { g13f "13g($kind$ord): the deactivation should be IN_USE has_items: $(cat "$T/g2.err")"; return 0; }
+    [ "$("${P[@]}" -c "select count(*) from public.items where company_id = '$IC' and code = '$code'")" = "1" ] || { g13f "13g($kind$ord): the item exists"; return 0; }
+  fi
+  # never an active item on an inactive unit or category
+  [ "$("${P[@]}" -c "select count(*) from public.items i where i.company_id = '$IC' and i.is_active and (exists (select 1 from public.units u where u.id = i.base_unit_id and not u.is_active) or exists (select 1 from public.item_categories c where c.id = i.category_id and not c.is_active))")" = "0" ] || { g13f "13g($kind$ord): an active item references an inactive unit or category"; return 0; }
+}
+g13 u 1 G1U; g13 u 2 G2U; g13 c 1 G3C; g13 c 2 G4C
+"${P[@]}" -c "drop trigger if exists zz_pause_item on public.items; drop function if exists public.zz_pause_item();"
+echo "ok - 13g: item import vs the deactivation of a unit and of a category, both orders: the import is refused (inactive) or the deactivation is refused (IN_USE has_items); no active item on an inactive row"
+
+# ---------------------------------------------------------------- 14. (T003 9c, O22/R52, review m-3) a unit's allows_fractions turned off while a save adds a fraction
+# The quantity paths take the unit row FOR SHARE (private.qty_fraction_check) before they accept a fraction; item_upsert takes the BASE unit row
+# FOR SHARE before it accepts a non-integer factor; unit_upsert takes the row FOR UPDATE and only then looks for open fractions and for such
+# factors. Both orders, for each pair: exactly one wins and the other gives the project's answer; never a fraction on a whole-only unit.
+read -r FV FY < <("${P[@]}" -F ' ' -c "begin; $TCLAIMS
+  select (public.unit_upsert('$TC', '{\"name_ar\":\"علبة ك\",\"allows_fractions\":true}'::jsonb) ->> 'id'),
+         (public.unit_upsert('$TC', '{\"name_ar\":\"صندوق ك\",\"allows_fractions\":true}'::jsonb) ->> 'id');
+  commit;" | grep -E '^[0-9a-f-]{36} ') || fail "14 fixture units"
+FI=$("${P[@]}" -c "begin; $TCLAIMS select public.item_upsert('$TC', jsonb_build_object('code','FR1','name_ar','FR1','kind','stock','base_unit_id','$TU','price_currency','SDG','track_batches',false,'is_weighed',false,
+       'units', jsonb_build_array(jsonb_build_object('unit_id','$TU','factor',1), jsonb_build_object('unit_id','$FV','factor',2)))) ->> 'id'; commit;" | grep -E '^[0-9a-f-]{36}$') || fail "14 fixture item"
+fr_save() { echo "public.stock_transfer_save_draft('$TC', jsonb_build_object('source_warehouse_id','$TW','dest_warehouse_id','$TW2','lines',jsonb_build_array(jsonb_build_object('item_id','$FI','unit_id','$FV','qty',1.5))))"; }
+fr_off() { echo "public.unit_upsert('$TC', jsonb_build_object('id','$1','allows_fractions',false))"; }
+fr_item() { echo "public.item_upsert('$TC', jsonb_build_object('code','$1','name_ar','$1','kind','stock','base_unit_id','$FY','price_currency','SDG','track_batches',false,'is_weighed',false,
+            'units', jsonb_build_array(jsonb_build_object('unit_id','$FY','factor',1), jsonb_build_object('unit_id','$TU','factor',0.5))))"; }
+fr_race() { # label, first call, second call, the winner (1|2), what the loser says
+  rm -f "$T"/t*.err "$T"/t*.out
+  "${P[@]}" -c "$(tr_call "$2" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  sleep 0.4
+  "${P[@]}" -c "$(tr_call "$3")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+  { [ $r1 -eq 0 ] && [ $r2 -ne 0 ]; } || fail "$1: the first session must win and the second be refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+  grep -q "$4" "$T/t2.err" || fail "$1: the second should say $4: $(cat "$T/t2.err")"
+}
+# 14a. a save of 1.5 in the unit first (holding it), then off: off waits and finds the open draft
+fr_race "14a" "$(fr_save)" "$(fr_off "$FV")" 1 fractions_in_use
+"${P[@]}" -c "update public.stock_transfers set status = 'cancelled', cancelled_at = now() where company_id = '$TC' and id in (select transfer_id from public.stock_transfer_lines where unit_id = '$FV')" >/dev/null
+# 14b. off first (holding the row), then the save: the save waits and finds the flag off
+fr_race "14b" "$(fr_off "$FV")" "$(fr_save)" 1 fraction_not_allowed
+[ "$("${P[@]}" -c "select count(*) from public.stock_transfer_lines l join public.stock_transfers t on t.id = l.transfer_id where l.unit_id = '$FV' and t.status in ('draft','sent') and l.qty <> trunc(l.qty)")" = "0" ] || fail "14b: an open fraction on a whole-only unit"
+# 14c. an item with a factor of 0.5 on base Y first, then Y off: off waits and finds the item (fractional_factors)
+fr_race "14c" "$(fr_item FR2)" "$(fr_off "$FY")" 1 fractional_factors
+"${P[@]}" -c "delete from public.item_units where item_id = (select id from public.items where company_id = '$TC' and code = 'FR2'); delete from public.items where company_id = '$TC' and code = 'FR2'" >/dev/null
+# 14d. Y off first, then the item: the item waits and finds the base whole-only (fraction_base)
+fr_race "14d" "$(fr_off "$FY")" "$(fr_item FR3)" 1 fraction_base
+[ "$("${P[@]}" -c "select count(*) from public.items i join public.item_units iu on iu.item_id = i.id join public.units u on u.id = i.base_unit_id where i.company_id = '$TC' and iu.factor <> trunc(iu.factor) and not u.allows_fractions")" = "0" ] || fail "14d: a fractional factor on a whole-only base"
+echo "ok - 14: allows_fractions turned off vs a save adding a fraction and vs an item adding a fractional factor, both orders: one wins, the other fractions_in_use / fraction_not_allowed / fractional_factors / fraction_base; never a fraction on a whole-only unit"
+
+# ---------------------------------------------------------------- 15. (T003 9c, R54) a base unit's fractions turned off while a save adds a fractional BASE quantity
+# A line of 0.5 kilo of a piece-based item is half a piece. The save takes the BASE unit row FOR SHARE before it accepts that (the flag is
+# what allows it); unit_upsert takes it FOR UPDATE and then looks for open lines whose base quantity is fractional. Both orders.
+read -r GP GK < <("${P[@]}" -F ' ' -c "begin; $TCLAIMS
+  select (public.unit_upsert('$TC', '{\"name_ar\":\"قطعة ك\",\"allows_fractions\":true}'::jsonb) ->> 'id'),
+         (select id from public.units where company_id = '$TC' and name_ar = 'كيلو');
+  commit;" | grep -E '^[0-9a-f-]{36} ') || fail "15 fixture units"
+GI=$("${P[@]}" -c "begin; $TCLAIMS select public.item_upsert('$TC', jsonb_build_object('code','GR1','name_ar','GR1','kind','stock','base_unit_id','$GP','price_currency','SDG','track_batches',false,'is_weighed',false,
+       'units', jsonb_build_array(jsonb_build_object('unit_id','$GP','factor',1), jsonb_build_object('unit_id','$GK','factor',1)))) ->> 'id'; commit;" | grep -E '^[0-9a-f-]{36}$') || fail "15 fixture item"
+gr_save() { echo "public.stock_transfer_save_draft('$TC', jsonb_build_object('source_warehouse_id','$TW','dest_warehouse_id','$TW2','lines',jsonb_build_array(jsonb_build_object('item_id','$GI','unit_id','$GK','qty',0.5))))"; }
+# 15a. the save first (holding the base row), then off: off waits and finds the open draft's half piece
+fr_race "15a" "$(gr_save)" "$(fr_off "$GP")" 1 fractions_in_use
+"${P[@]}" -c "update public.stock_transfers set status = 'cancelled', cancelled_at = now() where company_id = '$TC' and id in (select transfer_id from public.stock_transfer_lines where item_id = '$GI')" >/dev/null
+# 15b. off first (holding the row), then the save: the save waits and finds the base whole-only
+fr_race "15b" "$(fr_off "$GP")" "$(gr_save)" 1 fraction_base_qty
+[ "$("${P[@]}" -c "select count(*) from public.stock_transfer_lines l join public.stock_transfers t on t.id = l.transfer_id where l.item_id = '$GI' and t.status in ('draft','sent') and l.base_qty <> trunc(l.base_qty)")" = "0" ] || fail "15b: an open fractional base quantity on a whole-only base"
+echo "ok - 15: a base unit's fractions turned off vs a save adding a fractional base quantity, both orders: one wins, the other fractions_in_use / fraction_base_qty"
+
+# ---------------------------------------------------------------- 16. (final fix wave, DB I-2) branch scope on the locked row
+"${P[@]}" <<'SQL' || fail "16 fixture"
+do $$
+declare v_c uuid; v_b2 uuid; v_k uuid := gen_random_uuid(); v_s uuid := gen_random_uuid(); v_mk uuid; v_ms uuid;
+begin
+  select company into v_c from public.zz_tr;
+  select id into v_b2 from public.branches where company_id = v_c and code = 'B2';
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at) values
+    (v_k, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzscm@x.test', now(), now()),
+    (v_s, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'zzscs@x.test', now(), now());
+  insert into public.profiles (user_id, full_name) values (v_k, 'zzscm'), (v_s, 'zzscs') on conflict (user_id) do nothing;
+  insert into public.company_members (company_id, user_id, role, all_branches, status) values (v_c, v_k, 'branch_manager', false, 'active') returning id into v_mk;
+  insert into public.company_members (company_id, user_id, role, all_branches, status) values (v_c, v_s, 'storekeeper', false, 'active') returning id into v_ms;
+  insert into public.member_branches (company_id, member_id, branch_id) values (v_c, v_mk, v_b2), (v_c, v_ms, v_b2);
+  drop table if exists public.zz_sc;
+  create table public.zz_sc (k_u uuid, s_u uuid);
+  insert into public.zz_sc values (v_k, v_s);
+end $$;
+SQL
+read -r SCK SCS < <("${P[@]}" -F ' ' -c "select k_u, s_u from public.zz_sc")
+sc_wdraft() { # a write-off draft of AJ6 x1 in WB2 (branch B2), saved by the owner
+  "${P[@]}" -c "begin; $TCLAIMS select (public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW2','reason','lost','lines',jsonb_build_array($(aj_line 6 1)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+sc_wmove() { echo "public.stock_adjustment_save_draft('$TC', jsonb_build_object('id','$1','warehouse_id','$TW','reason','lost','lines',jsonb_build_array($(aj_line 6 1))))"; }   # the same draft moved to W (main)
+sc_wpost() { echo "public.stock_adjustment_post('$TC', '$1', jsonb_build_object('version', $2))"; }
+sc_wbranch() { "${P[@]}" -c "select b.code from public.stock_adjustments a join public.branches b on b.id = a.branch_id where a.company_id = '$TC' and a.id = '$1'"; }
+sc_tdraft() { # a transfer draft TR6 x1 from WB2 (branch B2) to W, saved by the owner
+  "${P[@]}" -c "begin; $TCLAIMS select (public.stock_transfer_save_draft('$TC', jsonb_build_object('source_warehouse_id','$TW2','dest_warehouse_id','$TW','lines',jsonb_build_array(jsonb_build_object('item_id','$(tr_item 6)','unit_id','$TU','qty',1)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+sc_tmove() { echo "public.stock_transfer_save_draft('$TC', jsonb_build_object('id','$1','source_warehouse_id','$TW','dest_warehouse_id','$TW2','lines',jsonb_build_array(jsonb_build_object('item_id','$(tr_item 6)','unit_id','$TU','qty',1))))"; }   # moved: source W (main)
+sc_tstatus() { "${P[@]}" -c "select t.status || ':' || b.code from public.stock_transfers t join public.branches b on b.id = t.source_branch_id where t.company_id = '$TC' and t.id = '$1'"; }
+B6=$(aj_bal 6)
+# 16a. owner moves the write-off draft to MAIN (holding the row); the B2 manager's post of the moved version waits, then BRANCH_OUT_OF_SCOPE
+D=$(sc_wdraft) || fail "16a draft"
+aj_two "$TO" "$(sc_wmove $D)" "$SCK" "$(sc_wpost $D 2)"
+tr_one_wins BRANCH_OUT_OF_SCOPE "16a"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "draft" ] && [ "$(sc_wbranch $D)" = "MAIN" ] && [ "$(aj_entries $D)" = "0" ] && [ "$(aj_bal 6)" = "$B6" ] \
+  || fail "16a: the write-off stays a draft in MAIN, nothing posted (status $(aj_status $D), branch $(sc_wbranch $D))"
+# 16b. the other order: the B2 manager posts first (in B2), the owner's move waits and is refused DOCUMENT_NOT_DRAFT
+D=$(sc_wdraft) || fail "16b draft"
+aj_two "$SCK" "$(sc_wpost $D 1)" "$TO" "$(sc_wmove $D)"
+tr_one_wins DOCUMENT_NOT_DRAFT "16b"
+[ $r1 -eq 0 ] && [ "$(aj_status $D)" = "posted" ] && [ "$(sc_wbranch $D)" = "B2" ] || fail "16b: the post in B2 won (status $(aj_status $D), branch $(sc_wbranch $D))"
+[ "$(aj_bal 6)" = "$B6" ] || fail "16b: nothing left MAIN (the write-off was in WB2)"
+aj_ties "16b"
+echo "ok - 16a/b: a write-off post by a B2-only manager vs the owner moving the draft to MAIN, both orders: refused BRANCH_OUT_OF_SCOPE on the moved row (draft stays in MAIN), or the post in B2 wins and the move is refused DOCUMENT_NOT_DRAFT"
+# 16c. write-off cancel by a B2-only storekeeper vs the move, both orders
+D=$(sc_wdraft) || fail "16c draft"
+aj_two "$TO" "$(sc_wmove $D)" "$SCS" "public.stock_adjustment_cancel('$TC', '$D')"
+tr_one_wins BRANCH_OUT_OF_SCOPE "16c owner first"
+[ "$(aj_status $D)" = "draft" ] && [ "$(sc_wbranch $D)" = "MAIN" ] || fail "16c: the moved draft is not cancelled (status $(aj_status $D))"
+D=$(sc_wdraft) || fail "16c draft 2"
+aj_two "$SCS" "public.stock_adjustment_cancel('$TC', '$D')" "$TO" "$(sc_wmove $D)"
+tr_one_wins DOCUMENT_NOT_DRAFT "16c storekeeper first"
+[ "$(aj_status $D)" = "cancelled" ] && [ "$(sc_wbranch $D)" = "B2" ] || fail "16c: the cancel in B2 won (status $(aj_status $D))"
+echo "ok - 16c: a write-off cancel by a B2-only storekeeper vs the owner moving the draft to MAIN, both orders: refused BRANCH_OUT_OF_SCOPE on the moved row, or the cancel in B2 wins"
+# 16d. transfer cancel by a B2-only storekeeper vs the owner moving the draft's source to MAIN, both orders
+X=$(sc_tdraft) || fail "16d draft"
+aj_two "$TO" "$(sc_tmove $X)" "$SCS" "public.stock_transfer_cancel('$TC', '$X')"
+tr_one_wins BRANCH_OUT_OF_SCOPE "16d owner first"
+[ "$(sc_tstatus $X)" = "draft:MAIN" ] || fail "16d: the moved transfer draft is not cancelled ($(sc_tstatus $X))"
+X=$(sc_tdraft) || fail "16d draft 2"
+aj_two "$SCS" "public.stock_transfer_cancel('$TC', '$X')" "$TO" "$(sc_tmove $X)"
+tr_one_wins DOCUMENT_NOT_DRAFT "16d storekeeper first"
+[ "$(sc_tstatus $X)" = "cancelled:B2" ] || fail "16d: the cancel in B2 won ($(sc_tstatus $X))"
+echo "ok - 16d: a transfer cancel by a B2-only storekeeper vs the owner moving the draft's source to MAIN, both orders: refused BRANCH_OUT_OF_SCOPE on the moved row, or the cancel in B2 wins"
+# ---------------------------------------------------------------- 17. (final fix wave, DB I-1) base unit change vs a save of the item
+"${P[@]}" <<'SQL' || fail "17 fixture"
+do $$
+declare v_c uuid; v_o uuid; v_box uuid; v_kg uuid; i int;
+begin
+  select company, owner into v_c, v_o from public.zz_tr;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  v_box := (public.unit_upsert(v_c, '{"name_ar":"صندوق تزامن","allows_fractions":false}'::jsonb) ->> 'id')::uuid;
+  select id into v_kg from public.units where company_id = v_c and name_ar = 'كيلو';
+  for i in 1..2 loop
+    perform public.item_upsert(v_c, jsonb_build_object('code', 'BX' || i, 'name_ar', 'BX' || i, 'kind', 'stock', 'base_unit_id', v_kg,
+      'units', jsonb_build_array(jsonb_build_object('unit_id', v_kg, 'factor', 1), jsonb_build_object('unit_id', v_box, 'factor', 1))));
+  end loop;
+  perform set_config('request.jwt.claims', '', true);
+  drop table if exists public.zz_bx;
+  create table public.zz_bx (box uuid, kg uuid);
+  insert into public.zz_bx values (v_box, v_kg);
+end $$;
+SQL
+read -r BXB BXK < <("${P[@]}" -F ' ' -c "select box, kg from public.zz_bx")
+bx_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'BX$1'"; }
+bx_save() { echo "public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array(jsonb_build_object('item_id','$(bx_item $1)','unit_id','$BXK','qty',2.5))))"; }
+bx_rebase() { echo "public.item_upsert('$TC', jsonb_build_object('id','$(bx_item $1)','base_unit_id','$BXB','units',jsonb_build_array(jsonb_build_object('unit_id','$BXB','factor',1),jsonb_build_object('unit_id','$BXK','factor',1))))"; }
+bx_base() { "${P[@]}" -c "select u.name_ar from public.items i join public.units u on u.id = i.base_unit_id where i.company_id = '$TC' and i.code = 'BX$1'"; }
+bx_lines() { "${P[@]}" -c "select count(*) from public.stock_adjustment_lines where company_id = '$TC' and item_id = '$(bx_item $1)'"; }
+# 17a. the save first: item_upsert waits, then sees the open draft
+aj_two "$TO" "$(bx_save 1)" "$TO" "$(bx_rebase 1)"
+tr_one_wins open_documents "17a"
+[ $r1 -eq 0 ] && [ "$(bx_base 1)" = "كيلو" ] && [ "$(bx_lines 1)" = "1" ] || fail "17a: the save won, the item keeps its kilo base (base $(bx_base 1))"
+# 17b. item_upsert first: the save waits, reads the new whole-only base and refuses 2.5 kilo (= 2.5 boxes)
+aj_two "$TO" "$(bx_rebase 2)" "$TO" "$(bx_save 2)"
+tr_one_wins fraction_base_qty "17b"
+[ $r1 -eq 0 ] && [ "$(bx_base 2)" = "صندوق تزامن" ] && [ "$(bx_lines 2)" = "0" ] || fail "17b: the base change won, no line in the old base (base $(bx_base 2), lines $(bx_lines 2))"
+echo "ok - 17: a base-unit change vs a write-off save of the item, both orders: the save wins and item_upsert is refused open_documents, or item_upsert wins and the save reads the new base (fraction_base_qty); never a quantity stored in the old base"
+# ---------------------------------------------------------------- 18. (final fix wave, M-10) a start claiming X vs a record creating X's lazy line on another count
+"${P[@]}" <<'SQL' || fail "18 fixture"
+do $$
+declare v_c uuid; v_o uuid; v_b uuid; v_u uuid; v_wh uuid; v_1 uuid := gen_random_uuid(); v_2 uuid := gen_random_uuid();
+begin
+  select company, owner, b, u into v_c, v_o, v_b, v_u from public.zz_tr;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  v_wh := (public.warehouse_upsert(v_c, jsonb_build_object('branch_id', v_b, 'code', 'WCH', 'name_ar', 'مخزن الجرد المتزامن')) ->> 'id')::uuid;
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_1, v_c, 'CNH1', 'CNH1', v_u), (v_2, v_c, 'CNH2', 'CNH2', v_u);
+  insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_1, v_u, 1), (v_c, v_2, v_u, 1);
+  perform private.apply_stock_move(v_c, v_b, v_wh, v_1, null, 5, 2, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  drop table if exists public.zz_ch;
+  create table public.zz_ch (wh uuid, i1 uuid, i2 uuid);
+  insert into public.zz_ch values (v_wh, v_1, v_2);
+end $$;
+SQL
+read -r CHW CH1 CH2 < <("${P[@]}" -F ' ' -c "select wh, i1, i2 from public.zz_ch")
+# count B: the whole warehouse (its sheet holds CNH1 only: CNH2 has no stock yet)
+CHB=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_count_start('$TC', '$CHW', '{}'::jsonb) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "18 count B"
+"${P[@]}" -c "select private.apply_stock_move('$TC', '$TB', '$CHW', '$CH2', null, 3, 2, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now())" >/dev/null || fail "18 receipt"
+aj_two "$TO" "(public.stock_count_start('$TC', '$CHW', jsonb_build_object('item_ids', jsonb_build_array('$CH2'))) ->> 'id')" \
+       "$TO" "public.stock_count_record('$TC', '$CHB', jsonb_build_array(jsonb_build_object('item_id','$CH2','counted_qty',3)))"
+tr_one_wins item_in_open_count "18"
+[ $r1 -eq 0 ] || fail "18: the start (count A) should win"
+CHA=$(grep -E '^[0-9a-f-]{36}$' "$T/t1.out" | head -1)
+[ "$("${P[@]}" -c "select count(*) from public.stock_count_open_items where company_id = '$TC' and warehouse_id = '$CHW' and item_id = '$CH2'")" = "1" ] \
+  && [ "$("${P[@]}" -c "select count_id from public.stock_count_open_items where company_id = '$TC' and warehouse_id = '$CHW' and item_id = '$CH2'")" = "$CHA" ] \
+  && [ "$("${P[@]}" -c "select count(*) from public.stock_count_lines where count_id = '$CHB' and item_id = '$CH2'")" = "0" ] \
+  || fail "18: CNH2 is held by count A only, and count B has no line of it"
+"${P[@]}" -c "begin; $TCLAIMS select public.stock_count_cancel('$TC', '$CHA')::text; select public.stock_count_cancel('$TC', '$CHB')::text; commit;" >/dev/null || fail "18 cleanup"
+echo "ok - 18: a start claiming X vs a record creating X's lazy line on another open count: the record is refused item_in_open_count, X is held by one count"

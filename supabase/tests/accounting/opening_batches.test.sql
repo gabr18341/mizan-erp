@@ -20,15 +20,15 @@ begin
            where (r ->> 'closing_debit')::numeric <> 0 or (r ->> 'closing_credit')::numeric <> 0);
 end $$;
 
--- the three batches used by several tests: 1111 Dr 1000 | 1131 Dr 500 (customer) | 2111 Cr 300
+-- the three batches used by several tests: 1111 Dr 1000 | 1132 Dr 500 (customer) | 2112 Cr 300
 create or replace function tests.obb_rows(p_batch int)
 returns jsonb language plpgsql immutable as $$
 begin
   return case p_batch
     when 1 then jsonb_build_array(tests.ob_row('1111', 'debit', 1000))
-    when 2 then jsonb_build_array(tests.ob_row('1131', 'debit', 500,
+    when 2 then jsonb_build_array(tests.ob_row('1132', 'debit', 500,
                   '{"party_type":"customer","party_id":"00000000-0000-0000-0000-0000000000c1"}'))
-    else jsonb_build_array(tests.ob_row('2111', 'credit', 300)) end;
+    else jsonb_build_array(tests.ob_row('2112', 'credit', 300)) end;
 end $$;
 
 -- ------------------------------------------------------------------ a 3-batch import

@@ -48,8 +48,26 @@
     "security_definer": true
   },
   {
+    "name": "approval_request_v2",
+    "args": "p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text, p_context jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "audit_log_list",
     "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "barcode_generate",
+    "args": "p_company_id uuid, p_item_unit_id uuid",
+    "returns": "text",
+    "security_definer": true
+  },
+  {
+    "name": "branch_price_set",
+    "args": "p_company_id uuid, p_branch_id uuid, p_price_list_id uuid, p_item_unit_id uuid, p_price numeric",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -92,6 +110,42 @@
   {
     "name": "fiscal_year_close",
     "args": "p_company_id uuid, p_year_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_items_apply",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_items_validate",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "item_category_upsert",
+    "args": "p_company_id uuid, p_category jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "item_lookup",
+    "args": "p_company_id uuid, p_query text, p_branch_id uuid, p_price_list_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "item_prices_bulk_update",
+    "args": "p_company_id uuid, p_scope jsonb, p_percent numeric, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "item_upsert",
+    "args": "p_company_id uuid, p_item jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -144,6 +198,12 @@
     "security_definer": true
   },
   {
+    "name": "my_effective_permissions",
+    "args": "p_company_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "onboarding_create_company",
     "args": "p_payload jsonb",
     "returns": "jsonb",
@@ -168,6 +228,30 @@
     "security_definer": true
   },
   {
+    "name": "opening_stock_apply",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "opening_stock_undo",
+    "args": "p_company_id uuid, p_opening_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "opening_stock_validate",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "price_list_upsert",
+    "args": "p_company_id uuid, p_price_list jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_balance_sheet",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -175,6 +259,18 @@
   },
   {
     "name": "report_cash_movement",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_count_differences",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_expiry",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
@@ -192,6 +288,12 @@
     "security_definer": true
   },
   {
+    "name": "report_goods_in_transit",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_income_statement",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -199,6 +301,42 @@
   },
   {
     "name": "report_interbranch",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_item_card",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_low_stock",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_negative_stock",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_slow_moving",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_stock_balances",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_stock_valuation",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
@@ -216,8 +354,104 @@
     "security_definer": true
   },
   {
+    "name": "report_write_offs",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "role_override_set",
     "args": "p_company_id uuid, p_role text, p_permission text, p_granted boolean",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "scale_barcode_parse",
+    "args": "p_company_id uuid, p_barcode text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_adjustment_cancel",
+    "args": "p_company_id uuid, p_adjustment_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_adjustment_post",
+    "args": "p_company_id uuid, p_adjustment_id uuid, p_approval jsonb, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_adjustment_reverse",
+    "args": "p_company_id uuid, p_adjustment_id uuid, p_reason text, p_approval jsonb, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_adjustment_save_draft",
+    "args": "p_company_id uuid, p_adjustment jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_count_cancel",
+    "args": "p_company_id uuid, p_count_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_count_post",
+    "args": "p_company_id uuid, p_count_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_count_record",
+    "args": "p_company_id uuid, p_count_id uuid, p_lines jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_count_start",
+    "args": "p_company_id uuid, p_warehouse_id uuid, p_scope jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_count_submit",
+    "args": "p_company_id uuid, p_count_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_transfer_cancel",
+    "args": "p_company_id uuid, p_transfer_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_transfer_destinations",
+    "args": "p_company_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_transfer_receive",
+    "args": "p_company_id uuid, p_transfer_id uuid, p_lines jsonb, p_approval jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_transfer_save_draft",
+    "args": "p_company_id uuid, p_transfer jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_transfer_send",
+    "args": "p_company_id uuid, p_transfer_id uuid",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -242,6 +476,12 @@
   {
     "name": "terminal_revoke",
     "args": "p_company_id uuid, p_terminal_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "unit_upsert",
+    "args": "p_company_id uuid, p_unit jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

@@ -31,4 +31,9 @@ describe("messages", () => {
       expect(ar.roles).toHaveProperty(role);
     }
   });
+
+  it("one wording for one rule: the quantity field's whole-number message is the server's fraction_not_allowed (minor 13)", () => {
+    expect(ar.ui.quantity.whole).toBe(ar.errors.field.fraction_not_allowed);
+    expect(en.ui.quantity.whole).toBe(en.errors.field.fraction_not_allowed);
+  });
 });

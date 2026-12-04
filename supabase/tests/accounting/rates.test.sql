@@ -230,7 +230,9 @@ begin
   return next is(private.current_rate(v_c, 'USD', clock_timestamp()), 2650::numeric, 'another company''s rate does not leak');
 
   -- age in whole minutes since the rate in force
-  return next ok(private.rate_age_minutes(v_c, 'USD', clock_timestamp()) between 59 and 61, 'age is about 60 minutes');
+  -- final fix wave: measured at v_t0 + 3 h (= now(), the transaction start), not at clock_timestamp(): in the one-transaction suite the clock
+  -- is minutes past now(), so the age grew with the suite's elapsed time (failed once in 5 local runs at 62 minutes)
+  return next is(private.rate_age_minutes(v_c, 'USD', v_t0 + interval '3 hours'), 60, 'age is 60 minutes');
   return next ok(private.rate_age_minutes(v_c, 'USD', v_t0 + interval '2 hours 30 minutes') = 30, 'age at a given instant');
   return next is(private.rate_age_minutes(v_c, 'USD', v_t0 + interval '1 hour'), 60, 'age relative to p_at uses the rate in force then');
 

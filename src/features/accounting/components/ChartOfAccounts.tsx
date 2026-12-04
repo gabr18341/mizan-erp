@@ -102,6 +102,9 @@ export function ChartOfAccounts({
                             {t("system")}
                           </span>
                         ) : null}
+                        {x.isControl ? (
+                          <span className="mz-lock" title={t("controlHint")} data-testid={`control-tag-${x.code}`}>{t("control")}</span>
+                        ) : null}
                         {!x.isActive ? <StatusBadge tone="cancelled">{t("inactive")}</StatusBadge> : null}
                       </span>
                     </td>
@@ -114,7 +117,7 @@ export function ChartOfAccounts({
                             {t("rename")}
                             <span className="mz-sr"> {x.code}</span>
                           </Button>
-                          {x.isActive && !x.systemKey ? (
+                          {x.isActive && !x.systemKey && !x.isControl ? (
                             <Button variant="ghost" onClick={() => { setNotice(null); setDeactivating(x); }}>
                               {t("deactivate")}
                               <span className="mz-sr"> {x.code}</span>
@@ -327,6 +330,7 @@ function RenameDialog({ companyId, account, onClose, onSaved }: {
         <form key={account.id} onSubmit={onSubmit} className="mz-stack">
           {form.error ? <Banner tone="error">{form.error}</Banner> : null}
           {account.systemKey ? <Banner tone="info">{t("systemHint")}</Banner> : null}
+          {account.isControl ? <Banner tone="info">{t("controlHint")}</Banner> : null}
           <Field label={t("nameAr")} name="nameAr" required maxLength={120} defaultValue={account.nameAr} error={form.fields.nameAr} />
           <Field label={`${t("nameEn")} (${c("optional")})`} name="nameEn" maxLength={120} dir="ltr" defaultValue={account.nameEn ?? ""} error={form.fields.nameEn} />
           <div className="mz-row">

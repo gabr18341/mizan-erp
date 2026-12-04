@@ -55,9 +55,12 @@ test('unknown applied name throws', () => {
 });
 
 test('escapes pattern', () => {
-  const root = fixture({ 'supabase/migrations/.gitkeep': '' });
-  const b = buildBundle({ root, pattern: "^test_o'k" });
-  assert.ok(b.includes(`runtests('tests'::name, '^test_o''k')`));
+  const root = fixture({
+    'supabase/migrations/.gitkeep': '',
+    'supabase/tests/a.test.sql': "create or replace function tests.test_o() returns setof text language sql as $$ select 1 $$;\n",
+  });
+  const b = buildBundle({ root, pattern: "^test_o|'k" });
+  assert.ok(b.includes(`runtests('tests'::name, '^test_o|''k')`));
 });
 
 test('rejects transaction control in files', () => {
@@ -109,10 +112,21 @@ test('assumeApplied: no migration is pending, even one missing from .applied; .a
 
 test('--assume-applied flag on the CLI (no value) leaves other options working', async () => {
   const { execFileSync } = await import('node:child_process');
-  const root = fixture({ 'supabase/migrations/20261201000001_a.sql': 'select 1;\n' });
+  const root = fixture({
+    'supabase/migrations/20261201000001_a.sql': 'select 1;\n',
+    'supabase/tests/a.test.sql': 'create or replace function tests.test_x() returns setof text language sql as $$ select 1 $$;\n',
+  });
   const out = path.join(root, 'out.sql');
   const script = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'db-test-bundle.mjs');
   const msg = execFileSync('node', [script, '--root', root, '--assume-applied', '--out', out, '--pattern', '^test_x'], { encoding: 'utf8' });
   assert.match(msg, /0 pending migrations/);
   assert.ok(fs.readFileSync(out, 'utf8').includes("'^test_x'"));
+});
+
+test('a --pattern that matches no test function is refused (it would print 1..0)', () => {
+  const root = fixture({
+    'supabase/tests/a.test.sql': 'create or replace function tests.test_ctl_01_x() returns setof text language sql as $$ select 1 $$;\n',
+  });
+  assert.throws(() => buildBundle({ root, pattern: 'control_accounts' }), /matches no test function/);
+  assert.doesNotThrow(() => buildBundle({ root, pattern: 'test_ctl' }));
 });

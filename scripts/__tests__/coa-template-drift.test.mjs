@@ -1,5 +1,6 @@
 // Drift guard: the owner-approved chart (docs/accounting/chart-of-accounts.csv) and the SQL template rows in
-// migration 20261215000001 must be identical. No database needed.
+// migration 20261215000001 must be identical (is_control: the update in 20261218000002; is_cost_sensitive: the update in
+// 20261218000005). No database needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,6 +10,8 @@ const root = new URL('../../', import.meta.url);
 const read = (p) => readFileSync(fileURLToPath(new URL(p, root)), 'utf8');
 
 const FIELDS = ['code', 'parent_code', 'name_ar', 'name_en', 'type', 'is_group', 'normal_balance', 'system_key'];
+const CONTROL_MIGRATION = 'supabase/migrations/20261218000002_acc_control_accounts.sql';
+const COST_MIGRATION = 'supabase/migrations/20261218000005_acc_cost_confidentiality.sql';
 const EXPECTED_KEYS = [
   'cash', 'bank_default', 'ar', 'ap', 'inventory', 'cogs', 'sales', 'sales_returns', 'sales_discount', 'tax_output',
   'tax_input', 'fx_gain', 'fx_loss', 'rounding', 'cash_over_short', 'inventory_loss', 'inventory_adjust',
@@ -20,7 +23,7 @@ const EXPECTED_KEYS = [
 function parseCsv(text) {
   const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
   const header = lines[0].split(',');
-  assert.deepEqual(header, ['activity', 'code', 'parent_code', 'name_ar', 'name_en', 'type', 'is_group', 'normal_balance', 'system_key', 'source']);
+  assert.deepEqual(header, ['activity', 'code', 'parent_code', 'name_ar', 'name_en', 'type', 'is_group', 'normal_balance', 'system_key', 'source', 'is_control', 'is_cost_sensitive']);
   return lines.slice(1).map((l, i) => {
     assert.ok(!l.includes('"'), `CSV row ${i + 2} uses quotes; extend the parser`);
     const f = l.split(',');
@@ -86,6 +89,16 @@ function sqlTemplates() {
       byAct.wholesale.push(...byAct.supermarket.map((r) => ({ ...r })));
     }
   }
+  // T003 Task CA: the control flag is set by one update naming the codes (1133 exists in the wholesale template only)
+  const upd = /update private\.coa_templates set is_control = true where code in \(([^)]*)\);/.exec(read(CONTROL_MIGRATION));
+  assert.ok(upd, 'is_control update of the template not found');
+  const ctl = new Set([...upd[1].matchAll(/'([0-9]+)'/g)].map((x) => x[1]));
+  for (const act of Object.keys(byAct)) for (const r of byAct[act]) r.is_control = ctl.has(r.code);
+  // T003 Task CC: the cost-sensitive flag is set by one update naming the five system keys
+  const cost = /update private\.coa_templates set is_cost_sensitive = true\s+where system_key in \(([^)]*)\);/.exec(read(COST_MIGRATION));
+  assert.ok(cost, 'is_cost_sensitive update of the template not found');
+  const costKeys = new Set([...cost[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]));
+  for (const act of Object.keys(byAct)) for (const r of byAct[act]) r.is_cost_sensitive = r.system_key !== null && costKeys.has(r.system_key);
   return byAct;
 }
 
@@ -101,7 +114,11 @@ function csvTemplates() {
       is_group: r.is_group === 'true',
       normal_balance: r.normal_balance,
       system_key: r.system_key === '' ? null : r.system_key,
+      is_control: r.is_control === 'true',
+      is_cost_sensitive: r.is_cost_sensitive === 'true',
     };
+    assert.ok(['true', 'false'].includes(r.is_control), `bad is_control for ${r.code}`);
+    assert.ok(['true', 'false'].includes(r.is_cost_sensitive), `bad is_cost_sensitive for ${r.code}`);
     assert.ok(['true', 'false'].includes(r.is_group), `bad is_group for ${r.code}`);
     assert.ok(r.activity === 'all' || r.activity === 'wholesale', `bad activity for ${r.code}`);
     if (r.activity === 'all') byAct.supermarket.push(row);
@@ -121,7 +138,7 @@ test('CSV has 125 rows: 123 shared + 2 wholesale-only', () => {
 });
 
 for (const act of ['supermarket', 'wholesale']) {
-  test(`${act}: migration template rows equal the CSV row for row (all 8 fields)`, () => {
+  test(`${act}: migration template rows equal the CSV row for row (all 8 fields + the two flags)`, () => {
     const sql = byCode(sqlTemplates()[act]);
     const csv = byCode(csvTemplates()[act]);
     assert.equal(sql.length, csv.length);
@@ -170,4 +187,68 @@ test('every CSV row obeys the code rule: digits only, parent code + exactly one 
 test('the accounts.code table check is digits only', () => {
   const sql = read('supabase/migrations/20261215000001_acc_accounts_mappings.sql');
   assert.ok(sql.includes("check (code ~ '^[0-9]{1,20}$')"));
+});
+
+test('control accounts: exactly 1131, 1141, 2111 (all) and 1133 (wholesale); leaves; the keys inventory / ar / ap', () => {
+  const t = sqlTemplates();
+  const codes = (rows) => rows.filter((r) => r.is_control).map((r) => r.code).sort();
+  assert.deepEqual(codes(t.supermarket), ['1131', '1141', '2111']);
+  assert.deepEqual(codes(t.wholesale), ['1131', '1133', '1141', '2111']);
+  for (const r of t.wholesale.filter((x) => x.is_control)) assert.equal(r.is_group, false, `${r.code}: a control account is a leaf`);
+  const keys = t.supermarket.filter((r) => r.is_control).map((r) => r.system_key).sort();
+  assert.deepEqual(keys, ['ap', 'ar', 'inventory']);
+});
+
+for (const [name, startsWith, min] of [['BACKFILL', 'update public.accounts a', 2], ['GUARD', 'do $$', 1]]) {
+  test(`the pgTAP test runs the same statement as the migration (between the ${name} T003-CA markers)`, () => {
+    const block = (text) => {
+      const m = new RegExp(`-- ==== BEGIN ${name} T003-CA ====\\n([\\s\\S]*?)-- ==== END ${name} T003-CA ====`, 'g');
+      return [...text.matchAll(m)].map((x) => x[1].split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+    };
+    const mig = block(read(CONTROL_MIGRATION));
+    assert.equal(mig.length, 1);
+    assert.ok(mig[0].startsWith(startsWith));
+    const tap = block(read('supabase/tests/accounting/control_accounts.test.sql'));
+    assert.ok(tap.length >= min, `the test runs the statement ${min} time(s)`);
+    for (const b of tap) assert.equal(b, mig[0]);
+  });
+}
+
+test('cost-sensitive accounts: exactly the accounts of the five cost keys (1141, 1142, 5111, 5113, 5114), leaves, in both charts', () => {
+  const t = sqlTemplates();
+  for (const act of ['supermarket', 'wholesale']) {
+    const rows = t[act].filter((r) => r.is_cost_sensitive);
+    assert.deepEqual(rows.map((r) => r.code).sort(), ['1141', '1142', '5111', '5113', '5114'], act);
+    assert.deepEqual(rows.map((r) => r.system_key).sort(), ['cogs', 'goods_in_transit', 'inventory', 'inventory_adjust', 'inventory_loss'], act);
+    for (const r of rows) assert.equal(r.is_group, false, `${r.code}: a cost-sensitive account is a leaf`);
+  }
+});
+
+test('the pgTAP test runs the same backfill statement as the migration (between the BACKFILL T003-CC markers)', () => {
+  const block = (text) => {
+    const m = /-- ==== BEGIN BACKFILL T003-CC ====\n([\s\S]*?)-- ==== END BACKFILL T003-CC ====/g;
+    return [...text.matchAll(m)].map((x) => x[1].split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+  };
+  const mig = block(read(COST_MIGRATION));
+  assert.equal(mig.length, 1);
+  assert.ok(mig[0].startsWith('update public.accounts a'));
+  const tap = block(read('supabase/tests/accounting/cost_confidentiality.test.sql'));
+  assert.ok(tap.length >= 2, 'the test runs the statement twice');
+  for (const b of tap) assert.equal(b, mig[0]);
+  // the statement names the same five keys as the template update
+  const keys = [...mig[0].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+  assert.deepEqual([...new Set(keys)].sort(), ['cogs', 'goods_in_transit', 'inventory', 'inventory_adjust', 'inventory_loss']);
+});
+
+test('the pgTAP test runs the same guard statement as the migration (between the GUARD T003-CC markers)', () => {
+  const block = (text) => {
+    const m = /-- ==== BEGIN GUARD T003-CC ====\n([\s\S]*?)-- ==== END GUARD T003-CC ====/g;
+    return [...text.matchAll(m)].map((x) => x[1].split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+  };
+  const mig = block(read(COST_MIGRATION));
+  assert.equal(mig.length, 1);
+  assert.ok(mig[0].startsWith('do $$'));
+  const tap = block(read('supabase/tests/accounting/cost_confidentiality.test.sql'));
+  assert.equal(tap.length, 1);
+  assert.equal(tap[0], mig[0]);
 });

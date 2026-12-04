@@ -53,6 +53,8 @@ describe(".github/workflows/ci.yml", () => {
     expect(at(/seed-t001\.sql/)).toBeGreaterThan(at(/supabase start/));
     expect(at(/assert\.sql/)).toBeGreaterThan(at(/seed-t001\.sql/));
     expect(runs).toMatch(/20261215000008_acc_backfill_existing_companies\.sql/);
+    expect(runs).toMatch(/BEGIN BACKFILL T003-1/);
+    expect(runs).toMatch(/20261218000001_inv_catalog\.sql/);
     expect(runs).toMatch(/ON_ERROR_STOP=1/);
   });
 

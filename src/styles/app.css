@@ -166,3 +166,264 @@ textarea.mz-field__input { min-height: 88px; }
 }
 .mz-tag { font-size: 12px; font-weight: 500; color: var(--gold-ink); background: var(--sand); padding: 0 6px; border-radius: var(--radius-sm); white-space: nowrap; }
 .mz-table tr.is-mismatch td { background: var(--danger-tint); }
+
+/* ---------- Inventory catalog (T003 Task 9a) ---------- */
+/* A table that becomes a list of cards on a phone: one row = one card, the cell's data-label names each value. */
+@media (max-width: 1023px) {
+  .mz-table--cards, .mz-table--cards tbody, .mz-table--cards tr, .mz-table--cards td { display: block; }
+  .mz-table--cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mz-table--cards tr { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); }
+  .mz-table--cards td { padding: 3px 0; border: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+  .mz-table--cards td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; flex: none; }
+  .mz-table--cards td.mz-col-name { font-weight: 600; min-width: 0; }
+  .mz-table--cards td.mz-col-name::before { content: none; }
+  .mz-table--cards td.mz-actions-cell { justify-content: flex-start; }
+  /* an editable card: the box takes the room its label leaves, so a chosen batch or a placeholder is not cut (T003 9b fix round 1) */
+  /* (a box too wide to sit beside its label moves under it and takes the whole line) */
+  .mz-table--cards.mz-table--edit td[data-label] { flex-wrap: wrap; }
+  .mz-table--cards.mz-table--edit td[data-label] > div { flex: 1 0 auto; max-width: 100%; }
+}
+.mz-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.mz-results .mz-chips > li { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); }
+.mz-results .mz-chips > li > span:first-child::after { content: " —"; }
+.mz-chip { display: inline-flex; align-items: center; gap: var(--space-2); border: 1px solid var(--edge); background: var(--paper); padding-inline-start: var(--space-3); min-height: 36px; }
+.mz-chip button { min-width: 36px; min-height: 36px; border: 0; background: transparent; color: var(--danger); cursor: pointer; font: inherit; }
+.mz-table tr.is-bad td { background: var(--danger-tint); }
+.mz-table td.mz-cell-bad { color: var(--danger); font-weight: 500; }
+.mz-unit-box { border: 1px solid var(--rule); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.mz-results { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); background: var(--paper); }
+.mz-results > li { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); display: flex; flex-direction: column; gap: var(--space-1); }
+.mz-results > li:last-child { border-block-end: 0; }
+.mz-tree-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding-block: var(--space-2); border-block-end: 1px solid var(--rule); }
+
+/* T003 Task 9a fix round 1 */
+.mz-price-input { min-width: 96px; }
+/* invalid price cell (CellInput only: the other fields keep their existing error look) */
+.mz-price-input[aria-invalid="true"] { border-color: var(--danger); outline: 1px solid var(--danger); }
+.mz-file-native { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.mz-file-native:focus-visible + .mz-btn { outline: 2px solid var(--nile-link); outline-offset: 2px; }
+label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
+
+/* Barcode labels (T003 Task 9a fix round 1): millimetres on the sheet, the same on screen and on paper */
+.mz-label-sheet { display: flex; flex-direction: column; gap: var(--space-4); align-items: flex-start; }
+.mz-label-page { position: relative; background: #fff; border: 1px solid var(--rule); break-after: page; overflow: hidden; flex: none; }
+.mz-label { position: absolute; box-sizing: border-box; padding: 1.5mm 2mm; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; color: #000; background: #fff; outline: 0.1mm dashed #ccc; }
+.mz-label__name { font-size: 10pt; font-weight: 700; line-height: 1.15; max-height: 2.4em; overflow: hidden; }
+.mz-label__row { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; font-size: 9pt; }
+.mz-label__price { font-weight: 700; font-size: 11pt; }
+.mz-label__bars { width: 100%; height: 38%; min-height: 8mm; }
+.mz-label__code { font-size: 8pt; text-align: center; font-family: var(--font-mono, monospace); letter-spacing: .05em; }
+.mz-label--small .mz-label__name { font-size: 8pt; }
+.mz-label--small .mz-label__price { font-size: 9pt; }
+.mz-label--small .mz-label__row { font-size: 7pt; }
+.mz-label--small .mz-label__code { font-size: 6.5pt; }
+.mz-label-preview { overflow: auto; max-width: 100%; border: 1px solid var(--rule); background: var(--sand); padding: var(--space-3); }
+@media (max-width: 760px) { .mz-label-preview .mz-label-sheet { zoom: .42; } }
+/* Printing labels (C3-1). The labels page puts .mz-print-labels on <html> while it is mounted (LabelSheet printable), so these rules
+   never reach another page and need no :has(). The show rules (0,2,1) outrank the hide rule (0,1,2) for the sheet and all it holds. */
+@media print {
+  html.mz-print-labels body * { visibility: hidden; }
+  html.mz-print-labels .mz-label-sheet, html.mz-print-labels .mz-label-sheet * { visibility: visible; }
+  html.mz-print-labels .mz-label-sheet { position: absolute; inset: 0 auto auto 0; display: block; gap: 0; zoom: 1 !important; }
+  .mz-label-preview { border: 0; padding: 0; overflow: visible; background: none; }
+  .mz-label-page { border: 0; margin: 0; }
+  .mz-label-page:last-child { break-after: auto; }
+  .mz-label { outline: 0; }
+}
+
+/* Fieldset reset used by the shared Fieldset / RadioGroup components */
+.mz-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+
+/* ---- shared components added in fix round 2 (T003 9a) ---- */
+.mz-banner--success { background: var(--tint); color: var(--nile); border-color: var(--nile-link); }
+.mz-banner--success::before { content: "\2713"; font-weight: 700; margin-inline-end: var(--space-2); }
+
+/* DataTable totals and row errors. The footer has its own class (m3-1): one rule for th and td, the same 1px ink line as the
+   accounting reports' totals, and it outranks both .mz-table th and .mz-table tfoot td of components.css. */
+.mz-table__foot .mz-table__total th, .mz-table__foot .mz-table__total td { border-block-start: 1px solid var(--ink); border-block-end: 0; font-weight: 600; color: inherit; }
+/* m4-7: in collapsed borders the row above wins a same-width border conflict (an error row's light bottom line would hide the totals
+   line), so the ink line is also drawn inside the cell. */
+.mz-table__foot .mz-table__total th, .mz-table__foot .mz-table__total td { box-shadow: inset 0 1px 0 var(--ink); }
+.mz-table__foot .mz-table__total th { text-align: start; }
+.mz-table__error td { color: var(--danger); background: var(--danger-tint); font-size: 13px; }
+/* on a phone (the same 1023px breakpoint as the cards) the footer is one more full-width card */
+@media (max-width: 1023px) {
+  .mz-table--cards .mz-table__foot, .mz-table--cards .mz-table__total, .mz-table--cards .mz-table__total th, .mz-table--cards .mz-table__total td { display: block; }
+  .mz-table--cards .mz-table__total { padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--ink); }
+  .mz-table--cards .mz-table__foot .mz-table__total td { padding: 3px 0; border: 0; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+  .mz-table--cards .mz-table__total td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; font-weight: 400; flex: none; }
+  .mz-table--cards .mz-table__foot .mz-table__total th { border: 0; padding: 3px 0; }
+  .mz-table--cards .mz-table__foot .mz-table__total th, .mz-table--cards .mz-table__foot .mz-table__total td { box-shadow: none; }
+  .mz-table--cards tr.mz-table__error { padding-block: var(--space-2); }
+}
+@media (max-width: 760px) {
+  .mz-table--cards .mz-price-input { min-width: 0; width: 100%; }
+}
+
+/* Switch and cell checkbox */
+/* the input lies over the track (same static place, above it) and takes the pointer; the track only paints */
+.mz-switch { position: relative; display: inline-flex; align-items: center; gap: var(--space-3); min-height: 44px; cursor: pointer; }
+.mz-switch input { position: absolute; z-index: 1; opacity: 0; width: 44px; height: 24px; margin: 0; cursor: pointer; }
+.mz-switch__track { pointer-events: none; position: relative; flex: none; width: 44px; height: 24px; border: 1px solid var(--edge); background: var(--paper); border-radius: 12px; }
+.mz-switch__track::after { content: ""; position: absolute; inset-block-start: 2px; inset-inline-start: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); }
+.mz-switch input:checked + .mz-switch__track { background: var(--tint); border-color: var(--nile-link); }
+.mz-switch input:checked + .mz-switch__track::after { inset-inline-start: 22px; background: var(--nile-link); }
+.mz-switch input:focus-visible + .mz-switch__track { box-shadow: var(--shadow-focus); }
+.mz-switch input:disabled + .mz-switch__track { opacity: .5; }
+.mz-switch input:disabled { cursor: not-allowed; }
+.mz-switch input[aria-busy="true"], .mz-cell-check[aria-busy="true"] { cursor: progress; }
+.mz-switch input[aria-busy="true"] + .mz-switch__track { opacity: .7; }
+.mz-cell-check { width: 22px; height: 22px; accent-color: var(--nile-link); }
+
+/* Item picker (combobox) */
+.mz-combo { position: relative; }
+.mz-combo__list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--edge); background: var(--paper); max-height: 280px; overflow-y: auto; }
+.mz-combo__option { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); min-height: 44px; border-block-end: 1px solid var(--rule); cursor: pointer; }
+.mz-combo__option:last-child { border-block-end: 0; }
+.mz-combo__option.is-active, .mz-combo__option:hover { background: var(--tint); }
+.mz-combo__status { padding: var(--space-3) var(--space-4); border: 1px solid var(--rule); background: var(--paper); }
+
+/* Quantity with unit */
+.mz-qty__row { display: flex; gap: var(--space-2); align-items: stretch; }
+.mz-qty__row > .mz-field__input:first-child { flex: 1 1 auto; min-width: 0; }
+.mz-qty__unit { flex: 0 0 auto; width: auto; min-width: 110px; }
+.mz-qty__name { align-self: center; color: var(--muted); white-space: nowrap; }
+
+/* Date field (C3-2): the typed day/month/year field and the calendar button. The native date input lies over the button, invisible:
+   a tap opens the platform's own picker (iOS, Android); a keyboard user presses the button, which calls showPicker(). */
+.mz-date__row { position: relative; display: flex; gap: var(--space-2); align-items: stretch; }
+.mz-date__row > .mz-field__input { flex: 1 1 auto; min-width: 0; }
+.mz-date__pick { flex: none; width: 48px; justify-content: center; padding: 0; }
+.mz-date__native { position: absolute; inset-block: 0; inset-inline-end: 0; width: 48px; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+.mz-date__native:disabled { cursor: not-allowed; }
+
+/* ---- shared components added for the stock documents (T003 9b) ---- */
+/* Tabs: views of a list as links; the current one is underlined and bold, not only coloured */
+.mz-tabs { display: flex; gap: var(--space-1); overflow-x: auto; border-block-end: 1px solid var(--rule); scrollbar-width: thin; }
+.mz-tabs__tab { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-4); color: var(--muted); text-decoration: none; white-space: nowrap; border-block-end: 3px solid transparent; }
+.mz-tabs__tab:hover { color: var(--ink); }
+.mz-tabs__tab:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-tabs__tab.is-active { color: var(--ink); font-weight: 700; border-block-end-color: var(--nile-link); }
+.mz-tabs__count { min-width: 22px; padding: 0 6px; border: 1px solid var(--edge); border-radius: 11px; font-size: 12px; text-align: center; color: var(--ink); }
+
+/* Document header: number + status, facts, the steps so far */
+.mz-doc-head { display: flex; flex-direction: column; gap: var(--space-3); }
+.mz-doc-head__title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.mz-doc-head__title .mz-h-page { margin: 0; overflow-wrap: anywhere; }
+.mz-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.mz-timeline__step { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--rule); }
+.mz-timeline__label { font-weight: 600; }
+.mz-timeline__who, .mz-timeline__when { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .mz-timeline { flex-direction: column; }
+}
+
+/* DataTable editable (T003 9b, R48). Widths sit on the box inside the cell (its div), in rem, never on the cell:
+   min-width on a table cell is undefined in CSS, and CI's Chrome 158 drew such cells 24px narrower than Chrome 153.
+   Each floor is the room its control needs plus 40px (a 32px margin for a browser that draws controls wider, and 8px of slack),
+   so a box stays readable with the table at its minimum width. A table is a grid only from the width where its floors leave
+   at least 40px of spare width (`gridFrom`: md 1024, lg 1280, xl 1440), cards below it. e2e/editable-widths.spec.ts measures both. */
+@media (min-width: 761px) {
+  .mz-table--edit td { vertical-align: top; }
+}
+@media (min-width: 1024px) {
+  .mz-table--edit td, .mz-table--edit th { padding-inline: var(--space-2); min-width: 0; }
+  .mz-table--edit td.mz-actions-cell, .mz-table--edit th.mz-actions-cell { padding-inline: 0; }
+  .mz-table--edit td:not(.mz-actions-cell) > div { min-width: 7.5rem; }
+  .mz-table--edit td.mz-col-name > div { min-width: 8.75rem; }
+  .mz-table--edit td .mz-field { min-width: 100%; }
+  .mz-table--edit td.mz-col--s > div { min-width: 7.5rem; }    /* a text or number box: «1500.5» */
+  .mz-table--edit td.mz-col--m > div { min-width: 9rem; }      /* a short select (a code) */
+  .mz-table--edit td.mz-col--l > div { min-width: 11.5rem; }   /* a select with words, or a number with its unit name */
+  .mz-table--edit td.mz-col--xl > div { min-width: 18.25rem; } /* the batch select: number · expiry */
+  .mz-table--edit td.mz-col--date > div { min-width: 13.5rem; } /* a date box and its picker button */
+  .mz-table--edit td.mz-col--qty > div { min-width: 9rem; }    /* a quantity over its unit select */
+  /* a quantity with a unit select is stacked in a grid: each control gets the column's full width */
+  .mz-table--edit .mz-qty__row--units { flex-direction: column; }
+  .mz-table--edit .mz-qty__row--units > .mz-qty__unit { min-width: 0; width: 100%; }
+  .mz-table--grid-md td.mz-col-mobile, .mz-table--grid-md th.mz-col-mobile { display: none; }
+}
+@media (min-width: 1280px) {
+  .mz-table--grid-lg td.mz-col-mobile, .mz-table--grid-lg th.mz-col-mobile { display: none; }
+}
+@media (min-width: 1440px) {
+  .mz-table--grid-xl td.mz-col-mobile, .mz-table--grid-xl th.mz-col-mobile { display: none; }
+}
+@media (min-width: 1024px) {
+  .mz-table:not(.mz-table--edit) td.mz-col-mobile, .mz-table:not(.mz-table--edit) th.mz-col-mobile { display: none; }
+}
+/* Small phones (360px): an editable card gives its boxes 16px more (the batch option «LB-2611 · تنتهي 31/03/2027» fits). */
+@media (max-width: 400px) { .mz-table--cards.mz-table--edit tr { padding-inline: var(--space-2); } }
+/* Cards up to the grid's width (the phone's rules): lg tables below 1280px, xl tables below 1440px. */
+/* A wide table's card from 1024 lays its fields out in columns, label over field, so a row is not a tall single column (opening). */
+@media (min-width: 1024px) and (max-width: 1439px) {
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: var(--space-2) var(--space-4); align-items: end; }
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: var(--space-1); }
+  /* the card's heading takes the first line but its last column, where «×» sits: away from the calendar button (round 4); its 44px
+     target reaches into the card's padding and the gap below, so the heading line keeps its height */
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td.mz-col-name { grid-column: 1 / -2; }
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td.mz-actions-cell { grid-row: 1; grid-column: -2 / -1; justify-self: end; align-items: flex-end; margin-block: calc(-1 * var(--space-3)) calc(-1 * var(--space-2)); }
+  /* each box takes its column's width: the date floor (13.5rem) poked 14px out of a 12rem column at 1024 (round 4) */
+  .mz-table--cards.mz-table--grid-xl tr:not(.mz-table__error) > td > div { min-width: 0; }
+  /* an error row is tinted as one card, not cell by cell with the gaps between them */
+  .mz-table--cards.mz-table--grid-xl tr.is-bad:not(.mz-table__error) { background: var(--danger-tint); }
+  .mz-table--cards.mz-table--grid-xl tr.is-bad:not(.mz-table__error) > td { background: transparent; }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .mz-table--cards.mz-table--grid-lg, .mz-table--cards.mz-table--grid-lg tbody, .mz-table--cards.mz-table--grid-lg tr, .mz-table--cards.mz-table--grid-lg td { display: block; }
+  .mz-table--cards.mz-table--grid-lg thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mz-table--cards.mz-table--grid-lg tr { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); }
+  .mz-table--cards.mz-table--grid-lg td { padding: 3px 0; border: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-3); min-width: 0; }
+  .mz-table--cards.mz-table--grid-lg td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; flex: none; }
+  .mz-table--cards.mz-table--grid-lg td.mz-col-name { font-weight: 600; }
+  .mz-table--cards.mz-table--grid-lg td.mz-col-name::before { content: none; }
+  .mz-table--cards.mz-table--grid-lg td.mz-actions-cell { justify-content: flex-start; }
+  .mz-table--cards.mz-table--grid-lg td[data-label] > div { flex: 1 0 auto; max-width: 100%; }
+  .mz-table--cards.mz-table--grid-lg td.mz-col-mobile { display: flex; }
+  .mz-table--cards.mz-table--grid-xl, .mz-table--cards.mz-table--grid-xl tbody, .mz-table--cards.mz-table--grid-xl tr, .mz-table--cards.mz-table--grid-xl td { display: block; }
+  .mz-table--cards.mz-table--grid-xl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mz-table--cards.mz-table--grid-xl tr { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); }
+  .mz-table--cards.mz-table--grid-xl td { padding: 3px 0; border: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-3); min-width: 0; }
+  .mz-table--cards.mz-table--grid-xl td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; flex: none; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-name { font-weight: 600; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-name::before { content: none; }
+  .mz-table--cards.mz-table--grid-xl td.mz-actions-cell { justify-content: flex-start; }
+  .mz-table--cards.mz-table--grid-xl td[data-label] > div { flex: 1 0 auto; max-width: 100%; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-mobile { display: flex; }
+}
+@media (min-width: 1280px) and (max-width: 1439px) {
+  .mz-table--cards.mz-table--grid-xl, .mz-table--cards.mz-table--grid-xl tbody, .mz-table--cards.mz-table--grid-xl tr, .mz-table--cards.mz-table--grid-xl td { display: block; }
+  .mz-table--cards.mz-table--grid-xl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mz-table--cards.mz-table--grid-xl tr { padding: var(--space-3) var(--space-4); border-block-end: 1px solid var(--rule); }
+  .mz-table--cards.mz-table--grid-xl td { padding: 3px 0; border: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-3); min-width: 0; }
+  .mz-table--cards.mz-table--grid-xl td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 13px; flex: none; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-name { font-weight: 600; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-name::before { content: none; }
+  .mz-table--cards.mz-table--grid-xl td.mz-actions-cell { justify-content: flex-start; }
+  .mz-table--cards.mz-table--grid-xl td[data-label] > div { flex: 1 0 auto; max-width: 100%; }
+  .mz-table--cards.mz-table--grid-xl td.mz-col-mobile { display: flex; }
+}
+
+/* LiveStatus (T003 9b fix round 4): always in the page; while empty it is out of the flow (no gap in a stack) but stays in the
+   accessibility tree, so the text put into it is announced once. */
+.mz-live { margin: 0; }
+.mz-live:empty { position: absolute; }
+
+/* ---- report print (T003 9c): the print header of a report; the scope class is on <html> only while a report page is shown ---- */
+.mz-print-only { display: none; }
+@media print {
+  .mz-print-only { display: block; margin-block-end: 6mm; }
+  html.mz-print-report .mz-print-only { border-block-end: 1px solid #000; padding-block-end: 3mm; }
+  html.mz-print-report .mz-table-wrap { overflow: visible; }
+  html.mz-print-report .mz-table { font-size: 10pt; }
+}
+@media print {
+  /* a printed report: the shell's banners stay on screen; tables print as tables (the page is narrower than the card breakpoint) */
+  html.mz-print-report .mz-main > .mz-stack > .mz-banner { display: none; }
+  html.mz-print-report .mz-table--cards { display: table; width: 100%; }
+  html.mz-print-report .mz-table--cards thead { display: table-header-group; position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
+  html.mz-print-report .mz-table--cards tbody { display: table-row-group; }
+  html.mz-print-report .mz-table--cards tr { display: table-row; padding: 0; }
+  html.mz-print-report .mz-table--cards td { display: table-cell; padding: 3px 6px; border-block-end: 1px solid #999; }
+  html.mz-print-report .mz-table--cards td[data-label]::before { content: none; }
+}

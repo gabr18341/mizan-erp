@@ -3,6 +3,11 @@ import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import boundaries from "eslint-plugin-boundaries";
 import jsxA11y from "eslint-plugin-jsx-a11y";
+import { readFileSync } from "node:fs";
+
+// Files that predate the shared-component rule (see the rule below). Only ever remove lines from this file.
+const RAW = "button|input|select|textarea|table|thead|tbody|tfoot|tr|th|td|dialog|form|label|fieldset|legend|style";
+const legacyUiFiles = JSON.parse(readFileSync(new URL("./eslint-legacy-ui-files.json", import.meta.url), "utf8")).map((f) => f.replace(/[[\]]/g, "\\$&"));
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -28,7 +33,7 @@ const eslintConfig = defineConfig([
         // Browser-side Supabase Auth calls (client-only). The one place a component reaches Supabase, through the hook-like
         // module, never through a repository.
         { type: "browser-auth", pattern: "src/lib/auth/**", mode: "file" },
-        { type: "shared", pattern: ["src/lib/actions/**", "src/lib/money/**", "src/types/**"], mode: "file" },
+        { type: "shared", pattern: ["src/lib/actions/**", "src/lib/money/**", "src/lib/inventory/**", "src/lib/branch/**", "src/types/**"], mode: "file" },
       ],
     },
     rules: {
@@ -63,6 +68,56 @@ const eslintConfig = defineConfig([
           patterns: [
             { group: ["@supabase/*"], message: "Only the Repository layer (lib/supabase, features/*/repository.ts) may import Supabase (TRD 08)." },
           ],
+        },
+      ],
+    },
+  },
+  // Standing rule (owner, 2026-12-03; docs/trd/05-frontend.md): screens are composed from the shared components in
+  // src/components/ui. Every .tsx file under src except the shared library may not use raw form/table/dialog elements,
+  // className / style (also spread in), role="dialog", a raw <style>, dangerouslySetInnerHTML, or createElement of a raw
+  // element; only src/components/ui may. Existing screens are on the legacy allowlist, which can only shrink
+  // (src/components/ui/__tests__/ui-rule.test.ts pins it). Migrating them is a dedicated final step.
+  {
+    files: ["src/**/*.tsx"],
+    ignores: [...legacyUiFiles, "src/components/ui/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: `JSXOpeningElement[name.name=/^(${RAW})$/]`,
+          message: "Use the shared components in src/components/ui instead of raw form, table, dialog and style elements.",
+        },
+        {
+          selector: `JSXOpeningElement[name.type='JSXMemberExpression'][name.property.name=/^(${RAW})$/]`,
+          message: "Use the shared components in src/components/ui instead of raw elements (also through motion.* and similar wrappers).",
+        },
+        {
+          selector: `CallExpression[callee.name='createElement'][arguments.0.value=/^(${RAW})$/], CallExpression[callee.property.name='createElement'][arguments.0.value=/^(${RAW})$/]`,
+          message: "Use the shared components in src/components/ui instead of createElement of a raw element.",
+        },
+        {
+          selector: "JSXAttribute[name.name=/^(className|style)$/]",
+          message: "No className or style in feature and page code: variants come from the props of the shared components in src/components/ui.",
+        },
+        {
+          selector: "JSXSpreadAttribute ObjectExpression > Property[key.name=/^(className|style)$/], JSXSpreadAttribute ObjectExpression > Property[key.value=/^(className|style)$/]",
+          message: "No className or style (also spread in): use the props of the shared components in src/components/ui.",
+        },
+        {
+          selector: "JSXAttribute[name.name='role'][value.value=/^(dialog|alertdialog)$/]",
+          message: "Use Dialog, FormDialog or ConfirmDialog from src/components/ui instead of role=\"dialog\".",
+        },
+        {
+          selector: "JSXAttribute[name.name='role'] > JSXExpressionContainer > :matches(Literal, TemplateLiteral)[value=/^(dialog|alertdialog)$/], JSXAttribute[name.name='role'] > JSXExpressionContainer > TemplateLiteral[quasis.0.value.cooked=/^(dialog|alertdialog)$/]",
+          message: "Use Dialog, FormDialog or ConfirmDialog from src/components/ui instead of role={\"dialog\"}.",
+        },
+        {
+          selector: "ImportSpecifier[imported.name='createElement'], CallExpression[callee.name=/^_?jsxs?$/][arguments.0.value=/^(" + RAW + ")$/]",
+          message: "No createElement import (also aliased) and no jsx() of a raw element in feature code: use the shared components in src/components/ui.",
+        },
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message: "No dangerouslySetInnerHTML outside src/components/ui.",
         },
       ],
     },

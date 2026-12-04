@@ -52,7 +52,7 @@ test.describe("real mail from the local stack", () => {
   });
   test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
 
-  test("password recovery: mail -> interstitial -> confirm -> /reset-password (amr=otp + recovery cookie) -> new password -> sign in", async ({ page, context }) => {
+  test("password recovery: mail -> interstitial -> confirm -> /reset-password (amr=otp + recovery cookie) -> new password -> sign in", async ({ page, context, baseURL }) => {
     const email = `mb-rec-${stamp()}@mizan.test`;
     const oldPassword = "Old-pass-" + stamp();
     const newPassword = "New-pass-" + stamp();
@@ -71,7 +71,7 @@ test.describe("real mail from the local stack", () => {
 
     const mail = await waitForMail(email, "استعد كلمة المرور");
     const link = new URL(linkOf(mail.html));
-    expect(link.origin + link.pathname).toBe("http://localhost:3100/auth/confirm");
+    expect(link.origin + link.pathname).toBe(`${baseURL}/auth/confirm`);
     expect(link.searchParams.get("type")).toBe("recovery");
     expect(link.searchParams.get("token_hash")).toBeTruthy();
     expect(link.searchParams.get("next")).toBe("/reset-password");
@@ -126,7 +126,7 @@ test.describe("real mail from the local stack", () => {
     await expect(page).toHaveURL(/\/login\?error=link_invalid$/);
   });
 
-  test("templated mail: the email-change link has the documented shape and its confirm button is accepted", async ({ page }) => {
+  test("templated mail: the email-change link has the documented shape and its confirm button is accepted", async ({ page, baseURL }) => {
     // Sign-up confirmation mail cannot be triggered here (confirmation is off locally), so the email-change template
     // stands in for the real-mail check; the confirmation template's `next` handling is covered by
     // src/app/auth/confirm/__tests__/template-link.test.ts (rendered HTML fed to the route).
@@ -139,7 +139,7 @@ test.describe("real mail from the local stack", () => {
 
     const mail = await waitForMail(newEmail, "أكّد تغيير بريدك");
     const link = new URL(linkOf(mail.html));
-    expect(link.origin + link.pathname).toBe("http://localhost:3100/auth/confirm");
+    expect(link.origin + link.pathname).toBe(`${baseURL}/auth/confirm`);
     expect(link.searchParams.get("type")).toBe("email_change");
     expect(link.searchParams.get("token_hash")).toBeTruthy();
     expect(link.searchParams.get("next")).toBe("/");

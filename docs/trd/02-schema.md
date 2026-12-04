@@ -9,6 +9,8 @@
 accounts            company_id, parent_id→accounts, code, name_ar, name_en,
                     type ('asset','liability','equity','revenue','expense'),
                     is_group bool, currency ('SDG','USD'), normal_balance ('debit','credit'), system_key text null  -- مفتاح نظامي مثل 'cash','ar','inventory'
+                    is_cost_sensitive bool not null default false  -- [R20/T003-CC] لاصق: يُرفع عند ربط مفتاح تكلفة (inventory, cogs, goods_in_transit, inventory_loss, inventory_adjust) بالحساب ولا يُخفض؛ يُنسخ من قالب الدليل (العمود نفسه في private.coa_templates وفي chart-of-accounts.csv) ولا يُعدَّل من account_upsert. أي قيد فيه سطر على حساب كهذا «مقيّد»: لا يقرؤه من لا يملك inventory.cost.view
+                    is_control bool not null default false  -- حساب مراقبة (1141/1131/2111، و1133 للجملة): بلا قيد يدوي ولا رصيد افتتاحي مباشر؛ يُنسخ من قالب الدليل ولا يُعدَّل من الواجهة
                     is_active · unique(company_id, code) · unique(company_id, system_key) where system_key not null
 
 account_mappings    company_id, branch_id null, key text, account_id→accounts
@@ -46,6 +48,8 @@ vouchers            company_id, branch_id, type ('receipt','payment','transfer',
                     party_type, party_id, currency, exchange_rate, amount, amount_base,
                     reference (رقم عملية بنكك), notes, attachment_path,
                     client_request_id null (مفتاح idempotency من العميل؛ فريد مع company_id حين لا يكون null)
+                    -- مستندات المخزون (T003) تحمل النمط نفسه: client_request_id + request_hash للإنشاء، ومفاتيح لكل خطوة
+                    -- (receive_request_id، post_request_id، reverse_request_id، stock_count_record_requests، import_jobs.client_request_id)
 voucher_allocations voucher_id, document_type, document_id, amount, amount_base, fx_diff_base
 taxes               company_id, name_ar, rate numeric(7,4), is_inclusive, account_out, account_in, is_active
 opening_import_batches company_id, fiscal_year_id, import_id, batch_no, batch_count, row_count, rows_md5,
@@ -59,45 +63,82 @@ opening_import_batches company_id, fiscal_year_id, import_id, batch_no, batch_co
 ## 2. الأصناف والمخازن (PRD 03)
 
 ```text
-item_categories     company_id, parent_id, name_ar, name_en
-units               company_id, name_ar, name_en                         -- حبة، كرتونة، كيلو...
+item_categories     company_id, parent_id→item_categories, name_ar, name_en, is_active
+                    unique nulls not distinct (company_id, parent_id, name_ar)
+units               company_id, name_ar, name_en, is_active, allows_fractions (default false; كيلو/جرام/لتر true — O22، migration 12)   -- حبة، كرتونة، كيلو... (الاسم فريد بلا اعتبار للحالة بعد القص)
+                    unique(company_id, name_ar)
 items               company_id, code, name_ar, name_en, category_id, kind ('stock','service'),
-                    base_unit_id→units, price_currency ('SDG','USD'), tax_id null,
-                    track_batches bool, is_weighed bool, scale_code text null,
+                    base_unit_id→units, price_currency ('SDG','USD'), tax_id null→taxes,
+                    track_batches bool, is_weighed bool, scale_code text null (أرقام قانونية بلا أصفار بادئة),
                     expiry_alert_days int default 30, min_stock numeric null, image_path, is_active
-                    unique(company_id, code) · unique(company_id, scale_code) where scale_code not null
+                    unique index (company_id, lower(code)) · unique(company_id, scale_code) where scale_code not null
+                    check(is_weighed = (scale_code is not null)) · check(kind = 'stock' or not track_batches)
+                    -- T003 Task 1: image_path لم يُنشأ بعد (لا RPC تضبطه)؛ فهرس GIN pg_trgm على name_ar
 item_units          company_id, item_id, unit_id, factor numeric(20,6)   -- عدد الوحدات الأساسية
-                    unique(item_id, unit_id) · check(factor > 0)
+                    unique(company_id, item_id, unit_id) · unique(company_id, item_id, id) · check(factor > 0)
 item_barcodes       company_id, item_id, item_unit_id, barcode text
-                    unique(company_id, barcode)
-price_lists         company_id, name_ar, is_default bool
+                    unique(company_id, barcode) · FK (company_id, item_id, item_unit_id)→item_units (الوحدة تتبع الصنف)
+price_lists         company_id, name_ar, name_en, is_default bool, is_active bool
+                    unique(company_id, name_ar) · قائمة افتراضية واحدة لكل شركة (فهرس فريد جزئي)
 item_prices         company_id, price_list_id, item_id, item_unit_id, price numeric(20,4)
                     -- price بعملة الصنف (items.price_currency)
-                    unique(price_list_id, item_unit_id)
+                    unique(company_id, price_list_id, item_unit_id) · FK (company_id, item_id, item_unit_id)→item_units
 branch_item_prices  company_id, branch_id, price_list_id, item_unit_id, price     -- سعر خاص للفرع
-item_costs          company_id, item_id primary, avg_cost_base numeric(20,6), last_cost_base,
-                    updated_at          -- محمي بإذن inventory.cost.view
-item_warehouse_settings  company_id, item_id, warehouse_id, min_stock
-batches             company_id, item_id, batch_no, expiry_date date null, production_date null
-                    unique(company_id, item_id, batch_no)
+                    unique(company_id, branch_id, price_list_id, item_unit_id)
+                    -- كل مفاتيح هذه الجداول مركّبة مع company_id (لا إشارة لصف شركة أخرى)
+item_costs          company_id, item_id primary, avg_cost_base numeric(30,10), last_cost_base numeric(30,10) null,
+                    stock_value_base numeric(20,2) default 0,   -- قيمة الصنف الدقيقة في الدفاتر (R17)، قد تكون سالبة
+                    updated_at          -- محمي: RLS بإذن inventory.cost.view؛ يُنشأ صفه عند أول حركة للصنف
+item_warehouse_settings  company_id, item_id, warehouse_id, min_stock numeric(20,6)   -- pk (company_id, item_id, warehouse_id)
+batches             company_id, item_id, batch_no, expiry_date date null, production_date date null
+                    unique(company_id, item_id, batch_no) · check(production_date <= expiry_date)
 stock_balances      company_id, warehouse_id, item_id, batch_id null, qty numeric(20,6)
                     unique nulls not distinct (warehouse_id, item_id, batch_id)
 stock_moves         company_id, branch_id, warehouse_id, item_id, batch_id null,
-                    move_date timestamptz, qty numeric(20,6),   -- + وارد، − صادر، بالوحدة الأساسية
-                    unit_cost_base numeric(20,6), move_type text, source_type, source_id, source_line_id
-                    index(company_id, item_id, move_date) · index(source_type, source_id)
-stock_transfers     company_id, number, from_warehouse_id, to_warehouse_id, status
-                    ('draft','sent','received','cancelled'), sent_at, received_at, notes
-stock_transfer_lines transfer_id, item_id, item_unit_id, batch_id, qty_sent, qty_received, notes
-stock_counts        company_id, warehouse_id, number, scope jsonb, status
-                    ('in_progress','review','posted','cancelled'), started_at
-stock_count_lines   count_id, item_id, batch_id, book_qty_at_start, counted_qty, counted_by, counted_at
-stock_adjustments   company_id, warehouse_id, number, reason ('expired','damaged','lost','other'),
-                    status, notes                      -- الإتلاف/الهالك
-stock_adjustment_lines adjustment_id, item_id, batch_id, qty, notes
+                    move_date timestamptz, qty numeric(20,6),   -- + وارد، − صادر، بالوحدة الأساسية، ≠ 0
+                    move_type ('purchase_receipt','purchase_return','sale','sale_return','transfer_out','transfer_in',
+                               'count_adjust','opening','opening_reversal','write_off','write_off_reversal'), source_type, source_id, source_line_id
+                    index(company_id, item_id, move_date) · index(company_id, source_type, source_id)
+                    -- لا عمود تكلفة هنا (انظر stock_move_costs)؛ لا تعديل ولا حذف (trigger حارس STOCK_MOVE_IMMUTABLE)
+stock_move_costs    move_id primary → stock_moves, company_id, unit_cost_base numeric(30,10),
+                    cost_amount numeric(20,2) default 0,   -- ما يرحّله المستند إلى inventory لهذه الحركة: + مدين، − دائن
+                    avg_cost_before, last_cost_before numeric(30,10) null,   -- متوسط الصنف وآخر تكلفته قبل الحركة (R29): يستعيدهما opening_reversal؛ تُسقطهما audit_strip
+                    cost_diff_amount numeric(20,2) default 0, journal_entry_id null → journal_entries,
+                    rounding_amount numeric(20,2) default 0   -- Task EN (O11): ما رحّله المحرك إلى rounding (5515) لصادر يصفّر الكمية أو يعبر الصفر: + مدين rounding / دائن inventory؛ تُسقطها audit_strip
+                    -- T003 Task 3: تكلفة الحركة في جدول منفصل لأن RLS لا يخفي عموداً: السياسة تشترط inventory.cost.view
+                    -- ورؤية الحركة (نطاق الفرع). (cost_diff_amount ≠ 0 أو rounding_amount ≠ 0) ⇔ journal_entry_id ≠ null (قيد فرق التكلفة أو قيد التقريب `stock_rounding`)، ولا يجتمع الاثنان في حركة
+v_stock_moves_costed  view (security_invoker): stock_moves + stock_move_costs، بشرط inventory.cost.view
+stock_openings      id, company_id, status ('posted'|'undone'), entry_date, row_count (1..1000), rows_hash, branch_ids uuid[], journal_entry_id → journal_entries,
+                    client_request_id, created_at, created_by, undone_at, undone_by, undone_reason, undo_entry_id → journal_entries
+                    -- رأس مستند المخزون الافتتاحي (T003 Task 4): بلا أي عمود تكلفة؛ rows_hash بصمة الصفوف بتكلفتها (اسمها *_hash فيُسقطها audit_strip)
+                    -- قراءة لمن يملك inventory.opening و inventory.cost.view معاً ويصل إلى كل فروع branch_ids؛ لا كتابة؛ فريد (company_id, client_request_id) حين لا يكون null
+stock_transfers     company_id, number (فريد)، status ('draft','sent','received','cancelled'), source_warehouse_id, dest_warehouse_id,
+                    source_branch_id, dest_branch_id, note, auto_receive, client_request_id/request_hash (T002-D), receive_request_id/receive_hash,
+                    shortage_approved_by → company_members, sent_at/by, received_at/by, cancelled_at/by/cancel_reason, created_*/updated_*
+                    -- T003 Task 5 (migration 20261218000007): كميات فقط؛ القراءة: فرع المصدر دائماً وفرع الوجهة بعد الإرسال؛ لا كتابة لأي دور API
+stock_transfer_lines company_id, transfer_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, note, qty_received, received_base_qty, receive_note
+                    -- فريد (transfer_id, line_no) و(transfer_id, item_id, batch_id) nulls not distinct؛ كميات فقط؛ تتبع رؤية الرأس
+stock_transfer_line_costs company_id, transfer_id, line_id (فريد)، cost_amount numeric(20,2)  -- X: بيانات تكلفة، القراءة بـ inventory.cost.view، تُسقطها audit_strip
+stock_counts        company_id, number (فريد)، warehouse_id, branch_id (فرع المخزن عند البدء)، scope jsonb ({kind:'all'} | {kind:'category', category_id} | {kind:'items', item_ids}),
+                    status ('in_progress','submitted','posted','cancelled'), note, started_at (لحظة التقاط الرصيد الدفتري: clock_timestamp بعد أقفال الأصناف)، started_by,
+                    client_request_id/request_hash (T002-D), submitted_at/by, posted_at/by, cancelled_at/by/cancel_reason, created_*/updated_*
+                    -- T003 Task 6 (migration 20261218000009): كميات فقط، بلا أي عمود تكلفة؛ لا جرد مفتوح واحد لكل مخزن بل (مخزن، صنف) على جرد مفتوح واحد (R35، `stock_count_open_items`)؛ القراءة بنطاق فرع المخزن؛ لا كتابة لأي دور API. (كانت الحالة 'review' في المسودة، صارت 'submitted')
+stock_count_lines   company_id, count_id, line_no, item_id, batch_id, book_qty_at_start, counted_qty (null = لم يُعدّ)، counted_by, counted_at, moves_after_qty, diff_qty
+                    -- فريد (count_id, line_no) و(count_id, item_id, batch_id) nulls not distinct؛ كل الكميات بالوحدة الأساسية؛ moves_after_qty وdiff_qty تُكتبان عند الترحيل فقط
+stock_count_record_requests company_id, count_id, request_id (فريد في الشركة)، request_hash, recorded, created_at/by   -- سجل إعادة التنفيذ لـstock_count_record (T002-D)
+stock_count_open_items company_id, warehouse_id, item_id, count_id   -- مفتاحه الأساسي (company_id, warehouse_id, item_id): صنف المخزن على جرد مفتوح واحد على الأكثر (R35)؛
+                    -- يملؤه البدء (أصناف الورقة) والتسجيل (سطر منشأ في الحال) ويفرغه الترحيل والإلغاء؛ لا كتابة لأي دور API
+stock_adjustments   company_id, number, kind ('write_off','reversal'), status ('draft','posted','cancelled','reversed'), warehouse_id, branch_id, reason ('expired','damaged','lost','other'), note,
+                    makers uuid[] (من أنشأ المسودة أو عدّل محتواها فعلاً)، version int (يزيد عند كل تغيير محتوى)، content_hash، client_request_id, request_hash, post_request_id, reverse_request_id, posted_at/by, approved_by (member), self_approved,
+                    cancelled_at/by, cancel_reason, reverses_id, reversed_by_id (فريد جزئي: عكس واحد لكل مستند), created_at/by, updated_at/by   -- الإتلاف/الهالك (T003 Task 7، O15)
+stock_adjustment_lines company_id, adjustment_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, reason (الفعلي للسطر), note
+                    -- كميات فقط؛ التكلفة في stock_move_costs وstock_adjustment_line_costs
+stock_adjustment_line_costs company_id, adjustment_id, line_id (فريد), cost_amount   -- ما أخرجه إتلاف السطر من المخزون بالضبط (مبلغ المحرك)؛ قراءته تشترط inventory.cost.view؛ يُجرَّد من التدقيق
 ```
-- «بضاعة في الطريق»: مخزن افتراضي نظامي واحد لكل شركة (`warehouses.kind = 'transit'`) **[قرار تقني]**؛ الإرسال يحوّل إليه والاستلام يحوّل منه، فيبقى منطق الحركات موحداً.
+- «بضاعة في الطريق»: مخزن افتراضي نظامي واحد لكل شركة (`warehouses.kind = 'transit'`) **[قرار تقني]**؛ الإرسال يحوّل إليه والاستلام يحوّل منه، فيبقى منطق الحركات موحداً. **[R19، T003 Task 3 جولة 2]** البضاعة في الطريق **كمية فقط**: ليست جزءاً من `stock_value_base` ولا من كمية التكلفة Q؛ كل حركة إلى المخزن الانتقالي أو منه `cost_amount = 0` ولا تلمس القيمة ولا المتوسط. الإرسال: مدين `goods_in_transit` / دائن `inventory` بمبلغ الصادر؛ الاستلام: مدين `inventory` / دائن `goods_in_transit` بالجزء المتناسب (`p_cost_amount`)، وآخر استلام أو شطب العجز يأخذ المتبقي (التفصيل في 03 §5).
 - `stock_balances` يُحدّث فقط من `private.apply_stock_move()` داخل معاملة الترحيل.
+- **دقة التكلفة [قرار تقني، T003 Task 3]:** المتوسط `numeric(30,10)` لا `(20,6)` ويُشتق من القيمة: `A = V / Q` (V = `stock_value_base` بخانتين)، فالدفاتر تتطابق مع القيمة بالسنت لا بالتقريب. الكميات تبقى `numeric(20,6)`. المدى المدعوم لثابت الدقة (2): |Q| < 10⁸ بالوحدة الأساسية (خارجه الحد 0.005 + Q×5×10⁻¹¹). `record_id` في `audit.log` فارغ لجداول `item_costs` و`stock_move_costs` و`item_warehouse_settings` (لا عمود `id`).
+- **سرية التكلفة:** المتوسط وتكلفة الحركة وقيمة المخزون لا يراها إلا من يملك `inventory.cost.view`؛ لا يحمل أي جدول أو view أنشأته T003 عمود تكلفة لمن لا يملكه. `private.audit_strip` يحذف مفاتيح التكلفة الستة (`avg_cost_base, last_cost_base, unit_cost_base, cost_diff_amount, stock_value_base, cost_amount`) بالاسم لكل الجداول (أسماء محجوزة) من صفوف `audit.log` لأن `audit_log_list` لمن يملك `audit.view` فقط.
 
 ## 3. المبيعات ونقطة البيع (PRD 04)
 
@@ -195,10 +236,15 @@ subscription_events company_id, event ('activated','extended','suspended','note'
 ## 7. الاستيراد
 
 ```text
-import_jobs         company_id, kind, file_name, row_count, status ('validated','applied','failed'),
-                    errors jsonb, created_by
+import_jobs         id, company_id, kind, file_name (≤ 200)، row_count, status ('validated','applied','failed'),
+                    rows_hash (md5 للصفوف)، client_request_id (request_id)، errors jsonb, result jsonb,
+                    created_at, created_by                          -- unique (company_id, id)
 ```
-- الواجهة تقرأ الملف وترسل صفوفاً JSON إلى `import_<kind>_validate` ثم `import_<kind>_apply` (حتى 5,000 صف لكل استدعاء **[قرار تقني]**).
+- الواجهة تقرأ الملف وترسل صفوفاً JSON إلى `import_<kind>_validate` ثم `import_<kind>_apply`. **[قرار تقني]** حد الصفوف يتبع نوع الاستيراد: استيراد الأصناف `import_items_*` حتى **2000 صف و30000 «مدخل»** (أصناف + وحدات + باركودات + أسعار) للاستدعاء الواحد، لأن كل صف مكتوب يُدقَّق (~0.1 مللي ثانية) ويجب أن يكتمل التطبيق بثوانٍ قليلة (TRD 03 §5.7)؛ الملف الأكبر يُقسَّم على استدعاءات.
+- صف واحد في `import_jobs` لكل استيراد **مطبَّق** (`kind = 'items'`، و`kind = 'price_bulk'` لتحديث الأسعار الجماعي بمفتاح طلب — موجة الإصلاح الأخيرة DB I-5: `row_count` عدد الأسعار المتغيرة و`rows_hash` بصمة النطاق والنسبة؛ الحالتان `validated` و`failed` والعمود `errors` محجوزة لمراحل لاحقة ولا يكتبها الاستيراد الحالي)؛ التحقق (`validate`) لا يكتب. `unique (company_id, kind, client_request_id)` للمفتاح الاختياري (إعادة إرسال بلا تكرار). `result` أعداد فقط (صفوف، أصناف، تصنيفات، وحدات، باركودات، أسعار) بلا أي رقم تكلفة.
+- RLS مفروضة (`force`): القراءة لمن له `inventory.items.manage`؛ لا منح كتابة مباشرة (الكتابة من الـRPC فقط)؛ مشغّل التدقيق مفعّل، وحدث `import_items_apply` يذكر الأعداد فقط.
+- فهارس T003 Task 8 الجزئية للتقارير: `stock_transfers_sent_idx (company_id, sent_at, id) where status = 'sent'` (البضاعة في الطريق)، `batches_company_expiry_idx (company_id, expiry_date) where expiry_date is not null` (الصلاحية)، `stock_balances_negative_idx (company_id, warehouse_id, item_id) where qty < 0` (المخزون السالب)، و(R39) `stock_moves_sale_idx (company_id, item_id, move_date desc) include (warehouse_id) where move_type = 'sale'` (الراكد) و`stock_moves_writeoff_idx (company_id, move_date) where move_type in ('write_off','write_off_reversal')` (الإتلاف). و(الجولة 2) `stock_moves_line_idx (company_id, source_line_id) where move_type in ('count_adjust','write_off','write_off_reversal')` (تكلفة سطر الجرد وازدواج الإتلاف وعكسه). تفرّد اسم الوحدة: `units_company_name_ci_uq on units (company_id, lower(private.trim_ws(name_ar)))` (بلا اعتبار لحالة الأحرف وبعد تقليم كل الفراغات وعلامات الاتجاه، لا U+0020 وحده).
+- **حجم التدقيق (m-13):** يُسجَّل صف تدقيق تقريباً لكل صف كتالوج مكتوب (استيراد بالحدّين الأقصيين ≈ 24 ألف صف؛ استيراد ثانٍ ضعفها) فيجب أن يشمل تخطيط الإطلاق نمو `audit.log` وسياسة الاحتفاظ.
 
 ## 8. الفهارس الإلزامية (فحص في CI)
 - كل `company_id` (غالباً كأول عمود في فهرس مركّب).

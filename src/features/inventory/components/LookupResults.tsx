@@ -1,0 +1,66 @@
+"use client";
+
+import { useLocale, useTranslations } from "next-intl";
+import Link from "next/link";
+import { Amount } from "@/components/ui/Amount";
+import { Banner } from "@/components/ui/Banner";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import type { LookupResult } from "@/types/inventory";
+import { fmtNum, itemHref, nameOf } from "./format";
+
+/**
+ * The answer of /api/inventory/lookup (item_lookup, plus the scale-label reading): matched items with the pound price the SERVER
+ * computed for each unit. Reused by every screen that searches items.
+ */
+export function LookupResults({ companyId, result, onPick }: { companyId: string; result: LookupResult; onPick?: (id: string) => void }) {
+  const t = useTranslations("inventory.lookup");
+  const locale = useLocale();
+  const kinds = { barcode: t("matchBarcode"), code: t("matchCode"), name: t("matchName") } as const;
+  const warn = (c: string) => result.warnings.some((w) => w.code === c);
+  return (
+    <div className="mz-stack" data-testid="lookup-results">
+      {result.scaleRejected ? <Banner tone="error">{t("scaleRejected")}</Banner> : null}
+      {result.scale ? (
+        <Banner tone="info">{t(result.scale.kind === "weight" ? "scaleWeight" : "scalePrice", { value: fmtNum(result.scale.value) })}</Banner>
+      ) : null}
+      {warn("RATE_MISSING") ? <Banner tone="warn">{t("rateMissing")}</Banner> : null}
+      {warn("RATE_STALE") ? <Banner tone="warn">{t("rateStale")}</Banner> : null}
+      {result.items.length === 0 && !result.scaleRejected ? (
+        <div className="mz-stack">
+          <p className="mz-body">{t("none")}</p>
+          <p className="mz-meta">{t("noneHint")}</p>
+        </div>
+      ) : null}
+      {result.items.length > 0 ? (
+        <ul className="mz-results">
+          {result.items.map((it) => {
+            const shown = it.units.filter((u) => u.itemUnitId === it.matchedItemUnitId).concat(it.units.filter((u) => u.itemUnitId !== it.matchedItemUnitId));
+            return (
+              <li key={it.id}>
+                <div className="mz-row">
+                  <Link className="mz-link" href={itemHref(companyId, it.id)} onClick={() => onPick?.(it.id)}>
+                    {nameOf(it, locale)}
+                  </Link>
+                  <span className="mz-code">{it.code}</span>
+                  <StatusBadge tone="neutral">{kinds[it.match]}</StatusBadge>
+                </div>
+                <ul className="mz-chips">
+                  {shown.map((u) => (
+                    <li key={u.itemUnitId} className="mz-meta">
+                      <span>
+                        {u.nameAr}
+                        {u.factor !== "1" && u.factor !== "1.000000" ? <> ({fmtNum(u.factor)})</> : null}
+                      </span>
+                      {u.price && u.price.amount !== null ? <Amount value={fmtNum(u.price.amount)} currency="SDG" /> : <span>{t("noPrice")}</span>}
+                      {u.price?.source === "branch" ? <span className="mz-tag">{t("branchPrice")}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}

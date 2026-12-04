@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { logoutAction } from "@/features/platform/actions";
@@ -18,6 +18,7 @@ import { Icon } from "./ui/Icon";
 import { SideNav } from "./ui/SideNav";
 import type { NavItem } from "./ui/nav";
 import { BrandLogo } from "@/components/brand/BrandLogo";
+import { searchWithBranch, shellBranch } from "@/lib/branch/current-branch";
 
 /**
  * Desktop: SideNav on the right + top bar. Mobile: top bar + BottomNav (PRD 08 section 6).
@@ -38,7 +39,16 @@ export function AppShell({
   const router = useRouter();
   const logout = useActionMutation(logoutAction);
   const [rateOpen, setRateOpen] = useState(false);
-  const [branchId, setBranchId] = useState(data.allBranches ? "all" : (data.branches[0]?.id ?? "all"));
+  // The current branch (R42) lives in ?branch= so server pages can read it; no parameter = the same default as before.
+  const pathname = usePathname();
+  const search = useSearchParams();
+  // one rule with the inventory reports (shellBranch): no parameter is the company, all of a limited member's branches, or his one branch
+  const scope = shellBranch(search, data);
+  const branchId = scope.shown;
+  const setBranchId = (id: string) => {
+    const next = searchWithBranch(search.toString(), id === "all" ? null : id);
+    router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
+  };
   const { company } = data;
 
   // Only modules that exist and are enabled appear (D5). Sales, inventory and debts join in later tasks.
@@ -49,6 +59,10 @@ export function AppShell({
   }
   if (data.can.accounts || data.can.journal || data.can.reports || data.can.vouchers || data.can.periods) {
     items.push({ id: "accounting", href: `/${company.id}/accounting`, label: t("nav.accounting"), icon: "ledger" });
+  }
+  // Inventory: any member who holds an inventory permission (or the till); every page checks again and the RPCs decide.
+  if (data.can.inventory) {
+    items.push({ id: "inventory", href: `/${company.id}/inventory`, label: t("nav.inventory"), icon: "box" });
   }
   if (data.can.settings || data.can.members || data.can.terminals) {
     items.push({ id: "settings", href: `/${company.id}/settings`, label: t("nav.settings"), icon: "settings" });
@@ -85,7 +99,7 @@ export function AppShell({
             {t("shell.branch")}
           </label>
           <select id="branch-switcher" className="mz-field__input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {data.allBranches ? <option value="all">{t("shell.allBranches")}</option> : null}
+            {scope.allOption ? <option value="all">{scope.allOption === "company" ? t("shell.allBranches") : t("shell.allMyBranches")}</option> : null}
             {data.branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {locale === "en" && b.nameEn ? b.nameEn : b.nameAr}
@@ -111,13 +125,15 @@ export function AppShell({
             {t("auth.logout")}
           </button>
         </header>
-        <SideNav items={items} label={t("shell.nav")} />
+        <SideNav items={items} label={t("shell.nav")} branchId={scope.current} />
         <main id="main" className="mz-main">
           <div className="mz-stack mz-stack--lg">
             {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
             {banner ? (
               <Banner tone={banner.tone}>{t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}</Banner>
             ) : null}
+            {/* I3: the permissions could not be read; the menus show only Home until a reload reads them */}
+            {data.permissionsUnavailable ? <Banner tone="warn">{t("shell.permissionsUnavailable")}</Banner> : null}
             {rate?.stale ? (
               <Banner
                 tone="warn"
@@ -135,7 +151,7 @@ export function AppShell({
             {children}
           </div>
         </main>
-        <BottomNav items={items} label={t("shell.mobileNav")} />
+        <BottomNav items={items} label={t("shell.mobileNav")} branchId={scope.current} />
       </div>
     </AudienceProvider>
   );

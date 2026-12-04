@@ -1,4 +1,3 @@
-
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
@@ -39,14 +38,14 @@ isOneToOne: false
                   ]
                 },"accounts": {
                   Row: {
-                    "code": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"id": string,"is_active": boolean,"is_group": boolean,"name_ar": string,"name_en": string | null,"normal_balance": string,"parent_id": string | null,"system_key": string | null,"type": string,"updated_at": string,"updated_by": string | null
+                    "code": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"id": string,"is_active": boolean,"is_control": boolean,"is_cost_sensitive": boolean,"is_group": boolean,"name_ar": string,"name_en": string | null,"normal_balance": string,"parent_id": string | null,"system_key": string | null,"type": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_group"?: boolean,"name_ar": string,"name_en"?: string | null,"normal_balance": string,"parent_id"?: string | null,"system_key"?: string | null,"type": string,"updated_at"?: string,"updated_by"?: string | null
+                    "code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_control"?: boolean,"is_cost_sensitive"?: boolean,"is_group"?: boolean,"name_ar": string,"name_en"?: string | null,"normal_balance": string,"parent_id"?: string | null,"system_key"?: string | null,"type": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_group"?: boolean,"name_ar"?: string,"name_en"?: string | null,"normal_balance"?: string,"parent_id"?: string | null,"system_key"?: string | null,"type"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_control"?: boolean,"is_cost_sensitive"?: boolean,"is_group"?: boolean,"name_ar"?: string,"name_en"?: string | null,"normal_balance"?: string,"parent_id"?: string | null,"system_key"?: string | null,"type"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -60,6 +59,70 @@ isOneToOne: false
       columns: ["company_id","parent_id"]
 isOneToOne: false
       referencedRelation: "accounts"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"batches": {
+                  Row: {
+                    "batch_no": string,"company_id": string,"created_at": string,"created_by": string | null,"expiry_date": string | null,"id": string,"item_id": string,"production_date": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "batch_no": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"expiry_date"?: string | null,"id"?: string,"item_id": string,"production_date"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "batch_no"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"expiry_date"?: string | null,"id"?: string,"item_id"?: string,"production_date"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "batches_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "batches_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"branch_item_prices": {
+                  Row: {
+                    "branch_id": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"item_unit_id": string,"price": number,"price_list_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_unit_id": string,"price": number,"price_list_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "branch_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_unit_id"?: string,"price"?: number,"price_list_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "branch_item_prices_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "branch_item_prices_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "branch_item_prices_company_id_item_unit_id_fkey"
+      columns: ["company_id","item_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "branch_item_prices_company_id_price_list_id_fkey"
+      columns: ["company_id","price_list_id"]
+isOneToOne: false
+      referencedRelation: "price_lists"
       referencedColumns: ["company_id","id"]
     }
                   ]
@@ -279,6 +342,238 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"import_jobs": {
+                  Row: {
+                    "client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"errors": NonNullable<Json>,"file_name": string | null,"id": string,"kind": string,"result": NonNullable<Json>,"row_count": number,"rows_hash": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"errors"?: NonNullable<Json>,"file_name"?: string | null,"id"?: string,"kind": string,"result"?: NonNullable<Json>,"row_count": number,"rows_hash": string,"status"?: string
+                  }
+                  Update: {
+                    "client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"errors"?: NonNullable<Json>,"file_name"?: string | null,"id"?: string,"kind"?: string,"result"?: NonNullable<Json>,"row_count"?: number,"rows_hash"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "import_jobs_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"item_barcodes": {
+                  Row: {
+                    "barcode": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"item_id": string,"item_unit_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "barcode": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id": string,"item_unit_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "barcode"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id"?: string,"item_unit_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "item_barcodes_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "item_barcodes_company_id_item_id_item_unit_id_fkey"
+      columns: ["company_id","item_id","item_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","id"]
+    }
+                  ]
+                },"item_categories": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"parent_id": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"parent_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"parent_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "item_categories_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "item_categories_company_id_parent_id_fkey"
+      columns: ["company_id","parent_id"]
+isOneToOne: false
+      referencedRelation: "item_categories"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"item_costs": {
+                  Row: {
+                    "avg_cost_base": number,"company_id": string,"item_id": string,"last_cost_base": number | null,"stock_value_base": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "avg_cost_base"?: number,"company_id": string,"item_id": string,"last_cost_base"?: number | null,"stock_value_base"?: number,"updated_at"?: string
+                  }
+                  Update: {
+                    "avg_cost_base"?: number,"company_id"?: string,"item_id"?: string,"last_cost_base"?: number | null,"stock_value_base"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "item_costs_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "item_costs_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"item_prices": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"id": string,"item_id": string,"item_unit_id": string,"price": number,"price_list_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id": string,"item_unit_id": string,"price": number,"price_list_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id"?: string,"item_unit_id"?: string,"price"?: number,"price_list_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "item_prices_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "item_prices_company_id_item_id_item_unit_id_fkey"
+      columns: ["company_id","item_id","item_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "item_prices_company_id_price_list_id_fkey"
+      columns: ["company_id","price_list_id"]
+isOneToOne: false
+      referencedRelation: "price_lists"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"item_units": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"factor": number,"id": string,"item_id": string,"unit_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"factor": number,"id"?: string,"item_id": string,"unit_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"factor"?: number,"id"?: string,"item_id"?: string,"unit_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "item_units_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "item_units_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "item_units_company_id_unit_id_fkey"
+      columns: ["company_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"item_warehouse_settings": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"item_id": string,"min_stock": number,"updated_at": string,"updated_by": string | null,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"item_id": string,"min_stock": number,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id": string
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"item_id"?: string,"min_stock"?: number,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "item_warehouse_settings_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "item_warehouse_settings_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "item_warehouse_settings_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"items": {
+                  Row: {
+                    "base_unit_id": string,"category_id": string | null,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"expiry_alert_days": number,"id": string,"is_active": boolean,"is_weighed": boolean,"kind": string,"min_stock": number | null,"name_ar": string,"name_en": string | null,"price_currency": string,"scale_code": string | null,"tax_id": string | null,"track_batches": boolean,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base_unit_id": string,"category_id"?: string | null,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"expiry_alert_days"?: number,"id"?: string,"is_active"?: boolean,"is_weighed"?: boolean,"kind"?: string,"min_stock"?: number | null,"name_ar": string,"name_en"?: string | null,"price_currency"?: string,"scale_code"?: string | null,"tax_id"?: string | null,"track_batches"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "base_unit_id"?: string,"category_id"?: string | null,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"expiry_alert_days"?: number,"id"?: string,"is_active"?: boolean,"is_weighed"?: boolean,"kind"?: string,"min_stock"?: number | null,"name_ar"?: string,"name_en"?: string | null,"price_currency"?: string,"scale_code"?: string | null,"tax_id"?: string | null,"track_batches"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "items_company_id_base_unit_id_fkey"
+      columns: ["company_id","base_unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "items_company_id_category_id_fkey"
+      columns: ["company_id","category_id"]
+isOneToOne: false
+      referencedRelation: "item_categories"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "items_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "items_company_id_tax_id_fkey"
+      columns: ["company_id","tax_id"]
+isOneToOne: false
+      referencedRelation: "taxes"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"journal_entries": {
                   Row: {
                     "branch_id": string,"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"description": string | null,"draft_lines": Json | null,"entry_date": string,"id": string,"number": string | null,"posted_at": string | null,"posted_by": string | null,"reversal_of": string | null,"source_id": string,"source_type": string,"status": string,"updated_at": string,"updated_by": string | null
@@ -467,6 +762,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"price_lists": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"is_default": boolean,"name_ar": string,"name_en": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_default"?: boolean,"name_ar": string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"is_default"?: boolean,"name_ar"?: string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "price_lists_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"profiles": {
                   Row: {
                     "created_at": string,"full_name": string | null,"last_company_id": string | null,"locale": string,"phone": string | null,"updated_at": string,"user_id": string
@@ -521,6 +836,538 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"stock_adjustment_line_costs": {
+                  Row: {
+                    "adjustment_id": string,"company_id": string,"cost_amount": number,"id": string,"line_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adjustment_id": string,"company_id": string,"cost_amount": number,"id"?: string,"line_id": string
+                  }
+                  Update: {
+                    "adjustment_id"?: string,"company_id"?: string,"cost_amount"?: number,"id"?: string,"line_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_adjustment_line_costs_company_id_adjustment_id_fkey"
+      columns: ["company_id","adjustment_id"]
+isOneToOne: false
+      referencedRelation: "stock_adjustments"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_adjustment_line_costs_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_adjustment_line_costs_company_id_line_id_fkey"
+      columns: ["company_id","line_id"]
+isOneToOne: true
+      referencedRelation: "stock_adjustment_lines"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_adjustment_lines": {
+                  Row: {
+                    "adjustment_id": string,"base_qty": number,"batch_id": string | null,"company_id": string,"factor": number,"id": string,"item_id": string,"line_no": number,"note": string | null,"qty": number,"reason": string,"unit_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adjustment_id": string,"base_qty": number,"batch_id"?: string | null,"company_id": string,"factor": number,"id"?: string,"item_id": string,"line_no": number,"note"?: string | null,"qty": number,"reason": string,"unit_id": string
+                  }
+                  Update: {
+                    "adjustment_id"?: string,"base_qty"?: number,"batch_id"?: string | null,"company_id"?: string,"factor"?: number,"id"?: string,"item_id"?: string,"line_no"?: number,"note"?: string | null,"qty"?: number,"reason"?: string,"unit_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_adjustment_lines_company_id_adjustment_id_fkey"
+      columns: ["company_id","adjustment_id"]
+isOneToOne: false
+      referencedRelation: "stock_adjustments"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_adjustment_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_adjustment_lines_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "stock_adjustment_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_adjustment_lines_company_id_item_id_unit_id_fkey"
+      columns: ["company_id","item_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","unit_id"]
+    }
+                  ]
+                },"stock_adjustments": {
+                  Row: {
+                    "approved_by": string | null,"branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string | null,"company_id": string,"content_hash": string | null,"created_at": string,"created_by": string | null,"id": string,"kind": string,"makers": (string)[],"note": string | null,"number": string,"post_request_id": string | null,"posted_at": string | null,"posted_by": string | null,"reason": string,"request_hash": string | null,"reverse_request_id": string | null,"reversed_by_id": string | null,"reverses_id": string | null,"self_approved": boolean,"status": string,"updated_at": string,"updated_by": string | null,"version": number,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approved_by"?: string | null,"branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id": string,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"kind"?: string,"makers"?: (string)[],"note"?: string | null,"number": string,"post_request_id"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reason": string,"request_hash"?: string | null,"reverse_request_id"?: string | null,"reversed_by_id"?: string | null,"reverses_id"?: string | null,"self_approved"?: boolean,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"version"?: number,"warehouse_id": string
+                  }
+                  Update: {
+                    "approved_by"?: string | null,"branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id"?: string,"content_hash"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"kind"?: string,"makers"?: (string)[],"note"?: string | null,"number"?: string,"post_request_id"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reason"?: string,"request_hash"?: string | null,"reverse_request_id"?: string | null,"reversed_by_id"?: string | null,"reverses_id"?: string | null,"self_approved"?: boolean,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"version"?: number,"warehouse_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_adjustments_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_adjustments_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_adjustments_company_id_reversed_by_id_fkey"
+      columns: ["company_id","reversed_by_id"]
+isOneToOne: false
+      referencedRelation: "stock_adjustments"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_adjustments_company_id_reverses_id_fkey"
+      columns: ["company_id","reverses_id"]
+isOneToOne: false
+      referencedRelation: "stock_adjustments"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_adjustments_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_balances": {
+                  Row: {
+                    "batch_id": string | null,"company_id": string,"id": string,"item_id": string,"qty": number,"updated_at": string,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "batch_id"?: string | null,"company_id": string,"id"?: string,"item_id": string,"qty"?: number,"updated_at"?: string,"warehouse_id": string
+                  }
+                  Update: {
+                    "batch_id"?: string | null,"company_id"?: string,"id"?: string,"item_id"?: string,"qty"?: number,"updated_at"?: string,"warehouse_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_balances_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_balances_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "stock_balances_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_balances_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_count_lines": {
+                  Row: {
+                    "batch_id": string | null,"book_qty_at_start": number,"company_id": string,"count_id": string,"counted_at": string | null,"counted_by": string | null,"counted_qty": number | null,"diff_qty": number | null,"id": string,"item_id": string,"line_no": number,"moves_after_qty": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "batch_id"?: string | null,"book_qty_at_start": number,"company_id": string,"count_id": string,"counted_at"?: string | null,"counted_by"?: string | null,"counted_qty"?: number | null,"diff_qty"?: number | null,"id"?: string,"item_id": string,"line_no": number,"moves_after_qty"?: number | null
+                  }
+                  Update: {
+                    "batch_id"?: string | null,"book_qty_at_start"?: number,"company_id"?: string,"count_id"?: string,"counted_at"?: string | null,"counted_by"?: string | null,"counted_qty"?: number | null,"diff_qty"?: number | null,"id"?: string,"item_id"?: string,"line_no"?: number,"moves_after_qty"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_count_lines_company_id_count_id_fkey"
+      columns: ["company_id","count_id"]
+isOneToOne: false
+      referencedRelation: "stock_counts"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_count_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_count_lines_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "stock_count_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_count_open_items": {
+                  Row: {
+                    "company_id": string,"count_id": string,"item_id": string,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"count_id": string,"item_id": string,"warehouse_id": string
+                  }
+                  Update: {
+                    "company_id"?: string,"count_id"?: string,"item_id"?: string,"warehouse_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_count_open_items_company_id_count_id_fkey"
+      columns: ["company_id","count_id"]
+isOneToOne: false
+      referencedRelation: "stock_counts"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_count_open_items_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_count_open_items_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_count_open_items_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_count_record_requests": {
+                  Row: {
+                    "company_id": string,"count_id": string,"created_at": string,"created_by": string | null,"id": string,"recorded": number,"request_hash": string,"request_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"count_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"recorded": number,"request_hash": string,"request_id": string
+                  }
+                  Update: {
+                    "company_id"?: string,"count_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"recorded"?: number,"request_hash"?: string,"request_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_count_record_requests_company_id_count_id_fkey"
+      columns: ["company_id","count_id"]
+isOneToOne: false
+      referencedRelation: "stock_counts"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_count_record_requests_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"stock_counts": {
+                  Row: {
+                    "branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"note": string | null,"number": string,"posted_at": string | null,"posted_by": string | null,"request_hash": string | null,"scope": NonNullable<Json>,"started_at": string,"started_by": string | null,"status": string,"submitted_at": string | null,"submitted_by": string | null,"updated_at": string,"updated_by": string | null,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"note"?: string | null,"number": string,"posted_at"?: string | null,"posted_by"?: string | null,"request_hash"?: string | null,"scope": NonNullable<Json>,"started_at": string,"started_by"?: string | null,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id": string
+                  }
+                  Update: {
+                    "branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"note"?: string | null,"number"?: string,"posted_at"?: string | null,"posted_by"?: string | null,"request_hash"?: string | null,"scope"?: NonNullable<Json>,"started_at"?: string,"started_by"?: string | null,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_counts_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_counts_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_counts_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_move_costs": {
+                  Row: {
+                    "avg_cost_before": number | null,"company_id": string,"cost_amount": number,"cost_diff_amount": number,"journal_entry_id": string | null,"last_cost_before": number | null,"move_id": string,"rounding_amount": number,"unit_cost_base": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "avg_cost_before"?: number | null,"company_id": string,"cost_amount"?: number,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"last_cost_before"?: number | null,"move_id": string,"rounding_amount"?: number,"unit_cost_base": number
+                  }
+                  Update: {
+                    "avg_cost_before"?: number | null,"company_id"?: string,"cost_amount"?: number,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"last_cost_before"?: number | null,"move_id"?: string,"rounding_amount"?: number,"unit_cost_base"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_move_costs_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_move_costs_company_id_journal_entry_id_fkey"
+      columns: ["company_id","journal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_move_costs_company_id_move_id_fkey"
+      columns: ["company_id","move_id"]
+isOneToOne: false
+      referencedRelation: "stock_moves"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_move_costs_company_id_move_id_fkey"
+      columns: ["company_id","move_id"]
+isOneToOne: false
+      referencedRelation: "v_stock_moves_costed"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_moves": {
+                  Row: {
+                    "batch_id": string | null,"branch_id": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"item_id": string,"move_date": string,"move_type": string,"qty": number,"source_id": string,"source_line_id": string | null,"source_type": string,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "batch_id"?: string | null,"branch_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id": string,"move_date": string,"move_type": string,"qty": number,"source_id": string,"source_line_id"?: string | null,"source_type": string,"warehouse_id": string
+                  }
+                  Update: {
+                    "batch_id"?: string | null,"branch_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id"?: string,"move_date"?: string,"move_type"?: string,"qty"?: number,"source_id"?: string,"source_line_id"?: string | null,"source_type"?: string,"warehouse_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_moves_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_moves_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_moves_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "stock_moves_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_moves_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_openings": {
+                  Row: {
+                    "branch_ids": (string)[],"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"entry_date": string,"id": string,"journal_entry_id": string | null,"row_count": number,"rows_hash": string,"status": string,"undo_entry_id": string | null,"undone_at": string | null,"undone_by": string | null,"undone_reason": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_ids": (string)[],"client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"entry_date": string,"id"?: string,"journal_entry_id"?: string | null,"row_count": number,"rows_hash": string,"status"?: string,"undo_entry_id"?: string | null,"undone_at"?: string | null,"undone_by"?: string | null,"undone_reason"?: string | null
+                  }
+                  Update: {
+                    "branch_ids"?: (string)[],"client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"entry_date"?: string,"id"?: string,"journal_entry_id"?: string | null,"row_count"?: number,"rows_hash"?: string,"status"?: string,"undo_entry_id"?: string | null,"undone_at"?: string | null,"undone_by"?: string | null,"undone_reason"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_openings_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_openings_company_id_journal_entry_id_fkey"
+      columns: ["company_id","journal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_openings_company_id_undo_entry_id_fkey"
+      columns: ["company_id","undo_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_transfer_line_costs": {
+                  Row: {
+                    "company_id": string,"cost_amount": number,"id": string,"line_id": string,"transfer_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"cost_amount": number,"id"?: string,"line_id": string,"transfer_id": string
+                  }
+                  Update: {
+                    "company_id"?: string,"cost_amount"?: number,"id"?: string,"line_id"?: string,"transfer_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_transfer_line_costs_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_transfer_line_costs_company_id_line_id_fkey"
+      columns: ["company_id","line_id"]
+isOneToOne: true
+      referencedRelation: "stock_transfer_lines"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfer_line_costs_company_id_transfer_id_fkey"
+      columns: ["company_id","transfer_id"]
+isOneToOne: false
+      referencedRelation: "stock_transfers"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_transfer_lines": {
+                  Row: {
+                    "base_qty": number,"batch_id": string | null,"company_id": string,"factor": number,"id": string,"item_id": string,"line_no": number,"note": string | null,"qty": number,"qty_received": number | null,"receive_note": string | null,"received_base_qty": number | null,"transfer_id": string,"unit_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base_qty": number,"batch_id"?: string | null,"company_id": string,"factor": number,"id"?: string,"item_id": string,"line_no": number,"note"?: string | null,"qty": number,"qty_received"?: number | null,"receive_note"?: string | null,"received_base_qty"?: number | null,"transfer_id": string,"unit_id": string
+                  }
+                  Update: {
+                    "base_qty"?: number,"batch_id"?: string | null,"company_id"?: string,"factor"?: number,"id"?: string,"item_id"?: string,"line_no"?: number,"note"?: string | null,"qty"?: number,"qty_received"?: number | null,"receive_note"?: string | null,"received_base_qty"?: number | null,"transfer_id"?: string,"unit_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_transfer_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_transfer_lines_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "stock_transfer_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfer_lines_company_id_item_id_unit_id_fkey"
+      columns: ["company_id","item_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","unit_id"]
+    },{
+      foreignKeyName: "stock_transfer_lines_company_id_transfer_id_fkey"
+      columns: ["company_id","transfer_id"]
+isOneToOne: false
+      referencedRelation: "stock_transfers"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"stock_transfers": {
+                  Row: {
+                    "auto_receive": boolean,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"dest_branch_id": string,"dest_warehouse_id": string,"id": string,"note": string | null,"number": string,"receive_hash": string | null,"receive_request_id": string | null,"received_at": string | null,"received_by": string | null,"request_hash": string | null,"sent_at": string | null,"sent_by": string | null,"shortage_approved_by": string | null,"source_branch_id": string,"source_warehouse_id": string,"status": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auto_receive": boolean,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"dest_branch_id": string,"dest_warehouse_id": string,"id"?: string,"note"?: string | null,"number": string,"receive_hash"?: string | null,"receive_request_id"?: string | null,"received_at"?: string | null,"received_by"?: string | null,"request_hash"?: string | null,"sent_at"?: string | null,"sent_by"?: string | null,"shortage_approved_by"?: string | null,"source_branch_id": string,"source_warehouse_id": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "auto_receive"?: boolean,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"dest_branch_id"?: string,"dest_warehouse_id"?: string,"id"?: string,"note"?: string | null,"number"?: string,"receive_hash"?: string | null,"receive_request_id"?: string | null,"received_at"?: string | null,"received_by"?: string | null,"request_hash"?: string | null,"sent_at"?: string | null,"sent_by"?: string | null,"shortage_approved_by"?: string | null,"source_branch_id"?: string,"source_warehouse_id"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_transfers_company_id_dest_branch_id_fkey"
+      columns: ["company_id","dest_branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfers_company_id_dest_warehouse_id_fkey"
+      columns: ["company_id","dest_warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfers_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_transfers_company_id_shortage_approved_by_fkey"
+      columns: ["company_id","shortage_approved_by"]
+isOneToOne: false
+      referencedRelation: "company_members"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfers_company_id_source_branch_id_fkey"
+      columns: ["company_id","source_branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_transfers_company_id_source_warehouse_id_fkey"
+      columns: ["company_id","source_warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"subscription_events": {
                   Row: {
                     "amount": number | null,"company_id": string,"created_at": string,"created_by": string | null,"event": string,"id": string,"payment_note": string | null,"period_end": string | null,"period_start": string | null,"plan_code": string | null
@@ -573,6 +1420,26 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     },{
       foreignKeyName: "taxes_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"units": {
+                  Row: {
+                    "allows_fractions": boolean,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"name_ar": string,"name_en": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "allows_fractions"?: boolean,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar": string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "allows_fractions"?: boolean,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_active"?: boolean,"name_ar"?: string,"name_en"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "units_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
       referencedRelation: "companies"
@@ -696,7 +1563,45 @@ isOneToOne: false
                 }
           }
           Views: {
-            [_ in never]: never
+            "v_stock_moves_costed": {
+                  Row: {
+                    "batch_id": string | null,"branch_id": string,"company_id": string,"cost_amount": number,"cost_diff_amount": number,"id": string,"item_id": string,"journal_entry_id": string | null,"move_date": string,"move_type": string,"qty": number,"rounding_amount": number,"source_id": string,"source_line_id": string | null,"source_type": string,"unit_cost_base": number,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_moves_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_moves_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_moves_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "stock_moves_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_moves_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                }
           }
           Functions: {
             "account_deactivate":
@@ -723,8 +1628,17 @@ isOneToOne: false
 "approval_request":
 { Args: { "p_approver_member_id": string,"p_company_id": string,"p_permission": string,"p_pin": string }; Returns: Json
                            },
+"approval_request_v2":
+{ Args: { "p_approver_member_id": string,"p_company_id": string,"p_context": Json,"p_permission": string,"p_pin": string }; Returns: Json
+                           },
 "audit_log_list":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"barcode_generate":
+{ Args: { "p_company_id": string,"p_item_unit_id": string }; Returns: string
+                           },
+"branch_price_set":
+{ Args: { "p_branch_id": string,"p_company_id": string,"p_item_unit_id": string,"p_price": number,"p_price_list_id": string }; Returns: Json
                            },
 "branch_upsert":
 { Args: { "p_branch": Json,"p_company_id": string }; Returns: Json
@@ -746,6 +1660,24 @@ isOneToOne: false
                            },
 "fiscal_year_close":
 { Args: { "p_company_id": string,"p_year_id": string }; Returns: Json
+                           },
+"import_items_apply":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"import_items_validate":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"item_category_upsert":
+{ Args: { "p_category": Json,"p_company_id": string }; Returns: Json
+                           },
+"item_lookup":
+{ Args: { "p_branch_id": string,"p_company_id": string,"p_price_list_id"?: string,"p_query": string }; Returns: Json
+                           },
+"item_prices_bulk_update":
+{ Args: { "p_company_id": string,"p_percent": number,"p_request_id"?: string,"p_scope": Json }; Returns: Json
+                           },
+"item_upsert":
+{ Args: { "p_company_id": string,"p_item": Json }; Returns: Json
                            },
 "journal_post":
 { Args: { "p_company_id": string,"p_entry_id": string }; Returns: Json
@@ -771,6 +1703,9 @@ isOneToOne: false
 "member_update":
 { Args: { "p_company_id": string,"p_member_id": string,"p_patch": Json }; Returns: Json
                            },
+"my_effective_permissions":
+{ Args: { "p_company_id": string }; Returns: Json
+                           },
 "onboarding_create_company":
 { Args: { "p_payload": Json }; Returns: Json
                            },
@@ -783,10 +1718,28 @@ isOneToOne: false
 "opening_balances_validate":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
                            },
+"opening_stock_apply":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"opening_stock_undo":
+{ Args: { "p_company_id": string,"p_opening_id": string,"p_reason": string }; Returns: Json
+                           },
+"opening_stock_validate":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"price_list_upsert":
+{ Args: { "p_company_id": string,"p_price_list": Json }; Returns: Json
+                           },
 "report_balance_sheet":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_cash_movement":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_count_differences":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_expiry":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_fx_differences":
@@ -795,10 +1748,31 @@ isOneToOne: false
 "report_general_ledger":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"report_goods_in_transit":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "report_income_statement":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_interbranch":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_item_card":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_low_stock":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_negative_stock":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_slow_moving":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_stock_balances":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_stock_valuation":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_tax":
@@ -807,8 +1781,56 @@ isOneToOne: false
 "report_trial_balance":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"report_write_offs":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "role_override_set":
 { Args: { "p_company_id": string,"p_granted": boolean,"p_permission": string,"p_role": string }; Returns: Json
+                           },
+"scale_barcode_parse":
+{ Args: { "p_barcode": string,"p_company_id": string }; Returns: Json
+                           },
+"stock_adjustment_cancel":
+{ Args: { "p_adjustment_id": string,"p_company_id": string,"p_reason"?: string }; Returns: Json
+                           },
+"stock_adjustment_post":
+{ Args: { "p_adjustment_id": string,"p_approval"?: Json,"p_company_id": string,"p_request_id"?: string }; Returns: Json
+                           },
+"stock_adjustment_reverse":
+{ Args: { "p_adjustment_id": string,"p_approval"?: Json,"p_company_id": string,"p_reason": string,"p_request_id"?: string }; Returns: Json
+                           },
+"stock_adjustment_save_draft":
+{ Args: { "p_adjustment": Json,"p_company_id": string }; Returns: Json
+                           },
+"stock_count_cancel":
+{ Args: { "p_company_id": string,"p_count_id": string,"p_reason"?: string }; Returns: Json
+                           },
+"stock_count_post":
+{ Args: { "p_company_id": string,"p_count_id": string }; Returns: Json
+                           },
+"stock_count_record":
+{ Args: { "p_company_id": string,"p_count_id": string,"p_lines": Json }; Returns: Json
+                           },
+"stock_count_start":
+{ Args: { "p_company_id": string,"p_scope": Json,"p_warehouse_id": string }; Returns: Json
+                           },
+"stock_count_submit":
+{ Args: { "p_company_id": string,"p_count_id": string }; Returns: Json
+                           },
+"stock_transfer_cancel":
+{ Args: { "p_company_id": string,"p_reason"?: string,"p_transfer_id": string }; Returns: Json
+                           },
+"stock_transfer_destinations":
+{ Args: { "p_company_id": string }; Returns: Json
+                           },
+"stock_transfer_receive":
+{ Args: { "p_approval"?: Json,"p_company_id": string,"p_lines": Json,"p_transfer_id": string }; Returns: Json
+                           },
+"stock_transfer_save_draft":
+{ Args: { "p_company_id": string,"p_transfer": Json }; Returns: Json
+                           },
+"stock_transfer_send":
+{ Args: { "p_company_id": string,"p_transfer_id": string }; Returns: Json
                            },
 "tax_upsert":
 { Args: { "p_company_id": string,"p_tax": Json }; Returns: Json
@@ -821,6 +1843,9 @@ isOneToOne: false
                            },
 "terminal_revoke":
 { Args: { "p_company_id": string,"p_terminal_id": string }; Returns: Json
+                           },
+"unit_upsert":
+{ Args: { "p_company_id": string,"p_unit": Json }; Returns: Json
                            },
 "voucher_cancel":
 { Args: { "p_company_id": string,"p_reason": string,"p_voucher_id": string }; Returns: Json

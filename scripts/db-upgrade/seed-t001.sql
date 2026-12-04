@@ -25,6 +25,16 @@ select public.branch_upsert(
   (select company_id from private.onboarding_requests where request_id = '00000000-0000-4000-8000-0000000000b1'),
   '{"code":"OLD","name_ar":"فرع قديم","is_active":false}'::jsonb);
 
+-- T003 Task CA: a second company of the WHOLESALE activity (its chart gets 1133 from the template), request b2
+select public.onboarding_create_company(jsonb_build_object(
+  'request_id', '00000000-0000-4000-8000-0000000000b2', 'name', 'شركة الجملة', 'branch_name', 'الفرع الرئيسي',
+  'activity_type', 'wholesale', 'tax_enabled', false));
+
+-- fix round 3: and a SUPERMARKET company (request b3), so the upgrade (and the CA guard) runs over one company per activity
+select public.onboarding_create_company(jsonb_build_object(
+  'request_id', '00000000-0000-4000-8000-0000000000b3', 'name', 'شركة السوبرماركت', 'branch_name', 'الفرع الرئيسي',
+  'activity_type', 'supermarket', 'tax_enabled', false));
+
 -- what T001 left: no accounting table exists yet; the company, three branches (one inactive), the owner, the rate setting
 do $$
 declare

@@ -20,6 +20,9 @@ import type {
   TerminalStatus,
 } from "@/types/platform";
 
+/** The document an approval token is bound to: type, id (uuid) and an optional reason; no other key, 1 KB at most (TRD 03 §1). */
+export type ApprovalContext = { type: string; id: string; reason?: string };
+
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
 
@@ -189,6 +192,28 @@ export const platformRepo = {
       }),
     ),
 
+  /**
+   * Issues an approval token BOUND to one document (Task AP, TRD 03 §1): the consumer RPC accepts it only for the same
+   * context, e.g. a shortage approval of a stock transfer is { type: "stock_transfer", id: <transfer id>, reason: "transfer_shortage" }.
+   * Every new consumer must use this; approvalRequest above (no context) is legacy. No caller uses either yet (Task 9 builds the UI).
+   */
+  approvalRequestV2: (
+    companyId: string,
+    approverMemberId: string,
+    pin: string,
+    permission: string,
+    context: ApprovalContext,
+  ) =>
+    call((db) =>
+      db.rpc("approval_request_v2", {
+        p_company_id: companyId,
+        p_approver_member_id: approverMemberId,
+        p_pin: pin,
+        p_permission: permission,
+        p_context: context,
+      }),
+    ),
+
   auditLogList: (companyId: string, filters: Json = {}) =>
     call((db) => db.rpc("audit_log_list", { p_company_id: companyId, p_filters: filters })),
 
@@ -238,12 +263,14 @@ export const platformRepo = {
     if (member.error) readFailed("member", member.error);
     if (branches.error) readFailed("branches", branches.error);
     if (!company.data || !member.data) return null;
-    // TODO(effective permissions RPC): company_role_overrides is readable only with settings.manage
-    // (RLS), so a member without it cannot be given an override-aware hint from here. These hints are
-    // role-based; an RPC returning the caller's effective permissions should replace them.
-    const perms = await db.from("role_permissions").select("permission").eq("role_code", member.data.role);
-    if (perms.error) readFailed("permissions", perms.error);
-    const has = new Set((perms.data ?? []).map((p) => p.permission));
+    // The caller's EFFECTIVE permissions (role defaults with the company's overrides, migration 12): the one place the menus,
+    // buttons and routes take their hints from. company_role_overrides itself is readable only with settings.manage.
+    // If they cannot be read (a timeout, a refused call), the shell still opens: no hint at all (the most restrictive menu) and a
+    // visible notice, never an error page; the RPCs authorize every call either way (I3).
+    const perms = await db.rpc("my_effective_permissions", { p_company_id: companyId });
+    if (perms.error) console.error("read failed", { what: "permissions", code: perms.error.code });
+    const keys = perms.error ? [] : (perms.data as { permissions?: unknown } | null)?.permissions;
+    const has = new Set(Array.isArray(keys) ? keys.filter((k): k is string => typeof k === "string") : []);
     return {
       userId,
       company: {
@@ -271,7 +298,17 @@ export const platformRepo = {
         expense: has.has("cash.expense.post"),
         rates: has.has("rates.manage"),
         reports: has.has("reports.profit.view"),
+        inventory: [...has].some((p) => p.startsWith("inventory.")) || has.has("pos.use"),
+        itemsManage: has.has("inventory.items.manage"),
+        pricesManage: has.has("inventory.prices.manage"),
+        costView: has.has("inventory.cost.view"),
+        stockTransfer: has.has("inventory.transfer"),
+        stockCount: has.has("inventory.count"),
+        stockCountPost: has.has("inventory.count.post"),
+        stockAdjust: has.has("inventory.adjust"),
+        stockOpening: has.has("inventory.opening"),
       },
+      ...(perms.error ? { permissionsUnavailable: true as const } : {}),
     };
   },
 

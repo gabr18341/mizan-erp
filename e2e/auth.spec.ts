@@ -9,7 +9,7 @@ const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const authCall = (path: string) => (url: URL) => url.href.startsWith(`${SUPABASE_URL}/auth/v1/${path}`);
 
 test.describe("no database needed", () => {
-  test("/forgot-password shows one neutral message and calls recover with the /auth/confirm redirect", async ({ page }) => {
+  test("/forgot-password shows one neutral message and calls recover with the /auth/confirm redirect", async ({ page, baseURL }) => {
     let recoverUrl = "";
     await page.route(authCall("recover"), (route) => {
       recoverUrl = route.request().url();
@@ -20,7 +20,7 @@ test.describe("no database needed", () => {
     await page.getByRole("button", { name: "أرسل الرابط" }).click();
     await expect(page.getByText("إذا كان لهذا البريد حساب")).toBeVisible();
     // The page never says whether the address exists, and the recovery link comes back through /auth/confirm.
-    expect(new URL(recoverUrl).searchParams.get("redirect_to")).toBe(`http://localhost:3100/auth/confirm?type=recovery&next=%2Freset-password`);
+    expect(new URL(recoverUrl).searchParams.get("redirect_to")).toBe(`${baseURL}/auth/confirm?type=recovery&next=%2Freset-password`);
   });
 
   test("a per-account email 429 on /forgot-password is still the neutral message; the per-IP 429 is an error", async ({ page }) => {

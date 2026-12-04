@@ -64,9 +64,11 @@ export type ShellData = {
   allBranches: boolean;
   branches: Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive">[];
   can: ShellPermissions;
+  /** true when the effective permissions could not be read: every hint is false (the most restrictive menu) and the shell says so */
+  permissionsUnavailable?: true;
 };
 
-/** Role-based permission hints (UX only; the RPCs authorize every call). */
+/** Permission hints from the caller's EFFECTIVE permissions (role defaults + company overrides; UX only, the RPCs authorize every call). */
 export type ShellPermissions = {
   settings: boolean;
   members: boolean;
@@ -89,4 +91,25 @@ export type ShellPermissions = {
   rates: boolean;
   /** reports.profit.view */
   reports: boolean;
+  /**
+   * T003 Task 9: the inventory area is offered to members who hold any inventory permission or use the POS (the catalog is
+   * readable by every member; a cashier looks prices up). Which actions appear is decided by the three flags below.
+   */
+  inventory: boolean;
+  /** inventory.items.manage (items, categories, units, import) */
+  itemsManage: boolean;
+  /** inventory.prices.manage (price lists, branch prices, bulk update) */
+  pricesManage: boolean;
+  /** inventory.cost.view: the only permission that may see item costs (cost is absent from the page otherwise). */
+  costView: boolean;
+  /** inventory.transfer: transfers, and write-off drafts (T003 9b) */
+  stockTransfer: boolean;
+  /** inventory.count */
+  stockCount: boolean;
+  /** inventory.count.post */
+  stockCountPost: boolean;
+  /** inventory.adjust: approves write-offs and transfer shortages */
+  stockAdjust: boolean;
+  /** inventory.opening (the opening stock screen also needs costView) */
+  stockOpening: boolean;
 };

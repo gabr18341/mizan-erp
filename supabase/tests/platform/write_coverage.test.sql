@@ -160,6 +160,9 @@ begin
   return next lives_ok(format($q$select public.approval_request(%L, %L, '0000', 'pos.price.override')$q$, v_c,
       (select id from public.company_members where company_id = v_c and user_id = v_o)),
     'EXEMPT approval_request: authorize(p_write false), it only issues tokens and never raises on a bad PIN');
+  return next lives_ok(format($q$select public.approval_request_v2(%L, %L, '0000', 'pos.price.override', jsonb_build_object('type', 'stock_transfer', 'id', gen_random_uuid()))$q$, v_c,
+      (select id from public.company_members where company_id = v_c and user_id = v_o)),
+    'EXEMPT approval_request_v2: the same (authorize(p_write false)), a token is not a write of the company');
 
   perform tests.set_claims(v_u);
   return next lives_ok(format($q$select public.member_accept_invite(%L)$q$, v_tok),

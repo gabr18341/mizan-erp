@@ -83,7 +83,7 @@ revoke insert, update, delete on public.X from anon, authenticated;
 ```
 
 - `anon` لا يملك أي صلاحية على أي جدول.
-- **التكلفة**: أعمدة التكلفة لا تُعرض للكاشير. بما أن RLS لا يعمل على مستوى العمود، تُفصل التكلفة في جداول مستقلة (`item_costs`، وأعمدة التكلفة في `stock_moves` تُقرأ عبر view محمي) **[قرار تقني]**، أو يُستخدم `revoke select (cost_column)` مع views للأدوار المخوّلة. القرار: جدول `item_costs` منفصل + view `v_stock_moves_costed` بـ `security_invoker = on` وشرط `has_permission('inventory.cost.view')`.
+- **التكلفة**: أعمدة التكلفة لا تُعرض للكاشير. بما أن RLS لا يعمل على مستوى العمود، تُفصل التكلفة في جداول مستقلة (`item_costs`، وأعمدة التكلفة في `stock_moves` تُقرأ عبر view محمي) **[قرار تقني]**، أو يُستخدم `revoke select (cost_column)` مع views للأدوار المخوّلة. القرار: جدول `item_costs` منفصل + view `v_stock_moves_costed` بـ `security_invoker = on` وشرط `has_permission('inventory.cost.view')`. **التنفيذ (T003 Task 3):** `stock_moves` بلا عمود تكلفة؛ تكلفة الحركة في جدول `stock_move_costs` (سياسته: `inventory.cost.view` + رؤية الحركة) والـ view تضمّهما؛ و`private.audit_strip` يحذف مفاتيح التكلفة من `audit.log`.
 
 ## 6. نمط RPC [قرار تقني]
 
@@ -122,6 +122,7 @@ audit.log (id bigint identity, company_id, occurred_at timestamptz default now()
 
 - trigger عام `private.audit_trigger()` على كل جداول `public` (after insert/update/delete).
 - RPCs تضيف أحداثاً دلالية (`post`, `approve`) مع `approved_by` من سياق `mizan.approver_id`.
+- رموز الموافقة (`private.approval_tokens`) تحمل عمود `context jsonb` اختيارياً (Task AP): رمز مربوط بمستند `{type, id, reason?}` من `approval_request_v2`؛ وأحداث `approval_issued` / `approval_used` تسجّل السياق (معرّفات فقط) — انظر TRD 03 §2.
 - لا صلاحيات تعديل/حذف لأي دور؛ القراءة عبر `audit_log_list(company, filters)` بإذن `audit.view`.
 - فهرس `(company_id, occurred_at desc)` و`(record_id)`.
 

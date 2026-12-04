@@ -17,6 +17,7 @@
 - فرق التقريب في القيد ≤ 1 جنيه يذهب لحساب `rounding`، وأكبر منه ⇒ `UNBALANCED_ENTRY`.
 - الحسابات النظامية (`system_key`): `cash, bank_default, ar, ap, inventory, cogs, sales, sales_returns, sales_discount, tax_output, tax_input, fx_gain, fx_loss, rounding, cash_over_short, inventory_loss, inventory_adjust, goods_in_transit, salaries_expense, salaries_payable, employee_advances, opening_balance, retained_earnings, current_year_earnings, interbranch` (25 مفتاحاً، شجرة المالك المعتمدة في `docs/accounting/chart-of-accounts.csv`؛ أرباح فروق العملة إلى `fx_gain` والخسائر إلى `fx_loss`) — لا تُحذف ولا تُعطّل.
 - جاري الفروع (`1155`، المفتاح `interbranch`، قرار المالك 2026-11-30): حساب نظامي لا يقبل سطراً يدوياً (`system_only`) ولا رصيداً افتتاحياً؛ يضيف `private.post_journal` تلقائياً سطري موازنة على `1155` لكل زوج فروع حتى يصفر صافي كل فرع داخل كل قيد، ويحمل كل سطر الفرع المقابل في `journal_lines.counterparty_branch_id`. التقارير الموحدة تستبعده (تحذير `INTERBRANCH_NOT_ZERO` إن لم يصفر)، وتقارير الفرع تعرضه أصلاً مديناً أو التزاماً دائناً؛ المطابقة في `report_interbranch`.
+- حسابات المراقبة (T003 Task CA، قرار المالك 2026-12-01): `accounts.is_control` على 1141 و1131 و2111 (و1133 للجملة) لا يقبل سطراً يدوياً ولا رصيداً افتتاحياً مباشراً (`control_account`)؛ يتغذى من المستندات والسندات بطرف فقط.
 - سعر صرف أقدم من 24 ساعة ⇒ تحذير `RATE_STALE` لا خطأ.
 - المستند المرحّل لا يُعدّل؛ الإلغاء بقيد عكسي مرتبط بـ `reversal_of`.
 

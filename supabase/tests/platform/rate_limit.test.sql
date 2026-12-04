@@ -40,7 +40,8 @@ declare i int;
 begin
   for i in 1..3 loop perform private.hit('u:W', 3, 60); end loop;
   return next throws_ok($q$select private.hit('u:W', 3, 60)$q$, 'PT429', 'RATE_LIMITED', 'blocked in window');
-  update private.rate_hits set hit_at = hit_at - interval '2 minutes' where key = 'u:W';
+  -- relative to now() (the window's anchor: the transaction start), not to the hit's clock time, so the elapsed time of the suite does not matter
+  update private.rate_hits set hit_at = now() - interval '2 minutes' where key = 'u:W';
   return next lives_ok($q$select private.hit('u:W', 3, 60)$q$, 'passes once the old hits left the window');
   return next is((select count(*) from private.rate_hits
                    where key = 'u:W' and hit_at > now() - interval '1 minute'), 1::bigint, 'window holds only the new hit');
@@ -228,11 +229,12 @@ returns setof text language plpgsql as $$
 begin
   return next results_eq(
     $q$select scope, key_type, max_hits, window_seconds from private.rate_limit_rules order by scope$q$,
-    $q$values ('rpc:*','user',120,60), ('rpc:approval_request','user',20,60),
+    $q$values ('rpc:*','user',120,60), ('rpc:approval_request','user',20,60), ('rpc:approval_request_v2','user',20,60),
               ('rpc:exchange_rate_set','company',60,3600), ('rpc:import_*_apply','company',10,3600),
+              ('rpc:item_prices_bulk_update','company',20,3600),
               ('rpc:member_invite','company',30,3600), ('rpc:member_set_pin','user',5,3600),
               ('rpc:onboarding_create_company','user',5,3600), ('rpc:opening_balances_apply','company',10,3600),
-              ('rpc:opening_balances_undo','company',10,3600),
+              ('rpc:opening_balances_undo','company',10,3600), ('rpc:opening_stock_apply','company',10,3600), ('rpc:opening_stock_undo','company',10,3600),
               ('rpc:pos_bootstrap','terminal',6,3600), ('rpc:pos_sync','terminal',30,60),
               ('rpc:public_document_view','token',120,60), ('rpc:report_*','user',30,60)$q$,
     'rules seeded with the agreed values');

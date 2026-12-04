@@ -22,6 +22,8 @@ async function Settings({ params }: { params: Promise<{ companyId: string }> }) 
     { key: "branches", allowed: shell?.can.settings },
     { key: "members", allowed: shell?.can.members },
     { key: "terminals", allowed: shell?.can.terminals },
+    // T003 9c: the inventory section (permissions per role, negative stock); read by inventory members, changed by the owner
+    { key: "inventory", allowed: shell?.can.settings },
   ].filter((s) => s.allowed);
   if (sections.length === 0) return <NoPermission />;
   return (

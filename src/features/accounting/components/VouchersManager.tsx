@@ -127,7 +127,7 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
   const active = boxes.filter((b) => b.isActive);
   const box = boxes.find((b) => b.id === boxId);
   // Counter accounts: posting accounts that are neither system accounts nor linked to a box (voucher_save_draft rule).
-  const counters = accounts.filter((x) => !x.isGroup && x.isActive && x.systemKey === null && !x.isCashBox);
+  const counters = accounts.filter((x) => !x.isGroup && x.isActive && x.systemKey === null && !x.isControl && !x.isCashBox);
   const destinations = active.filter((b) => b.id !== boxId && b.currency === box?.currency);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {

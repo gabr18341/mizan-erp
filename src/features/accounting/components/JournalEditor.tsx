@@ -197,7 +197,9 @@ export function JournalEditor({
                     onChange={(e) => update(l.key, { accountId: e.target.value })} aria-invalid={lineError(l.key, "accountId") ? true : undefined}>
                     <option value="">{t("accountChoose")}</option>
                     {postable.map((a) => (
-                      <option key={a.id} value={a.id}>{accName(a)}{a.currency === "USD" ? " (USD)" : ""}</option>
+                      <option key={a.id} value={a.id} disabled={a.isControl}>
+                        {accName(a)}{a.currency === "USD" ? " (USD)" : ""}{a.isControl ? ` — ${t("controlTag")}` : ""}
+                      </option>
                     ))}
                   </select>
                 </LineField>

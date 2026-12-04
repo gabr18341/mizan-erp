@@ -1,0 +1,482 @@
+import "server-only";
+import Decimal from "decimal.js";
+import { fail, ok } from "@/lib/actions/result";
+import { parseQuantity } from "@/lib/money/numerals";
+import type { ActionResult } from "@/lib/actions/result";
+import { scaleLabelRejected } from "@/lib/inventory/ean13";
+import { subtreeIds } from "@/lib/inventory/category-tree";
+import type { Json } from "@/types/database";
+import type { Currency, ItemCursor, ItemDetail, ItemFilters, ItemKind, ItemsPage, LookupItem, LookupResult, PriceListRow } from "@/types/inventory";
+import { OVERRIDABLE_PERMISSIONS, inventoryRepo, reportRepo, settingsRepo, stockRepo } from "./repository";
+import type { InventoryRepo, ReportRepo, SettingsRepo, StockRepo } from "./repository";
+import { CSV_LIST_LIMIT, CSV_ROWS_CAP, LIST_LIMIT, REPORT_DEFS, SCREEN_LIMIT, rpcFilters, toView } from "@/lib/inventory/reports";
+import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
+import type { DocNames, WarehouseOption } from "@/types/stock";
+import type {
+  BarcodeInput, BranchPriceInput, BulkPriceInput, CategoryInput, ImportApplyInput, ImportValidateInput, ItemInput, PriceListInput, UnitInput,
+} from "./schemas";
+import type {
+  AdjustmentCancelInput, AdjustmentPostInput, AdjustmentReverseInput, AdjustmentSaveInput, ApprovalRequestInput, CountCancelInput, CountIdInput,
+  CountRecordInput, CountStartInput, OpeningApplyInput, OpeningUndoInput, OpeningValidateInput, TransferCancelInput, TransferSendInput,
+  TransferReceiveInput, TransferSaveInput,
+} from "./schemas";
+
+type Res = Promise<ActionResult<Json>>;
+
+export const ITEMS_PAGE_SIZE = 50;
+
+/** Drops undefined keys (the RPCs read a present key as "change this field"; an absent one keeps it). */
+function compact(o: Record<string, Json | undefined>): Record<string, Json> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Record<string, Json>;
+}
+/** Decimal strings from the forms become JSON numbers for the RPCs (they validate scale and range themselves). */
+const n = (v: string | null | undefined): number | null | undefined => (v === undefined || v === null ? v : Number(v));
+
+/** The RPC's snake_case lookup items as view models. */
+function mapLookupItem(r: Record<string, unknown>): LookupItem {
+  const units = Array.isArray(r.units) ? (r.units as Record<string, unknown>[]) : [];
+  return {
+    id: String(r.id), code: String(r.code), nameAr: String(r.name_ar), nameEn: (r.name_en as string | null) ?? null, kind: r.kind as ItemKind,
+    priceCurrency: r.price_currency as Currency, isWeighed: r.is_weighed === true, scaleCode: (r.scale_code as string | null) ?? null,
+    match: r.match as LookupItem["match"], matchedItemUnitId: (r.matched_item_unit_id as string | null) ?? null,
+    units: units.map((u) => {
+      const p = u.price as { amount: string | number | null; native: string | number; currency: Currency; source: "branch" | "list" } | null;
+      return {
+        itemUnitId: String(u.item_unit_id), unitId: String(u.unit_id), nameAr: String(u.name_ar), factor: String(u.factor),
+        barcodes: Array.isArray(u.barcodes) ? (u.barcodes as string[]) : [],
+        price: p ? { amount: p.amount === null ? null : String(p.amount), native: String(p.native), currency: p.currency, source: p.source } : null,
+      };
+    }),
+  };
+}
+
+/**
+ * Inventory service: input shaping (form fields -> RPC payloads) and read shaping. No inventory rule lives here: uniqueness,
+ * units, price currency rules, scale parsing and permissions are decided by the RPCs and RLS. The one thing this layer makes sure
+ * of is that cost is never READ for a member who may not see it (the caller passes `costVisible`).
+ */
+export function makeInventoryService(repo: InventoryRepo) {
+  async function lookup(companyId: string, query: string, opts: { branchId?: string; listId?: string }): Promise<ActionResult<LookupResult>> {
+    const q = query.trim();
+    const branch = opts.branchId ?? (await repo.firstBranchId(companyId));
+    if (!branch) return fail("BRANCH_OUT_OF_SCOPE");
+    const first = await repo.itemLookup(companyId, q, branch, opts.listId);
+    if (!first.ok) return first;
+    const raw = first.data as { items?: Record<string, unknown>[] } | null;
+    const items = (raw?.items ?? []).map(mapLookupItem);
+    const result: LookupResult = { items, warnings: first.warnings };
+
+    if (/^[0-9]{13}$/.test(q) && !items.some((i) => i.match === "barcode")) {
+      const parsed = await repo.scaleBarcodeParse(companyId, q);
+      const label = parsed.ok ? (parsed.data as { scaleCode: string; kind: "weight" | "price"; value: string } | null) : null;
+      if (label) {
+        const hit = await repo.itemByScaleCode(companyId, label.scaleCode);
+        const found = hit ? await repo.itemLookup(companyId, hit.code, branch, opts.listId) : null;
+        if (found && !found.ok) return found;
+        const list = found?.ok ? ((found.data as { items?: Record<string, unknown>[] } | null)?.items ?? []).map(mapLookupItem) : [];
+        return ok({ items: list.filter((i) => i.id === hit?.id), scale: label, warnings: found?.ok ? found.warnings : [] });
+      }
+      // a label-shaped code that no scale configuration reads: a wrong check digit is refused, never read as an item
+      if (items.length === 0 && scaleLabelRejected(q)) result.scaleRejected = true;
+    }
+    return ok(result, first.warnings);
+  }
+
+  return {
+    currentUserId: () => repo.currentUserId(),
+
+    // ---------------------------------------------------------------- reads
+    listCategories: (companyId: string) => repo.listCategories(companyId),
+    listUnits: (companyId: string) => repo.listUnits(companyId),
+    listPriceLists: (companyId: string) => repo.listPriceLists(companyId),
+    listTaxes: (companyId: string) => repo.listTaxes(companyId),
+    firstBranchId: (companyId: string) => repo.firstBranchId(companyId),
+
+    async itemsPage(
+      companyId: string,
+      filters: ItemFilters,
+      after: ItemCursor | null,
+      opts: { costVisible: boolean; defaultListId?: string | null },
+    ): Promise<ItemsPage> {
+      const categoryIds = filters.categoryId ? subtreeIds(await repo.listCategories(companyId), filters.categoryId) : undefined;
+      const { rows, next } = await repo.listItems(companyId, { filters, categoryIds, after, limit: ITEMS_PAGE_SIZE, defaultListId: opts.defaultListId });
+      if (!opts.costVisible) return { rows, next, costVisible: false };
+      const costs = await repo.itemCosts(companyId, rows.map((r) => r.id));
+      return { rows: rows.map((r) => ({ ...r, cost: costs.get(r.id) ?? null })), next, costVisible: true };
+    },
+
+    getItem: (companyId: string, id: string, opts: { costVisible: boolean }): Promise<ItemDetail | null> =>
+      repo.getItem(companyId, id, opts.costVisible),
+
+    lookup,
+
+    /**
+     * The pound price the server computes for each unit of a dollar-priced item, per active list (item_lookup: the rate, the rounding
+     * step and a branch price all apply there). Nothing is computed here. Empty for a pound-priced item.
+     */
+    async sdgPrices(companyId: string, item: Pick<ItemDetail, "id" | "code" | "priceCurrency">, lists: PriceListRow[], branchId?: string) {
+      const prices: Record<string, { amount: string | null; source: "branch" | "list" }> = {};
+      const warnings: { code: string; detail?: unknown }[] = [];
+      if (item.priceCurrency !== "USD") return { prices, warnings };
+      const branch = branchId ?? (await repo.firstBranchId(companyId));
+      if (!branch) return { prices, warnings };
+      for (const list of lists.filter((l) => l.isActive)) {
+        const res = await repo.itemLookup(companyId, item.code, branch, list.id);
+        if (!res.ok) continue;
+        const mine = ((res.data as { items?: Record<string, unknown>[] } | null)?.items ?? []).map(mapLookupItem).find((i) => i.id === item.id);
+        for (const u of mine?.units ?? []) if (u.price) prices[`${list.id}|${u.itemUnitId}`] = { amount: u.price.amount, source: u.price.source };
+        for (const w of res.warnings) if (!warnings.some((x) => x.code === w.code)) warnings.push(w);
+      }
+      return { prices, warnings };
+    },
+
+    async priceScopeCount(companyId: string, priceListId: string, categoryId: string | undefined): Promise<number> {
+      const ids = categoryId ? subtreeIds(await repo.listCategories(companyId), categoryId) : null;
+      return repo.countPricesInScope(companyId, priceListId, ids);
+    },
+
+    // ---------------------------------------------------------------- writes
+    saveItem: (i: ItemInput): Res =>
+      repo.itemUpsert(i.companyId, compact({
+        id: i.id,
+        code: i.code,
+        name_ar: i.nameAr,
+        name_en: i.nameEn,
+        category_id: i.categoryId,
+        kind: i.kind,
+        base_unit_id: i.baseUnitId,
+        price_currency: i.priceCurrency,
+        tax_id: i.taxId,
+        track_batches: i.trackBatches,
+        is_weighed: i.isWeighed,
+        scale_code: i.scaleCode,
+        expiry_alert_days: i.expiryAlertDays,
+        min_stock: n(i.minStock),
+        is_active: i.isActive,
+        units: i.units.map((u) => ({ unit_id: u.unitId, factor: Number(u.factor), barcodes: u.barcodes })),
+        prices: i.prices?.map((p) => ({ price_list_id: p.priceListId, unit_id: p.unitId, price: Number(p.price) })),
+      })),
+
+    generateBarcode: (i: BarcodeInput): Res => repo.barcodeGenerate(i.companyId, i.itemUnitId),
+
+    saveCategory: (i: CategoryInput): Res =>
+      repo.itemCategoryUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, parent_id: i.parentId, is_active: i.isActive })),
+    saveUnit: (i: UnitInput): Res => repo.unitUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_active: i.isActive, allows_fractions: i.allowsFractions })),
+    savePriceList: (i: PriceListInput): Res =>
+      repo.priceListUpsert(i.companyId, compact({ id: i.id, name_ar: i.nameAr, name_en: i.nameEn, is_default: i.isDefault, is_active: i.isActive })),
+
+    setBranchPrice: (i: BranchPriceInput): Res =>
+      repo.branchPriceSet(i.companyId, i.branchId, i.priceListId, i.itemUnitId, i.price === null ? null : Number(i.price)),
+
+    bulkPrice: (i: BulkPriceInput): Res =>
+      repo.itemPricesBulkUpdate(i.companyId, compact({ price_list_id: i.priceListId, category_id: i.categoryId }), Number(i.percent), i.requestId),
+
+    validateImport: (i: ImportValidateInput): Res => repo.importItemsValidate(i.companyId, i.rows),
+    applyImport: (i: ImportApplyInput): Res =>
+      repo.importItemsApply(i.companyId, compact({ rows: i.rows, request_id: i.requestId, file_name: i.fileName })),
+  };
+}
+
+export const inventoryService = makeInventoryService(inventoryRepo);
+export type InventoryService = typeof inventoryService;
+
+// ====================================================================== stock documents (T003 Task 9b)
+// Payload shaping (form fields -> the RPCs' keys) and the reads the document screens render. No stock rule lives here: scope, stock,
+// versions, approvals and permissions are the RPCs'. Two answers are interpreted, both as TRD 03 tells the client to:
+//   - send / cancel of a transfer have no request id; DOCUMENT_NOT_DRAFT {status} with the status the call wanted means the first
+//     attempt went through (§5.4 m-6), so it is reported as done;
+//   - a write-off post with a token refused as INVALID_APPROVER is told apart from "the draft changed" by reading the version again
+//     (the RPC binds the token to post-v<current>; a token for the version shown cannot match a newer one, §5.6).
+
+const PERMISSION_OF: Record<ApprovalRequestInput["context"]["type"], string> = { stock_write_off: "inventory.adjust", stock_transfer: "inventory.adjust" };
+
+export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
+  /** Names of everything a document's lines point at, read once per page. */
+  async function names(companyId: string, refs: { itemIds: string[]; batchIds: string[] }): Promise<DocNames> {
+    const uniq = (a: string[]) => [...new Set(a.filter(Boolean))];
+    const [items, units, batches, warehouses, people] = await Promise.all([
+      repo.itemRefs(companyId, uniq(refs.itemIds)), inv.listUnits(companyId), repo.batchRefs(companyId, uniq(refs.batchIds)),
+      repo.warehouses(companyId, true), repo.people(companyId),
+    ]);
+    return {
+      items: Object.fromEntries(items.map((i) => [i.id, i])),
+      units: Object.fromEntries(units.map((u) => [u.id, { id: u.id, nameAr: u.nameAr, nameEn: u.nameEn, allowsFractions: u.allowsFractions }])),
+      batches: Object.fromEntries(batches.map((b) => [b.id, { batchNo: b.batchNo, expiryDate: b.expiryDate }])),
+      warehouses: Object.fromEntries(warehouses.map((w) => [w.id, w])),
+      people: Object.fromEntries(people.flatMap((p) => [[p.userId, p], [p.memberId, p]])),
+    };
+  }
+
+  return {
+    me: (companyId: string) => repo.me(companyId),
+    names,
+    warehouses: (companyId: string) => repo.warehouses(companyId),
+    /** Every normal warehouse the member can see, stopped ones too (report filters: stock can sit in a stopped warehouse). */
+    warehousesWithInactive: (companyId: string) => repo.warehouses(companyId, true),
+    /**
+     * Where a transfer may go (I-4, O21): every active normal warehouse of the company, names only (stock_transfer_destinations), so a
+     * member limited to one branch can send to another branch. Sending still needs the permission over the SOURCE branch, receiving
+     * over the destination (the RPCs decide). If the read is refused, the warehouses the member can see.
+     */
+    transferDestinations: async (companyId: string): Promise<WarehouseOption[]> => {
+      const r = await repo.transferDestinations(companyId);
+      return r.ok ? r.data : repo.warehouses(companyId);
+    },
+    /**
+     * A transfer's names with the destinations of other branches added (the member's sent transfers name where they went), from the
+     * list the page already read with transferDestinations: one read per page (R53). A name the page has wins.
+     */
+    withDestinationNames: (names: DocNames, destinations: readonly WarehouseOption[]): DocNames =>
+      destinations.length ? { ...names, warehouses: { ...Object.fromEntries(destinations.map((w) => [w.id, w])), ...names.warehouses } } : names,
+    /**
+     * Who may be asked for a PIN: role grants inventory.adjust over the branch, minus everyone the RPC refuses for this document and
+     * that the caller can know: the caller, the draft's makers, and on a reversal the original poster and approver (R37 m-2). Whether
+     * an approver has set a PIN is not readable (company_members.pin_hash has no column grant): that refusal reads as a wrong PIN.
+     */
+    approvers: async (companyId: string, branchId: string, exclude: { userIds?: string[]; memberIds?: string[] } = {}) => {
+      const people = await repo.people(companyId);
+      const users = new Set(exclude.userIds ?? []);
+      const out = new Set([...(exclude.memberIds ?? []), ...people.filter((p) => users.has(p.userId)).map((p) => p.memberId)]);
+      return (await repo.approvers(companyId, branchId, "inventory.adjust")).filter((a) => !out.has(a.memberId));
+    },
+
+    /**
+     * The count review preview (R46): per line the current book of its key and the difference the post WILL make (counted − current,
+     * which is the RPC's counted − (book at start + moves after), since the balance is book at start plus those moves); `moved` says the
+     * book changed since the count started. Quantities only; the post computes the final figure again under its locks.
+     */
+    async countPreview(companyId: string, countId: string): Promise<{ lineId: string; currentQty: string; diffQty: string | null; moved: boolean }[]> {
+      const doc = await repo.countLinesForPreview(companyId, countId);
+      // the book is shown once the count is sent for review: never while counting is blind (m-h)
+      if (!doc || doc.status !== "submitted") return [];
+      const bal = await repo.balances(companyId, doc.warehouseId, [...new Set(doc.lines.map((l) => l.itemId))]);
+      const now = new Map(bal.map((b) => [`${b.itemId}:${b.batchId ?? ""}`, b.qty]));
+      return doc.lines.map((l) => {
+        const current = now.get(`${l.itemId}:${l.batchId ?? ""}`) ?? "0";
+        const diff = l.countedQty === null ? null : new Decimal(l.countedQty).minus(current);
+        return { lineId: l.id, currentQty: plainDecimal(new Decimal(current)), diffQty: diff === null ? null : plainDecimal(diff), moved: !new Decimal(current).eq(l.bookQty) };
+      });
+    },
+    itemStock: (companyId: string, itemId: string, warehouseId: string) => repo.itemStock(companyId, itemId, warehouseId),
+
+    transfers: repo.transfers, transfer: repo.transfer,
+    counts: repo.counts, count: repo.count,
+    adjustments: repo.adjustments, adjustment: repo.adjustment,
+    openings: repo.openings, opening: repo.opening,
+
+    // ---------------------------------------------------------------- transfers
+    saveTransfer: (i: TransferSaveInput): Res =>
+      repo.transferSaveDraft(i.companyId, compact({
+        id: i.id, request_id: i.id ? undefined : i.requestId, source_warehouse_id: i.sourceWarehouseId, dest_warehouse_id: i.destWarehouseId,
+        note: i.note ?? (i.id ? null : undefined), staged: i.staged,
+        lines: i.lines.map((l) => compact({ item_id: l.itemId, unit_id: l.unitId, qty: l.qty, batch_id: l.batchId, note: l.note })),
+      })),
+
+    async sendTransfer(i: TransferSendInput): Res {
+      // the RPC has no version argument: compare the page's updated_at with the row's, so a draft another session saved is not sent unseen
+      if (i.expectedUpdatedAt) {
+        const now = await repo.transferUpdatedAt(i.companyId, i.transferId);
+        if (now !== null && now !== i.expectedUpdatedAt) return fail("VALIDATION_FAILED", { errors: [{ field: "version", code: "stale" }] });
+      }
+      const res = await repo.transferSend(i.companyId, i.transferId);
+      const st = !res.ok ? (res.detail as { status?: string } | undefined)?.status : undefined;
+      if (!res.ok && res.code === "DOCUMENT_NOT_DRAFT" && (st === "sent" || st === "received")) return ok({ id: i.transferId, status: st, alreadyDone: true });
+      return res;
+    },
+
+    receiveTransfer: (i: TransferReceiveInput): Res =>
+      repo.transferReceive(i.companyId, i.transferId, {
+        request_id: i.requestId,
+        lines: i.lines.map((l) => compact({ line_id: l.lineId, qty_received: l.qtyReceived, note: l.note })),
+      }, i.approvalToken ? { token: i.approvalToken } : null),
+
+    async cancelTransfer(i: TransferCancelInput): Res {
+      const res = await repo.transferCancel(i.companyId, i.transferId, i.reason ?? null);
+      if (!res.ok && res.code === "DOCUMENT_NOT_DRAFT" && (res.detail as { status?: string } | undefined)?.status === "cancelled") {
+        return ok({ id: i.transferId, status: "cancelled", alreadyDone: true });
+      }
+      return res;
+    },
+
+    // ---------------------------------------------------------------- counts
+    startCount: (i: CountStartInput): Res =>
+      repo.countStart(i.companyId, i.warehouseId, compact({ request_id: i.requestId, note: i.note, category_id: i.categoryId, item_ids: i.itemIds })),
+    recordCount: (i: CountRecordInput): Res =>
+      repo.countRecord(i.companyId, i.countId, {
+        request_id: i.requestId, lines: i.lines.map((l) => compact({ item_id: l.itemId, batch_id: l.batchId, counted_qty: l.countedQty })),
+      }),
+    submitCount: async (i: CountIdInput): Res => doneIf(await repo.countSubmit(i.companyId, i.countId), i.countId, ["submitted", "posted"]),
+    postCount: async (i: CountIdInput): Res => doneIf(await repo.countPost(i.companyId, i.countId), i.countId, ["posted"]),
+    cancelCount: async (i: CountCancelInput): Res => doneIf(await repo.countCancel(i.companyId, i.countId, i.reason ?? null), i.countId, ["cancelled"]),
+
+    // ---------------------------------------------------------------- write-offs
+    saveAdjustment: (i: AdjustmentSaveInput): Res =>
+      repo.adjustmentSaveDraft(i.companyId, compact({
+        id: i.id, request_id: i.id ? undefined : i.requestId, warehouse_id: i.warehouseId, reason: i.reason, note: i.note ?? (i.id ? null : undefined),
+        lines: i.lines.map((l) => compact({ item_id: l.itemId, unit_id: l.unitId, qty: l.qty, batch_id: l.batchId, reason: l.reason, note: l.note })),
+      })),
+    // a retry after a lost answer finds the draft already cancelled: that is done, not an error (final fix wave, UI minor 8)
+    cancelAdjustment: async (i: AdjustmentCancelInput): Res =>
+      doneIf(await repo.adjustmentCancel(i.companyId, i.adjustmentId, i.reason ?? null), i.adjustmentId, ["cancelled"]),
+
+    async postAdjustment(i: AdjustmentPostInput): Res {
+      // own session (an approver who is not a maker, or the owner): {version}; else the approver's token, bound to post-v<version>
+      const res = await repo.adjustmentPost(i.companyId, i.adjustmentId, i.approvalToken ? { token: i.approvalToken } : { version: i.version }, i.requestId);
+      if (!res.ok && res.code === "INVALID_APPROVER" && i.approvalToken && !(res.detail as { reason?: string } | undefined)?.reason) {
+        const now = await repo.adjustmentVersion(i.companyId, i.adjustmentId);
+        if (now !== null && now !== i.version) return fail("VALIDATION_FAILED", { errors: [{ field: "version", code: "stale" }] });
+      }
+      return res;
+    },
+
+    reverseAdjustment: (i: AdjustmentReverseInput): Res =>
+      repo.adjustmentReverse(i.companyId, i.adjustmentId, i.reason, i.approvalToken ? { token: i.approvalToken } : null, i.requestId),
+
+    /** A one-off token for the approver's PIN, bound to the document. A wrong or locked PIN comes back as INVALID_APPROVER. */
+    async requestApproval(i: ApprovalRequestInput): Promise<ActionResult<{ token: string; expiresAt: string }>> {
+      const res = await repo.approvalRequestV2(i.companyId, i.approverMemberId, i.pin, PERMISSION_OF[i.context.type], i.context);
+      if (!res.ok) return res;
+      const d = res.data as { ok?: boolean; approval_token?: string; expires_at?: string; locked_until?: string } | null;
+      if (!d?.ok || !d.approval_token) return fail("INVALID_APPROVER", d?.locked_until ? { locked_until: d.locked_until } : undefined);
+      return ok({ token: d.approval_token, expiresAt: d.expires_at ?? "" });
+    },
+
+    // ---------------------------------------------------------------- opening stock
+    validateOpening(i: OpeningValidateInput): Res {
+      const errors = openingDecimals(i.rows);
+      // answered in the RPC's own shape, so the screen marks the rows the same way
+      if (errors.length) return Promise.resolve(ok({ valid: false, errors, rows: i.rows.length, items: 0, entry_date: null, truncated: false }));
+      return repo.openingStockValidate(i.companyId, openingRows(i.rows));
+    },
+    applyOpening(i: OpeningApplyInput): Res {
+      const errors = openingDecimals(i.rows);
+      if (errors.length) return Promise.resolve(fail("VALIDATION_FAILED", { errors }));
+      return repo.openingStockApply(i.companyId, { request_id: i.requestId, rows: openingRows(i.rows) });
+    },
+    undoOpening: async (i: OpeningUndoInput): Res => doneIf(await repo.openingStockUndo(i.companyId, i.openingId, i.reason), i.openingId, ["undone"]),
+  };
+}
+
+/** A status step retried after an unknown outcome: DOCUMENT_NOT_DRAFT with the status the step leads to means it already happened. */
+function doneIf(res: ActionResult<Json>, id: string, statuses: string[]): ActionResult<Json> {
+  const st = !res.ok ? (res.detail as { status?: string } | undefined)?.status : undefined;
+  if (!res.ok && res.code === "DOCUMENT_NOT_DRAFT" && st && statuses.includes(st)) return ok({ id, status: st, alreadyDone: true });
+  return res;
+}
+
+/** A decimal as plain text without trailing zeros: 240.000000 -> "240", -0.750 -> "-0.75". */
+const plainDecimal = (d: Decimal) => d.toFixed().replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+
+/** Empty optional cells are left out (the RPC reads a present key as given). */
+/**
+ * R47: opening quantities keep 3 decimals for every unit until O22 (the RPC itself allows 6). Only that rule is checked here,
+ * per row (rows from 1, as the RPC names them); a malformed number is left to the RPC to name.
+ */
+function openingDecimals(rows: OpeningValidateInput["rows"]): { row: number; field: string; code: string }[] {
+  return rows.flatMap((r, i) => {
+    const q = parseQuantity(r.qty, { decimals: 3 });
+    return !q.ok && q.problem === "decimals" ? [{ row: i + 1, field: "qty", code: "decimals" }] : [];
+  });
+}
+function openingRows(rows: OpeningValidateInput["rows"]): Json {
+  return rows.map((r) => compact({
+    warehouse_code: r.warehouse_code, item_code: r.item_code, unit: r.unit, qty: r.qty, unit_cost: r.unit_cost,
+    batch_no: r.batch_no || undefined, expiry_date: r.expiry_date || undefined,
+  }));
+}
+
+export const stockService = makeStockService(stockRepo, inventoryRepo);
+export type StockService = typeof stockService;
+
+// ====================================================================== inventory reports (T003 Task 9c)
+export type ReportRead =
+  | { status: "ok"; view: ReportView; item: { code: string; nameAr: string; nameEn: string | null } | null; capped: boolean }
+  /** the cost-only report for a member without inventory.cost.view (never asked), or the RPC's cost_restricted */
+  | { status: "restricted" }
+  /** the item card without an item code */
+  | { status: "needItem" }
+  | { status: "itemNotFound"; code: string }
+  | { status: "error"; result: ActionResult<unknown> };
+
+export function makeReportService(repo: ReportRepo) {
+  async function once(kind: InventoryReport, companyId: string, q: ReportQuery, o: { branchId: string | null; costView: boolean; limit: number }): Promise<ReportRead> {
+    const def = REPORT_DEFS[kind];
+    // hide by not fetching: the valuation is not asked for a member without the permission (owner decision)
+    if (def.cost === "only" && !o.costView) return { status: "restricted" };
+    let item: { id: string; code: string; nameAr: string; nameEn: string | null } | null = null;
+    if (def.filters.includes("item") && q.itemCode) {
+      item = await repo.itemByCode(companyId, q.itemCode);
+      if (!item) return { status: "itemNotFound", code: q.itemCode };
+    }
+    if (def.itemRequired && !item) return { status: "needItem" };
+    const res = await repo.run(def.rpc, companyId, rpcFilters(kind, q, { branchId: o.branchId, itemId: item?.id, limit: o.limit }) as Json);
+    if (!res.ok) {
+      if (res.code === "INSUFFICIENT_PERMISSION" && (res.detail as { code?: string } | undefined)?.code === "cost_restricted") return { status: "restricted" };
+      return { status: "error", result: res };
+    }
+    const view = toView(kind, res.data, o.costView);
+    return { status: "ok", view, item: item && { code: item.code, nameAr: item.nameAr, nameEn: item.nameEn }, capped: view.truncated };
+  }
+
+  return {
+    /** One page for the screen: paged reports SCREEN_LIMIT rows with a next page, the exception lists LIST_LIMIT rows (cap shown). */
+    read: (kind: InventoryReport, companyId: string, q: ReportQuery, o: { branchId: string | null; costView: boolean }) =>
+      once(kind, companyId, q, { ...o, limit: REPORT_DEFS[kind].paged ? SCREEN_LIMIT : LIST_LIMIT }),
+
+    /**
+     * The export: a paged report follows its `next` from the first page (the page's own `after` is ignored) up to CSV_ROWS_CAP rows; an
+     * exception list is one answer of CSV_LIST_LIMIT rows. `capped` = the export does not hold everything (said in the file).
+     */
+    csv: async (kind: InventoryReport, companyId: string, q: ReportQuery, o: { branchId: string | null; costView: boolean }): Promise<ReportRead> => {
+      const def = REPORT_DEFS[kind];
+      if (!def.paged) return once(kind, companyId, q, { ...o, limit: CSV_LIST_LIMIT });
+      const first = await once(kind, companyId, { ...q, after: undefined }, { ...o, limit: 5000 });
+      if (first.status !== "ok") return first;
+      let view = first.view;
+      let last: ReportView = first.view;
+      while (last.truncated && "next" in last && last.next && view.rows.length < CSV_ROWS_CAP) {
+        const page = await once(kind, companyId, { ...q, after: last.next }, { ...o, limit: 5000 });
+        if (page.status !== "ok") return page;
+        last = page.view;
+        view = { ...view, rows: [...view.rows, ...last.rows] } as ReportView;
+      }
+      return { status: "ok", view: { ...view, truncated: last.truncated } as ReportView, item: first.item, capped: last.truncated };
+    },
+    negativeStockAllowed: (companyId: string) => repo.negativeStockAllowed(companyId),
+  };
+}
+
+export const reportService = makeReportService(reportRepo);
+export type ReportService = typeof reportService;
+
+// ====================================================================== inventory settings (T003 9c)
+/** Which roles each overridable permission may be set for (role_override_set: never the owner; items/prices manage for branch managers only). */
+export const OVERRIDE_ROLES: Record<(typeof OVERRIDABLE_PERMISSIONS)[number], readonly string[]> = {
+  "inventory.cost.view": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
+  "inventory.items.manage": ["branch_manager"],
+  "inventory.prices.manage": ["branch_manager"],
+  "pos.price.override": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
+  "sales.discount.approve": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
+};
+export type PermissionCell = { role: string; permission: string; granted: boolean; byDefault: boolean; overridden: boolean };
+
+export function makeSettingsService(repo: SettingsRepo) {
+  return {
+    /** The effective grant of each (role, overridable permission) pair the RPC accepts: the override when there is one, else the default. */
+    permissionMatrix: async (companyId: string) => {
+      const m = await repo.permissionMatrix(companyId);
+      const cells: PermissionCell[] = [];
+      for (const permission of OVERRIDABLE_PERMISSIONS) {
+        for (const role of OVERRIDE_ROLES[permission]) {
+          const byDefault = m.defaults.some((d) => d.role === role && d.permission === permission);
+          const o = m.overrides.find((x) => x.role === role && x.permission === permission);
+          cells.push({ role, permission, byDefault, granted: o ? o.granted : byDefault, overridden: !!o && o.granted !== byDefault });
+        }
+      }
+      return { roles: m.roles.filter((r) => r.code !== "owner"), cells };
+    },
+    setPermission: (i: { companyId: string; role: string; permission: string; granted: boolean }) => repo.roleOverrideSet(i.companyId, i.role, i.permission, i.granted),
+    setNegativeStock: (i: { companyId: string; allowed: boolean }) => repo.setNegativeStock(i.companyId, i.allowed),
+  };
+}
+export const settingsService = makeSettingsService(settingsRepo);
