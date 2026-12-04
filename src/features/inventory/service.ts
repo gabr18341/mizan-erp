@@ -315,7 +315,9 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
         id: i.id, request_id: i.id ? undefined : i.requestId, warehouse_id: i.warehouseId, reason: i.reason, note: i.note ?? (i.id ? null : undefined),
         lines: i.lines.map((l) => compact({ item_id: l.itemId, unit_id: l.unitId, qty: l.qty, batch_id: l.batchId, reason: l.reason, note: l.note })),
       })),
-    cancelAdjustment: (i: AdjustmentCancelInput): Res => repo.adjustmentCancel(i.companyId, i.adjustmentId, i.reason ?? null),
+    // a retry after a lost answer finds the draft already cancelled: that is done, not an error (final fix wave, UI minor 8)
+    cancelAdjustment: async (i: AdjustmentCancelInput): Res =>
+      doneIf(await repo.adjustmentCancel(i.companyId, i.adjustmentId, i.reason ?? null), i.adjustmentId, ["cancelled"]),
 
     async postAdjustment(i: AdjustmentPostInput): Res {
       // own session (an approver who is not a maker, or the owner): {version}; else the approver's token, bound to post-v<version>
