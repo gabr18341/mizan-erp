@@ -60,12 +60,36 @@
 #      count of the same warehouse that creates a lazy line of X: the record waits for the warehouse claim, then is refused
 #      item_in_open_count and X is held by one count only; the record re-checks its claim after the insert, so a conflict is never masked
 #      by the insert's ON CONFLICT.
+#  19. (SV-a, O25 to O28) manual stock vouchers from two sessions: (a) two posts of one draft, (b) one post request_id from two sessions
+#      (the second replays), (c) the last unit issued by two drafts with allow_negative_stock = false: one posts, the other INSUFFICIENT_STOCK,
+#      (d) post vs cancel in both orders; every case: one entry per posted voucher, the stock moved once, balance = sum(moves) and the gap between
+#      the stock value and the inventory ledger unchanged (a voucher posts exactly the engine's amounts).
+#  20. (O29 / O30, second commit of SV-a) a warehouse stop racing a posting into the same warehouse: (a) the stop holds the row, an engine receipt (a
+#      posting with no open document) arrives: the engine's FOR KEY SHARE waits for the stop, then refuses (warehouse_id/inactive); (b) the receipt
+#      first: the stop waits, then IN_USE has_stock; (c) a voucher draft save vs the stop in both orders (the save: warehouse_id/inactive, or the stop: IN_USE open_documents).
+#      Never a stopped warehouse with stock, never a draft voucher on a stopped warehouse.
+#  21. (T004 Task 2) sales invoices: (a) two posts of one draft (one DOCUMENT_NOT_DRAFT; one entry pair, one move, one number), (b) post vs cancel in
+#      both orders, (c) the last unit sold by two drafts with allow_negative_stock = false (one INSUFFICIENT_STOCK, the loser writes nothing), (d) a draft
+#      save vs the stop of its warehouse in both orders (open_documents / inactive), (e) branch scope on the locked row: the owner moves a B2 draft to MAIN
+#      while the B2 manager posts it, both orders (BRANCH_OUT_OF_SCOPE / DOCUMENT_NOT_DRAFT).
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
-fail() { echo "FAIL: $*"; exit 1; }
+# Under GitHub Actions a failed section is also a workflow annotation (the job's annotations are readable where its log is not):
+# the section is the message's leading id ("4a: ..." -> "4a"), the message is cut to 1 KB and escaped for workflow commands.
+fail() {
+  echo "FAIL: $*"
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    local msg="$*" sec="${*%%:*}"
+    [ "${#sec}" -gt 12 ] && sec="section"
+    msg="${msg:0:1000}"; msg="${msg//'%'/%25}"; msg="${msg//$'\r'/%0D}"; msg="${msg//$'\n'/%0A}"
+    sec="${sec//'%'/%25}"; sec="${sec//:/%3A}"; sec="${sec//,/%2C}"
+    echo "::error title=concurrency ${sec}::${msg}"
+  fi
+  exit 1
+}
 
 "${P[@]}" <<'SQL' || fail "fixture"
 do $$
@@ -1484,3 +1508,276 @@ CHA=$(grep -E '^[0-9a-f-]{36}$' "$T/t1.out" | head -1)
   || fail "18: CNH2 is held by count A only, and count B has no line of it"
 "${P[@]}" -c "begin; $TCLAIMS select public.stock_count_cancel('$TC', '$CHA')::text; select public.stock_count_cancel('$TC', '$CHB')::text; commit;" >/dev/null || fail "18 cleanup"
 echo "ok - 18: a start claiming X vs a record creating X's lazy line on another open count: the record is refused item_in_open_count, X is held by one count"
+
+# ---------------------------------------------------------------- 19. (SV-a, O25 to O28) manual stock vouchers from two sessions
+"${P[@]}" <<'SQL' || fail "19 fixture"
+do $$
+declare v_c uuid; v_b uuid; v_w uuid; v_u uuid; i int; v_i uuid;
+begin
+  select company, b, w, u into v_c, v_b, v_w, v_u from public.zz_tr;
+  for i in 1..4 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'SV' || i, 'SV' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, case when i = 3 then 1 else 10 end, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  end loop;
+end $$;
+SQL
+sv_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'SV$1'"; }
+SVR=$("${P[@]}" -c "select id from public.stock_voucher_reasons where company_id = '$TC' and direction = 'issue' and name_ar = 'أخرى'")
+[ -n "$SVR" ] || fail "19: the seeded issue reason is missing"
+sv_line() { echo "jsonb_build_object('item_id','$(sv_item $1)','unit_id','$TU','qty',$2)"; }
+sv_draft() { # item qty -> the draft's id (saved by the owner)
+  "${P[@]}" -c "begin; $TCLAIMS select (public.stock_voucher_save_draft('$TC', jsonb_build_object('direction','issue','warehouse_id','$TW','reason_id','$SVR','lines',jsonb_build_array($(sv_line $1 $2)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+sv_post_e() { echo "public.stock_voucher_post('$TC', '$1', $(aj_rq "${2:-}"))"; }
+sv_status() { "${P[@]}" -c "select status from public.stock_vouchers where company_id = '$TC' and id = '$1'"; }
+sv_entries() { "${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'stock_voucher' and source_id = '$1'"; }
+sv_bal() { "${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(sv_item $1)'"; }
+TGAP3=$(tr_gap)
+sv_ties() { # the gap stock value - ledger(inventory) did not move, balance = sum(moves)
+  [ "$(tr_gap)" = "$TGAP3" ] || fail "$1: the gap between stock value and ledger(inventory) moved: $TGAP3 -> $(tr_gap)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
+}
+# 19a. two posts of one draft
+V=$(sv_draft 1 3) || fail "19a draft"
+aj_two "$TO" "$(sv_post_e $V)" "$TO" "$(sv_post_e $V)"
+tr_one_wins DOCUMENT_NOT_DRAFT "19a"
+[ "$(sv_status $V)" = "posted" ] && [ "$(sv_entries $V)" = "1" ] && [ "$(sv_bal 1)" = "7.000000" ] \
+  && [ "$("${P[@]}" -c "select count(*) from public.stock_moves where company_id = '$TC' and source_type = 'stock_voucher' and source_id = '$V'")" = "1" ] \
+  || fail "19a: one entry, one move, the stock left once (status $(sv_status $V), balance $(sv_bal 1))"
+sv_ties "19a"
+# 19b. one request id from two sessions: the second waits for the document row, then replays the stored result
+V=$(sv_draft 2 4) || fail "19b draft"
+RQ=$(cat /proc/sys/kernel/random/uuid)
+aj_two "$TO" "$(sv_post_e $V $RQ)" "$TO" "$(sv_post_e $V $RQ)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "19b: both sessions must succeed (the second replays): $(cat "$T"/t*.err)"
+grep -q '"replayed": true\|"replayed":true' "$T/t2.out" || fail "19b: the second session should be a replay: $(cat "$T/t2.out")"
+[ "$(sv_entries $V)" = "1" ] && [ "$(sv_bal 2)" = "6.000000" ] || fail "19b: one entry, the stock left once (balance $(sv_bal 2))"
+sv_ties "19b"
+# 19c. the last unit issued by two drafts with allow_negative_stock = false
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "19c setting"
+V1=$(sv_draft 3 1) || fail "19c draft 1"; V2=$(sv_draft 3 1) || fail "19c draft 2"
+aj_two "$TO" "$(sv_post_e $V1)" "$TO" "$(sv_post_e $V2)"
+tr_one_wins INSUFFICIENT_STOCK "19c"
+[ "$(sv_bal 3)" = "0.000000" ] && [ "$(( $(sv_entries $V1) + $(sv_entries $V2) ))" = "1" ] || fail "19c: balance 0 and one entry (balance $(sv_bal 3))"
+sv_ties "19c"
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "19c setting reset"
+# 19d. post vs cancel of one draft, both orders
+V=$(sv_draft 4 2) || fail "19d draft"
+aj_two "$TO" "$(sv_post_e $V)" "$TO" "public.stock_voucher_cancel('$TC', '$V')"
+tr_one_wins DOCUMENT_NOT_DRAFT "19d post first"
+[ "$(sv_status $V)" = "posted" ] && [ "$(sv_entries $V)" = "1" ] && [ "$(sv_bal 4)" = "8.000000" ] || fail "19d: the post won (status $(sv_status $V), balance $(sv_bal 4))"
+V=$(sv_draft 4 2) || fail "19d draft 2"
+aj_two "$TO" "public.stock_voucher_cancel('$TC', '$V')" "$TO" "$(sv_post_e $V)"
+tr_one_wins DOCUMENT_NOT_DRAFT "19d cancel first"
+[ "$(sv_status $V)" = "cancelled" ] && [ "$(sv_entries $V)" = "0" ] && [ "$(sv_bal 4)" = "8.000000" ] || fail "19d: the cancel won, nothing moved (status $(sv_status $V), balance $(sv_bal 4))"
+sv_ties "19d"
+echo "ok - 19: manual vouchers from two sessions: two posts (one DOCUMENT_NOT_DRAFT), one request id (the second replays), the last unit from two drafts with allow_negative_stock = false (one INSUFFICIENT_STOCK), post vs cancel in both orders; one entry per posted voucher, stock moved once, the ledger gap unchanged"
+
+# 19e. the last unit leaves by a voucher issue and by a write-off post (the nearest other outgoing document) at once, allow_negative_stock = false
+"${P[@]}" -c "do \$\$ declare v_i uuid := gen_random_uuid(); begin
+  insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, '$TC', 'SV5', 'SV5', '$TU');
+  insert into public.item_units (company_id, item_id, unit_id, factor) values ('$TC', v_i, '$TU', 1);
+  perform private.apply_stock_move('$TC', '$TB', '$TW', v_i, null, 1, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+end \$\$;" >/dev/null || fail "19e fixture"
+TGAP3=$(tr_gap)   # the fixture receipt posts no entry: take the gap again
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "19e setting"
+V=$(sv_draft 5 1) || fail "19e voucher draft"
+AD=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array($(sv_line 5 1)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "19e write-off draft"
+aj_two "$TO" "$(sv_post_e $V)" "$TO" "$(aj_post $AD)"
+tr_one_wins INSUFFICIENT_STOCK "19e voucher first"
+[ "$(sv_bal 5)" = "0.000000" ] || fail "19e: balance 0 (is $(sv_bal 5))"
+sv_ties "19e voucher first"
+"${P[@]}" -c "select private.apply_stock_move('$TC', '$TB', '$TW', '$(sv_item 5)', null, 1, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now())" >/dev/null || fail "19e refill"
+TGAP3=$(tr_gap)
+V=$(sv_draft 5 1) || fail "19e voucher draft 2"
+AD=$("${P[@]}" -c "begin; $TCLAIMS select (public.stock_adjustment_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','reason','lost','lines',jsonb_build_array($(sv_line 5 1)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "19e write-off draft 2"
+aj_two "$TO" "$(aj_post $AD)" "$TO" "$(sv_post_e $V)"
+tr_one_wins INSUFFICIENT_STOCK "19e write-off first"
+[ "$(sv_bal 5)" = "0.000000" ] || fail "19e: balance 0 after the second order (is $(sv_bal 5))"
+sv_ties "19e write-off first"
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "19e setting reset"
+echo "ok - 19e: the last unit by a voucher issue and a write-off post at once (allow_negative_stock = false), both orders: one posts, the other INSUFFICIENT_STOCK, ledger tied"
+# ---------------------------------------------------------------- 20. (O29) a warehouse stop vs a posting into the same warehouse
+SVRR=$("${P[@]}" -c "select id from public.stock_voucher_reasons where company_id = '$TC' and direction = 'receipt' and name_ar = 'فائض وتسوية'")
+[ -n "$SVRR" ] || fail "20: the seeded receipt reason is missing"
+ws_new() { # code -> a new empty normal warehouse of the main branch, made by the owner
+  "${P[@]}" -c "begin; $TCLAIMS select (public.warehouse_upsert('$TC', jsonb_build_object('branch_id','$TB','code','$1','name_ar','مخزن $1')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+ws_stop() { echo "public.warehouse_upsert('$TC', jsonb_build_object('id','$1','is_active',false))"; }
+ws_rsave() { echo "public.stock_voucher_save_draft('$TC', jsonb_build_object('direction','receipt','warehouse_id','$1','reason_id','$SVRR','lines',jsonb_build_array($(sv_line 1 2))))"; }
+ws_state() { "${P[@]}" -c "select is_active::text || ':' || coalesce((select sum(abs(qty))::text from public.stock_balances where company_id = '$TC' and warehouse_id = '$1'), '0') from public.warehouses where id = '$1'"; }
+ws_drafts() { "${P[@]}" -c "select count(*) from public.stock_vouchers where company_id = '$TC' and warehouse_id = '$1' and status = 'draft'"; }
+# 20a/20b use a posting that has no open document to be seen by the stop: a raw engine receipt (what a purchase receipt, an opening or a customer
+# return does: the document commits in the same transaction as the move). A voucher or a transfer is an OPEN document until it commits, so a stop
+# is refused (open_documents) before the race can start; that case is 20c.
+ws_move() { echo "private.apply_stock_move('$TC', '$TB', '$1', '$(sv_item 1)', null, 2, 10, 'purchase_receipt', 'conc', gen_random_uuid(), null, now())"; }
+# 20a. the stop holds the row, the receipt arrives 0.4 s later: refused for the stopped warehouse, nothing written
+WS=$(ws_new WS20A) || fail "20a warehouse"
+aj_two "$TO" "$(ws_stop $WS)" "$TO" "$(ws_move $WS)"
+tr_one_wins inactive "20a"
+[ $r1 -eq 0 ] && [ "$(ws_state $WS)" = "false:0" ] || fail "20a: the stop won, the warehouse is stopped with no stock (state $(ws_state $WS))"
+# 20b. the receipt first (holding its locks), the stop 0.4 s later: refused, the warehouse holds the stock
+WS=$(ws_new WS20B) || fail "20b warehouse"
+aj_two "$TO" "$(ws_move $WS)" "$TO" "$(ws_stop $WS)"
+tr_one_wins has_stock "20b"
+[ $r1 -eq 0 ] && [ "$(ws_state $WS)" = "true:2.000000" ] || fail "20b: the receipt won, the warehouse stays active with 2 (state $(ws_state $WS))"
+# 20c. a draft voucher save vs the stop, both orders
+WS=$(ws_new WS20C) || fail "20c warehouse"
+aj_two "$TO" "$(ws_rsave $WS)" "$TO" "$(ws_stop $WS)"
+tr_one_wins open_documents "20c save first"
+[ $r1 -eq 0 ] && [ "$(ws_state $WS)" = "true:0" ] && [ "$(ws_drafts $WS)" = "1" ] || fail "20c: the save won, the warehouse stays active with one draft (state $(ws_state $WS), drafts $(ws_drafts $WS))"
+WS=$(ws_new WS20D) || fail "20c warehouse 2"
+aj_two "$TO" "$(ws_stop $WS)" "$TO" "$(ws_rsave $WS)"
+tr_one_wins inactive "20c stop first"
+[ $r1 -eq 0 ] && [ "$(ws_state $WS)" = "false:0" ] && [ "$(ws_drafts $WS)" = "0" ] || fail "20c: the stop won and no draft was saved (state $(ws_state $WS), drafts $(ws_drafts $WS))"
+bad=$("${P[@]}" -c "select count(*) from public.warehouses w where w.company_id = '$TC' and not w.is_active and exists (select 1 from public.stock_balances b where b.company_id = w.company_id and b.warehouse_id = w.id and b.qty <> 0)")
+[ "$bad" = "0" ] || fail "20: a stopped warehouse holds stock"
+bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                     except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+[ "$bad" = "0" ] || fail "20: balance != sum(moves)"
+echo "ok - 20: a warehouse stop vs an engine receipt (both orders) and vs a voucher draft save (both orders): the loser is refused (inactive / has_stock / open_documents), never a stopped warehouse with stock"
+
+# ---------------------------------------------------------------- 21. (T004 Task 2) sales invoices from two sessions
+"${P[@]}" <<'SQL' || fail "21 fixture"
+do $$
+declare v_c uuid; v_b uuid; v_w uuid; v_u uuid; v_b2 uuid; v_o uuid; i int; v_i uuid;
+begin
+  select company, b, w, u, owner into v_c, v_b, v_w, v_u, v_o from public.zz_tr;
+  select id into v_b2 from public.branches where company_id = v_c and code = 'B2';
+  for i in 1..4 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'SI' || i, 'SI' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, case when i = 3 then 1 else 10 end, 12.3456, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  end loop;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  perform public.cash_account_upsert(v_c, jsonb_build_object('kind', 'cash', 'branch_id', v_b2, 'name', 'خزينة ب2'));   -- branch B2 can take cash
+  perform set_config('request.jwt.claims', '', true);
+end $$;
+SQL
+si_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'SI$1'"; }
+si_save() { echo "public.sales_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$2','lines',jsonb_build_array(jsonb_build_object('item_id','$(si_item $1)','qty',$3,'unit_price',10)),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',$3 * 10,'currency','SDG'))))"; }   # item wh qty
+si_draft() { # item qty [warehouse] -> a draft saved by the owner
+  "${P[@]}" -c "begin; $TCLAIMS select ($(si_save $1 ${3:-$TW} $2) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+si_post_e() { echo "public.sales_invoice_post('$TC', '$1')"; }
+si_cancel_e() { echo "public.sales_invoice_cancel('$TC', '$1', 'سبب')"; }
+si_status() { "${P[@]}" -c "select status from public.sales_invoices where company_id = '$TC' and id = '$1'"; }
+si_entries() { "${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type like 'sales_invoice%' and source_id = '$1'"; }
+si_reversals() { "${P[@]}" -c "select count(*) from public.journal_entries e where e.company_id = '$TC' and e.source_type = 'reversal' and e.source_id in (select id from public.journal_entries x where x.company_id = '$TC' and x.source_type like 'sales_invoice%' and x.source_id = '$1')"; }
+si_bal() { "${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where company_id = '$TC' and warehouse_id = '$TW' and item_id = '$(si_item $1)'"; }
+si_posted() { "${P[@]}" -c "select count(*) from public.sales_invoices where company_id = '$TC' and status in ('posted', 'cancelled') and number is not null"; }
+TGAP4=$(tr_gap)
+si_ties() { # the gap stock value - ledger(inventory) did not move, balance = sum(moves), no number gap
+  [ "$(tr_gap)" = "$TGAP4" ] || fail "$1: the gap between stock value and ledger(inventory) moved: $TGAP4 -> $(tr_gap)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
+  gap=$("${P[@]}" -c "select count(*) from public.sales_invoices where company_id = '$TC' and number is not null having max(right(number, 6)::int) <> count(*)")
+  [ -z "$gap" ] || fail "$1: the invoice numbers have a gap"
+}
+# 21a. two posts of one draft: one DOCUMENT_NOT_DRAFT; one revenue entry, one cost entry, the stock left once, one number
+V=$(si_draft 1 3) || fail "21a draft"
+aj_two "$TO" "$(si_post_e $V)" "$TO" "$(si_post_e $V)"
+tr_one_wins DOCUMENT_NOT_DRAFT "21a"
+[ "$(si_status $V)" = "posted" ] && [ "$(si_entries $V)" = "2" ] && [ "$(si_bal 1)" = "7.000000" ] && [ "$(si_posted)" = "1" ] \
+  && [ "$("${P[@]}" -c "select count(*) from public.stock_moves where company_id = '$TC' and source_type = 'sales_invoice' and source_id = '$V'")" = "1" ] \
+  || fail "21a: two entries (revenue + cost), one move, the stock left once, one number (status $(si_status $V), entries $(si_entries $V), balance $(si_bal 1))"
+si_ties "21a"
+# 21b. post then cancel (the cancel waits for the document row, then cancels the POSTED invoice: both succeed); cancel then post (the post is refused)
+V=$(si_draft 2 4) || fail "21b draft"
+aj_two "$TO" "$(si_post_e $V)" "$TO" "$(si_cancel_e $V)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "21b: post then cancel: both must succeed: $(cat "$T"/t*.err)"
+[ "$(si_status $V)" = "cancelled" ] && [ "$(si_entries $V)" = "2" ] && [ "$(si_reversals $V)" = "2" ] && [ "$(si_bal 2)" = "10.000000" ] \
+  || fail "21b: cancelled, both entries reversed, the stock back (status $(si_status $V), reversals $(si_reversals $V), balance $(si_bal 2))"
+V=$(si_draft 2 4) || fail "21b draft 2"
+aj_two "$TO" "$(si_cancel_e $V)" "$TO" "$(si_post_e $V)"
+tr_one_wins DOCUMENT_NOT_DRAFT "21b cancel first"
+[ "$(si_status $V)" = "cancelled" ] && [ "$(si_entries $V)" = "0" ] && [ "$(si_bal 2)" = "10.000000" ] || fail "21b: the cancel won, nothing posted (status $(si_status $V), balance $(si_bal 2))"
+si_ties "21b"
+# 21c. the last unit sold by two drafts with allow_negative_stock = false: one INSUFFICIENT_STOCK, nothing of the loser is written
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "21c setting"
+V1=$(si_draft 3 1) || fail "21c draft 1"; V2=$(si_draft 3 1) || fail "21c draft 2"
+aj_two "$TO" "$(si_post_e $V1)" "$TO" "$(si_post_e $V2)"
+tr_one_wins INSUFFICIENT_STOCK "21c"
+[ "$(si_bal 3)" = "0.000000" ] && [ "$(( $(si_entries $V1) + $(si_entries $V2) ))" = "2" ] \
+  && [ "$(( $(si_status $V1 | grep -c '^posted$') + $(si_status $V2 | grep -c '^posted$') ))" = "1" ] || fail "21c: balance 0, one invoice posted (two entries), the other still a draft (balance $(si_bal 3))"
+si_ties "21c"
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "21c setting reset"
+# 21d. a draft invoice save vs the stop of its warehouse, both orders (the draft is an open document)
+WS=$(ws_new WS21A) || fail "21d warehouse"
+aj_two "$TO" "$(si_save 1 $WS 1)" "$TO" "$(ws_stop $WS)"
+tr_one_wins open_documents "21d save first"
+[ $r1 -eq 0 ] && [ "$(ws_state $WS)" = "true:0" ] || fail "21d: the save won, the warehouse stays active (state $(ws_state $WS))"
+WS=$(ws_new WS21B) || fail "21d warehouse 2"
+aj_two "$TO" "$(ws_stop $WS)" "$TO" "$(si_save 1 $WS 1)"
+tr_one_wins inactive "21d stop first"
+[ $r1 -eq 0 ] && [ "$(ws_state $WS)" = "false:0" ] && [ "$("${P[@]}" -c "select count(*) from public.sales_invoices where company_id = '$TC' and warehouse_id = '$WS'")" = "0" ] \
+  || fail "21d: the stop won and no draft was saved (state $(ws_state $WS))"
+# 21e. branch scope on the locked row: the owner moves a draft of branch B2 to MAIN while the B2 manager posts it
+B2=$("${P[@]}" -c "select id from public.branches where company_id = '$TC' and code = 'B2'")
+D=$(si_draft 4 1 $TW2) || fail "21e draft"
+aj_two "$TO" "$(si_save 4 $TW 1 | sed "s/jsonb_build_object('warehouse_id'/jsonb_build_object('id','$D','warehouse_id'/")" "$SCK" "$(si_post_e $D)"
+tr_one_wins BRANCH_OUT_OF_SCOPE "21e move first"
+[ $r1 -eq 0 ] && [ "$(si_status $D)" = "draft" ] && [ "$(si_entries $D)" = "0" ] \
+  || fail "21e: the draft stays a draft in MAIN, nothing posted (status $(si_status $D), entries $(si_entries $D))"
+D=$(si_draft 4 1 $TW2) || fail "21e draft 2"
+aj_two "$SCK" "$(si_post_e $D)" "$TO" "$(si_save 4 $TW 1 | sed "s/jsonb_build_object('warehouse_id'/jsonb_build_object('id','$D','warehouse_id'/")"
+tr_one_wins DOCUMENT_NOT_DRAFT "21e post first"
+[ $r1 -eq 0 ] && [ "$(si_status $D)" = "posted" ] && [ "$(si_entries $D)" -ge 1 ] || fail "21e: the post in B2 won (status $(si_status $D))"
+echo "ok - 21: sales invoices from two sessions: two posts (one DOCUMENT_NOT_DRAFT), post vs cancel in both orders, the last unit from two drafts with allow_negative_stock = false (one INSUFFICIENT_STOCK, the loser writes nothing), a draft save vs the stop of its warehouse (both orders), a branch move vs a post by the old branch's manager (both orders); one entry pair per posted invoice, stock moved once, no number gap, the ledger gap unchanged"
+
+# ---------------------------------------------------------------- 22. (T004 Task 3) sales returns from two sessions
+sr_sell() { # item qty -> a POSTED invoice of the owner
+  local v; v=$(si_draft "$1" "$2") || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select ($(si_post_e "$v")); commit;" >/dev/null || return 1
+  echo "$v"
+}
+sr_line() { "${P[@]}" -c "select id from public.sales_invoice_lines where invoice_id = '$1' order by line_no limit 1"; }
+sr_e() { # invoice line qty request_id -> the return call (cash refund at 10 a unit)
+  echo "public.sales_return_post('$TC', jsonb_build_object('request_id','$4','invoice_id','$1','lines',jsonb_build_array(jsonb_build_object('original_line_id','$2','qty',$3)),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',$3 * 10,'currency','SDG'))))"
+}
+sr_count() { "${P[@]}" -c "select count(*) from public.sales_returns where company_id = '$TC' and original_invoice_id = '$1'"; }
+sr_qty() { "${P[@]}" -c "select coalesce(sum(l.qty), 0) from public.sales_return_lines l join public.sales_returns r on r.id = l.return_id where r.company_id = '$TC' and r.original_invoice_id = '$1'"; }
+sr_uuid() { cat /proc/sys/kernel/random/uuid; }
+sr_ties() { # as si_ties, but the numbers of the invoices are checked per branch (each branch has its own sequence, 21e posted one in B2)
+  [ "$(tr_gap)" = "$TGAP4" ] || fail "$1: the gap between stock value and ledger(inventory) moved: $TGAP4 -> $(tr_gap)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
+  gap=$("${P[@]}" -c "select count(*) from (select branch_id from public.sales_invoices where company_id = '$TC' and number is not null group by branch_id having max(right(number, 6)::int) <> count(*)) x")
+  [ "$gap" = "0" ] || fail "$1: the invoice numbers have a gap"
+  gap=$("${P[@]}" -c "select count(*) from (select branch_id from public.sales_returns where company_id = '$TC' group by branch_id having max(right(number, 6)::int) <> count(*)) x")
+  [ "$gap" = "0" ] || fail "$1: the return numbers have a gap"
+}
+# 22a. two returns of 3 of a line sold 5 (different request ids): one wins, the other says exceeds_returnable; 3 back in stock, one return, one revenue and one cost entry
+B1=$(si_bal 1)
+V=$(sr_sell 1 5) || fail "22a sale"; L=$(sr_line "$V")
+aj_two "$TO" "$(sr_e $V $L 3 $(sr_uuid))" "$TO" "$(sr_e $V $L 3 $(sr_uuid))"
+tr_one_wins exceeds_returnable "22a"
+[ "$(sr_count $V)" = "1" ] && [ "$(sr_qty $V)" = "3.000000" ] && [ "$(si_bal 1)" = "$(echo "$B1" | awk '{printf "%.6f", $1 - 5 + 3}')" ] \
+  && [ "$("${P[@]}" -c "select count(*) from public.journal_entries e join public.sales_returns r on r.id = e.source_id where e.company_id = '$TC' and r.original_invoice_id = '$V' and e.source_type in ('sales_return', 'sales_return_cogs')")" = "2" ] \
+  || fail "22a: one return of 3, the stock back once, two entries (count $(sr_count $V), qty $(sr_qty $V), balance $(si_bal 1) from $B1)"
+sr_ties "22a"
+# 22b. one request id from two sessions of one user: both succeed, one return (the second replays), the stock came back once
+V=$(sr_sell 2 4) || fail "22b sale"; L=$(sr_line "$V"); B2=$(si_bal 2); R=$(sr_uuid)
+aj_two "$TO" "$(sr_e $V $L 1 $R)" "$TO" "$(sr_e $V $L 1 $R)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "22b: the same request twice: both succeed (the second replays): $(cat "$T"/t*.err)"
+[ "$(sr_count $V)" = "1" ] && [ "$(sr_qty $V)" = "1.000000" ] && [ "$(si_bal 2)" = "$(echo "$B2" | awk '{printf "%.6f", $1 + 1}')" ] \
+  && [ "$(cat "$T"/t*.out | grep -c replayed)" = "1" ] || fail "22b: one return, the stock back once, exactly one session replayed (count $(sr_count $V), qty $(sr_qty $V))"
+sr_ties "22b"
+# 22c. a return vs the cancel of its invoice, both orders: the return first makes the cancel IN_USE has_returns; the cancel first makes the return not_posted
+V=$(sr_sell 2 2) || fail "22c sale"; L=$(sr_line "$V")
+aj_two "$TO" "$(sr_e $V $L 1 $(sr_uuid))" "$TO" "$(si_cancel_e $V)"
+tr_one_wins has_returns "22c return first"
+[ "$(si_status $V)" = "posted" ] && [ "$(sr_count $V)" = "1" ] || fail "22c: the return won, the invoice stays posted (status $(si_status $V))"
+V=$(sr_sell 2 2) || fail "22c sale 2"; L=$(sr_line "$V")
+aj_two "$TO" "$(si_cancel_e $V)" "$TO" "$(sr_e $V $L 1 $(sr_uuid))"
+tr_one_wins not_posted "22c cancel first"
+[ "$(si_status $V)" = "cancelled" ] && [ "$(sr_count $V)" = "0" ] || fail "22c: the cancel won, no return (status $(si_status $V), returns $(sr_count $V))"
+sr_ties "22c"
+echo "ok - 22: sales returns from two sessions: two returns of one line (one exceeds_returnable, the stock back once, one entry pair), one request id twice (one return, one replay), a return vs the cancel of its invoice in both orders (has_returns / not_posted); balance = sum(moves), the ledger gap unchanged"

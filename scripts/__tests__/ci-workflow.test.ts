@@ -67,6 +67,17 @@ describe(".github/workflows/ci.yml", () => {
     expect(e2e.find((s) => s.run === "pnpm e2e")?.env?.E2E_REQUIRE_SUPABASE).toBe("1");
   });
 
+  it("e2e failures describe themselves: the github + json reporters on CI, and a failure step that names every failed test", () => {
+    const steps = wf.jobs.e2e.steps as { name?: string; if?: string; run?: string }[];
+    const play = steps.findIndex((s) => s.run === "pnpm e2e");
+    const annotate = steps.findIndex((s) => s.name === "Annotate failed tests");
+    expect(annotate).toBeGreaterThan(play);
+    expect(steps[annotate].if).toBe("failure()");
+    expect(steps[annotate].run).toBe("node scripts/annotate-playwright-failures.mjs test-results/results.json");
+    const config = fs.readFileSync(path.join(__dirname, "..", "..", "playwright.config.ts"), "utf8");
+    expect(config).toMatch(/process\.env\.CI \? \[\["list"\], \["github"\], \["json", \{ outputFile: "test-results\/results\.json" \}\]\] : \[\["list"\]\]/);
+  });
+
   it("types-drift uploads the generated file on failure; rpc base guard fails closed", () => {
     const steps = wf.jobs["types-drift"].steps as { uses?: string; if?: string }[];
     expect(steps.some((s) => s.uses?.startsWith("actions/upload-artifact@") && s.if === "failure()")).toBe(true);

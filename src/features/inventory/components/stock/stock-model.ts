@@ -6,6 +6,7 @@ import { compareDecimal } from "@/lib/money/decimal-sum";
 import { parseQuantity } from "@/lib/money/numerals";
 import type { QuantityProblem } from "@/lib/money/numerals";
 import type { Me } from "@/types/stock";
+import { docDateSignature } from "./doc-date";
 
 export type Tone = "draft" | "posted" | "cancelled" | "neutral";
 export type DocKind = "transfer" | "count" | "writeOff" | "opening";
@@ -148,7 +149,7 @@ export type LineDraft = {
   /** write-off only: a line's own reason ("" = the document's) */
   reason: string;
 };
-export type LineProblem = "item" | "qty" | "batch" | QtyIssue;
+export type LineProblem = "item" | "qty" | "batch" | "expiry" | QtyIssue;
 export type LinePayload = { itemId: string; unitId: string; qty: string; batchId?: string; note?: string; reason?: string };
 
 export function linePayloads(lines: LineDraft[]): { ok: true; lines: LinePayload[]; problems: Record<string, never> } | { ok: false; problems: Record<string, LineProblem> } {
@@ -241,16 +242,17 @@ export function storedQty(v: string): string {
 }
 
 /** The head fields of a write-off draft that its signature compares (the server trims the note; docSignature trims strings). */
-export const writeOffHead = (x: { warehouseId: string; reason: string; note: string }) => ({ w: x.warehouseId, reason: x.reason, note: x.note });
+export const writeOffHead = (x: { warehouseId: string; reason: string; note: string; docDate?: string }, today = "") =>
+  ({ w: x.warehouseId, reason: x.reason, note: x.note, date: docDateSignature(x.docDate ?? "", today) });
 
 /**
  * The head fields of a transfer draft as the server stores them (I4-1): `staged` is kept only between warehouses of one branch;
  * between branches auto_receive is always false, so the draft reads back staged. `branchOf` gives a warehouse's branch.
  */
-export function transferHead(x: { sourceWarehouseId: string; destWarehouseId: string; staged: boolean; note: string }, branchOf: (warehouseId: string) => string | undefined) {
+export function transferHead(x: { sourceWarehouseId: string; destWarehouseId: string; staged: boolean; note: string; docDate?: string }, branchOf: (warehouseId: string) => string | undefined, today = "") {
   const src = branchOf(x.sourceWarehouseId);
   const same = !!src && src === branchOf(x.destWarehouseId);
-  return { src: x.sourceWarehouseId, dst: x.destWarehouseId, staged: same ? x.staged : true, note: x.note };
+  return { src: x.sourceWarehouseId, dst: x.destWarehouseId, staged: same ? x.staged : true, note: x.note, date: docDateSignature(x.docDate ?? "", today) };
 }
 
 /**

@@ -24,6 +24,8 @@ async function Settings({ params }: { params: Promise<{ companyId: string }> }) 
     { key: "terminals", allowed: shell?.can.terminals },
     // T003 9c: the inventory section (permissions per role, negative stock); read by inventory members, changed by the owner
     { key: "inventory", allowed: shell?.can.settings },
+    // the warehouses screen lives in the inventory section (it is also linked there); this is the owner's way to it from the settings
+    { key: "warehouses", allowed: shell?.can.settings, href: `/${companyId}/inventory/warehouses` },
   ].filter((s) => s.allowed);
   if (sections.length === 0) return <NoPermission />;
   return (
@@ -33,10 +35,10 @@ async function Settings({ params }: { params: Promise<{ companyId: string }> }) 
         <h1 className="mz-h-page">{t("title")}</h1>
       </div>
       <div className="mz-grid-2">
-        {sections.map(({ key }) => (
+        {sections.map(({ key, href }) => (
           <Card key={key}>
             <h2 className="mz-h-feature">
-              <Link className="mz-link" href={`/${companyId}/settings/${key}`}>
+              <Link className="mz-link" href={href ?? `/${companyId}/settings/${key}`}>
                 {t(`${key}.title`)}
               </Link>
             </h2>

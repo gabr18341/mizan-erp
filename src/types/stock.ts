@@ -4,7 +4,7 @@
 // The one figure of value is the opening stock apply result (`value`), returned by the RPC only to a member who holds inventory.cost.view.
 
 /** branchName / branchNameEn: given by stock_transfer_destinations (O21) for a warehouse of a branch the member does not cover. */
-export type WarehouseOption = { id: string; code: string; nameAr: string; nameEn: string | null; branchId: string; branchName?: string; branchNameEn?: string | null; /** false only on lists read with the inactive ones (report filters) */ isActive?: boolean };
+export type WarehouseOption = { id: string; code: string; nameAr: string; nameEn: string | null; branchId: string; branchName?: string; branchNameEn?: string | null; /** false only on lists read with the inactive ones (report filters) */ isActive?: boolean; /** the branch's default sales warehouse (present only when true) */ isDefaultSales?: true };
 
 /** A person in a document's history: the user id of the action, shown as their e-mail (or the role when there is none). */
 export type Person = { userId: string; memberId: string; email: string | null; role: string };
@@ -29,6 +29,10 @@ export type TransferRow = {
   id: string; number: string; status: TransferStatus;
   sourceWarehouseId: string; destWarehouseId: string; sourceBranchId: string; destBranchId: string;
   createdAt: string; sentAt: string | null; receivedAt: string | null; cancelledAt: string | null;
+  /** The document date = the SEND date (yyyy-mm-dd, company calendar); null on a draft saved without one. createdAt / sentAt stay the real moments. */
+  docDate: string | null;
+  /** The receipt's own date; null until received (and for a receipt made before the column existed it is the day of receivedAt). */
+  receiveDate: string | null;
 };
 
 export type TransferLine = {
@@ -75,6 +79,8 @@ export const ADJUSTMENT_REASONS: AdjustmentReason[] = ["expired", "damaged", "lo
 export type AdjustmentRow = {
   id: string; number: string; kind: "write_off" | "reversal"; status: AdjustmentStatus; warehouseId: string; branchId: string;
   reason: AdjustmentReason; createdAt: string; postedAt: string | null;
+  /** The document date (yyyy-mm-dd, company calendar); null on a draft saved without one (it posts on the day it is posted). */
+  docDate: string | null;
 };
 
 export type AdjustmentLine = {

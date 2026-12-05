@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { clickHydrated } from "./hydration";
 
 // T003 9c — previews (no database): O21 destinations for a branch-limited member, O22 per-unit decimals and the unit form switch.
 const PICKER = "أضف صنفاً بالاسم أو الرمز أو الباركود";
@@ -49,7 +50,7 @@ test.describe("O22: a quantity box takes its decimals from the unit", () => {
 
   test("the unit form has one switch «تقبل الكسور», off for a new unit", async ({ page }) => {
     await page.goto("/design/inventory/units");
-    await page.getByRole("button", { name: "وحدة جديدة" }).click();
+    await clickHydrated(page.getByRole("button", { name: "وحدة جديدة" }));
     const sw = page.getByRole("switch", { name: "تقبل الكسور" });
     await expect(sw).toBeVisible();
     await expect(sw).not.toBeChecked();
@@ -57,7 +58,7 @@ test.describe("O22: a quantity box takes its decimals from the unit", () => {
 
   test("editing «كيلو» shows the switch on", async ({ page }) => {
     await page.goto("/design/inventory/units");
-    await page.getByRole("button", { name: "عدّل كيلو", exact: true }).click();
+    await clickHydrated(page.getByRole("button", { name: "عدّل كيلو", exact: true }));
     await expect(page.getByRole("switch", { name: "تقبل الكسور" })).toBeChecked();
   });
 });
@@ -192,7 +193,7 @@ test.describe("settings controls: pointer, keyboard, pending, refusal (C1)", () 
   });
   test("the unit form's switch is clickable on its visible track", async ({ page }) => {
     await page.goto("/design/inventory/units");
-    await page.getByRole("button", { name: "وحدة جديدة" }).click();
+    await clickHydrated(page.getByRole("button", { name: "وحدة جديدة" }));
     const sw = page.getByRole("switch", { name: "تقبل الكسور" });
     const box = (await page.getByRole("dialog").locator(".mz-switch__track").boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -340,7 +341,7 @@ test.describe("report and settings minors (fix round 1)", () => {
   test("«صلاحياتك في المخزون» says granted or not granted for each permission (screenshot review)", async ({ page }) => {
     await page.goto("/design/settings/inventory?as=store");
     const mine = page.getByRole("region", { name: "صلاحياتك في المخزون" });
-    await expect(mine.getByRole("term")).toHaveCount(8);
+    await expect(mine.getByRole("term")).toHaveCount(10); // the five of T003 plus the two voucher permissions (prepare, post)
     const status = (term: string) => mine.getByRole("term").filter({ hasText: new RegExp(`^${term}$`) }).locator("xpath=following-sibling::*[1]");
     await expect(status("الجرد")).toHaveText("ممنوحة");
     await expect(status("رؤية التكلفة")).toHaveText("غير ممنوحة");
@@ -356,9 +357,9 @@ test.describe("report and settings minors (fix round 1)", () => {
 });
 
 test.describe("inventory settings (previews)", () => {
-  test("the owner: the five permissions by role, a changed one tagged, the negative-stock switch with its one-sentence effect", async ({ page }) => {
+  test("the owner: the six permissions by role, a changed one tagged, the negative-stock switch with its one-sentence effect", async ({ page }) => {
     await page.goto("/design/settings/inventory");
-    await expect(page.getByRole("row")).toHaveCount(6);
+    await expect(page.getByRole("table", { name: "الصلاحيات حسب الدور" }).getByRole("row")).toHaveCount(7); // the header and six permissions (the voucher reasons have their own tables)
     await expect(page.getByRole("checkbox", { name: "إدارة الأصناف — مدير فرع", exact: true })).toBeChecked();
     await expect(page.getByRole("checkbox", { name: "رؤية التكلفة — محاسب", exact: true })).toBeEnabled();
     await expect(page.getByRole("checkbox", { name: "إدارة الأسعار — كاشير", exact: true })).toHaveCount(0);

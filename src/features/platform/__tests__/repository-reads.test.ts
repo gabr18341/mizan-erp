@@ -79,7 +79,7 @@ describe("platformRepo.shellData", () => {
       settings: false, members: false, terminals: false, accounts: false, journal: false, periods: false,
       accountingSettings: false, opening: false, vouchers: false, expense: false, rates: false, reports: false,
       inventory: true, itemsManage: false, pricesManage: false, costView: false, // the cashier (pos.use) may open the catalog, without cost
-      stockTransfer: false, stockCount: false, stockCountPost: false, stockAdjust: false, stockOpening: false,
+      stockTransfer: false, stockCount: false, stockCountPost: false, stockAdjust: false, stockOpening: false, stockVoucher: false, stockVoucherPost: false,
     });
     expect(cashier?.branches).toEqual([{ id: "b1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, isActive: true }]);
     expect(cashier?.allBranches).toBe(false);
@@ -169,6 +169,28 @@ describe("list reads", () => {
     expect(await platformRepo.listTerminals(C)).toEqual([
       { id: "t1", code: "KH1", name: "جهاز", status: "pending", branchId: "b1", lastSeenAt: null },
     ]);
+  });
+});
+
+describe("platformRepo.listWarehouses", () => {
+  it("maps columns to view models, reads normal warehouses only through the user's client, and drops a row without a branch", async () => {
+    seed({
+      warehouses: ok([
+        { id: "w1", branch_id: "b1", code: "MAIN", name_ar: "الرئيسي", name_en: null, is_default_sales: true, is_active: true },
+        { id: "w2", branch_id: "b1", code: "OLD", name_ar: "قديم", name_en: "Old", is_default_sales: false, is_active: false },
+        { id: "wt", branch_id: null, code: "TRANSIT", name_ar: "عبور", name_en: null, is_default_sales: false, is_active: true },
+      ]),
+    });
+    expect(await platformRepo.listWarehouses(C)).toEqual([
+      { id: "w1", branchId: "b1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, isDefaultSales: true, isActive: true },
+      { id: "w2", branchId: "b1", code: "OLD", nameAr: "قديم", nameEn: "Old", isDefaultSales: false, isActive: false },
+    ]);
+    expect(db.read).toEqual(["warehouses"]);
+  });
+
+  it("a failed read throws (the page shows the error boundary, not an empty list)", async () => {
+    seed({ warehouses: { data: null, error: { code: "42501" } } });
+    await expect(platformRepo.listWarehouses(C)).rejects.toThrow("read failed: warehouses");
   });
 });
 

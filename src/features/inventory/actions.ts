@@ -11,7 +11,7 @@ import {
 import {
   adjustmentCancelSchema, adjustmentPostSchema, adjustmentReverseSchema, adjustmentSaveSchema, approvalRequestSchema, countCancelSchema, countIdSchema,
   countRecordSchema, countStartSchema, openingApplySchema, openingUndoSchema, openingValidateSchema, transferCancelSchema, transferSendSchema,
-  transferReceiveSchema, transferSaveSchema,
+  transferReceiveSchema, transferSaveSchema, voucherCancelSchema, voucherPostSchema, voucherReasonSchema, voucherSaveSchema,
 } from "./schemas";
 
 // Order per TRD 08 §2: zod first, then session, then exactly one service call. Not exported (a "use server" module may only
@@ -94,6 +94,20 @@ export async function postAdjustmentAction(input: z.input<typeof adjustmentPostS
 }
 export async function reverseAdjustmentAction(input: z.input<typeof adjustmentReverseSchema>) {
   return run(adjustmentReverseSchema, input, stockService.reverseAdjustment);
+}
+// ---------------------------------------------------------------- manual stock vouchers (side task SV): the RPCs decide every rule
+export async function saveVoucherAction(input: z.input<typeof voucherSaveSchema>) {
+  return run(voucherSaveSchema, input, stockService.saveVoucher);
+}
+export async function postVoucherAction(input: z.input<typeof voucherPostSchema>) {
+  return run(voucherPostSchema, input, stockService.postVoucher);
+}
+export async function cancelVoucherAction(input: z.input<typeof voucherCancelSchema>) {
+  return run(voucherCancelSchema, input, stockService.cancelVoucher);
+}
+/** A reason of the vouchers (owner / accountant: accounting.settings.manage, checked by the RPC). */
+export async function saveVoucherReasonAction(input: z.input<typeof voucherReasonSchema>) {
+  return run(voucherReasonSchema, input, stockService.saveVoucherReason);
 }
 /** The PIN is never logged: it travels only to approval_request_v2 (TRD 03 §2). */
 export async function requestApprovalAction(input: z.input<typeof approvalRequestSchema>) {

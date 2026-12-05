@@ -638,6 +638,8 @@ erDiagram
         text number
         date quote_date
         date valid_until
+        uuid price_list_id FK
+        numeric price_rate "سعر الدولار الذي حُلّت به أسعار القائمة المحوَّلة عند الحفظ"
         text status
     }
     sales_quote_lines {
@@ -646,6 +648,7 @@ erDiagram
         uuid item_unit_id FK
         numeric qty
         numeric unit_price
+        numeric list_price
     }
     sales_invoices {
         uuid id PK "= client_uuid لفواتير الجهاز"
@@ -657,12 +660,24 @@ erDiagram
         uuid customer_id FK
         uuid price_list_id FK
         text currency
+        numeric price_rate "سعر الدولار الذي حُلّت به أسعار القائمة المحوَّلة عند الحفظ"
         numeric exchange_rate
+        date due_date
+        numeric invoice_discount
         numeric total
         numeric total_base
+        numeric paid_amount
         numeric balance_due
+        numeric change_amount "الباقي بالجنيه مقابل دفعة دولار"
         text status "draft / posted / cancelled"
         text origin "backoffice / pos"
+        uuid quote_id FK "فاتورة واحدة لكل عرض"
+        jsonb draft_payments "للمسودة فقط"
+        uuid approved_by FK "من وافق على خصم أو ائتمان"
+        uuid journal_entry_id FK
+        uuid cogs_entry_id FK "قيد التكلفة"
+        uuid reversal_entry_id FK
+        uuid cogs_reversal_entry_id FK
         uuid terminal_id FK
         uuid shift_id FK
         uuid client_uuid UK "منع التكرار"
@@ -677,11 +692,14 @@ erDiagram
         uuid item_unit_id FK
         numeric qty
         numeric unit_price
+        numeric list_price "سعر القائمة المحلول عند الحفظ (null = لا سعر)"
         numeric discount
+        numeric header_discount "حصة خصم الفاتورة"
         uuid tax_id FK
         numeric tax_amount
         numeric line_total
         numeric base_qty
+        uuid batch_id FK "التشغيلة التي سمّاها المستخدم"
         boolean weight_from_barcode
     }
     sales_invoice_line_batches {
@@ -692,17 +710,28 @@ erDiagram
     sales_returns {
         uuid id PK
         uuid branch_id FK
-        uuid original_invoice_id FK
-        text number
-        text status
+        uuid warehouse_id FK "مخزن العودة"
+        uuid original_invoice_id FK "null = بلا فاتورة ومعتمد"
+        uuid customer_id FK
+        uuid journal_entry_id FK "قيد الإيراد (قيد التكلفة منفصل بالمصدر)"
+        text number "RET"
+        date return_date
         numeric total
+        numeric cash_refund
+        numeric balance_credit "cash_refund + balance_credit = total"
+        text status "posted فقط"
+        uuid client_request_id "إلزامي، فريد لكل شركة"
+        uuid approved_by FK
     }
     sales_return_lines {
         uuid id PK
         uuid return_id FK
-        uuid original_line_id FK
-        uuid batch_id FK
+        uuid original_line_id FK "null بلا فاتورة"
+        uuid item_id FK
+        uuid batch_id FK "التي سمّاها المستخدم فقط؛ دفعات العودة من stock_moves"
         numeric qty
+        numeric discount_net "أساس الطرف 4122"
+        numeric line_total "net + tax_amount"
     }
     pos_shifts {
         uuid id PK
@@ -1022,6 +1051,7 @@ erDiagram
     stock_adjustments ||..o{ stock_moves : "إتلاف"
 
     sales_invoices ||..o{ document_payments : "طرق الدفع"
+    sales_returns ||..o{ document_payments : "طرق الاسترداد (document_type = sales_return)"
     purchase_invoices ||..o{ document_payments : "طرق الدفع"
     cash_accounts ||--o{ document_payments : "الصندوق / البنك"
 
@@ -1033,11 +1063,14 @@ erDiagram
         uuid company_id FK
         text document_type
         uuid document_id
-        text method "cash / bank / credit"
+        int line_no
+        text method "cash / bank / credit / cash_usd"
         uuid cash_account_id FK
         text currency
         numeric amount
+        numeric rate
         numeric amount_base
+        numeric change_amount "الباقي (cash_usd)"
         text reference
         text attachment_path
     }

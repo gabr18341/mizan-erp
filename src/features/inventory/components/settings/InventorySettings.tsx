@@ -17,7 +17,10 @@ import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { setInventoryPermissionAction, setNegativeStockAction } from "../../actions";
 import { shownValue } from "./settings-model";
-import type { Asked } from "./settings-model";
+import type { Asked, ReasonAccountOption } from "./settings-model";
+import { VoucherReasons } from "./VoucherReasons";
+import type { ReasonsPreview } from "./VoucherReasons";
+import type { VoucherReason } from "@/types/voucher";
 
 export type MatrixCell = { role: string; permission: string; granted: boolean; byDefault: boolean; overridden: boolean };
 export type SettingsData = {
@@ -29,12 +32,16 @@ export type SettingsData = {
   matrix: { roles: { code: string; name: string }[]; permissions: string[]; cells: MatrixCell[] } | null;
   /** the caller's own effective inventory permissions (my_effective_permissions) */
   mine: string[];
+  /** the reasons of the manual stock vouchers (null = the member may not read them), the accounts a reason may be mapped to, and who edits them (accounting.settings.manage) */
+  reasons: VoucherReason[] | null;
+  reasonAccounts: ReasonAccountOption[];
+  canManageReasons: boolean;
 };
 
 const key = (p: string) => p.replace(/\./g, "_");
 /** every inventory permission, in the order «صلاحياتك في المخزون» lists them, each with granted / not granted */
 const INVENTORY_PERMS = ["inventory.transfer", "inventory.count", "inventory.count.post", "inventory.adjust", "inventory.opening", "inventory.cost.view",
-  "inventory.items.manage", "inventory.prices.manage"] as const;
+  "inventory.items.manage", "inventory.prices.manage", "inventory.voucher", "inventory.voucher.post"] as const;
 const without = <T,>(o: Record<string, T>, id: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id)) as Record<string, T>;
 
 /**
@@ -42,7 +49,7 @@ const without = <T,>(o: Record<string, T>, id: string) => Object.fromEntries(Obj
  * (role_override_set, owner only), the allow_negative_stock switch (company_update_settings, owner only; absent = allowed), and the
  * caller's own effective inventory permissions. Each change is one RPC; the RPCs decide and audit; the page reads again after it.
  */
-export function InventorySettings({ data }: { data: SettingsData }) {
+export function InventorySettings({ data, reasonsPreview }: { data: SettingsData; reasonsPreview?: ReasonsPreview }) {
   const t = useTranslations("settings.inventory");
   const router = useRouter();
   const perm = useActionForm(setInventoryPermissionAction);
@@ -108,6 +115,7 @@ export function InventorySettings({ data }: { data: SettingsData }) {
       ) : (
         <Restricted title={t("permissions.title")}>{t("permissions.restricted")}</Restricted>
       )}
+      <VoucherReasons companyId={data.companyId} reasons={data.reasons} accounts={data.reasonAccounts} canManage={data.canManageReasons} preview={reasonsPreview} />
       <Card aria-label={t("mine.title")}>
         <Stack>
           <Heading>{t("mine.title")}</Heading>

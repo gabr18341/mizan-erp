@@ -2,6 +2,7 @@ import type { StockCtx } from "@/features/inventory/components/stock/views-commo
 import type {
   AdjustmentDetail, AdjustmentRow, ApproverOption, CountDetail, CountRow, DocNames, OpeningDetail, OpeningRow, TransferDetail, TransferRow, WarehouseOption,
 } from "@/types/stock";
+import { todayIso } from "@/lib/date/dates";
 import { CAT, U } from "./inventory-sample";
 import { sampleShell } from "./sample";
 
@@ -9,8 +10,8 @@ import { sampleShell } from "./sample";
 const id = (n: number) => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [B1, B2] = sampleShell.branches.map((b) => b.id);
 export const W = { main: id(1), back: id(2), kh: id(3) };
-const I = { sugar: id(11), rice: id(12), oil: id(13), milk: id(14), tea: id(15), flour: id(16) };
-const BT = { milkA: id(21), milkB: id(22) };
+export const I = { sugar: id(11), rice: id(12), oil: id(13), milk: id(14), tea: id(15), flour: id(16) };
+export const BT = { milkA: id(21), milkB: id(22) };
 export const PEOPLE = { owner: sampleShell.userId, store: "cccccccc-0000-4000-8000-000000000001", manager: "cccccccc-0000-4000-8000-000000000002" };
 const M = { owner: "dddddddd-0000-4000-8000-000000000001", store: "dddddddd-0000-4000-8000-000000000002", manager: "dddddddd-0000-4000-8000-000000000003" };
 
@@ -50,13 +51,16 @@ export const sampleApprovers: ApproverOption[] = [
 const branchNames = Object.fromEntries(sampleShell.branches.map((b) => [b.id, b.nameAr]));
 /** O22: piece and carton are whole numbers, kilo takes 3 decimals. */
 export const sampleFractions: Record<string, boolean> = { [U.piece]: false, [U.carton]: false, [U.kilo]: true };
-const all = { transfer: true, count: true, countPost: true, adjust: true, opening: true, costView: true };
-export const ownerCtx: StockCtx = { companyId: sampleShell.company.id, me: { userId: PEOPLE.owner, memberId: M.owner, role: "owner" }, branch: null, branchNames, accessible: new Set([B1, B2]), allBranches: true, can: all, fractions: sampleFractions };
+/** The preview company's zone, and its day as the server computes it (the preview page recomputes it at every render). */
+export const PREVIEW_TZ = "Africa/Khartoum";
+const day = { timezone: PREVIEW_TZ, today: todayIso(PREVIEW_TZ) };
+const all = { transfer: true, count: true, countPost: true, adjust: true, opening: true, costView: true, voucher: true, voucherPost: true };
+export const ownerCtx: StockCtx = { companyId: sampleShell.company.id, me: { userId: PEOPLE.owner, memberId: M.owner, role: "owner" }, branch: null, branchNames, accessible: new Set([B1, B2]), allBranches: true, can: all, fractions: sampleFractions, ...day };
 /** A storekeeper limited to the Khartoum branch, without inventory.cost.view nor inventory.adjust. */
 export const storeCtx: StockCtx = {
   companyId: sampleShell.company.id, me: { userId: PEOPLE.store, memberId: M.store, role: "storekeeper" }, branch: B2, branchNames: { [B2]: branchNames[B2] },
-  accessible: new Set([B2]), allBranches: false, can: { transfer: true, count: true, countPost: false, adjust: false, opening: false, costView: false },
-  fractions: sampleFractions,
+  accessible: new Set([B2]), allBranches: false, can: { transfer: true, count: true, countPost: false, adjust: false, opening: false, costView: false, voucher: true, voucherPost: true },
+  fractions: sampleFractions, ...day,
 };
 export const storeWarehouses = sampleWarehouses.filter((w) => w.branchId === B2);
 /** O21: what stock_transfer_destinations gives the limited storekeeper: every active warehouse of the company, with its branch name. */
@@ -65,10 +69,10 @@ export const sampleDestinations: WarehouseOption[] = sampleWarehouses.map((w) =>
 const at = (d: string) => `${d}:00+02:00`;
 
 export const sampleTransfers: TransferRow[] = [
-  { id: id(101), number: "TRF-MAIN-14", status: "sent", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-12-02T09:10"), sentAt: at("2026-12-02T10:05"), receivedAt: null, cancelledAt: null },
-  { id: id(102), number: "TRF-MAIN-13", status: "draft", sourceWarehouseId: W.main, destWarehouseId: W.back, sourceBranchId: B1, destBranchId: B1, createdAt: at("2026-12-02T08:40"), sentAt: null, receivedAt: null, cancelledAt: null },
-  { id: id(103), number: "TRF-MAIN-12", status: "received", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-11-30T12:00"), sentAt: at("2026-11-30T12:30"), receivedAt: at("2026-12-01T09:15"), cancelledAt: null },
-  { id: id(104), number: "TRF-MAIN-11", status: "cancelled", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-11-29T11:00"), sentAt: null, receivedAt: null, cancelledAt: at("2026-11-29T11:20") },
+  { id: id(101), number: "TRF-MAIN-14", status: "sent", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-12-02T09:10"), sentAt: at("2026-12-02T10:05"), receivedAt: null, cancelledAt: null, docDate: "2026-12-01", receiveDate: null },
+  { id: id(102), number: "TRF-MAIN-13", status: "draft", sourceWarehouseId: W.main, destWarehouseId: W.back, sourceBranchId: B1, destBranchId: B1, createdAt: at("2026-12-02T08:40"), sentAt: null, receivedAt: null, cancelledAt: null, docDate: null, receiveDate: null },
+  { id: id(103), number: "TRF-MAIN-12", status: "received", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-11-30T12:00"), sentAt: at("2026-11-30T12:30"), receivedAt: at("2026-12-01T09:15"), cancelledAt: null, docDate: "2026-11-30", receiveDate: "2026-12-01" },
+  { id: id(104), number: "TRF-MAIN-11", status: "cancelled", sourceWarehouseId: W.main, destWarehouseId: W.kh, sourceBranchId: B1, destBranchId: B2, createdAt: at("2026-11-29T11:00"), sentAt: null, receivedAt: null, cancelledAt: at("2026-11-29T11:20"), docDate: null, receiveDate: null },
 ];
 
 const tLines: TransferDetail["lines"] = [
@@ -114,9 +118,9 @@ export const sampleCountPosted: CountDetail = {
 };
 
 export const sampleAdjustments: AdjustmentRow[] = [
-  { id: id(501), number: "ADJ-MAIN-9", kind: "write_off", status: "draft", warehouseId: W.main, branchId: B1, reason: "expired", createdAt: at("2026-12-03T08:00"), postedAt: null },
-  { id: id(502), number: "ADJ-MAIN-8", kind: "write_off", status: "reversed", warehouseId: W.main, branchId: B1, reason: "damaged", createdAt: at("2026-11-28T10:00"), postedAt: at("2026-11-28T11:30") },
-  { id: id(503), number: "ADR-MAIN-2", kind: "reversal", status: "posted", warehouseId: W.main, branchId: B1, reason: "damaged", createdAt: at("2026-11-29T09:00"), postedAt: at("2026-11-29T09:00") },
+  { id: id(501), number: "ADJ-MAIN-9", kind: "write_off", status: "draft", warehouseId: W.main, branchId: B1, reason: "expired", createdAt: at("2026-12-03T08:00"), postedAt: null, docDate: null },
+  { id: id(502), number: "ADJ-MAIN-8", kind: "write_off", status: "reversed", warehouseId: W.main, branchId: B1, reason: "damaged", createdAt: at("2026-11-28T10:00"), postedAt: at("2026-11-28T11:30"), docDate: "2026-11-26" },
+  { id: id(503), number: "ADR-MAIN-2", kind: "reversal", status: "posted", warehouseId: W.main, branchId: B1, reason: "damaged", createdAt: at("2026-11-29T09:00"), postedAt: at("2026-11-29T09:00"), docDate: "2026-11-29" },
 ];
 const aLines: AdjustmentDetail["lines"] = [
   { id: id(601), lineNo: 1, itemId: I.milk, unitId: U.piece, factor: "1", qty: "6", baseQty: "6", batchId: BT.milkA, reason: "expired", note: null },

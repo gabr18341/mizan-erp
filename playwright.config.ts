@@ -14,7 +14,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   timeout: 60_000,
-  reporter: [["list"]],
+  // On CI every failed test is also an annotation (the `github` reporter: file, line, title, first error lines; GitHub caps it at 10) and a JSON
+  // report is written for scripts/annotate-playwright-failures.mjs, which names ALL failed tests in the job's annotations.
+  reporter: process.env.CI ? [["list"], ["github"], ["json", { outputFile: "test-results/results.json" }]] : [["list"]],
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: "retain-on-failure",

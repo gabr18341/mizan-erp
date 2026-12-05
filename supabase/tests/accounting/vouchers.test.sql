@@ -540,7 +540,7 @@ begin
   return next throws_ok(format($q$delete from public.vouchers where id = %L$q$, v_rc), 'P0001', 'DOCUMENT_NOT_DRAFT', 'the guard: no delete');
   return next throws_ok(format($q$update public.vouchers set status = 'draft' where id = %L$q$, v_rc), 'P0001', 'DOCUMENT_NOT_DRAFT', 'the guard: no way back to draft');
   -- the engine refuses a second entry for the same source
-  return next throws_ok(format($q$select private.post_journal(%L, %L, current_date, 'voucher', %L, 'x', %L)$q$, v_c, (r ->> 'branch')::uuid, v_rc,
+  return next throws_ok(format($q$select private.post_journal(%L, %L, (now() at time zone 'Africa/Khartoum')::date, 'voucher', %L, 'x', %L)$q$, v_c, (r ->> 'branch')::uuid, v_rc,
       jsonb_build_array(tests.jv_line(tests.acc_id(v_c, 'cash'), 'debit', 1), tests.jv_line(v_misc, 'credit', 1))),
     'P0001', 'DUPLICATE', 'posting the voucher source twice => DUPLICATE from the engine');
   -- a draft can be edited

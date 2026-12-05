@@ -93,7 +93,7 @@ begin
   perform tests.as_postgres();
   return next is(array[s_v, s_a, s_e, s_ca], array[1, 0, 0, 1],
     'a B2 manager sees the transfer into his box, no MAIN allocation, no MAIN entry header, only his box');
-  return next is((select string_agg(policyname, ',' order by policyname) from pg_policies
+  return next is((select string_agg(policyname, ',' order by policyname collate "C") from pg_policies
                    where schemaname = 'public' and tablename in ('journal_entries', 'journal_lines', 'vouchers', 'voucher_allocations')
                      and qual like '%has_permission%' and qual like '%can_access_branch%'),
     'journal_entries_select,journal_lines_select,voucher_allocations_select,vouchers_select',

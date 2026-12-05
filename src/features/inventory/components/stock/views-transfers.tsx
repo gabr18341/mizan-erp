@@ -20,7 +20,8 @@ import type { TransferDraftValues } from "./TransferEditor";
 import { base, withBranch, covers, words, step, toEditorLines } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { STOCK_LIST_CAP, listIsCapped, qtyDecimalsFor, statusTone } from "./stock-model";
-import { fmtDay, fmtNum, itemLabel, unitLabel, warehouseLabel, unbroken } from "./stock-format";
+import { initialDocDate } from "./doc-date";
+import { fmtDay, fmtIsoDate, fmtNum, itemLabel, unitLabel, warehouseLabel, unbroken } from "./stock-format";
 
 // ====================================================================== transfers
 export async function TransferListView({ ctx, rows, names, tab }: { ctx: StockCtx; rows: TransferRow[]; names: DocNames; tab: "outgoing" | "incoming" | "all" }) {
@@ -37,7 +38,9 @@ export async function TransferListView({ ctx, rows, names, tab }: { ctx: StockCt
             { key: "from", header: t("columns.from"), cell: (r) => warehouseLabel(names, r.sourceWarehouseId, locale, tc("otherBranchWarehouse")) },
             { key: "to", header: t("columns.to"), cell: (r) => warehouseLabel(names, r.destWarehouseId, locale, tc("otherBranchWarehouse")) },
             { key: "status", header: t("columns.status"), cell: (r) => <StatusBadge tone={statusTone("transfer", r.status)}>{t(`status.${r.status}`)}</StatusBadge> },
-            { key: "date", header: t("columns.date"), cell: (r) => fmtDay(r.sentAt ?? r.createdAt) },
+            // the send date first (a draft without one shows «—»: it takes the day it is sent); the day it was made stays beside it
+            { key: "date", header: t("columns.docDate"), cell: (r) => fmtIsoDate(r.docDate) || "—", cellTestId: (r) => `transfer-date-${r.number}` },
+            { key: "created", header: t("columns.created"), cell: (r) => fmtDay(r.createdAt) },
           ]} />
         )}
         {listIsCapped(rows.length) ? <Text variant="meta" testId="list-capped">{tc("latestOnly", { count: STOCK_LIST_CAP })}</Text> : null}
@@ -53,8 +56,8 @@ export async function TransferNewView({ ctx, warehouses, destinations, defaultWa
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("newTitle")} />
-      <TransferEditor companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave={ctx.can.transfer} preview={preview}
-        initial={initial ?? { sourceWarehouseId: defaultWarehouseId, destWarehouseId: "", staged: false, note: "", lines: [] }} />
+      <TransferEditor today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave={ctx.can.transfer} preview={preview}
+        initial={initial ?? { sourceWarehouseId: defaultWarehouseId, destWarehouseId: "", staged: false, note: "", docDate: "", lines: [] }} />
     </Stack>
   );
 }
@@ -75,6 +78,9 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
   const meta = [
     { term: t("facts.from"), value: withBranch(from, ctx, doc.sourceBranchId) },
     { term: t("facts.to"), value: withBranch(to, ctx, doc.destBranchId) },
+    { term: t("facts.sendDate"), value: fmtIsoDate(doc.docDate) || t("facts.sendDateUnset") },
+    ...(doc.receiveDate ? [{ term: t("facts.receiveDate"), value: fmtIsoDate(doc.receiveDate) }] : []),
+    { term: t("facts.created"), value: fmtDay(doc.createdAt) },
     ...(doc.note ? [{ term: tc("docNote"), value: doc.note }] : []),
     ...(doc.cancelReason ? [{ term: t("facts.cancelReason"), value: doc.cancelReason }] : []),
   ];
@@ -100,17 +106,17 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
       {editing ? (
         <>
           {/* keyed on the stored version: a read after a save here or elsewhere starts the editor from what the server holds (I-A) */}
-          <TransferEditor key={doc.updatedAt} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave
+          <TransferEditor key={doc.updatedAt} today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave
             preview={preview?.editor}
-            initial={{ id: doc.id, sourceWarehouseId: doc.sourceWarehouseId, destWarehouseId: doc.destWarehouseId, staged: !doc.autoReceive, note: doc.note ?? "", lines: toEditorLines(doc.lines, names, locale, ctx.fractions) }} />
+            initial={{ id: doc.id, sourceWarehouseId: doc.sourceWarehouseId, destWarehouseId: doc.destWarehouseId, staged: !doc.autoReceive, note: doc.note ?? "", docDate: initialDocDate(doc.docDate), lines: toEditorLines(doc.lines, names, locale, ctx.fractions) }} />
           {/* outside the key: my own save's confirmation outlasts the remount its re-read causes (R3-1) */}
           <DraftSavedNotice />
         </>
       ) : doc.status === "sent" && canReceive ? null : (
         <Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>
       )}
-      <TransferActions companyId={ctx.companyId} me={ctx.me} canSend={canSend} canReceive={canReceive} approvers={approvers} preview={preview?.actions}
-        transfer={{ id: doc.id, number: doc.number, status: doc.status, from, to, lineCount: doc.lines.length, updatedAt: doc.updatedAt }}
+      <TransferActions today={ctx.today} companyId={ctx.companyId} me={ctx.me} canSend={canSend} canReceive={canReceive} approvers={approvers} preview={preview?.actions}
+        transfer={{ id: doc.id, number: doc.number, status: doc.status, from, to, lineCount: doc.lines.length, updatedAt: doc.updatedAt, sendDate: doc.docDate, toId: doc.destWarehouseId }}
         names={{ lines: tc("lineCount", { count: doc.lines.length }) }} summary={doc.status === "draft" ? linesTable : undefined}
         rows={doc.lines.map((l) => ({
           lineId: l.id, lineNo: l.lineNo, item: itemLabel(names, l.itemId, locale), batch: l.batchId ? batchOf(l.batchId) : null, unit: unitOf(l), sent: l.qty,

@@ -150,10 +150,10 @@ begin
   v := tests.ir_call(u, c, 'report_count_differences');
   return next ok((select bool_and(e ? 'value' and e ? 'cost_diff_amount' and e ? 'rounding_amount') from jsonb_array_elements(v -> 'rows') e), 'a caller with inventory.cost.view: each row has value, cost_diff_amount and rounding_amount');
   perform tests.as_postgres();
-  return next is((select jsonb_agg(jsonb_build_array(kc.cost_amount, kc.cost_diff_amount, kc.rounding_amount) order by i.code)
+  return next is((select jsonb_agg(jsonb_build_array(kc.cost_amount, kc.cost_diff_amount, kc.rounding_amount) order by i.code collate "C")
                     from public.stock_moves m join public.stock_move_costs kc on kc.company_id = m.company_id and kc.move_id = m.id
                     join public.items i on i.id = m.item_id where m.source_type = 'stock_count' and m.source_id = x and m.move_type = 'count_adjust'),
-                  (select jsonb_agg(jsonb_build_array((e ->> 'value')::numeric, (e ->> 'cost_diff_amount')::numeric, (e ->> 'rounding_amount')::numeric) order by e ->> 'code')
+                  (select jsonb_agg(jsonb_build_array((e ->> 'value')::numeric, (e ->> 'cost_diff_amount')::numeric, (e ->> 'rounding_amount')::numeric) order by e ->> 'code' collate "C")
                      from jsonb_array_elements(v -> 'rows') e),
     '... and they are the engine''s figures of the line''s count_adjust move');
   v := tests.ir_call(tests.tr_k(r, 'km_u'), c, 'report_count_differences');

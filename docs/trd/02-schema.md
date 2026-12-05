@@ -97,7 +97,7 @@ stock_balances      company_id, warehouse_id, item_id, batch_id null, qty numeri
 stock_moves         company_id, branch_id, warehouse_id, item_id, batch_id null,
                     move_date timestamptz, qty numeric(20,6),   -- + وارد، − صادر، بالوحدة الأساسية، ≠ 0
                     move_type ('purchase_receipt','purchase_return','sale','sale_return','transfer_out','transfer_in',
-                               'count_adjust','opening','opening_reversal','write_off','write_off_reversal'), source_type, source_id, source_line_id
+                               'count_adjust','opening','opening_reversal','write_off','write_off_reversal','manual_issue','manual_receipt'), source_type, source_id, source_line_id
                     index(company_id, item_id, move_date) · index(company_id, source_type, source_id)
                     -- لا عمود تكلفة هنا (انظر stock_move_costs)؛ لا تعديل ولا حذف (trigger حارس STOCK_MOVE_IMMUTABLE)
 stock_move_costs    move_id primary → stock_moves, company_id, unit_cost_base numeric(30,10),
@@ -114,7 +114,7 @@ stock_openings      id, company_id, status ('posted'|'undone'), entry_date, row_
                     -- قراءة لمن يملك inventory.opening و inventory.cost.view معاً ويصل إلى كل فروع branch_ids؛ لا كتابة؛ فريد (company_id, client_request_id) حين لا يكون null
 stock_transfers     company_id, number (فريد)، status ('draft','sent','received','cancelled'), source_warehouse_id, dest_warehouse_id,
                     source_branch_id, dest_branch_id, note, auto_receive, client_request_id/request_hash (T002-D), receive_request_id/receive_hash,
-                    shortage_approved_by → company_members, sent_at/by, received_at/by, cancelled_at/by/cancel_reason, created_*/updated_*
+                    shortage_approved_by → company_members, doc_date (تاريخ الإرسال التجاري)، receive_date (تاريخ الاستلام التجاري)، sent_at/by, received_at/by, cancelled_at/by/cancel_reason, created_*/updated_*
                     -- T003 Task 5 (migration 20261218000007): كميات فقط؛ القراءة: فرع المصدر دائماً وفرع الوجهة بعد الإرسال؛ لا كتابة لأي دور API
 stock_transfer_lines company_id, transfer_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, note, qty_received, received_base_qty, receive_note
                     -- فريد (transfer_id, line_no) و(transfer_id, item_id, batch_id) nulls not distinct؛ كميات فقط؛ تتبع رؤية الرأس
@@ -129,11 +129,19 @@ stock_count_record_requests company_id, count_id, request_id (فريد في ال
 stock_count_open_items company_id, warehouse_id, item_id, count_id   -- مفتاحه الأساسي (company_id, warehouse_id, item_id): صنف المخزن على جرد مفتوح واحد على الأكثر (R35)؛
                     -- يملؤه البدء (أصناف الورقة) والتسجيل (سطر منشأ في الحال) ويفرغه الترحيل والإلغاء؛ لا كتابة لأي دور API
 stock_adjustments   company_id, number, kind ('write_off','reversal'), status ('draft','posted','cancelled','reversed'), warehouse_id, branch_id, reason ('expired','damaged','lost','other'), note,
-                    makers uuid[] (من أنشأ المسودة أو عدّل محتواها فعلاً)، version int (يزيد عند كل تغيير محتوى)، content_hash، client_request_id, request_hash, post_request_id, reverse_request_id, posted_at/by, approved_by (member), self_approved,
+                    makers uuid[] (من أنشأ المسودة أو عدّل محتواها فعلاً)، version int (يزيد عند كل تغيير محتوى)، content_hash، client_request_id, request_hash, post_request_id, reverse_request_id, doc_date (تاريخ المستند التجاري؛ قرار المالك O32)، posted_at/by, approved_by (member), self_approved,
                     cancelled_at/by, cancel_reason, reverses_id, reversed_by_id (فريد جزئي: عكس واحد لكل مستند), created_at/by, updated_at/by   -- الإتلاف/الهالك (T003 Task 7، O15)
 stock_adjustment_lines company_id, adjustment_id, line_no, item_id, batch_id, unit_id, factor, qty, base_qty, reason (الفعلي للسطر), note
                     -- كميات فقط؛ التكلفة في stock_move_costs وstock_adjustment_line_costs
 stock_adjustment_line_costs company_id, adjustment_id, line_id (فريد), cost_amount   -- ما أخرجه إتلاف السطر من المخزون بالضبط (مبلغ المحرك)؛ قراءته تشترط inventory.cost.view؛ يُجرَّد من التدقيق
+stock_voucher_reasons company_id, direction ('issue','receipt'), name_ar, name_en, account_id (قد يكون null = غير مربوط فلا يُرحَّل به), is_active, created_at/by, updated_at/by
+                    -- أسباب إذن الصرف / الإضافة لكل شركة (قرار المالك O26)؛ فريد (company_id, direction, name_ar)؛ يُملأ بست أسباب افتراضية للشركات القائمة (BACKFILL SV-1) والجديدة (trigger مؤجَّل على companies)
+stock_vouchers      company_id, number (ISS-<فرع>-n للصرف، ADD-<فرع>-n للإضافة), direction ('issue','receipt'), status ('draft','posted','cancelled'), warehouse_id, branch_id, reason_id, note, doc_date (تاريخ المستند التجاري؛ null في المسودة = يوم الترحيل؛ قرار المالك O32)،
+                    client_request_id, request_hash, post_request_id, posted_at/by, cancelled_at/by, cancel_reason, created_at/by, updated_at/by   -- إذن صرف / إضافة يدوي (قرار المالك O25 إلى O28)؛ لا عمود تكلفة
+stock_voucher_lines company_id, voucher_id, line_no, item_id, unit_id, factor, qty, base_qty, batch_id (صرف: اختيار المستخدم؛ null = FEFO عند الترحيل), batch_no / expiry_date (إضافة صنف بتشغيلات), note
+                    -- كميات فقط؛ التكلفة في stock_voucher_line_costs وstock_move_costs
+stock_voucher_line_costs company_id, voucher_id, line_id (فريد), unit_cost_base numeric(30,10) null (تكلفة صريحة للإضافة لكل وحدة أساسية؛ null = المتوسط), cost_amount numeric(20,2) null (ما رحّلته الحركة بالضبط)
+                    -- قراءته تشترط inventory.cost.view (policy)؛ العمودان يُجرَّدان من التدقيق؛ لا تظهر التكلفة في أي RPC لمن لا يملك الإذن
 ```
 - «بضاعة في الطريق»: مخزن افتراضي نظامي واحد لكل شركة (`warehouses.kind = 'transit'`) **[قرار تقني]**؛ الإرسال يحوّل إليه والاستلام يحوّل منه، فيبقى منطق الحركات موحداً. **[R19، T003 Task 3 جولة 2]** البضاعة في الطريق **كمية فقط**: ليست جزءاً من `stock_value_base` ولا من كمية التكلفة Q؛ كل حركة إلى المخزن الانتقالي أو منه `cost_amount = 0` ولا تلمس القيمة ولا المتوسط. الإرسال: مدين `goods_in_transit` / دائن `inventory` بمبلغ الصادر؛ الاستلام: مدين `inventory` / دائن `goods_in_transit` بالجزء المتناسب (`p_cost_amount`)، وآخر استلام أو شطب العجز يأخذ المتبقي (التفصيل في 03 §5).
 - `stock_balances` يُحدّث فقط من `private.apply_stock_move()` داخل معاملة الترحيل.
@@ -147,26 +155,47 @@ customers           company_id, code, name, phone, address, price_list_id, curre
                     credit_limit numeric null, payment_terms_days int null,
                     all_branches bool default true, is_cash_customer bool, is_active, notes
 customer_branches   customer_id, branch_id
-sales_quotes        company_id, branch_id, number, customer_id, quote_date, valid_until, currency,
-                    exchange_rate, status, totals...
-sales_quote_lines   ...
-sales_invoices      company_id, branch_id, warehouse_id, number, invoice_date, customer_id,
-                    price_list_id, currency, exchange_rate,
-                    subtotal, discount_total, tax_total, total, total_base, paid_amount, balance_due,
-                    status ('draft','posted','cancelled'), origin ('backoffice','pos'),
-                    terminal_id null, shift_id null, client_uuid uuid null,   -- معرّف الجهاز
-                    client_created_at timestamptz null, sold_at_rate_age_minutes int null,
-                    share_token text null, notes, posted_at, posted_by
-                    unique(company_id, client_uuid) where client_uuid not null    -- منع التكرار
-sales_invoice_lines invoice_id, line_no, item_id, item_unit_id, qty, unit_price, discount,
-                    tax_id, tax_amount, line_total, base_qty, weight_from_barcode bool
-sales_invoice_line_batches line_id, batch_id, base_qty      -- توزيع FEFO
-sales_returns       نفس بنية الفاتورة + original_invoice_id null
-sales_return_lines  ... + original_line_id null
-document_payments   company_id, document_type ('sales_invoice','sales_return','purchase_invoice',...),
-                    document_id, method ('cash','bank','credit'), cash_account_id null,
-                    currency, amount, amount_base, reference, attachment_path
+sales_quotes        company_id, branch_id, number ('QUOTE-<branch>-<000001>' عند الإنشاء), customer_id, quote_date, valid_until null,
+                    currency, price_list_id null, price_rate null, status ('draft','sent','accepted','rejected','converted'),
+                    invoice_discount, subtotal, discount_total, tax_total, total, notes, client_request_id null, request_hash
+                    unique(company_id, number); unique(company_id, client_request_id) where not null
+sales_quote_lines   company_id, quote_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price, list_price null, gross,
+                    discount, header_discount, tax_id null, tax_rate null, tax_inclusive null, net, tax_amount, line_total
+sales_invoices      company_id, branch_id, warehouse_id, number null حتى الترحيل ('INV-<branch>-<000001>'), invoice_date null, due_date null,
+                    customer_id, price_list_id null, currency, price_rate null (سعر الدولار الذي حُلّت به أسعار القائمة المحوَّلة عند الحفظ)، exchange_rate null (يثبت عند الترحيل لفاتورة USD),
+                    invoice_discount, subtotal, discount_total, tax_total, total, total_base null,
+                    paid_amount, balance_due, change_amount (الباقي بالجنيه مقابل دفعة دولار),
+                    status ('draft','posted','cancelled'), origin ('backoffice','pos'), quote_id null,
+                    draft_payments jsonb null (مسودة فقط), notes, client_request_id null, request_hash, approved_by null,
+                    journal_entry_id, cogs_entry_id null, posted_at, posted_by, cancelled_at, cancelled_by, cancel_reason,
+                    reversal_entry_id, cogs_reversal_entry_id
+                    unique(company_id, number) where not null; unique(company_id, client_request_id) where not null; unique(company_id, quote_id)
+                    check: status <> 'posted' or paid_amount + balance_due = total
+                    -- أعمدة نقطة البيع (terminal_id, shift_id, client_uuid, client_created_at, sold_at_rate_age_minutes, share_token) تضيفها T004 Task 5+
+sales_invoice_lines company_id, invoice_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price,
+                    list_price null (سعر القائمة المحلول عند الحفظ ومجمَّد، null = لا سعر), gross, discount,
+                    header_discount (حصة خصم الفاتورة بالسنت، أكبر باقٍ), tax_id null, tax_rate null, tax_inclusive null,
+                    net, tax_amount, line_total, batch_id null (الدفعة التي سمّاها المستخدم), weight_from_barcode bool
+sales_invoice_line_batches company_id, invoice_id, line_id, item_id, batch_id, base_qty      -- توزيع FEFO عند الترحيل
+sales_returns       (T004 Task 3) company_id, branch_id, warehouse_id (المخزن الذي عادت إليه البضاعة), original_invoice_id null (null = مرتجع بلا فاتورة ومعتمد),
+                    number (RET)، return_date، customer_id، price_list_id null، currency، price_rate null، exchange_rate، invoice_discount، subtotal، discount_total،
+                    tax_total، total (> 0)، total_base، cash_refund (المردود من صندوق/بنك)، balance_credit (المخصوم من رصيد العميل) [cash_refund + balance_credit = total]،
+                    status ('posted' فقط: لا مسودة ولا إلغاء)، notes، client_request_id (إلزامي) + request_hash (md5 للحمولة بلا request_id)، approved_by null
+                    (إلزامي إن لم تكن فاتورة)، journal_entry_id (قيد الإيراد)، created_at/by
+                    unique(company_id, number), unique(company_id, client_request_id)   -- صفوف لا تتغير (المحرس نفسه المستعمل في document_payments)
+                    -- لا عمود لقيد التكلفة عمداً: قيد التكلفة (source 'sales_return_cogs') منفصل ومخفي عمّن لا يملك inventory.cost.view (يُستدل عليه بالمصدر لا بعمود يكشفه)
+sales_return_lines  company_id, return_id, line_no, original_line_id null (null = مرتجع بلا فاتورة)، item_id, item_unit_id, qty, factor, base_qty, unit_price, list_price,
+                    gross, discount, header_discount, discount_net (حصة الخصم بلا ضريبة، أساس الطرف 4122)، tax_id/tax_rate/tax_inclusive، net, tax_amount,
+                    line_total (= net + tax_amount)، batch_id null (الدفعة التي سمّاها المستخدم لكامل السطر؛ تقسيم `batches:[{batch_id, qty}]` وتشغيلات العودة الفعلية من حركات المخزون بـ source_line_id)
+                    -- كل مبلغ في السطر تراكمي: round(الأصل × الكمية المرتجعة تراكمياً ÷ المباعة، 2) − ما أخذته المرتجعات السابقة، فمجموع الأجزاء = الأصل بالسنت
+document_payments   company_id, branch_id, document_type ('sales_invoice','sales_return','purchase_invoice','purchase_return'),
+                    document_id, line_no, method ('cash','bank','credit','cash_usd'), cash_account_id null (null تماماً لـ credit),
+                    currency, amount, rate, amount_base, change_amount, reference, attachment_path
+                    unique(company_id, document_type, document_id, line_no)   -- صفوف تُنشأ عند الترحيل فقط ولا تتغير
 ```
+
+- **فواتير المبيعات [قرار تقني، T004 Task 2]:** RLS مفعّلة ومفروضة على الجداول الستة بسياسة SELECT فقط ولا كتابة إلا عبر RPC (`sales_invoice_save_draft/post/cancel`, `sales_quote_save`, `sales_quote_to_invoice`). المسودة لا تحرّك مخزوناً ولا تأخذ رقماً؛ الترحيل يأخذ رقم `INV` ويقيّد قيد الإيراد (مصدر `sales_invoice`) وقيد التكلفة (مصدر `sales_invoice_cogs`) في معاملة واحدة. الإيراد يُقيَّد بالإجمالي قبل الخصومات الصريحة (بعد استبعاد الضريبة) `Cr sales`، وخصم السطر وحصة خصم الفاتورة `Dr sales_discount` (4122) (قرار O34)، فصافي الإيراد لا يتغير ويظهر الخصم في حسابه. `list_price` يُحلّ عند الحفظ ولا يُعاد حلّه عند الترحيل؛ الخصم الفعلي يُقاس عليه (TRD 03 §6). الموافقات مربوطة بأرقام المسودة ونسخة `updated_at`. الفاتورة المرحّلة ومدفوعاتها لا تتغير إلا بالإلغاء (`status`/`cancel_*`/`*_reversal_entry_id`). `private.settlement_sales_invoices` مسجَّل في `private.settlement_sources` تحت `sales_invoice` فتُخصَّص السندات عليه، والفاتورة المسدَّدة لا تُلغى. لا يُرجع أي RPC تكلفة، و`cogs_entry_id` لمن يملك `inventory.cost.view` فقط.
+
 
 نقطة البيع:
 ```text
@@ -243,6 +272,8 @@ import_jobs         id, company_id, kind, file_name (≤ 200)، row_count, statu
 - الواجهة تقرأ الملف وترسل صفوفاً JSON إلى `import_<kind>_validate` ثم `import_<kind>_apply`. **[قرار تقني]** حد الصفوف يتبع نوع الاستيراد: استيراد الأصناف `import_items_*` حتى **2000 صف و30000 «مدخل»** (أصناف + وحدات + باركودات + أسعار) للاستدعاء الواحد، لأن كل صف مكتوب يُدقَّق (~0.1 مللي ثانية) ويجب أن يكتمل التطبيق بثوانٍ قليلة (TRD 03 §5.7)؛ الملف الأكبر يُقسَّم على استدعاءات.
 - صف واحد في `import_jobs` لكل استيراد **مطبَّق** (`kind = 'items'`، و`kind = 'price_bulk'` لتحديث الأسعار الجماعي بمفتاح طلب — موجة الإصلاح الأخيرة DB I-5: `row_count` عدد الأسعار المتغيرة و`rows_hash` بصمة النطاق والنسبة؛ الحالتان `validated` و`failed` والعمود `errors` محجوزة لمراحل لاحقة ولا يكتبها الاستيراد الحالي)؛ التحقق (`validate`) لا يكتب. `unique (company_id, kind, client_request_id)` للمفتاح الاختياري (إعادة إرسال بلا تكرار). `result` أعداد فقط (صفوف، أصناف، تصنيفات، وحدات، باركودات، أسعار) بلا أي رقم تكلفة.
 - RLS مفروضة (`force`): القراءة لمن له `inventory.items.manage`؛ لا منح كتابة مباشرة (الكتابة من الـRPC فقط)؛ مشغّل التدقيق مفعّل، وحدث `import_items_apply` يذكر الأعداد فقط.
+- **تاريخ المستند المخزني (قرار المالك O32، حكم المراقب S15):** عمود `doc_date date` في `stock_vouchers` و`stock_adjustments` (للعكس تاريخه هو) و`stock_transfers` (تاريخ الإرسال) مع `receive_date` في `stock_transfers`؛ المسودة بلا تاريخ = null (يُحسب يوم الترحيل/الإرسال بتوقيت الشركة). قيود: `stock_adjustments_doc_date_chk` (`posted_at is null or doc_date is not null`)، `stock_transfers_doc_date_chk` (`sent_at is null or doc_date is not null`)، `stock_transfers_receive_date_chk` (`(received_at is null) = (receive_date is null)` و`receive_date >= doc_date`)؛ والصفوف الموجودة تُملأ بتاريخ الشركة لطابعها الزمني الحقيقي (التدقيق لا يتأثر). `stock_moves.move_date` وتاريخ القيد (`journal_entries.entry_date`) = تاريخ المستند؛ أما `created_at` و`posted_at`/`sent_at`/`received_at` وسجل التدقيق فتبقى الأوقات الحقيقية.
+- **حارس تاريخ المستند (قرار المالك O33، حكم المراقب S16):** فهرس جزئي `stock_counts_posted_idx (company_id, warehouse_id, posted_at) where status = 'posted'` لأحدث جرد مُرحَّل في مخزن؛ ولا أعمدة جديدة (يوم الجرد = `posted_at` بتوقيت الشركة، وتاريخ الافتتاحي من حركة `opening` غير المعكوسة). حركة المستند بتاريخ سابق تُختم بـ`move_date` = نهاية ذلك اليوم بتوقيت الشركة ناقص ميكروثانية (ترتيب الإرسال قبل الاستلام)؛ اليوم يحتفظ بالطابع الحقيقي. الدالة `private.stock_doc_date_errors` (لا تُستدعى من API ولا تتغير توقيعات RPC).
 - فهارس T003 Task 8 الجزئية للتقارير: `stock_transfers_sent_idx (company_id, sent_at, id) where status = 'sent'` (البضاعة في الطريق)، `batches_company_expiry_idx (company_id, expiry_date) where expiry_date is not null` (الصلاحية)، `stock_balances_negative_idx (company_id, warehouse_id, item_id) where qty < 0` (المخزون السالب)، و(R39) `stock_moves_sale_idx (company_id, item_id, move_date desc) include (warehouse_id) where move_type = 'sale'` (الراكد) و`stock_moves_writeoff_idx (company_id, move_date) where move_type in ('write_off','write_off_reversal')` (الإتلاف). و(الجولة 2) `stock_moves_line_idx (company_id, source_line_id) where move_type in ('count_adjust','write_off','write_off_reversal')` (تكلفة سطر الجرد وازدواج الإتلاف وعكسه). تفرّد اسم الوحدة: `units_company_name_ci_uq on units (company_id, lower(private.trim_ws(name_ar)))` (بلا اعتبار لحالة الأحرف وبعد تقليم كل الفراغات وعلامات الاتجاه، لا U+0020 وحده).
 - **حجم التدقيق (m-13):** يُسجَّل صف تدقيق تقريباً لكل صف كتالوج مكتوب (استيراد بالحدّين الأقصيين ≈ 24 ألف صف؛ استيراد ثانٍ ضعفها) فيجب أن يشمل تخطيط الإطلاق نمو `audit.log` وسياسة الاحتفاظ.
 

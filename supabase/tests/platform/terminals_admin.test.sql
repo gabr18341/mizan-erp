@@ -239,7 +239,7 @@ begin
   r := public.admin_company_list('{"q":"zq-"}'::jsonb);
   return next is(jsonb_array_length(r -> 'items'), 3, 'name search is case-insensitive');
   return next is(r -> 'items' -> 0 ->> 'name', 'Zq-Alpha_1', 'ordered by name');
-  select string_agg(k, ',' order by k) into v_keys from jsonb_object_keys(r -> 'items' -> 0) k;
+  select string_agg(k, ',' order by k collate "C") into v_keys from jsonb_object_keys(r -> 'items' -> 0) k;
   return next is(v_keys, 'id,max_branches,max_terminals,max_users,name,plan_code,status,subscription_ends_at,trial_ends_at',
                  'only subscription fields are returned (no financial figures)');
   r := public.admin_company_list('{"q":"zq-","status":"suspended"}'::jsonb);

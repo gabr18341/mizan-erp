@@ -90,6 +90,24 @@
     "security_definer": true
   },
   {
+    "name": "customer_deactivate",
+    "args": "p_company_id uuid, p_customer_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "customer_statement",
+    "args": "p_company_id uuid, p_customer_id uuid, p_from date, p_to date",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "customer_upsert",
+    "args": "p_company_id uuid, p_customer jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "exchange_rate_set",
     "args": "p_company_id uuid, p_currency text, p_rate numeric",
     "returns": "jsonb",
@@ -366,6 +384,42 @@
     "security_definer": true
   },
   {
+    "name": "sales_invoice_cancel",
+    "args": "p_company_id uuid, p_invoice_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_invoice_post",
+    "args": "p_company_id uuid, p_invoice_id uuid, p_approval jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_invoice_save_draft",
+    "args": "p_company_id uuid, p_invoice jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_quote_save",
+    "args": "p_company_id uuid, p_quote jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_quote_to_invoice",
+    "args": "p_company_id uuid, p_quote_id uuid",
+    "returns": "uuid",
+    "security_definer": true
+  },
+  {
+    "name": "sales_return_post",
+    "args": "p_company_id uuid, p_return jsonb, p_approval jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "scale_barcode_parse",
     "args": "p_company_id uuid, p_barcode text",
     "returns": "jsonb",
@@ -452,6 +506,48 @@
   {
     "name": "stock_transfer_send",
     "args": "p_company_id uuid, p_transfer_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_cancel",
+    "args": "p_company_id uuid, p_voucher_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_get",
+    "args": "p_company_id uuid, p_voucher_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_list",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_post",
+    "args": "p_company_id uuid, p_voucher_id uuid, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_reason_list",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_reason_upsert",
+    "args": "p_company_id uuid, p_reason jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_save_draft",
+    "args": "p_company_id uuid, p_voucher jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

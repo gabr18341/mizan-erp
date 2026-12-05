@@ -347,11 +347,11 @@ create or replace function tests.test_apc_10_every_caller_passes_a_context()
 returns setof text language plpgsql as $$
 declare v_callers text; v_bad text;
 begin
-  select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname) into v_callers
+  select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname collate "C", p.proname collate "C") into v_callers
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval' and n.nspname in ('public', 'private');
-  return next is(v_callers, 'public.stock_adjustment_post,public.stock_adjustment_reverse,public.stock_transfer_receive',
-    'the callers of private.verify_approval are the three inventory approvals');
+  return next is(v_callers, 'public.sales_invoice_post,public.sales_return_post,public.stock_adjustment_post,public.stock_adjustment_reverse,public.stock_transfer_receive',
+    'the callers of private.verify_approval are the three inventory approvals, the sales invoice post and the sales return post');
   select string_agg(n.nspname || '.' || p.proname, ',') into v_bad
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval' and n.nspname in ('public', 'private')
