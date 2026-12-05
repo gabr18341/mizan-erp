@@ -942,7 +942,7 @@ begin
                                   then 'a cash box'
                                   when a.type <> case when m.key = 'goods_in_transit' then 'asset' else 'expense' end
                                   then 'an account of type ' || a.type
-                                  else 'an account that serves another role' end), '; ' order by a.company_id, a.code collate "C", m.key collate "C")
+                                  else 'an account that serves another role' end), '; ' order by a.company_id, a.code, m.key)
       into v_msg
       from public.account_mappings m
       join public.accounts a on a.company_id = m.company_id and a.id = m.account_id

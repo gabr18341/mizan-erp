@@ -540,7 +540,7 @@ begin
   declare
     v_msg text;
   begin
-    select string_agg(format('company %s, account %s, also used as %s', x.company_id, x.code, x.what), '; ' order by x.company_id, x.code collate "C")
+    select string_agg(format('company %s, account %s, also used as %s', x.company_id, x.code, x.what), '; ' order by x.company_id, x.code)
       into v_msg
       from (select y.company_id, y.code, string_agg(distinct y.item, ', ') as what
               from (select a.company_id, a.code,
