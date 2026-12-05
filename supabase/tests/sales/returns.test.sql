@@ -131,8 +131,8 @@ begin
   inv := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(i, 7, 30))) ->> 'id')::uuid;       -- 5 from LOT-1 (it holds 5), 2 from LOT-2
   ln := tests.sret_lid(inv);
   perform tests.as_postgres();
-  return next is((select string_agg(batch_id::text || ':' || base_qty, ',' order by batch_id::text) from public.sales_invoice_line_batches where invoice_id = inv),
-                 (select string_agg(x, ',' order by x) from (select b1::text || ':5.000000' as x union all select b2::text || ':2.000000') q), 'the second sale: 5 + 2');
+  return next is((select string_agg(batch_id::text || ':' || base_qty, ',' order by batch_id::text collate "C") from public.sales_invoice_line_batches where invoice_id = inv),
+                 (select string_agg(x, ',' order by x collate "C") from (select b1::text || ':5.000000' as x union all select b2::text || ':2.000000') q), 'the second sale: 5 + 2');
   e := tests.sret_err(r, 'user', tests.sret_pl(inv, jsonb_build_array(tests.sret_l(ln, 3, jsonb_build_object('batch_id', b2))), jsonb_build_array(tests.sinv_p('cash', 90))));
   return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('line', 1, 'field', 'qty', 'code', 'exceeds_returnable', 'sold', 7, 'returned', 0, 'returnable', 2, 'batch_id', b2)),
                  'naming LOT-2 for 3 when only 2 were sold from it: exceeds_returnable on the batch');
@@ -258,7 +258,7 @@ begin
   return next is((o ->> 'exchange_rate')::numeric, 2650::numeric, 'the return is booked at the invoice''s own rate 2,650, not today''s 3,000');
   return next is((o ->> 'total_base')::numeric, 26500::numeric, 'total_base = 10 x 2,650');
   perform tests.as_postgres();
-  return next is((select string_agg(x.system_key || ':' || l.currency || ':' || l.amount_currency || ':' || l.exchange_rate || ':' || (l.debit + l.credit), ',' order by x.system_key)
+  return next is((select string_agg(x.system_key || ':' || l.currency || ':' || l.amount_currency || ':' || l.exchange_rate || ':' || (l.debit + l.credit), ',' order by x.system_key collate "C")
                     from public.journal_lines l join public.accounts x on x.id = l.account_id where l.entry_id = v_e),
                  'ar:USD:10.0000:2650.00000000:26500.0000,sales_returns:USD:10.0000:2650.00000000:26500.0000', 'USD lines at the invoice rate, no rounding difference');
   return next is((select (private.check_credit(c, cu, 0) ->> 'balance')::numeric), 10::numeric, 'the customer''s USD balance: 20 - 10');

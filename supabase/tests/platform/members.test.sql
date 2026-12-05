@@ -394,7 +394,7 @@ begin
   perform public.member_set_pin(v_c, '654321');
   return next ok(extensions.crypt('654321', (select pin_hash from public.company_members where company_id = v_c and user_id = v_o))
                  = (select pin_hash from public.company_members where company_id = v_c and user_id = v_o), '6 digits ok and replaces the pin');
-  return next is((select string_agg(p.proname || ':' || p.provolatile::text, ',' order by p.proname) from pg_proc p
+  return next is((select string_agg(p.proname || ':' || p.provolatile::text, ',' order by p.proname collate "C") from pg_proc p
                    where p.pronamespace = 'public'::regnamespace and p.proname in ('member_set_pin', 'member_invite')),
                  'member_invite:v,member_set_pin:v', 'rate-limited RPCs are volatile');
 end $$;

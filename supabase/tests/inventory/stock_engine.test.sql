@@ -184,7 +184,7 @@ returns numeric language sql stable as $$ select coalesce(sum(amt_left), 0) from
 -- the warning codes of an engine result, sorted, comma separated
 create or replace function tests.stk_codes(p_result jsonb)
 returns text language sql immutable as
-$$ select coalesce(string_agg(w ->> 'code', ',' order by w ->> 'code'), '') from jsonb_array_elements(p_result -> 'warnings') w $$;
+$$ select coalesce(string_agg(w ->> 'code', ',' order by w ->> 'code' collate "C"), '') from jsonb_array_elements(p_result -> 'warnings') w $$;
 
 -- balance of the inventory account in the posted journals (debit - credit)
 create or replace function tests.stk_ledger(p_company uuid)
@@ -1773,7 +1773,7 @@ begin
   e := tests.inv_err(format($q$select tests.stk_move(%L, %L, %L, %L, null, -6)$q$, c, b, w, i3));
   return next is(e ->> 'code', 'INSUFFICIENT_STOCK', 'false: a sale of 6 from 5 is refused with INSUFFICIENT_STOCK');
   return next is(e -> 'detail', jsonb_build_object('item_id', i3, 'warehouse_id', w, 'available', 5, 'requested', 6), '... the detail is item, warehouse, available and requested');
-  return next is((select array_agg(k order by k) from jsonb_object_keys(e -> 'detail') k), array['available', 'item_id', 'requested', 'warehouse_id'],
+  return next is((select array_agg(k order by k collate "C") from jsonb_object_keys(e -> 'detail') k), array['available', 'item_id', 'requested', 'warehouse_id'],
                  '... quantities only: no cost key, no batch key for an item without batches');
   return next is((select count(*) from public.stock_moves where company_id = c), v_cnt, 'nothing was written (moves)');
   return next is((select count(*) from public.journal_entries where company_id = c), v_ent, '... (entries)');

@@ -120,15 +120,15 @@ returns setof text language plpgsql as $$
 declare
   v_act text; v_c uuid;
 begin
-  return next is((select string_agg(activity_type || ':' || code, ',' order by activity_type, code)
+  return next is((select string_agg(activity_type || ':' || code, ',' order by activity_type collate "C", code collate "C")
                     from private.coa_templates where is_cost_sensitive),
     'supermarket:1141,supermarket:1142,supermarket:5111,supermarket:5113,supermarket:5114,wholesale:1141,wholesale:1142,wholesale:5111,wholesale:5113,wholesale:5114',
     'the template carries the flag on exactly the rows of the five keys, in both charts');
   foreach v_act in array array['supermarket', 'wholesale', 'other'] loop
     v_c := (tests.acc_new_company('cc1' || v_act || '@x.test', v_act) ->> 'company')::uuid;
-    return next is((select string_agg(code, ',' order by code) from public.accounts where company_id = v_c and is_cost_sensitive),
+    return next is((select string_agg(code, ',' order by code collate "C") from public.accounts where company_id = v_c and is_cost_sensitive),
       '1141,1142,5111,5113,5114', v_act || ': onboarding flags 1141, 1142, 5111, 5113, 5114 and nothing else');
-    return next is((select string_agg(system_key, ',' order by system_key) from public.accounts where company_id = v_c and is_cost_sensitive),
+    return next is((select string_agg(system_key, ',' order by system_key collate "C") from public.accounts where company_id = v_c and is_cost_sensitive),
       'cogs,goods_in_transit,inventory,inventory_adjust,inventory_loss', v_act || ': they are the accounts of the five keys');
   end loop;
 end $$;
@@ -467,7 +467,7 @@ begin
   return next is((select status from public.journal_entries where id = v_man), 'posted', 'the entry is still posted');
   -- the unrestricted one reverses and returns what it always returned (no amounts)
   v_p := tests.cc_rpc(tests.cc_u(f, 'ext'), format($q$select public.journal_reverse(%L, %L, 'خطأ')$q$, c, v_man_p));
-  return next is((select array_agg(k order by k) from jsonb_object_keys(v_p) k), array['id', 'number', 'reversal_of', 'status'], 'the reverse result keeps its shape (no lines, no amounts)');
+  return next is((select array_agg(k order by k collate "C") from jsonb_object_keys(v_p) k), array['id', 'number', 'reversal_of', 'status'], 'the reverse result keeps its shape (no lines, no amounts)');
   -- a holder of the permission reverses the restricted one
   v_p := tests.cc_rpc(tests.cc_u(f, 'acc'), format($q$select public.journal_reverse(%L, %L, 'خطأ')$q$, c, v_man));
   return next is(v_p ->> 'status', 'posted', 'the accountant reverses it (the reversal entry is posted)');
@@ -484,7 +484,7 @@ begin
   return next is(v_p ->> 'status', 'posted', 'he can post it by id (what journal_save_draft returned)');
   return next is(tests.cc_count(tests.cc_u(f, 'ext'), format($q$select count(*) from public.journal_entries where id = %L$q$, v_d)), 0::bigint, 'and once posted the entry is invisible to him');
   return next is(tests.cc_count(tests.cc_u(f, 'acc'), format($q$select count(*) from public.journal_entries where id = %L$q$, v_d)), 1::bigint, 'the accountant reads it');
-  return next is((select array_agg(k order by k) from jsonb_object_keys(v_p) k), array['id', 'number', 'status', 'warnings'], 'journal_post returns no line and no amount');
+  return next is((select array_agg(k order by k collate "C") from jsonb_object_keys(v_p) k), array['id', 'number', 'status', 'warnings'], 'journal_post returns no line and no amount');
 end $$;
 
 -- ------------------------------------------------------------------ 12 the audit log
@@ -590,7 +590,7 @@ begin
   -- ==== END BACKFILL T003-CC ====
   get diagnostics v_rows = row_count;
   alter table public.accounts enable trigger audit_accounts;
-  select string_agg(code, ',' order by code) into v_flagged from public.accounts where company_id = c and is_cost_sensitive;
+  select string_agg(code, ',' order by code collate "C") into v_flagged from public.accounts where company_id = c and is_cost_sensitive;
   return next is(v_flagged, '1141,1142,5111,5112,5113,5114,5222', 'template rows of the five keys + every mapping target (company and branch level)');
   return next is(v_rows, 7, 'seven rows updated');
   select count(*) into v_audit2 from audit.log where company_id = c;
@@ -942,7 +942,7 @@ begin
                                   then 'a cash box'
                                   when a.type <> case when m.key = 'goods_in_transit' then 'asset' else 'expense' end
                                   then 'an account of type ' || a.type
-                                  else 'an account that serves another role' end), '; ' order by a.company_id, a.code, m.key)
+                                  else 'an account that serves another role' end), '; ' order by a.company_id, a.code collate "C", m.key collate "C")
       into v_msg
       from public.account_mappings m
       join public.accounts a on a.company_id = m.company_id and a.id = m.account_id

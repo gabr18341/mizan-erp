@@ -10,7 +10,7 @@ returns uuid language sql stable as $$ select id from public.accounts where comp
 -- the codes flagged in a company, sorted, comma separated
 create or replace function tests.ca_flagged(p_company uuid)
 returns text language sql stable as
-$$ select coalesce(string_agg(code, ',' order by code), '') from public.accounts where company_id = p_company and is_control $$;
+$$ select coalesce(string_agg(code, ',' order by code collate "C"), '') from public.accounts where company_id = p_company and is_control $$;
 
 -- a manual entry: cash Dr / the given account Cr (line 2)
 create or replace function tests.ca_entry(p_company uuid, p_branch uuid, p_line2 jsonb)
@@ -32,7 +32,7 @@ begin
   return next is(tests.ca_flagged(v_o), '1131,1141,2111', 'other: the supermarket chart, same flags');
   return next is(tests.ca_flagged(v_w), '1131,1133,1141,2111', 'wholesale: + 1133');
   return next is((select count(*)::int from public.accounts where company_id = v_o and code = '1133'), 0, 'a non-wholesale company has no 1133');
-  return next is((select string_agg(activity_type || ':' || code, ',' order by activity_type, code)
+  return next is((select string_agg(activity_type || ':' || code, ',' order by activity_type collate "C", code collate "C")
                     from private.coa_templates where is_control),
                  'supermarket:1131,supermarket:1141,supermarket:2111,wholesale:1131,wholesale:1133,wholesale:1141,wholesale:2111',
                  'the template carries the flag on the same rows');
@@ -540,7 +540,7 @@ begin
   declare
     v_msg text;
   begin
-    select string_agg(format('company %s, account %s, also used as %s', x.company_id, x.code, x.what), '; ' order by x.company_id, x.code)
+    select string_agg(format('company %s, account %s, also used as %s', x.company_id, x.code, x.what), '; ' order by x.company_id, x.code collate "C")
       into v_msg
       from (select y.company_id, y.code, string_agg(distinct y.item, ', ') as what
               from (select a.company_id, a.code,
@@ -669,7 +669,7 @@ declare
 begin
   perform tests.add_member(v_c, v_acct, 'accountant');
   perform tests.add_member(v_c, v_ext, 'external_accountant');
-  select string_agg(key || coalesce(branch_id::text, '') || account_id::text, ',' order by key, branch_id) into v_before
+  select string_agg(key || coalesce(branch_id::text, '') || account_id::text, ',' order by key collate "C", branch_id) into v_before
     from public.account_mappings where company_id = v_c;
   foreach v_k in array array['ar', 'ap', 'inventory'] loop
     foreach v_u in array array[v_acct, v_ext] loop
@@ -682,7 +682,7 @@ begin
     end loop;
   end loop;
   perform tests.set_claims(v_owner);
-  return next is((select string_agg(key || coalesce(branch_id::text, '') || account_id::text, ',' order by key, branch_id)
+  return next is((select string_agg(key || coalesce(branch_id::text, '') || account_id::text, ',' order by key collate "C", branch_id)
                     from public.account_mappings where company_id = v_c), v_before, 'the refusals changed no mapping');
   -- an ordinary key: the accountant and the external accountant keep it
   perform tests.set_claims(v_acct);

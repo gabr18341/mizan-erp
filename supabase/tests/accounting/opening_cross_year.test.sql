@@ -58,7 +58,7 @@ returns text language plpgsql as $$
 declare v_y int := extract(year from tests.ob_jan1(p_company))::int - 1;
 begin
   return (select coalesce(string_agg((r ->> 'code') || ':' || trim_scale((r ->> 'closing_debit')::numeric) || ':'
-                                     || trim_scale((r ->> 'closing_credit')::numeric), ',' order by r ->> 'code'), '')
+                                     || trim_scale((r ->> 'closing_credit')::numeric), ',' order by r ->> 'code' collate "C"), '')
             from jsonb_array_elements(public.report_trial_balance(p_company, jsonb_build_object(
                    'from', make_date(v_y, 1, 1)::text, 'to', make_date(v_y, 12, 31)::text)) -> 'rows') r
            where (r ->> 'closing_debit')::numeric <> 0 or (r ->> 'closing_credit')::numeric <> 0);

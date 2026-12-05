@@ -109,7 +109,7 @@ create or replace function tests.sinv_lines(p_entry uuid)
 returns text language plpgsql as $$
 begin
   perform tests.as_postgres();
-  return (select coalesce(string_agg(x.t, ' ' order by x.t), '') from (
+  return (select coalesce(string_agg(x.t, ' ' order by x.t collate "C"), '') from (
             select coalesce(a.system_key, case when a.currency = 'USD' then 'usd' else a.code end) || ':' || case when l.debit > 0 then 'D' else 'C' end || ':'
                    || trim(trailing '.' from trim(trailing '0' from (l.debit + l.credit)::text)) as t
               from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id where l.entry_id = p_entry) x);
@@ -168,7 +168,7 @@ begin
   e := tests.inv_err(format($q$select public.sales_invoice_save_draft(%L, %L::jsonb)$q$, c, v_pl));
   return next is(e ->> 'code', 'NOT_A_MEMBER', 'a stranger is not a member');
   perform tests.as_postgres();
-  return next is((select string_agg(role_code, ',' order by role_code) from public.role_permissions where permission = 'sales.invoice.create'), 'branch_manager,owner',
+  return next is((select string_agg(role_code, ',' order by role_code collate "C") from public.role_permissions where permission = 'sales.invoice.create'), 'branch_manager,owner',
                  'sales.invoice.create: owner and branch manager only (no new permission is added by this task)');
   return next is((select count(*)::int from public.sales_invoices where company_id = c), 1, 'one draft exists');
   return next is((select status || ':' || coalesce(number, '-') from public.sales_invoices where id = v_d), 'draft:-', 'a draft has no number (numbers are taken at post, gapless)');

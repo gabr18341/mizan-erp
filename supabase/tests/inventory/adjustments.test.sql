@@ -128,7 +128,7 @@ end $$;
 
 create or replace function tests.ad_codes(p_result jsonb)
 returns text language sql immutable as
-$$ select coalesce(string_agg(w ->> 'code', ',' order by w ->> 'code'), '') from jsonb_array_elements(coalesce(p_result -> 'warnings', '[]'::jsonb)) w $$;
+$$ select coalesce(string_agg(w ->> 'code', ',' order by w ->> 'code' collate "C"), '') from jsonb_array_elements(coalesce(p_result -> 'warnings', '[]'::jsonb)) w $$;
 
 -- the new_data of the audit event of a document
 create or replace function tests.ad_audit(p_company uuid, p_action text, p_id uuid)
@@ -980,7 +980,7 @@ begin
   return next is((select document_number from audit.log where company_id = c and action = 'stock_adjustment_post' and record_id = x), res ->> 'number', '... under the document number');
   return next ok((select count(*) from audit.log where company_id = c and table_name = 'stock_adjustments' and record_id = x) >= 3, 'the table trigger audits the document (draft, post, reversed)');
   return next ok((select count(*) from audit.log where company_id = c and table_name = 'stock_adjustment_lines') >= 1, '... and its lines');
-  return next is((select string_agg(relname || ':' || relrowsecurity::text || ':' || relforcerowsecurity::text, ',' order by relname) from pg_class
+  return next is((select string_agg(relname || ':' || relrowsecurity::text || ':' || relforcerowsecurity::text, ',' order by relname collate "C") from pg_class
                    where relnamespace = 'public'::regnamespace and relname in ('stock_adjustments', 'stock_adjustment_lines', 'stock_adjustment_line_costs')),
                  'stock_adjustment_line_costs:true:true,stock_adjustment_lines:true:true,stock_adjustments:true:true', 'RLS enabled and forced on the three tables');
   perform tests.as_user(tests.tr_k(r, 'kb_u'));

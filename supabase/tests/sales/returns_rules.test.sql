@@ -18,7 +18,7 @@ begin
   return next is(e -> 'detail' -> 'errors', '[{"field":"request_id","code":"invalid"}]'::jsonb, '... and a uuid');
   -- keys
   e := tests.sret_err(r, 'user', tests.sret_pl(inv, jsonb_build_array(tests.sret_l(ln, 1, '{"unit_price":25}'::jsonb)), jsonb_build_array(tests.sinv_p('cash', 25)), '{"zzz":1,"discount":5}'::jsonb));
-  return next is((select jsonb_agg(x order by x ->> 'field') from jsonb_array_elements(e -> 'detail' -> 'errors') x),
+  return next is((select jsonb_agg(x order by x ->> 'field' collate "C") from jsonb_array_elements(e -> 'detail' -> 'errors') x),
                  '[{"field":"discount","code":"not_allowed"},{"field":"zzz","code":"unknown"}]'::jsonb, 'unknown keys and keys that belong to a return without an invoice are refused (the line key is judged after)');
   e := tests.sret_err(r, 'user', tests.sret_pl(inv, jsonb_build_array(tests.sret_l(ln, 1, '{"unit_price":25}'::jsonb)), jsonb_build_array(tests.sinv_p('cash', 25))));
   return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"unit_price","code":"unknown"}]'::jsonb, 'a line takes original_line_id, qty, batch_id only');
@@ -125,7 +125,7 @@ begin
   return next is(tests.dd_edates(c, 'sales_return_cogs', (o ->> 'id')::uuid), v_p::text, '... and the cost entry');
   return next is(tests.dd_mdates(c, 'sales_return', (o ->> 'id')::uuid), v_p::text, 'the move is dated the return date');
   perform tests.as_postgres();
-  return next is((select (m.move_date at time zone 'Africa/Khartoum')::time from public.stock_moves m where m.source_id = (o ->> 'id')::uuid limit 1), time '23:59:59.999999', '... stamped at the end of its day');
+  return next is((select (m.move_date at time zone 'Africa/Khartoum')::time from public.stock_moves m where m.source_id = (o ->> 'id')::uuid order by m.created_at, m.id limit 1), time '23:59:59.999999', '... stamped at the end of its day');
   return next ok(tests.dd_mreal(c, 'sales_return', (o ->> 'id')::uuid), 'created_at is the real time');
   -- a closed period
   invo := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(a, 2, 25)), jsonb_build_array(tests.sinv_p('cash', 50)), jsonb_build_object('invoice_date', v_old)) ->> 'id')::uuid; lno := tests.sret_lid(invo);
@@ -173,7 +173,7 @@ begin
   e := tests.sret_err(r, 'mgr_u', p || jsonb_build_object('lines', jsonb_build_array(tests.sinv_l(a, 3, 25)), 'payments', jsonb_build_array(tests.sinv_p('cash', 75))), jsonb_build_object('token', v_tok));
   return next is(e ->> 'code', 'INVALID_APPROVER', 'a token for other figures is refused');
   perform tests.as_postgres();
-  return next is((select used_at is null from private.approval_tokens where context = v_ctx order by created_at desc limit 1), true, '... and stays unused');
+  return next is((select bool_and(used_at is null) from private.approval_tokens where context = v_ctx), true, '... and stays unused (every token of that context)');
   o := tests.sret_post(r, 'mgr_u', p, jsonb_build_object('token', v_tok));
   return next is(o ->> 'approved_by', (r ->> 'owner_m'), 'the token of the approver lets the manager post: approved_by is the approver');
   perform tests.as_postgres();

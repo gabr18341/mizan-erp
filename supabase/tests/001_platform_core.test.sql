@@ -22,7 +22,7 @@ create or replace function tests.test_platform_core_02_roles_seed()
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select string_agg(code, ',' order by code) from public.roles),
+    (select string_agg(code, ',' order by code collate "C") from public.roles),
     'accountant,branch_manager,cashier,external_accountant,hr,owner,storekeeper',
     'seven roles seeded');
   return next is(
@@ -30,7 +30,7 @@ begin
     (select count(distinct permission) from public.role_permissions),
     'owner holds every permission');
   return next is(
-    (select string_agg(role_code, ',' order by role_code) from public.role_permissions
+    (select string_agg(role_code, ',' order by role_code collate "C") from public.role_permissions
       where permission = 'terminals.manage'),
     'branch_manager,owner', 'terminals.manage: owner and branch_manager only');
   return next is(
@@ -67,7 +67,7 @@ begin
       'sales.return.approve', 'sales.return.post', 'settings.manage', 'terminals.manage']::text[],
     'exact permission catalogue (48 keys)');
   return next is(
-    (select string_agg(role_code, ',' order by role_code) from public.role_permissions
+    (select string_agg(role_code, ',' order by role_code collate "C") from public.role_permissions
       where permission = 'accounting.settings.manage'),
     'accountant,external_accountant,owner', 'accounting.settings.manage: owner and accountants');
   return next is(
@@ -143,7 +143,7 @@ declare
 begin
   return next is((select count(*) from public.branches where company_id = v_company), 2::bigint, 'two branches');
   return next is(
-    (select string_agg(code, ',' order by code) from public.branches where company_id = v_company),
+    (select string_agg(code, ',' order by code collate "C") from public.branches where company_id = v_company),
     'B1,B2', 'branch codes B1,B2');
   return next is(
     (select count(*) from public.warehouses where company_id = v_company and kind = 'normal'),

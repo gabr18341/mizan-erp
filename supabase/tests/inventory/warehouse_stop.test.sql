@@ -206,7 +206,7 @@ begin
   e := tests.wh_err(r, 'user', jsonb_build_object('id', w2, 'is_default_sales', true));
   return next is(e, null::jsonb, 'ticking another warehouse of the branch moves the default');
   perform tests.as_postgres();
-  return next is((select string_agg(code || ':' || is_default_sales::text, ',' order by code) from public.warehouses where company_id = c and branch_id = main and kind = 'normal'),
+  return next is((select string_agg(code || ':' || is_default_sales::text, ',' order by code collate "C") from public.warehouses where company_id = c and branch_id = main and kind = 'normal'),
                  'MAIN:false,W2:true', '... the old default is cleared, the new one set');
   return next is((select count(*)::int from public.warehouses where company_id = c and branch_id = main and is_default_sales), 1, 'exactly one default');
   e := tests.wh_err(r, 'user', jsonb_build_object('id', w2, 'is_default_sales', false));

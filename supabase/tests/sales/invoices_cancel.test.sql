@@ -56,9 +56,9 @@ begin
   return next is(tests.sinv_bal(c, i, b2), 10::numeric, 'LOT-2 is back (10)');
   return next is((select stock_value_base from public.item_costs where company_id = c and item_id = i), v_val, 'the stock value is exactly what it was');
   return next is((select count(*)::int from public.stock_moves where source_type = 'sales_invoice' and source_id = v_id and move_type = 'sale_return'), 2, 'two sale_return moves, one per batch');
-  return next is((select string_agg(batch_id::text || ':' || qty, ',' order by batch_id::text) from public.stock_moves where source_id = v_id and move_type = 'sale_return'),
-                 (select string_agg(x, ',' order by x) from (select b1::text || ':5.000000' as x union all select b2::text || ':3.000000') q), '... into the same batches, the same quantities');
-  return next is((select string_agg(status, ',' order by source_type) from public.journal_entries where company_id = c and source_id = v_id), 'reversed,reversed', 'both original entries are marked reversed');
+  return next is((select string_agg(batch_id::text || ':' || qty, ',' order by batch_id::text collate "C") from public.stock_moves where source_id = v_id and move_type = 'sale_return'),
+                 (select string_agg(x, ',' order by x collate "C") from (select b1::text || ':5.000000' as x union all select b2::text || ':3.000000') q), '... into the same batches, the same quantities');
+  return next is((select string_agg(status, ',' order by source_type collate "C") from public.journal_entries where company_id = c and source_id = v_id), 'reversed,reversed', 'both original entries are marked reversed');
   return next is((select count(*)::int from public.journal_entries where company_id = c and source_type = 'reversal' and source_id in (v_e, v_c)), 2, 'two reversal entries');
   return next is(tests.sinv_lines((o ->> 'reversal_entry_id')::uuid), 'cash:C:240 sales:D:240', 'the revenue reversal mirrors the entry (Dr sales / Cr cash)');
   return next is((select reversal_entry_id is not null and cogs_reversal_entry_id is not null and cancelled_at is not null and cancel_reason = 'خطأ في الإدخال' and cancelled_by = (r ->> 'user')::uuid

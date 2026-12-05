@@ -143,15 +143,15 @@ begin
   return next ok(tests.sv_draft(r, 'km_u', tests.sv_pl(r, 'issue', 'w', 'ri_loss', jsonb_build_array(tests.sv_l(tests.tr_k(r, 'a'), tests.tr_k(r, 'piece'), 1)))) is not null, '... while preparing a draft still works');
   e := null;
   perform tests.as_postgres();
-  return next is((select string_agg(role_code, ',' order by role_code) from public.role_permissions where permission = 'inventory.voucher'),
+  return next is((select string_agg(role_code, ',' order by role_code collate "C") from public.role_permissions where permission = 'inventory.voucher'),
                  'accountant,branch_manager,owner,storekeeper', 'inventory.voucher (prepare): owner, branch manager, storekeeper, accountant');
-  return next is((select string_agg(role_code, ',' order by role_code) from public.role_permissions where permission = 'inventory.voucher.post'),
+  return next is((select string_agg(role_code, ',' order by role_code collate "C") from public.role_permissions where permission = 'inventory.voucher.post'),
                  'accountant,branch_manager,owner,storekeeper', 'inventory.voucher.post: the same four (O28: the storekeeper posts too)');
   return next is((select count(*)::int from public.role_permissions where permission like 'inventory.voucher%' and role_code in ('cashier', 'hr', 'external_accountant')), 0,
                  'no voucher permission for cashier, hr, external accountant');
   -- the seeds: six reasons per company, mapped to the T002 chart where an obviously right account exists
   return next is((select count(*)::int from public.stock_voucher_reasons where company_id = c), 6, 'a new company is seeded with six reasons (at commit; here fired by SET CONSTRAINTS)');
-  return next is((select string_agg(r2.direction || ':' || r2.name_ar || ':' || coalesce(a.code, '-'), ' | ' order by r2.direction, r2.name_ar)
+  return next is((select string_agg(r2.direction || ':' || r2.name_ar || ':' || coalesce(a.code, '-'), ' | ' order by r2.direction collate "C", r2.name_ar collate "C")
                     from public.stock_voucher_reasons r2 left join public.accounts a on a.id = r2.account_id where r2.company_id = c),
                  'issue:أخرى:5113 | issue:استخدام داخلي:- | issue:عينات وهدايا:5311 | receipt:أخرى:5114 | receipt:إضافة بلا فاتورة:- | receipt:فائض وتسوية:5114',
                  'issue: internal use unmapped, other 5113 (inventory adjustments), samples and gifts 5311 (advertising); receipt: without invoice unmapped, surplus 5114, other 5114');
@@ -281,11 +281,11 @@ begin
   x := tests.sv_rd(r, 'km_u', format('select public.stock_voucher_reason_list(%L)', c));
   return next is(jsonb_array_length(x -> 'reasons'), 8, 'the storekeeper reads the reasons (six seeded and two added above)');
   return next is((select bool_or(e2 ? 'account_id' or e2 ? 'account_code') from jsonb_array_elements(x -> 'reasons') e2), false, '... without any account key');
-  return next is((select string_agg(e2 ->> 'name_ar' || ':' || (e2 ->> 'usable'), ',' order by e2 ->> 'name_ar') from jsonb_array_elements(x -> 'reasons') e2 where e2 ->> 'direction' = 'issue'),
+  return next is((select string_agg(e2 ->> 'name_ar' || ':' || (e2 ->> 'usable'), ',' order by e2 ->> 'name_ar' collate "C") from jsonb_array_elements(x -> 'reasons') e2 where e2 ->> 'direction' = 'issue'),
                  'أخرى:true,استخدام داخلي:false,تالف أثناء النقل:false,عينات وهدايا:true', '... with usable: mapped and passing the account check (an inactive account is not usable)');
   x := tests.sv_rd(r, 'acc_u', format('select public.stock_voucher_reason_list(%L, %L::jsonb)', c, '{"direction":"receipt","active_only":true}'));
   return next is(jsonb_array_length(x -> 'reasons'), 4, 'the accountant filters by direction');
-  return next is((select string_agg(e2 ->> 'account_code', ',' order by e2 ->> 'name_ar') from jsonb_array_elements(x -> 'reasons') e2 where e2 ->> 'account_code' is not null), '5114,5114', '... and sees the account code and name');
+  return next is((select string_agg(e2 ->> 'account_code', ',' order by e2 ->> 'name_ar' collate "C") from jsonb_array_elements(x -> 'reasons') e2 where e2 ->> 'account_code' is not null), '5114,5114', '... and sees the account code and name');
   e := tests.sv_rerr(r, 'cash_u', format('select public.stock_voucher_reason_list(%L)', c));
   return next is(e ->> 'code', 'INSUFFICIENT_PERMISSION', 'a cashier cannot read the reasons');
   -- RLS on the table: the storekeeper and the accountant read it, the cashier and another company do not
@@ -926,7 +926,7 @@ begin
   l := tests.sv_list(r, 'acc_u');
   return next is(jsonb_array_length(l -> 'rows'), 3, 'the accountant lists the three vouchers');
   return next ok(l -> 'rows' @> jsonb_build_array(jsonb_build_object('id', z)), '... the draft among them');
-  return next is((select string_agg(x2 ->> 'status', ',' order by x2 ->> 'status') from jsonb_array_elements(l -> 'rows') x2), 'draft,posted,posted', '... with statuses');
+  return next is((select string_agg(x2 ->> 'status', ',' order by x2 ->> 'status' collate "C") from jsonb_array_elements(l -> 'rows') x2), 'draft,posted,posted', '... with statuses');
   return next is((select (x2 -> 'total_cost') #>> '{}' from jsonb_array_elements(l -> 'rows') x2 where x2 ->> 'id' = x::text), '39.42', 'the accountant sees the total cost of a posted issue');
   return next ok(not (select bool_or(x2 ? 'total_cost') from jsonb_array_elements(l -> 'rows') x2 where x2 ->> 'id' = z::text), '... and none for a draft');
   return next is((tests.sv_list(r, 'acc_u', '{"direction":"receipt"}'::jsonb) -> 'rows' -> 0 ->> 'id'), y::text, 'filter direction');

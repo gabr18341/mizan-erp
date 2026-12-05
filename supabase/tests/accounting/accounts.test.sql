@@ -624,7 +624,7 @@ begin
   declare
     v_before jsonb; v_53 uuid := (select id from public.accounts where company_id = v_c and code = '53');
   begin
-    select jsonb_agg(to_jsonb(a) order by a.code) into v_before from public.accounts a
+    select jsonb_agg(to_jsonb(a) order by a.code collate "C") into v_before from public.accounts a
      where a.company_id = v_c and a.code like '523%';
     return next ok(tests.acc_err(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '531', 'parent_id', %L))$q$, v_c, v_523, v_53))
                    @> '[{"field":"code","code":"has_children"}]'::jsonb, 'moving 523 to 531 under 53 is refused with has_children');
@@ -632,7 +632,7 @@ begin
                    @> '[{"field":"code","code":"has_children"}]'::jsonb, 're-coding 523 alone is refused with has_children');
     return next ok(tests.acc_err(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'parent_id', %L))$q$, v_c, v_523, v_5))
                    @> '[{"field":"code","code":"has_children"}]'::jsonb, 'moving 523 alone is refused with has_children');
-    return next is((select jsonb_agg(to_jsonb(a) order by a.code) from public.accounts a where a.company_id = v_c and a.code like '523%'),
+    return next is((select jsonb_agg(to_jsonb(a) order by a.code collate "C") from public.accounts a where a.company_id = v_c and a.code like '523%'),
                    v_before, 'the group and its children are unchanged');
     return next lives_ok(format($q$select public.account_upsert(%L, jsonb_build_object('id', %L, 'code', '523', 'parent_id', %L, 'name_ar', 'اسم آخر'))$q$, v_c, v_523, v_52),
       'restating the same code and parent on a group with children is fine');

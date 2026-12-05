@@ -54,7 +54,7 @@ begin
     'units.allows_fractions exists and is not null');
   return next is((select pg_get_expr(d.adbin, d.adrelid) from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
                    where d.adrelid = 'public.units'::regclass and a.attname = 'allows_fractions'), 'false', '... default false');
-  return next is((select string_agg(u.name_ar || '=' || u.allows_fractions::text, ',' order by u.name_ar)
+  return next is((select string_agg(u.name_ar || '=' || u.allows_fractions::text, ',' order by u.name_ar collate "C")
                     from public.units u where u.company_id = c and u.name_ar in ('حبة', 'كرتونة', 'كيلو', 'جرام', 'لتر')),
     'جرام=true,حبة=false,كرتونة=false,كيلو=true,لتر=true',
     'a new company: kilo, gram and litre allow fractions, piece and carton do not');
@@ -196,18 +196,18 @@ begin
   v_x := (public.warehouse_upsert(c, jsonb_build_object('branch_id', tests.tr_k(r, 'b'), 'code', 'WX', 'name_ar', 'مخزن موقوف')) ->> 'id')::uuid;
   perform public.warehouse_upsert(c, jsonb_build_object('id', v_x, 'branch_id', tests.tr_k(r, 'b'), 'code', 'WX', 'name_ar', 'مخزن موقوف', 'is_active', false));
   perform tests.as_postgres();
-  select string_agg(w.code, ',' order by w.code) into v_exp from public.warehouses w where w.company_id = c and w.kind = 'normal' and w.is_active;
+  select string_agg(w.code, ',' order by w.code collate "C") into v_exp from public.warehouses w where w.company_id = c and w.kind = 'normal' and w.is_active;
   -- the storekeeper limited to the main branch sees the warehouse of branch B (RLS does not show it to him)
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   v := public.stock_transfer_destinations(c);
-  return next is((select string_agg(x ->> 'code', ',' order by x ->> 'code') from jsonb_array_elements(v -> 'warehouses') x),
+  return next is((select string_agg(x ->> 'code', ',' order by x ->> 'code' collate "C") from jsonb_array_elements(v -> 'warehouses') x),
     v_exp,
     'a branch-limited storekeeper gets every active normal warehouse of the company (no transit, no inactive)');
   return next ok(exists (select 1 from jsonb_array_elements(v -> 'warehouses') x where x ->> 'id' = tests.tr_k(r, 'wb')::text and x ->> 'branch_name' = 'فرع ب'),
     '... including WB of branch B with its branch name');
-  return next is((select string_agg(k, ',' order by k) from (select distinct jsonb_object_keys(x) k from jsonb_array_elements(v -> 'warehouses') x) s),
+  return next is((select string_agg(k, ',' order by k collate "C") from (select distinct jsonb_object_keys(x) k from jsonb_array_elements(v -> 'warehouses') x) s),
     'branch_id,branch_name,branch_name_en,code,id,name_ar,name_en', '... names only: no balance, cost or member key');
-  return next is((select string_agg(k, ',' order by k) from jsonb_object_keys(v) k), 'warehouses', 'the result is {warehouses}');
+  return next is((select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(v) k), 'warehouses', 'the result is {warehouses}');
   perform tests.as_user(tests.tr_k(r, 'cash_u'));
   return next is(tests.inv_err(format($q$select public.stock_transfer_destinations(%L)$q$, c)) ->> 'code', 'INSUFFICIENT_PERMISSION',
     'a cashier (no inventory.transfer) is refused');
@@ -226,7 +226,7 @@ begin
   perform public.role_override_set(c, 'branch_manager', 'inventory.cost.view', false);
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   v := public.my_effective_permissions(c);
-  return next is((select string_agg(k, ',' order by k) from jsonb_object_keys(v) k), 'all_branches,branch_ids,permissions,role',
+  return next is((select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(v) k), 'all_branches,branch_ids,permissions,role',
     'the result is {role, permissions, all_branches, branch_ids}: nothing about other members');
   return next is(v ->> 'role', 'branch_manager', 'the caller''s role');
   return next ok((v -> 'permissions') ? 'inventory.items.manage', 'a granted override is in');
@@ -257,7 +257,7 @@ declare
   r jsonb := tests.ur_new('ur10@x.test'); c uuid := tests.tr_k(r, 'company'); v_p jsonb; v_d jsonb; v_err text;
 begin
   perform tests.as_postgres();
-  return next is((select string_agg(p.proname || '=' || p.provolatile::text, ',' order by p.proname) from pg_proc p
+  return next is((select string_agg(p.proname || '=' || p.provolatile::text, ',' order by p.proname collate "C") from pg_proc p
                    where p.pronamespace = 'public'::regnamespace and p.proname in ('my_effective_permissions', 'stock_transfer_destinations')),
     'my_effective_permissions=s,stock_transfer_destinations=s', 'both reads are STABLE (run read-only, never counted by the rate limit)');
   return next is((select count(*)::int from pg_proc p
@@ -593,7 +593,7 @@ begin
   perform tests.set_claims(tests.tr_k(r, 'user'));
   e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, v_cb));
   return next is(e -> 'detail' -> 'documents',
-    (select jsonb_agg(x order by x) from unnest(array[tests.ur_doc_no('stock_transfers', t), tests.ur_doc_no('stock_adjustments', a)]) x),
+    (select jsonb_agg(x order by x collate "C") from unnest(array[tests.ur_doc_no('stock_transfers', t), tests.ur_doc_no('stock_adjustments', a)]) x),
     '... with a write-off draft as well: both documents are named');
   -- track_batches and the kind are held the same way
   e := tests.inv_err(format($q$select public.item_upsert(%L, %L::jsonb)$q$, c, jsonb_build_object('id', cx, 'track_batches', true)));

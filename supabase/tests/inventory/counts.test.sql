@@ -58,7 +58,7 @@ returns text language plpgsql as $$
 begin
   perform tests.as_postgres();
   return (select coalesce(string_agg(a.code || ':' || case when l.debit > 0 then 'D' else 'C' end || ':' || trim(trailing '.' from trim(trailing '0' from (l.debit + l.credit)::text)),
-                                     ' ' order by a.code, l.debit > 0 desc, l.debit + l.credit), '')
+                                     ' ' order by a.code collate "C", l.debit > 0 desc, l.debit + l.credit), '')
             from public.journal_lines l join public.accounts a on a.id = l.account_id where l.entry_id = p_entry);
 end $$;
 
@@ -75,7 +75,7 @@ end $$;
 -- the warning codes of a result, sorted, comma separated
 create or replace function tests.cn_codes(p_result jsonb)
 returns text language sql immutable as
-$$ select coalesce(string_agg(w ->> 'code', ',' order by w ->> 'code'), '') from jsonb_array_elements(coalesce(p_result -> 'warnings', '[]'::jsonb)) w $$;
+$$ select coalesce(string_agg(w ->> 'code', ',' order by w ->> 'code' collate "C"), '') from jsonb_array_elements(coalesce(p_result -> 'warnings', '[]'::jsonb)) w $$;
 
 -- a sale of the item in a warehouse through the simulated document (posts Dr cogs / Cr inventory)
 create or replace function tests.cn_sale(r jsonb, p_wh text, p_item uuid, p_q numeric, p_batch uuid default null)
@@ -350,9 +350,9 @@ declare
   v_big jsonb := '[]'::jsonb;
 begin
   l1 := tests.stk_batch(c, t, 'L1', tests.dd_today() + 90);
-  l2 := tests.stk_batch(c, t, 'L2', current_date - 1);
-  l3 := tests.stk_batch(c, t, 'L3', current_date + 30);
-  l4 := tests.stk_batch(c, t, 'L4', current_date + 30);
+  l2 := tests.stk_batch(c, t, 'L2', tests.dd_today() - 1);
+  l3 := tests.stk_batch(c, t, 'L3', tests.dd_today() + 30);
+  l4 := tests.stk_batch(c, t, 'L4', tests.dd_today() + 30);
   perform tests.tr_stock_a(r);
   perform tests.tr_stock(r, 'w', 't', 8, 4.4444, l1);
   perform tests.tr_stock(r, 'w', 't', 5, 4.4444, l2);
@@ -463,9 +463,9 @@ declare
   r jsonb := tests.tr_new('cn05@x.test'); c uuid := tests.tr_k(r, 'company'); p uuid := tests.tr_k(r, 'piece'); a uuid := tests.tr_k(r, 'a'); bi uuid := tests.tr_k(r, 'bi');
   ci uuid := tests.tr_k(r, 'ci'); t uuid := tests.tr_k(r, 't'); w uuid := tests.tr_k(r, 'w'); z uuid; n uuid; l1 uuid; l2 uuid; l3 uuid; x uuid; res jsonb; v_e uuid; v_w text;
 begin
-  l1 := tests.stk_batch(c, t, 'L1', current_date + 90);
-  l2 := tests.stk_batch(c, t, 'L2', current_date - 1);
-  l3 := tests.stk_batch(c, t, 'L3', current_date + 30);
+  l1 := tests.stk_batch(c, t, 'L1', tests.dd_today() + 90);
+  l2 := tests.stk_batch(c, t, 'L2', tests.dd_today() - 1);
+  l3 := tests.stk_batch(c, t, 'L3', tests.dd_today() + 30);
   z := tests.stk_item(c, tests.tr_k(r, 'user'), p, 'Z1');
   n := tests.stk_item(c, tests.tr_k(r, 'user'), p, 'N1');
   perform tests.tr_stock_a(r);                                    -- A1: Q 12.5, V 197.10, A 15.768
@@ -856,7 +856,7 @@ begin
   return next is((select document_number from audit.log where company_id = c and action = 'stock_count_post' and record_id = x), (select number from public.stock_counts where id = x), '... under the document number');
 
   -- RLS: forced; select only; the policy follows the branch
-  return next is((select string_agg(relname || ':' || relrowsecurity::text || ':' || relforcerowsecurity::text, ',' order by relname) from pg_class
+  return next is((select string_agg(relname || ':' || relrowsecurity::text || ':' || relforcerowsecurity::text, ',' order by relname collate "C") from pg_class
                    where relnamespace = 'public'::regnamespace and relname in ('stock_counts', 'stock_count_lines', 'stock_count_record_requests', 'stock_count_open_items')),
                  'stock_count_lines:true:true,stock_count_open_items:true:true,stock_count_record_requests:true:true,stock_counts:true:true', 'RLS enabled and forced on the four tables');
   perform tests.as_user(tests.tr_k(r, 'kb_u'));

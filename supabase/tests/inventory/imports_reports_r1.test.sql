@@ -128,14 +128,14 @@ begin
    where m.source_type = 'stock_adjustment' and m.source_id = z;
   v := tests.ir_call(u, c, 'report_write_offs');
   return next is(jsonb_array_length(v -> 'rows'), 5, 'five rows: three write-off lines, and the reversal of two of them');
-  return next is((select string_agg(e ->> 'kind' || ':' || (e ->> 'reason') || ':' || (e ->> 'code'), ',' order by e ->> 'kind', e ->> 'reason', e ->> 'code') from jsonb_array_elements(v -> 'rows') e),
+  return next is((select string_agg(e ->> 'kind' || ':' || (e ->> 'reason') || ':' || (e ->> 'code'), ',' order by e ->> 'kind' collate "C", e ->> 'reason' collate "C", e ->> 'code' collate "C") from jsonb_array_elements(v -> 'rows') e),
     'reversal:damaged:A1,reversal:lost:B1,write_off:damaged:A1,write_off:expired:A1,write_off:lost:B1', 'kind, reason (of the line) and item of each');
-  return next is((select string_agg(e ->> 'qty', ',' order by e ->> 'kind', e ->> 'code', e ->> 'reason') from jsonb_array_elements(v -> 'rows') e),
+  return next is((select string_agg(e ->> 'qty', ',' order by e ->> 'kind' collate "C", e ->> 'code' collate "C", e ->> 'reason' collate "C") from jsonb_array_elements(v -> 'rows') e),
     '2.000000,3.000000,2.000000,1.000000,3.000000', 'quantities are base quantities, positive in both kinds');
   return next ok((select bool_and(e ->> 'number' ~ '^AD[JR]-MAIN-[0-9]{6}$' and e ->> 'warehouse_code' = 'MAIN') from jsonb_array_elements(v -> 'rows') e), 'each row names its document number and warehouse');
   return next is(v -> 'totals' -> 'written_off', '3', 'totals: three lines written off');
   return next is(v -> 'totals' -> 'reversed', '2', '... two reversed');
-  return next is((select jsonb_agg(jsonb_build_object('reason', e ->> 'reason', 'written_off', e -> 'written_off', 'reversed', e -> 'reversed') order by e ->> 'reason')
+  return next is((select jsonb_agg(jsonb_build_object('reason', e ->> 'reason', 'written_off', e -> 'written_off', 'reversed', e -> 'reversed') order by e ->> 'reason' collate "C")
                     from jsonb_array_elements(v -> 'totals' -> 'by_reason') e),
     '[{"reason":"damaged","written_off":1,"reversed":1},{"reason":"expired","written_off":1,"reversed":0},{"reason":"lost","written_off":1,"reversed":1}]'::jsonb, 'by reason');
   return next is((v -> 'totals' ->> 'value')::numeric, v_last, 'a caller with inventory.cost.view: the net value is what is still written off (the reversal returns the exact amount)');

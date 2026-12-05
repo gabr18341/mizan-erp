@@ -403,7 +403,7 @@ begin
   return next is(tests.tr_bal(c, wb, a), 9::numeric, 'the destination holds 9');
   return next is(tests.tr_bal(c, w, a), 2.5::numeric, 'the source is as after the send');
   perform tests.as_postgres();
-  return next is((select string_agg(m.move_type || ':' || w2.code || ':' || m.qty::text, ' ' order by w2.code, m.move_type)
+  return next is((select string_agg(m.move_type || ':' || w2.code || ':' || m.qty::text, ' ' order by w2.code collate "C", m.move_type collate "C")
                     from public.stock_moves m join public.warehouses w2 on w2.id = m.warehouse_id
                    where m.source_type = 'stock_transfer' and m.source_id = x),
                  'transfer_out:MAIN:-10.000000 transfer_in:TRANSIT:10.000000 transfer_out:TRANSIT:-9.000000 write_off:TRANSIT:-1.000000 transfer_in:WB:9.000000',

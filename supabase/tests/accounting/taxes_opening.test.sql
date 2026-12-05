@@ -12,7 +12,7 @@ $$ select jsonb_build_object('account_code', p_code, p_side, p_amount) || coales
 create or replace function tests.ob_errs(p jsonb)
 returns text language sql immutable as
 $$ select coalesce(string_agg(coalesce(e ->> 'row', '-') || ':' || (e ->> 'field') || ':' || (e ->> 'code'), ','
-                              order by coalesce((e ->> 'row')::int, 0), e ->> 'field', e ->> 'code'), '')
+                              order by coalesce((e ->> 'row')::int, 0), e ->> 'field' collate "C", e ->> 'code' collate "C"), '')
      from jsonb_array_elements(coalesce(p -> 'errors', '[]'::jsonb)) e $$;
 
 create or replace function tests.ob_validate(p_company uuid, p_rows jsonb)

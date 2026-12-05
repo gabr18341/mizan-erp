@@ -160,7 +160,7 @@ begin
   return next is(v_res - 'id', jsonb_build_object('status', 'applied', 'rows', 3, 'items', 3, 'categories', 1, 'units', 2, 'barcodes', 2, 'prices', 3, 'warnings', '[]'::jsonb),
     'the result counts rows, items, new categories (1), new units (2: كيس, شوال), barcodes (2) and prices (3)');
   return next is((select count(*)::int from public.items where company_id = c), 3, 'three items');
-  return next is((select string_agg(code, ',' order by code) from public.items where company_id = c), 'IMP1,IMP2,IMP3', '... with their codes');
+  return next is((select string_agg(code, ',' order by code collate "C") from public.items where company_id = c), 'IMP1,IMP2,IMP3', '... with their codes');
   return next is((select kind from public.items where company_id = c and code = 'IMP1'), 'stock', 'a stock item');
   return next is((select jsonb_build_array(i.track_batches, i.min_stock, i.price_currency, i.tax_id is not null, i.is_active)
                     from public.items i where i.id = v_i1), jsonb_build_array(true, 10, 'SDG', true, true), 'IMP1: batches tracked, min stock 10, SDG, taxed, active');
@@ -172,14 +172,14 @@ begin
                    where i.company_id = c and i.code = 'IMP2'), 'مواد غذائية', 'the items point to it');
   return next is((select category_id from public.items where company_id = c and code = 'IMP3'), null, 'a row without a category has none');
   return next is((select count(*)::int from public.units where company_id = c and name_ar in ('كيس', 'شوال')), 2, 'the missing units were created');
-  return next is((select string_agg(u2.name_ar || ':' || iu.factor::numeric(20,2)::text, ',' order by iu.factor, u2.name_ar)
+  return next is((select string_agg(u2.name_ar || ':' || iu.factor::numeric(20,2)::text, ',' order by iu.factor, u2.name_ar collate "C")
                     from public.item_units iu join public.units u2 on u2.company_id = iu.company_id and u2.id = iu.unit_id where iu.item_id = v_i1),
     'كيس:1.00,كرتونة:24.00,شوال:50.00', 'IMP1 units: the base unit (factor 1) and the two listed');
   return next is((select u2.name_ar from public.items i join public.units u2 on u2.company_id = i.company_id and u2.id = i.base_unit_id where i.id = v_i1), 'كيس', 'the base unit is كيس');
   return next is((select count(*)::int from public.item_units where company_id = c), 5, 'five item units in all (3 + 1 + 1)');
-  return next is((select string_agg(b.barcode, ',' order by b.barcode) from public.item_barcodes b join public.item_units iu on iu.id = b.item_unit_id
+  return next is((select string_agg(b.barcode, ',' order by b.barcode collate "C") from public.item_barcodes b join public.item_units iu on iu.id = b.item_unit_id
                    where b.item_id = v_i1 and iu.factor = 1), '6221000000011,6221000000028', 'the barcodes belong to the base unit');
-  return next is((select string_agg(l.name_ar || ':' || ip.price::text, ',' order by l.name_ar)
+  return next is((select string_agg(l.name_ar || ':' || ip.price::text, ',' order by l.name_ar collate "C")
                     from public.item_prices ip join public.price_lists l on l.company_id = ip.company_id and l.id = ip.price_list_id
                    where ip.item_id = v_i1), 'جملة:1400.0000,قطاعي:1500.5000', 'IMP1 prices: retail in the default list, wholesale in جملة');
   return next is((select ip.price from public.item_prices ip where ip.item_id = (select id from public.items where company_id = c and code = 'IMP2')), 3.25::numeric,

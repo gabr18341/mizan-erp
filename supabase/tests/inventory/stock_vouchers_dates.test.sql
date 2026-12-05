@@ -760,8 +760,8 @@ declare
 begin
   perform tests.dd_cover(c, v_o1 - 5);
   -- a batch-tracked item (two batches): the count covers the ITEM in the warehouse, whatever batch lines were counted
-  l1 := tests.stk_batch(c, t, 'L1', current_date + 90);
-  l2 := tests.stk_batch(c, t, 'L2', current_date + 120);
+  l1 := tests.stk_batch(c, t, 'L1', tests.dd_today() + 90);
+  l2 := tests.stk_batch(c, t, 'L2', tests.dd_today() + 120);
   perform tests.tr_stock(r, 'w', 't', 8, 4.4444, l1);
   perform tests.tr_stock(r, 'w', 't', 5, 4.4444, l2);
   k := tests.dd_count(r, 'w', jsonb_build_object('item_ids', jsonb_build_array(t)), jsonb_build_array(tests.cn_l(t, 8, l1)), v_c);

@@ -162,7 +162,7 @@ begin
   return next is(v_e, '[{"field":"name","code":"invalid"}]'::jsonb, 'a new customer needs a name');
   v_e := tests.inv_verrs(format($q$select public.customer_upsert(%L, %L::jsonb)$q$, c,
     '{"name":"x","phone":"abc","currency":"EUR","credit_limit":-1,"payment_terms_days":1.5,"price_list_id":"00000000-0000-0000-0000-000000000001","branch_ids":["x"]}'));
-  return next is((select array_agg(e ->> 'field' order by e ->> 'field') from jsonb_array_elements(v_e) e),
+  return next is((select array_agg(e ->> 'field' order by e ->> 'field' collate "C") from jsonb_array_elements(v_e) e),
                  array['branch_ids', 'credit_limit', 'currency', 'payment_terms_days', 'phone', 'price_list_id'], 'every bad field is reported');
   return next is(tests.inv_verrs(format($q$select public.customer_upsert(%L, '{"name":"x","credit_limit":10.555}'::jsonb)$q$, c)),
                  '[{"field":"credit_limit","code":"invalid"}]'::jsonb, 'an SDG limit has at most 2 decimals');

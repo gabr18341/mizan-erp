@@ -39,12 +39,16 @@
 --     {batch_id, sold, returned, returnable}; batches/sum_mismatch, not_original, duplicate, conflict with batch_id, not_tracked). The UI must ask when a line had several batches.
 --     Negative stock (ruling S25): units sold below zero are returned at the cost of the receipts that covered them (see the replay in the allocation loop); the part
 --     sold from positive stock and a deficit not yet refilled keep the booked cost; a return takes the unrefilled part of the batch first (booked cost), then the refilled
---     part (receipt cost), two half-returns = one full return (S27); the line's own earlier returns are never counted as covers; a replay only runs when a later move carries a cost
---     difference. KNOWN LIMITATION N-4 (ruling S27, not fixed): a REVERSING inbound (auto-receive transfer, write-off reversal, another invoice's cancel, voucher cancel) posted
---     while the item's company quantity is negative, before the receipt that refills the returned sale's deficit, takes positions of the queue the engine does not record
---     (stock_move_costs has no covered quantity and no reversal link), so the replay credits that receipt to the wrong units. Example: sale 10 below zero (booked 100), a 5-unit
---     transfer, receipt 10 @ 20: the return books 150, exact would be 200 (COGS ends +50, the 10 pieces are valued 150 instead of 200). The ledger invariants hold and the total
---     cost is conserved. Exact fix = the engine records the covered quantity and a reversal link (follow-up task). Pinned by sret_20 in returns_exact.test.sql.
+--     part (receipt cost), two half-returns = one full return (S27); within one return, for each item, every unrefilled part of every line and batch is posted before any
+--     refilled part (I-1); the line's own earlier returns are never counted as covers: they give back the line's own open positions (the queue above them moves down) instead
+--     of filling another document's older deficit (I-2); a replay only runs when a later move carries a cost difference.
+--     KNOWN LIMITATION N-4 (ruling S27, not fixed): an outbound move posted AFTER the returned sale while the item's company quantity is negative, and then reversed by an
+--     inbound (auto-receive transfer, write-off reversal, another invoice's cancel, voucher cancel) before the receipt that refills the returned sale's deficit: the reversing
+--     inbound refills the oldest open positions (the sale's) and the engine does not record which positions it covered or what it reversed (stock_move_costs has no covered
+--     quantity and no reversal link), so the replay credits the reversal to the sale and the later receipt partly to the reversed outbound. Example: sale 10 below zero
+--     (booked 100), a 5-unit auto-receive transfer, receipt 10 @ 20: the return books 150, exact would be 200 (COGS ends +50, the 10 pieces are valued 150 instead of 200).
+--     The ledger invariants hold and the total cost is conserved. Exact fix = the engine records the covered quantity and a reversal link (follow-up task). Pinned by
+--     sret_21 in returns_exact.test.sql.
 --  F. Approval (return WITHOUT an invoice): sales.return.approve, approval_request_v2 context {type:'sales_return', id: the request_id, reason:
 --     'return:<total>:<cash refund>:<customer>:<warehouse>:<return date>:<md5 of the lines (item, unit, qty, price, batch, total) and of the payment rows (method, amount, refund box, its GL account)>'}; the refusal APPROVAL_REQUIRED {reason:'no_invoice', context} names it. A holder of the permission posts
 --     his own return (approved_by = himself, audit self_approved_return true); a token of the permission lets a caller without it post; a changed payload no longer matches
@@ -373,6 +377,10 @@ declare
   v_his numeric[];
   v_cqs numeric[];
   v_ccs numeric[];
+  v_bts uuid[];
+  v_rem numeric;
+  v_pass int;
+  v_jx int;
   mv record;
   v_bad boolean;
   a record;
@@ -836,15 +844,20 @@ begin
                                              join public.warehouses wh on wh.company_id = x.company_id and wh.id = x.warehouse_id and wh.kind <> 'transit'
                                              join public.stock_move_costs kc on kc.company_id = x.company_id and kc.move_id = x.id
                                             where x.company_id = p_company_id and x.item_id = v_ol.item_id and (x.created_at, x.id) > (v_fc, v_fid) and kc.cost_diff_amount <> 0) then
-            select coalesce(sum(x.qty), 0) into v_q0
-              from public.stock_moves x join public.warehouses wh on wh.company_id = x.company_id and wh.id = x.warehouse_id and wh.kind <> 'transit'
-             where x.company_id = p_company_id and x.item_id = v_ol.item_id and (x.created_at, x.id) < (v_fc, v_fid);
+            -- the company quantity just before the line's first sale move = today's quantity (stock_balances, written only by the engine together with each move)
+            -- minus the moves from that sale move on: a range scan of stock_moves_item_seq_idx bounded by the sale, not the item's whole history
+            v_q0 := (select coalesce(sum(sb.qty), 0) from public.stock_balances sb
+                       join public.warehouses wh on wh.company_id = sb.company_id and wh.id = sb.warehouse_id and wh.kind <> 'transit'
+                      where sb.company_id = p_company_id and sb.item_id = v_ol.item_id)
+                  - (select coalesce(sum(x.qty), 0)
+                       from public.stock_moves x join public.warehouses wh on wh.company_id = x.company_id and wh.id = x.warehouse_id and wh.kind <> 'transit'
+                      where x.company_id = p_company_id and x.item_id = v_ol.item_id and (x.created_at, x.id) >= (v_fc, v_fid));
             select count(*) into v_ns from public.stock_moves m
              where m.company_id = p_company_id and m.source_type = 'sales_invoice' and m.source_id = v_inv.id and m.source_line_id = v_ol.id and m.move_type = 'sale';
             v_rq := v_q0; v_rn := greatest(- v_q0, 0); v_rc := 0; v_rhi := 0; v_nseen := 0;
-            v_ids := '{}'; v_los := '{}'; v_his := '{}'; v_cqs := '{}'; v_ccs := '{}';
+            v_ids := '{}'; v_los := '{}'; v_his := '{}'; v_cqs := '{}'; v_ccs := '{}'; v_bts := '{}';
             for mv in
-              select x.id, x.qty, kc.unit_cost_base as uc,
+              select x.id, x.qty, x.batch_id, kc.unit_cost_base as uc,
                      (x.source_type = 'sales_invoice' and x.source_id = v_inv.id and x.source_line_id = v_ol.id and x.move_type = 'sale') as is_sale,
                      (x.source_type = 'sales_return' and x.source_line_id in (select y.id from public.sales_return_lines y
                                                                                 where y.company_id = p_company_id and y.original_line_id = v_ol.id)) as is_own
@@ -864,20 +877,43 @@ begin
                     v_his := array_append(v_his, v_rn + v_ov);
                     v_cqs := array_append(v_cqs, 0::numeric);
                     v_ccs := array_append(v_ccs, 0::numeric);
+                    v_bts := array_append(v_bts, mv.batch_id);
                     v_rhi := v_rn + v_ov;
                   end if;
                 end if;
                 v_rn := v_rn + v_ov;
               else
                 v_ov := least(mv.qty, greatest(- v_rq, 0));
-                if v_ov > 0 then
-                  if not mv.is_own then
-                    for v_kx in 1 .. coalesce(array_length(v_ids, 1), 0) loop
-                      v_su := greatest(0, least(v_his[v_kx], v_rc + v_ov) - greatest(v_los[v_kx], v_rc));
-                      v_cqs[v_kx] := v_cqs[v_kx] + v_su;
-                      v_ccs[v_kx] := v_ccs[v_kx] + v_su * coalesce(mv.uc, 0);
+                if v_ov > 0 and mv.is_own then
+                  -- I-2: the line's own earlier return gives back units of the line's OWN open deficit (the unrefilled part goes first): it removes positions from
+                  -- the top of the line's open ranges (the same batch first, then any range of the line) and every later position moves down, instead of filling
+                  -- the oldest open positions of the queue (which may belong to another document's older deficit). Only what exceeds the line's open positions
+                  -- fills the queue like any inbound (never a cover of the line).
+                  v_rem := v_ov;
+                  for v_pass in 1 .. 2 loop
+                    for v_kx in reverse coalesce(array_length(v_ids, 1), 0) .. 1 loop
+                      exit when v_rem <= 0;
+                      continue when v_pass = 1 and v_bts[v_kx] is distinct from mv.batch_id;
+                      v_su := least(v_rem, v_his[v_kx] - greatest(v_los[v_kx], v_rc));
+                      if v_su > 0 then
+                        v_his[v_kx] := v_his[v_kx] - v_su;
+                        for v_jx in v_kx + 1 .. array_length(v_ids, 1) loop
+                          v_los[v_jx] := v_los[v_jx] - v_su;
+                          v_his[v_jx] := v_his[v_jx] - v_su;
+                        end loop;
+                        v_rn := v_rn - v_su;
+                        v_rem := v_rem - v_su;
+                      end if;
                     end loop;
-                  end if;
+                  end loop;
+                  v_rhi := coalesce(v_his[array_length(v_ids, 1)], 0);
+                  v_rc := v_rc + v_rem;
+                elsif v_ov > 0 then
+                  for v_kx in 1 .. coalesce(array_length(v_ids, 1), 0) loop
+                    v_su := greatest(0, least(v_his[v_kx], v_rc + v_ov) - greatest(v_los[v_kx], v_rc));
+                    v_cqs[v_kx] := v_cqs[v_kx] + v_su;
+                    v_ccs[v_kx] := v_ccs[v_kx] + v_su * coalesce(mv.uc, 0);
+                  end loop;
                   v_rc := v_rc + v_ov;
                 end if;
               end if;
@@ -1167,27 +1203,33 @@ begin
     -- -------------------------------------------------------------- the fiscal period, then the moves (the engine returns the amounts; the entry posts them)
     perform private.assert_period_open(p_company_id, v_date);
     v_mat := case when v_date < v_today then ((v_date + 1)::timestamp at time zone v_tz) - interval '1 microsecond' else v_at end;
-    for r in select (e ->> 'id')::uuid as id, (e ->> 'line_no')::int as line_no, (e ->> 'item_id')::uuid as item_id, (e ->> 'base_qty')::numeric as base_qty,
-                    (e ->> 'batch_id')::uuid as batch_id, e -> 'alloc' as alloc
-               from jsonb_array_elements(v_rows) e where e ->> 'kind' = 'stock'
-              order by (e ->> 'item_id')::uuid, (e ->> 'batch_id')::uuid nulls first, (e ->> 'line_no')::int loop
-      if v_has_inv then
-        for a in select (x ->> 'batch_id')::uuid as batch_id, (x ->> 'base_qty')::numeric as base_qty, (x ->> 'cost')::numeric as cost
-                   from jsonb_array_elements(r.alloc) x order by (x ->> 'batch_id')::uuid nulls first, (x ->> 'seg')::int loop
-          v_mv := private.apply_stock_move(p_company_id, v_branch, v_wh.id, r.item_id, a.batch_id, a.base_qty, null, 'sale_return', 'sales_return', v_ret_id, r.id, v_mat, a.cost);
-          for v_w in select w from jsonb_array_elements(v_mv -> 'warnings') w where v_cost or w ->> 'code' <> 'ZERO_COST' loop
-            v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
-          end loop;
-          v_cost_total := v_cost_total + (v_mv ->> 'cost_amount')::numeric;
+    if v_has_inv then
+      -- I-1: per item, EVERY unrefilled part (seg 1, booked cost) of every line and batch of the return is posted before ANY refilled part (seg 2, receipt cost):
+      -- the unrefilled units give back open deficit positions at the cost they were booked at (the engine charges nothing), and only then do the refilled units
+      -- arrive at what the receipts cost. Posting a refilled part into a still-open deficit would let the engine re-value it at the average (COGS left behind).
+      for r in select (e ->> 'id')::uuid as id, (e ->> 'line_no')::int as line_no, (e ->> 'item_id')::uuid as item_id, (x ->> 'batch_id')::uuid as batch_id,
+                      (x ->> 'base_qty')::numeric as base_qty, (x ->> 'cost')::numeric as cost
+                 from jsonb_array_elements(v_rows) e cross join lateral jsonb_array_elements(e -> 'alloc') x
+                where e ->> 'kind' = 'stock'
+                order by (e ->> 'item_id')::uuid, (x ->> 'seg')::int, (e ->> 'line_no')::int, (x ->> 'batch_id')::uuid nulls first loop
+        v_mv := private.apply_stock_move(p_company_id, v_branch, v_wh.id, r.item_id, r.batch_id, r.base_qty, null, 'sale_return', 'sales_return', v_ret_id, r.id, v_mat, r.cost);
+        for v_w in select w from jsonb_array_elements(v_mv -> 'warnings') w where v_cost or w ->> 'code' <> 'ZERO_COST' loop
+          v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
         end loop;
-      else
+        v_cost_total := v_cost_total + (v_mv ->> 'cost_amount')::numeric;
+      end loop;
+    else
+      for r in select (e ->> 'id')::uuid as id, (e ->> 'line_no')::int as line_no, (e ->> 'item_id')::uuid as item_id, (e ->> 'base_qty')::numeric as base_qty,
+                      (e ->> 'batch_id')::uuid as batch_id
+                 from jsonb_array_elements(v_rows) e where e ->> 'kind' = 'stock'
+                order by (e ->> 'item_id')::uuid, (e ->> 'batch_id')::uuid nulls first, (e ->> 'line_no')::int loop
         v_mv := private.apply_stock_move(p_company_id, v_branch, v_wh.id, r.item_id, r.batch_id, r.base_qty, null, 'sale_return', 'sales_return', v_ret_id, r.id, v_mat);
         for v_w in select w from jsonb_array_elements(v_mv -> 'warnings') w where v_cost or w ->> 'code' <> 'ZERO_COST' loop
           v_warn := v_warn || jsonb_build_object('code', v_w ->> 'code', 'line', r.line_no, 'detail', v_w -> 'detail');
         end loop;
         v_cost_total := v_cost_total + (v_mv ->> 'cost_amount')::numeric;
-      end if;
-    end loop;
+      end loop;
+    end if;
 
     -- -------------------------------------------------------------- the number (late: the sequence row is held to the end), then the entries (decision D)
     v_number := private.next_number(p_company_id, v_branch, 'sales_return');
