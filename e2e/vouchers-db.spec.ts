@@ -174,8 +174,8 @@ test.describe("stock vouchers with the database", () => {
     // 3. no cost for him: on the list, the editor and the posted voucher, and in every response
     // the list opens on the drafts tab; the owner's receipt is posted, so the posted tab is where the storekeeper sees it
     await store.goto(`${w.url}/inventory/receipt-vouchers?tab=posted`);
-    await expect(store.getByRole("columnheader", { name: "إجمالي التكلفة" })).toHaveCount(0);
     await expect(store.getByRole("link", { name: /^RCT-|^ADD-/ }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(store.getByRole("columnheader", { name: "إجمالي التكلفة" })).toHaveCount(0);
     await store.goto(`${w.url}/inventory/receipt-vouchers/new`);
     await expect(store.getByRole("heading", { level: 1, name: "إذن إضافة جديد" })).toBeVisible({ timeout: 20_000 });
     await addLine(store, w.code, "1");
