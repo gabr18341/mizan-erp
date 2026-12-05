@@ -472,3 +472,37 @@ begin
   return next is(tests.sret_va(c, i), '100.00:20', 'the 5 pieces on hand are worth 100, average 20');
   return next ok(tests.sret_inv_ok(c), 'valuation = the inventory account');
 end $$;
+
+-- ------------------------------------------------------------------ 25 I-3: an own return of one batch's REFILLED units while another batch of the line is still open
+-- Tracked item, average 10, Q 0 (LOT-A 3 and LOT-B 2 in stock, LOT-C at -5). One line of 10 sold by FEFO: LOT-A 3, LOT-B 7 (positions A [0,3), B [3,10), booked 100).
+-- Receipt 3 at 20 refills A (COGS +30). Return 3 (FEFO takes LOT-A): its refilled units at 60, posted into Q -7: as an inbound at 20 they refill 3 of B's positions
+-- (the engine charges +30). Receipt 4 at 30 refills B's last 4 (COGS +80). Return LOT-B 7: 3 refilled at 20 by A's returned units + 4 at 30 = 180.
+-- Exact: COGS 0, the 7 pieces worth 180. (Shrinking B's range with A's returned units gave 150 and COGS 30.)
+create or replace function tests.test_sret_25_own_return_refilled_batch_covers_other_batch()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('sr25@x.test'); c uuid := tests.tr_k(r, 'company'); i uuid; ba uuid; bb uuid; bc uuid; s uuid; ln uuid; o jsonb; v_cogs0 numeric;
+begin
+  i := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'N25', true);
+  ba := tests.stk_batch(c, i, 'LOT-A', tests.dd_today() + 30);
+  bb := tests.stk_batch(c, i, 'LOT-B', tests.dd_today() + 60);
+  bc := tests.stk_batch(c, i, 'LOT-C', tests.dd_today() + 90);
+  perform tests.stk_doc(c, tests.tr_k(r, 'main'), tests.tr_k(r, 'w'), i, 3, 10, ba);
+  perform tests.stk_doc(c, tests.tr_k(r, 'main'), tests.tr_k(r, 'w'), i, 2, 10, bb);
+  perform tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(i, 5, 30, jsonb_build_object('batch_id', bc))));   -- LOT-C -5: Q 0, average 10
+  perform tests.as_postgres(); v_cogs0 := tests.stk_key_balance(c, 'cogs');
+  s := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(i, 10, 30))) ->> 'id')::uuid; ln := tests.sret_lid(s);
+  perform tests.as_postgres();
+  return next is((select string_agg(trim_scale(m.qty)::text, ',' order by m.created_at, m.id) from public.stock_moves m where m.source_id = s),
+                 '-3,-7', 'the line is sold by FEFO: 3 from LOT-A, 7 from LOT-B (the shortfall on the last batch)');
+  perform tests.stk_doc(c, tests.tr_k(r, 'main'), tests.tr_k(r, 'w'), i, 3, 20, bc);                          -- refills A's 3
+  o := tests.sret_go(r, s, jsonb_build_array(tests.sret_l(ln, 3)), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 60::numeric, 'return 3 (FEFO: LOT-A): refilled at 20 = 60');
+  perform tests.stk_doc(c, tests.tr_k(r, 'main'), tests.tr_k(r, 'w'), i, 4, 30, bc);                          -- Q -4 -> 0
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 180::numeric, 'before the last return: 100 + 30 - 60 + 30 + 80 = 180 (the sale''s exact cost)');
+  o := tests.sret_go(r, s, jsonb_build_array(tests.sret_l(ln, 7, jsonb_build_object('batch_id', bb))), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 180::numeric, 'return LOT-B 7: 3 x 20 (refilled by LOT-A''s returned units) + 4 x 30 = 180 (not 150)');
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 0::numeric, 'cost of goods sold nets to zero for the fully returned line (not 30)');
+  return next is(tests.sret_va(c, i), '180.00:25.7142857143', 'the 7 pieces on hand are worth 180');
+  return next ok(tests.sret_inv_ok(c), 'valuation = the inventory account');
+end $$;

@@ -47,7 +47,7 @@ begin
        ('settings.manage', 'members.manage')),
     0::bigint, 'settings.manage and members.manage are owner-only');
   return next is(
-    (select array_agg(distinct permission order by permission) from public.role_permissions),
+    (select array_agg(distinct permission collate "C" order by permission collate "C") from public.role_permissions),
     array[
       'accounting.accounts.manage', 'accounting.journal.post', 'accounting.opening',
       'accounting.period.close', 'accounting.settings.manage', 'audit.view',

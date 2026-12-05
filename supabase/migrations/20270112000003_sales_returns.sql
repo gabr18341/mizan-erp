@@ -40,8 +40,10 @@
 --     Negative stock (ruling S25): units sold below zero are returned at the cost of the receipts that covered them (see the replay in the allocation loop); the part
 --     sold from positive stock and a deficit not yet refilled keep the booked cost; a return takes the unrefilled part of the batch first (booked cost), then the refilled
 --     part (receipt cost), two half-returns = one full return (S27); within one return, for each item, every unrefilled part of every line and batch is posted before any
---     refilled part (I-1); the line's own earlier returns are never counted as covers: they give back the line's own open positions (the queue above them moves down) instead
---     of filling another document's older deficit (I-2); a replay only runs when a later move carries a cost difference.
+--     refilled part (I-1); a line's own earlier return of a batch first gives back that batch's own open positions (the queue above them moves down) instead of
+--     filling another document's older deficit (I-2), so it is never a cover of the units it returns; what exceeds them (refilled units of that batch) is an ordinary
+--     inbound at its unit cost and fills the oldest open positions, which may be another batch of the same line (I-3); a replay only runs when a later move carries a
+--     cost difference.
 --     KNOWN LIMITATION N-4 (ruling S27, not fixed): an outbound move posted AFTER the returned sale while the item's company quantity is negative, and then reversed by an
 --     inbound (auto-receive transfer, write-off reversal, another invoice's cancel, voucher cancel) before the receipt that refills the returned sale's deficit: the reversing
 --     inbound refills the oldest open positions (the sale's) and the engine does not record which positions it covered or what it reversed (stock_move_costs has no covered
@@ -379,7 +381,6 @@ declare
   v_ccs numeric[];
   v_bts uuid[];
   v_rem numeric;
-  v_pass int;
   v_jx int;
   mv record;
   v_bad boolean;
@@ -828,8 +829,8 @@ begin
           --     a sale that never went below zero has no range and the replay ends at once.
           --   * Bounded window: the replay starts at the line's first sale move (positions are rebased to the open queue at that move: the deficit open before it
           --     comes first) and stops as soon as every deficit range of the line is refilled.
-          --   * N-5: the line's own earlier returns (source_type sales_return, original_line_id = this line) still move the quantity and use up queue positions, but they are
-          --     not receipts, so they are never counted as covers of the line.
+          --   * N-5 / I-2 / I-3: the line's own earlier returns (source_type sales_return, original_line_id = this line) first give back the open positions of the
+          --     returned batch (never a cover of those units); only the excess (refilled units) acts as an ordinary inbound at its unit cost (see the loop).
           --   * Return order (h): a return takes the UNREFILLED part of a batch first, at the booked cost of those units, then the refilled part at the receipts' cost, so
           --     two half-returns are the same as one full return, and a return into a partly open deficit leaves no COGS behind. The cost of the first r units of a batch is
           --     f(r) = round(booked cost of the unrefilled part x min(r, U) / U + cost of the refilled part x max(r - U, 0) / refilled, 2), U = sold - refilled; a return takes
@@ -885,30 +886,29 @@ begin
               else
                 v_ov := least(mv.qty, greatest(- v_rq, 0));
                 if v_ov > 0 and mv.is_own then
-                  -- I-2: the line's own earlier return gives back units of the line's OWN open deficit (the unrefilled part goes first): it removes positions from
-                  -- the top of the line's open ranges (the same batch first, then any range of the line) and every later position moves down, instead of filling
-                  -- the oldest open positions of the queue (which may belong to another document's older deficit). Only what exceeds the line's open positions
-                  -- fills the queue like any inbound (never a cover of the line).
+                  -- I-2: the line's own earlier return gives back units of the line's OWN open deficit in the SAME batch (the unrefilled part goes first): it
+                  -- removes positions from the top of that batch's open ranges and every later position moves down, instead of filling the oldest open positions
+                  -- of the queue (which may belong to another document's older deficit). I-3: what exceeds them (refilled units of that batch) is an ordinary
+                  -- inbound at its unit cost: it fills the oldest open positions, which may be another batch of the same line (a cover of that batch).
                   v_rem := v_ov;
-                  for v_pass in 1 .. 2 loop
-                    for v_kx in reverse coalesce(array_length(v_ids, 1), 0) .. 1 loop
-                      exit when v_rem <= 0;
-                      continue when v_pass = 1 and v_bts[v_kx] is distinct from mv.batch_id;
-                      v_su := least(v_rem, v_his[v_kx] - greatest(v_los[v_kx], v_rc));
-                      if v_su > 0 then
-                        v_his[v_kx] := v_his[v_kx] - v_su;
-                        for v_jx in v_kx + 1 .. array_length(v_ids, 1) loop
-                          v_los[v_jx] := v_los[v_jx] - v_su;
-                          v_his[v_jx] := v_his[v_jx] - v_su;
-                        end loop;
-                        v_rn := v_rn - v_su;
-                        v_rem := v_rem - v_su;
-                      end if;
-                    end loop;
+                  for v_kx in reverse coalesce(array_length(v_ids, 1), 0) .. 1 loop
+                    exit when v_rem <= 0;
+                    continue when v_bts[v_kx] is distinct from mv.batch_id;
+                    v_su := least(v_rem, v_his[v_kx] - greatest(v_los[v_kx], v_rc));
+                    if v_su > 0 then
+                      v_his[v_kx] := v_his[v_kx] - v_su;
+                      for v_jx in v_kx + 1 .. array_length(v_ids, 1) loop
+                        v_los[v_jx] := v_los[v_jx] - v_su;
+                        v_his[v_jx] := v_his[v_jx] - v_su;
+                      end loop;
+                      v_rn := v_rn - v_su;
+                      v_rem := v_rem - v_su;
+                    end if;
                   end loop;
                   v_rhi := coalesce(v_his[array_length(v_ids, 1)], 0);
-                  v_rc := v_rc + v_rem;
-                elsif v_ov > 0 then
+                  v_ov := v_rem;
+                end if;
+                if v_ov > 0 then
                   for v_kx in 1 .. coalesce(array_length(v_ids, 1), 0) loop
                     v_su := greatest(0, least(v_his[v_kx], v_rc + v_ov) - greatest(v_los[v_kx], v_rc));
                     v_cqs[v_kx] := v_cqs[v_kx] + v_su;

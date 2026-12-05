@@ -228,7 +228,7 @@ create or replace function tests.test_rate_limit_14_seeded_rules()
 returns setof text language plpgsql as $$
 begin
   return next results_eq(
-    $q$select scope, key_type, max_hits, window_seconds from private.rate_limit_rules order by scope$q$,
+    $q$select scope, key_type, max_hits, window_seconds from private.rate_limit_rules order by scope collate "C"$q$,
     $q$values ('rpc:*','user',120,60), ('rpc:approval_request','user',20,60), ('rpc:approval_request_v2','user',20,60),
               ('rpc:exchange_rate_set','company',60,3600), ('rpc:import_*_apply','company',10,3600),
               ('rpc:item_prices_bulk_update','company',20,3600),
