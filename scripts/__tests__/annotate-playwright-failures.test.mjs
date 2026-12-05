@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { annotations, failedTests } from '../annotate-playwright-failures.mjs';
+import { annotations, failedTests, mainExcerpt, pageUrl } from '../annotate-playwright-failures.mjs';
 
 const spec = (title, ok, line, msg) => ({ title, ok, file: 'a.spec.ts', line, tests: [{ results: [{ status: ok ? 'passed' : 'failed', error: msg ? { message: msg } : undefined }] }] });
 const report = {
@@ -33,4 +33,47 @@ test('annotations: all failures named, packed under 4 KB each, at most 10 annota
 
 test('annotations: nothing failed, nothing emitted', () => {
   assert.deepEqual(annotations([]), []);
+});
+
+const ctxMd = `# Page snapshot
+
+\`\`\`yaml
+- banner:
+  - link "ميزان":
+    - /url: /c1
+- main:
+  - heading "إذن إضافة" [level=1]
+  - combobox "المخزن":
+    - option "كل المخازن" [selected]
+  - paragraph: ${'طويل '.repeat(200)}
+- contentinfo:
+  - text: footer
+\`\`\`
+`;
+
+test('mainExcerpt: the main region only, one line, ~600 characters, without link targets and options', () => {
+  const x = mainExcerpt(ctxMd);
+  assert.match(x, /^heading "إذن إضافة" \[level=1\] \| combobox "المخزن": \| paragraph:/);
+  assert.ok(x.length <= 600);
+  assert.doesNotMatch(x, /footer|\/url|option/);
+  assert.equal(mainExcerpt('no snapshot here'), '');
+  assert.equal(mainExcerpt('x\n```yaml\n- heading "404" [level=1]\n- alert\n```\ny'), 'heading "404" [level=1] | alert');
+});
+
+test('pageUrl: from the failure text', () => {
+  assert.equal(pageUrl('Expected pattern: /x/\nReceived string: "http://localhost:3100/c/inventory/receipt-vouchers?tab=drafts"'), 'http://localhost:3100/c/inventory/receipt-vouchers?tab=drafts');
+  assert.equal(pageUrl('nothing'), '');
+});
+
+test('failedTests + annotations carry the page excerpt and URL when error-context.md is named, within the 4 KB cap', () => {
+  const rep = { suites: [{ title: 'a.spec.ts', file: 'a.spec.ts', specs: [{ title: 'x', ok: false, file: 'a.spec.ts', line: 5, tests: [{ results: [{ status: 'failed',
+    error: { message: 'Error: not found\nReceived string: "http://h/p"' }, attachments: [{ name: 'error-context', path: '/tmp/e/error-context.md' }] }] }] }] }] };
+  const f = failedTests(rep, (p) => (p === '/tmp/e/error-context.md' ? ctxMd : ''));
+  assert.equal(f[0].url, 'http://h/p');
+  assert.match(f[0].page, /^heading/);
+  const a = annotations(f);
+  assert.match(a[0], /@ http:\/\/h\/p/);
+  assert.match(a[0], /\[main: heading/);
+  assert.ok(a.every((l) => l.length < 4096));
+  assert.equal(failedTests(rep, () => '')[0].page, '');
 });
