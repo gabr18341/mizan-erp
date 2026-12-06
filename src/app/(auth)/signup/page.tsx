@@ -26,7 +26,10 @@ async function Signup({ searchParams }: { searchParams: Promise<Record<string, s
   return (
     <Card>
       <div className="mz-stack">
-        <h1 className="mz-h-page">{t("title")}</h1>
+        <div className="mz-auth__title">
+          <h1 className="mz-h-page">{t("title")}</h1>
+          <p className="mz-meta">{t("lead")}</p>
+        </div>
         {signupOpen ? (
           <SignupForm next={next} />
         ) : (
@@ -37,9 +40,9 @@ async function Signup({ searchParams }: { searchParams: Promise<Record<string, s
             </Button>
           </>
         )}
-        <p className="mz-meta">
+        <p className="mz-auth__switch">
           {t("hasAccount")}{" "}
-          <Link className="mz-link" href={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`}>
+          <Link className="mz-link mz-link--tap" href={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`}>
             {t("toLogin")}
           </Link>
         </p>

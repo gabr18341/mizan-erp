@@ -746,3 +746,100 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 }
 [dir="ltr"] .mz-banner__timer { transform-origin: left; }
 @keyframes mz-banner-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* ---- Auth pages, redesigned (login, signup, reset, invite, onboarding) ----
+   Phone: one column on paper. From 960px: the form on the start side, the brand on the end side (nile, the thin scale,
+   three lines on what Mizan does, a balanced trial balance). */
+.mz-auth { display: grid; grid-template-columns: minmax(0, 1fr); place-items: stretch; min-height: 100dvh; padding: 0; background: var(--paper); }
+.mz-auth__panel { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; padding: var(--space-4) var(--space-4) var(--space-6); }
+.mz-auth__top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.mz-auth__logo { height: 44px; }
+.mz-auth .mz-auth__box { flex: 1; align-self: center; justify-content: flex-start; max-width: 400px; gap: var(--space-6); padding-block-start: var(--space-4); }
+.mz-auth__box .mz-card { background: transparent; border: 0; border-radius: 0; padding: 0; }
+.mz-auth__title { display: flex; flex-direction: column; gap: var(--space-2); margin-block-end: var(--space-2); }
+.mz-auth__title .mz-h-page { font-size: clamp(26px, 5vw, 32px); line-height: 1.25; text-wrap: balance; }
+.mz-auth__title .mz-meta { font-size: 15px; }
+.mz-auth__box .mz-btn--primary { min-height: 48px; font-size: 16px; margin-block-start: var(--space-2); }
+.mz-auth__forgot { margin: calc(var(--space-2) * -1) 0 0; display: flex; justify-content: flex-end; font-size: 14px; }
+.mz-auth__switch {
+  margin: var(--space-2) 0 0; padding-block-start: var(--space-6); border-block-start: 1px solid var(--rule);
+  text-align: center; color: var(--muted); font-size: 15px;
+}
+.mz-auth__secure { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin: 0; color: var(--muted); font-size: 13px; }
+.mz-auth__secure .mz-icon { color: var(--nile-link); }
+
+/* password field with a show / hide toggle */
+.mz-password { position: relative; }
+.mz-password .mz-password__input { padding-inline-end: 52px; }
+.mz-password__toggle {
+  position: absolute; inset-block: 0; inset-inline-end: 0; width: 48px; display: grid; place-items: center;
+  background: none; border: 0; color: var(--muted); cursor: pointer; border-radius: var(--radius-md);
+  transition: color 150ms ease;
+}
+.mz-password__toggle:hover { color: var(--nile); }
+.mz-password__toggle:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+
+/* the brand side */
+.mz-auth__brand { display: none; }
+@media (min-width: 960px) {
+  .mz-auth { grid-template-columns: minmax(440px, 1fr) minmax(0, 1.1fr); }
+  .mz-auth__panel { padding: var(--space-8) clamp(32px, 5vw, 72px); }
+  .mz-auth .mz-auth__box { justify-content: center; padding-block-start: 0; }
+  .mz-auth__logo { height: 52px; }
+  .mz-auth__brand {
+    position: sticky; top: 0; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; justify-content: center;
+    gap: var(--space-12); padding: var(--space-16) clamp(40px, 5vw, 88px); color: var(--on-nile);
+    background:
+      radial-gradient(120% 80% at 100% 0%, rgba(198, 96, 31, 0.22), transparent 55%),
+      radial-gradient(90% 70% at 0% 100%, rgba(127, 179, 184, 0.18), transparent 60%),
+      var(--nile);
+  }
+  /* a faint ledger grid behind the copy */
+  .mz-auth__brand::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.07;
+    background-image: linear-gradient(var(--on-nile) 1px, transparent 1px), linear-gradient(90deg, var(--on-nile) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%);
+  }
+  .mz-auth__scale { position: absolute; inset-block-start: 32px; inset-inline-end: -48px; width: 300px; height: 300px; opacity: 0.14; }
+  .mz-auth__scale-line { fill: none; stroke: var(--gold); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  .mz-auth__scale-dot { fill: var(--gold); }
+  .mz-auth__scale-beam { transform-box: view-box; transform-origin: 60px 40px; }
+  .mz-auth__copy { position: relative; display: flex; flex-direction: column; gap: var(--space-4); max-width: 480px; }
+  .mz-auth__kicker {
+    margin: 0; align-self: flex-start; padding: 4px 12px; border: 1px solid rgba(255, 255, 255, 0.24); border-radius: var(--radius-pill);
+    color: var(--sand); font-size: 13px; font-weight: 600;
+  }
+  .mz-auth__heading {
+    margin: 0; font-family: var(--font-display); font-size: clamp(30px, 2.8vw, 42px); line-height: 1.2; font-weight: 700; text-wrap: balance;
+  }
+  .mz-auth__lead { margin: 0; color: var(--tint); font-size: 17px; line-height: 1.7; }
+  .mz-auth__points { list-style: none; margin: var(--space-4) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); font-size: 16px; }
+  .mz-auth__points li { display: flex; align-items: center; gap: var(--space-3); }
+  .mz-auth__tick {
+    flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--radius-pill);
+    background: rgba(198, 96, 31, 0.2); color: var(--sand);
+  }
+  .mz-auth__ledger {
+    position: relative; margin: 0; max-width: 380px; padding: var(--space-4) var(--space-6); border-radius: var(--radius-lg);
+    background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 24px 48px -16px rgba(0, 0, 0, 0.35); backdrop-filter: blur(6px);
+  }
+  .mz-auth__ledger-head {
+    display: flex; align-items: center; justify-content: space-between; padding-block-end: var(--space-3); margin-block-end: var(--space-2);
+    border-block-end: 1px solid rgba(255, 255, 255, 0.14); font-size: 14px; font-weight: 600; color: var(--tint);
+  }
+  .mz-auth__ledger-ok {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: var(--radius-pill);
+    background: rgba(127, 179, 184, 0.2); color: var(--on-nile); font-size: 12px;
+  }
+  .mz-auth__ledger-row { display: flex; justify-content: space-between; padding-block: var(--space-2); font-size: 15px; color: var(--tint); }
+  .mz-auth__ledger-row bdi { font-family: var(--font-mono); color: var(--on-nile); font-variant-numeric: tabular-nums; }
+}
+@media (min-width: 960px) and (prefers-reduced-motion: no-preference) {
+  .mz-auth__scale-beam { animation: mz-auth-sway 9s ease-in-out infinite alternate; }
+  .mz-auth__copy, .mz-auth__ledger { animation: mz-auth-rise 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .mz-auth__ledger { animation-delay: 150ms; }
+}
+@keyframes mz-auth-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+@keyframes mz-auth-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }

@@ -505,7 +505,8 @@
     "paymentNote": "Payment note",
     "reason": "Reason",
     "newPassword": "New password",
-    "confirmPassword": "Confirm the new password"
+    "confirmPassword": "Confirm the new password",
+    "showPassword": "Show characters"
   },
   "auth": {
     "login": {
@@ -519,7 +520,8 @@
       "resendConfirm": "Resend the confirmation email",
       "linkInvalid": "This link has expired or was already used. Request a new one below.",
       "linkInvalidReset": "Reset your password",
-      "linkInvalidResend": "Resend the confirmation email"
+      "linkInvalidResend": "Resend the confirmation email",
+      "lead": "Welcome back. Sign in to pick up where you left off."
     },
     "signup": {
       "title": "Create your account",
@@ -529,7 +531,8 @@
       "passwordHint": "At least 8 characters",
       "closed": "Sign-up is not open yet. To reserve a spot, message us on WhatsApp.",
       "bookViaWhatsapp": "Book on WhatsApp",
-      "bookingText": "Hello, I would like to reserve a spot on Mizan."
+      "bookingText": "Hello, I would like to reserve a spot on Mizan.",
+      "lead": "A few minutes and your company is ready to work."
     },
     "logout": "Sign out",
     "captchaFailed": "We could not verify that you are human — reload the page and try again",
@@ -563,7 +566,20 @@
       "invalid": "This link is not valid — request a new one"
     },
     "captchaLoadFailed": "The security check did not load — check your connection and try again",
-    "captchaRetry": "Try again"
+    "captchaRetry": "Try again",
+    "frame": {
+      "kicker": "Mizan business management",
+      "heading": "Your sales, stock and books in one place",
+      "lead": "Built for trade in Sudan: Arabic first, in pounds and dollars, on phone or computer.",
+      "point1": "An invoice in seconds, its journal entry posted for you",
+      "point2": "Today's dollar rate in every account",
+      "point3": "Clear permissions for everyone on your team",
+      "secure": "Encrypted connection; each company's data is its own",
+      "cardTitle": "Trial balance",
+      "debit": "Debit",
+      "credit": "Credit",
+      "balanced": "Balanced"
+    }
   },
   "onboarding": {
     "eyebrow": "Setup · 2 minutes",
