@@ -96,6 +96,12 @@
     "security_definer": true
   },
   {
+    "name": "customer_receipt_post",
+    "args": "p_company_id uuid, p_receipt jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "customer_statement",
     "args": "p_company_id uuid, p_customer_id uuid, p_from date, p_to date",
     "returns": "jsonb",
@@ -266,6 +272,12 @@
   {
     "name": "price_list_upsert",
     "args": "p_company_id uuid, p_price_list jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_ar_aging",
+    "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
