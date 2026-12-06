@@ -1,0 +1,106 @@
+// The printed receipt (PRD 04 §5.4): branch, number, date and time, cashier, lines, discount, tax, total, payments, change,
+// and a QR code of the public link. Built as a standalone HTML document for a hidden iframe (print-frame.ts), so the
+// printout never depends on the screen's styles and works offline. Every text is escaped; labels come from i18n.
+import { renderSVG } from "uqr";
+import type { PaymentMethod, PosInvoice } from "../types";
+
+export type ReceiptLabels = {
+  invoice: string;
+  date: string;
+  cashier: string;
+  customer: string;
+  qty: string;
+  price: string;
+  total: string;
+  subtotal: string;
+  discount: string;
+  tax: string;
+  change: string;
+  methods: Record<PaymentMethod, string>;
+  scan: string;
+  thanks: string;
+  currency: string;
+};
+
+export type ReceiptData = {
+  invoice: PosInvoice;
+  company: string;
+  branch: { name: string; address: string | null; phone: string | null };
+  cashier: string;
+  customer: string | null;
+  /** item_unit_id -> the name printed on the line */
+  names: Record<string, string>;
+  /** the public link of the invoice (the QR code), or null when it cannot be built */
+  shareUrl: string | null;
+  /** the time printed, already formatted in the company's zone */
+  printedAt: string;
+  labels: ReceiptLabels;
+  lang: "ar" | "en";
+};
+
+export function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+/** "12345.5" -> "12,345.50" (Latin digits: a receipt printer's font may lack Arabic-Indic ones). */
+export function money(v: string): string {
+  const neg = v.startsWith("-");
+  const [i, f = ""] = (neg ? v.slice(1) : v).split(".");
+  const int = i.replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${neg ? "-" : ""}${int}.${(f + "00").slice(0, 2)}`;
+}
+
+/** A quantity without trailing zeros: "1.250" -> "1.25", "2.000" -> "2". */
+export function qty(v: string): string {
+  return v.includes(".") ? v.replace(/0+$/, "").replace(/\.$/, "") : v;
+}
+
+const isZero = (v: string) => /^-?0*(\.0*)?$/.test(v);
+
+export function receiptHtml(d: ReceiptData, widthMm: 58 | 80): string {
+  const L = d.labels;
+  const e = escapeHtml;
+  const inv = d.invoice;
+  const font = widthMm === 58 ? 10 : 12;
+  const row = (a: string, b: string, cls = "") => `<tr${cls ? ` class="${cls}"` : ""}><td>${a}</td><td class="n">${b}</td></tr>`;
+  const lines = inv.lines.map((l) => {
+    const name = e(d.names[l.item_unit_id] ?? "");
+    const detail = `${qty(l.qty)} × ${money(l.unit_price)}${isZero(l.discount) ? "" : ` − ${money(l.discount)}`}`;
+    return `<tr class="item"><td colspan="2">${name}</td></tr>${row(`<span class="m">${detail}</span>`, money(l.line_total))}`;
+  }).join("");
+  const totals = [
+    row(e(L.subtotal), money(inv.totals.subtotal)),
+    isZero(inv.totals.discount_total) ? "" : row(e(L.discount), `−${money(inv.totals.discount_total)}`),
+    isZero(inv.totals.tax_total) ? "" : row(e(L.tax), money(inv.totals.tax_total)),
+    row(`${e(L.total)} (${e(L.currency)})`, money(inv.totals.total), "grand"),
+  ].join("");
+  const pays = inv.payments.map((p) => row(e(L.methods[p.method]), p.currency === "USD" ? `${money(p.amount)} USD` : money(p.amount))).join("")
+    + (isZero(inv.change_due) ? "" : row(e(L.change), money(inv.change_due)));
+  const qr = d.shareUrl ? `<div class="qr">${renderSVG(d.shareUrl, { border: 1 })}<p>${e(L.scan)}</p></div>` : "";
+  const branch = [d.branch.address, d.branch.phone].filter(Boolean).map((x) => `<p>${e(x!)}</p>`).join("");
+  return `<!doctype html><html lang="${d.lang}" dir="${d.lang === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><title>${e(inv.number)}</title><style>
+@page { size: ${widthMm}mm auto; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 3mm; width: ${widthMm}mm; font: ${font}px/1.35 "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif; color: #000; }
+h1 { font-size: ${font + 3}px; margin: 0 0 1mm; text-align: center; }
+p { margin: 0; text-align: center; }
+table { width: 100%; border-collapse: collapse; margin-top: 2mm; }
+td { padding: 0.4mm 0; vertical-align: top; }
+td.n { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+tr.item td { padding-top: 1.2mm; font-weight: 600; }
+.m { color: #000; }
+.meta td { font-size: ${font - 1}px; }
+.sep { border-top: 1px dashed #000; margin: 2mm 0 0; }
+tr.grand td { font-size: ${font + 3}px; font-weight: 700; padding-top: 1mm; }
+.qr { margin: 3mm auto 0; width: ${widthMm === 58 ? 28 : 34}mm; text-align: center; }
+.qr svg { width: 100%; height: auto; display: block; }
+.end { margin-top: 2mm; }
+</style></head><body>
+<h1>${e(d.company)}</h1><p>${e(d.branch.name)}</p>${branch}
+<table class="meta">${row(e(L.invoice), e(inv.number))}${row(e(L.date), e(d.printedAt))}${row(e(L.cashier), e(d.cashier))}${d.customer ? row(e(L.customer), e(d.customer)) : ""}</table>
+<div class="sep"></div><table>${lines}</table>
+<div class="sep"></div><table>${totals}</table>
+<div class="sep"></div><table>${pays}</table>
+${qr}<p class="end">${e(L.thanks)}</p>
+</body></html>`;
+}

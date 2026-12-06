@@ -1,8 +1,8 @@
 import { useId } from "react";
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 
 type Base = { label: string; hint?: string; error?: string; /** The label is read by screen readers only (a field inside a table cell, whose column header shows it). */ labelHidden?: boolean };
-type InputProps = Base & { as?: "input" } & Omit<InputHTMLAttributes<HTMLInputElement>, "id">;
+type InputProps = Base & { as?: "input"; ref?: Ref<HTMLInputElement> } & Omit<InputHTMLAttributes<HTMLInputElement>, "id">;
 type SelectProps = Base & { as: "select"; children: ReactNode } & Omit<SelectHTMLAttributes<HTMLSelectElement>, "id">;
 type TextareaProps = Base & { as: "textarea" } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id">;
 

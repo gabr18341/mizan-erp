@@ -2551,5 +2551,190 @@
     "rateLimited": "This link was opened too many times in a short while — try again in a minute.",
     "failed": "The document cannot be shown right now — try again shortly.",
     "loading": "Opening the document…"
+  },
+  "pos": {
+    "title": "Point of sale",
+    "loading": "Preparing the point of sale…",
+    "unknownTerminal": "This device is not known",
+    "unknownTerminalHint": "Open the point of sale from its link in settings once while online; it then works offline.",
+    "needsOnline": "A connection is needed the first time",
+    "needsOnlineHint": "The device needs to be online once to load items and prices, then it sells offline.",
+    "cannotOpen": "The point of sale could not open",
+    "openErrors": {
+      "TERMINAL_NOT_ACTIVE": "This device is not approved or was stopped. Ask the owner or the branch manager to approve it.",
+      "NOT_A_MEMBER": "Your account is not a member of this company.",
+      "INSUFFICIENT_PERMISSION": "You may not sell at the point of sale of this branch.",
+      "BRANCH_OUT_OF_SCOPE": "This device belongs to a branch you do not work in.",
+      "NOT_AUTHENTICATED": "Your session ended. Sign in, then open the point of sale.",
+      "SUBSCRIPTION_READ_ONLY": "The subscription has ended, so invoices are not uploaded until it is renewed.",
+      "RATE_LIMITED": "Too many requests in a short time. Try again in a few minutes.",
+      "VALIDATION_FAILED": "The point of sale link is not valid.",
+      "other": "Something went wrong. Try again."
+    },
+    "lock": {
+      "title": "Who is selling on this device?",
+      "cashier": "Cashier",
+      "pin": "PIN",
+      "start": "Start selling",
+      "required": "Choose the cashier and type the PIN.",
+      "wrong": "The PIN is not right.",
+      "locked": "Locked on this device after wrong PINs. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "noUsers": "Nobody on this device has a PIN. Set yours in settings while online."
+    },
+    "switchCashier": "Switch cashier",
+    "scan": "Scan a barcode or search for an item (F1)",
+    "quick": "Quick items",
+    "notFound": "No item with the code “{code}”.",
+    "noBarcode": "“{name}” has no barcode for this unit, so it cannot be added here.",
+    "held": "The invoice is on hold. Bring it back from “Held invoices”.",
+    "sold": "Sold {number}",
+    "soldChange": "Sold {number} — change: {change}",
+    "cashSaved": "The drawer movement is saved.",
+    "subscriptionEnded": "The subscription ended more than 3 days ago, so new invoices are stopped. Renew it to sell again.",
+    "rateStale": "The saved dollar rate is older than 24 hours. It updates when the connection is back; selling goes on.",
+    "total": "Due",
+    "currency": "SDG",
+    "cashCustomer": "Cash customer",
+    "customerIs": "Customer: {name}",
+    "heldCarts": "Held invoices",
+    "resume": "Bring back the invoice of {time}",
+    "drawer": "Drawer and shift",
+    "cancel": "Cancel",
+    "conn": {
+      "online": "Online",
+      "offline": "Offline — {count, plural, =0 {no invoices waiting} one {1 invoice waiting} other {{count} invoices waiting}}",
+      "syncing": "Online — {count, plural, one {uploading 1 invoice} other {uploading {count} invoices}}",
+      "rejected": "{count, plural, one {1 document needs review} other {{count} documents need review}}"
+    },
+    "lines": {
+      "label": "Invoice items",
+      "item": "Item",
+      "qty": "Quantity",
+      "qtyOf": "Quantity of {name}",
+      "price": "Price",
+      "priceOf": "Price of {name}",
+      "discount": "Discount",
+      "total": "Total",
+      "actions": "Actions",
+      "remove": "Remove {name}",
+      "removeShort": "Remove",
+      "empty": "Scan the first item to start the invoice."
+    },
+    "actions": {
+      "pay": "Pay (F12)",
+      "discount": "Discount (F4)",
+      "customer": "Customer (F2)",
+      "hold": "Hold (F8)",
+      "cash": "Cash in or out",
+      "close": "Close the shift",
+      "reprint": "Print the last receipt again"
+    },
+    "methods": {
+      "cash": "Cash",
+      "bank": "Bankak",
+      "credit": "On account",
+      "cash_usd": "Cash in dollars"
+    },
+    "pay": {
+      "title": "Payment — {total}",
+      "submit": "Complete the sale",
+      "cash": "Amount received",
+      "cashHint": "Leave it empty when the customer pays the exact amount.",
+      "bank": "Bankak",
+      "bankRef": "Bankak transaction number",
+      "usd": "Dollars in cash (USD)",
+      "usdHint": "The change is in SDG at today's rate.",
+      "credit": "The rest on the customer's account",
+      "changePreview": "Give back: {change}"
+    },
+    "discount": {
+      "title": "Discount",
+      "submit": "Apply the discount",
+      "target": "On",
+      "invoice": "The whole invoice",
+      "line": "The line: {name}",
+      "pct": "Discount %"
+    },
+    "discountErrors": {
+      "INVALID": "Type a percentage from 0 to 100.",
+      "DISCOUNT_EXCEEDS": "The discount is larger than the amount.",
+      "APPROVAL_REQUIRED": "This discount needs a manager's approval."
+    },
+    "approval": {
+      "title": "Manager approval",
+      "description": "The discount is above the branch limit, so a manager's PIN is needed.",
+      "submit": "Approve",
+      "approver": "Manager",
+      "none": "No manager with a PIN who may approve discounts is on this device.",
+      "notAllowed": "This member may not approve discounts."
+    },
+    "customer": {
+      "title": "Customer",
+      "search": "Search by name or phone",
+      "none": "No customer matches.",
+      "row": "{name} — balance {balance} of a {limit} limit"
+    },
+    "cash": {
+      "title": "Cash in or out of the drawer",
+      "submit": "Save",
+      "kind": "Type",
+      "out": "Out",
+      "in": "In",
+      "amount": "Amount",
+      "reason": "Reason"
+    },
+    "shift": {
+      "openTitle": "Open a shift",
+      "open": "Open the shift",
+      "opening": "Opening cash in the drawer",
+      "closeTitle": "Close the shift",
+      "close": "Close the shift",
+      "closeHint": "Count the cash in the drawer. The expected amount and the difference show in the closing report.",
+      "counted": "Cash counted in the drawer"
+    },
+    "z": {
+      "title": "Shift closing report (Z)",
+      "invoices": "Invoices",
+      "total": "Total sales",
+      "opening": "Opening cash",
+      "cashIn": "Cash in",
+      "cashOut": "Cash out",
+      "expected": "Expected cash",
+      "counted": "Counted cash",
+      "difference": "Difference",
+      "print": "Print the report",
+      "done": "Done"
+    },
+    "receipt": {
+      "invoice": "Invoice",
+      "date": "Date",
+      "cashier": "Cashier",
+      "customer": "Customer",
+      "qty": "Qty",
+      "price": "Price",
+      "total": "Total",
+      "subtotal": "Subtotal",
+      "discount": "Discount",
+      "tax": "Tax",
+      "change": "Change",
+      "scan": "Scan to view the invoice",
+      "thanks": "Thank you"
+    },
+    "errors": {
+      "EMPTY_CART": "The invoice is empty.",
+      "SUBSCRIPTION_ENDED": "The subscription ended, so new invoices are stopped.",
+      "PAYMENT_SUM": "The payment does not match the amount due, or the change is more than the cash received.",
+      "PAYMENT_INVALID": "The payment method is not valid.",
+      "RATE_MISSING": "No dollar rate is saved on this device.",
+      "CREDIT_LIMIT": "This sale on account goes over the customer's limit. Ask for cash.",
+      "CREDIT_NOT_CACHED": "This customer is not saved on the device, so no sale on account offline.",
+      "CREDIT_CASH_CUSTOMER": "Choose a customer to sell on account.",
+      "DISCOUNT_EXCEEDS": "The discount is larger than the amount.",
+      "SHIFT_OPEN": "A shift is already open.",
+      "NO_SHIFT": "Open a shift first.",
+      "INVALID_AMOUNT": "Type a valid amount.",
+      "NOT_FOUND": "Not found.",
+      "other": "Something went wrong. Try again."
+    }
   }
 }

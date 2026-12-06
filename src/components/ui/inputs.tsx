@@ -1,11 +1,11 @@
 import { useId } from "react";
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { Field } from "./Field";
 
 type Base = { label: string; hint?: string; error?: string; /** Screen-reader-only label (a field in a table cell). */ labelHidden?: boolean };
 
-/** Single-line text with its label, hint and error. */
-export function TextInput(props: Base & Omit<InputHTMLAttributes<HTMLInputElement>, "id">) {
+/** Single-line text with its label, hint and error. `ref` reaches the input (the POS scan box keeps focus through it). */
+export function TextInput(props: Base & Omit<InputHTMLAttributes<HTMLInputElement>, "id"> & { ref?: Ref<HTMLInputElement> }) {
   return <Field {...props} />;
 }
 

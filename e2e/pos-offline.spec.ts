@@ -1,0 +1,217 @@
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { expect, test } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
+import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+
+// The point of sale against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 8:
+// a cashier sells offline after a reload, the queue is uploaded once the network is back (no duplicates), a scanned item shows in
+// under 100 ms, no cost reaches the device, a discount above the branch limit asks for a manager's PIN, and the receipt prints at 80 mm.
+const PASSWORD = "E2e-pass-" + Date.now();
+const OWNER_PIN = "4826";
+const CASHIER_PIN = "1357";
+const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
+const testEmail = (tag: string) => {
+  const [local, domain] = E2E_EMAIL.split("@");
+  return `${local}+e2e-${tag}${stamp()}@${domain}`;
+};
+// cost data (keys and the fixture's figure) must not reach the device in any response; the screen must not show the word either
+// (responses do carry the word: the page embeds the whole message catalog, labels of other screens, not data)
+const COST_DATA = /cost_amount|avg_cost|last_cost|unit_cost|stock_value|avgCost|lastCost|unitCost|7350\.25|7,350\.25/;
+const COST_ON_SCREEN = /التكلفة|7350\.25|7,350\.25/;
+const SCAN = "امسح الباركود أو ابحث عن صنف (F1)";
+
+let skipReason: string | null = "BLOCKER: Supabase was not probed";
+test.beforeAll(async () => {
+  skipReason = dbSkipReason(await probeSupabase());
+});
+
+type World = { companyId: string; terminalId: string; owner: SupabaseClient; barcode: string; itemName: string };
+
+const must = <T,>(r: { data: T; error: { message: string } | null }, what: string): T => {
+  if (r.error) throw new Error(`${what}: ${r.error.message}`);
+  return r.data;
+};
+
+async function signIn(email: string) {
+  const db = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "", { auth: { persistSession: false } });
+  const signed = await db.auth.signInWithPassword({ email, password: PASSWORD });
+  if (signed.error) throw new Error(`fixture sign-in: ${signed.error.message}`);
+  return db;
+}
+
+/** An owner with a company, an item sold at 5,000 with a barcode and 100 in stock, an approved terminal, and the owner's PIN. */
+async function world(page: Page): Promise<World> {
+  const email = testEmail("pos-owner");
+  await page.goto("/signup");
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("كلمة المرور").fill(PASSWORD);
+  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+  await page.waitForURL("**/onboarding", { timeout: 20_000 });
+  await page.getByLabel("اسم الشركة").fill("بقالة النيل");
+  await page.getByLabel("اسم الفرع").fill("الفرع الرئيسي");
+  await page.getByRole("button", { name: "التالي" }).click();
+  await page.getByRole("button", { name: "أنشئ الشركة" }).click();
+  await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  const companyId = page.url().split("/").pop()!;
+  const owner = await signIn(email);
+  must(await owner.rpc("member_set_pin", { p_company_id: companyId, p_pin: OWNER_PIN }), "member_set_pin");
+  const wh = must(await owner.from("warehouses").select("id,code,branch_id").eq("company_id", companyId).eq("kind", "normal").single(), "warehouse") as { id: string; code: string; branch_id: string };
+  const unit = must(await owner.from("units").select("id").eq("company_id", companyId).eq("name_ar", "حبة").single(), "unit") as { id: string };
+  const list = must(await owner.from("price_lists").select("id").eq("company_id", companyId).eq("is_default", true).single(), "price list") as { id: string };
+  const code = `RIC${stamp().slice(-6)}`;
+  const barcode = `629${stamp().slice(-10)}`;
+  const itemName = "أرز النيل 1 كيلو";
+  must(await owner.rpc("item_upsert", { p_company_id: companyId, p_item: {
+    code, name_ar: itemName, kind: "stock", base_unit_id: unit.id, price_currency: "SDG", track_batches: false, is_weighed: false,
+    units: [{ unit_id: unit.id, factor: 1, barcodes: [barcode] }],
+    prices: [{ price_list_id: list.id, unit_id: unit.id, price: 5000 }],
+  } }), "item_upsert");
+  must(await owner.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: [{ warehouse_code: wh.code, item_code: code, unit: "حبة", qty: "100", unit_cost: "7350.25" }] }), "opening");
+  const reg = must(await owner.rpc("terminal_register", { p_company_id: companyId, p_branch_id: wh.branch_id, p_name: "الكاشير 1", p_fingerprint: `fp-${stamp()}` }), "terminal_register") as { id: string };
+  must(await owner.rpc("terminal_approve", { p_company_id: companyId, p_terminal_id: reg.id }), "terminal_approve");
+  return { companyId, terminalId: reg.id, owner, barcode, itemName };
+}
+
+/** The owner invites a cashier of the main branch; the cashier signs up in a context of its own and sets a PIN. */
+async function cashier(ownerPage: Page, browser: Browser, w: World): Promise<{ context: BrowserContext; page: Page }> {
+  const email = testEmail("pos-cashier");
+  await ownerPage.goto(`/${w.companyId}/settings/members`);
+  await ownerPage.getByLabel("البريد الإلكتروني").fill(email);
+  await ownerPage.getByLabel("الدور").selectOption("cashier");
+  await ownerPage.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
+  await ownerPage.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
+  const link = await ownerPage.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
+  const context = await browser.newContext();
+  // every print() (the page and the receipt frame) is recorded instead of opening the dialog
+  await context.addInitScript(() => {
+    window.print = () => {
+      const top = window.top as Window & { __printed?: string[] };
+      top.__printed = [...(top.__printed ?? []), document.documentElement.outerHTML];
+    };
+  });
+  const page = await context.newPage();
+  await page.goto(link);
+  await page.getByRole("link", { name: "أنشئ حساباً" }).click();
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("كلمة المرور").fill(PASSWORD);
+  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+  await page.getByRole("button", { name: "اقبل الدعوة" }).click();
+  await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
+  const db = await signIn(email);
+  must(await db.rpc("member_set_pin", { p_company_id: w.companyId, p_pin: CASHIER_PIN }), "cashier pin");
+  return { context, page };
+}
+
+/** Opens the POS, waits for the service worker, picks the cashier with the PIN and opens a shift. */
+async function startSelling(page: Page, w: World) {
+  const bodies: Promise<string>[] = [];
+  page.on("response", (r) => {
+    if (/\/_next\/static\/|\.(woff2?|png|ico|svg|css)(\?|$)|\/serwist\//.test(r.url())) return;
+    bodies.push(r.text().catch(() => ""));
+  });
+  await page.goto(`/pos/${w.terminalId}?company=${w.companyId}`);
+  await expect(page.getByRole("heading", { name: "من يبيع على هذا الجهاز؟" })).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15_000 }).toBe(true);
+  // the cashier list starts on the member signed in on this device
+  await page.getByLabel("الرمز السري (PIN)").fill(CASHIER_PIN);
+  await page.getByRole("button", { name: "ابدأ البيع" }).click();
+  await page.getByLabel("النقدية الافتتاحية في الدرج").fill("10000");
+  await page.getByRole("button", { name: "افتح الوردية" }).click();
+  await expect(page.getByLabel(SCAN)).toBeFocused();
+  return async () => (await Promise.all(bodies)).join("\n");
+}
+
+async function sellOne(page: Page, w: World) {
+  await page.getByLabel(SCAN).fill(w.barcode);
+  await page.getByLabel(SCAN).press("Enter");
+  await page.keyboard.press("F12");
+  await page.getByLabel("المبلغ المستلم").fill("5000");
+  await page.getByRole("button", { name: "أكمل البيع" }).click();
+  // the payment dialog closes once the sale is saved (and printed)
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("تم البيع")).toBeVisible();
+}
+
+test.describe("point of sale", () => {
+  test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
+
+  test("sells offline after a reload, uploads the queue once online, no duplicates", async ({ page, browser }) => {
+    test.setTimeout(300_000);
+    const w = await world(page);
+    const c = await cashier(page, browser, w);
+    const responses = await startSelling(c.page, w);
+
+    // a scanned item shows in under 100 ms
+    const ms = await c.page.evaluate(async ({ code, name }) => {
+      const input = [...document.querySelectorAll("input")].find((i) => i.labels?.[0]?.textContent?.includes("امسح"))!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      const count = () => document.body.innerText.split(name).length;
+      const before = count();
+      const shown = new Promise<number>((resolve) => {
+        const obs = new MutationObserver(() => {
+          if (count() > before) { obs.disconnect(); resolve(performance.now()); }
+        });
+        obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+      });
+      const t0 = performance.now();
+      setter.call(input, code);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      return (await shown) - t0;
+    }, { code: w.barcode, name: w.itemName });
+    expect(ms).toBeLessThan(100);
+    await c.page.keyboard.press("F12");
+    await c.page.getByLabel("المبلغ المستلم").fill("10000");
+    await c.page.getByRole("button", { name: "أكمل البيع" }).click();
+    await expect(c.page.getByText("الباقي: 5,000.00")).toBeVisible();
+
+    // the receipt went to the print dialog, 80 mm, with its number and QR code
+    await expect.poll(() => c.page.evaluate(() => (window as Window & { __printed?: string[] }).__printed?.length ?? 0)).toBe(1);
+    const receipt = await c.page.evaluate(() => (window as Window & { __printed?: string[] }).__printed![0]);
+    expect(receipt).toContain("size: 80mm");
+    expect(receipt).toMatch(/-000001/);
+    expect(receipt).toContain("<svg");
+    await expect(c.page.getByText("متصل", { exact: true })).toBeVisible({ timeout: 30_000 });
+
+    // offline: the page comes back from the service worker and keeps selling
+    await c.context.setOffline(true);
+    await c.page.reload();
+    await expect(c.page.getByLabel(SCAN)).toBeVisible({ timeout: 30_000 });
+    for (let k = 0; k < 20; k++) await sellOne(c.page, w);
+    await expect(c.page.getByText("بدون اتصال — 20 فاتورة في الانتظار")).toBeVisible();
+
+    // back online: the queue is uploaded and empties
+    await c.context.setOffline(false);
+    await expect(c.page.getByText("متصل", { exact: true })).toBeVisible({ timeout: 90_000 });
+    const rows = must(await w.owner.from("sales_invoices").select("id,number").eq("company_id", w.companyId).eq("terminal_id", w.terminalId), "invoices") as { id: string; number: string }[];
+    expect(rows).toHaveLength(21);
+    expect(new Set(rows.map((r) => r.number)).size).toBe(21);
+
+    // no cost reached the cashier's device, on screen or in any response
+    expect(await c.page.locator("body").innerText()).not.toMatch(COST_ON_SCREEN);
+    expect(await responses()).not.toMatch(COST_DATA);
+  });
+
+  test("a discount above the branch limit asks for a manager's PIN", async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    const w = await world(page);
+    const c = await cashier(page, browser, w);
+    await startSelling(c.page, w);
+    await c.page.getByLabel(SCAN).fill(w.barcode);
+    await c.page.getByLabel(SCAN).press("Enter");
+    await c.page.keyboard.press("F4");
+    await c.page.getByLabel("نسبة الخصم %").fill("20");
+    await c.page.getByRole("button", { name: "طبّق الخصم" }).click();
+    const approval = c.page.getByRole("dialog", { name: "موافقة المشرف" });
+    await expect(approval).toBeVisible();
+    // the only member who may approve: the owner, named by the role (no profile name)
+    await expect(approval.getByLabel("المشرف")).toHaveValue(/.+/);
+    await expect(approval.getByLabel("المشرف").locator("option:checked")).toHaveText("المالك");
+    await approval.getByLabel("الرمز السري (PIN)").fill(OWNER_PIN);
+    await approval.getByRole("button", { name: "وافق" }).click();
+    await expect(c.page.getByTestId("pos-total")).toHaveText(/4,000\.00/);
+  });
+});

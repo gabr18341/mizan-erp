@@ -140,3 +140,12 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
   `Restricted` for the cost-only report, `EmptyState` / `LoadingState`, `Alert` for the cap («تظهر أول N سطر»).
 - Settings: `CellCheckbox` (one per role and permission, accessible name «permission — role»), `Switch`, `Tag` («معدّلة لشركتك»),
   `LiveStatus` (the confirmation), `Restricted` (the roles table for a member who may not read the overrides).
+
+## Point of sale (T004 Task 8, `Pos.tsx`)
+- `PosShell { label, bar, main, side }` the till: a status bar on top, the cart (main) and the totals and actions (side); one column on a phone.
+- `ConnectionBar { tone: "online"|"offline"|"syncing"|"problem", title, children, action? }` the always-visible connection line
+  («متصل» / «بدون اتصال — N فاتورة في الانتظار»), a polite live region.
+- `TotalDisplay { label, value, sub?, testId? }` the amount due, large and tabular (an `<output>`).
+- `QuickGrid { label, items: { id, label, onPick }[] }` large buttons for the items sold most; renders nothing when empty.
+- `PosPanel` a block of the side panel. Styles: `.mz-pos*` at the end of `src/styles/app.css`.
+- `TextInput` (and `Field`) now pass `ref` to the input (the scan box keeps the focus through it). Default behaviour unchanged.

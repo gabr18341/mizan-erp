@@ -1,0 +1,35 @@
+// The A4 invoice of a POS sale (PRD 04 §5.4, D12): the same content as the receipt on a full page, with a lines table.
+import { renderSVG } from "uqr";
+import { escapeHtml as e, money, qty } from "./receipt-core";
+import type { ReceiptData } from "./receipt-core";
+
+export function a4(d: ReceiptData): string {
+  const L = d.labels;
+  const inv = d.invoice;
+  const rows = inv.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${e(d.names[l.item_unit_id] ?? "")}</td><td class="n">${qty(l.qty)}</td>`
+    + `<td class="n">${money(l.unit_price)}</td><td class="n">${money(l.discount)}</td><td class="n">${money(l.tax_amount)}</td><td class="n">${money(l.line_total)}</td></tr>`).join("");
+  const sum = (label: string, v: string, cls = "") => `<tr${cls ? ` class="${cls}"` : ""}><th>${e(label)}</th><td class="n">${v}</td></tr>`;
+  const pays = inv.payments.map((p) => sum(L.methods[p.method], p.currency === "USD" ? `${money(p.amount)} USD` : money(p.amount))).join("");
+  return `<!doctype html><html lang="${d.lang}" dir="${d.lang === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><title>${e(inv.number)}</title><style>
+@page { size: A4; margin: 15mm; }
+body { margin: 0; font: 12px/1.5 "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif; color: #000; }
+header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10mm; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 16px; margin: 0 0 2mm; }
+p { margin: 0; }
+table { width: 100%; border-collapse: collapse; margin-top: 6mm; }
+th, td { padding: 2mm; border-bottom: 1px solid #999; text-align: start; }
+td.n { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.totals { width: 45%; margin-inline-start: auto; }
+.grand th, .grand td { font-size: 15px; font-weight: 700; border-bottom: 2px solid #000; }
+.qr { width: 30mm; }
+.qr svg { width: 100%; height: auto; display: block; }
+</style></head><body>
+<header><div><h1>${e(d.company)}</h1><p>${e(d.branch.name)}</p>${[d.branch.address, d.branch.phone].filter(Boolean).map((x) => `<p>${e(x!)}</p>`).join("")}</div>
+<div><h2>${e(L.invoice)} ${e(inv.number)}</h2><p>${e(L.date)}: ${e(d.printedAt)}</p><p>${e(L.cashier)}: ${e(d.cashier)}</p>${d.customer ? `<p>${e(L.customer)}: ${e(d.customer)}</p>` : ""}</div>
+${d.shareUrl ? `<div class="qr">${renderSVG(d.shareUrl, { border: 1 })}</div>` : ""}</header>
+<table><thead><tr><th>#</th><th></th><th>${e(L.qty)}</th><th>${e(L.price)}</th><th>${e(L.discount)}</th><th>${e(L.tax)}</th><th>${e(L.total)}</th></tr></thead><tbody>${rows}</tbody></table>
+<table class="totals">${sum(L.subtotal, money(inv.totals.subtotal))}${sum(L.discount, money(inv.totals.discount_total))}${sum(L.tax, money(inv.totals.tax_total))}${sum(`${L.total} (${L.currency})`, money(inv.totals.total), "grand")}${pays}${sum(L.change, money(inv.change_due))}</table>
+<p>${e(L.thanks)}</p>
+</body></html>`;
+}
