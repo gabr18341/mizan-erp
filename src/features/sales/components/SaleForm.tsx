@@ -22,9 +22,9 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
 import type { CashBoxRef, CustomerRow, PaymentMethod, WarehouseRef } from "@/types/sales";
 import { confirmSaleAction, uploadPaymentAttachmentAction } from "../actions";
-import { ATTACHMENT_TYPES } from "../schemas";
+import { ATTACHMENT_TYPES } from "../attachment";
 import { money } from "./format";
-import { addLine, boxesFor, lineTotal, paymentAmounts, remaining, saleTotal } from "./sale-model";
+import { addLine, boxesFor, isZeroAmount, lineTotal, paymentAmounts, remaining, saleTotal } from "./sale-model";
 import type { SaleLine, SalePayment } from "./sale-model";
 
 const METHODS: PaymentMethod[] = ["cash", "bank", "credit", "cash_usd"];
@@ -112,7 +112,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes }: {
     setProblem(null);
     if (lines.length === 0) return setProblem(t("needLines"));
     if (payments.some((p) => p.method === "credit") && (!customer || customer.isCash)) return setProblem(t("creditNeedsCustomer"));
-    if (!left.isZero()) return setProblem(t("sumMismatch"));
+    if (!isZeroAmount(left)) return setProblem(t("sumMismatch"));
     const body = {
       companyId, warehouseId, customerId: customerId || undefined, notes: notes.trim() || undefined,
       lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "" })),
@@ -177,11 +177,11 @@ export function SaleForm({ companyId, warehouses, customers, boxes }: {
                 cell: (l) => <CellInput label={`${t("qty")} ${l.name}`} inputMode="decimal" dir="ltr" value={l.qty}
                   onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} /> },
               { key: "price", header: t("price"), kind: "num", cell: (l) => (l.price === null ? "—" : <bdi dir="ltr">{money(l.price)}</bdi>) },
-              { key: "total", header: t("lineTotal"), kind: "num", cell: (l) => <bdi dir="ltr">{money(lineTotal(l)?.toString() ?? 0)}</bdi> },
+              { key: "total", header: t("lineTotal"), kind: "num", cell: (l) => <bdi dir="ltr">{money(lineTotal(l) ?? 0)}</bdi> },
             ]}
-            totals={{ total: <bdi dir="ltr" data-testid="sale-total">{money(total.toString())}</bdi> }}
+            totals={{ total: <bdi dir="ltr" data-testid="sale-total">{money(total)}</bdi> }}
           />
-          <KpiCard label={t("total")} value={money(total.toString())} testId="sale-total-figure" />
+          <KpiCard label={t("total")} value={money(total)} testId="sale-total-figure" />
         </Stack>
       </Card>
 
@@ -223,7 +223,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes }: {
             );
           })}
           <Button type="button" onClick={() => setPayments((ps) => [...ps, newPayment("bank")])}>{t("addPayment")}</Button>
-          <Text testId="sale-remaining">{left.isZero() ? t("paidAll") : t("remaining", { amount: money(left.toString()) })}</Text>
+          <Text testId="sale-remaining">{isZeroAmount(left) ? t("paidAll") : t("remaining", { amount: money(left) })}</Text>
           <TextInput label={t("notes")} maxLength={400} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Stack>
       </Card>

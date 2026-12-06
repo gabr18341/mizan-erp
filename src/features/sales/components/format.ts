@@ -1,8 +1,8 @@
-import { formatMoney } from "@/lib/money";
+import { formatMoneyText } from "@/lib/money/decimal-text";
 import type { Currency } from "@/types/sales";
 
-/** JSON numbers of numeric columns, formatted through their string form (no float arithmetic on these screens). */
-export const money = (v: number | string | null | undefined, currency: Currency = "SDG") => formatMoney(String(v ?? 0), currency, { audience: "merchant" });
+/** JSON numbers of numeric columns, formatted through their string form (no float arithmetic, no decimal.js in the browser). */
+export const money = (v: number | string | null | undefined, currency: Currency = "SDG") => formatMoneyText(String(v ?? 0), currency, { audience: "merchant" });
 
 /** A quantity without trailing zeros, grouped. */
 export function qty(v: number | string): string {

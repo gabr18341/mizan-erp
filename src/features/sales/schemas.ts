@@ -66,6 +66,4 @@ export const reminderSchema = z.object({ companyId: z.uuid(), customerId: z.uuid
 
 export const reportRangeSchema = z.object({ from: date.optional(), to: date.optional() });
 
-/** Bankak receipt image: what the storage bucket accepts (decision I of migration 20270112000007). */
-export const ATTACHMENT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"] as const;
-export const ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+export { ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES } from "./attachment";
