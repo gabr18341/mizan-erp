@@ -35,7 +35,7 @@ test("the owner adds a warehouse from the inventory section and the stock docume
   test.skip(skipReason !== null, skipReason ?? "");
   const company = await ownerWithCompany(page);
   await page.goto(`${company}/inventory`);
-  await page.getByRole("link", { name: "المخازن", exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: "المخازن", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "المخازن" })).toBeVisible();
   // the branch's automatic default warehouse is listed
   await expect(page.getByTestId("warehouse-MAIN")).toContainText("افتراضي للبيع");

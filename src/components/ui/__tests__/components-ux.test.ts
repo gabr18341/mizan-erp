@@ -77,3 +77,30 @@ describe("cards and facts", () => {
     expect(out).toContain('data-testid="k"');
   });
 });
+
+describe("reminder notices", () => {
+  it("a timed notice has its sentence, a named close button and a time bar of its length", async () => {
+    const { TimedBanner } = await import("../TimedBanner");
+    const out = html(h(TimedBanner, { tone: "info", dismissKey: "trial:c:12", closeLabel: "أغلق التنبيه", seconds: 15 }, "فترة تجربة مجانية"));
+    expect(out).toContain('class="mz-banner mz-banner--info mz-banner--timed" role="status"');
+    expect(out).toContain('<span class="mz-banner__text">فترة تجربة مجانية</span>');
+    expect(out).toContain('aria-label="أغلق التنبيه"');
+    expect(out).toContain('animation-duration:15s');
+  });
+});
+
+describe("the side menu", () => {
+  it("each area is a link to its page; an area with sections has a named chevron controlling a closed list", async () => {
+    const { SideMenu } = await import("../SideMenu");
+    const areas = [
+      { id: "home", href: "/c", icon: "home", label: "الرئيسية", sections: [] },
+      { id: "inventory", href: "/c/inventory", icon: "box", label: "المخزون", sections: [{ key: "items", href: "/c/inventory/items", icon: "box", label: "الأصناف", desc: "" }] },
+    ];
+    const out = html(h(SideMenu, { areas, label: "التنقل الرئيسي", toggleLabel: (n: string) => `أقسام ${n}` }));
+    expect(out).toContain('<nav class="mz-menu" aria-label="التنقل الرئيسي">');
+    expect(out).toMatch(/<a class="mz-menu__link" href="\/c\/inventory">/);
+    expect(out).toMatch(/aria-expanded="false" aria-controls="([^"]+)" aria-label="أقسام المخزون"/);
+    expect(out).toMatch(/<ul id="[^"]+" class="mz-menu__sub" hidden="">/);
+    expect(out.match(/mz-menu__toggle/g)).toHaveLength(1);
+  });
+});

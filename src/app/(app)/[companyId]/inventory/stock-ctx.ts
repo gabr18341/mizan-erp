@@ -6,6 +6,7 @@ import { inventoryService, stockService } from "@/features/inventory/service";
 import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import type { ShellData } from "@/types/platform";
+import { canOpenStock } from "@/lib/nav/sections";
 import type { WarehouseOption } from "@/types/stock";
 import { getShell } from "../shell-data";
 
@@ -14,12 +15,7 @@ type Sp = Record<string, string | string[] | undefined>;
 
 /** Who may open each document area (permission hints; RLS and the RPCs decide). Opening stock needs both permissions (owner decision). */
 export function canOpen(shell: ShellData, area: Area): boolean {
-  const c = shell.can;
-  if (area === "transfers" || area === "writeOffs") return c.stockTransfer || c.stockAdjust;
-  if (area === "counts") return c.stockCount || c.stockCountPost;
-  // manual vouchers (side task SV): the RPCs read for any of the three (voucher, voucher.post, cost.view); preparing needs inventory.voucher
-  if (area === "vouchers") return c.stockVoucher || c.stockVoucherPost || c.costView;
-  return c.stockOpening && c.costView;
+  return canOpenStock(shell.can, area);
 }
 
 /** The shell, the caller's membership and the current branch (R42) for a document page; null = no access to this area. */

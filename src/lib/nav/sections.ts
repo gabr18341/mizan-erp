@@ -1,0 +1,126 @@
+import type { IconName } from "@/components/ui/Icon";
+import type { ShellData, ShellPermissions } from "@/types/platform";
+
+/**
+ * The one list of the app's areas and their sections: the hub pages (their cards) and the side menu read it, so a section
+ * appears in both or in neither. `can` only decides what is shown; every page checks again and the RPCs decide (D5).
+ * Labels are full message keys (the hub pages and the menu translate them the same way); `desc` is the hub card's line.
+ */
+export type NavSection = { key: string; href: string; icon: IconName; label: string; desc: string; /** false: on the hub only, not in the side menu (it lives in another area of the menu) */ menu?: false };
+export type NavArea = { id: "home" | "expense" | "sales" | "inventory" | "accounting" | "settings"; href: string; icon: IconName; label: string; sections: NavSection[] };
+
+type StockArea = "transfers" | "writeOffs" | "counts" | "vouchers" | "opening";
+
+/** Who may open a stock document area: the same hints as its pages (inventory/stock-ctx). */
+export function canOpenStock(c: ShellPermissions, area: StockArea): boolean {
+  if (area === "transfers" || area === "writeOffs") return c.stockTransfer || c.stockAdjust;
+  if (area === "counts") return c.stockCount || c.stockCountPost;
+  // manual vouchers (side task SV): the RPCs read for any of the three (voucher, voucher.post, cost.view); preparing needs inventory.voucher
+  if (area === "vouchers") return c.stockVoucher || c.stockVoucherPost || c.costView;
+  return c.stockOpening && c.costView;
+}
+
+export function salesSections(companyId: string, c: ShellPermissions): NavSection[] {
+  const base = `/${companyId}/sales`;
+  const s = (key: string, href: string, icon: IconName, allowed: boolean): NavSection[] =>
+    allowed ? [{ key, href: `${base}/${href}`, icon, label: `sales.hub.${key}`, desc: `sales.hub.${key}Desc` }] : [];
+  return [
+    ...s("newSale", "new", "plus", c.salesCreate),
+    ...s("invoices", "invoices", "receipt", c.salesCreate || c.salesPost),
+    ...s("debts", "debts", "wallet", c.customersView),
+    ...s("collect", "collect", "cash", c.receiptPost),
+    ...s("reports", "reports", "chart", c.salesPost || c.reports),
+  ];
+}
+
+export function inventorySections(companyId: string, c: ShellPermissions): NavSection[] {
+  const s = (key: string, href: string, icon: IconName, extra: Partial<NavSection> = {}): NavSection =>
+    ({ key, href: href.startsWith("/") ? href : `/${companyId}/inventory/${href}`, icon, label: `inventory.sections.${key}`, desc: `inventory.sections.${key}Desc`, ...extra });
+  return [
+    s("items", "items", "box"),
+    s("categories", "categories", "folder"),
+    s("units", "units", "ruler"),
+    s("priceLists", "price-lists", "tag"),
+    s("labels", "labels", "barcode"),
+    ...(c.itemsManage ? [s("import", "items/import", "upload")] : []),
+    // stock documents (T003 9b)
+    ...(canOpenStock(c, "transfers") ? [s("transfers", "transfers", "truck"), s("writeOffs", "write-offs", "trash")] : []),
+    // manual stock vouchers (side task SV)
+    ...(canOpenStock(c, "vouchers") ? [s("issueVouchers", "issue-vouchers", "fileOut"), s("receiptVouchers", "receipt-vouchers", "fileIn")] : []),
+    ...(canOpenStock(c, "counts") ? [s("counts", "counts", "clipboard")] : []),
+    ...(canOpenStock(c, "opening") ? [s("opening", "opening", "layers")] : []),
+    // every inventory member reads the warehouses; settings.manage adds and edits (the page and the RPC decide)
+    s("warehouses", "warehouses", "warehouse"),
+    // quantities for every inventory member, the valuation only with inventory.cost.view (its page decides)
+    s("reports", "reports", "chart"),
+    // the inventory settings: in the menu under الإعدادات
+    s("settings", `/${companyId}/settings/inventory`, "settings", { menu: false }),
+  ];
+}
+
+export function accountingSections(companyId: string, c: ShellPermissions): NavSection[] {
+  const s = (key: string, icon: IconName, allowed: boolean): NavSection[] =>
+    allowed ? [{ key, href: `/${companyId}/accounting/${key}`, icon, label: `accounting.sections.${key}`, desc: `accounting.sections.${key}Desc` }] : [];
+  return [
+    ...s("accounts", "tree", c.accounts),
+    ...s("journals", "book", c.journal),
+    ...s("vouchers", "swap", c.vouchers),
+    ...s("cash", "bank", c.accounts),
+    ...s("periods", "calendar", c.periods),
+    ...s("taxes", "percent", c.accountingSettings),
+    ...s("opening", "layers", c.opening),
+    ...s("reports", "chart", c.reports),
+  ];
+}
+
+export function settingsSections(companyId: string, c: ShellPermissions): NavSection[] {
+  const s = (key: string, icon: IconName, allowed: boolean, extra: Partial<NavSection> = {}): NavSection[] =>
+    allowed ? [{ key, href: `/${companyId}/settings/${key}`, icon, label: `settings.${key}.title`, desc: `settings.${key}Desc`, ...extra }] : [];
+  return [
+    ...s("branches", "store", c.settings),
+    ...s("members", "users", c.members),
+    ...s("terminals", "terminal", c.terminals),
+    // T003 9c: permissions per role, negative stock; read by inventory members, changed by the owner
+    ...s("inventory", "box", c.settings),
+    // the warehouses screen lives in the inventory area; this is the owner's way to it from the settings hub
+    ...s("warehouses", "warehouse", c.settings, { href: `/${companyId}/inventory/warehouses`, menu: false }),
+  ];
+}
+
+/** The side menu: the areas this member may open, in order; an area without a section it may open is left out. */
+export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
+  const id = shell.company.id;
+  const c = shell.can;
+  const areas: NavArea[] = [{ id: "home", href: `/${id}`, icon: "home", label: "nav.home", sections: [] }];
+  // The merchant's «دفعت مصروف» needs no accounting vocabulary.
+  if (c.expense) areas.push({ id: "expense", href: `/${id}/expense`, icon: "wallet", label: "nav.expense", sections: [] });
+  // Sales: who sells, collects or follows debts (the till alone is the POS, not this area).
+  if (c.salesCreate || c.salesPost || c.receiptPost || c.customersView) {
+    areas.push({ id: "sales", href: `/${id}/sales`, icon: "receipt", label: "nav.sales", sections: salesSections(id, c) });
+  }
+  if (c.inventory) areas.push({ id: "inventory", href: `/${id}/inventory`, icon: "box", label: "nav.inventory", sections: inventorySections(id, c) });
+  if (c.accounts || c.journal || c.reports || c.vouchers || c.periods) {
+    areas.push({ id: "accounting", href: `/${id}/accounting`, icon: "ledger", label: "nav.accounting", sections: accountingSections(id, c) });
+  }
+  if (c.settings || c.members || c.terminals) {
+    areas.push({ id: "settings", href: `/${id}/settings`, icon: "settings", label: "nav.settings", sections: settingsSections(id, c) });
+  }
+  return areas.map((a) => ({ ...a, sections: a.sections.filter((s) => s.menu !== false) }));
+}
+
+/**
+ * Which link of the menu is the current page: the longest href the path equals or lies under (so /inventory/items/import
+ * marks «استيراد», not «الأصناف»). Home only on its own path. Returns the area and, when one matches, the section.
+ */
+export function activeNav(areas: NavArea[], pathname: string): { area: string | null; section: string | null } {
+  const under = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  let best: { area: string; section: string | null; len: number } | null = null;
+  for (const a of areas) {
+    const areaHit = a.id === "home" ? pathname === a.href : under(a.href);
+    if (areaHit && (!best || a.href.length > best.len)) best = { area: a.id, section: null, len: a.href.length };
+    for (const s of a.sections) {
+      if (under(s.href) && (!best || s.href.length >= best.len)) best = { area: a.id, section: s.key, len: s.href.length };
+    }
+  }
+  return best ? { area: best.area, section: best.section } : { area: null, section: null };
+}

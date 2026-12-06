@@ -175,7 +175,7 @@ test.describe("accounting screens (no database needed)", () => {
   test("trial balance preview: per-branch breakdown and the 3214 warning with a link to opening balances", async ({ page }) => {
     await page.goto("/design/trial-balance");
     await expect(page.getByTestId("opening-warning")).toContainText("250,000.00");
-    await expect(page.getByRole("link", { name: "الأرصدة الافتتاحية" })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: "الأرصدة الافتتاحية" })).toBeVisible();
     await expect(page.getByTestId("branch-breakdown")).toHaveCount(2);
   });
 

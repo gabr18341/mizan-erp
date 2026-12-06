@@ -18,7 +18,8 @@
     "balancing": "One moment, balancing your figures",
     "balance1": "Arranging your accounts…",
     "balance2": "Balancing stock and sales…",
-    "balance3": "Getting your figures ready…"
+    "balance3": "Getting your figures ready…",
+    "dismiss": "Dismiss"
   },
   "locale": {
     "switchTo": "العربية",
@@ -601,7 +602,11 @@
     "mobileNav": "Bottom navigation",
     "main": "Content",
     "logoutFailed": "Could not sign out — try again",
-    "permissionsUnavailable": "Your permissions could not be loaded right now — the menus are reduced. Reload the page in a moment."
+    "permissionsUnavailable": "Your permissions could not be loaded right now — the menus are reduced. Reload the page in a moment.",
+    "openMenu": "Open the menu",
+    "closeMenu": "Close the menu",
+    "menu": "Menu",
+    "sectionsOf": "{name} sections"
   },
   "nav": {
     "home": "Home",
