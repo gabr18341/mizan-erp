@@ -240,7 +240,8 @@ declare
     'batches', 'item_costs', 'item_warehouse_settings', 'stock_balances', 'stock_moves', 'stock_move_costs', 'stock_openings', 'import_jobs',
     'customers', 'customer_branches',
     'sales_quotes', 'sales_quote_lines', 'sales_invoices', 'sales_invoice_lines', 'sales_invoice_line_batches', 'document_payments',
-    'sales_returns', 'sales_return_lines'];
+    'sales_returns', 'sales_return_lines',
+    'pos_shifts', 'pos_cash_movements', 'pos_quick_buttons', 'sync_batches', 'sync_issues'];
   v_privs text[] := array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 begin
   if current_setting('server_version_num')::int >= 170000 then

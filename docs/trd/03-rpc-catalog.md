@@ -350,11 +350,28 @@
 
 | الدالة | الإذن |
 |---|---|
-| `pos_bootstrap(p_terminal_id)` — حزمة البيانات الكاملة للجهاز | `pos.use` + جهاز نشط |
-| `pos_delta(p_terminal_id, p_since)` — التغييرات منذ آخر تحديث + سعر الصرف الحالي؛ تُستدعى عند الأحداث فقط (TRD 04 §3) | `pos.use` |
-| `pos_sync(p_terminal_id, p_batch jsonb)` — ورديات، حركات درج، فواتير، مرتجعات، إقفالات | `pos.use` (التفويض بالعضو المسجّل في كل مستند) |
-| `pos_shift_open`, `pos_shift_close` (مسار متصل؛ بدون اتصال تمر عبر `pos_sync`) | `pos.use` |
-| `sync_issue_resolve(p_issue_id, p_action, p_payload)` | `pos.sync.resolve` (مدير فرع/محاسب) |
+| `pos_bootstrap(p_company_id uuid, p_terminal_id uuid) returns jsonb` — حزمة البيانات الكاملة للجهاز | `pos.use` في فرع الجهاز + جهاز نشط؛ 6 في الساعة لكل جهاز |
+| `pos_delta(p_company_id uuid, p_terminal_id uuid, p_since timestamptz) returns jsonb` — التغييرات منذ آخر تحديث + سعر الصرف الحالي؛ تُستدعى عند الأحداث فقط (TRD 04 §3) | `pos.use` في فرع الجهاز + جهاز نشط |
+| `pos_sync(p_company_id uuid, p_terminal_id uuid, p_batch jsonb) returns jsonb` — ورديات، حركات درج، فواتير، إقفالات (المرتجعات ليست في هذا الإصدار) | `pos.use` في فرع الجهاز؛ كل فاتورة تُفحص بعضوها `cashier_member_id`؛ 30 في الدقيقة لكل جهاز |
+| `pos_shift_open(p_company_id uuid, p_terminal_id uuid, p_opening_cash numeric)`, `pos_shift_close(p_company_id uuid, p_shift_id uuid, p_counted_cash numeric)` (مسار متصل؛ بدون اتصال تمر عبر `pos_sync`) | `pos.use` |
+| `sync_issue_resolve(p_company_id uuid, p_issue_id uuid, p_action text, p_payload jsonb default null) returns jsonb` | `pos.sync.resolve` في فرع المشكلة (مدير فرع/محاسب) |
+
+**الخادم لنقطة البيع (T004 Task 6، migration 20270112000006).**
+- **محرك ترحيل واحد:** `public.sales_invoice_post` صار غلافاً رفيعاً حول `private.sales_invoice_post_core(company, invoice, approval, p_pos)`؛ `p_pos` فارغ = المسار الخلفي بلا أي تغيير. فاتورة الجهاز تمر بالمحرك نفسه (الأرصدة، FEFO، القيدان، الدفعات) مع `p_pos = {member_id, number, approver_member_id?}`: لا `authorize` (حكم عليه `pos_sync`)، ولا تكلفة في الرد، **ورقم الجهاز نفسه** (`<رمز الجهاز>-<6..9 أرقام>`) بدل رقم `INV`، والموافقة الناقصة لا ترفض: الموافق هو الكاشير إن ملك الإذن، وإلا العضو الذي سمّاه الجهاز (`approver_member_id`، تحقّق الجهاز من PIN) إن ملكه في الفرع (`private.pos_member_grants`)، وإلا تحذير `DISCOUNT_UNAPPROVED` / `CREDIT_UNAPPROVED` ومشكلة `review` (البيع حدث والنقود استُلمت، TRD 04 §4).
+- **أعمدة الفاتورة:** `sales_invoices.terminal_id, shift_id, cashier_member_id, client_created_at` (لـ`origin='pos'` فقط)، و`id = client_uuid` نفسه.
+- **`pos_sync`:** الدفعة `{shifts?, cash_movements?, invoices?, shift_closes?}` مصفوفات، 50 مستنداً على الأكثر (`batch/too_large`)، ومفتاح آخر ⇒ `<key>/unknown`. تُعالج بهذا الترتيب، وكل مستند في معاملة فرعية. الرد `{results:[{client_uuid, status, id?, number?, issue_id?, error_code?, error_detail?, warnings?}], server_time}`:
+  - `duplicate` إن وُجد المستند (`client_uuid`؛ إقفال الوردية: الوردية مقفلة) ⇒ لا قيد ولا حركة.
+  - `rejected` + `sync_issue` (`kind='rejected'`، الحمولة محفوظة) عند أي فشل، والباقي يُرحّل. إعادة إرسال مستند مرفوض مفتوح ⇒ `rejected` بالمشكلة نفسها (لا تُعاد المحاولة تلقائياً)؛ مشكلة أُهملت ⇒ `discarded`. `error_code` رسالة الخطأ (`VALIDATION_FAILED`، `INSUFFICIENT_STOCK`، `CASHIER_NOT_ALLOWED`، `TOTAL_MISMATCH`، `DUPLICATE_NUMBER`، `PERIOD_CLOSED` …).
+  - الأخطاء العابرة (تسلسل، deadlock، مهلة قفل أو عبارة، موارد) تُفشل الطلب كله ليعيده الجهاز كما هو (idempotent).
+  - الجهاز غير موجود أو `pending` أو `revoked` ⇒ `TERMINAL_NOT_ACTIVE`.
+- **الفاتورة:** الكاشير عضو نشط بإذن `pos.use` في فرع الجهاز وقت الرفع (وإلا `CASHIER_NOT_ALLOWED`)؛ `customer_id` فارغ = العميل النقدي؛ المخزن = مخزن البيع الافتراضي للفرع؛ `currency` = `SDG` فقط؛ `type='return'` ⇒ `type/not_supported` (المرتجع متصل عبر `sales_return_post`). السطور تُسعّر كما بيعت (سلوك `pos.price.override`؛ مفاتيح محرك السطور فقط) ويجب أن يساوي `totals.total` حساب الخادم (وإلا `TOTAL_MISMATCH`). `change_due` يُطرح من أول دفعة نقدية بالجنيه (مع دفعة دولارية يحسب المحرك الباقي). وردية لا يعرفها الخادم لا توقف البيع (`SHIFT_UNKNOWN`). `share_token` يُسجَّل بـ`register_share_token`.
+- **التاريخ (`private.pos_doc_date`):** يوم الجهاز في منطقة الشركة (لا بعد اليوم)؛ ساعة متقدمة أكثر من يوم ⇒ اليوم + `CLOCK_SKEW`؛ فترة مقفلة ⇒ أول يوم مفتوح بعدها + `POSTED_IN_LATER_PERIOD`.
+- **المخزون السالب:** بإعداد `allow_negative_stock` (الغياب = مسموح) ⇒ ترحيل + `NEGATIVE_STOCK`؛ `false` ⇒ `rejected` بـ`INSUFFICIENT_STOCK` والرصيد لا ينزل تحت الصفر (يحسم ملاحظة الترحيل في §4).
+- **الورديات والدرج:** `pos_shifts` (`id = client_uuid`، وردية مفتوحة واحدة لكل جهاز ⇒ `terminal_id/shift_open`، الدرج = صندوق الفرع النقدي بالجنيه)، `pos_cash_movements` (`in`/`out` على وردية مفتوحة، بلا قيد: النقد لم يغادر الصندوق). الإقفال: المتوقع = الافتتاحي + نقد الجنيه في فواتير الوردية المرحّلة (بعد الباقي) − باقي الدفعات الدولارية + الداخل − الخارج؛ الفرق (المعدود − المتوقع) يُقيد بين الصندوق و`cash_over_short` (مصدر `pos_shift`)، ومتوقع الجهاز إن اختلف ⇒ `EXPECTED_CASH_MISMATCH`. إقفال وردية مقفلة ⇒ `shift_id/not_open`.
+- **`pos_bootstrap`:** `{terminal, company{settings المختارة}, subscription_ends_at, branch, warehouse, cash_account_id, rates{USD}, taxes, units, price_lists, users[{member_id, name, role, pin_hash, permissions}], quick_buttons, open_shift, items[{…, units[{factor, barcodes, prices[{price_list_id, price}]}]}], stock[{item_id, qty, batches}], customers[{…, balance}], server_time}`. المستخدمون: من يملك `pos.use` في الفرع. **لا تكلفة في أي حقل.** قراءة: مسموحة في وضع القراءة فقط.
+- **`pos_delta`:** الجزء المشترك كاملاً (ومعه السعر الحالي)، والأصناف التي تغيّرت منذ `p_since` (`private.pos_item_touches` تختمها مشغّلات على الأصناف ووحداتها وباركوداتها وأسعارها وأسعار الفروع، الحذف ضمناً؛ صنف حُذف ⇒ `deleted_items`)، والعملاء الذين تغيّروا، ومشكلات **هذا الجهاز** التي حُلّت أو أُهملت منذ `p_since` `{issue_id, client_uuid, status, invoice_number}`. المخزون في `bootstrap` فقط. `server_time` يتأخر دقيقة عن الساعة (يمرّر كـ`p_since` التالي) فتُرسل التغييرات المتأخرة الالتزام مرتين لا صفراً.
+- **`sync_issue_resolve`:** `retry` يرحّل الحمولة المحفوظة (أو `p_payload` المصحّحة بالـ`client_uuid` نفسه) كأنها من الجهاز الأصلي، ويرفع خطأ المستند نفسه إن فشل وتبقى المشكلة مفتوحة؛ `discard` يغلقها بلا ترحيل (مشكلة `review` تُغلق بـ`discard` فقط). مشكلة مغلقة ⇒ `issue_id/not_open`. الرد `{id, status:'resolved'|'discarded', invoice_id?, invoice_number?}`.
+- **الجداول:** `pos_shifts`، `pos_cash_movements` (يقرؤها `pos.use` أو `pos.sync.resolve` في الفرع)، `pos_quick_buttons` (`pos.use`؛ إدارتها مع الواجهة)، `sync_batches`، `sync_issues` (`pos.sync.resolve` في الفرع).
 
 ## 8. المشتريات
 

@@ -270,6 +270,36 @@
     "security_definer": true
   },
   {
+    "name": "pos_bootstrap",
+    "args": "p_company_id uuid, p_terminal_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "pos_delta",
+    "args": "p_company_id uuid, p_terminal_id uuid, p_since timestamp with time zone",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "pos_shift_close",
+    "args": "p_company_id uuid, p_shift_id uuid, p_counted_cash numeric",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "pos_shift_open",
+    "args": "p_company_id uuid, p_terminal_id uuid, p_opening_cash numeric",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "pos_sync",
+    "args": "p_company_id uuid, p_terminal_id uuid, p_batch jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "price_list_upsert",
     "args": "p_company_id uuid, p_price_list jsonb",
     "returns": "jsonb",
@@ -578,6 +608,12 @@
   {
     "name": "stock_voucher_save_draft",
     "args": "p_company_id uuid, p_voucher jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sync_issue_resolve",
+    "args": "p_company_id uuid, p_issue_id uuid, p_action text, p_payload jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

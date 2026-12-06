@@ -821,6 +821,138 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"pos_cash_movements": {
+                  Row: {
+                    "amount": number,"branch_id": string,"client_created_at": string,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"kind": string,"member_id": string,"reason": string | null,"shift_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"branch_id": string,"client_created_at": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id": string,"kind": string,"member_id": string,"reason"?: string | null,"shift_id": string
+                  }
+                  Update: {
+                    "amount"?: number,"branch_id"?: string,"client_created_at"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"kind"?: string,"member_id"?: string,"reason"?: string | null,"shift_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pos_cash_movements_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_cash_movements_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pos_cash_movements_company_id_member_id_fkey"
+      columns: ["company_id","member_id"]
+isOneToOne: false
+      referencedRelation: "company_members"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_cash_movements_company_id_shift_id_fkey"
+      columns: ["company_id","shift_id"]
+isOneToOne: false
+      referencedRelation: "pos_shifts"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"pos_quick_buttons": {
+                  Row: {
+                    "branch_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"item_id": string,"item_unit_id": string | null,"label": string | null,"position": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id": string,"item_unit_id"?: string | null,"label"?: string | null,"position": number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "branch_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"item_id"?: string,"item_unit_id"?: string | null,"label"?: string | null,"position"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pos_quick_buttons_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_quick_buttons_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pos_quick_buttons_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_quick_buttons_company_id_item_id_item_unit_id_fkey"
+      columns: ["company_id","item_id","item_unit_id"]
+isOneToOne: false
+      referencedRelation: "item_units"
+      referencedColumns: ["company_id","item_id","id"]
+    }
+                  ]
+                },"pos_shifts": {
+                  Row: {
+                    "branch_id": string,"cash_account_id": string,"cashier_member_id": string,"closed_at": string | null,"closed_by_member_id": string | null,"company_id": string,"counted_cash": number | null,"created_at": string,"created_by": string | null,"device_expected_cash": number | null,"expected_cash": number | null,"id": string,"opened_at": string,"opening_cash": number,"over_short_entry_id": string | null,"status": string,"terminal_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id": string,"cash_account_id": string,"cashier_member_id": string,"closed_at"?: string | null,"closed_by_member_id"?: string | null,"company_id": string,"counted_cash"?: number | null,"created_at"?: string,"created_by"?: string | null,"device_expected_cash"?: number | null,"expected_cash"?: number | null,"id": string,"opened_at": string,"opening_cash": number,"over_short_entry_id"?: string | null,"status"?: string,"terminal_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "branch_id"?: string,"cash_account_id"?: string,"cashier_member_id"?: string,"closed_at"?: string | null,"closed_by_member_id"?: string | null,"company_id"?: string,"counted_cash"?: number | null,"created_at"?: string,"created_by"?: string | null,"device_expected_cash"?: number | null,"expected_cash"?: number | null,"id"?: string,"opened_at"?: string,"opening_cash"?: number,"over_short_entry_id"?: string | null,"status"?: string,"terminal_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pos_shifts_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_shifts_company_id_cash_account_id_fkey"
+      columns: ["company_id","cash_account_id"]
+isOneToOne: false
+      referencedRelation: "cash_accounts"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_shifts_company_id_cashier_member_id_fkey"
+      columns: ["company_id","cashier_member_id"]
+isOneToOne: false
+      referencedRelation: "company_members"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_shifts_company_id_closed_by_member_id_fkey"
+      columns: ["company_id","closed_by_member_id"]
+isOneToOne: false
+      referencedRelation: "company_members"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_shifts_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pos_shifts_company_id_over_short_entry_id_fkey"
+      columns: ["company_id","over_short_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_shifts_company_id_terminal_id_fkey"
+      columns: ["company_id","terminal_id"]
+isOneToOne: false
+      referencedRelation: "pos_terminals"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"pos_terminals": {
                   Row: {
                     "approved_at": string | null,"approved_by": string | null,"branch_id": string,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"device_fingerprint": string | null,"id": string,"last_seen_at": string | null,"last_sync_at": string | null,"name": string,"status": string,"updated_at": string,"updated_by": string | null
@@ -1011,17 +1143,23 @@ isOneToOne: false
                   ]
                 },"sales_invoices": {
                   Row: {
-                    "approved_by": string | null,"balance_due": number,"branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"change_amount": number,"client_request_id": string | null,"cogs_entry_id": string | null,"cogs_reversal_entry_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"customer_id": string,"discount_total": number,"draft_payments": Json | null,"due_date": string | null,"exchange_rate": number | null,"id": string,"invoice_date": string | null,"invoice_discount": number,"journal_entry_id": string | null,"notes": string | null,"number": string | null,"origin": string,"paid_amount": number,"posted_at": string | null,"posted_by": string | null,"price_list_id": string | null,"price_rate": number | null,"quote_id": string | null,"request_hash": string | null,"reversal_entry_id": string | null,"status": string,"subtotal": number,"tax_total": number,"total": number,"total_base": number | null,"updated_at": string,"updated_by": string | null,"warehouse_id": string
+                    "approved_by": string | null,"balance_due": number,"branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cashier_member_id": string | null,"change_amount": number,"client_created_at": string | null,"client_request_id": string | null,"cogs_entry_id": string | null,"cogs_reversal_entry_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"customer_id": string,"discount_total": number,"draft_payments": Json | null,"due_date": string | null,"exchange_rate": number | null,"id": string,"invoice_date": string | null,"invoice_discount": number,"journal_entry_id": string | null,"notes": string | null,"number": string | null,"origin": string,"paid_amount": number,"posted_at": string | null,"posted_by": string | null,"price_list_id": string | null,"price_rate": number | null,"quote_id": string | null,"request_hash": string | null,"reversal_entry_id": string | null,"shift_id": string | null,"status": string,"subtotal": number,"tax_total": number,"terminal_id": string | null,"total": number,"total_base": number | null,"updated_at": string,"updated_by": string | null,"warehouse_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "approved_by"?: string | null,"balance_due"?: number,"branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"change_amount"?: number,"client_request_id"?: string | null,"cogs_entry_id"?: string | null,"cogs_reversal_entry_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency": string,"customer_id": string,"discount_total"?: number,"draft_payments"?: Json | null,"due_date"?: string | null,"exchange_rate"?: number | null,"id"?: string,"invoice_date"?: string | null,"invoice_discount"?: number,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"origin"?: string,"paid_amount"?: number,"posted_at"?: string | null,"posted_by"?: string | null,"price_list_id"?: string | null,"price_rate"?: number | null,"quote_id"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"status"?: string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"total_base"?: number | null,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id": string
+                    "approved_by"?: string | null,"balance_due"?: number,"branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cashier_member_id"?: string | null,"change_amount"?: number,"client_created_at"?: string | null,"client_request_id"?: string | null,"cogs_entry_id"?: string | null,"cogs_reversal_entry_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency": string,"customer_id": string,"discount_total"?: number,"draft_payments"?: Json | null,"due_date"?: string | null,"exchange_rate"?: number | null,"id"?: string,"invoice_date"?: string | null,"invoice_discount"?: number,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"origin"?: string,"paid_amount"?: number,"posted_at"?: string | null,"posted_by"?: string | null,"price_list_id"?: string | null,"price_rate"?: number | null,"quote_id"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"shift_id"?: string | null,"status"?: string,"subtotal"?: number,"tax_total"?: number,"terminal_id"?: string | null,"total"?: number,"total_base"?: number | null,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id": string
                   }
                   Update: {
-                    "approved_by"?: string | null,"balance_due"?: number,"branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"change_amount"?: number,"client_request_id"?: string | null,"cogs_entry_id"?: string | null,"cogs_reversal_entry_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"customer_id"?: string,"discount_total"?: number,"draft_payments"?: Json | null,"due_date"?: string | null,"exchange_rate"?: number | null,"id"?: string,"invoice_date"?: string | null,"invoice_discount"?: number,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"origin"?: string,"paid_amount"?: number,"posted_at"?: string | null,"posted_by"?: string | null,"price_list_id"?: string | null,"price_rate"?: number | null,"quote_id"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"status"?: string,"subtotal"?: number,"tax_total"?: number,"total"?: number,"total_base"?: number | null,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id"?: string
+                    "approved_by"?: string | null,"balance_due"?: number,"branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cashier_member_id"?: string | null,"change_amount"?: number,"client_created_at"?: string | null,"client_request_id"?: string | null,"cogs_entry_id"?: string | null,"cogs_reversal_entry_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"customer_id"?: string,"discount_total"?: number,"draft_payments"?: Json | null,"due_date"?: string | null,"exchange_rate"?: number | null,"id"?: string,"invoice_date"?: string | null,"invoice_discount"?: number,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"origin"?: string,"paid_amount"?: number,"posted_at"?: string | null,"posted_by"?: string | null,"price_list_id"?: string | null,"price_rate"?: number | null,"quote_id"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"shift_id"?: string | null,"status"?: string,"subtotal"?: number,"tax_total"?: number,"terminal_id"?: string | null,"total"?: number,"total_base"?: number | null,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "sales_invoices_cashier_fk"
+      columns: ["company_id","cashier_member_id"]
+isOneToOne: false
+      referencedRelation: "company_members"
+      referencedColumns: ["company_id","id"]
+    },{
       foreignKeyName: "sales_invoices_company_id_approved_by_fkey"
       columns: ["company_id","approved_by"]
 isOneToOne: false
@@ -1086,6 +1224,18 @@ isOneToOne: false
       columns: ["company_id","warehouse_id"]
 isOneToOne: false
       referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "sales_invoices_shift_fk"
+      columns: ["company_id","shift_id"]
+isOneToOne: false
+      referencedRelation: "pos_shifts"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "sales_invoices_terminal_fk"
+      columns: ["company_id","terminal_id"]
+isOneToOne: false
+      referencedRelation: "pos_terminals"
       referencedColumns: ["company_id","id"]
     }
                   ]
@@ -1987,6 +2137,94 @@ isOneToOne: false
       referencedColumns: ["code"]
     }
                   ]
+                },"sync_batches": {
+                  Row: {
+                    "branch_id": string,"company_id": string,"documents": number,"duplicates": number,"id": string,"member_id": string,"posted": number,"received_at": string,"rejected": number,"terminal_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id": string,"company_id": string,"documents"?: number,"duplicates"?: number,"id"?: string,"member_id": string,"posted"?: number,"received_at"?: string,"rejected"?: number,"terminal_id": string
+                  }
+                  Update: {
+                    "branch_id"?: string,"company_id"?: string,"documents"?: number,"duplicates"?: number,"id"?: string,"member_id"?: string,"posted"?: number,"received_at"?: string,"rejected"?: number,"terminal_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sync_batches_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "sync_batches_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sync_batches_company_id_member_id_fkey"
+      columns: ["company_id","member_id"]
+isOneToOne: false
+      referencedRelation: "company_members"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "sync_batches_company_id_terminal_id_fkey"
+      columns: ["company_id","terminal_id"]
+isOneToOne: false
+      referencedRelation: "pos_terminals"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"sync_issues": {
+                  Row: {
+                    "batch_id": string | null,"branch_id": string,"client_uuid": string,"company_id": string,"created_at": string,"doc_type": string,"error_code": string,"error_detail": Json | null,"id": string,"invoice_id": string | null,"kind": string,"payload": NonNullable<Json>,"resolution": string | null,"resolved_at": string | null,"resolved_by_member_id": string | null,"status": string,"terminal_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "batch_id"?: string | null,"branch_id": string,"client_uuid": string,"company_id": string,"created_at"?: string,"doc_type": string,"error_code": string,"error_detail"?: Json | null,"id"?: string,"invoice_id"?: string | null,"kind": string,"payload": NonNullable<Json>,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by_member_id"?: string | null,"status"?: string,"terminal_id": string
+                  }
+                  Update: {
+                    "batch_id"?: string | null,"branch_id"?: string,"client_uuid"?: string,"company_id"?: string,"created_at"?: string,"doc_type"?: string,"error_code"?: string,"error_detail"?: Json | null,"id"?: string,"invoice_id"?: string | null,"kind"?: string,"payload"?: NonNullable<Json>,"resolution"?: string | null,"resolved_at"?: string | null,"resolved_by_member_id"?: string | null,"status"?: string,"terminal_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sync_issues_company_id_batch_id_fkey"
+      columns: ["company_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "sync_batches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "sync_issues_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "sync_issues_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sync_issues_company_id_invoice_id_fkey"
+      columns: ["company_id","invoice_id"]
+isOneToOne: false
+      referencedRelation: "sales_invoices"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "sync_issues_company_id_resolved_by_member_id_fkey"
+      columns: ["company_id","resolved_by_member_id"]
+isOneToOne: false
+      referencedRelation: "company_members"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "sync_issues_company_id_terminal_id_fkey"
+      columns: ["company_id","terminal_id"]
+isOneToOne: false
+      referencedRelation: "pos_terminals"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"taxes": {
                   Row: {
                     "account_in": string | null,"account_out": string | null,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"is_active": boolean,"is_inclusive": boolean,"name_ar": string,"rate": number,"updated_at": string,"updated_by": string | null
@@ -2332,6 +2570,21 @@ isOneToOne: false
 "opening_stock_validate":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
                            },
+"pos_bootstrap":
+{ Args: { "p_company_id": string,"p_terminal_id": string }; Returns: Json
+                           },
+"pos_delta":
+{ Args: { "p_company_id": string,"p_since": string,"p_terminal_id": string }; Returns: Json
+                           },
+"pos_shift_close":
+{ Args: { "p_company_id": string,"p_counted_cash": number,"p_shift_id": string }; Returns: Json
+                           },
+"pos_shift_open":
+{ Args: { "p_company_id": string,"p_opening_cash": number,"p_terminal_id": string }; Returns: Json
+                           },
+"pos_sync":
+{ Args: { "p_batch": Json,"p_company_id": string,"p_terminal_id": string }; Returns: Json
+                           },
 "price_list_upsert":
 { Args: { "p_company_id": string,"p_price_list": Json }; Returns: Json
                            },
@@ -2487,6 +2740,9 @@ isOneToOne: false
                            },
 "stock_voucher_save_draft":
 { Args: { "p_company_id": string,"p_voucher": Json }; Returns: Json
+                           },
+"sync_issue_resolve":
+{ Args: { "p_action": string,"p_company_id": string,"p_issue_id": string,"p_payload"?: Json }; Returns: Json
                            },
 "tax_upsert":
 { Args: { "p_company_id": string,"p_tax": Json }; Returns: Json
