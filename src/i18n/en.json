@@ -13,7 +13,12 @@
     "optional": "Optional",
     "yes": "Yes",
     "no": "No",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "loadingPage": "Loading the page",
+    "balancing": "One moment, balancing your figures",
+    "balance1": "Arranging your accounts…",
+    "balance2": "Balancing stock and sales…",
+    "balance3": "Getting your figures ready…"
   },
   "locale": {
     "switchTo": "العربية",
@@ -659,7 +664,11 @@
       "negative_stock": "{count, plural, one {1 item is below zero} other {# items are below zero}} — check the stock count.",
       "subscription_ending": "Your subscription ends on {date} — renew it so work does not stop."
     },
-    "unavailable": "Today's figures could not be loaded — refresh in a moment."
+    "unavailable": "Today's figures could not be loaded — refresh in a moment.",
+    "recentKind": "Operation",
+    "recentNumber": "Number",
+    "recentParty": "Party",
+    "recentAmount": "Amount"
   },
   "noPermission": {
     "title": "No permission",
@@ -2787,7 +2796,12 @@
       "invoices": "Invoices",
       "debts": "Debts",
       "collect": "Collect from a customer",
-      "reports": "Sales reports"
+      "reports": "Sales reports",
+      "newSaleDesc": "Sell items, paid in cash, Bankak or on credit.",
+      "invoicesDesc": "Every invoice, its status and what is still due.",
+      "debtsDesc": "Who owes what and since when — with a WhatsApp reminder.",
+      "collectDesc": "Record a customer's payment against the oldest invoices.",
+      "reportsDesc": "Sales by day, branch and item, and item profit."
     },
     "status": {
       "draft": "Draft",

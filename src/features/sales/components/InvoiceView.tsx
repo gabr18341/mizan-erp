@@ -3,7 +3,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
-import { DescriptionList } from "@/components/ui/List";
+import { FactGrid } from "@/components/ui/FactGrid";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, PageHeader } from "@/components/ui/text";
@@ -20,15 +20,13 @@ export async function InvoiceView({ companyId, inv, saved, canReturn }: { compan
       <PageHeader eyebrow={te("eyebrow")} title={t("title", { number: inv.number ?? "—" })}
         actions={<StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge>} />
       {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
-      <Card>
-        <DescriptionList items={[
-          { term: t("date"), value: <bdi dir="ltr">{day(inv.date)}</bdi> },
-          { term: t("customer"), value: <bdi>{inv.customerName}</bdi> },
-          { term: t("total"), value: <bdi dir="ltr" data-testid="invoice-total">{money(inv.total, cur)}</bdi> },
-          { term: t("paid"), value: <bdi dir="ltr">{money(inv.paidAmount, cur)}</bdi> },
-          { term: t("due"), value: <bdi dir="ltr">{money(inv.balanceDue, cur)}</bdi> },
-        ]} />
-      </Card>
+      <FactGrid columns={3} items={[
+        { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(inv.date)}</bdi> },
+        { label: t("customer"), icon: "user", value: <bdi>{inv.customerName}</bdi> },
+        { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="invoice-total">{money(inv.total, cur)}</bdi> },
+        { label: t("paid"), icon: "check", value: <bdi dir="ltr">{money(inv.paidAmount, cur)}</bdi>, tone: "good" },
+        { label: t("due"), icon: "wallet", value: <bdi dir="ltr">{money(inv.balanceDue, cur)}</bdi>, tone: Number(inv.balanceDue) > 0 ? "warn" : undefined },
+      ]} />
       <Stack>
         <Heading>{t("linesLabel")}</Heading>
         <DataTable label={t("linesLabel")} rows={inv.lines} rowKey={(l) => l.id} columns={[
@@ -53,7 +51,7 @@ export async function InvoiceView({ companyId, inv, saved, canReturn }: { compan
         </Card>
       ) : null}
       {inv.status === "posted" && canReturn ? (
-        <Actions><Button href={`/${companyId}/sales/invoices/${inv.id}/return`}>{t("return")}</Button></Actions>
+        <Actions><Button icon="swap" href={`/${companyId}/sales/invoices/${inv.id}/return`}>{t("return")}</Button></Actions>
       ) : null}
     </Stack>
   );

@@ -7,10 +7,11 @@ import { RecentExpenses } from "@/features/accounting/components/RecentExpenses"
 import { merchantExpenseAccounts } from "@/features/accounting/components/expense-kinds";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function ExpensePage({ params }: PageProps<"/[companyId]/expense">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="form" />}>
       <Expense params={params} />
     </Suspense>
   );

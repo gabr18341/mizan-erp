@@ -4,10 +4,11 @@ import { NoPermission } from "@/components/NoPermission";
 import { InvoiceView } from "@/features/sales/components/InvoiceView";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function InvoicePage({ params, searchParams }: PageProps<"/[companyId]/sales/invoices/[id]">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="detail" />}>
       <Invoice params={params} searchParams={searchParams} />
     </Suspense>
   );

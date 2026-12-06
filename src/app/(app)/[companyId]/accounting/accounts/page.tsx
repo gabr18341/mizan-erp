@@ -5,10 +5,11 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { ChartOfAccounts } from "@/features/accounting/components/ChartOfAccounts";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function AccountsPage({ params }: PageProps<"/[companyId]/accounting/accounts">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Accounts params={params} />
     </Suspense>
   );

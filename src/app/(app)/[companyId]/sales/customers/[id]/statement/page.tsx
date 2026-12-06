@@ -11,13 +11,14 @@ import { StatementSend } from "@/features/sales/components/StatementSend";
 import { StatementView } from "@/features/sales/components/StatementView";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : null);
 
 export default function StatementPage({ params, searchParams }: PageProps<"/[companyId]/sales/customers/[id]/statement">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="report" />}>
       <Statement params={params} searchParams={searchParams} />
     </Suspense>
   );

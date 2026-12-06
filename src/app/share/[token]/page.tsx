@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { BrandLoader } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
 import { PaperFrame, Stack } from "@/components/ui/layout";
-import { LoadingState } from "@/components/ui/states";
 import { PageHeader } from "@/components/ui/text";
 import { platformService } from "@/features/platform/service";
 import { SharedDocumentView } from "@/features/sales/components/SharedDocumentView";
@@ -25,9 +25,8 @@ export default function SharePage({ params, searchParams }: PageProps<"/share/[t
   );
 }
 
-async function Loading() {
-  const t = await getTranslations("share");
-  return <LoadingState>{t("loading")}</LoadingState>;
+function Loading() {
+  return <BrandLoader size="md" />;
 }
 
 // The token is a secret: it goes to the RPC only, never into a log or another link.

@@ -8,13 +8,14 @@ import { REPORT_TABS, SalesReports } from "@/features/sales/components/SalesRepo
 import { salesService } from "@/features/sales/service";
 import type { SummaryGroup } from "@/types/sales";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : undefined);
 
 export default function SalesReportsPage({ params, searchParams }: PageProps<"/[companyId]/sales/reports">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="report" />}>
       <Reports params={params} searchParams={searchParams} />
     </Suspense>
   );

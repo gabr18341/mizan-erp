@@ -7,10 +7,11 @@ import { WarehousesManager } from "@/features/platform/components/WarehousesMana
 import { platformService } from "@/features/platform/service";
 import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function WarehousesPage({ params, searchParams }: PageProps<"/[companyId]/inventory/warehouses">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Warehouses params={params} searchParams={searchParams} />
     </Suspense>
   );

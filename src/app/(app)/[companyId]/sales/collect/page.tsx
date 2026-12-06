@@ -7,10 +7,11 @@ import { CollectForm } from "@/features/sales/components/CollectForm";
 import { money } from "@/features/sales/components/format";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function CollectPage({ params, searchParams }: PageProps<"/[companyId]/sales/collect">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="form" />}>
       <Collect params={params} searchParams={searchParams} />
     </Suspense>
   );

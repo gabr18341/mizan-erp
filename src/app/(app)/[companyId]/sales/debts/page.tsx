@@ -7,10 +7,11 @@ import { PageHeader } from "@/components/ui/text";
 import { DebtsList } from "@/features/sales/components/DebtsList";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function DebtsPage({ params }: PageProps<"/[companyId]/sales/debts">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Debts params={params} />
     </Suspense>
   );

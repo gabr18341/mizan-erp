@@ -5,10 +5,11 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { JournalEditor } from "@/features/accounting/components/JournalEditor";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function NewJournalPage({ params }: PageProps<"/[companyId]/accounting/journals/new">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="form" />}>
       <NewJournal params={params} />
     </Suspense>
   );

@@ -6,9 +6,10 @@ import { OPENING_HISTORY_CAP } from "@/features/inventory/components/stock/stock
 import { stockService } from "@/features/inventory/service";
 import { getShell } from "../../shell-data";
 import { stockCtx } from "../stock-ctx";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/opening">) {
-  return <Suspense fallback={null}><Body params={params} searchParams={searchParams} /></Suspense>;
+  return <Suspense fallback={<RouteSkeleton variant="list" />}><Body params={params} searchParams={searchParams} /></Suspense>;
 }
 
 async function Body({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {

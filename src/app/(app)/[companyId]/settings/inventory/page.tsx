@@ -8,9 +8,10 @@ import { reasonAccountOptions } from "@/features/inventory/components/settings/s
 import { reportService, settingsService, stockService } from "@/features/inventory/service";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params }: PageProps<"/[companyId]/settings/inventory">) {
-  return <Suspense fallback={null}><Body params={params} /></Suspense>;
+  return <Suspense fallback={<RouteSkeleton variant="form" />}><Body params={params} /></Suspense>;
 }
 
 async function Body({ params }: { params: Promise<{ companyId: string }> }) {

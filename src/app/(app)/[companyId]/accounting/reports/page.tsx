@@ -1,15 +1,23 @@
 import { getTranslations } from "next-intl/server";
-import Link from "next/link";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { Card } from "@/components/ui/Card";
-import { Eyebrow } from "@/components/ui/Eyebrow";
+import type { IconName } from "@/components/ui/Icon";
+import { NavCard, NavCardGrid } from "@/components/ui/NavCard";
+import { Stack } from "@/components/ui/layout";
+import { PageHeader } from "@/components/ui/text";
 import { REPORT_KINDS } from "@/types/accounting";
+import type { ReportKind } from "@/types/accounting";
+
+const ICON: Record<ReportKind, IconName> = {
+  "trial-balance": "swap", "income-statement": "trend", "balance-sheet": "layers", "general-ledger": "book",
+  "cash-movement": "cash", tax: "percent", fx: "bank", interbranch: "store",
+};
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function ReportsPage({ params }: PageProps<"/[companyId]/accounting/reports">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="hub" />}>
       <Reports params={params} />
     </Suspense>
   );
@@ -21,20 +29,13 @@ async function Reports({ params }: { params: Promise<{ companyId: string }> }) {
   if (!shell?.can.reports) return <NoPermission />;
   const t = await getTranslations("accounting");
   return (
-    <div className="mz-stack mz-stack--lg">
-      <div>
-        <Eyebrow>{t("eyebrow")}</Eyebrow>
-        <h1 className="mz-h-page">{t("reports.title")}</h1>
-      </div>
-      <div className="mz-grid-2">
+    <Stack gap="lg">
+      <PageHeader eyebrow={t("eyebrow")} title={t("reports.title")} />
+      <NavCardGrid label={t("reports.title")}>
         {REPORT_KINDS.map((k) => (
-          <Card key={k}>
-            <h2 className="mz-h-feature">
-              <Link className="mz-link" href={`/${companyId}/accounting/reports/${k}`}>{t(`reports.kinds.${k}`)}</Link>
-            </h2>
-          </Card>
+          <NavCard key={k} href={`/${companyId}/accounting/reports/${k}`} icon={ICON[k]} title={t(`reports.kinds.${k}`)} />
         ))}
-      </div>
-    </div>
+      </NavCardGrid>
+    </Stack>
   );
 }

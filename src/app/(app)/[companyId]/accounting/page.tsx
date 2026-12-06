@@ -1,14 +1,16 @@
 import { getTranslations } from "next-intl/server";
-import Link from "next/link";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { Card } from "@/components/ui/Card";
-import { Eyebrow } from "@/components/ui/Eyebrow";
+import type { IconName } from "@/components/ui/Icon";
+import { NavCard, NavCardGrid } from "@/components/ui/NavCard";
+import { Stack } from "@/components/ui/layout";
+import { PageHeader } from "@/components/ui/text";
 import { getShell } from "../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function AccountingPage({ params }: PageProps<"/[companyId]/accounting">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="hub" />}>
       <Accounting params={params} />
     </Suspense>
   );
@@ -20,35 +22,24 @@ async function Accounting({ params }: { params: Promise<{ companyId: string }> }
   const can = shell?.can;
   // Links only mirror what the RPCs allow; each page checks again and the database decides.
   const sections = [
-    { key: "accounts", href: "accounts", allowed: can?.accounts },
-    { key: "journals", href: "journals", allowed: can?.journal },
-    { key: "vouchers", href: "vouchers", allowed: can?.vouchers },
-    { key: "cash", href: "cash", allowed: can?.accounts },
-    { key: "periods", href: "periods", allowed: can?.periods },
-    { key: "taxes", href: "taxes", allowed: can?.accountingSettings },
-    { key: "opening", href: "opening", allowed: can?.opening },
-    { key: "reports", href: "reports", allowed: can?.reports },
-  ].filter((s) => s.allowed);
+    { key: "accounts", href: "accounts", icon: "tree", allowed: can?.accounts },
+    { key: "journals", href: "journals", icon: "book", allowed: can?.journal },
+    { key: "vouchers", href: "vouchers", icon: "swap", allowed: can?.vouchers },
+    { key: "cash", href: "cash", icon: "bank", allowed: can?.accounts },
+    { key: "periods", href: "periods", icon: "calendar", allowed: can?.periods },
+    { key: "taxes", href: "taxes", icon: "percent", allowed: can?.accountingSettings },
+    { key: "opening", href: "opening", icon: "layers", allowed: can?.opening },
+    { key: "reports", href: "reports", icon: "chart", allowed: can?.reports },
+  ].filter((s) => s.allowed) as { key: string; href: string; icon: IconName }[];
   if (sections.length === 0) return <NoPermission />;
   return (
-    <div className="mz-stack mz-stack--lg">
-      <div>
-        <Eyebrow>{t("eyebrow")}</Eyebrow>
-        <h1 className="mz-h-page">{t("title")}</h1>
-        <p className="mz-body">{t("intro")}</p>
-      </div>
-      <div className="mz-grid-2">
-        {sections.map(({ key, href }) => (
-          <Card key={key}>
-            <h2 className="mz-h-feature">
-              <Link className="mz-link" href={`/${companyId}/accounting/${href}`}>
-                {t(`sections.${key}`)}
-              </Link>
-            </h2>
-            <p className="mz-body">{t(`sections.${key}Desc`)}</p>
-          </Card>
+    <Stack gap="lg">
+      <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
+      <NavCardGrid label={t("title")}>
+        {sections.map(({ key, href, icon }) => (
+          <NavCard key={key} href={`/${companyId}/accounting/${href}`} icon={icon} title={t(`sections.${key}`)} description={t(`sections.${key}Desc`)} />
         ))}
-      </div>
-    </div>
+      </NavCardGrid>
+    </Stack>
   );
 }

@@ -58,6 +58,23 @@ All take `label`, `hint?`, `error?` plus the normal input attributes. `FileInput
 localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }` (noValidate, stacked).
 `Button` (existing; same props and look) gained `pending` and `pendingLabel`: disabled, `aria-busy`, no double submit.
 
+## Cards, facts and waiting (`NavCard.tsx`, `FactGrid.tsx`, `KpiCard.tsx`, `Skeleton.tsx`, `BalanceLoader.tsx`, `Spinner.tsx`)
+- `NavCardGrid { label }` + `NavCard { href, icon, title, description?, badge? }`: a hub page's sections. The whole card is the link
+  (icon tile, title, one-line description, a forward chevron mirrored in RTL that turns into a spinner while the page loads).
+- `FactGrid { items: {label, value, icon?, hint?, tone?: "warn"|"good"}[], columns?: 2|3|4 }`: facts of a document or a customer as
+  a ruled grid of label / value cells (a `<dl>`) instead of a sentence. `DescriptionList` is the plain two-column form of the same idea.
+- `KpiCard { …, icon? }`: a dashboard figure; the icon sits in a tile beside the label. The figure shrinks with the card (container units).
+- `Button { icon?, pending?, pendingLabel? }`: `icon` before the label; `pending` shows a spinner (and `pendingLabel`), disables and marks
+  busy. A `Button href` shows a spinner while its navigation is on its way (`LinkPending`, client, `useLinkStatus`).
+- Skeletons: `Skeleton { width, height }`, `SkeletonText`, `SkeletonKpis`, `SkeletonNavCards`, `SkeletonTable`, `SkeletonForm`,
+  `SkeletonHeader`, `SkeletonGroup { label }` and `PageSkeleton { variant: "hub"|"list"|"detail"|"form"|"dashboard"|"report", label }`.
+  The group is one polite status; the shapes are hidden from assistive technology; the shimmer stops under reduced motion.
+  In a page: `<Suspense fallback={<RouteSkeleton variant="list" />}>` (`src/components/Loaders.tsx` adds the translated label).
+- `BalanceLoader { label, messages?, size?, fullPage? }`: the Mizan scale weighing (the beam tips ±7°, each pan follows its end), CSS only,
+  still under reduced motion; up to three messages take turns. Translated: `BrandLoader` (`src/components/Loaders.tsx`), used by the
+  company shell while it loads and by the public share page.
+- `Icon { name, size?: "sm"|"md"|"lg", flip? }`: line icons (decorative, aria-hidden); `flip` mirrors a directional icon in RTL.
+
 ## Data (`DataTable.tsx`, `List.tsx`, `Tree.tsx`, `Pagination.tsx`, `states.tsx`)
 - `DataTable<T> { columns, rows, rowKey, rowState?, rowAttrs?, cards? = true, dense?, label? }`. Columns are declared once:
   `{ key, header, kind?: "text"|"name"|"num"|"actions", mobileLabel?, rowHeader?, hidden?, cell, cellTestId?, cellTone? }`.

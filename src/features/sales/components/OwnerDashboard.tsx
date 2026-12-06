@@ -1,12 +1,12 @@
 import { getTranslations } from "next-intl/server";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { KpiCard, KpiGrid } from "@/components/ui/KpiCard";
-import { List, ListItem } from "@/components/ui/List";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { EmptyState } from "@/components/ui/states";
 import { Actions, Stack } from "@/components/ui/layout";
-import { Heading, PageHeader, Text } from "@/components/ui/text";
+import { Heading, PageHeader } from "@/components/ui/text";
 import type { OwnerDashboard as Data } from "@/types/sales";
 import { day, money } from "./format";
 
@@ -35,15 +35,15 @@ export async function OwnerDashboard({ companyId, companyName, data }: { company
 
       <KpiGrid label={t("kpiLabel")}>
         {data.sales_today !== undefined ? (
-          <KpiCard label={t("salesToday")} value={money(data.sales_today)} testId="kpi-sales-today" href={`${base}/sales/reports`}
+          <KpiCard label={t("salesToday")} value={money(data.sales_today)} icon="trend" testId="kpi-sales-today" href={`${base}/sales/reports`}
             hint={t("salesTodayHint", { count: data.invoices_today ?? 0 })} />
         ) : null}
         {data.receivables !== undefined ? (
-          <KpiCard label={t("debts")} value={money(sdg?.balance ?? 0)} testId="kpi-debts" href={`${base}/sales/debts`}
+          <KpiCard label={t("debts")} value={money(sdg?.balance ?? 0)} icon="wallet" testId="kpi-debts" href={`${base}/sales/debts`}
             tone={(sdg?.overdue ?? 0) > 0 ? "warn" : undefined}
             hint={<>{t("debtsHint", { count: sdg?.customers ?? 0, overdue: money(sdg?.overdue ?? 0) })}{usd ? ` · ${t("debtsUsd", { amount: money(usd.balance, "USD") })}` : ""}</>} />
         ) : null}
-        <KpiCard label={t("lowStock")} value={String(data.low_stock_count)} testId="kpi-low-stock" href={`${base}/inventory/reports/low-stock`}
+        <KpiCard label={t("lowStock")} value={String(data.low_stock_count)} icon="alert" testId="kpi-low-stock" href={`${base}/inventory/reports/low-stock`}
           tone={data.low_stock_count > 0 ? "warn" : undefined} hint={data.low_stock_count > 0 ? t("lowStockHint") : t("lowStockNone")} />
       </KpiGrid>
 
@@ -61,21 +61,21 @@ export async function OwnerDashboard({ companyId, companyName, data }: { company
       <Stack>
         <Heading>{t("quickTitle")}</Heading>
         <Actions>
-          <Button variant="primary" href={`${base}/sales/new`}>{t("quickSale")}</Button>
-          <Button href={`${base}/sales/collect`}>{t("quickCollect")}</Button>
-          <Button href={`${base}/expense`}>{t("quickExpense")}</Button>
-          <Button href={`${base}/inventory`}>{t("quickStock")}</Button>
+          <Button variant="primary" icon="plus" href={`${base}/sales/new`}>{t("quickSale")}</Button>
+          <Button icon="cash" href={`${base}/sales/collect`}>{t("quickCollect")}</Button>
+          <Button icon="wallet" href={`${base}/expense`}>{t("quickExpense")}</Button>
+          <Button icon="box" href={`${base}/inventory`}>{t("quickStock")}</Button>
         </Actions>
       </Stack>
 
       <KpiGrid label={t("more")}>
         {data.net_profit_month !== undefined ? (
-          <KpiCard label={t("profitMonth")} value={money(data.net_profit_month)} testId="kpi-profit-month"
+          <KpiCard label={t("profitMonth")} value={money(data.net_profit_month)} icon="chart" testId="kpi-profit-month"
             hint={data.profit_month ? t("profitDetail", { revenue: money(data.profit_month.revenue), expense: money(data.profit_month.expense) }) : undefined} />
         ) : null}
-        {data.cash_balances !== undefined ? <KpiCard label={t("cash")} value={money(data.cash_balances.total)} testId="kpi-cash" /> : null}
-        {data.payables !== undefined ? <KpiCard label={t("payables")} value={money(data.payables)} testId="kpi-payables" /> : null}
-        <KpiCard label={t("expiring")} value={String(data.expiring_count)} href={`${base}/inventory/reports/expiry`}
+        {data.cash_balances !== undefined ? <KpiCard label={t("cash")} value={money(data.cash_balances.total)} icon="cash" testId="kpi-cash" /> : null}
+        {data.payables !== undefined ? <KpiCard label={t("payables")} value={money(data.payables)} icon="bank" testId="kpi-payables" /> : null}
+        <KpiCard label={t("expiring")} value={String(data.expiring_count)} icon="clock" href={`${base}/inventory/reports/expiry`}
           tone={data.expiring_count > 0 ? "warn" : undefined} hint={t("expiringHint", { count: data.expiring_count })} />
       </KpiGrid>
 
@@ -91,20 +91,17 @@ export async function OwnerDashboard({ companyId, companyName, data }: { company
       ) : null}
 
       {data.recent !== undefined ? (
-        <Card>
-          <Stack>
-            <Heading>{t("recentTitle")}</Heading>
-            {data.recent.length === 0 ? <Text>{t("recentEmpty")}</Text> : (
-              <List>
-                {data.recent.map((r) => (
-                  <ListItem key={`${r.kind}:${r.id}`}>
-                    <Text as="span">{t(`kind.${r.kind}`)} <bdi dir="ltr">{r.number}</bdi> · <bdi>{r.party}</bdi> · <bdi dir="ltr">{money(r.amount, r.currency)}</bdi></Text>
-                  </ListItem>
-                ))}
-              </List>
-            )}
-          </Stack>
-        </Card>
+        <Stack>
+          <Heading>{t("recentTitle")}</Heading>
+          {data.recent.length === 0 ? <EmptyState>{t("recentEmpty")}</EmptyState> : (
+            <DataTable label={t("recentTitle")} rows={data.recent} rowKey={(r) => `${r.kind}:${r.id}`} columns={[
+              { key: "kind", header: t("recentKind"), kind: "name", cell: (r) => <StatusBadge tone="neutral">{t(`kind.${r.kind}`)}</StatusBadge> },
+              { key: "number", header: t("recentNumber"), cell: (r) => <bdi dir="ltr">{r.number}</bdi> },
+              { key: "party", header: t("recentParty"), cell: (r) => <bdi>{r.party}</bdi> },
+              { key: "amount", header: t("recentAmount"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.amount, r.currency)}</bdi> },
+            ]} />
+          )}
+        </Stack>
       ) : null}
     </Stack>
   );

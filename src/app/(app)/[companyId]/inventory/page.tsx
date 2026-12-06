@@ -1,16 +1,18 @@
 import { getTranslations } from "next-intl/server";
-import Link from "next/link";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { Card } from "@/components/ui/Card";
-import { Eyebrow } from "@/components/ui/Eyebrow";
+import type { IconName } from "@/components/ui/Icon";
+import { NavCard, NavCardGrid } from "@/components/ui/NavCard";
+import { Stack } from "@/components/ui/layout";
+import { PageHeader } from "@/components/ui/text";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { getShell } from "../shell-data";
 import { canOpen } from "./stock-ctx";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function InventoryPage({ params, searchParams }: PageProps<"/[companyId]/inventory">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="hub" />}>
       <Inventory params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -21,7 +23,7 @@ async function Inventory({ params, searchParams }: { params: Promise<{ companyId
   const [t, shell] = await Promise.all([getTranslations("inventory"), getShell(companyId)]);
   // Links only mirror what the RPCs allow; each page checks again and the database decides.
   if (!shell?.can.inventory) return <NoPermission />;
-  const sections = [
+  const sections: { key: string; href: string }[] = [
     { key: "items", href: "items" },
     { key: "categories", href: "categories" },
     { key: "units", href: "units" },
@@ -41,22 +43,20 @@ async function Inventory({ params, searchParams }: { params: Promise<{ companyId
     { key: "settings", href: `/${companyId}/settings/inventory` },
   ];
   return (
-    <div className="mz-stack mz-stack--lg">
-      <div>
-        <Eyebrow>{t("eyebrow")}</Eyebrow>
-        <h1 className="mz-h-page">{t("title")}</h1>
-        <p className="mz-body">{t("intro")}</p>
-      </div>
-      <div className="mz-grid-2">
+    <Stack gap="lg">
+      <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
+      <NavCardGrid label={t("title")}>
         {sections.map(({ key, href }) => (
-          <Card key={key}>
-            <h2 className="mz-h-feature">
-              <Link className="mz-link" href={hrefWithBranch(href.startsWith("/") ? href : `/${companyId}/inventory/${href}`, currentBranchId(sp, shell.branches))}>{t(`sections.${key}`)}</Link>
-            </h2>
-            <p className="mz-body">{t(`sections.${key}Desc`)}</p>
-          </Card>
+          <NavCard key={key} icon={ICON[key] ?? "box"} title={t(`sections.${key}`)} description={t(`sections.${key}Desc`)}
+            href={hrefWithBranch(href.startsWith("/") ? href : `/${companyId}/inventory/${href}`, currentBranchId(sp, shell.branches))} />
         ))}
-      </div>
-    </div>
+      </NavCardGrid>
+    </Stack>
   );
 }
+
+const ICON: Record<string, IconName> = {
+  items: "box", categories: "folder", units: "ruler", priceLists: "tag", labels: "barcode", import: "upload", transfers: "truck",
+  writeOffs: "trash", issueVouchers: "fileOut", receiptVouchers: "fileIn", counts: "clipboard", opening: "layers",
+  warehouses: "warehouse", reports: "chart", settings: "settings",
+};

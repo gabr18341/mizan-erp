@@ -4,9 +4,10 @@ import { NoPermission } from "@/components/NoPermission";
 import { CountDocView } from "@/features/inventory/components/stock/views-counts";
 import { inventoryService, stockService } from "@/features/inventory/service";
 import { isUuid, stockCtx } from "../../stock-ctx";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/counts/[id]">) {
-  return <Suspense fallback={null}><Body params={params} searchParams={searchParams} /></Suspense>;
+  return <Suspense fallback={<RouteSkeleton variant="detail" />}><Body params={params} searchParams={searchParams} /></Suspense>;
 }
 
 async function Body({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {

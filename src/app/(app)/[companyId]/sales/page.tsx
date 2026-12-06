@@ -1,16 +1,17 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { Button } from "@/components/ui/Button";
-import { Actions, Stack } from "@/components/ui/layout";
+import { NavCard, NavCardGrid } from "@/components/ui/NavCard";
+import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { InvoiceList } from "@/features/sales/components/InvoiceList";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function SalesPage({ params }: PageProps<"/[companyId]/sales">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="hub" />}>
       <Sales params={params} />
     </Suspense>
   );
@@ -26,12 +27,13 @@ async function Sales({ params }: { params: Promise<{ companyId: string }> }) {
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
-      <Actions>
-        {can.salesCreate ? <Button variant="primary" href={`${base}/new`}>{t("hub.newSale")}</Button> : null}
-        {can.customersView ? <Button href={`${base}/debts`}>{t("hub.debts")}</Button> : null}
-        {can.receiptPost ? <Button href={`${base}/collect`}>{t("hub.collect")}</Button> : null}
-        {can.salesPost || can.reports ? <Button href={`${base}/reports`}>{t("hub.reports")}</Button> : null}
-      </Actions>
+      <NavCardGrid label={t("title")}>
+        {can.salesCreate ? <NavCard href={`${base}/new`} icon="plus" title={t("hub.newSale")} description={t("hub.newSaleDesc")} /> : null}
+        {can.salesCreate || can.salesPost ? <NavCard href={`${base}/invoices`} icon="receipt" title={t("hub.invoices")} description={t("hub.invoicesDesc")} /> : null}
+        {can.customersView ? <NavCard href={`${base}/debts`} icon="wallet" title={t("hub.debts")} description={t("hub.debtsDesc")} /> : null}
+        {can.receiptPost ? <NavCard href={`${base}/collect`} icon="cash" title={t("hub.collect")} description={t("hub.collectDesc")} /> : null}
+        {can.salesPost || can.reports ? <NavCard href={`${base}/reports`} icon="chart" title={t("hub.reports")} description={t("hub.reportsDesc")} /> : null}
+      </NavCardGrid>
       {can.salesCreate || can.salesPost ? <InvoiceList companyId={companyId} rows={recent} /> : null}
     </Stack>
   );

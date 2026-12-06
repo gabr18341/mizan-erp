@@ -6,10 +6,11 @@ import { PageHeader } from "@/components/ui/text";
 import { SaleForm } from "@/features/sales/components/SaleForm";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function NewSalePage({ params }: PageProps<"/[companyId]/sales/new">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="form" />}>
       <NewSale params={params} />
     </Suspense>
   );

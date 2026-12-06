@@ -5,10 +5,11 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { BranchesManager } from "@/features/platform/components/BranchesManager";
 import { platformService } from "@/features/platform/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function BranchesPage({ params }: PageProps<"/[companyId]/settings/branches">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Branches params={params} />
     </Suspense>
   );

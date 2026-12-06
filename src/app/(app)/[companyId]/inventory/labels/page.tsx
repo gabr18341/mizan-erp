@@ -7,10 +7,11 @@ import { LabelsPrint } from "@/features/inventory/components/LabelsPrint";
 import { inventoryService } from "@/features/inventory/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/labels">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="form" />}>
       <Body params={params} searchParams={searchParams} />
     </Suspense>
   );

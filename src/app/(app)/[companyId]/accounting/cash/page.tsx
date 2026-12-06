@@ -5,10 +5,11 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { CashAccountsManager } from "@/features/accounting/components/CashAccountsManager";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function CashPage({ params }: PageProps<"/[companyId]/accounting/cash">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Cash params={params} />
     </Suspense>
   );

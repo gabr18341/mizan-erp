@@ -15,10 +15,8 @@ const PINNED = new Set([
   "src/app/(app)/[companyId]/accounting/journals/new/page.tsx",
   "src/app/(app)/[companyId]/accounting/journals/page.tsx",
   "src/app/(app)/[companyId]/accounting/opening/page.tsx",
-  "src/app/(app)/[companyId]/accounting/page.tsx",
   "src/app/(app)/[companyId]/accounting/periods/page.tsx",
   "src/app/(app)/[companyId]/accounting/reports/[report]/page.tsx",
-  "src/app/(app)/[companyId]/accounting/reports/page.tsx",
   "src/app/(app)/[companyId]/accounting/taxes/page.tsx",
   "src/app/(app)/[companyId]/accounting/vouchers/page.tsx",
   "src/app/(app)/[companyId]/expense/page.tsx",
@@ -27,12 +25,10 @@ const PINNED = new Set([
   "src/app/(app)/[companyId]/inventory/items/import/page.tsx",
   "src/app/(app)/[companyId]/inventory/items/new/page.tsx",
   "src/app/(app)/[companyId]/inventory/items/page.tsx",
-  "src/app/(app)/[companyId]/inventory/page.tsx",
   "src/app/(app)/[companyId]/inventory/price-lists/page.tsx",
   "src/app/(app)/[companyId]/inventory/units/page.tsx",
   "src/app/(app)/[companyId]/settings/branches/page.tsx",
   "src/app/(app)/[companyId]/settings/members/page.tsx",
-  "src/app/(app)/[companyId]/settings/page.tsx",
   "src/app/(app)/[companyId]/settings/terminals/page.tsx",
   "src/app/(auth)/check-email/page.tsx",
   "src/app/(auth)/forgot-password/page.tsx",
@@ -103,8 +99,8 @@ const PINNED = new Set([
   "src/features/platform/components/SignupForm.tsx",
   "src/features/platform/components/TerminalsList.tsx",
 ]);
-const PINNED_COUNT = 94;
-const PINNED_SHA256 = "400706df4e67fb5792823b10b7c1fe53318924f49419a7f7b1628483ebd5f80b";
+const PINNED_COUNT = 90;
+const PINNED_SHA256 = "5aa07b8d808c33f5583dd9e3745312e4bd88f5946ebab56b3316ef3bfc1bca7c";
 const allowlist: string[] = JSON.parse(readFileSync("eslint-legacy-ui-files.json", "utf8"));
 
 describe("shared-component lint rule: legacy allowlist", () => {
@@ -113,7 +109,7 @@ describe("shared-component lint rule: legacy allowlist", () => {
     expect(allowlist.length).toBeLessThanOrEqual(PINNED_COUNT);
     expect(new Set(allowlist).size).toBe(allowlist.length);
   });
-  it("the pinned list itself is the exact sorted 94 entries it was when the rule was introduced (editing it means changing the count and the hash too)", () => {
+  it("the pinned list itself is the exact sorted PINNED_COUNT entries (94 when the rule was introduced, 90 after the hub pages moved onto NavCard) (editing it means changing the count and the hash too)", () => {
     const sorted = [...PINNED].sort();
     expect(PINNED.size).toBe(PINNED_COUNT);
     expect(createHash("sha256").update(sorted.join("\n")).digest("hex")).toBe(PINNED_SHA256);

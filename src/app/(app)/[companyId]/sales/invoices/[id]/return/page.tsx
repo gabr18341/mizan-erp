@@ -7,10 +7,11 @@ import { PageHeader } from "@/components/ui/text";
 import { ReturnForm } from "@/features/sales/components/ReturnForm";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function ReturnPage({ params }: PageProps<"/[companyId]/sales/invoices/[id]/return">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="form" />}>
       <Return params={params} />
     </Suspense>
   );

@@ -2,10 +2,11 @@ import { Suspense } from "react";
 import { OwnerDashboard } from "@/features/sales/components/OwnerDashboard";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "./shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function DashboardPage({ params }: PageProps<"/[companyId]">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="dashboard" />}>
       <Dashboard params={params} />
     </Suspense>
   );

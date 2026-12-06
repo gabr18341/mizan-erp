@@ -6,10 +6,11 @@ import { PageHeader } from "@/components/ui/text";
 import { InvoiceList } from "@/features/sales/components/InvoiceList";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function InvoicesPage({ params }: PageProps<"/[companyId]/sales/invoices">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Invoices params={params} />
     </Suspense>
   );

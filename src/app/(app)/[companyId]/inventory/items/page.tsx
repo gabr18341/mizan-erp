@@ -7,13 +7,14 @@ import { ItemsList } from "@/features/inventory/components/ItemsList";
 import { inventoryService } from "@/features/inventory/service";
 import type { ItemCursor, ItemFilters } from "@/types/inventory";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 const cursorSchema = z.object({ name: z.string().max(300), id: z.uuid() });
 const KINDS = ["stock", "service"] as const;
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/items">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Body params={params} searchParams={searchParams} />
     </Suspense>
   );

@@ -8,10 +8,11 @@ import { ItemForm } from "@/features/inventory/components/ItemForm";
 import { nameOf } from "@/features/inventory/components/format";
 import { inventoryService } from "@/features/inventory/service";
 import { getShell } from "../../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/items/[id]">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="form" />}>
       <Body params={params} searchParams={searchParams} />
     </Suspense>
   );

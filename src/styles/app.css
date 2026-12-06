@@ -488,3 +488,137 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-kpi__hint { font-size: 0.875rem; color: var(--muted); }
 @media (min-width: 640px) { .mz-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: no-preference) { .mz-kpi--link { transition: border-color 150ms ease-out; } }
+
+/* ---------------------------------------------------------------- icon sizes, spinner (components/ui/Icon.tsx, Spinner.tsx) */
+.mz-icon--sm { width: 16px; height: 16px; flex: none; }
+.mz-icon--lg { width: 28px; height: 28px; flex: none; }
+[dir="rtl"] .mz-icon--flip { transform: scaleX(-1); }
+.mz-spinner { display: inline-block; flex: none; width: 20px; height: 20px; border-radius: var(--radius-pill);
+  border: 2px solid currentColor; border-inline-end-color: transparent; opacity: 0.85; animation: mz-spin 700ms linear infinite; }
+.mz-spinner--sm { width: 16px; height: 16px; }
+.mz-btn .mz-spinner, .mz-btn .mz-icon--sm { margin-inline-end: var(--space-2); }
+@keyframes mz-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .mz-spinner { animation: mz-spinner-pulse 1.2s ease-in-out infinite; } }
+@keyframes mz-spinner-pulse { 50% { opacity: 0.35; } }
+
+/* ---------------------------------------------------------------- hub cards (components/ui/NavCard.tsx) */
+.mz-navcards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.mz-navcard { display: flex; align-items: center; gap: var(--space-4); min-height: 76px; padding: var(--space-4);
+  background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius-lg); color: var(--ink); text-decoration: none; }
+.mz-navcard__icon { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--radius-lg);
+  background: var(--ice); color: var(--nile); }
+.mz-navcard__icon .mz-icon { width: 24px; height: 24px; }
+.mz-navcard__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mz-navcard__title { font-family: var(--font-display); font-weight: 500; font-size: 1.0625rem; line-height: 1.45; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.mz-navcard__desc { font-size: 0.875rem; line-height: 1.55; color: var(--muted); }
+.mz-navcard__badge { font-family: var(--font-sans); font-size: 12px; font-weight: 500; color: var(--gold-ink); background: var(--sand); padding: 0 6px; border-radius: var(--radius-sm); }
+.mz-navcard__go { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--edge); }
+.mz-navcard:hover { border-color: var(--nile-link); }
+.mz-navcard:hover .mz-navcard__icon { background: var(--nile); color: var(--on-nile); }
+.mz-navcard:hover .mz-navcard__go { color: var(--nile); }
+.mz-navcard:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-navcard:active { background: var(--ice); }
+@media (min-width: 640px) { .mz-navcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .mz-navcards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: no-preference) {
+  .mz-navcard, .mz-navcard__icon, .mz-navcard__go { transition: border-color 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out; }
+}
+
+/* ---------------------------------------------------------------- facts grid (components/ui/FactGrid.tsx) */
+.mz-facts { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; border: 1px solid var(--rule); border-radius: var(--radius-lg);
+  background: var(--paper); overflow: hidden; }
+.mz-fact { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4); min-width: 0;
+  border-block-end: 1px solid var(--rule); }
+.mz-fact__label { display: flex; align-items: center; gap: var(--space-2); font-size: 0.8125rem; font-weight: 500; color: var(--muted); }
+.mz-fact__value { margin: 0; font-size: 1.0625rem; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mz-fact__hint { margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.mz-fact--warn .mz-fact__value { color: var(--gold-ink); }
+.mz-fact--good .mz-fact__value { color: var(--nile-link); }
+@media (min-width: 640px) {
+  .mz-facts--2, .mz-facts--3, .mz-facts--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mz-facts .mz-fact { border-inline-end: 1px solid var(--rule); margin-inline-end: -1px; margin-block-end: -1px; }
+}
+@media (min-width: 960px) {
+  .mz-facts--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mz-facts--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* ---------------------------------------------------------------- dashboard figures with an icon (KpiCard icon) */
+.mz-kpi__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.mz-kpi__icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-lg); background: var(--ice); color: var(--nile); }
+.mz-kpi--warn .mz-kpi__icon { background: var(--sand); color: var(--gold-ink); }
+
+/* ---------------------------------------------------------------- skeletons (components/ui/Skeleton.tsx) */
+.mz-skel { display: block; border-radius: var(--radius-md); background: linear-gradient(90deg, var(--rule) 0%, #f1ebe1 45%, var(--rule) 90%);
+  background-size: 300% 100%; animation: mz-skel-shimmer 1.4s ease-in-out infinite; }
+[dir="rtl"] .mz-skel { animation-direction: reverse; }
+.mz-skel--h-text { height: 12px; }
+.mz-skel--h-title { height: 22px; }
+.mz-skel--h-figure { height: 34px; }
+.mz-skel--h-field { height: 44px; }
+.mz-skel--h-block { height: 120px; }
+.mz-skel--h-icon { height: 36px; max-width: 36px; }
+.mz-skel--w-full { width: 100%; } .mz-skel--w-3-4 { width: 75%; } .mz-skel--w-2-3 { width: 66%; }
+.mz-skel--w-1-2 { width: 50%; } .mz-skel--w-1-3 { width: 33%; } .mz-skel--w-1-4 { width: 25%; }
+.mz-skel-lines { display: flex; flex-direction: column; gap: var(--space-2); }
+.mz-skel-group__body { display: flex; flex-direction: column; gap: var(--space-6); }
+.mz-skel-header { display: flex; flex-direction: column; gap: var(--space-3); }
+.mz-skel-table { display: flex; flex-direction: column; }
+.mz-skel-table__row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-4); align-items: center;
+  padding: var(--space-3) 0; border-block-end: 1px solid var(--rule); }
+.mz-skel-table__row--head .mz-skel { height: 10px; opacity: 0.7; }
+.mz-skel-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.mz-skel-form__field { display: flex; flex-direction: column; gap: var(--space-2); }
+.mz-navcard--skel { pointer-events: none; }
+.mz-navcard--skel .mz-navcard__icon { background: var(--rule); }
+.mz-navcard--skel .mz-navcard__text { gap: var(--space-2); }
+.mz-kpi--skel { gap: var(--space-3); }
+@keyframes mz-skel-shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .mz-skel { animation: none; background: var(--rule); } }
+
+/* ---------------------------------------------------------------- the balancing scale (components/ui/BalanceLoader.tsx) */
+.mz-balance-page { min-height: 70dvh; display: grid; place-items: center; padding: var(--space-8) var(--space-4); }
+.mz-balance { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); text-align: center; color: var(--ink); }
+.mz-balance__svg { width: 120px; height: auto; overflow: visible; }
+.mz-balance--sm .mz-balance__svg { width: 56px; }
+.mz-balance--lg .mz-balance__svg { width: 168px; }
+.mz-balance__line { fill: none; stroke: var(--gold); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.mz-balance__dot { fill: var(--gold); }
+.mz-balance__label { font-family: var(--font-display); font-weight: 500; font-size: 1.125rem; }
+.mz-balance--sm .mz-balance__label { font-size: 0.9375rem; }
+.mz-balance__msgs { display: grid; min-height: 1.6em; font-size: 0.9375rem; color: var(--muted); }
+.mz-balance__msg { grid-area: 1 / 1; opacity: 0; }
+.mz-balance__msgs--1 .mz-balance__msg { opacity: 1; }
+/* the beam turns about its middle; each pan follows its end up or down (pans hang straight, so they move, not turn) */
+/* The beam turns on its pivot (60,40); each pan's apex stays on its beam end: 38 x sin(8deg) = 5.3 units. */
+.mz-balance__beam { transform-box: view-box; transform-origin: 60px 40px; }
+@media (prefers-reduced-motion: no-preference) {
+  .mz-balance__beam { animation: mz-balance-beam 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+  .mz-balance__pan--start { animation: mz-balance-start 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+  .mz-balance__pan--end { animation: mz-balance-end 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+  .mz-balance__dot { transform-box: fill-box; transform-origin: 50% 50%; animation: mz-balance-dot 2.4s ease-in-out infinite; }
+  .mz-balance__msgs--2 .mz-balance__msg { animation: mz-balance-msg2 4.8s ease-in-out infinite; }
+  .mz-balance__msgs--2 .mz-balance__msg:nth-child(2) { animation-delay: 2.4s; }
+  .mz-balance__msgs--3 .mz-balance__msg { animation: mz-balance-msg3 7.2s ease-in-out infinite; }
+  .mz-balance__msgs--3 .mz-balance__msg:nth-child(2) { animation-delay: 2.4s; }
+  .mz-balance__msgs--3 .mz-balance__msg:nth-child(3) { animation-delay: 4.8s; }
+}
+@media (prefers-reduced-motion: reduce) { .mz-balance__msg:first-child { opacity: 1; } }
+/* ±7° on a 303-unit beam moves each end ~18 units: the pans go the same way, and the beam comes to rest level before it tips back */
+@keyframes mz-balance-beam { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-8deg); } 50% { transform: rotate(0deg); } 75% { transform: rotate(8deg); } }
+@keyframes mz-balance-start { 0%, 100% { transform: translateY(0); } 25% { transform: translateY(5.3px); } 50% { transform: translateY(0); } 75% { transform: translateY(-5.3px); } }
+@keyframes mz-balance-end { 0%, 100% { transform: translateY(0); } 25% { transform: translateY(-5.3px); } 50% { transform: translateY(0); } 75% { transform: translateY(5.3px); } }
+@keyframes mz-balance-dot { 0%, 50%, 100% { transform: scale(1); } 25%, 75% { transform: scale(0.8); } }
+@keyframes mz-balance-msg2 { 0% { opacity: 0; } 8%, 46% { opacity: 1; } 54%, 100% { opacity: 0; } }
+@keyframes mz-balance-msg3 { 0% { opacity: 0; } 5%, 30% { opacity: 1; } 36%, 100% { opacity: 0; } }
+
+/* ---------------------------------------------------------------- description list: ruled label / value rows (components/ui/List.tsx) */
+.mz-dl { margin: 0; display: flex; flex-direction: column; }
+.mz-dl__row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-4); align-items: baseline;
+  padding: var(--space-2) 0; border-block-end: 1px dashed var(--rule); min-width: 0; }
+.mz-dl__row:last-child { border-block-end: 0; }
+.mz-dl__term { font-size: 0.875rem; font-weight: 500; color: var(--muted); }
+.mz-dl__value { margin: 0; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+/* the figure follows the card's own width (a 1,250,000.00 stays on one line in a third of the page) */
+.mz-kpi { container-type: inline-size; }
+.mz-kpi__value { font-size: clamp(1.25rem, 13cqi, 2.25rem); white-space: nowrap; overflow-wrap: normal; }
