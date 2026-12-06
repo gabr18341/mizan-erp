@@ -2501,5 +2501,55 @@
       "printedAt": "Printed {when}",
       "scope": "Scope: {scope}"
     }
+  },
+  "share": {
+    "metaTitle": "Shared document",
+    "kind": {
+      "sales_invoice": "Sales invoice",
+      "sales_return": "Sales return",
+      "customer_receipt": "Receipt"
+    },
+    "cancelled": "Cancelled",
+    "cancelledNotice": "This document was cancelled after it was issued and is no longer valid.",
+    "date": "Date",
+    "dueDate": "Due date",
+    "customer": "Customer",
+    "originalInvoice": "For invoice",
+    "method": "Payment method",
+    "reference": "Reference",
+    "notes": "Notes",
+    "linesLabel": "Document items",
+    "item": "Item",
+    "qty": "Qty",
+    "price": "Price",
+    "discount": "Discount",
+    "tax": "Tax",
+    "lineTotal": "Total",
+    "totalsLabel": "Totals",
+    "subtotal": "Subtotal",
+    "total": "Total",
+    "paid": "Paid",
+    "balanceDue": "Balance due",
+    "change": "Change given",
+    "cashRefund": "Refunded in cash",
+    "balanceCredit": "Credited to the account",
+    "paymentsLabel": "Payments",
+    "amount": "Amount",
+    "methods": {
+      "cash": "Cash",
+      "bank": "Bank transfer",
+      "credit": "On account",
+      "cash_usd": "Cash in dollars"
+    },
+    "allocationsLabel": "Invoices it settled",
+    "invoice": "Invoice",
+    "onAccount": "Not applied to an invoice: a credit on the account",
+    "print": "Print or save as PDF",
+    "issuedBy": "Issued with Mizan — accounting and point of sale",
+    "notFoundTitle": "This link is not valid",
+    "notFound": "It may have been revoked or have expired. Ask the shop for a new link.",
+    "rateLimited": "This link was opened too many times in a short while — try again in a minute.",
+    "failed": "The document cannot be shown right now — try again shortly.",
+    "loading": "Opening the document…"
   }
 }

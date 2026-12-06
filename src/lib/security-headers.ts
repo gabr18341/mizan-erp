@@ -19,6 +19,15 @@ export const SECURITY_HEADERS: Header[] = [
  */
 export const INVITE_HEADERS: Header[] = [{ key: "Referrer-Policy", value: "same-origin" }];
 
+/**
+ * Public share links (/share/[token], WhatsApp): the token in the path is the whole secret. The page only reads (no form, no Server
+ * Action), so `no-referrer` is safe here and sends nothing onward; search engines must not index a customer's invoice.
+ */
+export const SHARE_HEADERS: Header[] = [
+  { key: "Referrer-Policy", value: "no-referrer" },
+  { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+];
+
 /** Emailed-link pages: see INVITE_HEADERS. */
 const AUTH_LINK_SOURCES = ["/auth/:path*"];
 
@@ -27,6 +36,7 @@ export function securityHeaders(): { source: string; headers: Header[] }[] {
   return [
     { source: "/:path*", headers: SECURITY_HEADERS },
     { source: "/invite/:path*", headers: INVITE_HEADERS },
+    { source: "/share/:path*", headers: SHARE_HEADERS },
     ...AUTH_LINK_SOURCES.map((source) => ({ source, headers: INVITE_HEADERS })),
   ];
 }

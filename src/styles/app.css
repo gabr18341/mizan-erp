@@ -427,3 +427,16 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   html.mz-print-report .mz-table--cards td { display: table-cell; padding: 3px 6px; border-block-end: 1px solid #999; }
   html.mz-print-report .mz-table--cards td[data-label]::before { content: none; }
 }
+
+/* ---- PaperFrame (T004 Task 5): one document on its own page, A4-wide (210mm), the public share link ---- */
+.mz-paper { min-height: 100dvh; background: var(--ground); padding: var(--space-6) var(--space-4); }
+.mz-paper__sheet { max-width: 210mm; margin-inline: auto; background: var(--paper); border: 1px solid var(--rule);
+  border-radius: var(--radius-lg); padding: var(--space-8) var(--space-6); }
+@media (max-width: 600px) {
+  .mz-paper { padding: 0; }
+  .mz-paper__sheet { border: 0; border-radius: 0; padding: var(--space-6) var(--space-4); }
+}
+@media print {
+  .mz-paper { min-height: 0; background: none; padding: 0; }
+  .mz-paper__sheet { max-width: none; border: 0; border-radius: 0; padding: 0; }
+}

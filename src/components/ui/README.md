@@ -28,6 +28,7 @@ All components are RTL-correct (logical CSS properties), keep 44 px touch target
 | `FilterBar` | | filter controls in an auto-fit grid |
 | `StickyBar` | | save bar kept in view above the bottom nav |
 | `NoPrint` / `PrintPreview` | | hide on paper / scaled on-screen preview of a print layout |
+| `PaperFrame` | | a page that is one printable document without the app shell (the public share link): A4-wide sheet, plain on paper |
 | `PrintOnly` | | shown on paper only (a report's print header); hidden on screen (`mz-print-only`) |
 
 ```tsx

@@ -1,0 +1,58 @@
+// The answer of public_document_view (migration 20270112000005, decision F): one document, no id of any kind, no cost.
+// Amounts are JSON numbers from numeric columns (2 decimals; qty up to 6, unit_price 4); format them through their string form.
+
+export type Currency = "SDG" | "USD";
+export type SharedDocType = "sales_invoice" | "sales_return" | "customer_receipt";
+export type SharedStatus = "posted" | "cancelled";
+
+export type SharedLine = {
+  line_no: number;
+  item_name_ar: string;
+  item_name_en: string | null;
+  unit_name_ar: string;
+  unit_name_en: string | null;
+  qty: number;
+  unit_price: number;
+  discount: number;
+  tax_amount: number;
+  line_total: number;
+};
+
+export type SharedPayment = { method: "cash" | "bank" | "credit" | "cash_usd"; currency: Currency; amount: number; change_amount: number };
+
+type Common = {
+  company: { name: string };
+  branch: { name_ar: string; name_en: string | null; address: string | null; phone: string | null } | null;
+  customer: { name: string } | null;
+};
+
+export type SharedInvoice = Common & {
+  type: "sales_invoice";
+  document: {
+    number: string; date: string; due_date: string | null; status: SharedStatus; currency: Currency;
+    subtotal: number; discount_total: number; tax_total: number; total: number;
+    paid_amount: number; balance_due: number; change_amount: number; notes: string | null;
+  };
+  lines: SharedLine[];
+  payments: SharedPayment[];
+};
+
+export type SharedReturn = Common & {
+  type: "sales_return";
+  document: {
+    number: string; date: string; status: SharedStatus; original_number: string | null; currency: Currency;
+    subtotal: number; discount_total: number; tax_total: number; total: number;
+    cash_refund: number; balance_credit: number; notes: string | null;
+  };
+  lines: SharedLine[];
+  payments: SharedPayment[];
+};
+
+export type SharedReceipt = Common & {
+  type: "customer_receipt";
+  document: { number: string; date: string; status: SharedStatus; currency: Currency; amount: number; method: "cash" | "bank"; reference: string | null };
+  lines: [];
+  allocations: { number: string; currency: Currency; amount: number }[];
+};
+
+export type SharedDocument = SharedInvoice | SharedReturn | SharedReceipt;

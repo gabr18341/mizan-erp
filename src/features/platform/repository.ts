@@ -1,5 +1,6 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { createAnonClient } from "@/lib/supabase/anon";
 import { createServerClient } from "@/lib/supabase/server";
 import { recoveryGate } from "@/lib/actions/auth-recovery";
 import { mapAuthError } from "@/lib/actions/auth-errors";
@@ -20,6 +21,7 @@ import type {
   TerminalStatus,
   WarehouseRow,
 } from "@/types/platform";
+import type { SharedDocument } from "@/types/share";
 
 /** The document an approval token is bound to: type, id (uuid) and an optional reason; no other key, 1 KB at most (TRD 03 §1). */
 export type ApprovalContext = { type: string; id: string; reason?: string };
@@ -398,6 +400,22 @@ export const platformRepo = {
         maxUsers: c.max_users == null ? null : Number(c.max_users),
       })),
     );
+  },
+
+  /**
+   * The document of a public share link (/share/[token]): RPC public_document_view through the SESSION-LESS client (anon is the only
+   * role that may execute it), so a visitor's own session never widens what the link shows. NOT_FOUND (unknown, revoked, expired) and
+   * RATE_LIMITED come back as codes; the token is never logged.
+   */
+  async publicDocumentView(token: string): Promise<ActionResult<SharedDocument>> {
+    const db = createAnonClient();
+    const { data, error, status } = await db.rpc("public_document_view", { p_token: token });
+    if (error) {
+      const mapped = toActionError({ ...error, status });
+      if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
+      return fail(mapped.code, mapped.detail);
+    }
+    return ok(data as unknown as SharedDocument);
   },
 };
 

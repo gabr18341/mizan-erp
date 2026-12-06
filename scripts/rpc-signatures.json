@@ -276,6 +276,12 @@
     "security_definer": true
   },
   {
+    "name": "public_document_view",
+    "args": "p_token text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_ar_aging",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -434,6 +440,18 @@
   {
     "name": "scale_barcode_parse",
     "args": "p_company_id uuid, p_barcode text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "share_link_create",
+    "args": "p_company_id uuid, p_doc_type text, p_doc_id uuid",
+    "returns": "text",
+    "security_definer": true
+  },
+  {
+    "name": "share_link_revoke",
+    "args": "p_company_id uuid, p_doc_type text, p_doc_id uuid",
     "returns": "jsonb",
     "security_definer": true
   },

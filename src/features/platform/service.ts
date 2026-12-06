@@ -54,6 +54,8 @@ export function makePlatformService(repo: PlatformRepo) {
           : null;
       return { ...data, trialDaysLeft };
     },
+    /** The document behind a public share link (TRD 08 §4): pass-through, the token alone decides (no session is used). */
+    publicDocument: (token: string) => repo.publicDocumentView(token),
     listBranches: (companyId: string) => repo.listBranches(companyId),
     listWarehouses: (companyId: string) => repo.listWarehouses(companyId),
     listMembers: (companyId: string) => repo.listMembers(companyId),

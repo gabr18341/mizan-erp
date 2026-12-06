@@ -30,6 +30,12 @@ describe("security headers", () => {
     expect(rules.findIndex((r) => r.source === "/auth/:path*")).toBeGreaterThan(rules.findIndex((r) => r.source === "/:path*"));
   });
 
+  it("share links send no referrer at all and are not indexed: the token in the path is the whole secret", () => {
+    expect(value(rules, "/share/:path*", "Referrer-Policy")).toBe("no-referrer");
+    expect(value(rules, "/share/:path*", "X-Robots-Tag")).toBe("noindex, nofollow, noarchive");
+    expect(rules.findIndex((r) => r.source === "/share/:path*")).toBeGreaterThan(rules.findIndex((r) => r.source === "/:path*"));
+  });
+
   it("never uses no-referrer on a route that POSTs (it makes the browser send Origin: null, which the same-origin checks refuse)", () => {
     // /auth/* hosts the confirm form POST; /invite/* hosts the accept Server Action. Every rule that can match them is checked.
     const matches = (source: string) => ["/auth/verify", "/invite/x"].some((path) => new RegExp(`^${source.replace(/:path\*/, ".*")}$`).test(path));

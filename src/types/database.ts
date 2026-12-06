@@ -2335,6 +2335,9 @@ isOneToOne: false
 "price_list_upsert":
 { Args: { "p_company_id": string,"p_price_list": Json }; Returns: Json
                            },
+"public_document_view":
+{ Args: { "p_token": string }; Returns: Json
+                           },
 "report_ar_aging":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
@@ -2415,6 +2418,12 @@ isOneToOne: false
                            },
 "scale_barcode_parse":
 { Args: { "p_barcode": string,"p_company_id": string }; Returns: Json
+                           },
+"share_link_create":
+{ Args: { "p_company_id": string,"p_doc_id": string,"p_doc_type": string }; Returns: string
+                           },
+"share_link_revoke":
+{ Args: { "p_company_id": string,"p_doc_id": string,"p_doc_type": string }; Returns: Json
                            },
 "stock_adjustment_cancel":
 { Args: { "p_adjustment_id": string,"p_company_id": string,"p_reason"?: string }; Returns: Json
