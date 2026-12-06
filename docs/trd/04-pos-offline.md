@@ -99,6 +99,14 @@ type PosInvoice = {
 
 **التنفيذ (T004 Task 6):** التفاصيل والأخطاء في `docs/trd/03-rpc-catalog.md` §7. المرتجعات (`type: 'return'`) لا تُرفع عبر `pos_sync` في هذا الإصدار (تُرفض بـ`type/not_supported`)؛ مرتجع نقطة البيع يتم متصلاً عبر `sales_return_post`.
 
+**التنفيذ على الجهاز (T004 Task 7):** `src/pos/`، كود متصفح فقط لا يستورد كود الخادم ولا Supabase (عنصر `pos-client` في قواعد eslint):
+- `local-repository.ts` — قاعدة Dexie `mizan-pos-<companyId>` بمخازن §2، مع فروق: `prices` مفتاحها `[item_unit_id+price_list_id]` (قائمة العميل ثم القائمة الافتراضية)؛ `outbox` مرتّب بعدّاد `meta.outboxSeq` لا بـ`client_uuid` (معرّفات UUIDv7 في الملّي ثانية نفسها غير مرتبة)؛ مفتاح إقفال الوردية في `outbox` هو `close:<shift_client_uuid>` لأن الخادم يرد عليه بمعرّف الوردية. `commitNumbered` يقرأ العدّاد ويحفظ الفاتورة ثم العدّاد في معاملة واحدة.
+- `arithmetic.ts` — حساب السطور مطابق لـ`private.sales_doc_lines` (تقريب half-up، توزيع خصم الفاتورة بأكبر باقٍ)، وإلا رفض الخادم بـ`TOTAL_MISMATCH`.
+- `client-service.ts` — السلة (باركود عادي ثم ميزان، أرقام عربية، سعر الدولار × السعر مقرّباً بخطوة التقريب)، الخصم فوق `max_discount_pct` للفرع يحتاج `sales.discount.approve` للكاشير أو لمعتمِد تحقق PIN الخاص به، التعليق والاستئناف، الدفع (الباقي النقدي بالجنيه، والدفع بالدولار باقيه `round_to_step(USD × rate − الباقي)`)، فحص الآجل (`canSellOnCredit`: الرصيد المحفوظ + فواتير الجهاز الآجلة غير المرفوعة أو المرفوعة بعد لقطة الرصيد)، والوردية وحركات الدرج والإقفال بـ`expected_cash` محلي. البيع يتوقف بعد 3 أيام من انتهاء الاشتراك.
+- `sync-worker.ts` — دفعات ≤ 50 بالترتيب عبر ناقل يُمرَّر من الصفحة (`syncPosBatchAction`)؛ خطأ شبكة ⇒ الطلب نفسه بعد `backoffMs` (2ث مضاعفة حتى 300ث، ±20%)؛ `RATE_LIMITED` ⇒ انتظار `retry_after`؛ `TERMINAL_NOT_ACTIVE` وأخطاء الجلسة والصلاحية ⇒ توقف التشغيل وتبقى المستندات معلّقة؛ تشغيل واحد في كل مرة.
+- `events.ts` (`visible` / `online` / `shift_open` بحد 60 ثانية، ولا شيء والصفحة مخفية) و`pin.ts` (bcryptjs، 5 أخطاء ⇒ قفل 5 دقائق لكل عضو، محفوظ في `meta`).
+- الخادم: `GET /api/pos/bootstrap?company&terminal` و`GET /api/pos/delta?company&terminal&since` و`syncPosBatchAction({companyId, terminalId, batch})` ⇒ `posService` ⇒ `posRepo` ⇒ RPCs §7 في الكتالوج. الإجراء يتحقق من الغلاف فقط (مفاتيح الدفعة الأربعة و≤ 50 مستنداً)؛ المستندات يتحقق منها `pos_sync` مستنداً مستنداً.
+
 ## 6. الوردية بدون اتصال
 - فتح/حركات درج/إقفال تُنشأ محلياً بـ `client_uuid` وتُرفع ضمن الدفعات.
 - الإقفال المحلي يحسب `expected_cash` من فواتير الوردية المحلية؛ الخادم يعيد الحساب ويسجّل أي اختلاف كتحذير.
