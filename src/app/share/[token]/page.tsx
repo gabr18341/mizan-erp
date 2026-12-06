@@ -15,11 +15,11 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /** Public share link (PRD 04 §6, TRD 08 §4): no session, the token alone names one document. */
-export default function SharePage({ params }: PageProps<"/share/[token]">) {
+export default function SharePage({ params, searchParams }: PageProps<"/share/[token]">) {
   return (
     <PaperFrame>
       <Suspense fallback={<Loading />}>
-        <Shared params={params} />
+        <Shared params={params} searchParams={searchParams} />
       </Suspense>
     </PaperFrame>
   );
@@ -31,10 +31,10 @@ async function Loading() {
 }
 
 // The token is a secret: it goes to the RPC only, never into a log or another link.
-async function Shared({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = await params;
+async function Shared({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ token }, sp] = await Promise.all([params, searchParams]);
   const [t, res] = await Promise.all([getTranslations("share"), platformService.publicDocument(token)]);
-  if (res.ok) return <SharedDocumentView doc={res.data} />;
+  if (res.ok) return <SharedDocumentView doc={res.data} both={sp.lang === "both"} />;
   const message = res.code === "NOT_FOUND" ? t("notFound") : res.code === "RATE_LIMITED" ? t("rateLimited") : t("failed");
   return (
     <Stack>

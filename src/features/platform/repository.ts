@@ -312,6 +312,11 @@ export const platformRepo = {
         stockOpening: has.has("inventory.opening"),
         stockVoucher: has.has("inventory.voucher"),
         stockVoucherPost: has.has("inventory.voucher.post"),
+        salesCreate: has.has("sales.invoice.create"),
+        salesPost: has.has("sales.invoice.post"),
+        receiptPost: has.has("sales.receipt.post"),
+        returnPost: has.has("sales.return.post"),
+        customersView: has.has("sales.customers.view"),
       },
       ...(perms.error ? { permissionsUnavailable: true as const } : {}),
     };

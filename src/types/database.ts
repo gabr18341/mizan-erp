@@ -2624,11 +2624,23 @@ isOneToOne: false
 "report_item_card":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"report_item_profitability":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "report_low_stock":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_negative_stock":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_owner_dashboard":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_sales_summary":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_shift_z":
+{ Args: { "p_company_id": string,"p_shift_id": string }; Returns: Json
                            },
 "report_slow_moving":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json

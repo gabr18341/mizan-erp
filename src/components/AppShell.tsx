@@ -51,7 +51,7 @@ export function AppShell({
   };
   const { company } = data;
 
-  // Only modules that exist and are enabled appear (D5). Sales, inventory and debts join in later tasks.
+  // Only modules that exist and are enabled appear (D5).
   const items: NavItem[] = [{ id: "home", href: `/${company.id}`, label: t("nav.home"), icon: "home" }];
   // The merchant's «دفعت مصروف» needs no accounting vocabulary; the accounting area is for whoever holds its permissions.
   if (data.can.expense) {
@@ -59,6 +59,10 @@ export function AppShell({
   }
   if (data.can.accounts || data.can.journal || data.can.reports || data.can.vouchers || data.can.periods) {
     items.push({ id: "accounting", href: `/${company.id}/accounting`, label: t("nav.accounting"), icon: "ledger" });
+  }
+  // Sales: who sells, collects or follows debts (the till alone is the POS, not this area); every page checks again and the RPCs decide.
+  if (data.can.salesCreate || data.can.salesPost || data.can.receiptPost || data.can.customersView) {
+    items.push({ id: "sales", href: `/${company.id}/sales`, label: t("nav.sales"), icon: "receipt" });
   }
   // Inventory: any member who holds an inventory permission (or the till); every page checks again and the RPCs decide.
   if (data.can.inventory) {

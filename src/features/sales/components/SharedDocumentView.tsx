@@ -1,4 +1,7 @@
+import { createTranslator } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
+import arMessages from "@/i18n/ar.json";
+import enMessages from "@/i18n/en.json";
 import type { ReactNode } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Amount } from "@/components/ui/Amount";
@@ -31,9 +34,14 @@ const date = (v: string) => {
  * The document of a public share link, read-only and printable (PRD 04 §6). Server-rendered: only the print button runs in the browser.
  * It shows what public_document_view returns and nothing else (no id, no cost).
  */
-export async function SharedDocumentView({ doc }: { doc: SharedDocument }) {
-  const [t, locale] = await Promise.all([getTranslations("share"), getLocale()]);
+export async function SharedDocumentView({ doc, both = false }: { doc: SharedDocument; both?: boolean }) {
+  const [tHere, locale] = await Promise.all([getTranslations("share"), getLocale()]);
+  // the request loads only its own language's messages, so the two catalogs are read directly here
+  const tAr = createTranslator({ locale: "ar", messages: arMessages, namespace: "share" });
+  const tEn = createTranslator({ locale: "en", messages: enMessages, namespace: "share" });
   const en = locale === "en";
+  // «عربي + English» (?lang=both): every label in both languages, item names too when the item has an English name
+  const t = (both ? (k: Parameters<typeof tAr>[0]) => `${tAr(k)} · ${tEn(k)}` : tHere) as T;
   const d = doc.document;
   const cur = d.currency;
   const cancelled = d.status === "cancelled";
@@ -84,7 +92,7 @@ export async function SharedDocumentView({ doc }: { doc: SharedDocument }) {
           )}
         </Stack>
       ) : (
-        <Lines lines={doc.lines} currency={cur} en={en} t={t} />
+        <Lines lines={doc.lines} currency={cur} en={en} both={both} t={t} />
       )}
 
       {doc.type !== "customer_receipt" ? (
@@ -117,13 +125,15 @@ export async function SharedDocumentView({ doc }: { doc: SharedDocument }) {
 
 type T = Awaited<ReturnType<typeof getTranslations<"share">>>;
 
-function Lines({ lines, currency, en, t }: { lines: SharedLine[]; currency: Currency; en: boolean; t: T }) {
+
+function Lines({ lines, currency, en, both, t }: { lines: SharedLine[]; currency: Currency; en: boolean; both: boolean; t: T }) {
+  const name = (ar: string, eng: string | null | undefined) => (both && eng && eng !== ar ? `${ar} / ${eng}` : en && eng ? eng : ar);
   const anyDiscount = lines.some((l) => Number(l.discount) !== 0);
   const anyTax = lines.some((l) => Number(l.tax_amount) !== 0);
   const columns: Column<SharedLine>[] = [
     {
       key: "item", header: t("item"), kind: "name", rowHeader: true,
-      cell: (l) => <bdi>{en && l.item_name_en ? l.item_name_en : l.item_name_ar} — {en && l.unit_name_en ? l.unit_name_en : l.unit_name_ar}</bdi>,
+      cell: (l) => <bdi>{name(l.item_name_ar, l.item_name_en)} — {name(l.unit_name_ar, l.unit_name_en)}</bdi>,
     },
     { key: "qty", header: t("qty"), kind: "num", cell: (l) => <bdi dir="ltr">{qty(l.qty)}</bdi> },
     { key: "price", header: t("price"), kind: "num", cell: (l) => <Amount value={qty(l.unit_price)} currency={currency} /> },

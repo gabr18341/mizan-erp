@@ -40,7 +40,7 @@ describe("CSS added by this branch cannot reach finished screens (R2-1, m3-4)", 
   const added = cssRules(css.slice(css.indexOf(MARKER)));
   const selectors = added.flatMap((r) => r.selectors.map((s) => ({ s, media: r.media })));
   // classes only the new shared components render
-  const NEW = /\.(mz-table--cards|mz-table--edit|mz-col--(?:s|m|l|xl|date)|mz-col-mobile|mz-table__[\w-]+|mz-chips?|mz-unit-box|mz-results|mz-tree-row|mz-price-input|mz-file-native|is-bad|is-disabled|mz-cell-bad|mz-label[\w-]*|mz-fieldset|mz-banner--success|mz-switch[\w-]*|mz-cell-check|mz-combo[\w-]*|mz-qty[\w-]*|mz-date[\w-]*|mz-tabs[\w-]*|mz-doc-head[\w-]*|mz-timeline[\w-]*|mz-live|mz-print-only|mz-paper[\w-]*|mz-pos[\w-]*)(?![\w-])/;
+  const NEW = /\.(mz-table--cards|mz-table--edit|mz-col--(?:s|m|l|xl|date)|mz-col-mobile|mz-table__[\w-]+|mz-chips?|mz-unit-box|mz-results|mz-tree-row|mz-price-input|mz-file-native|is-bad|is-disabled|mz-cell-bad|mz-label[\w-]*|mz-fieldset|mz-banner--success|mz-switch[\w-]*|mz-cell-check|mz-combo[\w-]*|mz-qty[\w-]*|mz-date[\w-]*|mz-tabs[\w-]*|mz-doc-head[\w-]*|mz-timeline[\w-]*|mz-live|mz-print-only|mz-paper[\w-]*|mz-pos[\w-]*|mz-kpis?[\w-]*)(?![\w-])/;
   // the print scopes: a class that only the labels page (C3-1) or a report page (9c) puts on <html> while it is shown
   const PRINT_SCOPE = /^html\.mz-print-(?:labels|report)(?![\w-])/;
 

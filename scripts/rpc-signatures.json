@@ -378,6 +378,12 @@
     "security_definer": true
   },
   {
+    "name": "report_item_profitability",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_low_stock",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -386,6 +392,24 @@
   {
     "name": "report_negative_stock",
     "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_owner_dashboard",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_sales_summary",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_shift_z",
+    "args": "p_company_id uuid, p_shift_id uuid",
     "returns": "jsonb",
     "security_definer": true
   },

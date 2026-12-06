@@ -473,3 +473,18 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   .mz-pos { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bar" "main" "side"; }
   .mz-pos__side { border-inline-start: 0; border-block-start: 1px solid var(--rule); }
 }
+
+/* ---------------------------------------------------------------- dashboard figures (components/ui/KpiCard.tsx) */
+.mz-kpis { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.mz-kpi { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-4); background: var(--paper);
+  border: 1px solid var(--rule); border-inline-start: 4px solid var(--nile); color: var(--ink); text-decoration: none; min-height: 44px; }
+.mz-kpi--warn { border-inline-start-color: var(--gold); }
+.mz-kpi--link:hover { border-color: var(--nile); }
+.mz-kpi--link:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-kpi__label { font-size: 0.9375rem; color: var(--graphite); }
+.mz-kpi__value { font-family: var(--font-display); font-size: clamp(1.75rem, 7vw, 2.25rem); font-weight: 600; line-height: 1.15;
+  font-variant-numeric: tabular-nums; text-align: start; overflow-wrap: anywhere; }
+.mz-kpi__unit { font-family: var(--font-sans); font-size: 0.875rem; font-weight: 500; color: var(--muted); margin-inline-end: var(--space-1); }
+.mz-kpi__hint { font-size: 0.875rem; color: var(--muted); }
+@media (min-width: 640px) { .mz-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: no-preference) { .mz-kpi--link { transition: border-color 150ms ease-out; } }
