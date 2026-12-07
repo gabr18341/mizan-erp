@@ -1,12 +1,13 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { AuthLoader } from "@/components/Loaders";
 import { Card } from "@/components/ui/Card";
 import { CheckEmailPanel } from "@/features/platform/components/CheckEmailPanel";
 
 // The pending address lives in sessionStorage (see lib/auth/pending.ts), not in the URL.
 export default function CheckEmailPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AuthLoader />}>
       <CheckEmail />
     </Suspense>
   );

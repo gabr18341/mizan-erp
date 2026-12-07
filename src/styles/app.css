@@ -294,7 +294,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-date__row { position: relative; display: flex; gap: var(--space-2); align-items: stretch; }
 .mz-date__row > .mz-field__input { flex: 1 1 auto; min-width: 0; }
 .mz-date__pick { flex: none; width: 48px; justify-content: center; padding: 0; }
-.mz-date__native { position: absolute; inset-block: 0; inset-inline-end: 0; width: 48px; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+.mz-date__native { position: absolute; inset-block: 0; right: 0; width: 48px; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; }
 .mz-date__native:disabled { cursor: not-allowed; }
 
 /* ---- shared components added for the stock documents (T003 9b) ---- */
@@ -770,9 +770,10 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 
 /* password field with a show / hide toggle */
 .mz-password { position: relative; }
-.mz-password .mz-password__input { padding-inline-end: 52px; }
+/* a password is typed left to right in both languages, so the toggle sits on the right, at the end of what is typed */
+.mz-password .mz-password__input { padding-right: 52px; padding-left: 12px; }
 .mz-password__toggle {
-  position: absolute; inset-block: 0; inset-inline-end: 0; width: 48px; display: grid; place-items: center;
+  position: absolute; inset-block: 0; right: 0; width: 48px; display: grid; place-items: center;
   background: none; border: 0; color: var(--muted); cursor: pointer; border-radius: var(--radius-md);
   transition: color 150ms ease;
 }
@@ -842,3 +843,5 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 }
 @keyframes mz-auth-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
 @keyframes mz-auth-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+/* the auth pages' wait: the scale in the middle of the form column */
+.mz-auth__box > .mz-balance { margin-block: auto; padding-block: var(--space-12); }

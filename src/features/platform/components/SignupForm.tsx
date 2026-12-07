@@ -68,7 +68,7 @@ export function SignupForm({ next }: { next: string }) {
         error={form.fields.password}
       />
       <TurnstileWidget captcha={captcha} />
-      <Button variant="primary" type="submit" block disabled={form.pending || done || captcha.blocked}>
+      <Button variant="primary" type="submit" block pending={form.pending || done} pendingLabel={t("submitting")} disabled={captcha.blocked}>
         {t("submit")}
       </Button>
     </form>

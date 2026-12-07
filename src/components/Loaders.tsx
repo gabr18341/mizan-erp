@@ -14,3 +14,9 @@ export function BrandLoader({ fullPage = true, size = "lg" }: { fullPage?: boole
   const t = useTranslations("common");
   return <BalanceLoader label={t("balancing")} messages={[t("balance1"), t("balance2"), t("balance3")]} size={size} fullPage={fullPage} />;
 }
+
+/** The auth pages' wait (a page streaming in, or the move between login and signup): the scale, inside the auth frame. */
+export function AuthLoader() {
+  const t = useTranslations("common");
+  return <BalanceLoader label={t("loadingPage")} size="md" />;
+}

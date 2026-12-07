@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { AuthLoader } from "@/components/Loaders";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -12,7 +13,7 @@ import { safeNext } from "@/lib/actions/safe-next";
 
 export default function SignupPage({ searchParams }: PageProps<"/signup">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AuthLoader />}>
       <Signup searchParams={searchParams} />
     </Suspense>
   );

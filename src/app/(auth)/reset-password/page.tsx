@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { AuthLoader } from "@/components/Loaders";
 import { Card } from "@/components/ui/Card";
 import { ResetPasswordForm } from "@/features/platform/components/ResetPasswordForm";
 import { platformService } from "@/features/platform/service";
@@ -9,7 +10,7 @@ import { RECOVERY_COOKIE } from "@/lib/actions/auth-recovery";
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AuthLoader />}>
       <ResetPassword />
     </Suspense>
   );
