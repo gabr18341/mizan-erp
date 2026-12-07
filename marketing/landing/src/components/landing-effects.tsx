@@ -258,22 +258,25 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
       gsap.to("#statement .sw", { opacity: 1, stagger: 0.5, ease: "none", scrollTrigger: { trigger: stEl, start: "top 75%", end: "bottom 45%", scrub: true } });
 
       const mm = gsap.matchMedia();
+      // A pinned scene holds while its animation plays. When its content is taller than the screen (phones: the text
+      // stacks above the picture), pin at its bottom so the animated picture is what stays in view, not the heading.
+      const pinStart = (pinEl: HTMLElement) => () => (pinEl.offsetHeight > innerHeight ? "bottom bottom" : "top top");
 
-      /* ===== modules horizontal ===== */
+      /* ===== modules horizontal (every width: on phones too the cards slide as the page scrolls) ===== */
+      const track = $("#track")!;
+      const dist = () => Math.max(0, track.scrollWidth - innerWidth);
+      gsap.to(track, {
+        x: () => sign * dist(), ease: "none",
+        scrollTrigger: {
+          trigger: ".mods", pin: ".mods-pin", start: pinStart($(".mods-pin")!), end: () => "+=" + dist() * (innerWidth > 900 ? 1 : 1.4), scrub: 1, invalidateOnRefresh: true,
+          onUpdate: (self) => gsap.set("#modsBar", { scaleX: self.progress }),
+        },
+      });
+      gsap.from(".card .ill svg > *", { opacity: 0, stagger: 0.02, duration: 0.6, ease: "power2.out", scrollTrigger: { trigger: ".mods", start: "top 60%", once: true } });
       mm.add("(min-width: 901px)", () => {
-        const track = $("#track")!;
-        const dist = () => Math.max(0, track.scrollWidth - innerWidth);
-        gsap.to(track, {
-          x: () => sign * dist(), ease: "none",
-          scrollTrigger: {
-            trigger: ".mods", pin: ".mods-pin", start: "top top", end: () => "+=" + dist(), scrub: 1, invalidateOnRefresh: true,
-            onUpdate: (self) => gsap.set("#modsBar", { scaleX: self.progress }),
-          },
-        });
         const skew = gsap.quickTo(track, "skewX", { duration: 0.5, ease: "power3" });
         const onScroll = () => skew(gsap.utils.clamp(-6, 6, lenis.velocity * -0.25 * sign));
         lenis.on("scroll", onScroll);
-        gsap.from(".card .ill svg > *", { opacity: 0, stagger: 0.02, duration: 0.6, ease: "power2.out", scrollTrigger: { trigger: ".mods", start: "top 60%", once: true } });
         return () => { lenis.off("scroll", onScroll); gsap.set(track, { clearProps: "skewX" }); };
       });
       // small looping life in module illustrations
@@ -292,7 +295,7 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
       gsap
         .timeline({
           scrollTrigger: {
-            trigger: "#offline", pin: "#offline .scene-pin", start: "top top", end: "+=1600", scrub: 1,
+            trigger: "#offline", pin: "#offline .scene-pin", start: pinStart($("#offline .scene-pin")!), end: () => "+=" + (innerWidth > 900 ? 1600 : 1200), scrub: 1, invalidateOnRefresh: true,
             onUpdate: (self) => {
               const p = self.progress;
               const isOff = p > 0.18 && p < 0.72;
@@ -312,13 +315,13 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
         .to({}, { duration: 0.1 })
         .to(tks, { opacity: 0, y: -120, stagger: 0.04, duration: 0.12, ease: "power2.in" })
         .to({}, { duration: 0.1 });
-      gsap.from(phone, { y: 80, opacity: 0, duration: 1.2, ease: "power3.out", scrollTrigger: { trigger: "#offline", start: "top 70%", once: true } });
+      gsap.from(phone, { y: 80, opacity: 0, duration: 1.2, ease: "power3.out", scrollTrigger: { trigger: phone, start: "top 90%", once: true } });
 
       /* ===== rate scene ===== */
       const rateNum = $("#rateNum")!, sdgs = RATE_ITEMS.map((_, i) => $(`#sdg${i}`)!);
       const rate = { r: START_RATE };
       gsap
-        .timeline({ scrollTrigger: { trigger: ".rate", pin: ".rate .scene-pin", start: "top top", end: "+=1100", scrub: 1 } })
+        .timeline({ scrollTrigger: { trigger: ".rate", pin: ".rate .scene-pin", start: pinStart($(".rate .scene-pin")!), end: "+=1100", scrub: 1, invalidateOnRefresh: true } })
         .to(rate, {
           r: END_RATE, ease: "none", duration: 1,
           onUpdate: () => {
@@ -327,9 +330,9 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
           },
         })
         .to("#board", { scale: 1.02, duration: 0.2, yoyo: true, repeat: 1 }, 0.4);
-      gsap.from("#board", { y: 80, opacity: 0, duration: 1.2, ease: "power3.out", scrollTrigger: { trigger: ".rate", start: "top 70%", once: true } });
+      gsap.from("#board", { y: 80, opacity: 0, duration: 1.2, ease: "power3.out", scrollTrigger: { trigger: "#board", start: "top 90%", once: true } });
 
-      /* ===== whatsapp chat: replays each time the chat comes into view ===== */
+      /* ===== whatsapp chat: the scene holds while the conversation plays, driven by the scroll ===== */
       const bubbles = ["#b1", "#b2", "#b3"], typers = ["#typing", "#typing2"];
       gsap.set(bubbles, { opacity: 0, y: 20, scale: 0.96 });
       gsap.set(typers, { opacity: 0, display: "none" });
@@ -344,19 +347,18 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
         .set("#typing2", { display: "inline-flex" }, "+=.5").to("#typing2", { opacity: 1, duration: 0.25 })
         .set("#typing2", { display: "none", opacity: 0 }, "+=1.3")
         .to("#b3", { opacity: 1, y: 0, scale: 1, duration: 0.6, ease: "back.out(1.6)" });
+      const waPin = $(".wa-pin")!;
       ScrollTrigger.create({
-        trigger: "#chat", start: "top 80%", end: "bottom 10%",
-        onEnter: () => chatTl.restart(), onEnterBack: () => chatTl.restart(),
-        onLeave: () => chatTl.pause(0), onLeaveBack: () => chatTl.pause(0),
+        trigger: ".wa", pin: waPin, animation: chatTl, scrub: 1, invalidateOnRefresh: true,
+        start: () => (waPin.offsetHeight > innerHeight ? "bottom bottom" : "top top"), end: "+=1400",
       });
 
       /* ===== people stack ===== */
-      mm.add("(min-width: 901px)", () => {
-        const cards = $$(".pcard");
-        cards.forEach((c, i) => {
-          if (i === cards.length - 1) return;
-          gsap.to(c, { scale: 0.92 - (cards.length - i) * 0.01, "--dim": 0.45, ease: "none", scrollTrigger: { trigger: cards[i + 1], start: "top bottom", end: "top 110px", scrub: true } });
-        });
+      // the cards stack on every width (globals.css: sticky, top 110px; 76px on phones)
+      const cards = $$(".pcard");
+      cards.forEach((c, i) => {
+        if (i === cards.length - 1) return;
+        gsap.to(c, { scale: 0.92 - (cards.length - i) * 0.01, "--dim": 0.45, ease: "none", scrollTrigger: { trigger: cards[i + 1], start: "top bottom", end: () => `top ${parseFloat(getComputedStyle(cards[i + 1]).top) || 110}px`, scrub: true, invalidateOnRefresh: true } });
       });
       gsap.from(".pcard .bars rect", { scaleY: 0, transformOrigin: "bottom", stagger: 0.1, duration: 0.8, ease: "power3.out", scrollTrigger: { trigger: ".pcard .bars", start: "top 80%", once: true } });
       gsap.from(".pcard .pin circle", { scale: 0, transformOrigin: "center", stagger: 0.12, duration: 0.4, ease: "back.out(3)", scrollTrigger: { trigger: ".pcard .pin", start: "top 80%", once: true } });
