@@ -8,7 +8,7 @@ export function Final({ t, links }: SectionProps) {
         <h2 id="endh" className="split">{t.endH}</h2>
         <p className="lead">{t.endLead}</p>
         <div className="ctas">
-          <a className="btn lg magnetic" href={links.signup}><svg aria-hidden="true" className="flip"><use href="#i-arrow" /></svg><span className="lbl">{t.cta1}</span></a>
+          <a className="btn lg gold magnetic" href={links.signup}><svg aria-hidden="true" className="flip"><use href="#i-arrow" /></svg><span className="lbl">{t.cta1}</span></a>
           <a className="btn lg ghost magnetic" href={links.whatsapp} target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-wa" /></svg><span className="lbl">{t.cta2}</span></a>
         </div>
         <footer className="foot">

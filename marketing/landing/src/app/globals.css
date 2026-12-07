@@ -42,6 +42,11 @@ p{margin:0}
    ي ب ج below). Arabic display lines get more leading, and each word mask makes room for those marks; the negative
    margins keep the line spacing itself unchanged. The reveal starts lower to match (landing-effects: hidePct). */
 html[lang=ar] h1,html[lang=ar] h2{line-height:1.3}
+/* the large Arabic headings in KO Banzeen (one weight: no faux bold) */
+/* KO Banzeen sets the Arabic headings and every short label (card titles, buttons, the menu, the marquee, the role tags);
+   paragraphs stay in IBM Plex Sans Arabic. One weight: 400 and no faux bold. Latin and digits fall through to Alexandria. */
+html[lang=ar] h1,html[lang=ar] h2,html[lang=ar] h3,html[lang=ar] .btn,html[lang=ar] .nav ul a,html[lang=ar] .marquee,
+html[lang=ar] .toggle button,html[lang=ar] .pcard .tag{font-family:var(--font-banzeen),var(--fd);font-weight:400;font-synthesis:none}
 html[lang=ar] .hero h1{line-height:1.24;font-size:clamp(42px,6.8vw,104px)}
 html[lang=ar] .final h2{line-height:1.22}
 html[lang=ar] h3{line-height:1.45}
@@ -51,6 +56,8 @@ html[lang=ar] .w{padding-block:.16em .46em;margin-block:-.16em -.46em}
 .btn{--bg:var(--paper);--fg:var(--nile);--bd:var(--paper);--hbg:var(--gold);--hfg:var(--deep);--hbd:var(--gold);display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 22px;border-radius:0;background:var(--bg);color:var(--fg);border:1px solid var(--bd);font:600 15px/1 var(--fd);text-decoration:none;cursor:pointer;transition:background-color .2s ease,color .2s ease,border-color .2s ease}
 .btn:hover{background:var(--hbg);color:var(--hfg);border-color:var(--hbd)}
 .btn.lg{min-height:52px;padding:0 26px;font-size:16px}
+/* the trial button: gold, turning light on hover (deep on gold is 4.6:1) */
+.btn.gold{--bg:var(--gold);--fg:var(--deep);--bd:var(--gold);--hbg:var(--paper);--hfg:var(--nile);--hbd:var(--paper)}
 .btn.ghost{--bg:transparent;--fg:var(--tint);--bd:var(--tint);--hbg:var(--tint);--hfg:var(--nile);--hbd:var(--tint)}
 .btn svg{width:20px;height:20px;flex:none}
 .btn .lbl{display:block}
