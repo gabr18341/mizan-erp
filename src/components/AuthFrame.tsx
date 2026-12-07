@@ -7,7 +7,7 @@ import { Icon } from "./ui/Icon";
 /**
  * The frame of login, signup, invite and onboarding. Phone: one calm column (logo, language, the form). From 960px a split
  * screen in the manner of Stripe, Linear and Qoyod: the form on the start side, on paper; the brand on the end side, in nile,
- * with the thin scale of the landing page, what Mizan does in three lines, and a balanced trial balance as the picture.
+ * with the thin scale of the landing page, what Mizan does in three lines (each marked with a small scale), and a balanced trial balance as the picture.
  */
 export function AuthFrame({ children }: { children: ReactNode }) {
   const t = useTranslations("brand");
@@ -42,7 +42,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
             {(["point1", "point2", "point3"] as const).map((k) => (
               <li key={k}>
                 <span className="mz-auth__tick">
-                  <Icon name="check" size="sm" />
+                  <Icon name="scale" size="sm" />
                 </span>
                 {f(k)}
               </li>

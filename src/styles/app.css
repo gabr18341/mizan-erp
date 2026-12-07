@@ -790,7 +790,6 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
     position: sticky; top: 0; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; justify-content: center;
     gap: var(--space-12); padding: var(--space-16) clamp(40px, 5vw, 88px); color: var(--on-nile);
     background:
-      radial-gradient(120% 80% at 100% 0%, rgba(198, 96, 31, 0.22), transparent 55%),
       radial-gradient(90% 70% at 0% 100%, rgba(127, 179, 184, 0.18), transparent 60%),
       var(--nile);
   }
