@@ -1,0 +1,73 @@
+// Copy of the product tour page (/tour, /en/tour). Arabic is the source; English must define every key.
+
+export const tourAr = {
+  metaTitle: "جولة في ميزان | شاشات حقيقية لنظام ERP ونقطة البيع",
+  metaDescription:
+    "شاهد شاشات ميزان (Mizan ERP) الحقيقية: لوحة صاحب العمل، ونقطة بيع تعمل بلا إنترنت، والفواتير والديون وتذكير واتساب، والمخزون بالتكلفة. فيديو أقل من دقيقة.",
+  crumb: "جولة في النظام",
+  kicker: "جولة في النظام",
+  h1: "هذه شاشات ميزان كما يراها التاجر.",
+  lead: "لقطات حقيقية من متجر تجريبي على ميزان: لوحة صاحب العمل، والكاشير وهو يبيع بلا إنترنت، والفواتير والديون والمخزون. لا تصاميم ولا رسوم توضيحية.",
+  watch: "شاهد البيع بلا إنترنت",
+  posH: "يوم في الكاشير: الإنترنت يقطع ويعود.",
+  stepsLabel: "خطوات البيع",
+  c1h: "امسح وبِع",
+  c1p: "يمسح الكاشير الباركود فيظهر الصنف بسعره فوراً، ويضغط F12 ليدفع العميل نقداً أو بنكك أو آجلاً.",
+  c2h: "انقطع الإنترنت",
+  c2p: "تظهر «بدون اتصال» أعلى الشاشة ويستمر البيع. كل فاتورة تُحفظ على الجهاز ويُطبع إيصالها، والعدّاد يبيّن كم فاتورة تنتظر.",
+  c3h: "عاد الاتصال",
+  c3p: "تُرفع الفواتير وحدها إلى الحسابات والمخزون، بلا تكرار وبلا ضياع، ويعود المؤشر «متصل».",
+  c3a: "نقطة البيع في ميزان بعد عودة الاتصال: المؤشر «متصل» وآخر فاتورة رُفعت.",
+  vidH: "شاهدها تحدث في أقل من دقيقة.",
+  ownH: "متجرك كله في جيبك.",
+  ownP: "افتح ميزان من هاتفك فترى مبيعات اليوم، وديون العملاء، والأصناف الناقصة لكل الفروع.",
+  own1: "مبيعات اليوم بعد المرتجعات",
+  own2: "الديون والمتأخر منها",
+  own3: "فاتورة أو تحصيل أو مصروف بضغطة",
+  salesH: "كل فاتورة وكل دين في مكانه.",
+  salesP: "قائمة الفواتير بأرقامها وما بقي عليها، وشاشة الديون التي ترسل منها تذكير واتساب وكشف الحساب بضغطة.",
+  stockH: "أصنافك بأسعارها وتكلفتها الحقيقية.",
+  stockP: "كل صنف بسعر بيعه ومتوسط تكلفته وآخر تكلفة شراء، فتعرف ربحك في كل بيعة. وابحث بالاسم أو الرمز أو الباركود.",
+  stock1: "وحدات متعددة وتشغيلات وتواريخ صلاحية",
+  stock2: "قوائم أسعار للقطاعي والجملة",
+  stock3: "استيراد الأصناف من Excel",
+  navLabel: "جولة في النظام",
+} as const;
+
+export type TourKey = keyof typeof tourAr;
+
+export const tourEn: Record<TourKey, string> = {
+  metaTitle: "Mizan ERP tour | Real screens of the ERP and point of sale",
+  metaDescription:
+    "See the real screens of Mizan ERP: the owner dashboard, a point of sale that works offline, invoices, debts and WhatsApp reminders, and stock at cost. A video under a minute.",
+  crumb: "Product tour",
+  kicker: "Product tour",
+  h1: "These are Mizan’s screens, as a merchant sees them.",
+  lead: "Real screenshots from a demo shop on Mizan: the owner dashboard, the till selling offline, invoices, debts and stock. No mock-ups, no illustrations.",
+  watch: "Watch offline selling",
+  posH: "A day at the till: the internet drops and comes back.",
+  stepsLabel: "Selling steps",
+  c1h: "Scan and sell",
+  c1p: "The cashier scans a barcode and the item appears with its price at once; F12 takes payment in cash, Bankak or on credit.",
+  c2h: "The internet drops",
+  c2p: "“Offline” shows at the top and selling goes on. Every invoice is saved on the device and its receipt prints; a counter shows how many are waiting.",
+  c3h: "The connection returns",
+  c3p: "Invoices upload by themselves to the accounts and the stock, with no duplicates and nothing lost, and the bar reads “Online” again.",
+  c3a: "The Mizan point of sale back online: the bar reads “Online” and the last invoice has uploaded.",
+  vidH: "Watch it happen in under a minute.",
+  ownH: "Your whole shop in your pocket.",
+  ownP: "Open Mizan on your phone to see today’s sales, customer debts and low stock for every branch.",
+  own1: "Today’s sales after returns",
+  own2: "Debts, and which are overdue",
+  own3: "An invoice, a collection or an expense in one tap",
+  salesH: "Every invoice and every debt in its place.",
+  salesP: "The invoice list with numbers and what is still owed, and the debts screen where a WhatsApp reminder or a statement is one tap away.",
+  stockH: "Your items with their prices and real costs.",
+  stockP: "Every item with its selling price, average cost and last purchase cost, so you know your profit on each sale. Search by name, code or barcode.",
+  stock1: "Several units, batches and expiry dates",
+  stock2: "Retail and wholesale price lists",
+  stock3: "Import items from Excel",
+  navLabel: "Product tour",
+};
+
+export const getTour = (lang: "ar" | "en") => (lang === "ar" ? tourAr : tourEn);

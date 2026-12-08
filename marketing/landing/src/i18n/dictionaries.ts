@@ -13,6 +13,8 @@ export type Extra = {
   dir: "rtl" | "ltr";
   metaTitle: string;
   metaDescription: string;
+  /** Search phrases the page answers; sent as meta keywords (Bing reads them, Google ignores them). */
+  keywords: string[];
   /** Alt text of the share image (public/og-<lang>.png). */
   ogImageAlt: string;
   /** Label and accessible name of the link to the other language. */
@@ -31,8 +33,9 @@ export type Extra = {
 const extra: Record<Locale, Extra> = {
   ar: {
     dir: "rtl",
-    metaTitle: "ميزان | Mizan",
-    metaDescription: "ميزان: مبيعات، نقطة بيع، مخازن، حسابات ورواتب في نظام سحابي واحد صُمم للسوق السوداني.",
+    metaTitle: "ميزان Mizan ERP | نظام ERP سحابي للمحاسبة ونقطة البيع في السودان",
+    metaDescription: "ميزان (Mizan ERP) نظام ERP سحابي عربي للسودان: نقطة بيع تعمل بلا إنترنت، مبيعات، مخازن، مشتريات، حسابات ورواتب في نظام واحد. فواتير على واتساب وأسعار تتبع الدولار. جرّبه 14 يوماً مجاناً.",
+    keywords: ["ميزان", "نظام ميزان", "Mizan ERP", "نظام ERP", "انظمة ERP", "نظام ERP في السودان", "برنامج محاسبة", "برنامج محاسبة سوداني", "نقطة بيع", "برنامج كاشير", "نظام إدارة مخازن", "برنامج فواتير", "نظام رواتب"],
     ogImageAlt: "شعار ميزان وتحته: تجارتك كلها، في ميزان واحد.",
     switchLabel: "EN",
     switchAria: "Switch to English",
@@ -44,9 +47,10 @@ const extra: Record<Locale, Extra> = {
   },
   en: {
     dir: "ltr",
-    metaTitle: "Mizan | Business management",
+    metaTitle: "Mizan ERP | Cloud ERP, POS and accounting software for Sudan",
     metaDescription:
-      "Mizan: sales, point of sale, inventory, accounting and payroll in one cloud system built for the Sudanese market.",
+      "Mizan ERP is a cloud ERP for Sudan: an offline point of sale, sales, inventory, purchases, accounting and payroll in one Arabic and English system. WhatsApp invoices, dollar-linked prices, 14-day free trial.",
+    keywords: ["Mizan ERP", "Mizan", "ERP Sudan", "cloud ERP", "ERP system", "accounting software Sudan", "POS software Sudan", "offline point of sale", "inventory management", "payroll software", "Arabic ERP"],
     ogImageAlt: "The Mizan logo above the tagline: Your whole business, on one balance.",
     switchLabel: "عربي",
     switchAria: "التبديل إلى العربية",
@@ -66,3 +70,16 @@ export function getDictionary(lang: Locale): Dictionary {
 
 /** Path of the page in a language: Arabic lives at the site root. */
 export const localePath = (lang: Locale) => (lang === defaultLocale ? "/" : `/${lang}`);
+
+/** Path of the product tour in a language: /tour for Arabic, /en/tour for English. */
+export const tourPath = (lang: Locale) => (lang === defaultLocale ? "/tour" : `/${lang}/tour`);
+
+/** Path of the About page in a language: /about for Arabic, /en/about for English. */
+export const aboutPath = (lang: Locale) => (lang === defaultLocale ? "/about" : `/${lang}/about`);
+
+/** Path of the Contact page in a language: /contact for Arabic, /en/contact for English. */
+export const contactPath = (lang: Locale) => (lang === defaultLocale ? "/contact" : `/${lang}/contact`);
+
+/** Path of any page of the site in a language. */
+export const pagePath = (page: "home" | "tour" | "about" | "contact", lang: Locale) =>
+  page === "tour" ? tourPath(lang) : page === "about" ? aboutPath(lang) : page === "contact" ? contactPath(lang) : localePath(lang);

@@ -5,10 +5,11 @@ export function Hero({ t, links }: SectionProps) {
     <section className="hero" aria-labelledby="h1">
       <div className="wrap">
         <div>
+          <p className="kicker">{t.kicker}</p>
           <h1 id="h1" className="split">{t.h1}</h1>
           <p className="lead fade">{t.heroLead}</p>
           <div className="ctas fade">
-            <a className="btn lg magnetic" href={links.signup}><svg aria-hidden="true" className="flip"><use href="#i-arrow" /></svg><span className="lbl">{t.cta1}</span></a>
+            <a className="btn lg gold magnetic" href={links.signup}><svg aria-hidden="true" className="flip"><use href="#i-arrow" /></svg><span className="lbl">{t.cta1}</span></a>
             <a className="btn lg ghost magnetic" href={links.whatsapp} target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-wa" /></svg><span className="lbl">{t.cta2}</span></a>
           </div>
           <p className="note fade">{t.heroNote}</p>
