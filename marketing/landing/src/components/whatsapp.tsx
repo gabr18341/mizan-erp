@@ -3,6 +3,7 @@ import type { SectionProps } from "./types";
 export function WhatsApp({ t }: SectionProps) {
   return (
     <section className="wa" aria-labelledby="wh">
+      <div className="wa-pin">
       <div className="wrap">
         <div>
           <h2 id="wh" className="split">{t.waH}</h2>
@@ -20,6 +21,7 @@ export function WhatsApp({ t }: SectionProps) {
             <div className="inv"><svg><use href="#i-doc" /></svg><div><b>{t.stmtT}</b><small>SDG 85,000 · 0 due</small></div></div>
           </div>
         </div>
+      </div>
       </div>
     </section>
   );

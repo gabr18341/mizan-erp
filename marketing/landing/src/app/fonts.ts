@@ -76,4 +76,22 @@ export const plexLatin = localFont({
   ],
 });
 
-export const fontVariables = [alexandriaArabic, alexandriaLatin, plexArabic, plexLatin].map((f) => f.variable).join(" ");
+/*
+ * KO Banzeen (Protype Foundry; see fonts/README.md for its licence): the large Arabic headings only. Arabic letters only,
+ * one weight; digits and Latin fall through to Alexandria, which sits after it in the heading stack.
+ */
+export const banzeen = localFont({
+  src: "./fonts/ko-banzeen-normal.otf",
+  weight: "400",
+  variable: "--font-banzeen",
+  display: "swap",
+  adjustFontFallback: false,
+  declarations: [
+    {
+      prop: "unicode-range",
+      value: "U+0600-065F,U+066A-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC",
+    },
+  ],
+});
+
+export const fontVariables = [alexandriaArabic, alexandriaLatin, plexArabic, plexLatin, banzeen].map((f) => f.variable).join(" ");

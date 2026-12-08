@@ -1,4 +1,7 @@
 import type { Dictionary } from "@/i18n/dictionaries";
 import type { Links } from "@/lib/site";
 
-export type SectionProps = Dictionary & { links: Links };
+/** Which page a shared part (the nav, the footer) sits on: anchors to the home page's sections need its path on the tour. */
+export type Page = "home" | "tour" | "about" | "contact";
+
+export type SectionProps = Dictionary & { links: Links; page?: Page };
