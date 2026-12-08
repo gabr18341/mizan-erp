@@ -1,4 +1,5 @@
-import { aboutPath, localePath, tourPath } from "@/i18n/dictionaries";
+import { aboutPath, contactPath, localePath, tourPath } from "@/i18n/dictionaries";
+import { getContact } from "@/i18n/contact";
 import { getAbout } from "@/i18n/about";
 import { getTour } from "@/i18n/tour";
 import { org } from "@/lib/site";
@@ -39,7 +40,7 @@ export function Final({ lang, t, links, page = "home" }: SectionProps) {
               <ul>
                 <li><a href={aboutPath(lang)}>{getAbout(lang).navLabel}</a></li>
                 <li><a href={`${home}#faq`}>{t.nav4}</a></li>
-                <li><a href={links.signup}>{t.cta1}</a></li>
+                <li><a href={contactPath(lang)}>{getContact(lang).navLabel}</a></li>
               </ul>
             </nav>
             <div className="foot-col">

@@ -77,6 +77,9 @@ export const tourPath = (lang: Locale) => (lang === defaultLocale ? "/tour" : `/
 /** Path of the About page in a language: /about for Arabic, /en/about for English. */
 export const aboutPath = (lang: Locale) => (lang === defaultLocale ? "/about" : `/${lang}/about`);
 
+/** Path of the Contact page in a language: /contact for Arabic, /en/contact for English. */
+export const contactPath = (lang: Locale) => (lang === defaultLocale ? "/contact" : `/${lang}/contact`);
+
 /** Path of any page of the site in a language. */
-export const pagePath = (page: "home" | "tour" | "about", lang: Locale) =>
-  page === "tour" ? tourPath(lang) : page === "about" ? aboutPath(lang) : localePath(lang);
+export const pagePath = (page: "home" | "tour" | "about" | "contact", lang: Locale) =>
+  page === "tour" ? tourPath(lang) : page === "about" ? aboutPath(lang) : page === "contact" ? contactPath(lang) : localePath(lang);

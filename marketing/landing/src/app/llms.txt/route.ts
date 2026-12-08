@@ -27,6 +27,7 @@ Also known as: ${org.alternateNames.join(", ")}.
 - [Mizan ERP, English](${base}/en): the same page in English.
 - [Product tour](${base}/tour) ([English](${base}/en/tour)): real screenshots of the app and a video of the point of sale selling offline.
 - [About Mizan](${base}/about) ([English](${base}/en/about)): what Mizan is, why it was built for Sudanese merchants, how the team works, and how to reach it.
+- [Contact](${base}/contact) ([English](${base}/en/contact)): reach the Mizan team on WhatsApp or email; a short form writes the message for you.
 - [Start a 14-day free trial](${site.signupUrl})
 
 ## Key facts

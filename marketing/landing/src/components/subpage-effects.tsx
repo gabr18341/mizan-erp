@@ -14,13 +14,14 @@ declare global {
   interface Window { __mzLoader?: number }
 }
 
-type Sub = "tour" | "about";
+type Sub = "tour" | "about" | "contact";
 
 /**
- * Motion of the pages under the home page (the tour and About), in the home page's language: Lenis smooth scroll,
- * the nav that hides and turns solid, the cursor ring and magnetic buttons, headings that rise word by word, the hero
- * entering once on load and each big picture opening once. Each page adds its own moment: the tour pins the till's
- * three steps beside one window; About settles its balance level and strikes its five problems through one by one.
+ * Motion of the pages under the home page (the tour, About and Contact), in the home page's language: Lenis smooth
+ * scroll, the nav that hides and turns solid, the cursor ring and magnetic buttons, headings that rise word by word, the
+ * hero entering once on load and each big picture opening once. Each page adds its own moment: the tour pins the till's
+ * three steps beside one window; About settles its balance level and strikes its five problems through one by one;
+ * Contact plays a short chat in its hero and fills a line through its four steps as the page scrolls.
  * The markup is complete without it; under reduced motion nothing moves and everything shows.
  */
 export function SubpageEffects({ page }: { page: Sub }) {
@@ -102,7 +103,7 @@ export function SubpageEffects({ page }: { page: Sub }) {
       gsap.timeline({ defaults: { ease: "expo.out" } })
         .from(heroWords, { yPercent: hidePct, duration: 1.1, stagger: 0.06 }, 0.1)
         .from("[data-enter]", { opacity: 0, y: 26, duration: 1, stagger: 0.1, ease: "power3.out" }, 0.35)
-        .add(page === "tour" ? tourHero() : aboutHero(), 0.45);
+        .add(page === "tour" ? tourHero() : page === "about" ? aboutHero() : contactHero(), 0.45);
 
       /* other headings rise as they come in */
       $$(".split").forEach((h) => {
@@ -121,7 +122,8 @@ export function SubpageEffects({ page }: { page: Sub }) {
 
       const mm = gsap.matchMedia();
       if (page === "tour") tourMoments(mm);
-      else aboutMoments(mm, on);
+      else if (page === "about") aboutMoments(mm, on);
+      else contactMoments();
       return () => mm.revert();
     });
 
@@ -267,5 +269,52 @@ function aboutMoments(mm: gsap.MatchMedia, on: On) {
       const tl = rowTl(row).pause();
       ScrollTrigger.create({ trigger: row, start: "top 78%", once: true, onEnter: () => tl.play() });
     });
+  });
+}
+
+/* ---------- Contact ---------- */
+
+/** Contact's hero: the chat rises, the merchant asks, the team types and answers, and the reply is read. */
+function contactHero() {
+  const pop = { opacity: 0, y: 18, scale: 0.94, duration: 0.6, ease: "back.out(1.8)" };
+  gsap.set(".c-typing", { opacity: 0 });
+  return gsap.timeline()
+    .from(".c-hero-art", { opacity: 0, y: 60, duration: 1.2, ease: "expo.out" }, 0)
+    .from(".c-b1", pop, 0.6)
+    .to(".c-typing", { opacity: 1, duration: 0.3 }, 1.2)
+    .to(".c-typing", { opacity: 0, duration: 0.2 }, 2.4)
+    .from(".c-b2", pop, 2.45)
+    .from(".c-b3", pop, 3.2)
+    .fromTo(".c-ticks", { color: "rgba(234,220,200,.5)" }, { color: "#F3C9A6", duration: 0.4 }, 3.9);
+}
+
+function contactMoments() {
+  const once = (trigger: string, fn: () => void, start = "top 80%") => ScrollTrigger.create({ trigger, start, once: true, onEnter: fn });
+
+  /* the composer: the fields come in one by one, the preview opens beside them */
+  gsap.set(".c-form>*", { y: 26, opacity: 0 });
+  gsap.set(".c-preview", { clipPath: "inset(10% 10% 10% 10%)", y: 50 });
+  once(".c-compose", () => {
+    gsap.to(".c-form>*", { y: 0, opacity: 1, duration: 0.8, stagger: 0.07, ease: "power3.out" });
+    gsap.to(".c-preview", { clipPath: "inset(0% 0% 0% 0%)", y: 0, duration: 1.3, ease: "expo.out", delay: 0.15 });
+  });
+
+  /* the channels */
+  gsap.set(".c-card", { y: 60, opacity: 0 });
+  once(".c-cards", () => gsap.to(".c-card", { y: 0, opacity: 1, duration: 1, stagger: 0.1, ease: "expo.out" }));
+
+  /* next steps: the line fills with the scroll and each step lights as the line reaches it */
+  const track = $(".c-track");
+  const steps = $$(".c-step");
+  if (!track) return;
+  ScrollTrigger.create({
+    trigger: track,
+    start: "top 85%",
+    end: "top 25%",
+    scrub: 0.4,
+    onUpdate: (st) => {
+      track.style.setProperty("--p", st.progress.toFixed(3));
+      steps.forEach((s, i) => s.classList.toggle("on", st.progress >= (i / (steps.length - 1)) * 0.96));
+    },
   });
 }

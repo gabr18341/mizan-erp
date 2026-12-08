@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { aboutPath, localePath, locales, tourPath, type Locale } from "@/i18n/dictionaries";
+import { aboutPath, contactPath, localePath, locales, tourPath, type Locale } from "@/i18n/dictionaries";
 import { org, site } from "@/lib/site";
 
 export default function sitemap(): MetadataRoute.Sitemap {
@@ -8,6 +8,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: localePath, priority: 1 },
     { path: tourPath, priority: 0.8 },
     { path: aboutPath, priority: 0.7 },
+    { path: contactPath, priority: 0.6 },
   ];
   return pages.flatMap(({ path, priority }) => {
     const languages = Object.fromEntries(locales.map((l) => [l, url(path(l))]));
