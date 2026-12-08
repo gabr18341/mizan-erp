@@ -5,6 +5,7 @@ export function Hero({ t, links }: SectionProps) {
     <section className="hero" aria-labelledby="h1">
       <div className="wrap">
         <div>
+          <p className="kicker">{t.kicker}</p>
           <h1 id="h1" className="split">{t.h1}</h1>
           <p className="lead fade">{t.heroLead}</p>
           <div className="ctas fade">

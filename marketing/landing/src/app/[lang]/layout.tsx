@@ -21,13 +21,21 @@ export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Prom
     metadataBase: new URL(site.url),
     title: x.metaTitle,
     description: x.metaDescription,
+    applicationName: "Mizan ERP",
+    keywords: x.keywords,
+    category: "business software",
+    authors: [{ name: lang === "ar" ? "ميزان" : "Mizan", url: site.url }],
+    creator: "Mizan ERP",
+    publisher: "Mizan ERP",
+    formatDetection: { telephone: false },
+    robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 } },
     alternates: {
       canonical: localePath(lang),
       languages: { ar: localePath("ar"), en: localePath("en"), "x-default": localePath("ar") },
     },
     openGraph: {
       type: "website",
-      siteName: lang === "ar" ? "ميزان" : "Mizan",
+      siteName: lang === "ar" ? "ميزان Mizan ERP" : "Mizan ERP",
       title: x.metaTitle,
       description: x.metaDescription,
       url: localePath(lang),
@@ -35,7 +43,7 @@ export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Prom
       // Static images: the Arabic line is shaped offline (next/og does not join Arabic letters).
       images: [{ url: `/og-${lang}.png`, width: 1200, height: 630, alt: x.ogImageAlt }],
     },
-    twitter: { card: "summary_large_image", images: [{ url: `/og-${lang}.png`, alt: x.ogImageAlt }] },
+    twitter: { card: "summary_large_image", title: x.metaTitle, description: x.metaDescription, images: [{ url: `/og-${lang}.png`, alt: x.ogImageAlt }] },
   };
 }
 

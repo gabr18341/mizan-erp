@@ -13,6 +13,7 @@ import { WhatsApp } from "@/components/whatsapp";
 import { People } from "@/components/people";
 import { Pricing } from "@/components/pricing";
 import { Faq } from "@/components/faq";
+import { StructuredData } from "@/components/structured-data";
 import { Final } from "@/components/final";
 import { LandingEffects, type EffectStrings } from "@/components/landing-effects";
 
@@ -35,6 +36,7 @@ export default async function Page({ params }: PageProps<"/[lang]">) {
 
   return (
     <>
+      <StructuredData {...dict} />
       <a className="skip" href="#top">{x.skipLabel}</a>
       <PageChrome />
       <Nav {...props} />
