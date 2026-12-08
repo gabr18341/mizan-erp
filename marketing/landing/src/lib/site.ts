@@ -31,16 +31,11 @@ export const org = {
   updated: "2026-12-07",
 };
 
-/**
- * Official accounts. TODO: every URL here is a placeholder until the account is created; replace it
- * with the real address (keep the same handle on every network if you can, it helps engines match them).
- */
+/** Official accounts, shown as icons and sent as sameAs in the JSON-LD. Add a network here only once its account exists. */
 export const social: { name: string; url: string }[] = [
-  { name: "Facebook", url: "https://www.facebook.com/mizanerp.sd" },
-  { name: "LinkedIn", url: "https://www.linkedin.com/company/mizan-erp-sd" },
-  { name: "YouTube", url: "https://www.youtube.com/@mizan-erp-sd" },
-  { name: "X", url: "https://x.com/mizan_erp_sd" },
-  { name: "Instagram", url: "https://www.instagram.com/mizan.erp.sd" },
+  { name: "Facebook", url: "https://www.facebook.com/share/1A4pxvvFUH/" },
+  { name: "LinkedIn", url: "https://www.linkedin.com/company/mizan-erp/" },
+  { name: "Instagram", url: "https://www.instagram.com/mizan_erp" },
 ];
 
 /** Plan prices in US dollars per month, for the JSON-LD offers. Keep in step with components/pricing.tsx. */
