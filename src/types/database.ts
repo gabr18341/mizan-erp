@@ -2394,7 +2394,33 @@ isOneToOne: false
                 }
           }
           Views: {
-            "v_stock_moves_costed": {
+            "sales_invoice_open": {
+                  Row: {
+                    "allocated": number | null,"balance_due": number,"branch_id": string,"company_id": string,"currency": string,"customer_id": string,"due_date": string | null,"invoice_date": string | null,"invoice_id": string,"number": string | null,"open_amount": number | null,"status": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "sales_invoices_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "sales_invoices_company_id_customer_id_fkey"
+      columns: ["company_id","customer_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "sales_invoices_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"v_stock_moves_costed": {
                   Row: {
                     "batch_id": string | null,"branch_id": string,"company_id": string,"cost_amount": number,"cost_diff_amount": number,"id": string,"item_id": string,"journal_entry_id": string | null,"move_date": string,"move_type": string,"qty": number,"rounding_amount": number,"source_id": string,"source_line_id": string | null,"source_type": string,"unit_cost_base": number,"warehouse_id": string
                   }

@@ -430,3 +430,42 @@ begin
   return next is(private.customer_balance(c, nu), 89.3806::numeric, '... the customer owes USD 89.3806');
   return next is(tests.rcp_eq(r, 'user', nu), array[89.3806, 89.3806, 89.3806]::numeric[], 'aging = statement = balance');
 end $$;
+
+-- ------------------------------------------------------------------ 14 public.sales_invoice_open: the client-readable open amount, under the caller's RLS (E4-C2)
+create or replace function tests.rcp_open_row(r jsonb, p_user text, p_inv uuid)
+returns jsonb language plpgsql as $$
+begin
+  perform tests.as_user(tests.tr_k(r, p_user));
+  return (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from public.sales_invoice_open x where x.invoice_id = p_inv);
+end $$;
+
+create or replace function tests.test_rcp_14_open_view()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.rcp_new('rc14@x.test'); r2 jsonb := tests.rcp_new('rc14b@x.test'); n uuid := tests.tr_k(r, 'n'); a uuid; b uuid; v jsonb;
+begin
+  a := tests.rcp_inv(r, n, 100);
+  b := tests.rcp_inv_b(r, n, 700);
+  v := tests.rcp_open_row(r, 'user', a);
+  return next is(jsonb_array_length(v), 1, 'the owner reads the open row of his invoice');
+  return next is(array[(v -> 0 ->> 'balance_due')::numeric, (v -> 0 ->> 'allocated')::numeric, (v -> 0 ->> 'open_amount')::numeric], array[100, 0, 100]::numeric[],
+                 '... balance_due 100, allocated 0, open 100');
+  perform tests.rcp_post(r, 'user', tests.rcp_pl(r, n, 40));
+  v := tests.rcp_open_row(r, 'user', a);
+  return next is(array[(v -> 0 ->> 'balance_due')::numeric, (v -> 0 ->> 'allocated')::numeric, (v -> 0 ->> 'open_amount')::numeric], array[100, 40, 60]::numeric[],
+                 'after a receipt of 40: balance_due stays 100 (frozen), allocated 40, open_amount 60');
+  -- a member of another company sees nothing
+  v := tests.rcp_open_row(r2, 'user', a);
+  return next is(jsonb_array_length(v), 0, 'the owner of another company reads no row of it');
+  -- a member without the branch sees nothing of MAIN, but his own branch's invoice
+  return next is(jsonb_array_length(tests.rcp_open_row(r, 'bm_u', a)), 0, 'the manager of branch B reads no row of a MAIN invoice');
+  v := tests.rcp_open_row(r, 'bm_u', b);
+  return next is((v -> 0 ->> 'open_amount')::numeric, 700::numeric, '... and reads his B invoice: open 700');
+  -- a reader who cannot read the allocations gets no figure rather than a wrong one
+  v := tests.rcp_open_row(r, 'cash_u', a);
+  return next is((select count(*)::int from jsonb_array_elements(v) x where x ->> 'open_amount' is not null), 0,
+                 'a cashier (pos.use only, no voucher read) never gets an open_amount figure');
+  -- anon reads nothing
+  perform tests.as_anon();
+  return next throws_ok('select 1 from public.sales_invoice_open limit 1', '42501', null, 'anon cannot read the view');
+end $$;

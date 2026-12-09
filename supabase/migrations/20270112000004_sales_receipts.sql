@@ -827,3 +827,30 @@ begin
 end $mzaging$;
 revoke execute on function public.report_ar_aging(uuid, jsonb) from public, anon;
 grant execute on function public.report_ar_aging(uuid, jsonb) to authenticated;
+
+-- ================================================================ public.sales_invoice_open (fix wave 1, controller addition for E4-C2)
+-- THE client-readable source of what is still owed on an invoice (the open-amount rule: balance_due is frozen at post; open = balance_due - the
+-- allocations of POSTED vouchers; a draft or cancelled invoice owes 0). security_invoker: the caller's own RLS applies to every table read, so a
+-- row exists only for an invoice the caller may read (sales_invoices_select: branch scope + a sales permission); nothing is elevated.
+-- The allocations are read under the caller's RLS too (voucher_allocations_select / vouchers_select: cash.vouchers.post, cash.expense.post or
+-- reports.profit.view, in the voucher's branch). For a caller who holds none of those three (e.g. a cashier with pos.use only) the figures would
+-- be silently incomplete, so allocated and open_amount are NULL for him (the UI then shows no open figure rather than a wrong one).
+-- KNOWN LIMIT (as the aging's): an invoice of branch B settled by a receipt of branch A (only a member of both can make it) shows that allocation
+-- only to a reader of branch A; a B-only reader sees the invoice still open by that amount.
+create view public.sales_invoice_open with (security_invoker = on) as
+select i.company_id, i.id as invoice_id, i.branch_id, i.customer_id, i.number, i.invoice_date, i.due_date, i.status, i.currency, i.balance_due,
+       case when p.ok then coalesce(al.allocated, 0) end as allocated,
+       case when not p.ok then null
+            when i.status <> 'posted' then 0
+            else greatest(i.balance_due - coalesce(al.allocated, 0), 0) end as open_amount
+  from public.sales_invoices i
+  cross join lateral (select (select private.has_permission(i.company_id, 'cash.vouchers.post'))
+                             or (select private.has_permission(i.company_id, 'cash.expense.post'))
+                             or (select private.has_permission(i.company_id, 'reports.profit.view')) as ok) p
+  left join lateral (select sum(a.amount) as allocated
+                       from public.voucher_allocations a
+                       join public.vouchers v on v.company_id = a.company_id and v.id = a.voucher_id
+                      where a.company_id = i.company_id and a.document_type = 'sales_invoice' and a.document_id = i.id
+                        and v.status = 'posted') al on true;
+revoke all on public.sales_invoice_open from public, anon, authenticated;
+grant select on public.sales_invoice_open to authenticated;
