@@ -393,11 +393,11 @@ begin
   v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
   return next is((select (x ->> 'balance')::numeric from jsonb_array_elements(g -> 'receivables') x where x ->> 'currency' = 'SDG'), v_sum, 'the dashboard reads the same receivables');
   return next ok(v_ms < 5000, format('the owner dashboard in %s ms (< 5000)', round(v_ms)));
-  -- review m-2: a size at which a per-customer correlated pass (customers x ledger lines, the pre-wave aging) cannot meet the bound: 1,500 more
-  -- customers with ten ledger lines each (15,000 lines in all); one pass takes a few hundred ms, the quadratic pass several seconds (measured
+  -- review m-2: a size at which a per-customer correlated pass (customers x ledger lines, the pre-wave aging) cannot meet the bound: 3,000 more
+  -- customers with ten ledger lines each (30,000 lines in all); one pass about 1 s, the quadratic pass about 8 s (measured
   -- against the c7a82b5 body: see fix-w1-report.md, round 1)
   perform tests.as_postgres();
-  for i in 1..1500 loop
+  for i in 1..3000 loop
     insert into public.customers (company_id, code, name, currency, payment_terms_days, all_branches)
     values (c, 'Z' || lpad(i::text, 5, '0'), 'عميل حجم ' || i, 'SDG', 30, true) returning id into v_id;
     perform private.post_journal(c, v_main, t - 40, 'test_sales', gen_random_uuid(), 'aging volume', jsonb_build_array(
@@ -419,9 +419,9 @@ begin
   v_t0 := clock_timestamp();
   g := public.report_ar_aging(c, '{"limit": 5000}'::jsonb);
   v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
-  return next is((tests.rcp_tot(g, 'SDG') ->> 'customers')::int, 1650, '1,650 customers aged');
-  return next is((tests.rcp_tot(g, 'SDG') ->> 'balance')::numeric, v_sum + 1500 * 650, '... balance = 1,650 x 650');
-  return next ok(v_ms < 2000, format('16,500 ledger lines of 1,650 customers aged in %s ms (< 2000: one pass, not customers x lines)', round(v_ms)));
+  return next is((tests.rcp_tot(g, 'SDG') ->> 'customers')::int, 3150, '3,150 customers aged');
+  return next is((tests.rcp_tot(g, 'SDG') ->> 'balance')::numeric, v_sum + 3000 * 650, '... balance = 3,150 x 650');
+  return next ok(v_ms < 4000, format('31,500 ledger lines of 3,150 customers aged in %s ms (< 4000: one pass, not customers x lines)', round(v_ms)));
   perform tests.as_postgres();
   v_t0 := clock_timestamp();
   perform private.check_credit(c, v_cs[1], 0);
