@@ -2378,7 +2378,8 @@
       "title": "Leave without saving?",
       "body": "You changed this page and have not saved your changes. If you leave now they are lost.",
       "stay": "Stay on this page",
-      "leave": "Leave without saving"
+      "leave": "Leave without saving",
+      "close": "Close this window"
     }
   },
   "inventoryReports": {

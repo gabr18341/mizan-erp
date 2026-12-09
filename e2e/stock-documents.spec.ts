@@ -107,15 +107,20 @@ async function storekeeperOf(owner: Page, browser: Browser, w: World, branchName
 
 /** Collects every response body the page receives (documents, flight, actions, routes) for the cost check. */
 function capture(page: Page) {
-  const pending: Promise<string>[] = [];
+  const pending: Promise<{ text: string; url: string; unreadable: boolean }>[] = [];
   page.on("response", (r: Response) => {
     if (r.status() >= 300 && r.status() < 400) return;
     // code, styles and fonts are the same for every member (they name keys such as unit_cost in the opening screen's code); what is
     // checked is what the server answers for THIS member: documents, RSC flight, server actions and route handlers
     if (/\/_next\/static\/|\.(woff2?|png|ico|svg|css)(\?|$)/.test(r.url())) return;
-    pending.push(readBody(r, page.context()).then((b) => fromWindows1252(b.text)));
+    pending.push(readBody(r, page.context()).then((b) => ({ ...b, text: fromWindows1252(b.text) })));
   });
-  return async () => (await Promise.all(pending)).join("\n");
+  return async () => {
+    const all = await Promise.all(pending);
+    // a body that could not be read, not even again, must not pass the cost check as an empty one
+    expect(all.filter((b) => b.unreadable).map((b) => b.url)).toEqual([]);
+    return all.map((b) => b.text).join("\n");
+  };
 }
 
 async function addLine(page: Page, code: string, qty: string) {

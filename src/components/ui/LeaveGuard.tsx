@@ -1,14 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { Row, Stack } from "./layout";
 import { Text } from "./text";
 import { leaveTarget } from "./leave-guard-model";
 
-export type LeaveMessages = { title: string; body: string; stay: string; leave: string };
+export type LeaveMessages = { title: string; body: string; stay: string; leave: string; close: string };
 
 /**
  * Warns before an edited, unsaved form is left (I3). `when` is true while the form holds edits that are not saved (and no save is
@@ -44,8 +45,12 @@ export function LeaveGuard({ when, messages }: { when: boolean; messages: LeaveM
     };
   }, [when]);
 
-  return (
-    <Dialog open={target !== null} onClose={() => setTarget(null)} title={messages.title} closeLabel={messages.stay}>
+  // The dialog lives in <body>, outside the page: from the phone drawer the page (<main>) is `inert`, and a modal inside an inert subtree
+  // stays inert in the top layer (its buttons could not be pressed). The drawer stays open behind it; "leave" changes the route, which closes it.
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
+  if (!mounted) return null;
+  return createPortal(
+    <Dialog open={target !== null} onClose={() => setTarget(null)} title={messages.title} closeLabel={messages.close}>
       <Stack>
         <Text>{messages.body}</Text>
         <Row>
@@ -53,6 +58,7 @@ export function LeaveGuard({ when, messages }: { when: boolean; messages: LeaveM
           <Button onClick={() => setTarget(null)}>{messages.stay}</Button>
         </Row>
       </Stack>
-    </Dialog>
+    </Dialog>,
+    document.body,
   );
 }

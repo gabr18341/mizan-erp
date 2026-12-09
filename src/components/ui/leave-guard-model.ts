@@ -24,3 +24,6 @@ export function leaveTarget(click: ClickFacts, a: AnchorFacts, here: string): st
   return `${to.pathname}${to.search}${to.hash}`;
 }
 
+
+/** Whether a form holds edits: its signature differs from the blank / stored one, and no save is under way (the save moves the page itself). */
+export const hasEdits = (current: string, saved: string, busy: boolean): boolean => !busy && current !== saved;

@@ -1,6 +1,9 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { LeaveGuard } from "@/components/ui/LeaveGuard";
+import { hasEdits } from "@/components/ui/leave-guard-model";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import type { FormEvent } from "react";
@@ -47,6 +50,7 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
 }) {
   const t = useTranslations("inventory.stock.vouchers");
   const tc = useTranslations("inventory.stock.common");
+  const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
   const voucherErrors = useVoucherErrors({ costVisible, today });
@@ -107,6 +111,8 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
   const unusable = reason && reason.isActive && !reason.usable;
   return (
     <Form onSubmit={submit}>
+      {/* a NEW document has no DraftScope: it warns by itself once anything differs from the blank form (the stored draft's scope does it for edited drafts) */}
+      <LeaveGuard when={!initial.id && hasEdits(voucherSignature(v, v.lines, sigOpts), savedSig, busy)} messages={ui.leave} />
       <Card>
         <Stack>
           <Columns>

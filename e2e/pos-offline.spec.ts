@@ -106,10 +106,10 @@ async function cashier(ownerPage: Page, browser: Browser, w: World): Promise<{ c
 
 /** Opens the POS, waits for the service worker, picks the cashier with the PIN and opens a shift. */
 async function startSelling(page: Page, w: World) {
-  const bodies: Promise<string>[] = [];
+  const bodies: Promise<{ text: string; url: string; unreadable: boolean }>[] = [];
   page.on("response", (r) => {
     if (/\/_next\/static\/|\.(woff2?|png|ico|svg|css)(\?|$)|\/serwist\//.test(r.url())) return;
-    bodies.push(readBody(r, page.context()).then((b) => b.text));
+    bodies.push(readBody(r, page.context()));
   });
   await page.goto(`/pos/${w.terminalId}?company=${w.companyId}`);
   await expect(page.getByRole("heading", { name: "من يبيع على هذا الجهاز؟" })).toBeVisible({ timeout: 30_000 });
@@ -121,7 +121,11 @@ async function startSelling(page: Page, w: World) {
   await page.getByLabel("النقدية الافتتاحية في الدرج").fill("10000");
   await page.getByRole("button", { name: "افتح الوردية" }).click();
   await expect(page.getByLabel(SCAN)).toBeFocused();
-  return async () => (await Promise.all(bodies)).join("\n");
+  return async () => {
+    const all = await Promise.all(bodies);
+    expect(all.filter((b) => b.unreadable).map((b) => b.url)).toEqual([]);
+    return all.map((b) => b.text).join("\n");
+  };
 }
 
 async function sellOne(page: Page, w: World) {

@@ -1,6 +1,9 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { LeaveGuard } from "@/components/ui/LeaveGuard";
+import { hasEdits } from "@/components/ui/leave-guard-model";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { usePendingStall } from "@/components/ui/use-pending-stall";
@@ -49,6 +52,7 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
 }) {
   const t = useTranslations("inventory.stock.transfers");
   const tc = useTranslations("inventory.stock.common");
+  const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
   const docErrors = useDocErrors();
@@ -118,6 +122,8 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
   if (warehouses.length === 0) return <Text>{tc("noWarehouse")}</Text>;
   return (
     <Form onSubmit={submit}>
+      {/* a NEW document has no DraftScope: it warns by itself once anything differs from the blank form (the stored draft's scope does it for edited drafts) */}
+      <LeaveGuard when={!initial.id && hasEdits(docSignature(head(v), v.lines), savedSig, busy)} messages={ui.leave} />
       <Card>
         <Stack>
           <Columns>

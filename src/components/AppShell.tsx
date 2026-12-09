@@ -78,7 +78,12 @@ export function AppShell({
       menuButton.current?.focus();
     };
     document.addEventListener("keydown", onKey);
+    // past the drawer's breakpoint (app.css: the menu stands beside the page from 1024px) there is no drawer: release it and its scroll lock
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const onWide = () => { if (wide.matches) setMenuOpen(false); };
+    wide.addEventListener("change", onWide);
     return () => {
+      wide.removeEventListener("change", onWide);
       document.body.style.overflow = overflow;
       document.removeEventListener("keydown", onKey);
     };

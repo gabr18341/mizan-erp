@@ -37,6 +37,6 @@ export function useUiMessages() {
     /** FormDialog / ConfirmDialog / Dialog `stall.message` */
     stalled: t("dialog.stalled"),
     /** LeaveGuard messages */
-    leave: { title: t("leave.title"), body: t("leave.body"), stay: t("leave.stay"), leave: t("leave.leave") },
+    leave: { title: t("leave.title"), body: t("leave.body"), stay: t("leave.stay"), leave: t("leave.leave"), close: t("leave.close") },
   };
 }

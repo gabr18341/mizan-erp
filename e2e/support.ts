@@ -49,7 +49,7 @@ export function dbSkipReason(p: SupabaseProbe): string | null {
  */
 export async function readBody(
   r: { text(): Promise<string>; url(): string; request(): { method(): string; headers(): Record<string, string> } },
-  context: { request: { get(url: string, o?: { headers?: Record<string, string> }): Promise<{ text(): Promise<string> }> } },
+  context: { request: { get(url: string, o?: { headers?: Record<string, string> }): Promise<{ ok(): boolean; text(): Promise<string> }> } },
 ): Promise<{ url: string; text: string; unreadable: boolean }> {
   const url = r.url();
   try {
@@ -59,7 +59,10 @@ export async function readBody(
     const skip = /^(?::|host$|cookie$|content-length$|connection$)/i;
     const headers = Object.fromEntries(Object.entries(r.request().headers()).filter(([k]) => !skip.test(k)));
     try {
-      return { url, text: await (await context.request.get(url, { headers })).text(), unreadable: false };
+      const again = await context.request.get(url, { headers });
+      // an error page (401, 404, 500) is clean text but not the body that was sent: it must not stand in for it
+      if (!again.ok()) return { url, text: "", unreadable: true };
+      return { url, text: await again.text(), unreadable: false };
     } catch {
       return { url, text: "", unreadable: true };
     }
