@@ -46,6 +46,8 @@ export const ICON_PATHS = {
   message: "M4 5h16v11H8l-4 4V5z",
   /** «forward» (the next page): drawn pointing right, mirrored in RTL by `flip` */
   chevron: "M9 6l6 6-6 6",
+  // back: points to the start (left in English); flip it in RTL
+  arrowBack: "M19 12H5M11 6l-6 6 6 6",
   chevronDown: "M6 9l6 6 6-6",
   menu: "M4 6h16M4 12h16M4 18h16",
   close: "M6 6l12 12M18 6L6 18",

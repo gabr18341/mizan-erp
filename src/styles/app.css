@@ -845,3 +845,28 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 @keyframes mz-auth-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 /* the auth pages' wait: the scale in the middle of the form column */
 .mz-auth__box > .mz-balance { margin-block: auto; padding-block: var(--space-12); }
+
+/* ---------- Page trail: the back button and where the page sits, above every page of the app ---------- */
+.mz-trail { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.mz-trail__back {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-lg);
+  background: var(--paper); border: 1px solid var(--rule); color: var(--graphite);
+  box-shadow: 0 1px 2px rgba(10, 15, 20, 0.04); transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
+}
+.mz-trail__back:hover { border-color: var(--edge); color: var(--nile); }
+.mz-trail__back:active { background: var(--ice); }
+.mz-trail__back:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-trail nav { min-width: 0; }
+.mz-trail__list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; row-gap: var(--space-1); font-size: 15px; line-height: 1.5; }
+.mz-trail__item { display: inline-flex; align-items: center; min-width: 0; }
+.mz-trail__item + .mz-trail__item::before { content: "/"; color: var(--edge); margin-inline: var(--space-3); }
+.mz-trail__link { color: var(--muted); text-decoration: none; border-radius: var(--radius-sm); }
+.mz-trail__link:hover { color: var(--nile); text-decoration: underline; text-underline-offset: 3px; }
+.mz-trail__link:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-trail__current { color: var(--ink); font-weight: 700; }
+@media (max-width: 639px) {
+  /* the phone keeps the back button and the page's own name; the steps between are one tap away on the menu */
+  .mz-trail__item:not(:last-child) { display: none; }
+  .mz-trail__item + .mz-trail__item::before { content: none; }
+}
+@media (prefers-reduced-motion: reduce) { .mz-trail__back { transition: none; } }

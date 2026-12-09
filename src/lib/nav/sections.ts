@@ -124,3 +124,42 @@ export function activeNav(areas: NavArea[], pathname: string): { area: string | 
   }
   return best ? { area: best.area, section: best.section } : { area: null, section: null };
 }
+
+/** One step of the page trail: where it leads and its message key. */
+export type Crumb = { href: string; label: string };
+
+/** Last steps the menu does not name: a new document, a return, a customer's statement (anything else is a record or a report). */
+const EXTRA_CRUMB: Record<string, string> = { new: "shell.crumbNew", return: "shell.crumbReturn", statement: "shell.crumbStatement" };
+
+/**
+ * The trail shown above every page: Home, then the area and the section of the menu the path lies under, then what lies
+ * deeper (a record's details, a new document, a report). A deeper step gets a link only when a page stands there (a
+ * record right under its section); folders without a page of their own (sales/customers/…) are skipped. Labels are
+ * message keys. The step before the last is where the back button leads.
+ */
+export function navTrail(areas: NavArea[], pathname: string): Crumb[] {
+  const home = areas.find((a) => a.id === "home");
+  if (!home) return [];
+  const crumbs: Crumb[] = [{ href: home.href, label: home.label }];
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === home.href) return crumbs;
+  const under = (href: string) => path === href || path.startsWith(`${href}/`);
+  const longest = <T extends { href: string }>(xs: T[]) => xs.filter((x) => under(x.href)).sort((a, b) => b.href.length - a.href.length)[0];
+  const area = longest(areas.filter((a) => a.id !== "home"));
+  if (!area) return crumbs;
+  crumbs.push({ href: area.href, label: area.label });
+  const section = longest(area.sections);
+  if (section) crumbs.push({ href: section.href, label: section.label });
+  const base = section?.href ?? area.href;
+  const rest = path.slice(base.length).split("/").filter(Boolean);
+  rest.forEach((seg, i) => {
+    const href = `${base}/${rest.slice(0, i + 1).join("/")}`;
+    const extra = EXTRA_CRUMB[seg];
+    if (i === rest.length - 1) {
+      crumbs.push({ href, label: extra ?? (section?.key === "reports" ? "shell.crumbReport" : "shell.crumbDetails") });
+    } else if (i === 0 && section && !extra) {
+      crumbs.push({ href, label: "shell.crumbDetails" });
+    }
+  });
+  return crumbs;
+}

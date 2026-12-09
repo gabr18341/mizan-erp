@@ -15,6 +15,7 @@ import { fmtRate } from "@/features/accounting/components/format-lite";
 import { LocaleToggle } from "./LocaleToggle";
 import { Banner } from "./ui/Banner";
 import { Icon } from "./ui/Icon";
+import { PageTrail } from "./ui/PageTrail";
 import { SideMenu } from "./ui/SideMenu";
 import { TimedBanner } from "./ui/TimedBanner";
 import { BrandLogo } from "@/components/brand/BrandLogo";
@@ -175,6 +176,8 @@ export function AppShell({
         </aside>
         <main id="main" className="mz-main" inert={menuOpen}>
           <div className="mz-stack mz-stack--lg">
+            {/* back to the step before, and where this page sits (every page of the app) */}
+            <PageTrail areas={navAreas(data)} branchId={scope.current} />
             {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
             {/* the trial's days are a reminder: it closes itself; a status that blocks work (ended, suspended…) stays */}
             {banner?.key === "banner.trial" ? (

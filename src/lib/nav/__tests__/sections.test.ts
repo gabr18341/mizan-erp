@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShellPermissions } from "@/types/platform";
-import { activeNav, inventorySections, navAreas, settingsSections } from "../sections";
+import { activeNav, inventorySections, navAreas, navTrail, settingsSections } from "../sections";
 
 const shell = (on: Partial<ShellPermissions>) => ({ company: { id: "c" } as never, can: new Proxy(on, { get: (o, k) => (o as Record<string, boolean>)[k as string] ?? false }) as ShellPermissions });
 const can = (on: Partial<ShellPermissions>) => shell(on).can;
@@ -44,5 +44,30 @@ describe("the current page in the menu", () => {
     expect(activeNav(areas, "/c/inventory")).toEqual({ area: "inventory", section: null });
     expect(activeNav(areas, "/c")).toEqual({ area: "home", section: null });
     expect(activeNav(areas, "/c/unknown")).toEqual({ area: null, section: null });
+  });
+});
+
+describe("the page trail", () => {
+  const areas = navAreas(shell({ salesCreate: true, salesPost: true, customersView: true, inventory: true, itemsManage: true, stockTransfer: true, reports: true, settings: true }));
+  const trail = (p: string) => navTrail(areas, p).map((c) => `${c.label}@${c.href}`);
+
+  it("is Home alone on the home page", () => {
+    expect(trail("/c")).toEqual(["nav.home@/c"]);
+  });
+
+  it("names the area and the section the way the menu does", () => {
+    expect(trail("/c/sales")).toEqual(["nav.home@/c", "nav.sales@/c/sales"]);
+    expect(trail("/c/inventory/items/import")).toEqual(["nav.home@/c", "nav.inventory@/c/inventory", "inventory.sections.import@/c/inventory/items/import"]);
+  });
+
+  it("ends with a record's details, a new document or a report", () => {
+    expect(trail("/c/inventory/transfers/t1").at(-1)).toBe("shell.crumbDetails@/c/inventory/transfers/t1");
+    expect(trail("/c/inventory/transfers/new").at(-1)).toBe("shell.crumbNew@/c/inventory/transfers/new");
+    expect(trail("/c/accounting/reports/trial-balance").at(-1)).toBe("shell.crumbReport@/c/accounting/reports/trial-balance");
+  });
+
+  it("links a record on the way to its return, and skips folders without a page", () => {
+    expect(trail("/c/sales/invoices/i1/return").slice(-2)).toEqual(["shell.crumbDetails@/c/sales/invoices/i1", "shell.crumbReturn@/c/sales/invoices/i1/return"]);
+    expect(trail("/c/sales/customers/k1/statement")).toEqual(["nav.home@/c", "nav.sales@/c/sales", "shell.crumbStatement@/c/sales/customers/k1/statement"]);
   });
 });

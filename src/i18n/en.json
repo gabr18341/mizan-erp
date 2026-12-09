@@ -624,7 +624,14 @@
     "openMenu": "Open the menu",
     "closeMenu": "Close the menu",
     "menu": "Menu",
-    "sectionsOf": "{name} sections"
+    "sectionsOf": "{name} sections",
+    "trail": "Page trail",
+    "back": "Back to {name}",
+    "crumbDetails": "Details",
+    "crumbNew": "New",
+    "crumbReturn": "Return",
+    "crumbStatement": "Statement",
+    "crumbReport": "Report"
   },
   "nav": {
     "home": "Home",

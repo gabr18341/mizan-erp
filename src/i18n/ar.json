@@ -624,7 +624,14 @@
     "openMenu": "افتح القائمة",
     "closeMenu": "أغلق القائمة",
     "menu": "القائمة",
-    "sectionsOf": "أقسام {name}"
+    "sectionsOf": "أقسام {name}",
+    "trail": "مسار الصفحة",
+    "back": "رجوع إلى {name}",
+    "crumbDetails": "التفاصيل",
+    "crumbNew": "جديد",
+    "crumbReturn": "مرتجع",
+    "crumbStatement": "كشف الحساب",
+    "crumbReport": "التقرير"
   },
   "nav": {
     "home": "الرئيسية",
