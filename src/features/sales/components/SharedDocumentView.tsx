@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import arMessages from "@/i18n/ar.json";
 import enMessages from "@/i18n/en.json";
 import type { ReactNode } from "react";
+import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import { Alert } from "@/components/ui/Alert";
 import { Amount } from "@/components/ui/Amount";
 import { DataTable } from "@/components/ui/DataTable";
@@ -155,6 +156,9 @@ function totals(doc: Exclude<SharedDocument, { type: "customer_receipt" }>, t: T
   if (doc.type === "sales_invoice") {
     items.push(row(t("paid"), doc.document.paid_amount));
     if (Number(doc.document.change_amount) !== 0) items.push({ term: t("change"), value: <Amount value={money(doc.document.change_amount, "SDG")} currency="SDG" /> });
+    // collected after the sale = the credit part minus what is still owed, so paid + collected + remaining add up to the total (review m-3)
+    const collected = (parseUnits(String(doc.document.balance_due), 2) ?? BigInt(0)) - (parseUnits(String(doc.document.open_amount), 2) ?? BigInt(0));
+    if (doc.document.status !== "cancelled" && collected > BigInt(0)) items.push({ term: t("collected"), value: <Amount value={formatMoney(unitsToFixed(collected, 2), cur, { audience: "merchant" }).split(" ")[0]} currency={cur} /> });
     // what is still owed now (wave 1: balance_due minus the receipts), never the credit part frozen at the sale (E4-C2)
     items.push(row(t("balanceDue"), doc.document.open_amount));
   } else {

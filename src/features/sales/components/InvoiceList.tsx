@@ -6,11 +6,26 @@ import { EmptyState } from "@/components/ui/states";
 import type { InvoiceListRow } from "@/types/sales";
 import { Alert } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
+import { DraftActions } from "./DraftActions";
 import { day, money } from "./format";
 
-export async function InvoiceList({ companyId, rows }: { companyId: string; rows: InvoiceListRow[] }) {
+export async function InvoiceList({ companyId, rows, drafts }: {
+  companyId: string; rows: InvoiceListRow[];
+  /** the drafts tab (review I-2): each draft can be continued or cancelled */
+  drafts?: { canContinue: boolean; canCancel: boolean };
+}) {
   const [t, ts] = await Promise.all([getTranslations("sales.invoices"), getTranslations("sales.status")]);
-  if (rows.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
+  if (rows.length === 0) return <EmptyState>{drafts ? t("noDrafts") : t("empty")}</EmptyState>;
+  if (drafts) {
+    return (
+      <DataTable label={t("drafts")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `draft-${r.id}` })} columns={[
+        { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
+        { key: "customer", header: t("customer"), kind: "name", cell: (r) => <bdi>{r.customerName}</bdi> },
+        { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
+        { key: "actions", header: t("status"), kind: "actions", cell: (r) => <DraftActions companyId={companyId} id={r.id} canContinue={drafts.canContinue} canCancel={drafts.canCancel} /> },
+      ]} />
+    );
+  }
   // the open amount comes from sales_invoice_open; null = the reader may not read the receipts, so «—» and one hint, never the frozen figure
   const unknown = rows.some((r) => r.status === "posted" && r.openAmount === null);
   return (

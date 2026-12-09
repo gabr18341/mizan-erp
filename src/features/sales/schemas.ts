@@ -29,6 +29,8 @@ export const saleSchema = z.object({
   customerId: z.uuid().optional(),
   notes: z.string().trim().max(400).optional(),
   discount: decimalText(2, true).optional(),
+  expectedTotal: z.string().regex(/^\d{1,13}(\.\d{1,4})?$/).optional(),
+  usdRate: z.string().regex(/^\d{1,12}(\.\d{1,8})?$/).optional(),
   lines: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid(), qty: decimalText(6), unitPrice: decimalText(4, true) })).min(1).max(500),
   payments: z.array(z.object({
     method,
@@ -56,6 +58,8 @@ export const saleApprovalSchema = z.object({
   pin: z.string().min(1).max(32),
   context: z.object({ type: z.literal("sales_invoice"), id: z.uuid(), reason: z.string().regex(/^(discount|credit):[0-9.]+:[0-9.]+:[0-9]+$/).max(200) }),
 });
+
+export const saleRefsSchema = z.object({ companyId: z.uuid() });
 
 export const saleApproversSchema = z.object({ companyId: z.uuid(), branchId: z.uuid(), kind: z.enum(["discount", "credit"]) });
 

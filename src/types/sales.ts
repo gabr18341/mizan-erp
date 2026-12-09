@@ -62,6 +62,13 @@ export type CustomerStatement = {
   branch_scoped: boolean;
 };
 
+/** A draft invoice reopened in the sale form (review I-2): what the form needs to continue it; prices are the saved ones. */
+export type SaleDraft = {
+  id: string; warehouseId: string; customerId: string; discount: string; notes: string;
+  lines: { itemId: string; itemUnitId: string; qty: string; price: string; taxId: string | null; code: string; name: string; unitName: string }[];
+  payments: { method: PaymentMethod; amount: string; cashAccountId: string; reference: string; attachmentPath: string | null }[];
+};
+
 /** A tax as the sale form computes it (the item's tax, S22). */
 export type SaleTax = { id: string; rate: string; inclusive: boolean; active: boolean };
 /** A price list as the sale form needs it: which one prices the chosen customer (S21). */
@@ -103,6 +110,10 @@ export type SaleInput = {
   notes?: string;
   /** the invoice discount (an amount, up to 2 decimals) */
   discount?: string;
+  /** the total the form computed: a save that computes another one is not posted (review I-3) */
+  expectedTotal?: string;
+  /** the dollar rate a cash_usd payment was valued at: a different rate in force is not posted (review C-1) */
+  usdRate?: string;
   lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId?: string; reference?: string; attachmentPath?: string }[];
 };

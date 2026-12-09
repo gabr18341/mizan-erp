@@ -2638,7 +2638,8 @@
     "notFound": "It may have been revoked or have expired. Ask the shop for a new link.",
     "rateLimited": "This link was opened too many times in a short while — try again in a minute.",
     "failed": "The document cannot be shown right now — try again shortly.",
-    "loading": "Opening the document…"
+    "loading": "Opening the document…",
+    "collected": "Collected since"
   },
   "pos": {
     "title": "Point of sale",
@@ -2903,16 +2904,31 @@
         "qty": "The quantity is not valid — enter a positive number",
         "taxUnknown": "This item's tax is unknown — refresh the page",
         "taxInactive": "This item's tax is stopped — activate it or change the item's tax",
-        "noPrice": "This item has no price in the price list"
+        "noPrice": "This item has no price in the price list",
+        "repriceFailed": "This item's price was not updated to the customer's list"
       },
       "fixLines": "Correct the marked lines first — without them we cannot know the total the system will post.",
       "repricing": "Updating the prices to the customer's price list…",
       "repriced": "{count, plural, one {One price} other {# prices}} changed to this customer's price list — check the total.",
-      "repriceFailed": "The prices could not be updated for the new customer — remove the lines and add them again.",
+      "repriceFailed": "The prices could not be updated to this customer's list, so the invoice is not posted at another list's prices — try again or remove the marked lines.",
       "listPricesApplied": "The list price of {count, plural, one {one item} other {# items}} changed since it was added — we put the current price; check the total and the payments, then press «Confirm the sale» again.",
       "draftKept": "The invoice was saved as a draft and not posted. Pressing «Confirm the sale» again updates that same draft and posts it.",
       "discardDraft": "Cancel the draft",
-      "draftDiscarded": "The draft was cancelled."
+      "draftDiscarded": "The draft was cancelled.",
+      "repriceRetry": "Update the prices again",
+      "usdNoRate": "There is no dollar rate today, so paying in dollars is not available — enter today's rate first.",
+      "usdValue": "Worth {value} at {rate}",
+      "changeDue": "Change to give in pounds: {amount}",
+      "usdProblem": {
+        "noRate": "There is no dollar rate today — enter today's rate or choose another payment method.",
+        "duplicateUsd": "Only one dollar payment per invoice.",
+        "notNeeded": "The other payments already cover the total, so the dollars are not needed — remove the dollar payment or lower the others.",
+        "overtender": "The rounded change is as much as the whole dollar amount or more — lower the dollars.",
+        "changeWithCredit": "No change with a credit sale — make the dollars cover what is left exactly, or remove the credit."
+      },
+      "totalChanged": "The system computed another total when saving ({total}) because a tax or a price changed after the page was opened — we refreshed the taxes and prices; adjust the payments to this total and press «Confirm the sale» again.",
+      "serverTotalNote": "The total is the system's; the page had computed {form}.",
+      "draftPosted": "This is no longer a draft (it was posted or cancelled) — check the invoice list."
     },
     "invoices": {
       "title": "Sales invoices",
@@ -2924,7 +2940,14 @@
       "status": "Status",
       "empty": "No invoices yet.",
       "pos": "POS",
-      "openUnknown": "The «Remaining» column needs permission to see collections; «—» marks what you cannot see."
+      "openUnknown": "The «Remaining» column needs permission to see collections; «—» marks what you cannot see.",
+      "tabsLabel": "Show invoices",
+      "posted": "Posted",
+      "drafts": "Drafts",
+      "noDrafts": "No drafts.",
+      "continueDraft": "Continue the invoice",
+      "cancelDraft": "Cancel the draft",
+      "draftGone": "This is no longer a draft (it was posted or cancelled) — we refreshed the list."
     },
     "invoice": {
       "title": "Invoice {number}",
@@ -3130,7 +3153,8 @@
         "invalid": "The discount is not valid — a number with at most two decimals"
       },
       "total": {
-        "not_positive": "The invoice total is zero — an invoice without value cannot be posted"
+        "not_positive": "The invoice total is zero — an invoice without value cannot be posted",
+        "changed": "The system computed another total ({total}) — check the payments, then confirm again"
       },
       "invoice_date": {
         "future": "The invoice date is after today — correct it"
@@ -3166,7 +3190,8 @@
         "not_found": "We could not find the warehouse — refresh the page"
       },
       "exchange_rate": {
-        "missing": "There is no dollar rate for today — enter today's rate first"
+        "missing": "There is no dollar rate for today — enter today's rate first",
+        "changed": "The dollar rate changed to {rate} after the payment was valued — check the change, then confirm again"
       },
       "amount": {
         "not_fully_allocated": "A dollar customer paying in pounds pays his invoices only: the amount that settles them all is {expected} — enter exactly that or choose a dollar box",

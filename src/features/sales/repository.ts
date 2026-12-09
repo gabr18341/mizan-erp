@@ -4,7 +4,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
-import type { CashBoxRef, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
+import type { CashBoxRef, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -142,6 +142,57 @@ export const salesRepo = {
       .map((w) => ({ id: w.id, code: w.code, name: w.name_ar, branchId: w.branch_id as string, ...(w.is_default_sales ? { isDefaultSales: true } : {}) }));
   },
 
+  /**
+   * The USD rate a sale of TODAY is posted at (private.current_rate at the post instant: the latest rate in force now, the same order as the
+   * server), or null when the company has none. Readable by every member (RLS).
+   */
+  async usdRate(companyId: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("exchange_rates").select("rate")
+      .eq("company_id", companyId).eq("currency", "USD").lte("effective_at", new Date().toISOString())
+      .order("effective_at", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+    if (error) readFailed("exchange rate", error);
+    return data ? String(data.rate) : null;
+  },
+
+  /** companies.settings.price_rounding_step when it is a JSON number (the server ignores any other shape); null = to the cent. */
+  async priceStep(companyId: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("settings").eq("id", companyId).maybeSingle();
+    if (error) readFailed("company settings", error);
+    const v = (data?.settings as { price_rounding_step?: unknown } | null)?.price_rounding_step;
+    return typeof v === "number" ? String(v) : null;
+  },
+
+  /** A draft invoice to continue in the form (I-2): its header, lines (with what the form shows of each item) and its draft payments. */
+  async draft(companyId: string, id: string): Promise<SaleDraft | null> {
+    const db = await createServerClient();
+    const [inv, lines] = await Promise.all([
+      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,draft_payments")
+        .eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("sales_invoice_lines").select("line_no,item_id,item_unit_id,qty,unit_price,tax_id,items(code,name_ar),item_units(units(name_ar))")
+        .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+    ]);
+    if (inv.error) readFailed("draft", inv.error);
+    if (lines.error) readFailed("draft lines", lines.error);
+    const d = inv.data;
+    if (!d || d.status !== "draft") return null;
+    const pays = Array.isArray(d.draft_payments) ? (d.draft_payments as Record<string, unknown>[]) : [];
+    return {
+      id: d.id, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "",
+      lines: (lines.data ?? []).map((l) => {
+        const item = l.items as { code: string; name_ar: string } | null;
+        const unit = (l.item_units as { units: { name_ar: string } | null } | null)?.units;
+        return { itemId: l.item_id, itemUnitId: l.item_unit_id, qty: String(l.qty), price: String(l.unit_price), taxId: l.tax_id,
+          code: item?.code ?? "", name: item?.name_ar ?? "", unitName: unit?.name_ar ?? "" };
+      }),
+      payments: pays.filter((p) => typeof p.method === "string").map((p) => ({
+        method: p.method as PaymentMethod, amount: String(p.amount ?? ""), cashAccountId: typeof p.cash_account_id === "string" ? p.cash_account_id : "",
+        reference: typeof p.reference === "string" ? p.reference : "", attachmentPath: typeof p.attachment_path === "string" ? p.attachment_path : null,
+      })),
+    };
+  },
+
   /** The company's taxes as the sale form computes them (the line's tax is the item's, S22). Readable by every member. */
   async taxes(companyId: string): Promise<SaleTax[]> {
     const db = await createServerClient();
@@ -192,14 +243,15 @@ export const salesRepo = {
     const db = await createServerClient();
     let q = db.from("sales_invoices")
       .select("id,number,invoice_date,status,customer_id,currency,total,origin,posted_at,created_at,customers(name)")
-      .eq("company_id", companyId).neq("status", "draft");
-    if (opts.status) q = q.eq("status", opts.status);
+      .eq("company_id", companyId);
+    // drafts only on their own tab (I-2: a draft a refused sale left is listed there, to continue or cancel)
+    q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
     if (opts.customerId) q = q.eq("customer_id", opts.customerId);
     const { data, error } = await q.order("posted_at", { ascending: false, nullsFirst: false }).limit(opts.limit ?? 100);
     if (error) readFailed("invoices", error);
     const open = await openAmounts(db, companyId, (data ?? []).map((i) => i.id));
     return (data ?? []).map((i) => ({
-      id: i.id, number: i.number, date: i.invoice_date, status: i.status as InvoiceListRow["status"], customerId: i.customer_id,
+      id: i.id, number: i.number, date: i.invoice_date ?? (i.status === "draft" ? i.created_at.slice(0, 10) : null), status: i.status as InvoiceListRow["status"], customerId: i.customer_id,
       customerName: (i.customers as { name: string } | null)?.name ?? "", currency: i.currency as InvoiceListRow["currency"],
       total: String(i.total), openAmount: open.get(i.id)?.open ?? null, origin: i.origin as InvoiceListRow["origin"],
     }));

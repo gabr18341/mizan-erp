@@ -3,6 +3,7 @@ import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
 import type { ArAging, CustomerStatement, ItemProfitability, OwnerDashboard, SaleInput, SalesSummary, SummaryGroup } from "@/types/sales";
+import { parseUnits } from "@/lib/money/decimal-text";
 import { salesRepo } from "./repository";
 import type { SalesRepo } from "./repository";
 
@@ -37,6 +38,34 @@ export function salePayload(i: SaleInput): Json {
       ...(p.attachmentPath ? { attachment_path: p.attachmentPath } : {}),
     })).map((p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Json),
   };
+}
+
+type SavedDraft = {
+  id: string; number: string | null; status: string; total?: number | string;
+  lines?: { line_no: number; unit_price: number | string; list_price: number | string | null; tax_id: string | null }[];
+};
+
+/** Two decimal texts or JSON numbers equal as numbers ("2650.00000000" = 2650). */
+export function sameNumber(a: number | string, b: number | string): boolean {
+  const x = parseUnits(String(a), 8);
+  const y = parseUnits(String(b), 8);
+  return x !== null && x === y;
+}
+
+/**
+ * What the save computed that the form did not (review I-1, I-3): a line whose list price is not the price the form sent (the customer's
+ * list or the dollar rate moved, or the form's lookup was stale), then a total other than the form's (a tax changed while the form was
+ * open). The refusal has the shape the form already handles: unit_price/not_list_price {line, list_price}; total/changed {total} with the
+ * lines' taxes, so the form can refresh, show the server's total and let the user pay it on the same draft.
+ */
+export function draftMismatch(i: SaleInput, doc: SavedDraft): { errors: Record<string, unknown>[]; lines?: { line: number; tax_id: string | null }[] } | null {
+  const prices = (doc.lines ?? []).filter((l) => l.list_price === null || !sameNumber(l.list_price, l.unit_price))
+    .map((l) => ({ field: "unit_price", code: "not_list_price", line: l.line_no, list_price: l.list_price === null ? null : Number(l.list_price) }));
+  if (prices.length > 0) return { errors: prices };
+  if (i.expectedTotal !== undefined && doc.total !== undefined && !sameNumber(doc.total, i.expectedTotal)) {
+    return { errors: [{ field: "total", code: "changed", total: Number(doc.total) }], lines: (doc.lines ?? []).map((l) => ({ line: l.line_no, tax_id: l.tax_id })) };
+  }
+  return null;
 }
 
 export function makeSalesService(repo: SalesRepo) {
@@ -77,6 +106,9 @@ export function makeSalesService(repo: SalesRepo) {
 
     customers: repo.customers,
     taxes: repo.taxes,
+    usdRate: repo.usdRate,
+    priceStep: repo.priceStep,
+    draft: repo.draft,
     priceLists: repo.priceLists,
     customer: repo.customer,
     warehouses: repo.warehouses,
@@ -90,6 +122,13 @@ export function makeSalesService(repo: SalesRepo) {
      * error: whatever the timing, one press or two make ONE invoice.
      */
     async confirmSale(i: SaleInput): Res<{ id: string; number: string | null }> {
+      const keep = (detail: object) => (i.draftId ? { ...detail, draftId: i.draftId } : detail);
+      // a dollar payment was valued at the rate the form showed: the post uses the rate in force now (review C-1)
+      if (i.usdRate !== undefined && i.payments.some((p) => p.method === "cash_usd")) {
+        const rate = await repo.usdRate(i.companyId);
+        if (rate === null) return fail("VALIDATION_FAILED", keep({ errors: [{ field: "exchange_rate", code: "missing" }] }));
+        if (!sameNumber(rate, i.usdRate)) return fail("VALIDATION_FAILED", keep({ errors: [{ field: "exchange_rate", code: "changed", rate: Number(rate) }] }));
+      }
       const saved = await repo.saveInvoiceDraft(i.companyId, salePayload(i));
       if (!saved.ok) {
         // the draft of an earlier attempt was posted meanwhile (its answer was lost): that sale is the success
@@ -97,11 +136,15 @@ export function makeSalesService(repo: SalesRepo) {
           const now = await repo.invoice(i.companyId, i.draftId);
           return ok({ id: i.draftId, number: now?.number ?? null });
         }
-        return i.draftId ? fail(saved.code, { ...(saved.detail as object | undefined), draftId: i.draftId }) : saved;
+        return i.draftId ? fail(saved.code, keep((saved.detail as object | undefined) ?? {})) : saved;
       }
-      const doc = saved.data as { id: string; number: string | null; status: string };
+      const doc = saved.data as SavedDraft;
       if (doc.status === "posted") return ok({ id: doc.id, number: doc.number });
       if (doc.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: doc.status, id: doc.id });
+      // nothing is posted at a price or a total the user did not see (review I-1, I-3): checked for EVERY caller, the holders of
+      // pos.price.override included (the server's own not_list_price check skips them)
+      const mismatch = draftMismatch(i, doc);
+      if (mismatch) return fail("VALIDATION_FAILED", { ...mismatch, draftId: doc.id });
       return postDraft(i.companyId, doc.id, null, saved.warnings);
     },
 

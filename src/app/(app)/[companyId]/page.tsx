@@ -20,5 +20,6 @@ async function Dashboard({ params, searchParams }: { params: Promise<{ companyId
   // report_owner_dashboard decides what this member may see (a block he may not read is absent); the shell's branch narrows it (R42)
   const branch = currentBranchId(sp, data.branches);
   const dash = await salesService.dashboard(companyId, branch ? [branch] : undefined);
-  return <OwnerDashboard companyId={companyId} companyName={data.company.name} data={dash} />;
+  return <OwnerDashboard companyId={companyId} companyName={data.company.name} data={dash}
+    can={{ sell: data.can.salesCreate && data.can.salesPost, collect: data.can.receiptPost }} />;
 }

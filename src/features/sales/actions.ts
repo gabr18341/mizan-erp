@@ -6,7 +6,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
 import { salesService } from "./service";
 import {
-  ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES, receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema,
+  ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES, receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
   saleSchema, shareSchema,
 } from "./schemas";
 
@@ -37,6 +37,14 @@ export async function cancelSaleDraftAction(input: z.input<typeof saleDraftSchem
 /** The PIN is never logged: it travels only to approval_request_v2 (TRD 03 §2). */
 export async function requestSaleApprovalAction(input: z.input<typeof saleApprovalSchema>) {
   return run(saleApprovalSchema, input, (d) => salesService.requestApproval(d.companyId, d.approverMemberId, d.pin, d.context));
+}
+
+/** What a sale is valued with NOW (review I-3, C-1): the taxes, the dollar rate in force and the rounding step, re-read after the server computed another total. */
+export async function saleRefsAction(input: z.input<typeof saleRefsSchema>) {
+  return run(saleRefsSchema, input, async (d) => {
+    const [taxes, rate, step] = await Promise.all([salesService.taxes(d.companyId), salesService.usdRate(d.companyId), salesService.priceStep(d.companyId)]);
+    return ok({ taxes, usd: rate === null ? null : { rate, step } });
+  });
 }
 
 /** Who may approve this kind of need at the invoice's branch (a hint list; the RPC decides). */

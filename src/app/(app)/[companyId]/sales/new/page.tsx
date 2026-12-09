@@ -23,9 +23,12 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
   const [t, shell] = await Promise.all([getTranslations("sales"), getShell(companyId)]);
   // «اعتمد البيع» saves AND posts: a member who may only prepare drafts would be refused on every press (E4-I4)
   if (!shell?.can.salesCreate || !shell.can.salesPost) return <NoPermission />;
-  const [warehouses, customers, boxes, taxes, priceLists] = await Promise.all([
+  // ?draft=<id>: a draft listed under «مسودات», continued here (review I-2); a draft that is no longer a draft opens a blank form
+  const draftId = typeof sp.draft === "string" && /^[0-9a-f-]{36}$/i.test(sp.draft) ? sp.draft : null;
+  const [warehouses, customers, boxes, taxes, priceLists, rate, step, draft] = await Promise.all([
     salesService.warehouses(companyId), salesService.customers(companyId), salesService.cashBoxes(companyId),
-    salesService.taxes(companyId), salesService.priceLists(companyId),
+    salesService.taxes(companyId), salesService.priceLists(companyId), salesService.usdRate(companyId), salesService.priceStep(companyId),
+    draftId ? salesService.draft(companyId, draftId) : null,
   ]);
   // R42/O36: the current branch's sales warehouse; with «all branches» the main branch's (the inventory documents' rule)
   const initial = defaultWarehouseId(
@@ -35,7 +38,8 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("sale.title")} />
-      <SaleForm companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
+      <SaleForm key={draft?.id ?? "new"} companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
+        usd={rate === null ? null : { rate, step }} draft={draft}
         initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel} />
     </Stack>
   );

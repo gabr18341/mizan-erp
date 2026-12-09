@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addLine, applyListPrices, boxesFor, computeTax, customerListId, discountCents, isZeroAmount, lineTotal, paymentAmounts, rebox, remaining,
-  saleFigures, saleTotal, spreadDiscount, unitPrice,
+  paymentPlan, saleFigures, saleTotal, spreadDiscount, unitPrice,
 } from "../components/sale-model";
 import type { SaleLine, SalePayment } from "../components/sale-model";
 import type { CashBoxRef } from "@/types/sales";
@@ -144,5 +144,46 @@ describe("the form computes the server's total (tax, invoice discount)", () => {
     ];
     expect(rebox([{ ...pay("cash", ""), cashAccountId: "c1" }], boxes, "b2")[0].cashAccountId).toBe("c2");
     expect(rebox([{ ...pay("credit", ""), cashAccountId: "" }], boxes, "b2")[0].cashAccountId).toBe("");
+  });
+});
+
+// Review C-1: a «دولار نقداً» payment is DOLLARS, valued like the post (decision E: T = round(USD x rate, 2), change = round_to_step(T - R)).
+// Figures from supabase/tests/sales/invoices_payments.test.sql (sinv_07) and invoices_controls.test.sql (sinv_21), plus the reviewer's 27,000.
+describe("dollar tender on the back-office form (review C-1)", () => {
+  const usd = (amount: string): SalePayment => ({ ...pay("cash_usd", amount), key: "usd" });
+  const R2700 = { rate: "2700", step: null };
+  const R2650 = { rate: "2650", step: null };
+
+  it.each([
+    { name: "27,000 paid with USD 10 at 2,700: covered, no change (review scenario C)", p: [usd("10")], total: "27000.00", u: R2700, left: "0.00", change: "0.00", amounts: ["10"], problem: null },
+    { name: "the cash fills what the dollars leave: USD 9 at 2,700 + cash 2,700 (review scenario B corrected)", p: [pay("cash", "", true), usd("9")], total: "27000.00", u: R2700, left: "0.00", change: "0.00", amounts: ["2700.00", "9"], problem: null },
+    { name: "USD 10 dwarfs nothing: dollars are never the pound remainder (review scenario A)", p: [pay("cash", "", true), usd("")], total: "27000.00", u: R2700, left: "0.00", change: "0.00", amounts: ["27000.00", ""], problem: null },
+    { name: "25,000 with USD 10 at 2,650: change 1,500 (sinv_07)", p: [usd("10")], total: "25000.00", u: R2650, left: "0.00", change: "1500.00", amounts: ["10"], problem: null },
+    { name: "25,030, step 100: change 1,470 -> 1,500 (sinv_07)", p: [usd("10")], total: "25030.00", u: { rate: "2650", step: "100" }, left: "0.00", change: "1500.00", amounts: ["10"], problem: null },
+    { name: "25,030, step 1,000: change 1,470 -> 1,000 (sinv_07)", p: [usd("10")], total: "25030.00", u: { rate: "2650", step: "1000" }, left: "0.00", change: "1000.00", amounts: ["10"], problem: null },
+    { name: "cash 10,000 + USD 6 for 25,000: change 900 (sinv_07)", p: [pay("cash", "10000"), usd("6")], total: "25000.00", u: R2650, left: "0.00", change: "900.00", amounts: ["10000", "6"], problem: null },
+    { name: "USD 5 for 25,000: 13,250 short, 11,750 left (sinv_07 sum_mismatch)", p: [usd("5")], total: "25000.00", u: R2650, left: "11750.00", change: "0.00", amounts: ["5"], problem: null },
+    { name: "credit 20,000 + USD 10: change beside credit (sinv_21)", p: [pay("credit", "20000"), usd("10")], total: "25000.00", u: R2650, left: "0.00", change: "21500.00", amounts: ["20000", "10"], problem: "changeWithCredit" },
+    { name: "credit 19,700 + USD 2: exact, allowed (sinv_21)", p: [pay("credit", "19700"), usd("2")], total: "25000.00", u: R2650, left: "0.00", change: "0.00", amounts: ["19700", "2"], problem: null },
+    { name: "cash 25,000 + USD 10: the dollars are not needed (sinv_21 overtender)", p: [pay("cash", "25000"), usd("10")], total: "25000.00", u: R2650, left: "0.00", change: "0.00", amounts: ["25000", "10"], problem: "notNeeded" },
+    { name: "no rate: the dollar method cannot be valued", p: [usd("10")], total: "25000.00", u: null, left: "25000.00", change: "0.00", amounts: ["10"], problem: "noRate" },
+    { name: "two dollar rows (sinv_07 duplicate_cash_usd)", p: [usd("5"), { ...usd("6"), key: "u2" }], total: "25000.00", u: R2650, left: "11750.00", change: "0.00", amounts: ["5", "6"], problem: "duplicateUsd" },
+  ])("$name", ({ p, total, u, left, change, amounts, problem }) => {
+    const plan = paymentPlan(p, total, u);
+    expect(plan.left).toBe(left);
+    expect(plan.change).toBe(change);
+    expect(plan.amounts).toEqual(amounts);
+    expect(plan.problem).toBe(problem);
+  });
+
+  it("a dollar payment is never the auto payment: the pound remainder is never sent as dollars", () => {
+    const plan = paymentPlan([{ ...usd(""), auto: true }], "27000.00", R2700);
+    expect(plan.amounts).toEqual([""]);
+    expect(plan.left).toBe("27000.00");
+  });
+
+  it("the change reaching the whole tender is refused (overtender)", () => {
+    // step 1,000: R = 100, T = 2,650 -> change 3,000 >= 2,650
+    expect(paymentPlan([pay("cash", "24900"), usd("1")], "25000.00", { rate: "2650", step: "1000" }).problem).toBe("overtender");
   });
 });

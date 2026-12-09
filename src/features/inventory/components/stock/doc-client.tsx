@@ -51,6 +51,9 @@ export function useItemSearch(companyId: string, branchId: string | null, listId
   const [items, setItems] = useState<LookupItem[]>([]);
   const [loading, setLoading] = useState(false);
   const locale = useLocale();
+  // results priced from another list are never offered (review I-1): a new list clears them until its own answer comes
+  const [itemsList, setItemsList] = useState(listId);
+  if (itemsList !== listId) { setItemsList(listId); setItems([]); }
   useEffect(() => {
     const q = query.trim();
     if (!q || !branchId) return;
@@ -59,7 +62,8 @@ export function useItemSearch(companyId: string, branchId: string | null, listId
       setLoading(true);
       fetchLookup(companyId, q, { branchId, listId, signal: ctl.signal })
         .then((r) => setItems(r.ok ? r.data.items : []))
-        .catch(() => undefined)
+        // a failed search shows nothing rather than the last answer (priced from another list, review I-1); a cancel keeps it
+        .catch((e: unknown) => { if ((e as { name?: string } | null)?.name !== "AbortError") setItems([]); })
         .finally(() => setLoading(false));
     }, 250);
     return () => { clearTimeout(timer); ctl.abort(); };

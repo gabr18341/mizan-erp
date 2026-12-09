@@ -1,0 +1,35 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { Actions } from "@/components/ui/layout";
+import { Text } from "@/components/ui/text";
+import { cancelSaleDraftAction } from "../actions";
+
+/** A listed draft (review I-2): continue it in the sale form, or cancel it (sales.invoice.cancel; a draft needs no reason). */
+export function DraftActions({ companyId, id, canContinue, canCancel }: { companyId: string; id: string; canContinue: boolean; canCancel: boolean }) {
+  const t = useTranslations("sales.invoices");
+  const te = useTranslations("errors");
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function cancel() {
+    setPending(true);
+    setError(null);
+    const res = await cancelSaleDraftAction({ companyId, invoiceId: id }).catch(() => undefined);
+    setPending(false);
+    if (res?.ok) return router.refresh();
+    // a draft posted meanwhile is refused for its missing reason: say it was posted, not «invalid»
+    if (res && (res.code === "DOCUMENT_NOT_DRAFT" || res.code === "VALIDATION_FAILED")) { setError(t("draftGone")); return router.refresh(); }
+    setError(res ? (te.has(res.code) ? te(res.code) : te("UNKNOWN")) : te("network"));
+  }
+  return (
+    <Actions>
+      {canContinue ? <Button variant="ghost" href={`/${companyId}/sales/new?draft=${id}`}>{t("continueDraft")}</Button> : null}
+      {canCancel ? <Button variant="ghost" type="button" pending={pending} onClick={() => void cancel()}>{t("cancelDraft")}</Button> : null}
+      {error ? <Text variant="meta">{error}</Text> : null}
+    </Actions>
+  );
+}

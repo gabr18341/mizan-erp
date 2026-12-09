@@ -14,7 +14,7 @@ export type SaleLine = {
   /** the item's code (the lookup key when the price list changes) and the item's tax (null = no tax) */
   code?: string; taxId?: string | null;
   /** why there is no price: the list has none, or a dollar-priced item and no dollar rate today */
-  priceIssue?: "noPrice" | "noRate" | null;
+  priceIssue?: "noPrice" | "noRate" | "repriceFailed" | null;
 };
 export type SalePayment = { key: string; method: PaymentMethod; amount: string; auto: boolean; cashAccountId: string; reference: string; attachmentPath: string | null };
 /** A tax as the form needs it: percent rate as text ("15", "12.5"), inclusive or not, active or stopped. */
@@ -74,7 +74,7 @@ export type SaleFigures = {
   lines: (LineFigures | null)[];
   subtotal: string; discountTotal: string; taxTotal: string; total: string;
   /** what keeps the form from knowing the server's total: per line (1-based) and for the invoice discount */
-  problems: { line: Record<number, "noPrice" | "noRate" | "qty" | "taxUnknown" | "taxInactive">; discount: "invalid" | "exceeds" | null };
+  problems: { line: Record<number, "noPrice" | "noRate" | "repriceFailed" | "qty" | "taxUnknown" | "taxInactive">; discount: "invalid" | "exceeds" | null };
 };
 
 /** The invoice discount as typed: up to 2 decimals, >= 0 (the server's rule); "" = none; null = not acceptable. */
@@ -165,18 +165,77 @@ const fixedExact = (u: bigint): string => {
   return f.endsWith("00") ? f.slice(0, -2) : f;
 };
 
-/** The amount of each payment: an `auto` payment takes what the others leave (never below zero). A typed amount leaves as ASCII text (Arabic digits normalised). */
-export function paymentAmounts(payments: SalePayment[], total: string): string[] {
-  const fixed = payments.reduce((s, p) => (p.auto ? s : s + (payUnits(p.amount) ?? ZERO)), ZERO);
-  const left = (parseUnits(total, 2) ?? ZERO) * TO_EXACT - fixed;
-  const rest = fixedExact(left > ZERO ? left : ZERO);
-  return payments.map((p) => (p.auto ? rest : num(p.amount) ?? p.amount));
+/** The dollar rate (pounds per dollar) the post will use for a sale of today, and the company's price rounding step (null = to the cent). */
+export type UsdTender = { rate: string; step: string | null };
+
+/** private.round_to_step on exact units: the nearest multiple of |step|, half-up; no step (or 0) = to the cent. */
+function roundToStep(units: bigint, step: string | null): bigint {
+  const s = step === null ? null : parseUnits(step, EXACT);
+  if (s === null || s === ZERO) return roundDiv(units, TO_EXACT) * TO_EXACT;
+  const abs = s < ZERO ? -s : s;
+  return roundDiv(units, abs) * abs;
+}
+
+export type PaymentPlan = {
+  /** what each payment sends: pounds, except a cash_usd payment, which sends the DOLLARS handed over */
+  amounts: string[];
+  /** still to pay in pounds (negative = the pound payments exceed the total; "0.00" = covered) */
+  left: string;
+  /** the pounds given back out of the branch's pound box (a dollar tender above what it covers), fixed text */
+  change: string;
+  /** the dollars' worth in pounds, round(USD x rate, 2), when there is a dollar payment */
+  usdValue: string | null;
+  /** what the server would refuse: no rate, a second dollar row, dollars not needed, change as large as the tender, change beside credit */
+  problem: null | "noRate" | "duplicateUsd" | "notNeeded" | "overtender" | "changeWithCredit";
+};
+
+/**
+ * The payments as the server judges them (private.sales_invoice_post_core, decision E of migration 20270112000002): the pound methods
+ * never exceed the total; a cash_usd payment is DOLLARS, worth T = round(USD x rate, 2), it covers what the others leave (R) and the change
+ * round_to_step(T - R, step) leaves the pound box; refused when R <= 0 (the dollars are not needed), when the change reaches T, or beside a
+ * credit portion. An `auto` payment (never a dollar one) takes what the others and the dollars leave, never below zero.
+ */
+export function paymentPlan(payments: SalePayment[], total: string, usd: UsdTender | null = null): PaymentPlan {
+  const totalU = (parseUnits(total, 2) ?? ZERO) * TO_EXACT;
+  const dollars = payments.filter((p) => p.method === "cash_usd");
+  let problem: PaymentPlan["problem"] = dollars.length > 1 ? "duplicateUsd" : null;
+  const usdText = dollars[0] ? num(dollars[0].amount) : null;
+  let t: bigint | null = null;
+  if (dollars.length > 0) {
+    if (!usd) problem ??= "noRate";
+    else if (usdText !== null) t = (mulUnits(usdText, usd.rate, 2) ?? ZERO) * TO_EXACT;
+  }
+  const isAuto = (p: SalePayment) => p.auto && p.method !== "cash_usd";
+  const fixed = payments.reduce((s, p) => (isAuto(p) || p.method === "cash_usd" ? s : s + (payUnits(p.amount) ?? ZERO)), ZERO);
+  const autoLeft = totalU - fixed - (t ?? ZERO);
+  const auto = autoLeft > ZERO ? autoLeft : ZERO;
+  const amounts = payments.map((p) => (isAuto(p) ? fixedExact(auto) : num(p.amount) ?? p.amount));
+  const others = fixed + (payments.some(isAuto) ? auto : ZERO);
+  let left = totalU - others;
+  let change = ZERO;
+  if (dollars.length > 0 && t !== null && t > ZERO) {
+    const r = totalU - others;
+    if (others > totalU) left = r;
+    else if (r <= ZERO) { left = ZERO; problem ??= "notNeeded"; }
+    else if (t < r) left = r - t;
+    else {
+      left = ZERO;
+      change = roundToStep(t - r, usd?.step ?? null);
+      if (change >= t) problem ??= "overtender";
+      else if (change > ZERO && payments.some((p, i) => p.method === "credit" && (payUnits(amounts[i]) ?? ZERO) > ZERO)) problem ??= "changeWithCredit";
+    }
+  }
+  return { amounts, left: fixedExact(left), change: fixedExact(change), usdValue: t === null ? null : fixedExact(t), problem };
+}
+
+/** The amount of each payment (see paymentPlan). */
+export function paymentAmounts(payments: SalePayment[], total: string, usd: UsdTender | null = null): string[] {
+  return paymentPlan(payments, total, usd).amounts;
 }
 
 /** What is still to pay after the payments, as fixed text (negative = more than the total; "0.00" = paid in full). */
-export function remaining(payments: SalePayment[], total: string): string {
-  const paid = paymentAmounts(payments, total).reduce((s, a) => s + (payUnits(a) ?? ZERO), ZERO);
-  return fixedExact((parseUnits(total, 2) ?? ZERO) * TO_EXACT - paid);
+export function remaining(payments: SalePayment[], total: string, usd: UsdTender | null = null): string {
+  return paymentPlan(payments, total, usd).left;
 }
 
 /** True when a fixed amount from this model is zero ("0.00"). */

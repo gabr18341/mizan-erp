@@ -15,7 +15,11 @@ import { day, money } from "./format";
  * the month's profit, cash, payables and expiry, quick actions, alerts, sales by branch and the latest operations. A block the RPC left
  * out (the member may not read it) is not shown at all.
  */
-export async function OwnerDashboard({ companyId, companyName, data }: { companyId: string; companyName: string; data: Data | null }) {
+export async function OwnerDashboard({ companyId, companyName, data, can }: {
+  companyId: string; companyName: string; data: Data | null;
+  /** the quick actions this member can use (a «new sale» for a member who cannot post leads to «no permission», review m-7) */
+  can?: { sell: boolean; collect: boolean };
+}) {
   const t = await getTranslations("dashboard");
   const base = `/${companyId}`;
   if (!data) {
@@ -61,8 +65,8 @@ export async function OwnerDashboard({ companyId, companyName, data }: { company
       <Stack>
         <Heading>{t("quickTitle")}</Heading>
         <Actions>
-          <Button variant="primary" icon="plus" href={`${base}/sales/new`}>{t("quickSale")}</Button>
-          <Button icon="cash" href={`${base}/sales/collect`}>{t("quickCollect")}</Button>
+          {can?.sell ?? true ? <Button variant="primary" icon="plus" href={`${base}/sales/new`}>{t("quickSale")}</Button> : null}
+          {can?.collect ?? true ? <Button icon="cash" href={`${base}/sales/collect`}>{t("quickCollect")}</Button> : null}
           <Button icon="wallet" href={`${base}/expense`}>{t("quickExpense")}</Button>
           <Button icon="box" href={`${base}/inventory`}>{t("quickStock")}</Button>
         </Actions>

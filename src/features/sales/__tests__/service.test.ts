@@ -120,3 +120,42 @@ describe("postReturn refunds the server's total", () => {
     expect(postReturn).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("nothing is posted at a price, a total or a dollar rate the user did not see (review C-1, I-1, I-3)", () => {
+  const draft = (over: object = {}) => ok({ id: "d", number: null, status: "draft", total: 50, lines: [{ line_no: 1, unit_price: 25, list_price: 25, tax_id: null }], ...over });
+
+  it("a list price other than the sent price stops the post, for an override holder too, as unit_price/not_list_price", async () => {
+    const postInvoice = vi.fn();
+    const svc = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(draft({ lines: [{ line_no: 1, unit_price: 25, list_price: "27.0000", tax_id: null }] })), postInvoice }));
+    expect(await svc.confirmSale({ ...input, expectedTotal: "50.00" })).toEqual(fail("VALIDATION_FAILED", {
+      errors: [{ field: "unit_price", code: "not_list_price", line: 1, list_price: 27 }], draftId: "d" }));
+    expect(postInvoice).not.toHaveBeenCalled();
+  });
+
+  it("a saved total other than the form's stops the post with the server total and the lines' taxes", async () => {
+    const postInvoice = vi.fn();
+    const svc = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(draft({ total: "57.50", lines: [{ line_no: 1, unit_price: 25, list_price: 25, tax_id: "t" }] })), postInvoice }));
+    expect(await svc.confirmSale({ ...input, expectedTotal: "50.00" })).toEqual(fail("VALIDATION_FAILED", {
+      errors: [{ field: "total", code: "changed", total: 57.5 }], lines: [{ line: 1, tax_id: "t" }], draftId: "d" }));
+    expect(postInvoice).not.toHaveBeenCalled();
+  });
+
+  it("equal figures post", async () => {
+    const postInvoice = vi.fn().mockResolvedValue(ok({ id: "d", number: "INV-1" }));
+    const svc = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(draft({ total: "50.00" })), postInvoice }));
+    expect((await svc.confirmSale({ ...input, expectedTotal: "50" })).ok).toBe(true);
+  });
+
+  it("a dollar payment valued at another rate than the one in force is not saved", async () => {
+    const saveInvoiceDraft = vi.fn();
+    const usd = { ...input, payments: [{ method: "cash_usd" as const, amount: "10" }], usdRate: "2650" };
+    const svc = makeSalesService(repo({ saveInvoiceDraft, usdRate: vi.fn().mockResolvedValue("2700.00000000") }));
+    expect(await svc.confirmSale(usd)).toEqual(fail("VALIDATION_FAILED", { errors: [{ field: "exchange_rate", code: "changed", rate: 2700 }] }));
+    const none = makeSalesService(repo({ saveInvoiceDraft, usdRate: vi.fn().mockResolvedValue(null) }));
+    expect(await none.confirmSale(usd)).toEqual(fail("VALIDATION_FAILED", { errors: [{ field: "exchange_rate", code: "missing" }] }));
+    expect(saveInvoiceDraft).not.toHaveBeenCalled();
+    const same = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(draft()), usdRate: vi.fn().mockResolvedValue("2650.00000000"),
+      postInvoice: vi.fn().mockResolvedValue(ok({ id: "d", number: "INV-1" })) }));
+    expect((await same.confirmSale(usd)).ok).toBe(true);
+  });
+});
