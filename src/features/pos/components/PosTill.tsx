@@ -6,6 +6,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
+import { Link } from "@/components/ui/Link";
 import { CellInput, TextInput } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { DescriptionList, List, ListItem } from "@/components/ui/List";
@@ -25,6 +26,7 @@ import type { HeldCart, LocalItem, LocalShift, LocalUser, PosCommon, PosInvoice,
 import { zReport } from "@/pos/z-report";
 import type { ZReport } from "@/pos/z-report";
 import { useMemberLabel } from "./member-label";
+import { receiptWidth } from "./receipt-width";
 import { ApproveDiscount, CashDialog, CloseShiftDialog, CustomerDialog, DiscountDialog, OpenShiftDialog, PayDialog, ZDialog } from "./PosDialogs";
 
 type Open = null | "pay" | "discount" | "customer" | "cash" | "close" | "held";
@@ -78,8 +80,9 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
 
   const printInvoice = useCallback(async (invoice: PosInvoice) => {
     const data = await receiptOf(invoice);
-    const width = (await db.settings.get("receipt_width"))?.value;
-    await printHtml(width === 58 || width === "58" ? receipt58(data) : receipt80(data));
+    const [receipt, branch, legacy] = await Promise.all([db.settings.get("receipt"), db.settings.get("branch"), db.settings.get("receipt_width")]);
+    const width = receiptWidth({ receipt: receipt?.value, branch: branch?.value, receipt_width: legacy?.value });
+    await printHtml(width === 58 ? receipt58(data) : receipt80(data));
   }, [db, receiptOf]);
 
   const pos = useMemo(() => createPosClient({ db, cashierMemberId, print: printInvoice }), [db, cashierMemberId, printInvoice]);
@@ -166,9 +169,10 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
   // keyboard: F1 search, F2 customer, F4 discount, F8 hold, F12 pay (PRD 04 §5.2)
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
-    if (!["F1", "F2", "F4", "F8", "F12"].includes(e.key)) return;
-    e.preventDefault();
+    if (!["F1", "F2", "F4", "F8", "F12"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    // the browser keeps its keys (help, devtools…) whenever the till does not act on them: in a dialog, before the shift opens (E4-M4)
     if (open || approval || z || !shift) return;
+    e.preventDefault();
     if (e.key === "F1") focusScan();
     if (e.key === "F2") setOpen("customer");
     if (e.key === "F4") void scanning.current.then(() => { if (pos.lines().length > 0) setOpen("discount"); });
@@ -232,6 +236,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
       {connText}
       {status.rejected > 0 ? ` · ${t("conn.rejected", { count: status.rejected })}` : ""}
       {status.stopped && t.has(`openErrors.${status.stopped}`) ? ` · ${t(`openErrors.${status.stopped}`)}` : ""}
+      {status.stopped === "NOT_AUTHENTICATED" ? <> · <Link href={`/login${typeof window === "undefined" ? "" : `?next=${encodeURIComponent(window.location.pathname)}`}`}>{t("signInAgain")}</Link></> : null}
     </ConnectionBar>
   );
 
@@ -239,7 +244,8 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
     <Stack>
       {subscriptionOver ? <Banner tone="error">{t("subscriptionEnded")}</Banner> : null}
       {rateStale ? <Banner tone="warn">{t("rateStale")}</Banner> : null}
-      <TextInput ref={scanRef} label={t("scan")} autoComplete="off" onKeyDown={onScanKey} disabled={!shift} enterKeyHint="enter" />
+      <TextInput ref={scanRef} label={t("scan")} autoComplete="off" onKeyDown={onScanKey} disabled={!shift} enterKeyHint="enter"
+        onBlur={(e) => { if (!e.relatedTarget && shift && !open && !approval && !z) focusScan(); }} />
       <LiveStatus>{message}</LiveStatus>
       {results.length > 0 ? (
         <List variant="results">

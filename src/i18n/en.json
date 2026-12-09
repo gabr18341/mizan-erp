@@ -2823,7 +2823,8 @@
       "INVALID_AMOUNT": "Type a valid amount.",
       "NOT_FOUND": "Not found.",
       "other": "Something went wrong. Try again."
-    }
+    },
+    "signInAgain": "Sign in again"
   },
   "sales": {
     "eyebrow": "Sales",

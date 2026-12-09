@@ -56,3 +56,16 @@ describe("syncPosBatchAction", () => {
     });
   });
 });
+
+describe("the receipt width (E4-I5: the bootstrap delivers `receipt`, not `receipt_width`)", () => {
+  it("prints 58 mm when the company's receipt setting, the branch, or the old key says so; else 80", async () => {
+    const { receiptWidth } = await import("../components/receipt-width");
+    expect(receiptWidth({ receipt: { width: 58 } })).toBe(58);
+    expect(receiptWidth({ receipt: "58" })).toBe(58);
+    expect(receiptWidth({ receipt: { width: 80 }, branch: { receipt_width: 58 } })).toBe(58);
+    expect(receiptWidth({ receipt: { width: 58 }, branch: { receipt: { width: 80 } } })).toBe(80);
+    expect(receiptWidth({ receipt_width: 58 })).toBe(58);
+    expect(receiptWidth({ receipt: { header: "x" } })).toBe(80);
+    expect(receiptWidth({})).toBe(80);
+  });
+});
