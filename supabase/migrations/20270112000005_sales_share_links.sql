@@ -25,7 +25,8 @@
 --  F. The answer shows the document and nothing else: no id of any kind, no company_id, no cost, no member, no internal note of a voucher.
 --     {type, company:{name}, branch:{name_ar, name_en, address, phone}, customer:{name}, document:{...}, lines:[...], payments:[...] | allocations:[...]}
 --     invoice document: {number, date, due_date, status, currency, subtotal, discount_total, tax_total, total, paid_amount, balance_due, change_amount,
---     notes}; return: {number, date, status, original_number, currency, subtotal, discount_total, tax_total, total, cash_refund, balance_credit, notes};
+--     notes, open_amount}; balance_due is the credit part frozen at post, open_amount = what is still owed now (balance_due - the posted receipts'
+--     allocations, 0 for a cancelled invoice): the page shows open_amount as «المتبقي» (fix wave 1, E1 I-5); return: {number, date, status, original_number, currency, subtotal, discount_total, tax_total, total, cash_refund, balance_credit, notes};
 --     lines: {line_no, item_name_ar, item_name_en, unit_name_ar, unit_name_en, qty, unit_price, discount, tax_amount, line_total} (discount = the line's
 --     share of every discount); payments: {method, currency, amount, change_amount}; receipt document: {number, date, status, currency, amount,
 --     method ('cash' | 'bank', the box kind), reference}, allocations: {number, currency, amount} (the invoices it settled, oldest first).
@@ -230,7 +231,12 @@ begin
     select i.branch_id, i.customer_id,
            jsonb_build_object('number', i.number, 'date', i.invoice_date, 'due_date', i.due_date, 'status', i.status, 'currency', i.currency,
                               'subtotal', i.subtotal, 'discount_total', i.discount_total, 'tax_total', i.tax_total, 'total', i.total,
-                              'paid_amount', i.paid_amount, 'balance_due', i.balance_due, 'change_amount', i.change_amount, 'notes', i.notes)
+                              'paid_amount', i.paid_amount, 'balance_due', i.balance_due, 'change_amount', i.change_amount, 'notes', i.notes,
+                              -- what is STILL owed (the open-amount rule: balance_due is frozen at post; receipts write allocations only); a
+                              -- cancelled invoice owes nothing (fix wave 1, E1 I-5)
+                              'open_amount', case when i.status = 'posted'
+                                                  then greatest(i.balance_due - private.document_allocated(i.company_id, 'sales_invoice', i.id), 0)
+                                                  else 0 end)
       into v_branch, v_customer, v_doc
       from public.sales_invoices i
      where i.company_id = v_link.company_id and i.id = v_link.document_id and i.status <> 'draft';

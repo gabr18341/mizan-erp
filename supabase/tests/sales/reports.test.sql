@@ -215,3 +215,31 @@ begin
   e := tests.inv_err(format('select public.report_shift_z(%L, %L)', c, gen_random_uuid()));
   return next is(e ->> 'code', 'NOT_FOUND', 'an unknown shift');
 end $$;
+
+-- ------------------------------------------------------------------ 07 payables and cost confidentiality R20 (fix wave 1, E1 I-6)
+create or replace function tests.test_srep_07_payables_cost_restricted()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('srep07@x.test'); c uuid := tests.tr_k(r, 'company'); o jsonb;
+begin
+  -- the branch manager keeps reports.profit.view but loses inventory.cost.view (a company role override)
+  perform tests.as_postgres();
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'branch_manager', 'inventory.cost.view', false)
+  on conflict do nothing;
+  -- a plain AP entry in branch B (no cost-sensitive line, not restricted): Dr sales / Cr ap 1,000
+  perform private.post_journal(c, tests.tr_k(r, 'b'), tests.srep_today(c), 'test_sales', gen_random_uuid(), 'ap plain',
+    jsonb_build_array(jsonb_build_object('account_key', 'sales', 'debit', 1000),
+                      jsonb_build_object('account_key', 'ap', 'credit', 1000, 'party_type', 'supplier', 'party_id', gen_random_uuid())));
+  o := tests.srep_call(r, 'bm_u', 'report_owner_dashboard');
+  return next is((o ->> 'payables')::numeric, 1000::numeric, 'a profit viewer without cost.view sees payables while no AP line carries cost');
+  -- an opening-style stock purchase in B: Dr inventory / Cr ap 5,000 (a RESTRICTED entry: it carries stock cost)
+  perform tests.as_postgres();
+  perform private.post_journal(c, tests.tr_k(r, 'b'), tests.srep_today(c), 'test_sales', gen_random_uuid(), 'stock on credit',
+    jsonb_build_array(jsonb_build_object('account_key', 'inventory', 'debit', 5000),
+                      jsonb_build_object('account_key', 'ap', 'credit', 5000, 'party_type', 'supplier', 'party_id', gen_random_uuid())));
+  o := tests.srep_call(r, 'bm_u', 'report_owner_dashboard');
+  return next ok(not (o ? 'payables'), 'with a restricted AP line in his branches the payables block is ABSENT (it would show the stock value)');
+  return next ok(o ? 'net_profit_month', '... the rest of his profit blocks stay');
+  o := tests.srep_call(r, 'user', 'report_owner_dashboard');
+  return next is((o ->> 'payables')::numeric, 6000::numeric, 'the owner (cost.view) sees every payable: 6,000');
+end $$;

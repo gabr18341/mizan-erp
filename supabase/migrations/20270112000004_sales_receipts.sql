@@ -1,6 +1,7 @@
 -- T004 Task 4: customer receipts and receivables, the DATABASE half (PRD 04 §5, PRD 07 §3, TRD 03 §6 / §10).
--- New: the RPCs customer_receipt_post and report_ar_aging; the private helpers private.voucher_post_core and private.customer_receipt_result; the column
--- vouchers.request_hash. Redefined (same signature, grants kept): voucher_post, now the authorization / replay / status prologue around
+-- New: the RPCs customer_receipt_post and report_ar_aging; the private helpers private.voucher_post_core, private.customer_open_items and
+-- private.customer_receipt_result; the column vouchers.request_hash. Redefined (same signature and result): private.check_credit, now a reader of
+-- private.customer_open_items (fix wave 1: one open-items rule, E1 m-1). Redefined (same signature, grants kept): voucher_post, now the authorization / replay / status prologue around
 -- private.voucher_post_core, whose body is the previous voucher_post body (20261218000002) byte for byte except that the posting instant is a parameter.
 -- No permission is added: sales.receipt.post (owner, branch_manager, accountant, external_accountant) and sales.customers.view exist.
 -- Decisions:
@@ -10,7 +11,7 @@
 --     automatic allocation and sales.receipt.post instead of cash.vouchers.post.
 --  B. Payload {request_id (REQUIRED uuid), customer_id, cash_account_id, amount, currency?, receipt_date?, reference?, notes?, attachment_path?,
 --     allocations?:[{invoice_id, amount}]}. currency absent = the box's; another value = currency/mismatch. The box must be in the customer's currency or SDG
---     (cash_account_id/currency_mismatch): an SDG box may settle dollar invoices at the current rate, a dollar box never settles SDG ones. amount: > 0, SDG 2
+--     (cash_account_id/currency_mismatch): an SDG box may settle dollar invoices at the rate of the receipt date, a dollar box never settles SDG ones. amount: > 0, SDG 2
 --     decimals, USD 4 (the voucher rule). receipt_date: default today (company zone), not in the future (receipt_date/future); the period must be open
 --     (PERIOD_CLOSED from the journal engine). reference / notes / attachment_path: the voucher rules.
 --  C. Customer: found and visible to the caller (the customers policy: all branches, or a restriction row on a branch he covers; else customer_id/not_found),
@@ -18,12 +19,17 @@
 --     pay what he owes. The customer row is locked FOR NO KEY UPDATE first (receipts of one customer queue; an invoice's credit check takes the same lock, a
 --     return takes FOR KEY SHARE, which does not conflict).
 --  D. Allocation. Explicit [{invoice_id, amount}] (amount in the INVOICE currency; an invoice named twice = allocations/duplicate {line}; an invoice outside the
---     caller's branches = allocations/not_found {line}); the rest of the checks are private.allocate_settlement's (party_mismatch, currency_mismatch, not_open,
+--     caller's branches = allocations/not_found {line}; an invoice dated after the receipt = allocations/before_invoice {line, invoice_date}; a USD
+--     invoice from an SDG box unless the customer is a USD one, or an SDG invoice from a USD box = allocations/currency_mismatch {line}); the rest of the checks are private.allocate_settlement's (party_mismatch, currency_mismatch, not_open,
 --     exceeds_open, exceeds_amount, line = the position in the payload). An EMPTY list keeps the whole receipt on account. NO list (absent / null) = automatic:
---     the customer's posted invoices with something open, on the caller's branches, OLDEST FIRST = by due date (the invoice's own, else invoice date + the
---     customer's terms; none = last), invoice date, posted_at, number (zero-padded per branch: the posting order), id, each taking min(open, what is left). A dollar invoice paid from an SDG box takes dollars at
---     the rate of the receipt's instant (the same instant the voucher posts at), the largest amount to 4 decimals whose round_money(dollars x rate) the
---     receipt still covers. What is not allocated stays on the customer's account (a credit on account, decision H of Task 3).
+--     the customer's posted invoices with something open, dated on or before the receipt date, on the caller's branches, OLDEST FIRST = by due date (the invoice's own, else invoice date + the
+--     customer's terms; none = last), invoice date, posted_at, number (zero-padded per branch: the posting order), id, each taking min(open, what is left). The receipt's instant is
+--     private.sales_rate_at(receipt date) (the rate in force on that day; today = now), used by the plan and by the posting alike. A dollar invoice paid
+--     from an SDG box takes the largest amount to 4 decimals whose round_money(dollars x rate) the receipt still covers (computed from amount + 0.005, so
+--     a retry with 'expected' finds the same dollars). What is not allocated stays on the customer's account (a credit on account, decision H of Task 3),
+--     EXCEPT for an SDG receipt of a USD customer (ruling S29): it settles USD invoices only and must be taken by them in full; otherwise
+--     VALIDATION_FAILED amount/not_fully_allocated {expected (SDG the invoices take), rule:'invoices_only'}, or currency/usd_required_for_opening_balance
+--     when the plan finds no invoice but a non-invoice USD debit is owed (a USD receipt settles that). An SDG party line is never written for a USD customer.
 --     open(invoice) = balance_due - private.document_allocated(invoice) (the open-amount rule of Task 2): a receipt never touches paid_amount / balance_due.
 --  E. Idempotency (the house request-id pattern): request_hash = md5 of the payload without request_id, an advisory lock per (company, request), the request id
 --     stored in vouchers.client_request_id. The same request by the same user with the same payload replays the stored result (replayed:true, nothing
@@ -33,16 +39,19 @@
 --     fx_diff_base (the sum; > 0 = fx_gain), warnings}. Built from the stored rows, so a replay returns the same figures.
 --  G. report_ar_aging(p_company_id, p_filters {branch_ids?, customer_id?, limit? 1..5000 default 1000}) (sales.customers.view, read-only, VOLATILE for the
 --     rpc:report_* rate limit, statement_timeout 15s; an unknown key = filters/unknown_key {key}). One row per visible customer that owes or is owed, in the
---     customer's currency, ordered by code: {customer_id, code, name, currency, balance, d0_30, d31_60, d61_90, d90_plus, overdue, credit}. THE OPEN-ITEMS RULE
---     is private.check_credit's: the open items are the posted invoices (open as in D; age from the invoice date, due as in D) and the non-invoice ledger debits
---     (age from the entry date, due = date + terms); the credits on account U (credit lines of the customer's ledger that are not an invoice entry nor a reversal,
---     minus what those vouchers allocated explicitly) are applied down the items oldest first (order of D). A bucket holds what each item still owes by its age
---     in days (0-30, 31-60, 61-90, more); overdue = what is owed past its due date; credit = U left after every item (a customer in credit has a negative
---     balance and empty buckets). balance = owed - credit = the customer's statement balance. totals: one row per currency (never summed across currencies)
---     over every matching customer, not the page; truncated when more rows than limit.
+--     customer's currency, ordered by code: {customer_id, code, name, currency, balance, not_due, d0_30, d31_60, d61_90, d90_plus, overdue, credit}, and
+--     with customer_id also items:[{kind 'invoice'|'debit', invoice_id (null for a debit), number, doc_date, due_date, days_past_due, amount, owed}] (the items
+--     still owed, oldest first: the first 'invoice' item is the oldest invoice still owed, what a debt reminder links to). THE OPEN-ITEMS RULE is ONE query,
+--     private.customer_open_items, which check_credit reads too: the open items are the posted invoices (open as in D; due as in D) and the non-invoice
+--     ledger debits (due = entry date + terms); the credits on account U (credit lines of the customer's ledger that are not an invoice entry nor a reversal,
+--     minus the explicit allocations to the listed invoices) are applied down the items oldest first (due nulls last, date, id). BUCKETS COUNT DAYS PAST
+--     DUE (fix wave 1, E1 I-2): days = as_of - due date (an item without a due date is due on its own date); not_due = due today or later; d0_30 = 1-30
+--     days past due, d31_60, d61_90, d90_plus = 91 and more; overdue = d0_30 + d31_60 + d61_90 + d90_plus; credit = U left after every item (a customer in
+--     credit has a negative balance and empty buckets). balance = not_due + overdue - credit = the customer's statement balance. totals: one row per currency
+--     (never summed across currencies), with the same keys, over every matching customer, not the page; truncated when more rows than limit.
 --     Scope: the caller's branches (narrowed by branch_ids): invoices, ledger lines and allocating vouchers on those branches; branch_scoped tells a narrower
---     view. KNOWN LIMIT: a receipt of one branch allocated to an invoice of another (only a member of both can make it) moves an amount between two scoped views,
---     so a scoped row can differ from the scoped statement by that allocation; the whole-company view always equals the statement.
+--     view. KNOWN LIMIT: a receipt of one branch allocated to an invoice of another (only a member of both can make it) is a credit on account in the
+--     receipt's branch view and leaves the invoice open in the invoice's branch view; the whole-company view always equals the statement.
 --     The amounts are "now" only (an "as of" date is not built: owner question m-14, as for the stock reports).
 set local lock_timeout = '5s';
 
@@ -252,6 +261,123 @@ begin
   return private.voucher_post_core(p_company_id, p_voucher_id, clock_timestamp());
 end $$;
 
+-- ================================================================ private.customer_open_items (fix wave 1, from the reviewed 10d4781: E1 I-3, m-1)
+-- (customer_id, kind, doc_id, doc_date, due_date, branch_id, amount, owed). p_customer null = every customer of the company; p_branches null = every
+-- branch, else only the invoices, ledger lines and receipts of those branches (the scope of a branch-limited reader).
+--   kind 'invoice': a posted invoice, amount = balance_due - explicit allocations; kind 'debit': a debit line of the customer's ledger of a posted entry
+--   that is neither an invoice entry nor a reversal (opening balances, manual entries, refunds), amount = the debit; due = the invoice's due_date, else
+--   invoice date + payment_terms_days; entry date + payment_terms_days (null terms = null due). owed = what is left after the credits on account were
+--   applied oldest first (due nulls last, date, id).
+--   kind 'credit': one row when credits on account exceed every debit: amount = all credits on account, owed = the part nothing absorbed.
+-- Credits on account = every credit line of the customer's ledger (customer currency) of a posted entry that is not an invoice entry and not a
+-- reversal, minus the explicit allocations already applied to the listed invoices. Entries reversed by a cancel are 'reversed' and their reversal a
+-- 'reversal' entry: both are out. Reads only; the callers authorize. Moved here from private.check_credit (same statements, now for one or all customers).
+create or replace function private.customer_open_items(p_company uuid, p_customer uuid default null, p_branches uuid[] default null)
+returns table (customer_id uuid, kind text, doc_id uuid, doc_date date, due_date date, branch_id uuid, amount numeric, owed numeric)
+language plpgsql stable security definer set search_path = ''
+as $fn$
+begin
+  -- Executed dynamically on purpose: the statement is planned with the ACTUAL arguments, so a call for one customer is driven by that customer's
+  -- indexes (journal_lines_party_idx, sales_invoices_open_idx, voucher_allocations_document_idx) and a call for the company is one pass; a plan
+  -- made for "p_customer is null or ..." could do neither. Per-customer totals are computed ONCE (group by) and joined, never as a subquery per customer.
+  return query execute $q$
+  with cust as (
+    select c.id, c.currency, c.payment_terms_days
+      from public.customers c
+     where c.company_id = $1 $q$ || case when p_customer is null then '' else 'and c.id = $2' end || $q$),
+  inv as (
+    select i.customer_id as cid, i.id, i.branch_id, i.balance_due, i.invoice_date,
+           coalesce(i.due_date, i.invoice_date + c.payment_terms_days) as due
+      from public.sales_invoices i
+      join cust c on c.id = i.customer_id
+     where i.company_id = $1 and i.status = 'posted' and i.balance_due > 0
+       and ($3 is null or i.branch_id = any ($3))),
+  al as (
+    select a.document_id, sum(a.amount) as amt
+      from public.voucher_allocations a
+      join public.vouchers v on v.company_id = a.company_id and v.id = a.voucher_id
+     where a.company_id = $1 and a.document_type = 'sales_invoice' and v.status = 'posted'
+       and ($3 is null or v.branch_id = any ($3))
+       and a.document_id in (select x.id from inv x)
+     group by a.document_id),
+  led as (
+    select l.id, l.party_id as cid, l.entry_date, l.branch_id,
+           case when c.currency = 'SDG' then l.debit when l.currency = 'USD' and l.debit > 0 then l.amount_currency else 0 end as dr,
+           case when c.currency = 'SDG' then l.credit when l.currency = 'USD' and l.credit > 0 then l.amount_currency else 0 end as cr_amt
+      from public.journal_lines l
+      join cust c on c.id = l.party_id
+      join public.journal_entries e on e.company_id = l.company_id and e.id = l.entry_id
+     where l.company_id = $1 and l.party_type = 'customer'
+       and e.status = 'posted' and e.source_type not in ('reversal', 'sales_invoice')
+       and ($3 is null or l.branch_id = any ($3))),
+  itm as (
+    select x.cid, 'invoice'::text as kind, x.id, x.invoice_date as dt, x.due, x.branch_id,
+           greatest(x.balance_due - coalesce(al.amt, 0), 0) as amt
+      from inv x left join al on al.document_id = x.id
+    union all
+    select y.cid, 'debit'::text, y.id, y.entry_date, y.entry_date + c.payment_terms_days, y.branch_id, y.dr
+      from led y join cust c on c.id = y.cid
+     where y.dr > 0),
+  ledc as (select y.cid, sum(y.cr_amt) as cr from led y group by y.cid),
+  alc as (select x.cid, sum(al.amt) as amt from al join inv x on x.id = al.document_id group by x.cid),
+  cru as (
+    select c.id as cid, greatest(coalesce(lc.cr, 0) - coalesce(ac.amt, 0), 0) as u
+      from cust c left join ledc lc on lc.cid = c.id left join alc ac on ac.cid = c.id),
+  ow as (
+    select t.cid, t.kind, t.id, t.dt, t.due, t.branch_id, t.amt,
+           greatest(t.amt - greatest(cru.u - coalesce(sum(t.amt) over (partition by t.cid order by t.due nulls last, t.dt, t.id
+                                                                        rows between unbounded preceding and 1 preceding), 0), 0), 0) as owed
+      from itm t join cru on cru.cid = t.cid
+     where t.amt > 0),
+  ab as (select o.cid, sum(o.amt - o.owed) as absorbed from ow o group by o.cid)
+  select z.cid, z.kind, z.id, z.dt, z.due, z.branch_id, z.amt, z.owed
+    from (select o.cid, o.kind, o.id, o.dt, o.due, o.branch_id, o.amt, o.owed from ow o
+          union all
+          select cru.cid, 'credit'::text, null::uuid, null::date, null::date, null::uuid, cru.u, cru.u - coalesce(ab.absorbed, 0)
+            from cru left join ab on ab.cid = cru.cid
+           where cru.u - coalesce(ab.absorbed, 0) > 0) z
+   order by z.cid, (z.kind = 'credit'), z.due nulls last, z.dt, z.id
+  $q$ using p_company, p_customer, p_branches;
+end
+$fn$;
+revoke execute on function private.customer_open_items(uuid, uuid, uuid[]) from public, anon, authenticated;
+
+-- ================================================================ private.check_credit (latest earlier body: 20270112000002)
+-- Same signature and result {ok, limit, balance, overdue}; the overdue pass is now a reader of private.customer_open_items (the rule, its header and
+-- its tests are unchanged): overdue = some open item keeps an amount > 0 with its due date before today in the company zone.
+create or replace function private.check_credit(p_company uuid, p_customer uuid, p_new_amount numeric)
+returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_c public.customers%rowtype;
+  v_bal numeric;
+  v_today date;
+  v_over boolean := false;
+begin
+  if p_new_amount is null or p_new_amount < 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'amount', 'code', 'invalid')))::text;
+  end if;
+  select * into v_c from public.customers c where c.company_id = p_company and c.id = p_customer;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  v_bal := private.customer_balance(p_company, p_customer);
+  if v_c.is_cash_customer then
+    return jsonb_build_object('ok', true, 'limit', null, 'balance', v_bal, 'overdue', false);
+  end if;
+  if v_bal > 0 then
+    select (now() at time zone co.timezone)::date into v_today from public.companies co where co.id = p_company;
+    select coalesce(bool_or(o.owed > 0 and o.due_date < v_today), false) into v_over
+      from private.customer_open_items(p_company, p_customer) o
+     where o.kind <> 'credit';
+  end if;
+  return jsonb_build_object(
+    'ok', not v_over and (v_c.credit_limit is null or v_bal + p_new_amount <= v_c.credit_limit),
+    'limit', v_c.credit_limit, 'balance', v_bal, 'overdue', v_over);
+end $$;
+
 -- ================================================================ private.customer_receipt_result (decision F)
 create or replace function private.customer_receipt_result(p_company uuid, p_voucher uuid)
 returns jsonb
@@ -317,6 +443,8 @@ declare
   v_left numeric;
   v_susd numeric := 0;
   v_take numeric;
+  v_icur text;
+  v_idate date;
   r record;
   v_id uuid;
   v_post jsonb;
@@ -484,11 +612,24 @@ begin
           v_errors := v_errors || jsonb_build_object('field', 'allocations', 'line', v_i, 'code', 'invalid');
         elsif v_inv = any (v_seen) then
           v_errors := v_errors || jsonb_build_object('field', 'allocations', 'line', v_i, 'code', 'duplicate');
-        elsif not exists (select 1 from public.sales_invoices i
-                           where i.company_id = p_company_id and i.id = v_inv and private.can_access_branch(p_company_id, i.branch_id)) then
-          v_errors := v_errors || jsonb_build_object('field', 'allocations', 'line', v_i, 'code', 'not_found');
         else
-          v_list := v_list || jsonb_build_object('document_type', 'sales_invoice', 'document_id', v_inv, 'amount', v_amt);
+          select i.currency, i.invoice_date into v_icur, v_idate from public.sales_invoices i
+           where i.company_id = p_company_id and i.id = v_inv and private.can_access_branch(p_company_id, i.branch_id);
+          if not found then
+            v_errors := v_errors || jsonb_build_object('field', 'allocations', 'line', v_i, 'code', 'not_found');
+          elsif v_idate > v_date then
+            -- a back-dated receipt cannot settle an invoice made after it (decision D)
+            v_errors := v_errors || jsonb_build_object('field', 'allocations', 'line', v_i, 'code', 'before_invoice', 'invoice_date', v_idate);
+          elsif v_box_id is not null and v_cust_id is not null
+                and not (v_icur = v_box.currency or (v_icur = 'USD' and v_box.currency = 'SDG' and v_cust.currency = 'USD')) then
+            -- an SDG box settles a USD invoice only of a USD customer (decision S29): never a USD party line on an SDG customer
+            v_errors := v_errors || jsonb_build_object('field', 'allocations', 'line', v_i, 'code', 'currency_mismatch');
+          else
+            v_list := v_list || jsonb_build_object('document_type', 'sales_invoice', 'document_id', v_inv, 'amount', v_amt);
+            if v_icur = 'USD' then
+              v_susd := v_susd + v_amt;
+            end if;
+          end if;
         end if;
         v_seen := v_seen || v_inv;
       end loop;
@@ -499,26 +640,30 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
-  -- one instant for the conversion below and for the posting
-  v_at := clock_timestamp();
+  -- one instant for the conversion below and for the posting: the rate in force on the RECEIPT date (private.sales_rate_at, as the invoices do;
+  -- today = now), so a back-dated receipt converts at the rate of its own day (fix wave 1, E1 I-1)
+  v_at := private.sales_rate_at(p_company_id, v_date);
+  if v_box.currency = 'SDG' and v_cust.currency = 'USD' then
+    v_rate := private.current_rate(p_company_id, 'USD', v_at);
+  end if;
 
-  -- automatic allocation, oldest first (decision D)
+  -- automatic allocation, oldest first (decision D); an invoice dated after a back-dated receipt is skipped
   if v_auto then
-    if v_box.currency = 'SDG' and v_cust.currency = 'USD' then
-      v_rate := private.current_rate(p_company_id, 'USD', v_at);
-    end if;
     v_left := v_amount;
     for r in
       select i.id, i.currency, i.balance_due - private.document_allocated(p_company_id, 'sales_invoice', i.id) as open
         from public.sales_invoices i
        where i.company_id = p_company_id and i.customer_id = v_cust.id and i.status = 'posted' and i.balance_due > 0
+         and i.invoice_date <= v_date
          and private.can_access_branch(p_company_id, i.branch_id)
        order by coalesce(i.due_date, i.invoice_date + v_cust.payment_terms_days) nulls last, i.invoice_date, i.posted_at, i.number collate "C", i.id
     loop
       exit when v_left <= 0;
       continue when r.open <= 0;
       if r.currency = 'USD' and v_box.currency = 'SDG' then
-        v_take := least(r.open, trunc(v_amount / v_rate, 4) - v_susd);
+        -- the largest take whose round_money(dollars x rate) the receipt covers; + 0.005 so that a retry with 'expected' (a rounded figure) finds
+        -- the same dollars again (re-review I-3: trunc(expected / rate) alone can fall one 0.0001 short)
+        v_take := least(r.open, trunc((v_amount + 0.005) / v_rate, 4) - v_susd);
         while v_take > 0 and private.round_money((v_susd + v_take) * v_rate) > v_amount loop
           v_take := v_take - 0.0001;
         end loop;
@@ -531,6 +676,20 @@ begin
       end if;
       v_list := v_list || jsonb_build_object('document_type', 'sales_invoice', 'document_id', r.id, 'amount', v_take);
     end loop;
+  end if;
+
+  -- ruling S29: an SDG receipt of a USD customer settles USD INVOICES only and in full. What they do not take would be an SDG line on the
+  -- customer that a USD customer's balance, statement and aging never count, so it is refused with the amount the invoices can take
+  -- ('expected'); with no invoice to take it but a non-invoice USD debit owed (an opening balance, a manual debit) the code says a USD receipt
+  -- settles that debit. No SDG party line for a USD customer, ever.
+  if v_box.currency = 'SDG' and v_cust.currency = 'USD' and v_amount is distinct from private.round_money(v_susd * v_rate) then
+    if v_auto and v_susd = 0 and exists (select 1 from private.customer_open_items(p_company_id, v_cust.id) o where o.kind = 'debit' and o.owed > 0) then
+      v_errors := v_errors || jsonb_build_object('field', 'currency', 'code', 'usd_required_for_opening_balance');
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'amount', 'code', 'not_fully_allocated',
+                                                 'expected', private.round_money(v_susd * v_rate), 'rule', 'invoices_only');
+    end if;
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
   end if;
 
   v_id := gen_random_uuid();
@@ -618,74 +777,47 @@ begin
   end if;
   select count(*)::int into v_nall from public.branches b where b.company_id = p_company_id;
 
+  -- ONE pass over the open items of every customer (private.customer_open_items, the rule check_credit reads too); null = every branch
   with cust as (
-    select c.id, c.code, c.name, c.currency, c.payment_terms_days as terms
+    select c.id, c.code, c.name, c.currency
       from public.customers c
      where c.company_id = p_company_id and (v_cust is null or c.id = v_cust)
        and (c.all_branches or exists (select 1 from public.customer_branches cb
                                        where cb.company_id = c.company_id and cb.customer_id = c.id and cb.branch_id = any (v_scope)))),
-  inv as (
-    select i.customer_id, i.id, i.balance_due, i.invoice_date as dt, coalesce(i.due_date, i.invoice_date + cu.terms) as due, i.posted_at as pa, i.number as no
-      from public.sales_invoices i join cust cu on cu.id = i.customer_id
-     where i.company_id = p_company_id and i.status = 'posted' and i.balance_due > 0 and i.branch_id = any (v_scope)),
-  al as (
-    select a.document_id, sum(a.amount) as amt
-      from public.voucher_allocations a join public.vouchers v on v.company_id = a.company_id and v.id = a.voucher_id
-     where a.company_id = p_company_id and a.document_type = 'sales_invoice' and v.status = 'posted' and a.document_id in (select inv.id from inv)
-     group by a.document_id),
-  alv as (
-    select v.party_id as customer_id, sum(a.amount) as amt
-      from public.voucher_allocations a join public.vouchers v on v.company_id = a.company_id and v.id = a.voucher_id
-     where a.company_id = p_company_id and a.document_type = 'sales_invoice' and v.status = 'posted' and v.party_type = 'customer'
-       and a.branch_id = any (v_scope) and v.party_id in (select cust.id from cust)
-     group by v.party_id),
-  led as (
-    select l.party_id as customer_id, l.id, l.entry_date, cu.terms,
-           case when cu.currency = 'SDG' then l.debit when l.currency = 'USD' and l.debit > 0 then l.amount_currency else 0 end as d,
-           case when cu.currency = 'SDG' then l.credit when l.currency = 'USD' and l.credit > 0 then l.amount_currency else 0 end as c
-      from public.journal_lines l
-      join public.journal_entries e on e.company_id = l.company_id and e.id = l.entry_id
-      join cust cu on cu.id = l.party_id
-     where l.company_id = p_company_id and l.party_type = 'customer' and l.branch_id = any (v_scope)
-       and e.status = 'posted' and e.source_type not in ('reversal', 'sales_invoice')),
-  itm as (
-    select inv.customer_id, greatest(inv.balance_due - coalesce(al.amt, 0), 0) as amt, inv.due, inv.dt, inv.pa, inv.no, inv.id
-      from inv left join al on al.document_id = inv.id
-    union all
-    select led.customer_id, led.d, led.entry_date + led.terms, led.entry_date, null::timestamptz, null::text, led.id from led where led.d > 0),
-  u as (
-    select cu.id as customer_id,
-           greatest(coalesce((select sum(led.c) from led where led.customer_id = cu.id), 0)
-                    - coalesce((select alv.amt from alv where alv.customer_id = cu.id), 0), 0) as u
-      from cust cu),
-  ow as (
-    select itm.customer_id, itm.due, itm.dt,
-           greatest(itm.amt - greatest(u.u - coalesce(sum(itm.amt) over (partition by itm.customer_id
-                                                                         order by itm.due nulls last, itm.dt, itm.pa nulls last, itm.no collate "C" nulls last, itm.id
-                                                                         rows between unbounded preceding and 1 preceding), 0), 0), 0) as owed
-      from itm join u on u.customer_id = itm.customer_id
-     where itm.amt > 0),
+  it as (
+    select o.customer_id, o.kind, o.doc_id, o.doc_date, o.due_date, o.branch_id, o.amount, o.owed,
+           v_today - coalesce(o.due_date, o.doc_date) as dpd
+      from private.customer_open_items(p_company_id, v_cust, case when cardinality(v_scope) = v_nall then null else v_scope end) o),
   agg as (
     select cu.id, cu.code, cu.name, cu.currency,
-           coalesce(sum(ow.owed) filter (where v_today - ow.dt <= 30), 0) as b1,
-           coalesce(sum(ow.owed) filter (where v_today - ow.dt between 31 and 60), 0) as b2,
-           coalesce(sum(ow.owed) filter (where v_today - ow.dt between 61 and 90), 0) as b3,
-           coalesce(sum(ow.owed) filter (where v_today - ow.dt > 90), 0) as b4,
-           coalesce(sum(ow.owed) filter (where ow.due < v_today), 0) as overdue,
-           coalesce(sum(ow.owed), 0) as owed,
-           greatest(u.u - coalesce((select sum(itm.amt) from itm where itm.customer_id = cu.id and itm.amt > 0), 0), 0) as credit
-      from cust cu join u on u.customer_id = cu.id left join ow on ow.customer_id = cu.id
-     group by cu.id, cu.code, cu.name, cu.currency, u.u),
+           coalesce(sum(t.owed) filter (where t.kind <> 'credit' and t.dpd <= 0), 0) as nd,
+           coalesce(sum(t.owed) filter (where t.kind <> 'credit' and t.dpd between 1 and 30), 0) as b1,
+           coalesce(sum(t.owed) filter (where t.kind <> 'credit' and t.dpd between 31 and 60), 0) as b2,
+           coalesce(sum(t.owed) filter (where t.kind <> 'credit' and t.dpd between 61 and 90), 0) as b3,
+           coalesce(sum(t.owed) filter (where t.kind <> 'credit' and t.dpd > 90), 0) as b4,
+           coalesce(sum(t.owed) filter (where t.kind <> 'credit'), 0) as owed,
+           coalesce(sum(t.owed) filter (where t.kind = 'credit'), 0) as credit
+      from cust cu join it t on t.customer_id = cu.id
+     group by cu.id, cu.code, cu.name, cu.currency),
   fin as (
-    select agg.*, row_number() over (order by agg.code collate "C", agg.id) as rn
+    select agg.*, agg.b1 + agg.b2 + agg.b3 + agg.b4 as overdue, row_number() over (order by agg.code collate "C", agg.id) as rn
       from agg where agg.owed > 0 or agg.credit > 0)
   select (select coalesce(jsonb_agg(jsonb_build_object('customer_id', f.id, 'code', f.code, 'name', f.name, 'currency', f.currency,
-                                                       'balance', f.owed - f.credit, 'd0_30', f.b1, 'd31_60', f.b2, 'd61_90', f.b3, 'd90_plus', f.b4,
-                                                       'overdue', f.overdue, 'credit', f.credit) order by f.rn), '[]'::jsonb)
+                                                       'balance', f.owed - f.credit, 'not_due', f.nd, 'd0_30', f.b1, 'd31_60', f.b2, 'd61_90', f.b3,
+                                                       'd90_plus', f.b4, 'overdue', f.overdue, 'credit', f.credit)
+                                    || case when v_cust is null then '{}'::jsonb else jsonb_build_object('items', (
+                                         select coalesce(jsonb_agg(jsonb_build_object(
+                                                  'kind', t.kind, 'invoice_id', case when t.kind = 'invoice' then t.doc_id end, 'number', si.number,
+                                                  'doc_date', t.doc_date, 'due_date', t.due_date, 'days_past_due', t.dpd, 'amount', t.amount, 'owed', t.owed)
+                                                  order by t.due_date nulls last, t.doc_date, t.doc_id), '[]'::jsonb)
+                                           from it t
+                                           left join public.sales_invoices si on t.kind = 'invoice' and si.company_id = p_company_id and si.id = t.doc_id
+                                          where t.customer_id = f.id and t.kind <> 'credit' and t.owed > 0)) end
+                                    order by f.rn), '[]'::jsonb)
             from fin f where f.rn <= v_limit),
          (select count(*) > v_limit from fin),
          (select coalesce(jsonb_agg(t.j order by t.currency), '[]'::jsonb) from (
-            select f.currency, jsonb_build_object('currency', f.currency, 'customers', count(*), 'balance', sum(f.owed - f.credit),
+            select f.currency, jsonb_build_object('currency', f.currency, 'customers', count(*), 'balance', sum(f.owed - f.credit), 'not_due', sum(f.nd),
                                                   'd0_30', sum(f.b1), 'd31_60', sum(f.b2), 'd61_90', sum(f.b3), 'd90_plus', sum(f.b4),
                                                   'overdue', sum(f.overdue), 'credit', sum(f.credit)) as j
               from fin f group by f.currency) t)

@@ -72,6 +72,7 @@
 #      both orders, (c) the last unit sold by two drafts with allow_negative_stock = false (one INSUFFICIENT_STOCK, the loser writes nothing), (d) a draft
 #      save vs the stop of its warehouse in both orders (open_documents / inactive), (e) branch scope on the locked row: the owner moves a B2 draft to MAIN
 #      while the B2 manager posts it, both orders (BRANCH_OUT_OF_SCOPE / DOCUMENT_NOT_DRAFT).
+#  23. (T004 Task 4) customer receipts: two receipts naming one invoice (exceeds_open), two naming none (never over-allocated), one request id twice, a receipt vs the cancel of its invoice in both orders.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1781,3 +1782,48 @@ tr_one_wins not_posted "22c cancel first"
 [ "$(si_status $V)" = "cancelled" ] && [ "$(sr_count $V)" = "0" ] || fail "22c: the cancel won, no return (status $(si_status $V), returns $(sr_count $V))"
 sr_ties "22c"
 echo "ok - 22: sales returns from two sessions: two returns of one line (one exceeds_returnable, the stock back once, one entry pair), one request id twice (one return, one replay), a return vs the cancel of its invoice in both orders (has_returns / not_posted); balance = sum(moves), the ledger gap unchanged"
+
+# ---------------------------------------------------------------- 23. (T004 Task 4) customer receipts from two sessions
+# customer CR (SDG, no limit) and the main branch's SDG cash box; rc_inv posts a credit invoice of 100 (item SI2, 10 x 10) for CR
+RC_CUST=$("${P[@]}" -c "begin; $TCLAIMS select (public.customer_upsert('$TC', '{\"name\":\"عميل التحصيل\",\"currency\":\"SDG\"}'::jsonb) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "23 customer"
+RC_BOX=$("${P[@]}" -c "select id from public.cash_accounts where company_id = '$TC' and branch_id = '$TB' and kind = 'cash' and currency = 'SDG' order by created_at limit 1") || fail "23 box"
+rc_inv() { # -> a posted credit invoice of 100
+  local v; v=$("${P[@]}" -c "begin; $TCLAIMS select (public.sales_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','customer_id','$RC_CUST','lines',jsonb_build_array(jsonb_build_object('item_id','$(si_item 2)','qty',10,'unit_price',10)),'payments',jsonb_build_array(jsonb_build_object('method','credit','amount',100,'currency','SDG')))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select ($(si_post_e "$v")); commit;" >/dev/null || return 1
+  echo "$v"
+}
+rc_e() { # request_id amount [invoice]  (with an invoice: explicit allocation of the whole amount)
+  echo "public.customer_receipt_post('$TC', jsonb_build_object('request_id','$1','customer_id','$RC_CUST','cash_account_id','$RC_BOX','amount',$2,'currency','SDG'${3:+,'allocations',jsonb_build_array(jsonb_build_object('invoice_id','$3','amount',$2))}))"
+}
+rc_alloc() { "${P[@]}" -c "select coalesce(sum(a.amount), 0) from public.voucher_allocations a join public.vouchers v on v.id = a.voucher_id where a.company_id = '$TC' and a.document_id = '$1' and v.status = 'posted'"; }
+rc_count() { "${P[@]}" -c "select count(*) from public.vouchers where company_id = '$TC' and type = 'receipt' and party_id = '$RC_CUST' and status = 'posted'"; }
+rc_bal() { "${P[@]}" -c "select coalesce(sum(debit - credit), 0) from public.journal_lines where company_id = '$TC' and party_type = 'customer' and party_id = '$RC_CUST'"; }
+# 23a. two receipts of 100 naming the same invoice of 100: one wins, the other says exceeds_open; allocated exactly 100, one receipt
+V=$(rc_inv) || fail "23a invoice"; B0=$(rc_bal)
+aj_two "$TO" "$(rc_e $(sr_uuid) 100 $V)" "$TO" "$(rc_e $(sr_uuid) 100 $V)"
+tr_one_wins exceeds_open "23a"
+[ "$(rc_alloc $V)" = "100.0000" ] && [ "$(rc_count)" = "1" ] || fail "23a: allocated exactly 100 by one receipt (allocated $(rc_alloc $V), receipts $(rc_count))"
+# 23b. two receipts of 100 naming no invoice: both succeed; the second queues behind the customer lock, finds nothing open and is a payment on account; never over-allocated
+V=$(rc_inv) || fail "23b invoice"; N0=$(rc_count)
+aj_two "$TO" "$(rc_e $(sr_uuid) 100)" "$TO" "$(rc_e $(sr_uuid) 100)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "23b: both receipts succeed: $(cat "$T"/t*.err)"
+[ "$(rc_alloc $V)" = "100.0000" ] && [ "$(( $(rc_count) - N0 ))" = "2" ] || fail "23b: two receipts, the invoice allocated exactly 100 (allocated $(rc_alloc $V))"
+# 23c. one request id from two sessions: both succeed, one receipt, exactly one replay
+V=$(rc_inv) || fail "23c invoice"; N0=$(rc_count); R=$(sr_uuid)
+aj_two "$TO" "$(rc_e $R 100 $V)" "$TO" "$(rc_e $R 100 $V)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "23c: the same request twice: both succeed: $(cat "$T"/t*.err)"
+[ "$(( $(rc_count) - N0 ))" = "1" ] && [ "$(rc_alloc $V)" = "100.0000" ] && [ "$(cat "$T"/t*.out | grep -c replayed)" = "1" ] || fail "23c: one receipt, exactly one session replayed (receipts $(( $(rc_count) - N0 )))"
+# 23d. a receipt vs the cancel of its invoice, both orders: the receipt first makes the cancel IN_USE has_settlements; the cancel first makes the receipt not_open
+V=$(rc_inv) || fail "23d invoice"
+aj_two "$TO" "$(rc_e $(sr_uuid) 100 $V)" "$TO" "$(si_cancel_e $V)"
+tr_one_wins has_settlements "23d receipt first"
+[ "$(si_status $V)" = "posted" ] && [ "$(rc_alloc $V)" = "100.0000" ] || fail "23d: the receipt won, the invoice stays posted"
+V=$(rc_inv) || fail "23d invoice 2"
+aj_two "$TO" "$(si_cancel_e $V)" "$TO" "$(rc_e $(sr_uuid) 100 $V)"
+tr_one_wins not_open "23d cancel first"
+[ "$(si_status $V)" = "cancelled" ] && [ "$(rc_alloc $V)" = "0" ] || fail "23d: the cancel won, nothing allocated (status $(si_status $V), allocated $(rc_alloc $V))"
+# the books: the customer's ledger is the sum of what stands (invoices 3 x 100 posted, receipts 100 + 200 + 100 + 100), and the invoice numbers have no gap
+[ "$(rc_bal)" = "$("${P[@]}" -c "select (select coalesce(sum(balance_due), 0) from public.sales_invoices where company_id = '$TC' and customer_id = '$RC_CUST' and status = 'posted') - (select coalesce(sum(amount), 0) from public.vouchers where company_id = '$TC' and party_id = '$RC_CUST' and status = 'posted' and type = 'receipt')")" ] \
+  || fail "23: the customer's ledger equals posted invoices minus posted receipts (ledger $(rc_bal))"
+sr_ties "23"
+echo "ok - 23: customer receipts from two sessions: two receipts naming one invoice (one exceeds_open, allocated exactly once), two with no invoice (both succeed, the second on account, never over-allocated), one request id twice (one receipt, one replay), a receipt vs the cancel of its invoice in both orders (has_settlements / not_open); the customer's ledger equals invoices minus receipts"
