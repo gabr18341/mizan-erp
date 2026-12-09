@@ -195,13 +195,6 @@ export function ScaleArt({ label }: { label: string }) {
   const lx = PX - ARM, rx = PX + ARM, top = PY + 170;
   return (
     <svg className="a-scale" viewBox="0 0 600 470" role="img" aria-label={label}>
-      <defs>
-        <radialGradient id="a-glow" cx="50%" cy="40%" r="55%">
-          <stop offset="0" stopColor="#2E6F73" stopOpacity=".55" />
-          <stop offset="1" stopColor="#0F3D3E" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <circle cx="300" cy="230" r="240" fill="url(#a-glow)" />
       {/* stand */}
       <path d="M300 96V410" stroke="#EADCC8" strokeWidth="8" strokeLinecap="round" />
       <path d="M222 440h156l-22-30h-112z" fill="#EADCC8" />
@@ -226,10 +219,10 @@ export function ScaleArt({ label }: { label: string }) {
       </Pan>
       <circle cx={PX} cy={PY} r="14" fill="#C6601F" />
       <circle cx={PX} cy={PY} r="5" fill="#0F3D3E" />
-      {/* the level mark: shows once the pans are even */}
+      {/* the level mark: the home page's check, shown once the pans are even */}
       <g className="level">
-        <path d={`M${PX - 34} ${PY - 34}h68`} stroke="#C6601F" strokeWidth="3" strokeLinecap="round" />
-        <path d={`M${PX} ${PY - 44}v20`} stroke="#C6601F" strokeWidth="3" strokeLinecap="round" />
+        <circle cx={PX} cy={PY - 61} r="24" fill="#1A4E51" stroke="#C6601F" strokeWidth="2" />
+        <path d={`M${PX - 11} ${PY - 61}l7 7 14-14`} fill="none" stroke="#C6601F" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
       </g>
     </svg>
   );
