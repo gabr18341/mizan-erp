@@ -355,7 +355,7 @@ test.describe("inventory catalog flows (need the database)", () => {
       // when the text is made only of such characters, the bytes are re-read as UTF-8
       // a body the browser dropped (a prefetch cancelled by the click's navigation) is fetched again through the cashier's own session and
       // scanned: prefetch responses are not skipped, they are a place cost data could leak
-      pending.push(readBody(r, cashier.context()).then((b) => ({ url: b.url, type, body: fromWindows1252(b.text), rsc, unreadable: b.unreadable })));
+      pending.push(readBody(r, cashier.context(), { strict: true }).then((b) => ({ url: b.url, type, body: fromWindows1252(b.text), rsc, unreadable: b.unreadable })));
     });
     await cashier.goto(`${company}/inventory/items`);
     await expect(cashier.getByText("صنف للتكلفة")).toBeVisible();

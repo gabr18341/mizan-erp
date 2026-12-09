@@ -60,6 +60,8 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
   const [errors, setErrors] = useState<VoucherErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
+  // a NEW document that the server confirmed: it is saved even if the re-read that moves the page stalls, so leaving asks nothing (n1)
+  const [created, setCreated] = useState(false);
   const [rereading, startReread] = useTransition();
   const rereadStalled = usePendingStall(rereading, undefined, preview?.stallMs);
   const busy = pending || (rereading && !rereadStalled);
@@ -101,7 +103,7 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, wh?.branchId ?? null)));
+      else { setCreated(true); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, wh?.branchId ?? null))); }
     } finally {
       setPending(false);
     }
@@ -112,7 +114,7 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
   return (
     <Form onSubmit={submit}>
       {/* a NEW document has no DraftScope: it warns by itself once anything differs from the blank form (the stored draft's scope does it for edited drafts) */}
-      <LeaveGuard when={!initial.id && hasEdits(voucherSignature(v, v.lines, sigOpts), savedSig, busy)} messages={ui.leave} />
+      <LeaveGuard when={!initial.id && !created && hasEdits(voucherSignature(v, v.lines, sigOpts), savedSig, busy)} messages={ui.leave} />
       <Card>
         <Stack>
           <Columns>

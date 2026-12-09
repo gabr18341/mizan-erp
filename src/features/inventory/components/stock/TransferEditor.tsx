@@ -62,6 +62,8 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
   const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
+  // a NEW document that the server confirmed: it is saved even if the re-read that moves the page stalls, so leaving asks nothing (n1)
+  const [created, setCreated] = useState(false);
   // the re-read (or the move to the new document) that follows a save: until it is in, entry waits, so nothing typed meanwhile is
   // dropped by the remount it causes (round 3 minor 2)
   const [rereading, startReread] = useTransition();
@@ -113,7 +115,7 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/transfers/${d.id}`, src?.branchId ?? null)));
+      else { setCreated(true); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/transfers/${d.id}`, src?.branchId ?? null))); }
     } finally {
       setPending(false);
     }
@@ -123,7 +125,7 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
   return (
     <Form onSubmit={submit}>
       {/* a NEW document has no DraftScope: it warns by itself once anything differs from the blank form (the stored draft's scope does it for edited drafts) */}
-      <LeaveGuard when={!initial.id && hasEdits(docSignature(head(v), v.lines), savedSig, busy)} messages={ui.leave} />
+      <LeaveGuard when={!initial.id && !created && hasEdits(docSignature(head(v), v.lines), savedSig, busy)} messages={ui.leave} />
       <Card>
         <Stack>
           <Columns>
