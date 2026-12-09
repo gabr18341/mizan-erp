@@ -196,12 +196,13 @@ begin
   i4 := tests.srcp_credit(r, cc, 40000);
   -- age the invoices (the guard forbids changing a posted invoice: the test steps around it)
   perform tests.as_postgres();
-  set local session_replication_role = replica;
+  -- (not session_replication_role: postgres is not a superuser on Supabase nor in CI, so that SET is refused; the user triggers are switched off instead)
+  alter table public.sales_invoices disable trigger user;
   update public.sales_invoices set invoice_date = v_today - 100, due_date = v_today - 70 where id = i1;
   update public.sales_invoices set invoice_date = v_today - 75, due_date = v_today - 45 where id = i2;
   update public.sales_invoices set invoice_date = v_today - 40, due_date = v_today - 10 where id = i3;
   update public.sales_invoices set invoice_date = v_today - 5, due_date = v_today + 25 where id = i4;
-  set local session_replication_role = origin;
+  alter table public.sales_invoices enable trigger user;
   -- 15,000 on account: applied oldest first (i1 cleared, i2 down to 15,000)
   perform tests.srcp_post(r, 'user', tests.srcp_pl(r, cc, 15000, '{"allocations": []}'::jsonb));
   perform tests.as_user(tests.tr_k(r, 'user'));
