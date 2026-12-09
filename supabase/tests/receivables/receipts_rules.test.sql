@@ -164,8 +164,8 @@ begin
   perform tests.as_postgres();
   return next ok((select posted_at >= v_t0 and posted_at >= created_at from public.vouchers where id = (o ->> 'id')::uuid),
                  'it is stamped posted_at = when it was posted (not the end of its back date: review I-1), never before its created_at');
-  return next is((select (posted_at at time zone v_tz)::date from public.vouchers where id = (o ->> 'id')::uuid), (now() at time zone v_tz)::date,
-                 '... posted_at is today in the company zone');
+  return next ok((select posted_at <= clock_timestamp() from public.vouchers where id = (o ->> 'id')::uuid),
+                 '... and not in the future (re-review n-2: no calendar-day comparison with the bundle''s transaction start)');
   return next is((o -> 'allocations' -> 0 ->> 'rate_pay')::numeric, 2500::numeric, 'it uses the rate in force that day (2,500), not today''s 2,650');
   return next is((o ->> 'fx_diff_base')::numeric, 1000::numeric, '... difference 25,000 - 24,000');
   return next is((o ->> 'exchange_rate')::numeric, 1::numeric, '... an SDG voucher');
@@ -365,7 +365,7 @@ create or replace function tests.test_rcp_11_aging_speed()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.rcp_new('rc11@x.test'); c uuid := tests.tr_k(r, 'company'); t date := tests.dd_today(); v_main uuid := (r ->> 'main')::uuid;
-  v_cs uuid[] := '{}'; v_id uuid; i int; j int; v_t0 timestamptz; v_ms numeric; g jsonb; v_sum numeric := 0;
+  v_cs uuid[] := '{}'; v_id uuid; i int; j int; k int; v_t0 timestamptz; v_ms numeric; v_t1 numeric; g jsonb; v_sum numeric := 0;
 begin
   perform tests.dd_cover(c, t - 100);
   perform tests.as_user(tests.tr_k(r, 'user'));
@@ -393,35 +393,43 @@ begin
   v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
   return next is((select (x ->> 'balance')::numeric from jsonb_array_elements(g -> 'receivables') x where x ->> 'currency' = 'SDG'), v_sum, 'the dashboard reads the same receivables');
   return next ok(v_ms < 5000, format('the owner dashboard in %s ms (< 5000)', round(v_ms)));
-  -- review m-2: a size at which a per-customer correlated pass (customers x ledger lines, the pre-wave aging) cannot meet the bound: 3,000 more
-  -- customers with ten ledger lines each (30,000 lines in all); one pass about 1 s, the quadratic pass about 8 s (measured
-  -- against the c7a82b5 body: see fix-w1-report.md, round 1)
-  perform tests.as_postgres();
-  for i in 1..3000 loop
-    insert into public.customers (company_id, code, name, currency, payment_terms_days, all_branches)
-    values (c, 'Z' || lpad(i::text, 5, '0'), 'عميل حجم ' || i, 'SDG', 30, true) returning id into v_id;
-    perform private.post_journal(c, v_main, t - 40, 'test_sales', gen_random_uuid(), 'aging volume', jsonb_build_array(
-      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
-      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
-      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
-      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
-      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
-      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
-      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
-      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
-      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
-      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'credit', 250),
-      jsonb_build_object('account_key', 'sales', 'credit', 650)));
+  -- review m-2 / re-review n-1: the aging must grow LINEARLY with the ledger, judged as a ratio so the runner's speed cancels out. The ledger is grown to
+  -- 1,575 customers, timed (t1), then doubled to 3,150 customers / 31,500 lines and timed again (t2): one pass gives about 2x, a per-customer correlated pass
+  -- (customers x ledger lines, the pre-wave aging: about 2 s -> 8 s, fix-w1-report.md round 1) about 4x. Assert t2 < 3 x t1 + 250 ms, plus a loose
+  -- absolute bound (< 10 s).
+  for k in 1 .. 2 loop
+    perform tests.as_postgres();
+    for i in (case when k = 1 then 1 else 1426 end) .. (case when k = 1 then 1425 else 3000 end) loop
+      insert into public.customers (company_id, code, name, currency, payment_terms_days, all_branches)
+      values (c, 'Z' || lpad(i::text, 5, '0'), 'عميل حجم ' || i, 'SDG', 30, true) returning id into v_id;
+      perform private.post_journal(c, v_main, t - 40, 'test_sales', gen_random_uuid(), 'aging volume', jsonb_build_array(
+        jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+        jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+        jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+        jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+        jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+        jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+        jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+        jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+        jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+        jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'credit', 250),
+        jsonb_build_object('account_key', 'sales', 'credit', 650)));
+    end loop;
+    analyze public.journal_lines;
+    analyze public.customers;
+    perform tests.as_user(tests.tr_k(r, 'user'));
+    v_t0 := clock_timestamp();
+    g := public.report_ar_aging(c, '{"limit": 5000}'::jsonb);
+    v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
+    if k = 1 then
+      v_t1 := v_ms;
+      return next is((tests.rcp_tot(g, 'SDG') ->> 'customers')::int, 1575, '1,575 customers aged');
+    end if;
   end loop;
-  analyze public.journal_lines;
-  analyze public.customers;
-  perform tests.as_user(tests.tr_k(r, 'user'));
-  v_t0 := clock_timestamp();
-  g := public.report_ar_aging(c, '{"limit": 5000}'::jsonb);
-  v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
   return next is((tests.rcp_tot(g, 'SDG') ->> 'customers')::int, 3150, '3,150 customers aged');
   return next is((tests.rcp_tot(g, 'SDG') ->> 'balance')::numeric, v_sum + 3000 * 650, '... balance = 3,150 x 650');
-  return next ok(v_ms < 4000, format('31,500 ledger lines of 3,150 customers aged in %s ms (< 4000: one pass, not customers x lines)', round(v_ms)));
+  return next ok(v_ms < 3 * v_t1 + 250, format('twice the ledger (31,500 lines) in %s ms vs %s ms: < 3x + 250 ms (one pass, not customers x lines)', round(v_ms), round(v_t1)));
+  return next ok(v_ms < 10000, format('... and under 10 s (%s ms)', round(v_ms)));
   perform tests.as_postgres();
   v_t0 := clock_timestamp();
   perform private.check_credit(c, v_cs[1], 0);
