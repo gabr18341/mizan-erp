@@ -149,15 +149,23 @@ create or replace function tests.test_rcp_06_dates_and_rates()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.rcp_new('rc06@x.test'); c uuid := tests.tr_k(r, 'company'); nu uuid := tests.tr_k(r, 'nu'); n uuid := tests.tr_k(r, 'n'); v_p date := tests.dd_pd(); a uuid; b uuid; o jsonb; e jsonb;
+  v_tz text; v_t0 timestamptz;
 begin
   perform tests.as_postgres();
+  select co.timezone into v_tz from public.companies co where co.id = c;
   insert into public.exchange_rates (company_id, currency, rate, effective_at) values
-    (c, 'USD', 2400, (v_p::timestamp + time '10:00') at time zone 'Africa/Khartoum'),
-    (c, 'USD', 2500, ((v_p + 1)::timestamp + time '10:00') at time zone 'Africa/Khartoum');
+    (c, 'USD', 2400, (v_p::timestamp + time '10:00') at time zone v_tz),
+    (c, 'USD', 2500, ((v_p + 1)::timestamp + time '10:00') at time zone v_tz);
   a := tests.rcp_inv(r, nu, 10, v_p, 'USD');
   return next is((select exchange_rate from public.sales_invoices where id = a), 2400::numeric, 'the invoice of the day before is at 2,400');
+  v_t0 := clock_timestamp();
   o := tests.rcp_post(r, 'user', tests.rcp_pl(r, nu, 25000, jsonb_build_object('receipt_date', v_p + 1)));
   return next is((o ->> 'receipt_date')::date, v_p + 1, 'the receipt is dated the day asked');
+  perform tests.as_postgres();
+  return next ok((select posted_at >= v_t0 and posted_at >= created_at from public.vouchers where id = (o ->> 'id')::uuid),
+                 'it is stamped posted_at = when it was posted (not the end of its back date: review I-1), never before its created_at');
+  return next is((select (posted_at at time zone v_tz)::date from public.vouchers where id = (o ->> 'id')::uuid), (now() at time zone v_tz)::date,
+                 '... posted_at is today in the company zone');
   return next is((o -> 'allocations' -> 0 ->> 'rate_pay')::numeric, 2500::numeric, 'it uses the rate in force that day (2,500), not today''s 2,650');
   return next is((o ->> 'fx_diff_base')::numeric, 1000::numeric, '... difference 25,000 - 24,000');
   return next is((o ->> 'exchange_rate')::numeric, 1::numeric, '... an SDG voucher');
@@ -300,6 +308,9 @@ begin
   e := tests.rcp_err(r, 'user', tests.rcp_pl(r, nu, 300000, jsonb_build_object('allocations', jsonb_build_array(jsonb_build_object('invoice_id', a, 'amount', 100)))));
   return next is(e -> 'detail' -> 'errors', '[{"field":"amount","code":"not_fully_allocated","expected":270000,"rule":"invoices_only"}]'::jsonb,
                  'explicit allocations that do not take the whole SDG amount: refused with their value');
+  e := tests.rcp_err(r, 'user', tests.rcp_pl(r, nu, 100000, jsonb_build_object('allocations', jsonb_build_array(jsonb_build_object('invoice_id', a, 'amount', 100)))));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"allocations","code":"exceeds_amount","expected":270000,"rule":"invoices_only"}]'::jsonb,
+                 'named allocations worth more than the SDG amount: their own code exceeds_amount (not not_fully_allocated)');
   perform tests.as_postgres();
   return next is((select count(*)::int from public.vouchers where company_id = c), v_n, '... nothing was written');
   o := tests.rcp_post(r, 'user', tests.rcp_pl(r, nu, 270000));
@@ -382,6 +393,35 @@ begin
   v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
   return next is((select (x ->> 'balance')::numeric from jsonb_array_elements(g -> 'receivables') x where x ->> 'currency' = 'SDG'), v_sum, 'the dashboard reads the same receivables');
   return next ok(v_ms < 5000, format('the owner dashboard in %s ms (< 5000)', round(v_ms)));
+  -- review m-2: a size at which a per-customer correlated pass (customers x ledger lines, the pre-wave aging) cannot meet the bound: 1,500 more
+  -- customers with ten ledger lines each (15,000 lines in all); one pass takes a few hundred ms, the quadratic pass several seconds (measured
+  -- against the c7a82b5 body: see fix-w1-report.md, round 1)
+  perform tests.as_postgres();
+  for i in 1..1500 loop
+    insert into public.customers (company_id, code, name, currency, payment_terms_days, all_branches)
+    values (c, 'Z' || lpad(i::text, 5, '0'), 'عميل حجم ' || i, 'SDG', 30, true) returning id into v_id;
+    perform private.post_journal(c, v_main, t - 40, 'test_sales', gen_random_uuid(), 'aging volume', jsonb_build_array(
+      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'debit', 100),
+      jsonb_build_object('account_key', 'ar', 'party_type', 'customer', 'party_id', v_id, 'credit', 250),
+      jsonb_build_object('account_key', 'sales', 'credit', 650)));
+  end loop;
+  analyze public.journal_lines;
+  analyze public.customers;
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_t0 := clock_timestamp();
+  g := public.report_ar_aging(c, '{"limit": 5000}'::jsonb);
+  v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
+  return next is((tests.rcp_tot(g, 'SDG') ->> 'customers')::int, 1650, '1,650 customers aged');
+  return next is((tests.rcp_tot(g, 'SDG') ->> 'balance')::numeric, v_sum + 1500 * 650, '... balance = 1,650 x 650');
+  return next ok(v_ms < 2000, format('16,500 ledger lines of 1,650 customers aged in %s ms (< 2000: one pass, not customers x lines)', round(v_ms)));
   perform tests.as_postgres();
   v_t0 := clock_timestamp();
   perform private.check_credit(c, v_cs[1], 0);
@@ -442,7 +482,7 @@ end $$;
 create or replace function tests.test_rcp_14_open_view()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.rcp_new('rc14@x.test'); r2 jsonb; n uuid := tests.tr_k(r, 'n'); a uuid; b uuid; v jsonb;
+  r jsonb := tests.rcp_new('rc14@x.test'); r2 jsonb; n uuid := tests.tr_k(r, 'n'); a uuid; b uuid; c2 uuid; v jsonb;
 begin
   perform tests.as_postgres();
   r2 := tests.rcp_new('rc14b@x.test');
@@ -465,8 +505,15 @@ begin
   return next is((v -> 0 ->> 'open_amount')::numeric, 700::numeric, '... and reads his B invoice: open 700');
   -- a reader who cannot read the allocations gets no figure rather than a wrong one
   v := tests.rcp_open_row(r, 'cash_u', a);
-  return next is((select count(*)::int from jsonb_array_elements(v) x where x ->> 'open_amount' is not null), 0,
-                 'a cashier (pos.use only, no voucher read) never gets an open_amount figure');
+  return next is(jsonb_array_length(v), 1, 'a cashier (pos.use) reads the invoice row');
+  return next ok((v -> 0 -> 'allocated') = 'null'::jsonb and (v -> 0 -> 'open_amount') = 'null'::jsonb,
+                 '... but, without voucher read, allocated and open_amount are NULL (never a wrong figure)');
+  -- a cancelled invoice owes 0 for everyone (no allocation needs to be read)
+  c2 := tests.rcp_inv(r, n, 50);
+  perform tests.sinv_cancel(r, 'user', c2);
+  v := tests.rcp_open_row(r, 'cash_u', c2);
+  return next is(array[(v -> 0 ->> 'allocated')::numeric, (v -> 0 ->> 'open_amount')::numeric], array[0, 0]::numeric[],
+                 'a cancelled invoice: allocated 0 and open_amount 0, also for the cashier');
   -- anon reads nothing
   perform tests.as_anon();
   return next throws_ok('select 1 from public.sales_invoice_open limit 1', '42501', null, 'anon cannot read the view');
