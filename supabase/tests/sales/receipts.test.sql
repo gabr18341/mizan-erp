@@ -133,7 +133,7 @@ begin
   return next is(e -> 'detail' -> 'errors', '[{"field":"currency","code":"mismatch"}]'::jsonb, 'the currency is the box''s');
   e := tests.srcp_err(r, 'user', tests.srcp_pl(r, cc, 10, jsonb_build_object('currency', 'USD', 'cash_account_id', r ->> 'usdbox')));
   return next is(e -> 'detail' -> 'errors', '[{"field":"cash_account_id","code":"currency_mismatch"}]'::jsonb, 'dollars do not settle an SDG customer');
-  e := tests.srcp_err(r, 'user', tests.srcp_pl(r, cc, 1000, jsonb_build_object('receipt_date', ((now() at time zone 'Africa/Khartoum')::date + 1)::text)));
+  e := tests.srcp_err(r, 'user', tests.srcp_pl(r, cc, 1000, jsonb_build_object('receipt_date', ((select (now() at time zone co.timezone)::date from public.companies co where co.id = c) + 1)::text)));
   return next is(e -> 'detail' -> 'errors', '[{"field":"receipt_date","code":"future"}]'::jsonb, 'not in the future');
   e := tests.srcp_err(r, 'user', tests.srcp_pl(r, cc, 0));
   return next is(e -> 'detail' -> 'errors', '[{"field":"amount","code":"invalid"}]'::jsonb, 'the amount is above zero');
@@ -183,12 +183,12 @@ begin
   return next is((tests.srcp_open(c, u1), tests.srcp_open(c, u2)), (0::numeric, 0::numeric), 'both settled');
 end $$;
 
--- ------------------------------------------------------------------ 04 AR aging: buckets by age, credits on account oldest first, the statement
+-- ------------------------------------------------------------------ 04 AR aging: buckets by DAYS PAST DUE (fix wave 1, E1 I-2), credits on account oldest first, the statement
 create or replace function tests.test_srcp_04_ar_aging()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.sinv_new('rc04@x.test'); c uuid := tests.tr_k(r, 'company'); cc uuid := tests.tr_k(r, 'cc'); cu uuid := tests.tr_k(r, 'cu');
-  i1 uuid; i2 uuid; i3 uuid; i4 uuid; cc2 uuid; v_today date := (now() at time zone 'Africa/Khartoum')::date; o jsonb; row jsonb; e jsonb;
+  i1 uuid; i2 uuid; i3 uuid; i4 uuid; cc2 uuid; v_today date := (select (now() at time zone co.timezone)::date from public.companies co where co.id = c); o jsonb; row jsonb; e jsonb;
 begin
   i1 := tests.srcp_credit(r, cc, 10000);
   i2 := tests.srcp_credit(r, cc, 20000);
@@ -196,12 +196,13 @@ begin
   i4 := tests.srcp_credit(r, cc, 40000);
   -- age the invoices (the guard forbids changing a posted invoice: the test steps around it)
   perform tests.as_postgres();
-  set local session_replication_role = replica;
+  -- (not session_replication_role: postgres is not a superuser on Supabase nor in CI, so that SET is refused; the user triggers are switched off instead)
+  alter table public.sales_invoices disable trigger user;
   update public.sales_invoices set invoice_date = v_today - 100, due_date = v_today - 70 where id = i1;
   update public.sales_invoices set invoice_date = v_today - 75, due_date = v_today - 45 where id = i2;
   update public.sales_invoices set invoice_date = v_today - 40, due_date = v_today - 10 where id = i3;
   update public.sales_invoices set invoice_date = v_today - 5, due_date = v_today + 25 where id = i4;
-  set local session_replication_role = origin;
+  alter table public.sales_invoices enable trigger user;
   -- 15,000 on account: applied oldest first (i1 cleared, i2 down to 15,000)
   perform tests.srcp_post(r, 'user', tests.srcp_pl(r, cc, 15000, '{"allocations": []}'::jsonb));
   perform tests.as_user(tests.tr_k(r, 'user'));
@@ -212,21 +213,27 @@ begin
   perform tests.as_user(tests.tr_k(r, 'user'));
   o := public.report_ar_aging(c, '{}'::jsonb);
   select x into row from jsonb_array_elements(o -> 'rows') x where x ->> 'customer_id' = cc::text;
-  return next is(jsonb_build_object('d0_30', row -> 'd0_30', 'd31_60', row -> 'd31_60', 'd61_90', row -> 'd61_90', 'd90_plus', row -> 'd90_plus'),
-                 '{"d0_30": 40000, "d31_60": 30000, "d61_90": 15000, "d90_plus": 0}'::jsonb, 'buckets by invoice age after the credit on account');
+  -- after the credit: i1 (70 days past due) cleared, i2 (45 days past due) 15,000, i3 (10 days past due) 30,000, i4 (due in 25 days) 40,000
+  return next is(jsonb_build_object('not_due', row -> 'not_due', 'd0_30', row -> 'd0_30', 'd31_60', row -> 'd31_60', 'd61_90', row -> 'd61_90', 'd90_plus', row -> 'd90_plus'),
+                 '{"not_due": 40000, "d0_30": 30000, "d31_60": 15000, "d61_90": 0, "d90_plus": 0}'::jsonb,
+                 'buckets by days past DUE after the credit on account (was by invoice age: E1 I-2); an invoice not yet due is not_due');
   return next is((row ->> 'balance')::numeric, 85000::numeric, 'balance 85,000');
   return next is((row ->> 'overdue')::numeric, 45000::numeric, 'overdue = what is owed past its due date (15,000 + 30,000)');
+  return next is((row ->> 'overdue')::numeric, (row ->> 'd0_30')::numeric + (row ->> 'd31_60')::numeric + (row ->> 'd61_90')::numeric + (row ->> 'd90_plus')::numeric,
+                 '... = the four past-due buckets');
   return next is((row ->> 'credit')::numeric, 0::numeric, 'no unapplied credit');
   return next is((row ->> 'balance')::numeric, (public.customer_statement(c, cc) ->> 'closing_balance')::numeric, 'the aging agrees with the customer''s statement');
   select x into row from jsonb_array_elements(o -> 'rows') x where x ->> 'customer_id' = cc2::text;
   return next is(((row ->> 'balance')::numeric, (row ->> 'credit')::numeric, (row ->> 'd0_30')::numeric), (-5000::numeric, 5000::numeric, 0::numeric),
                  'a customer in credit: negative balance, the credit shown, empty buckets');
   select x into row from jsonb_array_elements(o -> 'rows') x where x ->> 'customer_id' = cu::text;
-  return next is((row ->> 'currency', (row ->> 'd0_30')::numeric), ('USD'::text, 70::numeric), 'a dollar customer is aged in dollars');
+  return next is((row ->> 'currency', (row ->> 'not_due')::numeric), ('USD'::text, 70::numeric), 'a dollar customer is aged in dollars (no terms, due today: not due)');
   return next is((select count(*)::int from jsonb_array_elements(o -> 'rows') x where x ->> 'customer_id' = (r ->> 'cash_cust')), 0, 'customers with nothing owed are left out');
-  return next is((select jsonb_agg(jsonb_build_object('currency', t ->> 'currency', 'balance', (t ->> 'balance')::numeric) order by t ->> 'currency')
+  return next is((select jsonb_agg(jsonb_build_object('currency', t ->> 'currency', 'balance', (t ->> 'balance')::numeric) order by t ->> 'currency' collate "C")
                     from jsonb_array_elements(o -> 'totals') t),
                  '[{"currency":"SDG","balance":80000},{"currency":"USD","balance":70}]'::jsonb, 'totals per currency, never mixed');
+  return next is((select (t ->> 'not_due')::numeric from jsonb_array_elements(o -> 'totals') t where t ->> 'currency' = 'SDG'), 40000::numeric,
+                 'totals carry not_due too');
 
   o := public.report_ar_aging(c, jsonb_build_object('customer_id', cc));
   return next is(jsonb_array_length(o -> 'rows'), 1, 'one customer');

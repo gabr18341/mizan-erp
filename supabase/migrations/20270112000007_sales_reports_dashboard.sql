@@ -16,7 +16,8 @@
 --  C. Blocks of the dashboard are present only for the permission that reads them, and ABSENT (not null, not zero) otherwise:
 --     sales (sales_today, invoices_today, branch_sales, recent): sales.invoice.create, sales.invoice.post or reports.profit.view;
 --     receivables: sales.customers.view (report_ar_aging's totals per currency); net profit, cash_balances (report_cash_movement's closing
---     balances today) and payables (the credit balance of the 'ap' control account in the branches): reports.profit.view;
+--     balances today) and payables (the credit balance of the 'ap' control account in the branches): reports.profit.view; payables is also ABSENT
+--     for a caller without inventory.cost.view when an AP line in the branches belongs to a cost-restricted entry (R20, fix wave 1 E1 I-6);
 --     low_stock_count, expiring_count (quantities, every member: report_low_stock / report_expiry) and alerts: every member.
 --     No cost figure is on the dashboard.
 --  D. Alerts: fx_stale (the USD rate in force is older than 24 h, or there is none), sync_issues (open POS sync issues in the branches),
@@ -147,7 +148,7 @@ revoke execute on function private.sales_report_args(uuid, uuid, jsonb, text) fr
 
 -- ================================================================ report_owner_dashboard
 -- {as_of, branch_scoped, sales_today?, invoices_today?, branch_sales?:[{branch_id, name, today, month}], recent?:[{kind, id, number, at,
---  party, amount, currency}], receivables?:[{currency, balance, overdue, customers}], net_profit_month?, profit_month?:{revenue, expense,
+--  party, amount, currency}], receivables?:[{currency, balance, overdue, not_due, customers}] (overdue = past the due date), net_profit_month?, profit_month?:{revenue, expense,
 --  net_income}, cash_balances?:{total, boxes:[{cash_account_id, name, kind, currency, branch_name, balance, currency_balance?}]},
 --  payables?, low_stock_count, expiring_count, alerts:[{code, ...}]} (decision C: a block the caller may not read is absent).
 create or replace function public.report_owner_dashboard(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
@@ -167,6 +168,7 @@ declare
   v_n int;
   v_ends timestamptz;
   v_ap text;
+  v_ap_ids uuid[];
 begin
   v_member := private.authorize(p_company_id, null, null, false);
   select * into v_a from private.sales_report_args(p_company_id, v_member, p_filters, 'dash');
@@ -241,7 +243,7 @@ begin
     v_x := public.report_ar_aging(p_company_id, v_sub);
     v_res := v_res || jsonb_build_object('receivables', coalesce((
       select jsonb_agg(jsonb_build_object('currency', t ->> 'currency', 'balance', (t ->> 'balance')::numeric, 'overdue', (t ->> 'overdue')::numeric,
-                                          'customers', (t ->> 'customers')::int) order by t ->> 'currency')
+                                          'not_due', (t ->> 'not_due')::numeric, 'customers', (t ->> 'customers')::int) order by t ->> 'currency')
         from jsonb_array_elements(v_x -> 'totals') t), '[]'::jsonb));
   end if;
 
@@ -271,11 +273,16 @@ begin
                            from jsonb_array_elements(v_x -> 'rows') b), '[]'::jsonb)));
 
     select a.code into v_ap from public.accounts a where a.company_id = p_company_id and a.system_key = 'ap';
-    v_res := v_res || jsonb_build_object('payables', coalesce((
-      select sum(l.credit - l.debit)
-        from public.journal_lines l
-        join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
-       where l.company_id = p_company_id and v_ap is not null and starts_with(a.code, v_ap) and l.branch_id = any (v_a.o_branches)), 0));
+    -- R20 (fix wave 1, E1 I-6): the AP lines of a RESTRICTED entry (an opening Dr inventory / Cr AP, a manual stock purchase) carry stock cost; for a
+    -- caller without inventory.cost.view whose scan holds such a line the block is ABSENT (decision C), as report_balance_sheet refuses the same scan
+    select coalesce(array_agg(a.id), '{}'::uuid[]) into v_ap_ids
+      from public.accounts a where a.company_id = p_company_id and v_ap is not null and starts_with(a.code, v_ap);
+    if not private.report_scope_restricted(p_company_id, v_a.o_branches, null, 'infinity'::date, v_ap_ids, null, false) then
+      v_res := v_res || jsonb_build_object('payables', coalesce((
+        select sum(l.credit - l.debit)
+          from public.journal_lines l
+         where l.company_id = p_company_id and l.account_id = any (v_ap_ids) and l.branch_id = any (v_a.o_branches)), 0));
+    end if;
   end if;
 
   -- quantities (every member)

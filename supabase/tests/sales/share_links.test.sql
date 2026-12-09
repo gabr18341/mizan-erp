@@ -204,3 +204,23 @@ begin
   t2 := tests.shr_create(r, 'user', 'sales_invoice', inv);
   return next is(tests.shr_view(t2) ->> 'type', 'sales_invoice', 'another token is counted apart');
 end $$;
+
+-- ------------------------------------------------------------------ 04 the public page shows what is STILL owed (fix wave 1, E1 I-5): open_amount, not the frozen balance_due
+create or replace function tests.test_shr_04_open_amount()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('sh04@x.test'); inv uuid; t text; v jsonb;
+begin
+  inv := tests.shr_invoice(r);
+  t := tests.shr_create(r, 'user', 'sales_invoice', inv);
+  v := tests.shr_view(t);
+  return next is(((v -> 'document' ->> 'balance_due')::numeric, (v -> 'document' ->> 'open_amount')::numeric), (13000::numeric, 13000::numeric),
+                 'a credit invoice nobody paid: open_amount = balance_due = 13,000');
+  perform tests.srcp_post(r, 'user', tests.srcp_pl(r, tests.tr_k(r, 'cc'), 5000));
+  v := tests.shr_view(t);
+  return next is(((v -> 'document' ->> 'balance_due')::numeric, (v -> 'document' ->> 'open_amount')::numeric), (13000::numeric, 8000::numeric),
+                 'after a receipt of 5,000: balance_due stays frozen at 13,000, open_amount = 8,000');
+  perform tests.srcp_post(r, 'user', tests.srcp_pl(r, tests.tr_k(r, 'cc'), 8000));
+  v := tests.shr_view(t);
+  return next is((v -> 'document' ->> 'open_amount')::numeric, 0::numeric, 'fully settled: the page owes nothing (open_amount 0)');
+end $$;
