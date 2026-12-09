@@ -28,6 +28,7 @@ import type { CashBoxRef, CustomerRow, PaymentMethod, SaleDraft, SalePriceList, 
 import { cancelSaleDraftAction, confirmSaleAction, postSaleDraftAction, saleRefsAction, uploadPaymentAttachmentAction } from "../actions";
 import { ATTACHMENT_TYPES } from "../attachment";
 import { money } from "./format";
+import { parseUnits } from "@/lib/money/decimal-text";
 import { SaleApproval } from "./SaleApproval";
 import type { SaleApprovalNeed } from "./SaleApproval";
 import {
@@ -38,6 +39,7 @@ import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import type { SalesErrors } from "./sales-errors";
 
 const METHODS: PaymentMethod[] = ["cash", "bank", "credit", "cash_usd"];
+const sameAmount = (a: string, b: string) => parseUnits(a, 4) === parseUnits(b, 4);
 /** The fields this form marks itself; any other refusal is said in the banner. */
 const SHOWN = ["discount", "customer_id", "warehouse_id", "payments"] as const;
 let seq = 0;
@@ -97,13 +99,16 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   /** the total the server computed when it differs from the form's (a tax changed while the form was open): the payments cover it (I-3) */
   const [serverTotal, setServerTotal] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // a reopened draft's payments come back as saved amounts (the draft does not record which one was filled by itself, R1-m-6)
+  const [notice, setNotice] = useState<string | null>(draft ? t("draftReopened") : null);
   const [errors, setErrors] = useState<SalesErrors>(NO_SALES_ERRORS);
   /** the payments as sent with the last refusal (a payment error names the n-th payment SENT) */
   const [sentPayments, setSentPayments] = useState<string[]>([]);
   const [repricing, setRepricing] = useState(false);
   const [repriceFailed, setRepriceFailed] = useState(false);
   const [draftId, setDraftId] = useState<string | null>(draft?.id ?? null);
+  /** the invoice another user posted from this draft (R1-I-1): linked, never shown as this user's sale */
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
   const [need, setNeed] = useState<SaleApprovalNeed | null>(null);
   const tokens = useRef<Tokens>({});
   const [uploading, setUploading] = useState<string | null>(null);
@@ -170,7 +175,8 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
         return unitPrice(unit?.price ? { amount: unit.price.amount, currency: unit.price.currency } : null);
       };
       const changed = lines.filter((l) => { const p = priced(l); return p.price !== l.price || p.priceIssue !== (l.priceIssue ?? null); }).length;
-      setLines((ls) => ls.map((l) => ({ ...l, ...priced(l) })));
+      // a line picked while the prices were read is priced already from the new list: left as it is (R1-m-2)
+      setLines((ls) => ls.map((l) => (found.has(l.itemId) ? { ...l, ...priced(l) } : l)));
       setRepriceFailed(false);
       setNotice(changed > 0 ? t("repriced", { count: changed }) : null);
     } catch {
@@ -242,8 +248,16 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       setErrors(NO_SALES_ERRORS); // the request failed: form.error says why (offline, or a page older than the server: reload)
       return false;
     }
-    const d = (res.detail ?? {}) as { draftId?: string; context?: SaleApprovalNeed["context"]; errors?: Parameters<typeof applyListPrices>[1] };
+    const d = (res.detail ?? {}) as { draftId?: string; context?: SaleApprovalNeed["context"]; errors?: Parameters<typeof applyListPrices>[1];
+      status?: string; by?: string; id?: string };
     if (typeof d.draftId === "string") setDraftId(d.draftId);
+    // R1-I-1: the draft was posted by another user (or changed by one before this post): never a success, show which invoice
+    if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "posted" && typeof d.id === "string") setElsewhere(d.id);
+    // cancelled elsewhere: the id goes, the form's content stays, the next press saves a new draft
+    if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "cancelled") {
+      setDraftId(null);
+      requestIds.reset();
+    }
     if (isRequestConflict(res)) {
       requestIds.reset();
       setErrors({ ...NO_SALES_ERRORS, form: t("requestConflict") });
@@ -266,8 +280,14 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     if (rateErr?.code === "changed" && typeof rateErr.rate === "number") setUsd((u) => ({ rate: String(rateErr.rate), step: u?.step ?? null }));
     if (rateErr?.code === "missing") setUsd(null);
     // the server computed another total (a tax or a price changed while the form was open): refresh, show it, pay it on the same draft (I-3)
-    const totalErr = errs.find((x) => (x.field === "total" && x.code === "changed") || (x.field === "payments" && x.code === "sum_mismatch" && x.line === undefined)) as { total?: number } | undefined;
-    if (typeof totalErr?.total === "number") void refreshTotals(String(totalErr.total), (res.detail as { lines?: { line: number; tax_id: string | null }[] }).lines);
+    // (only when the server's total is not the form's: a dollar tender that falls short is a payment problem, not a new total, R1-m-3)
+    const totalErr = errs.find((x) => (x.field === "total" && x.code === "changed") || (x.field === "payments" && x.code === "sum_mismatch" && x.line === undefined)) as { code?: string; total?: number; paid?: number } | undefined;
+    if (typeof totalErr?.total === "number" && !sameAmount(String(totalErr.total), total)) {
+      void refreshTotals(String(totalErr.total), (res.detail as { lines?: { line: number; tax_id: string | null }[] }).lines);
+    } else if (totalErr?.code === "sum_mismatch" && hasUsd) {
+      setErrors({ ...mapped, form: t("usdShort", { paid: money(String(totalErr.paid ?? 0)), total: money(String(totalErr.total ?? 0)) }) });
+      return false;
+    }
     setErrors(mapped);
     return false;
   }
@@ -293,11 +313,14 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     if (inFlight.current || repricing) return; // a double click: the first press is already on its way; or prices still being read
     setProblem(null);
     setNotice(null);
+    setElsewhere(null);
     if (lines.length === 0) return setProblem(t("needLines"));
     if (Object.keys(figures.problems.line).length > 0) return setProblem(t("fixLines"));
     if (figures.problems.discount) return setProblem(ts(`discount.${figures.problems.discount}`));
     if (payments.some((p) => p.method === "credit") && (!customer || customer.isCash)) return setProblem(t("creditNeedsCustomer"));
     if (plan.problem) return setProblem(t(`usdProblem.${plan.problem}`));
+    // the save takes at most 2 decimals on a payment (payments/amount_invalid)
+    if (payments.some((p, i) => !p.auto && (amounts[i].split(".")[1]?.length ?? 0) > 2)) return setProblem(t("amountDecimals"));
     if (!isZeroAmount(left)) return setProblem(t("sumMismatch"));
     const kept = payments.map((p, i) => ({ p, amount: amounts[i] })).filter((x) => Number(x.amount) > 0);
     const body = {
@@ -332,7 +355,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     setLocked(true);
     try {
       let stale = false;
-      const res = await postSaleDraftAction({ companyId, invoiceId: draftId, approval: tokens.current }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
+      const res = await postSaleDraftAction({ companyId, invoiceId: draftId, approval: tokens.current, ...(hasUsd && usd ? { usdRate: usd.rate } : {}) }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
       if (res?.ok) {
         setNeed(null);
         settle(res, sentPayments);
@@ -342,6 +365,11 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       setLocked(false);
       if (!res) return te(stale ? "staleVersion" : "network");
       if (res.code === "INVALID_APPROVER") tokens.current = {};
+      if (res.code === "DOCUMENT_NOT_DRAFT" || (res.code === "VALIDATION_FAILED" && ((res.detail as { errors?: { field?: string }[] })?.errors ?? []).some((x) => x.field === "exchange_rate"))) {
+        setNeed(null); // posted or cancelled elsewhere, or the dollar rate moved: said on the form, not in the PIN dialog
+        settle(res, sentPayments);
+        return null;
+      }
       const next = (res.code === "APPROVAL_REQUIRED" || res.code === "CREDIT_LIMIT_EXCEEDED") ? (res.code === "CREDIT_LIMIT_EXCEEDED" ? "credit" : "discount") : null;
       if (next && next !== need.kind) {
         setNeed(null); // the other need: its own dialog, its own approver list
@@ -386,7 +414,9 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       <LeaveGuard when={(lines.length > 0 || notes.trim() !== "") && !pending} messages={ui.leave} />
       {problem ? <Alert tone="error">{problem}</Alert> : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
-      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
+      {errors.form ? (
+        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={`/${companyId}/sales/invoices/${elsewhere}`}>{t("openPosted")}</Button> : undefined}>{errors.form}</Alert>
+      ) : null}
       {notice ? <Alert tone="info">{notice}</Alert> : null}
       {repriceFailed ? (
         <Alert tone="error" action={<Button type="button" variant="ghost" disabled={repricing} onClick={() => void reprice(listId)}>{t("repriceRetry")}</Button>}>

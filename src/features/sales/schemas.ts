@@ -34,7 +34,7 @@ export const saleSchema = z.object({
   lines: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid(), qty: decimalText(6), unitPrice: decimalText(4, true) })).min(1).max(500),
   payments: z.array(z.object({
     method,
-    amount: decimalText(4),
+    amount: decimalText(2), // the save takes at most 2 decimals (payments/amount_invalid)
     cashAccountId: z.uuid().optional(),
     reference: z.string().trim().max(120).optional(),
     attachmentPath: z.string().max(500).regex(/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|pdf)$/).optional(),
@@ -46,6 +46,7 @@ export const salePostSchema = z.object({
   companyId: z.uuid(),
   invoiceId: z.uuid(),
   approval: z.object({ discount_token: z.string().min(10).max(200).optional(), credit_token: z.string().min(10).max(200).optional() }),
+  usdRate: z.string().regex(/^\d{1,12}(\.\d{1,8})?$/).optional(),
 });
 
 /** Cancel a draft an abandoned sale left (sales.invoice.cancel; a draft needs no reason). */

@@ -65,6 +65,10 @@ function codeMessage(ts: ErrorsTranslator, te: ErrorsTranslator, result: Exclude
       if (d.reason !== "approver_branch") return ts("code.approvalStale");
       break;
     case "DOCUMENT_NOT_DRAFT":
+      // R1-I-1: another user posted or cancelled the draft, or saved it between this save and this post
+      if (d.by === "other" && d.status === "posted") return ts("code.postedByOther", { number: typeof d.number === "string" ? d.number : "" });
+      if (d.by === "changed") return ts("code.postedChanged", { number: typeof d.number === "string" ? d.number : "" });
+      if (d.status === "cancelled") return ts("code.draftCancelled");
       return ts("code.notDraft");
   }
   return errorMessage(te, result) ?? te("UNKNOWN");

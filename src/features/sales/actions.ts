@@ -26,7 +26,7 @@ export async function confirmSaleAction(input: z.input<typeof saleSchema>) {
 
 /** The refused draft posted again with the approvals it asked for (APPROVAL_REQUIRED / CREDIT_LIMIT_EXCEEDED). */
 export async function postSaleDraftAction(input: z.input<typeof salePostSchema>) {
-  return run(salePostSchema, input, (d) => salesService.postSaleDraft(d.companyId, d.invoiceId, d.approval));
+  return run(salePostSchema, input, (d) => salesService.postSaleDraft(d.companyId, d.invoiceId, d.approval, d.usdRate));
 }
 
 /** «ألغِ المسودة»: the draft a refused sale left, cancelled (sales.invoice.cancel). */

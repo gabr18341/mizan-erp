@@ -23,7 +23,7 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
   if (!shell?.can.salesCreate && !shell?.can.salesPost) return <NoPermission />;
   // «مسودات» (review I-2): drafts a refused or abandoned sale left are listed (RLS: the member's branches), to continue or cancel
   const drafts = shell.can.salesCreate && sp.tab === "drafts";
-  const rows = await salesService.invoices(companyId, { limit: 200, ...(drafts ? { status: "draft" } : {}) });
+  const [rows, me] = await Promise.all([salesService.invoices(companyId, { limit: 200, ...(drafts ? { status: "draft" } : {}) }), salesService.currentUserId()]);
   const base = `/${companyId}/sales/invoices`;
   return (
     <Stack gap="lg">
@@ -33,7 +33,7 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
           items={[{ id: "posted", label: t("invoices.posted"), href: base }, { id: "drafts", label: t("invoices.drafts"), href: `${base}?tab=drafts` }]} />
       ) : null}
       <InvoiceList companyId={companyId} rows={rows}
-        drafts={drafts ? { canContinue: shell.can.salesCreate && shell.can.salesPost, canCancel: shell.can.salesCancel } : undefined} />
+        drafts={drafts ? { canContinue: shell.can.salesCreate && shell.can.salesPost, canCancel: shell.can.salesCancel, me } : undefined} />
     </Stack>
   );
 }

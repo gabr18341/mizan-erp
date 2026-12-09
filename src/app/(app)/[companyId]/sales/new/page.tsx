@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
+import { Alert } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
@@ -25,11 +26,13 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
   if (!shell?.can.salesCreate || !shell.can.salesPost) return <NoPermission />;
   // ?draft=<id>: a draft listed under «مسودات», continued here (review I-2); a draft that is no longer a draft opens a blank form
   const draftId = typeof sp.draft === "string" && /^[0-9a-f-]{36}$/i.test(sp.draft) ? sp.draft : null;
-  const [warehouses, customers, boxes, taxes, priceLists, rate, step, draft] = await Promise.all([
+  const [warehouses, customers, boxes, taxes, priceLists, rate, step, found, me] = await Promise.all([
     salesService.warehouses(companyId), salesService.customers(companyId), salesService.cashBoxes(companyId),
     salesService.taxes(companyId), salesService.priceLists(companyId), salesService.usdRate(companyId), salesService.priceStep(companyId),
-    draftId ? salesService.draft(companyId, draftId) : null,
+    draftId ? salesService.draft(companyId, draftId) : null, salesService.currentUserId(),
   ]);
+  // only one's OWN draft is continued (R1-I-1): another user's opens a blank form with the reason
+  const draft = found && me && found.createdBy === me ? found : null;
   // R42/O36: the current branch's sales warehouse; with «all branches» the main branch's (the inventory documents' rule)
   const initial = defaultWarehouseId(
     warehouses.map((w) => ({ id: w.id, code: w.code, nameAr: w.name, nameEn: null, branchId: w.branchId, ...(w.isDefaultSales ? { isDefaultSales: true as const } : {}) })),
@@ -38,6 +41,7 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("sale.title")} />
+      {found && !draft ? <Alert tone="warning">{t("sale.notOwnDraft")}</Alert> : null}
       <SaleForm key={draft?.id ?? "new"} companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
         usd={rate === null ? null : { rate, step }} draft={draft}
         initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel} />

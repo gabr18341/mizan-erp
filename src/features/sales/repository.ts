@@ -1,6 +1,7 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@/lib/supabase/server";
+import { todayIso } from "@/lib/date/dates";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
@@ -45,6 +46,19 @@ async function openAmounts(db: Db, companyId: string, ids: string[]): Promise<Ma
     for (const r of data ?? []) out.set(r.invoice_id, { open: r.open_amount === null ? null : String(r.open_amount), allocated: r.allocated === null ? null : String(r.allocated) });
   }
   return out;
+}
+
+/** The company's time zone (its calendar day for dates without one). */
+async function companyZone(db: Db, companyId: string): Promise<string> {
+  const { data } = await db.from("companies").select("timezone").eq("id", companyId).maybeSingle();
+  return data?.timezone ?? "Africa/Khartoum";
+}
+
+/** Members by user id, shown by e-mail (the role is not needed here): who made a draft. */
+async function memberNames(db: Db, companyId: string): Promise<Map<string, string>> {
+  const { data, error } = await db.from("company_members").select("user_id,invited_email").eq("company_id", companyId);
+  if (error) readFailed("company_members", error);
+  return new Map((data ?? []).filter((m) => m.user_id).map((m) => [m.user_id as string, m.invited_email ?? ""]));
 }
 
 /** The batches each line of a posted invoice left from (a return of a line sold from several batches asks which, M-2). Quantities only. */
@@ -164,11 +178,19 @@ export const salesRepo = {
     return typeof v === "number" ? String(v) : null;
   },
 
+  /** Who posted an invoice and its status (a draft another user posted or cancelled meanwhile is not this user's success, R1-I-1). */
+  async invoiceState(companyId: string, id: string): Promise<{ status: string; number: string | null; postedBy: string | null } | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("sales_invoices").select("status,number,posted_by").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("invoice state", error);
+    return data ? { status: data.status, number: data.number, postedBy: data.posted_by } : null;
+  },
+
   /** A draft invoice to continue in the form (I-2): its header, lines (with what the form shows of each item) and its draft payments. */
   async draft(companyId: string, id: string): Promise<SaleDraft | null> {
     const db = await createServerClient();
     const [inv, lines] = await Promise.all([
-      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,draft_payments")
+      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,draft_payments,created_by")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("sales_invoice_lines").select("line_no,item_id,item_unit_id,qty,unit_price,tax_id,items(code,name_ar),item_units(units(name_ar))")
         .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
@@ -179,7 +201,7 @@ export const salesRepo = {
     if (!d || d.status !== "draft") return null;
     const pays = Array.isArray(d.draft_payments) ? (d.draft_payments as Record<string, unknown>[]) : [];
     return {
-      id: d.id, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "",
+      id: d.id, createdBy: d.created_by, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "",
       lines: (lines.data ?? []).map((l) => {
         const item = l.items as { code: string; name_ar: string } | null;
         const unit = (l.item_units as { units: { name_ar: string } | null } | null)?.units;
@@ -242,16 +264,21 @@ export const salesRepo = {
   async invoices(companyId: string, opts: { status?: string; customerId?: string; limit?: number } = {}): Promise<InvoiceListRow[]> {
     const db = await createServerClient();
     let q = db.from("sales_invoices")
-      .select("id,number,invoice_date,status,customer_id,currency,total,origin,posted_at,created_at,customers(name)")
+      .select("id,number,invoice_date,status,customer_id,currency,total,origin,posted_at,created_at,created_by,customers(name)")
       .eq("company_id", companyId);
-    // drafts only on their own tab (I-2: a draft a refused sale left is listed there, to continue or cancel)
+    // drafts only on their own tab (I-2: a draft a refused sale left is listed there, to continue or cancel), newest first (R1-m-4)
+    const drafts = opts.status === "draft";
     q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
+    q = drafts ? q.order("created_at", { ascending: false }) : q.order("posted_at", { ascending: false, nullsFirst: false });
     if (opts.customerId) q = q.eq("customer_id", opts.customerId);
-    const { data, error } = await q.order("posted_at", { ascending: false, nullsFirst: false }).limit(opts.limit ?? 100);
+    const { data, error } = await q.limit(opts.limit ?? 100);
     if (error) readFailed("invoices", error);
+    // a draft has no invoice date: its creation day in the COMPANY's zone (R1-m-5), and who made it (R1-I-1)
+    const [zone, people] = drafts ? await Promise.all([companyZone(db, companyId), memberNames(db, companyId)]) : ["Africa/Khartoum", new Map<string, string>()];
     const open = await openAmounts(db, companyId, (data ?? []).map((i) => i.id));
     return (data ?? []).map((i) => ({
-      id: i.id, number: i.number, date: i.invoice_date ?? (i.status === "draft" ? i.created_at.slice(0, 10) : null), status: i.status as InvoiceListRow["status"], customerId: i.customer_id,
+      id: i.id, number: i.number, date: i.invoice_date ?? (i.status === "draft" ? todayIso(zone, new Date(i.created_at)) : null),
+      ...(drafts ? { createdBy: i.created_by, creatorName: i.created_by ? people.get(i.created_by) ?? null : null } : {}), status: i.status as InvoiceListRow["status"], customerId: i.customer_id,
       customerName: (i.customers as { name: string } | null)?.name ?? "", currency: i.currency as InvoiceListRow["currency"],
       total: String(i.total), openAmount: open.get(i.id)?.open ?? null, origin: i.origin as InvoiceListRow["origin"],
     }));

@@ -64,7 +64,7 @@ export type CustomerStatement = {
 
 /** A draft invoice reopened in the sale form (review I-2): what the form needs to continue it; prices are the saved ones. */
 export type SaleDraft = {
-  id: string; warehouseId: string; customerId: string; discount: string; notes: string;
+  id: string; createdBy: string | null; warehouseId: string; customerId: string; discount: string; notes: string;
   lines: { itemId: string; itemUnitId: string; qty: string; price: string; taxId: string | null; code: string; name: string; unitName: string }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId: string; reference: string; attachmentPath: string | null }[];
 };
@@ -87,6 +87,8 @@ export type CashBoxRef = { id: string; name: string; kind: "cash" | "bank"; curr
 export type InvoiceListRow = {
   id: string; number: string | null; date: string | null; status: "draft" | "posted" | "cancelled"; customerId: string; customerName: string;
   currency: Currency; total: string; openAmount: string | null; origin: "backoffice" | "pos";
+  /** drafts only: the user who made it and his e-mail (only one's own draft is continued, R1-I-1) */
+  createdBy?: string | null; creatorName?: string | null;
 };
 
 /** A batch a sold line left from (base units). */

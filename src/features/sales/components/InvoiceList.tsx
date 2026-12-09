@@ -12,7 +12,7 @@ import { day, money } from "./format";
 export async function InvoiceList({ companyId, rows, drafts }: {
   companyId: string; rows: InvoiceListRow[];
   /** the drafts tab (review I-2): each draft can be continued or cancelled */
-  drafts?: { canContinue: boolean; canCancel: boolean };
+  drafts?: { canContinue: boolean; canCancel: boolean; me: string | null };
 }) {
   const [t, ts] = await Promise.all([getTranslations("sales.invoices"), getTranslations("sales.status")]);
   if (rows.length === 0) return <EmptyState>{drafts ? t("noDrafts") : t("empty")}</EmptyState>;
@@ -21,8 +21,11 @@ export async function InvoiceList({ companyId, rows, drafts }: {
       <DataTable label={t("drafts")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `draft-${r.id}` })} columns={[
         { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
         { key: "customer", header: t("customer"), kind: "name", cell: (r) => <bdi>{r.customerName}</bdi> },
+        { key: "creator", header: t("creator"), cell: (r) => <bdi dir="ltr">{r.creatorName ?? "—"}</bdi> },
         { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
-        { key: "actions", header: t("status"), kind: "actions", cell: (r) => <DraftActions companyId={companyId} id={r.id} canContinue={drafts.canContinue} canCancel={drafts.canCancel} /> },
+        // «أكمل» on one's OWN draft only; a holder of sales.invoice.cancel may cancel any (R1-I-1)
+        { key: "actions", header: t("status"), kind: "actions", cell: (r) => <DraftActions companyId={companyId} id={r.id}
+          canContinue={drafts.canContinue && !!drafts.me && r.createdBy === drafts.me} canCancel={drafts.canCancel} /> },
       ]} />
     );
   }

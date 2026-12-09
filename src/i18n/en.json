@@ -2928,7 +2928,12 @@
       },
       "totalChanged": "The system computed another total when saving ({total}) because a tax or a price changed after the page was opened — we refreshed the taxes and prices; adjust the payments to this total and press «Confirm the sale» again.",
       "serverTotalNote": "The total is the system's; the page had computed {form}.",
-      "draftPosted": "This is no longer a draft (it was posted or cancelled) — check the invoice list."
+      "draftPosted": "This is no longer a draft (it was posted or cancelled) — check the invoice list.",
+      "openPosted": "Open the invoice",
+      "usdShort": "The dollars at today's rate do not cover what is left: paid {paid} of {total} — add dollars or another payment.",
+      "amountDecimals": "Amounts take at most two decimals.",
+      "notOwnDraft": "This is another user's draft, so it is not continued here — ask them to finish it, or cancel it from the drafts list.",
+      "draftReopened": "The draft is open. The payments carry their saved amounts: if the total changes, adjust them before confirming."
     },
     "invoices": {
       "title": "Sales invoices",
@@ -2947,7 +2952,9 @@
       "noDrafts": "No drafts.",
       "continueDraft": "Continue the invoice",
       "cancelDraft": "Cancel the draft",
-      "draftGone": "This is no longer a draft (it was posted or cancelled) — we refreshed the list."
+      "draftGone": "This is no longer a draft (it was posted or cancelled) — we refreshed the list.",
+      "creator": "Created by",
+      "othersDraft": "{who}'s draft"
     },
     "invoice": {
       "title": "Invoice {number}",
@@ -3232,7 +3239,10 @@
         "stock": "Not enough «{item}»: {available} available, {requested} requested — lower the quantity",
         "discountApproval": "The discount of {effective_pct}% is above what the branch allows ({max_discount_pct}%) — it needs approval",
         "approvalStale": "The approval is no longer valid (it expired or the invoice changed after it) — ask for it again",
-        "notDraft": "The invoice's status changed — refresh the page"
+        "notDraft": "The invoice's status changed — refresh the page",
+        "postedByOther": "Posted by another user: this draft was posted by someone else as invoice {number} — check it; what is on this page was not recorded.",
+        "postedChanged": "Another user changed this draft before it was posted, so invoice {number} was posted with their content — check it.",
+        "draftCancelled": "Another user cancelled this draft. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it."
       },
       "warning": {
         "NEGATIVE_STOCK": "Some items' stock went below zero with this sale — check the stock",
