@@ -1075,6 +1075,12 @@ isOneToOne: false
       foreignKeyName: "sales_invoice_line_batches_company_id_invoice_id_fkey"
       columns: ["company_id","invoice_id"]
 isOneToOne: false
+      referencedRelation: "sales_invoice_open"
+      referencedColumns: ["company_id","invoice_id"]
+    },{
+      foreignKeyName: "sales_invoice_line_batches_company_id_invoice_id_fkey"
+      columns: ["company_id","invoice_id"]
+isOneToOne: false
       referencedRelation: "sales_invoices"
       referencedColumns: ["company_id","id"]
     },{
@@ -1109,6 +1115,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "companies"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sales_invoice_lines_company_id_invoice_id_fkey"
+      columns: ["company_id","invoice_id"]
+isOneToOne: false
+      referencedRelation: "sales_invoice_open"
+      referencedColumns: ["company_id","invoice_id"]
     },{
       foreignKeyName: "sales_invoice_lines_company_id_invoice_id_fkey"
       columns: ["company_id","invoice_id"]
@@ -1419,6 +1431,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "journal_entries"
       referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "sales_returns_company_id_original_invoice_id_fkey"
+      columns: ["company_id","original_invoice_id"]
+isOneToOne: false
+      referencedRelation: "sales_invoice_open"
+      referencedColumns: ["company_id","invoice_id"]
     },{
       foreignKeyName: "sales_returns_company_id_original_invoice_id_fkey"
       columns: ["company_id","original_invoice_id"]
@@ -2205,6 +2223,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "companies"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sync_issues_company_id_invoice_id_fkey"
+      columns: ["company_id","invoice_id"]
+isOneToOne: false
+      referencedRelation: "sales_invoice_open"
+      referencedColumns: ["company_id","invoice_id"]
     },{
       foreignKeyName: "sync_issues_company_id_invoice_id_fkey"
       columns: ["company_id","invoice_id"]
