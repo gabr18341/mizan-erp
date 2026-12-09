@@ -12,6 +12,7 @@ create or replace function tests.test_pos_sh_01_offline_shift()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.pos_new('psh01@x.test'); c uuid := tests.tr_k(r, 'company'); s jsonb; i1 jsonb; i2 jsonb; b jsonb; o jsonb; v_shift uuid; v_je uuid;
+  v_m1 uuid := gen_random_uuid(); v_m2 uuid := gen_random_uuid();
 begin
   s := tests.pos_shift(r, 't1', 10000);
   v_shift := (s ->> 'client_uuid')::uuid;
@@ -23,8 +24,10 @@ begin
   b := jsonb_build_object(
     'shifts', jsonb_build_array(s),
     'cash_movements', jsonb_build_array(
-       jsonb_build_object('client_uuid', gen_random_uuid(), 'shift_client_uuid', v_shift, 'kind', 'in', 'amount', 1000, 'reason', 'فكة', 'created_at', now()),
-       jsonb_build_object('client_uuid', gen_random_uuid(), 'shift_client_uuid', v_shift, 'kind', 'out', 'amount', 500, 'reason', 'مصروف', 'created_at', now())),
+       jsonb_build_object('client_uuid', v_m1, 'shift_client_uuid', v_shift, 'kind', 'in', 'amount', 1000, 'reason', 'فكة', 'created_at', now(),
+                          'counter_account_id', r ->> 'bank_acc'),
+       jsonb_build_object('client_uuid', v_m2, 'shift_client_uuid', v_shift, 'kind', 'out', 'amount', 500, 'reason', 'مصروف', 'created_at', now(),
+                          'counter_account_id', r ->> 'exp')),
     'invoices', jsonb_build_array(i1, i2,
        tests.pos_inv(r, 't1', 3, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 4000)), 4000,
                      jsonb_build_array(jsonb_build_object('method', 'bank', 'amount', 4000, 'currency', 'SDG', 'reference', 'TRX-1')),
@@ -41,6 +44,13 @@ begin
   return next is(tests.sinv_lines(v_je), 'cash:C:500 cash_over_short:D:500', 'the shortage: Dr cash over/short / Cr the drawer cash box');
   return next is((select count(*)::int from public.sales_invoices where shift_id = v_shift), 3, 'the invoices belong to the shift');
   return next is((select count(*)::int from public.pos_cash_movements where shift_id = v_shift), 2, 'the movements are stored');
+  -- E2-I3: a drawer movement reaches the books (drawer <-> its counter account)
+  return next is(tests.sinv_lines((select journal_entry_id from public.pos_cash_movements where id = v_m2)), '5229:D:500 cash:C:500'::text,
+                 'the out of 500: Dr the expense account / Cr the drawer box');
+  return next is(tests.sinv_lines((select journal_entry_id from public.pos_cash_movements where id = v_m1)),
+                 (select string_agg(x, ' ' order by x collate "C") from unnest(array['cash:D:1000',
+                    (select coalesce(system_key, code) from public.accounts where id = tests.tr_k(r, 'bank_acc')) || ':C:1000']) x),
+                 'the in of 1,000 from the bank box: Dr the drawer box / Cr the bank box');
 
   o := tests.pos_sync(r, 'cash_u', 't1', b);
   return next is(tests.pos_st(o), 'duplicate duplicate duplicate duplicate duplicate duplicate duplicate', 'the same batch again: all duplicates');

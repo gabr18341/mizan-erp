@@ -282,6 +282,12 @@
     "security_definer": true
   },
   {
+    "name": "pos_pin_set",
+    "args": "p_company_id uuid, p_pin text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "pos_shift_close",
     "args": "p_company_id uuid, p_shift_id uuid, p_counted_cash numeric",
     "returns": "jsonb",
@@ -637,7 +643,7 @@
   },
   {
     "name": "sync_issue_resolve",
-    "args": "p_company_id uuid, p_issue_id uuid, p_action text, p_payload jsonb",
+    "args": "p_company_id uuid, p_issue_id uuid, p_action text, p_payload jsonb, p_reason text",
     "returns": "jsonb",
     "security_definer": true
   },
