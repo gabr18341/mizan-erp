@@ -442,8 +442,10 @@ end $$;
 create or replace function tests.test_rcp_14_open_view()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.rcp_new('rc14@x.test'); r2 jsonb := tests.rcp_new('rc14b@x.test'); n uuid := tests.tr_k(r, 'n'); a uuid; b uuid; v jsonb;
+  r jsonb := tests.rcp_new('rc14@x.test'); r2 jsonb; n uuid := tests.tr_k(r, 'n'); a uuid; b uuid; v jsonb;
 begin
+  perform tests.as_postgres();
+  r2 := tests.rcp_new('rc14b@x.test');
   a := tests.rcp_inv(r, n, 100);
   b := tests.rcp_inv_b(r, n, 700);
   v := tests.rcp_open_row(r, 'user', a);
