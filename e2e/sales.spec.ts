@@ -92,6 +92,41 @@ test.describe("sales", () => {
     expect(width).toBeLessThanOrEqual(390);
   });
 
+  test("a taxed item sold to a customer with his own price list posts at the server's total (E4-C1)", async ({ page }) => {
+    const w = await world(page);
+    const unit = must(await w.owner.from("units").select("id").eq("company_id", w.companyId).eq("name_ar", "حبة").single(), "unit") as { id: string };
+    const list = must(await w.owner.from("price_lists").select("id").eq("company_id", w.companyId).eq("is_default", true).single(), "price list") as { id: string };
+    const wh = must(await w.owner.from("warehouses").select("code").eq("company_id", w.companyId).eq("kind", "normal").single(), "warehouse") as { code: string };
+    const tax = must(await w.owner.rpc("tax_upsert", { p_company_id: w.companyId, p_tax: { name_ar: "ضريبة 15", rate: 15, is_inclusive: false } }), "tax_upsert") as { id: string };
+    const wholesale = must(await w.owner.rpc("price_list_upsert", { p_company_id: w.companyId, p_price_list: { name_ar: "جملة" } }), "price_list_upsert") as { id: string };
+    const code = `TAX${stamp().slice(-6)}`;
+    must(await w.owner.rpc("item_upsert", { p_company_id: w.companyId, p_item: {
+      code, name_ar: "زيت السمسم", kind: "stock", base_unit_id: unit.id, price_currency: "SDG", track_batches: false, is_weighed: false, tax_id: tax.id,
+      units: [{ unit_id: unit.id, factor: 1 }],
+      prices: [{ price_list_id: list.id, unit_id: unit.id, price: 5000 }, { price_list_id: wholesale.id, unit_id: unit.id, price: 4000 }],
+    } }), "item_upsert");
+    must(await w.owner.rpc("opening_stock_apply", { p_company_id: w.companyId, p_rows: [{ warehouse_code: wh.code, item_code: code, unit: "حبة", qty: "10", unit_cost: "2000" }] }), "opening");
+    must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { id: w.customer.id, price_list_id: wholesale.id } }), "customer list");
+
+    await page.goto(`/${w.companyId}/sales/new`);
+    const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
+    await expect(picker).toBeEnabled();
+    await picker.fill(code);
+    await picker.press("Enter");
+    // the cash customer: the default list (5,000) + 15% = 5,750
+    await expect(page.getByTestId("sale-total")).toContainText("5,750");
+    // the customer's own list is read again when he is chosen: 4,000 + 600 tax = 4,600, and the form says the price changed
+    await page.getByRole("combobox", { name: "العميل" }).selectOption(w.customer.id);
+    await expect(page.getByTestId("sale-total")).toContainText("4,600");
+    await expect(page.getByText(/حسب قائمة أسعار هذا العميل/)).toBeVisible();
+    await page.getByRole("button", { name: "اعتمد البيع" }).click();
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    await expect(page.getByTestId("invoice-total")).toContainText("4,600");
+    // nothing left behind: one posted invoice, no draft
+    const docs = must(await w.owner.from("sales_invoices").select("status").eq("company_id", w.companyId), "invoices") as { status: string }[];
+    expect(docs.map((d) => d.status)).toEqual(["posted"]);
+  });
+
   test("a double click on «اعتمد البيع» makes one invoice; it shows in «الديون» and the reminder carries a link that shows only it", async ({ page, browser }) => {
     const w = await world(page);
     await fillCreditSale(page, w);
