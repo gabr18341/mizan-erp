@@ -73,8 +73,9 @@
 #      save vs the stop of its warehouse in both orders (open_documents / inactive), (e) branch scope on the locked row: the owner moves a B2 draft to MAIN
 #      while the B2 manager posts it, both orders (BRANCH_OUT_OF_SCOPE / DOCUMENT_NOT_DRAFT).
 #  23. (T004 Task 4) customer receipts: two receipts naming one invoice (exceeds_open), two naming none (never over-allocated), one request id twice, a receipt vs the cancel of its invoice in both orders.
-#  24. (T004 fix wave 2, E2-I1 / E2-I8) the POS upload: (a) one batch sent by two sessions at once (a resend while the first request still runs): the advisory
-#      lock on the client_uuid makes the second wait, then answer 'duplicate' with the posted id; one invoice, no sync_issue; (b) two terminals uploading
+#  24. (T004 fix wave 2, E2-I1 / E2-I8) the POS upload: (a) a drawer movement (no item, no terminal row lock: only the advisory lock on the client_uuid can
+#      serialise it) sent by two sessions at once: the second waits, then answers 'duplicate'; one movement, no sync_issue (without the advisory lock the
+#      second session gets a raw unique violation turned into a false 'rejected' issue); (c) the same with an invoice; (b) two terminals uploading
 #      [P1, P2] and [P2, P1] with every invoice insert paused by a fixture trigger (a real interleaving that deadlocks without the batch's up-front item lock):
 #      both batches post, nothing deadlocks.
 set -uo pipefail
@@ -1849,13 +1850,17 @@ begin
     perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, 100, 5, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
   end loop;
   drop table if exists public.zz_pos;
-  create table public.zz_pos (t1 uuid, t2 uuid, m uuid, p1 uuid, p2 uuid);
-  insert into public.zz_pos values (v_t1, v_t2, v_m, (select id from public.items where company_id = v_c and code = 'PS1'), (select id from public.items where company_id = v_c and code = 'PS2'));
+  create table public.zz_pos (t1 uuid, t2 uuid, m uuid, p1 uuid, p2 uuid, exp uuid);
+  insert into public.zz_pos values (v_t1, v_t2, v_m, (select id from public.items where company_id = v_c and code = 'PS1'), (select id from public.items where company_id = v_c and code = 'PS2'),
+    (select a.id from public.accounts a where a.company_id = v_c and a.type = 'expense' and not a.is_group and a.is_active and a.system_key is null
+        and not exists (select 1 from public.cash_accounts x where x.company_id = a.company_id and x.account_id = a.id) order by a.code limit 1));
   drop trigger if exists zz_pause_si on public.sales_invoices;
   create trigger zz_pause_si before insert on public.sales_invoices for each row execute function public.zz_pause();
+  drop trigger if exists zz_pause_mv on public.pos_cash_movements;
+  create trigger zz_pause_mv before insert on public.pos_cash_movements for each row execute function public.zz_pause();
 end $$;
 SQL
-read -r PT1 PT2 PM PP1 PP2 < <("${P[@]}" -F ' ' -c "select t1, t2, m, p1, p2 from public.zz_pos")
+read -r PT1 PT2 PM PP1 PP2 PEXP < <("${P[@]}" -F ' ' -c "select t1, t2, m, p1, p2, exp from public.zz_pos")
 pos_inv() { # terminal code, number, client uuid, item -> one invoice document (1 x 10 SDG cash)
   echo "jsonb_build_object('kind','invoice','seq',$2,'payload',jsonb_build_object('client_uuid','$3','number','$1-'||lpad('$2',6,'0'),'cashier_member_id','$PM','client_created_at',now(),'customer_id',null,'currency','SDG','lines',jsonb_build_array(jsonb_build_object('item_id','$4','qty',1,'unit_price',10)),'totals',jsonb_build_object('total',10),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',10,'currency','SDG'))))"
 }
@@ -1863,7 +1868,26 @@ pos_call() { # terminal, docs..., [pause] -> a session's statement
   echo "public.pos_sync('$TC', '$1', jsonb_build_object('docs', jsonb_build_array($2)))"
 }
 pos_inv_n() { "${P[@]}" -c "select count(*) from public.sales_invoices where company_id = '$TC' and id = '$1' and status = 'posted'"; }
-# 24a. the same batch from two sessions: the first holds the document (paused in its insert), the second waits and answers duplicate
+# 24a. a drawer movement of an open shift resent by a second session while the first is paused in the movement insert (no item, the terminal row is not
+# locked): only the advisory lock serialises them
+SH=$(cat /proc/sys/kernel/random/uuid); MV=$(cat /proc/sys/kernel/random/uuid)
+"${P[@]}" -c "begin; $TCLAIMS select public.pos_sync('$TC', '$PT1', jsonb_build_object('docs', jsonb_build_array(jsonb_build_object('kind','shift','seq',1,'payload',
+  jsonb_build_object('client_uuid','$SH','cashier_member_id','$PM','opened_at',now(),'opening_cash',100)))))::text; commit;" >/dev/null || fail "24a shift"
+B="public.pos_sync('$TC', '$PT1', jsonb_build_object('docs', jsonb_build_array(jsonb_build_object('kind','cash_movement','seq',2,'payload',
+  jsonb_build_object('client_uuid','$MV','shift_client_uuid','$SH','kind','in','amount',10,'counter_account_id','$PEXP','created_at',now())))))"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "begin; set local zz.pause = '1'; $TCLAIMS select $B::text; commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $TCLAIMS select $B::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "24a: both sessions must succeed: $(cat "$T"/t*.err)"
+grep -q '"status": "posted"' "$T/t1.out" && grep -q '"status": "duplicate"' "$T/t2.out" || fail "24a: the first posts, the second answers duplicate: $(cat "$T"/t*.out)"
+[ "$("${P[@]}" -c "select count(*) from public.pos_cash_movements where id = '$MV'")" = "1" ] \
+  && [ "$("${P[@]}" -c "select count(*) from public.sync_issues where company_id = '$TC' and client_uuid = '$MV'")" = "0" ] \
+  || fail "24a: one movement, no sync_issue"
+"${P[@]}" -c "update public.pos_shifts set status = 'closed', closed_at = now(), counted_cash = 110, expected_cash = 110 where id = '$SH'" >/dev/null
+echo "ok - 24a: a drawer movement sent by two sessions at once (no item or terminal lock involved): the second waits on the advisory lock and answers duplicate; one movement, no false sync_issue"
+# 24c. the same with an invoice
 U1=$(cat /proc/sys/kernel/random/uuid)
 B="$(pos_call $PT1 "$(pos_inv CT1 1 $U1 $PP1)")"
 rm -f "$T"/t*.err "$T"/t*.out
@@ -1871,12 +1895,12 @@ rm -f "$T"/t*.err "$T"/t*.out
 sleep 0.4
 "${P[@]}" -c "begin; $TCLAIMS select $B::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
 wait $p1; r1=$?; wait $p2; r2=$?
-[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "24a: both sessions must succeed: $(cat "$T"/t*.err)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "24c: both sessions must succeed: $(cat "$T"/t*.err)"
 grep -q '"status": "posted"' "$T/t1.out" && grep -q '"status": "duplicate"' "$T/t2.out" && grep -q "\"id\": \"$U1\"" "$T/t2.out" \
-  || fail "24a: the first posts, the second answers duplicate with the posted id: $(cat "$T"/t*.out)"
+  || fail "24c: the first posts, the second answers duplicate with the posted id: $(cat "$T"/t*.out)"
 [ "$(pos_inv_n $U1)" = "1" ] && [ "$("${P[@]}" -c "select count(*) from public.sync_issues where company_id = '$TC' and client_uuid = '$U1'")" = "0" ] \
-  || fail "24a: one invoice and no sync_issue (invoices $(pos_inv_n $U1))"
-echo "ok - 24a: one POS batch sent by two sessions at once: the second waits on the document's advisory lock and answers duplicate with the posted id; one invoice, no false sync_issue"
+  || fail "24c: one invoice and no sync_issue (invoices $(pos_inv_n $U1))"
+echo "ok - 24c: one POS invoice sent by two sessions at once: the second answers duplicate with the posted id; one invoice, no false sync_issue"
 # 24b. two terminals, items in opposite orders, every invoice insert paused 1.5 s (without the up-front lock: S1 holds P1 and wants P2 while S2 holds P2 and wants P1)
 U2=$(cat /proc/sys/kernel/random/uuid); U3=$(cat /proc/sys/kernel/random/uuid); U4=$(cat /proc/sys/kernel/random/uuid); U5=$(cat /proc/sys/kernel/random/uuid)
 rm -f "$T"/t*.err "$T"/t*.out
@@ -1889,5 +1913,5 @@ wait $p1; r1=$?; wait $p2; r2=$?
 bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
                      except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
 [ "$bad" = "0" ] || fail "24b: balance != sum(moves)"
-"${P[@]}" -c "drop trigger if exists zz_pause_si on public.sales_invoices" >/dev/null
+"${P[@]}" -c "drop trigger if exists zz_pause_si on public.sales_invoices; drop trigger if exists zz_pause_mv on public.pos_cash_movements" >/dev/null
 echo "ok - 24b: two terminals upload [P1, P2] and [P2, P1] with every invoice paused: the batch's up-front ascending item lock queues them, both post, no deadlock"
