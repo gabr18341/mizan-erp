@@ -36,6 +36,19 @@ describe("the styles of the finished screens are byte-for-byte those of main (m3
   });
 });
 
+describe("the date field's native input follows the reading direction (I2)", () => {
+  it("is placed with inset-inline-end, never a physical right/left, so it covers the calendar button in Arabic and English alike", () => {
+    const rule = css.match(/\.mz-date__native \{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toMatch(/inset-inline-end:\s*0/);
+    expect(rule![1]).not.toMatch(/(^|[;\s])(right|left)\s*:/);
+  });
+  it("a physical right/left offset stays only on the password toggle, which sits on the right in both languages by decision", () => {
+    const physical = [...css.matchAll(/([^{}]+)\{[^}]*(?:^|[;\s])(?:right|left)\s*:[^}]*\}/g)].map((m) => m[1].trim().split("\n").pop()!.trim());
+    expect(physical.filter((s) => /mz-date/.test(s))).toEqual([]);
+  });
+});
+
 describe("CSS added by this branch cannot reach finished screens (R2-1, m3-4)", () => {
   const added = cssRules(css.slice(css.indexOf(MARKER)));
   const selectors = added.flatMap((r) => r.selectors.map((s) => ({ s, media: r.media })));

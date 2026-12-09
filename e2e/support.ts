@@ -39,3 +39,29 @@ export function dbSkipReason(p: SupabaseProbe): string | null {
   }
   return null;
 }
+
+/**
+ * Reads a response body for a leak scan without ever rejecting (a rejection nobody awaits yet is an unhandled rejection and ends the test).
+ * The browser drops the body of a response that a navigation cancelled ("Response body is not available for a response that was navigated
+ * away from"). A GET is then fetched again through the same context (same cookies, same RSC / prefetch headers) and THAT body is returned,
+ * so a cancelled prefetch is still scanned. `unreadable` stays true only when the body could not be read either way (a POST is never
+ * replayed: it could repeat a server action); the caller decides whether that fails its test.
+ */
+export async function readBody(
+  r: { text(): Promise<string>; url(): string; request(): { method(): string; headers(): Record<string, string> } },
+  context: { request: { get(url: string, o?: { headers?: Record<string, string> }): Promise<{ text(): Promise<string> }> } },
+): Promise<{ url: string; text: string; unreadable: boolean }> {
+  const url = r.url();
+  try {
+    return { url, text: await r.text(), unreadable: false };
+  } catch {
+    if (r.request().method() !== "GET") return { url, text: "", unreadable: true };
+    const skip = /^(?::|host$|cookie$|content-length$|connection$)/i;
+    const headers = Object.fromEntries(Object.entries(r.request().headers()).filter(([k]) => !skip.test(k)));
+    try {
+      return { url, text: await (await context.request.get(url, { headers })).text(), unreadable: false };
+    } catch {
+      return { url, text: "", unreadable: true };
+    }
+  }
+}

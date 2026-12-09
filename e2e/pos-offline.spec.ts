@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
-import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
 
 // The point of sale against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 8:
 // a cashier sells offline after a reload, the queue is uploaded once the network is back (no duplicates), a scanned item shows in
@@ -109,7 +109,7 @@ async function startSelling(page: Page, w: World) {
   const bodies: Promise<string>[] = [];
   page.on("response", (r) => {
     if (/\/_next\/static\/|\.(woff2?|png|ico|svg|css)(\?|$)|\/serwist\//.test(r.url())) return;
-    bodies.push(r.text().catch(() => ""));
+    bodies.push(readBody(r, page.context()).then((b) => b.text));
   });
   await page.goto(`/pos/${w.terminalId}?company=${w.companyId}`);
   await expect(page.getByRole("heading", { name: "من يبيع على هذا الجهاز؟" })).toBeVisible({ timeout: 30_000 });

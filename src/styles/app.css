@@ -294,7 +294,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-date__row { position: relative; display: flex; gap: var(--space-2); align-items: stretch; }
 .mz-date__row > .mz-field__input { flex: 1 1 auto; min-width: 0; }
 .mz-date__pick { flex: none; width: 48px; justify-content: center; padding: 0; }
-.mz-date__native { position: absolute; inset-block: 0; right: 0; width: 48px; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+.mz-date__native { position: absolute; inset-block: 0; inset-inline-end: 0; width: 48px; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; }
 .mz-date__native:disabled { cursor: not-allowed; }
 
 /* ---- shared components added for the stock documents (T003 9b) ---- */

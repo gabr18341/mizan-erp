@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Browser, Page, Response } from "@playwright/test";
 import { cutBoxes } from "./box-checks";
 
-import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
 import { clickHydrated, hydrated } from "./hydration";
 
 // T003 Task 9b: the stock document screens. DB-backed flows (CI, local Supabase, E2E_REQUIRE_SUPABASE=1) and preview flows (no DB).
@@ -113,7 +113,7 @@ function capture(page: Page) {
     // code, styles and fonts are the same for every member (they name keys such as unit_cost in the opening screen's code); what is
     // checked is what the server answers for THIS member: documents, RSC flight, server actions and route handlers
     if (/\/_next\/static\/|\.(woff2?|png|ico|svg|css)(\?|$)/.test(r.url())) return;
-    pending.push(r.text().then(fromWindows1252, () => ""));
+    pending.push(readBody(r, page.context()).then((b) => fromWindows1252(b.text)));
   });
   return async () => (await Promise.all(pending)).join("\n");
 }
