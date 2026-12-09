@@ -1,3 +1,4 @@
+-- (Its own test group: the sales bundle is at the 1.9 MB bundle limit of scripts/db-test-bundle.mjs.)
 -- T004 Task 4, fix wave 1 (ext-review E1 C-1, I-1, I-2, I-3, I-4, m-1, m-3): the rules of customer_receipt_post (back-dated receipts and the rate of their
 -- day, ruling S29 for an SDG receipt of a USD customer, the currency of a named invoice, branch scope) and report_ar_aging (buckets by DAYS PAST DUE with
 -- not_due, equality with the customer statement and customer_balance at every step, branch scope, the items of one customer, one pass). Ported from the
