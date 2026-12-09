@@ -199,7 +199,7 @@ function tilt(deg: number) {
 function aboutHero() {
   const beam = { deg: -13 };
   tilt(beam.deg);
-  gsap.set(".a-scale .level", { opacity: 0, scale: 0.4, svgOrigin: `${PIVOT.x} ${PIVOT.y - 34}` });
+  gsap.set(".a-scale .level", { opacity: 0, scale: 0.4, svgOrigin: `${PIVOT.x} ${PIVOT.y - 61}` });
   return gsap.timeline()
     .from(".a-hero-art", { opacity: 0, y: 60, duration: 1.2, ease: "expo.out" }, 0)
     .from(".a-scale .pan-l .tile", { y: -120, opacity: 0, duration: 0.8, stagger: 0.12, ease: "back.out(1.6)" }, 0.2)
