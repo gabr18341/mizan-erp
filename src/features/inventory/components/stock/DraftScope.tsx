@@ -5,6 +5,8 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { ReactNode, RefObject } from "react";
 import { storedDateChanged } from "./doc-date";
 import { Alert } from "@/components/ui/Alert";
+import { LeaveGuard } from "@/components/ui/LeaveGuard";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { LiveStatus } from "@/components/ui/states";
 
 // A draft page holds the editor and the actions side by side. While the editor shows edits that are not saved, the actions (send,
@@ -49,6 +51,7 @@ export function savedNoticeStays(last: Last, version: string, saved: string): bo
 
 export function DraftScope({ version, children }: { version: string; children: ReactNode }) {
   const tc = useTranslations("inventory.stock.common");
+  const ui = useUiMessages();
   const [dirty, setDirty] = useState(false);
   const [discarded, setDiscarded] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -75,6 +78,7 @@ export function DraftScope({ version, children }: { version: string; children: R
   const value = useMemo(() => ({ dirty, report, release, notice, setNotice, refocus, requestRefocus, refocused, statusRef, dateRefusal, setDateRefusal }), [dirty, report, release, notice, refocus, requestRefocus, refocused, dateRefusal]);
   return (
     <Ctx.Provider value={value}>
+      <LeaveGuard when={dirty} messages={ui.leave} />
       {discarded ? <Alert tone="warning">{tc("editsDiscarded")}</Alert> : null}
       {children}
     </Ctx.Provider>

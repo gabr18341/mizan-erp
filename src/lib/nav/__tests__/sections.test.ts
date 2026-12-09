@@ -71,3 +71,28 @@ describe("the page trail", () => {
     expect(trail("/c/sales/customers/k1/statement")).toEqual(["nav.home@/c", "nav.sales@/c/sales", "shell.crumbStatement@/c/sales/customers/k1/statement"]);
   });
 });
+
+describe("the Sales area follows its sections (E5-M3) and no role is shown a section it cannot use (E5-M12)", () => {
+  const ids = (on: Partial<ShellPermissions>) => navAreas(shell(on)).map((a) => a.id);
+  const keys = (on: Partial<ShellPermissions>, area: string) => navAreas(shell(on)).find((a) => a.id === area)?.sections.map((s) => s.key) ?? null;
+
+  it("a member who only collects receipts, and one who only reads reports, get the Sales area with exactly the sections they can use", () => {
+    expect(keys({ receiptPost: true }, "sales")).toEqual(["collect"]);
+    expect(keys({ reports: true }, "sales")).toEqual(["reports"]);
+  });
+  it("a cashier (sells, no stock, no books) sees Home, Sales and nothing of Inventory, Accounting or Settings", () => {
+    expect(ids({ salesCreate: true, customersView: true })).toEqual(["home", "sales"]);
+    expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "debts"]);
+  });
+  it("a storekeeper (stock, no sales, no books) sees Home and Inventory only", () => {
+    expect(ids({ inventory: true, stockTransfer: true })).toEqual(["home", "inventory"]);
+  });
+  it("an accountant sees Accounting and sales reports but no sale entry or collection", () => {
+    const on = { accounts: true, journal: true, reports: true, salesPost: false };
+    expect(ids(on)).toEqual(["home", "sales", "accounting"]);
+    expect(keys(on, "sales")).toEqual(["reports"]);
+  });
+  it("a member with no permission at all gets Home alone", () => {
+    expect(ids({})).toEqual(["home"]);
+  });
+});

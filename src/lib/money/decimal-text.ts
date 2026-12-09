@@ -10,6 +10,7 @@ const pow10 = (n: number) => TEN ** BigInt(n);
 export function parseUnits(text: string, scale: number): bigint | null {
   const m = /^\s*(-?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?\s*$/.exec(text);
   if (!m || (m[2] === "" && !m[3])) return null;
+  if (Math.abs(Number(m[4] ?? 0)) > 100) return null; // an exponent this large is not an amount (BigInt would throw RangeError on 1e999999999)
   const digits = (m[2] || "0") + (m[3] ?? "");
   const shift = scale - (m[3] ?? "").length + Number(m[4] ?? 0); // digits x 10^shift = units
   let u = BigInt(digits);

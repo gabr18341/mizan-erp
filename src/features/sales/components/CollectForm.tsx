@@ -7,8 +7,10 @@ import type { FormEvent } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { Form } from "@/components/ui/Form";
 import { Select, TextInput } from "@/components/ui/inputs";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import type { CashBoxRef } from "@/types/sales";
@@ -23,6 +25,7 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer }: {
   const form = useActionForm(postReceiptAction);
   const requestIds = useRequestId();
   const busy = useRef(false);
+  const ui = useUiMessages();
   const [customerId, setCustomerId] = useState(debtors.some((d) => d.id === initialCustomer) ? (initialCustomer as string) : debtors[0]?.id ?? "");
   const cur = debtors.find((d) => d.id === customerId)?.currency ?? "SDG";
   const usable = boxes.filter((b) => b.currency === cur || b.currency === "SDG");
@@ -53,6 +56,7 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer }: {
   return (
     <Card>
       <Form onSubmit={submit}>
+        <LeaveGuard when={(amount.trim() !== "" || reference.trim() !== "") && !form.pending} messages={ui.leave} />
         {done ? <Alert tone="success">{done}</Alert> : null}
         {form.error ? <Alert tone="error">{form.error}</Alert> : null}
         <Select label={t("customer")} value={customerId} onChange={(e) => setCustomerId(e.target.value)} options={debtors.map((d) => ({ value: d.id, label: d.label }))} />

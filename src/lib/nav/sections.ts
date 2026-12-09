@@ -95,7 +95,8 @@ export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   // The merchant's «دفعت مصروف» needs no accounting vocabulary.
   if (c.expense) areas.push({ id: "expense", href: `/${id}/expense`, icon: "wallet", label: "nav.expense", sections: [] });
   // Sales: who sells, collects or follows debts (the till alone is the POS, not this area).
-  if (c.salesCreate || c.salesPost || c.receiptPost || c.customersView) {
+  // the area exists when it has a section to show; the Sales hub page uses the same rule (E5-M3)
+  if (salesSections(id, c).length > 0) {
     areas.push({ id: "sales", href: `/${id}/sales`, icon: "receipt", label: "nav.sales", sections: salesSections(id, c) });
   }
   if (c.inventory) areas.push({ id: "inventory", href: `/${id}/inventory`, icon: "box", label: "nav.inventory", sections: inventorySections(id, c) });

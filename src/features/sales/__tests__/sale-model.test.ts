@@ -24,6 +24,20 @@ describe("sale arithmetic", () => {
     expect(lineTotal(line("123456.123456", "9999.9999"))).toBe("1234561222.21"); // 1234561234.56 - 12.3456123456
   });
 
+  it("a payment with sub-cent decimals is compared exactly: 99.995 against 100.00 is not paid in full (E5-M1)", () => {
+    expect(remaining([pay("cash", "99.995")], "100.00")).toBe("0.0050");
+    expect(isZeroAmount(remaining([pay("cash", "99.995")], "100.00"))).toBe(false);
+    expect(isZeroAmount(remaining([pay("cash", "100.0000")], "100.00"))).toBe(true);
+    expect(paymentAmounts([pay("cash", "", true), pay("bank", "0.0050")], "100.00")).toEqual(["99.9950", "0.0050"]);
+    expect(remaining([pay("cash", "", true), pay("bank", "0.0050")], "100.00")).toBe("0.00");
+  });
+
+  it("a payment typed in Arabic digits leaves as ASCII text, so it is not dropped by the sender's Number() > 0 filter (E5-M2)", () => {
+    expect(paymentAmounts([pay("cash", "٥٠٠")], "500.00")).toEqual(["500"]);
+    expect(Number(paymentAmounts([pay("cash", "٥٠٠")], "500.00")[0])).toBeGreaterThan(0);
+    expect(isZeroAmount(remaining([pay("cash", "٥٠٠")], "500.00"))).toBe(true);
+  });
+
   it("the auto payment takes what the others leave", () => {
     const total = "1000.00";
     expect(paymentAmounts([pay("cash", "", true)], total)).toEqual(["1000.00"]);

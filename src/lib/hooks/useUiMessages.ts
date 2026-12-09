@@ -36,5 +36,7 @@ export function useUiMessages() {
     lineRemoved: (count: number) => t("grid.removed", { count }),
     /** FormDialog / ConfirmDialog / Dialog `stall.message` */
     stalled: t("dialog.stalled"),
+    /** LeaveGuard messages */
+    leave: { title: t("leave.title"), body: t("leave.body"), stay: t("leave.stay"), leave: t("leave.leave") },
   };
 }

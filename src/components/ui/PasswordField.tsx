@@ -22,6 +22,8 @@ export function PasswordField({
   const id = useId();
   const noteId = `${id}-note`;
   const note = error ?? hint;
+  // a caller's own aria-describedby stays: the note is added to it (E5-M8)
+  const described = [rest["aria-describedby"], note ? noteId : undefined].filter(Boolean).join(" ") || undefined;
   const [shown, setShown] = useState(false);
   return (
     <div className={`mz-field${error ? " mz-field--error" : ""}`}>
@@ -35,7 +37,7 @@ export function PasswordField({
           type={shown ? "text" : "password"}
           className="mz-field__input mz-password__input"
           aria-invalid={error ? true : undefined}
-          aria-describedby={note ? noteId : undefined}
+          aria-describedby={described}
         />
         <button
           type="button"

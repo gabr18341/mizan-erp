@@ -12,10 +12,6 @@ export type SalePayment = { key: string; method: PaymentMethod; amount: string; 
 const ZERO = BigInt(0);
 /** A typed value as ASCII decimal text (Arabic digits and separators accepted), or null. */
 const num = (s: string | null | undefined): string | null => parseAmountInput(s ?? "");
-const cents = (s: string | null | undefined): bigint | null => {
-  const v = num(s);
-  return v === null ? null : parseUnits(v, 2);
-};
 
 /** A line's total in cents: round(qty x price, 2) like the server (no tax, no discount on this form); null while qty or price is not a number. */
 function lineCents(l: SaleLine): bigint | null {
@@ -37,22 +33,36 @@ export function saleTotal(lines: SaleLine[]): string {
   return unitsToFixed(totalCents(lines), 2);
 }
 
-/** The amount of each payment: an `auto` payment takes what the others leave (never below zero). */
+// Payments are compared EXACTLY, at four decimals (what the invoice schema accepts), not rounded to cents: a payment typed as 99.995
+// against a total of 100.00 leaves 0.0050 and the form says so, as the server's sum check will (E5-M1).
+const EXACT = 4;
+const payUnits = (s: string | null | undefined): bigint | null => {
+  const v = num(s);
+  return v === null ? null : parseUnits(v, EXACT);
+};
+const TO_EXACT = BigInt(100);
+/** Fixed text of exact units: two decimals as always, four only when the amount really has them. */
+const fixedExact = (u: bigint): string => {
+  const f = unitsToFixed(u, EXACT);
+  return f.endsWith("00") ? f.slice(0, -2) : f;
+};
+
+/** The amount of each payment: an `auto` payment takes what the others leave (never below zero). A typed amount leaves as ASCII text (Arabic digits normalised). */
 export function paymentAmounts(payments: SalePayment[], total: string): string[] {
-  const fixed = payments.reduce((s, p) => (p.auto ? s : s + (cents(p.amount) ?? ZERO)), ZERO);
-  const left = (parseUnits(total, 2) ?? ZERO) - fixed;
-  const rest = unitsToFixed(left > ZERO ? left : ZERO, 2);
-  return payments.map((p) => (p.auto ? rest : p.amount));
+  const fixed = payments.reduce((s, p) => (p.auto ? s : s + (payUnits(p.amount) ?? ZERO)), ZERO);
+  const left = (parseUnits(total, 2) ?? ZERO) * TO_EXACT - fixed;
+  const rest = fixedExact(left > ZERO ? left : ZERO);
+  return payments.map((p) => (p.auto ? rest : num(p.amount) ?? p.amount));
 }
 
 /** What is still to pay after the payments, as fixed text (negative = more than the total; "0.00" = paid in full). */
 export function remaining(payments: SalePayment[], total: string): string {
-  const paid = paymentAmounts(payments, total).reduce((s, a) => s + (cents(a) ?? ZERO), ZERO);
-  return unitsToFixed((parseUnits(total, 2) ?? ZERO) - paid, 2);
+  const paid = paymentAmounts(payments, total).reduce((s, a) => s + (payUnits(a) ?? ZERO), ZERO);
+  return fixedExact((parseUnits(total, 2) ?? ZERO) * TO_EXACT - paid);
 }
 
 /** True when a fixed amount from this model is zero ("0.00"). */
-export const isZeroAmount = (fixed: string): boolean => parseUnits(fixed, 2) === ZERO;
+export const isZeroAmount = (fixed: string): boolean => parseUnits(fixed, EXACT) === ZERO;
 
 /** The boxes a method can use in a branch: cash = an SDG cash box, bank = an SDG bank, cash_usd = a USD cash box; credit none. */
 export function boxesFor(method: PaymentMethod, boxes: CashBoxRef[], branchId: string | null): CashBoxRef[] {

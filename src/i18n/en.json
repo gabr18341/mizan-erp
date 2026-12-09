@@ -533,7 +533,7 @@
       "closed": "Sign-up is not open yet. To reserve a spot, message us on WhatsApp.",
       "bookViaWhatsapp": "Book on WhatsApp",
       "bookingText": "Hello, I would like to reserve a spot on Mizan.",
-      "lead": "A few minutes and your company is ready to work.",
+      "lead": "Create your company and start working.",
       "submitting": "Creating your account…"
     },
     "logout": "Sign out",
@@ -574,7 +574,7 @@
       "heading": "Your sales, stock and books in one place",
       "lead": "Built for trade in Sudan: Arabic first, in pounds and dollars, on phone or computer.",
       "point1": "An invoice in seconds, its journal entry posted for you",
-      "point2": "Today's dollar rate in every account",
+      "point2": "The dollar rate you enter goes into every calculation",
       "point3": "Clear permissions for everyone on your team",
       "secure": "Encrypted connection; each company's data is its own",
       "cardTitle": "Trial balance",
@@ -2373,6 +2373,12 @@
     },
     "dialog": {
       "stalled": "No answer yet. The request may or may not have gone through: you can close this window, and check the result before you try again."
+    },
+    "leave": {
+      "title": "Leave without saving?",
+      "body": "You changed this page and have not saved your changes. If you leave now they are lost.",
+      "stay": "Stay on this page",
+      "leave": "Leave without saving"
     }
   },
   "inventoryReports": {

@@ -22,7 +22,7 @@ async function Sales({ params }: { params: Promise<{ companyId: string }> }) {
   const { companyId } = await params;
   const [t, tAll, shell] = await Promise.all([getTranslations("sales"), getTranslations(), getShell(companyId)]);
   const can = shell?.can;
-  if (!can || !(can.salesCreate || can.salesPost || can.customersView || can.reports)) return <NoPermission />;
+  if (!can || salesSections(companyId, can).length === 0) return <NoPermission />;
   const recent = can.salesCreate || can.salesPost ? await salesService.invoices(companyId, { limit: 20 }) : [];
   return (
     <Stack gap="lg">

@@ -56,6 +56,7 @@ describe("exact rounding and display without decimal.js (the sale form)", async 
     expect(unitsToFixed(mulUnits("3", "33.335")!, 2)).toBe("100.01");
     expect(unitsToFixed(mulUnits("-0.5", "0.01")!, 2)).toBe("-0.01");
     expect(mulUnits("x", "1")).toBeNull();
+    expect(parseUnits("1e999999999", 2)).toBeNull(); // E5-M9: BigInt would throw RangeError
     expect(parseUnits("", 2)).toBeNull();
     expect(parseUnits(".5", 2)).toBe(BigInt(50));
   });

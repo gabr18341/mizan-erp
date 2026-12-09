@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FileInput } from "@/components/ui/FileInput";
 import { Form } from "@/components/ui/Form";
+import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { LineItemsGrid } from "@/components/ui/LineItemsGrid";
 import { KpiCard } from "@/components/ui/KpiCard";
@@ -144,6 +145,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes }: {
 
   return (
     <Form onSubmit={submit} gap="lg">
+      <LeaveGuard when={(lines.length > 0 || notes.trim() !== "") && !pending} messages={ui.leave} />
       {problem ? <Alert tone="error">{problem}</Alert> : null}
       {form.error ? <Alert tone="error">{isRequestConflict(form.result) ? t("requestConflict") : form.error}</Alert> : null}
       <Card>

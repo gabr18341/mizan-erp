@@ -8,11 +8,13 @@ import type { FormEvent } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { DataTable } from "@/components/ui/DataTable";
 import { Form } from "@/components/ui/Form";
 import { CellInput, Select } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import { parseAmountInput } from "@/lib/money";
@@ -29,6 +31,8 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
   const form = useActionForm(postReturnAction);
   const requestIds = useRequestId();
   const busy = useRef(false);
+  const ui = useUiMessages();
+  const [sent, setSent] = useState(false);
   const [qtys, setQtys] = useState<Record<string, string>>({});
   const [method, setMethod] = useState<Method>(Number(inv.balanceDue) > 0 ? "credit" : "cash");
   const options = boxes.filter((b) => b.branchId === inv.branchId && b.currency === inv.currency && (method === "bank" ? b.kind === "bank" : b.kind === "cash"));
@@ -54,12 +58,14 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
     busy.current = false;
     if (res?.ok) {
       requestIds.reset();
+      setSent(true); // the edits are saved: leaving to the invoice is not a loss
       router.push(`/${companyId}/sales/invoices/${inv.id}`);
     } else if (isRequestConflict(res)) requestIds.reset();
   }
 
   return (
     <Form onSubmit={submit} gap="lg">
+      <LeaveGuard when={Object.values(qtys).some((q) => q.trim() !== "") && !form.pending && !sent} messages={ui.leave} />
       <Text>{t("intro")}</Text>
       {problem ? <Alert tone="error">{problem}</Alert> : null}
       {form.error ? <Alert tone="error">{form.error}</Alert> : null}
