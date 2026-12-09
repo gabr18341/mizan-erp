@@ -8,9 +8,11 @@
 --     DEVICE number (<terminal code>-<6+ digits>) and a missing discount / credit approval is a warning (DISCOUNT_UNAPPROVED / CREDIT_UNAPPROVED) that opens a
 --     sync_issue for review instead of a refusal (TRD 04 §4: the sale happened and the money was taken).
 --   * E2-C2: an approval the DEVICE names (approver_member_id, checked by the offline POS PIN) never suppresses review: the invoice posts with that approver
---     and opens a review issue DISCOUNT_DEVICE_APPROVED / CREDIT_DEVICE_APPROVED; the audit says approved_via 'device_pin'. Only the cashier's own permission
---     approves without review. The cashier of every document is the signed-in uploader, unless the uploader holds pos.sync.resolve at the branch
---     (CASHIER_NOT_UPLOADER): nobody borrows another member's limits by naming them.
+--     and opens a review issue DISCOUNT_DEVICE_APPROVED / CREDIT_DEVICE_APPROVED; the audit says approved_via 'device_pin'. Fix round 1, ruling A: the named
+--     cashier may differ from the signed-in uploader (two cashiers take turns on one device with the POS PIN); the document posts under the named cashier
+--     (active, pos.use at the branch), and its PRIVILEGES are the minimum of the named cashier and the uploader: a discount / price override / credit is clean
+--     only when both would be allowed it; otherwise it is reviewed. A resolver retry judges as the ORIGINAL uploader (ruling B). Nobody borrows another
+--     member's limits by naming them.
 --   * E2-C3: the offline POS PIN is its own secret (company_members.pos_pin_hash, set by pos_pin_set). The device receives ONLY that hash, only for members
 --     who set one; the approval PIN (pin_hash) never leaves the server, and approval_request* / check_approval never accept the POS PIN.
 --   * sales_invoices.id = the device client_uuid (TRD 04 §5): a resend is a duplicate, never a second invoice; an advisory lock per client_uuid serialises
@@ -69,7 +71,8 @@ create table public.pos_cash_movements (
   id                uuid primary key,                                       -- the device client_uuid
   company_id        uuid not null references public.companies (id) on delete restrict,
   branch_id         uuid not null,
-  shift_id          uuid not null,
+  shift_id          uuid,                                                   -- null while the device's shift is unknown to the server (round 1, D)
+  shift_client_uuid uuid not null,                                          -- the device's shift: attached when that shift is applied
   kind              text not null check (kind in ('in', 'out')),
   amount            numeric(20, 2) not null check (amount > 0),
   reason            text check (reason is null or char_length(reason) <= 200),
@@ -87,6 +90,7 @@ create table public.pos_cash_movements (
   foreign key (company_id, journal_entry_id) references public.journal_entries (company_id, id) on delete restrict
 );
 create index pos_cash_movements_shift_idx on public.pos_cash_movements (company_id, shift_id);
+create index pos_cash_movements_shift_client_idx on public.pos_cash_movements (company_id, shift_client_uuid) where shift_id is null;
 create index pos_cash_movements_counter_idx on public.pos_cash_movements (company_id, counter_account_id);
 create index pos_cash_movements_entry_idx on public.pos_cash_movements (company_id, journal_entry_id);
 create index pos_cash_movements_branch_idx on public.pos_cash_movements (company_id, branch_id);
@@ -150,6 +154,7 @@ create table public.sync_issues (
   error_detail          jsonb,
   payload               jsonb not null,
   device_payload        jsonb not null,
+  uploader_member_id    uuid,                                                   -- the member whose session uploaded the document (a retry judges as them)
   invoice_id            uuid,
   created_at            timestamptz not null default clock_timestamp(),
   resolved_at           timestamptz,
@@ -164,8 +169,10 @@ create table public.sync_issues (
   foreign key (company_id, terminal_id) references public.pos_terminals (company_id, id) on delete restrict,
   foreign key (company_id, batch_id) references public.sync_batches (company_id, id) on delete restrict,
   foreign key (company_id, invoice_id) references public.sales_invoices (company_id, id) on delete restrict,
-  foreign key (company_id, resolved_by_member_id) references public.company_members (company_id, id) on delete restrict
+  foreign key (company_id, resolved_by_member_id) references public.company_members (company_id, id) on delete restrict,
+  foreign key (company_id, uploader_member_id) references public.company_members (company_id, id) on delete restrict
 );
+create index sync_issues_uploader_idx on public.sync_issues (company_id, uploader_member_id);
 create index sync_issues_open_idx on public.sync_issues (company_id, branch_id, status, created_at);
 create index sync_issues_terminal_idx on public.sync_issues (company_id, terminal_id, resolved_at);
 create index sync_issues_batch_idx on public.sync_issues (company_id, batch_id);
@@ -178,13 +185,60 @@ alter table public.sales_invoices
   add column shift_id          uuid,
   add column cashier_member_id uuid,
   add column client_created_at timestamptz,
-  add constraint sales_invoices_pos_fields_ck check (origin = 'pos' or (terminal_id is null and shift_id is null and cashier_member_id is null and client_created_at is null)),
+  add column pos_shift_client_uuid uuid,                                   -- the device's shift (round 1, D): attached to shift_id when that shift is applied
+  add constraint sales_invoices_pos_fields_ck check (origin = 'pos' or (terminal_id is null and shift_id is null and cashier_member_id is null and client_created_at is null
+                                                                        and pos_shift_client_uuid is null)),
   add constraint sales_invoices_terminal_fk foreign key (company_id, terminal_id) references public.pos_terminals (company_id, id) on delete restrict,
   add constraint sales_invoices_shift_fk foreign key (company_id, shift_id) references public.pos_shifts (company_id, id) on delete restrict,
   add constraint sales_invoices_cashier_fk foreign key (company_id, cashier_member_id) references public.company_members (company_id, id) on delete restrict;
 create index sales_invoices_terminal_idx on public.sales_invoices (company_id, terminal_id);
 create index sales_invoices_shift_idx on public.sales_invoices (company_id, shift_id);
 create index sales_invoices_cashier_idx on public.sales_invoices (company_id, cashier_member_id);
+create index sales_invoices_pos_shift_client_idx on public.sales_invoices (company_id, pos_shift_client_uuid) where shift_id is null and pos_shift_client_uuid is not null;
+
+-- ================================================================ private.sales_doc_guard (latest earlier body: 20270112000002, same trigger function)
+-- Round 1 (D): the ONE change a posted invoice may still take is its POS shift: shift_id from null to the device shift it was sold in
+-- (pos_shift_client_uuid), when that shift reaches the server after the sale (pos_shift_apply). Every other column must stay as it is. The rest of the body is
+-- the earlier body byte for byte.
+create or replace function private.sales_doc_guard()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+declare
+  v_status text;
+begin
+  if tg_table_name = 'sales_invoices' then
+    if old.status = 'draft' then
+      return case when tg_op = 'DELETE' then old else new end;
+    end if;
+    if tg_op = 'UPDATE' and old.status = 'posted' and new.status = 'cancelled'
+       and (to_jsonb(new) - array['status', 'cancel_reason', 'cancelled_at', 'cancelled_by', 'reversal_entry_id', 'cogs_reversal_entry_id', 'updated_at', 'updated_by'])
+           = (to_jsonb(old) - array['status', 'cancel_reason', 'cancelled_at', 'cancelled_by', 'reversal_entry_id', 'cogs_reversal_entry_id', 'updated_at', 'updated_by']) then
+      return new;
+    end if;
+    if tg_op = 'UPDATE' and old.origin = 'pos' and old.shift_id is null and old.pos_shift_client_uuid is not null
+       and new.shift_id = old.pos_shift_client_uuid and (to_jsonb(new) - 'shift_id') = (to_jsonb(old) - 'shift_id') then
+      return new;
+    end if;
+  elsif tg_table_name in ('sales_invoice_lines', 'sales_invoice_line_batches') then
+    select i.status into v_status from public.sales_invoices i where i.company_id = old.company_id and i.id = old.invoice_id;
+    if v_status = 'draft' or v_status is null then
+      return case when tg_op = 'DELETE' then old else new end;
+    end if;
+  elsif tg_table_name = 'sales_quotes' then
+    if old.status <> 'converted' then
+      return case when tg_op = 'DELETE' then old else new end;
+    end if;
+  elsif tg_table_name = 'sales_quote_lines' then
+    select q.status into v_status from public.sales_quotes q where q.company_id = old.company_id and q.id = old.quote_id;
+    if v_status in ('draft', 'sent') or v_status is null then
+      return case when tg_op = 'DELETE' then old else new end;
+    end if;
+  end if;
+  raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT',
+    detail = jsonb_build_object('table', tg_table_name, 'reason', 'posted_is_immutable')::text;
+end $$;
+revoke execute on function private.sales_doc_guard() from public, anon, authenticated;
 
 -- ================================================================ the offline POS PIN (E2-C3, owner decision)
 -- A separate 4-6 digit secret for the device: its bcrypt hash is the only PIN material a device receives (pos_bootstrap / pos_delta users[]). The server
@@ -303,6 +357,10 @@ declare
   v_appr_d uuid;
   v_appr_c uuid;
   v_dev uuid;
+  v_upl uuid;
+  v_cg boolean;
+  v_via_d text;
+  v_via_c text;
   v_ap_d jsonb;
   v_ap_c jsonb;
   v_cc jsonb;
@@ -645,34 +703,42 @@ begin
       end if;
     end if;
   else
-    -- a device invoice (TRD 04 §4): the sale happened, so a missing approval never refuses it. The cashier's OWN permission at the branch approves (the
-    -- caller made sure the cashier is the uploader, or a supervisor uploads). A member the DEVICE names (approver_member_id: checked offline by the POS PIN,
-    -- which the server cannot verify) is recorded as the approver only when that member holds the permission at the branch and has a POS PIN, and the
-    -- invoice is then ALWAYS reviewed (E2-C2): DISCOUNT_DEVICE_APPROVED / CREDIT_DEVICE_APPROVED. Neither = DISCOUNT_UNAPPROVED / CREDIT_UNAPPROVED.
+    -- a device invoice (TRD 04 §4): the sale happened, so a missing approval never refuses it. Fix round 1, ruling A: the privileges of a device document
+    -- are the MINIMUM of the named cashier and the uploader (the signed-in member who sent it; on a resolver retry the ORIGINAL uploader, never the resolver).
+    --   * both hold the permission at the branch: clean, approved by the cashier (approved_via 'cashier');
+    --   * only the named cashier holds it (another member's session uploaded it: the cashier was identified on the device by the POS PIN): approved by the
+    --     cashier, approved_via 'device_pin', reviewed DISCOUNT_DEVICE_APPROVED / CREDIT_DEVICE_APPROVED;
+    --   * else a member the DEVICE names (approver_member_id) who holds the permission AND pos.use at the branch AND a POS PIN (E2-C2, m2): approved by that
+    --     member, approved_via 'device_pin', reviewed the same way;
+    --   * else DISCOUNT_UNAPPROVED / CREDIT_UNAPPROVED (reviewed).
     -- pos_sync opens one review sync_issue for any of these.
+    v_upl := coalesce(nullif(p_pos ->> 'uploader_member_id', '')::uuid, v_member);
     v_dev := nullif(p_pos ->> 'approver_member_id', '')::uuid;
     if v_dev is not null and (v_dev = v_member
-         or not exists (select 1 from public.company_members m where m.company_id = p_company_id and m.id = v_dev and m.pos_pin_hash is not null)) then
-      v_dev := null;                                                             -- the cashier named itself, or the named member has no POS PIN
+         or not exists (select 1 from public.company_members m where m.company_id = p_company_id and m.id = v_dev and m.pos_pin_hash is not null)
+         or not private.pos_member_grants(p_company_id, v_dev, v_doc.branch_id, 'pos.use')) then
+      v_dev := null;                                                             -- the cashier named itself, or the named member cannot approve on this device
     end if;
     if v_need_d then
-      if private.pos_member_grants(p_company_id, v_member, v_doc.branch_id, 'sales.discount.approve') then
-        v_appr_d := v_member;
-      elsif v_dev is not null and private.pos_member_grants(p_company_id, v_dev, v_doc.branch_id, 'sales.discount.approve') then
-        v_appr_d := v_dev;
+      v_cg := private.pos_member_grants(p_company_id, v_member, v_doc.branch_id, 'sales.discount.approve');
+      if v_cg and (v_upl = v_member or private.pos_member_grants(p_company_id, v_upl, v_doc.branch_id, 'sales.discount.approve')) then
+        v_appr_d := v_member; v_via_d := 'cashier';
+      elsif v_cg or (v_dev is not null and private.pos_member_grants(p_company_id, v_dev, v_doc.branch_id, 'sales.discount.approve')) then
+        v_appr_d := case when v_cg then v_member else v_dev end; v_via_d := 'device_pin';
         v_warn := v_warn || jsonb_build_object('code', 'DISCOUNT_DEVICE_APPROVED',
-                    'detail', jsonb_build_object('approver_member_id', v_dev, 'max_discount_pct', v_max, 'effective_pct', round(v_eff, 4)));
+                    'detail', jsonb_build_object('approver_member_id', v_appr_d, 'max_discount_pct', v_max, 'effective_pct', round(v_eff, 4)));
       else
         v_warn := v_warn || jsonb_build_object('code', 'DISCOUNT_UNAPPROVED', 'detail', jsonb_build_object('max_discount_pct', v_max, 'effective_pct', round(v_eff, 4)));
       end if;
     end if;
     if v_need_c then
-      if private.pos_member_grants(p_company_id, v_member, v_doc.branch_id, 'sales.credit.override') then
-        v_appr_c := v_member;
-      elsif v_dev is not null and private.pos_member_grants(p_company_id, v_dev, v_doc.branch_id, 'sales.credit.override') then
-        v_appr_c := v_dev;
+      v_cg := private.pos_member_grants(p_company_id, v_member, v_doc.branch_id, 'sales.credit.override');
+      if v_cg and (v_upl = v_member or private.pos_member_grants(p_company_id, v_upl, v_doc.branch_id, 'sales.credit.override')) then
+        v_appr_c := v_member; v_via_c := 'cashier';
+      elsif v_cg or (v_dev is not null and private.pos_member_grants(p_company_id, v_dev, v_doc.branch_id, 'sales.credit.override')) then
+        v_appr_c := case when v_cg then v_member else v_dev end; v_via_c := 'device_pin';
         v_warn := v_warn || jsonb_build_object('code', 'CREDIT_DEVICE_APPROVED',
-                    'detail', jsonb_build_object('approver_member_id', v_dev, 'limit', v_cc -> 'limit', 'balance', v_cc -> 'balance', 'new_amount', v_credit,
+                    'detail', jsonb_build_object('approver_member_id', v_appr_c, 'limit', v_cc -> 'limit', 'balance', v_cc -> 'balance', 'new_amount', v_credit,
                                                  'overdue', v_cc -> 'overdue'));
       else
         v_warn := v_warn || jsonb_build_object('code', 'CREDIT_UNAPPROVED',
@@ -782,8 +848,10 @@ begin
   end loop;
   v_due := coalesce(v_doc.due_date, case when v_credit > 0 and v_cust.payment_terms_days is not null then v_date + v_cust.payment_terms_days end);
   update public.sales_invoices i
-     set status = 'posted', number = v_number, invoice_date = v_date, due_date = v_due, exchange_rate = v_rate,
-         total_base = private.round_money(i.total * v_rate), paid_amount = i.total - v_credit, balance_due = v_credit, change_amount = v_change,
+     -- fix round 1 (F): an SDG invoice is at rate 1 and total_base = total, whatever its payments (spec D of 000002); the rate of a dollar payment lives on
+     -- its payment row. Only a USD invoice carries the USD rate.
+     set status = 'posted', number = v_number, invoice_date = v_date, due_date = v_due, exchange_rate = case when v_cur = 'USD' then v_rate else 1 end,
+         total_base = private.round_money(i.total * case when v_cur = 'USD' then v_rate else 1 end), paid_amount = i.total - v_credit, balance_due = v_credit, change_amount = v_change,
          approved_by = coalesce(v_appr_c, v_appr_d), journal_entry_id = v_entry, cogs_entry_id = v_cogs, draft_payments = null,
          posted_at = v_at, posted_by = v_uid, updated_at = now(), updated_by = v_uid
    where i.company_id = p_company_id and i.id = v_doc.id and i.status = 'draft'
@@ -797,7 +865,10 @@ begin
                        'self_approved_credit', coalesce(v_need_c and v_appr_c = v_member, false))
     || case when p_pos is null then '{}'::jsonb
             else jsonb_build_object('origin', 'pos', 'uploader_member_id', p_pos -> 'uploader_member_id', 'cashier_member_id', v_member,
-                                    'approved_via', case when v_doc.approved_by is null then null when v_doc.approved_by = v_member then 'cashier' else 'device_pin' end) end);
+                                    'resolver_member_id', p_pos -> 'resolver_member_id',
+                                    'approved_via', case when 'device_pin' in (v_via_d, v_via_c) then 'device_pin' else coalesce(v_via_d, v_via_c) end,
+                                    'discount_approved_by', v_appr_d, 'approved_via_discount', v_via_d,
+                                    'credit_approved_by', v_appr_c, 'approved_via_credit', v_via_c) end);
 
   return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'branch_id', v_doc.branch_id, 'warehouse_id', v_doc.warehouse_id,
     'customer_id', v_doc.customer_id, 'invoice_date', v_doc.invoice_date, 'due_date', v_doc.due_date, 'currency', v_doc.currency,
@@ -954,7 +1025,7 @@ revoke execute on function private.pos_doc_date(uuid, timestamptz) from public, 
 
 -- opens (or finds) the issue of a device document; one per (document, kind)
 create or replace function private.pos_issue_open(p_company uuid, p_branch uuid, p_terminal uuid, p_batch uuid, p_type text, p_client uuid, p_kind text,
-                                                  p_code text, p_detail jsonb, p_payload jsonb, p_invoice uuid)
+                                                  p_code text, p_detail jsonb, p_payload jsonb, p_invoice uuid, p_uploader uuid)
 returns uuid
 language plpgsql security definer set search_path = ''
 as $$
@@ -962,8 +1033,8 @@ declare
   v_id uuid;
 begin
   insert into public.sync_issues (company_id, branch_id, terminal_id, batch_id, doc_type, client_uuid, kind, error_code, error_detail, payload, device_payload,
-                                  invoice_id)
-  values (p_company, p_branch, p_terminal, p_batch, p_type, p_client, p_kind, p_code, p_detail, p_payload, p_payload, p_invoice)
+                                  invoice_id, uploader_member_id)
+  values (p_company, p_branch, p_terminal, p_batch, p_type, p_client, p_kind, p_code, p_detail, p_payload, p_payload, p_invoice, p_uploader)
   on conflict (company_id, doc_type, client_uuid, kind) do nothing
   returning id into v_id;
   if v_id is null then
@@ -972,15 +1043,16 @@ begin
   end if;
   return v_id;
 end $$;
-revoke execute on function private.pos_issue_open(uuid, uuid, uuid, uuid, text, uuid, text, text, jsonb, jsonb, uuid) from public, anon, authenticated;
+revoke execute on function private.pos_issue_open(uuid, uuid, uuid, uuid, text, uuid, text, text, jsonb, jsonb, uuid, uuid) from public, anon, authenticated;
 
 -- ================================================================ shifts and the drawer
--- The member a device document acts for (the cashier of an invoice / a shift) must be the signed-in uploader, unless the uploader holds pos.sync.resolve at
--- the terminal's branch (a supervisor uploading a colleague's queue; the audit rows carry the uploader): E2-C2, CASHIER_NOT_UPLOADER.
+-- The member a device document acts for (the cashier of an invoice / a shift) may differ from the signed-in uploader (fix round 1, ruling A: two cashiers take
+-- turns on one device with the POS PIN): the document posts under the named cashier when that member is active with pos.use at the branch; the PRIVILEGES of
+-- an invoice are the minimum of both (sales_invoice_post_core). The uploader is on the audit event of every document and on its sync issue.
 -- Device times: a time before the shift's opening (or, for a shift, before the terminal's approval) is taken as that lower bound with a CLOCK_SKEW warning (E2-I9).
 
 -- a shift of a device: {client_uuid, cashier_member_id, opened_at, opening_cash}. One open shift per terminal.
-create or replace function private.pos_shift_apply(p_company uuid, p_term public.pos_terminals, p_doc jsonb, p_uploader uuid)
+create or replace function private.pos_shift_apply(p_company uuid, p_term public.pos_terminals, p_doc jsonb, p_uploader uuid, p_resolver uuid default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -994,6 +1066,8 @@ declare
   v_floor timestamptz := coalesce(p_term.approved_at, p_term.created_at);
   v_warn jsonb := '[]'::jsonb;
   v_box uuid;
+  v_ni int;
+  v_nm int;
 begin
   for v_k in select k from jsonb_object_keys(p_doc) k loop
     if v_k not in ('client_uuid', 'cashier_member_id', 'opened_at', 'opening_cash') then
@@ -1007,10 +1081,6 @@ begin
   perform private.pos_fail(v_errors);
   if not private.pos_member_grants(p_company, v_cashier, p_term.branch_id, 'pos.use') then
     raise exception using errcode = 'P0001', message = 'CASHIER_NOT_ALLOWED', detail = jsonb_build_object('member_id', v_cashier)::text;
-  end if;
-  if v_cashier <> p_uploader and not private.pos_member_grants(p_company, p_uploader, p_term.branch_id, 'pos.sync.resolve') then
-    raise exception using errcode = 'P0001', message = 'CASHIER_NOT_UPLOADER',
-      detail = jsonb_build_object('member_id', v_cashier, 'uploader_member_id', p_uploader)::text;
   end if;
   if v_at < v_floor then
     v_warn := v_warn || jsonb_build_object('code', 'CLOCK_SKEW', 'detail', jsonb_build_object('field', 'opened_at', 'device', v_at, 'used', v_floor));
@@ -1026,9 +1096,70 @@ begin
   end if;
   insert into public.pos_shifts (id, company_id, branch_id, terminal_id, cash_account_id, cashier_member_id, opened_at, opening_cash, created_by, updated_by)
   values (v_id, p_company, p_term.branch_id, p_term.id, v_box, v_cashier, v_at, v_open, auth.uid(), auth.uid());
-  return jsonb_build_object('client_uuid', v_id, 'status', 'posted', 'id', v_id, 'warnings', v_warn);
+  -- round 1 (D): the sales and drawer movements of this shift that arrived before it (posted with SHIFT_UNKNOWN) join it now, so its close counts them
+  update public.sales_invoices i set shift_id = v_id
+   where i.company_id = p_company and i.terminal_id = p_term.id and i.pos_shift_client_uuid = v_id and i.shift_id is null;
+  get diagnostics v_ni = row_count;
+  update public.pos_cash_movements m set shift_id = v_id
+   where m.company_id = p_company and m.branch_id = p_term.branch_id and m.shift_client_uuid = v_id and m.shift_id is null;
+  get diagnostics v_nm = row_count;
+  perform private.audit_event(p_company, 'pos_shift_open', 'pos_shifts', v_id, p_term.code,
+    jsonb_build_object('cashier_member_id', v_cashier, 'uploader_member_id', p_uploader, 'resolver_member_id', p_resolver, 'opening_cash', v_open,
+                       'attached_invoices', v_ni, 'attached_movements', v_nm));
+  return jsonb_build_object('client_uuid', v_id, 'status', 'posted', 'id', v_id, 'warnings', v_warn)
+         || case when v_ni + v_nm > 0 then jsonb_build_object('attached_invoices', v_ni, 'attached_movements', v_nm) else '{}'::jsonb end;
 end $$;
-revoke execute on function private.pos_shift_apply(uuid, public.pos_terminals, jsonb, uuid) from public, anon, authenticated;
+revoke execute on function private.pos_shift_apply(uuid, public.pos_terminals, jsonb, uuid, uuid) from public, anon, authenticated;
+
+-- round 1 (I2, m7): a document that reaches a CLOSED shift (a sale, a drawer movement) changes the cash its close counted: the close already booked that cash as
+-- over / short. Reverse it out of cash_over_short (source 'pos_shift_late', the document's id) so the drawer holds it once; p_cash = the SDG cash the document
+-- put INTO the drawer (negative = took out). Returns the entry id (null when nothing to post).
+create or replace function private.pos_late_cash(p_company uuid, p_shift public.pos_shifts, p_source uuid, p_cash numeric, p_label text, p_date date)
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_acc uuid;
+  v_e uuid;
+begin
+  if p_cash = 0 then
+    return null;
+  end if;
+  select x.account_id into v_acc from public.cash_accounts x where x.company_id = p_company and x.id = p_shift.cash_account_id;
+  v_e := private.post_journal(p_company, p_shift.branch_id, p_date, 'pos_shift_late', p_source, 'بعد إقفال وردية: ' || p_label,
+    case when p_cash > 0
+         then jsonb_build_array(jsonb_build_object('account_key', 'cash_over_short', 'debit', p_cash, 'branch_id', p_shift.branch_id, 'memo', p_label),
+                                jsonb_build_object('account_id', v_acc, 'credit', p_cash, 'branch_id', p_shift.branch_id, 'memo', p_label))
+         else jsonb_build_array(jsonb_build_object('account_id', v_acc, 'debit', - p_cash, 'branch_id', p_shift.branch_id, 'memo', p_label),
+                                jsonb_build_object('account_key', 'cash_over_short', 'credit', - p_cash, 'branch_id', p_shift.branch_id, 'memo', p_label)) end);
+  update public.pos_shifts s set late_cash = s.late_cash + p_cash, updated_at = now(), updated_by = auth.uid()
+   where s.company_id = p_company and s.id = p_shift.id;
+  return v_e;
+end $$;
+revoke execute on function private.pos_late_cash(uuid, public.pos_shifts, uuid, numeric, text, date) from public, anon, authenticated;
+
+-- round 1 (E): the SDG cash refunds (sales_return_post rows, method cash) paid from a shift's drawer box up to p_until that are attributed to THAT shift. Every
+-- refund is attributed to exactly one shift, deterministically: among the shifts on its box open at the refund's time (opened_at <= time, not closed before
+-- it), the one whose cashier made the return, else the earliest opened (then the lowest id). Used by the close and by report_shift_z.
+create or replace function private.pos_shift_refunds(p_company uuid, p_shift uuid, p_until timestamptz)
+returns numeric
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce(sum(p.amount), 0)
+    from public.pos_shifts x
+    join public.document_payments p on p.company_id = x.company_id and p.cash_account_id = x.cash_account_id
+   where x.company_id = p_company and x.id = p_shift
+     and p.document_type = 'sales_return' and p.method = 'cash' and p.currency = 'SDG'
+     and p.created_at >= x.opened_at and p.created_at <= p_until
+     and x.id = (select s.id from public.pos_shifts s
+                  where s.company_id = p.company_id and s.cash_account_id = p.cash_account_id and s.opened_at <= p.created_at
+                    and (s.status = 'open' or s.closed_at >= p.created_at)
+                  order by (s.cashier_member_id is not distinct from (select m.id from public.company_members m
+                                                                       where m.company_id = p.company_id and m.user_id = p.created_by)) desc,
+                           s.opened_at, s.id
+                  limit 1);
+$$;
+revoke execute on function private.pos_shift_refunds(uuid, uuid, timestamptz) from public, anon, authenticated;
 
 -- the accounts a drawer movement may name as its other side (E2-I3, the voucher rules): an active, non-group EXPENSE account that is not an engine account
 -- (as an expense voucher's category), or the GL account of another active SDG cash / bank box of the same branch (as a transfer between boxes)
@@ -1048,9 +1179,12 @@ as $$
 $$;
 revoke execute on function private.pos_counter_accounts(uuid, uuid, uuid) from public, anon, authenticated;
 
--- a drawer movement: {client_uuid, shift_client_uuid, kind 'in'|'out', amount, counter_account_id, reason?, created_at}; the shift must be open on this
--- terminal. Posts drawer <-> counter account (source 'pos_cash_movement'): 'in' = Dr drawer / Cr counter, 'out' = Dr counter / Cr drawer.
-create or replace function private.pos_cash_move_apply(p_company uuid, p_term public.pos_terminals, p_doc jsonb, p_uploader uuid)
+-- a drawer movement: {client_uuid, shift_client_uuid, kind 'in'|'out', amount, counter_account_id, reason?, created_at}. Posts drawer <-> counter account
+-- (source 'pos_cash_movement'): 'in' = Dr drawer / Cr counter, 'out' = Dr counter / Cr drawer. Round 1: a shift the server does not know yet (D) posts on the
+-- branch drawer with SHIFT_UNKNOWN for review and keeps shift_client_uuid (the shift adopts it when applied); a shift already CLOSED (m7) posts and reverses
+-- its cash out of cash_over_short (pos_late_cash) with SHIFT_CLOSED for review. Both open one review sync_issue (doc_type cash_movement).
+create or replace function private.pos_cash_move_apply(p_company uuid, p_term public.pos_terminals, p_doc jsonb, p_uploader uuid, p_batch uuid default null,
+                                                       p_resolver uuid default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -1063,12 +1197,18 @@ declare
   v_amt numeric := private.pos_money(p_doc -> 'amount');
   v_ctr uuid := private.pos_uuid(p_doc -> 'counter_account_id');
   v_s public.pos_shifts%rowtype;
+  v_drawer uuid;
   v_box uuid;
+  v_floor timestamptz;
+  v_member uuid;
   v_warn jsonb := '[]'::jsonb;
   v_dd jsonb;
   v_desc text;
   v_memo text;
   v_entry uuid;
+  v_late uuid;
+  v_review jsonb;
+  v_issue uuid;
 begin
   for v_k in select k from jsonb_object_keys(p_doc) k loop
     if v_k not in ('client_uuid', 'shift_client_uuid', 'kind', 'amount', 'counter_account_id', 'reason', 'created_at') then
@@ -1090,45 +1230,64 @@ begin
   end if;
   perform private.pos_fail(v_errors);
   select * into v_s from public.pos_shifts s where s.company_id = p_company and s.id = v_sid and s.terminal_id = p_term.id for update;
-  if not found then
-    perform private.pos_fail(jsonb_build_array(jsonb_build_object('field', 'shift_client_uuid', 'code', 'not_found')));
-  elsif v_s.status <> 'open' then
-    perform private.pos_fail(jsonb_build_array(jsonb_build_object('field', 'shift_client_uuid', 'code', 'not_open')));
+  if v_s.id is null then
+    v_drawer := private.pos_drawer_box(p_company, p_term.branch_id);
+    if v_drawer is null then
+      perform private.pos_fail(jsonb_build_array(jsonb_build_object('field', 'cash_account_id', 'code', 'required')));
+    end if;
+    v_floor := coalesce(p_term.approved_at, p_term.created_at);
+    v_member := p_uploader;                                                     -- no shift known: the movement is the uploader's until its shift arrives
+    v_warn := v_warn || jsonb_build_object('code', 'SHIFT_UNKNOWN', 'detail', jsonb_build_object('shift_client_uuid', v_sid));
+  else
+    v_drawer := v_s.cash_account_id;
+    v_floor := v_s.opened_at;
+    v_member := v_s.cashier_member_id;
+    if v_s.status = 'closed' then
+      v_warn := v_warn || jsonb_build_object('code', 'SHIFT_CLOSED', 'detail', jsonb_build_object('shift_id', v_s.id, 'closed_at', v_s.closed_at));
+    end if;
   end if;
-  if v_s.cashier_member_id <> p_uploader and not private.pos_member_grants(p_company, p_uploader, p_term.branch_id, 'pos.sync.resolve') then
-    raise exception using errcode = 'P0001', message = 'CASHIER_NOT_UPLOADER',
-      detail = jsonb_build_object('member_id', v_s.cashier_member_id, 'uploader_member_id', p_uploader)::text;
-  end if;
-  if not exists (select 1 from private.pos_counter_accounts(p_company, v_s.branch_id, v_s.cash_account_id) x where x.account_id = v_ctr) then
+  if not exists (select 1 from private.pos_counter_accounts(p_company, p_term.branch_id, v_drawer) x where x.account_id = v_ctr) then
     perform private.pos_fail(jsonb_build_array(jsonb_build_object('field', 'counter_account_id', 'code', 'not_allowed')));
   end if;
-  if v_at < v_s.opened_at then
-    v_warn := v_warn || jsonb_build_object('code', 'CLOCK_SKEW', 'detail', jsonb_build_object('field', 'created_at', 'device', v_at, 'used', v_s.opened_at));
-    v_at := v_s.opened_at;
+  if v_at < v_floor then
+    v_warn := v_warn || jsonb_build_object('code', 'CLOCK_SKEW', 'detail', jsonb_build_object('field', 'created_at', 'device', v_at, 'used', v_floor));
+    v_at := v_floor;
   end if;
-  select x.account_id into v_box from public.cash_accounts x where x.company_id = p_company and x.id = v_s.cash_account_id;
+  select x.account_id into v_box from public.cash_accounts x where x.company_id = p_company and x.id = v_drawer;
   v_dd := private.pos_doc_date(p_company, v_at);
   v_warn := v_warn || (v_dd -> 'warnings');
   v_desc := case when p_doc ->> 'kind' = 'in' then 'إيداع في درج ' else 'سحب من درج ' end || p_term.code;
   v_memo := coalesce(nullif(btrim(p_doc ->> 'reason'), ''), v_desc);
-  v_entry := private.post_journal(p_company, v_s.branch_id, (v_dd ->> 'date')::date, 'pos_cash_movement', v_id, v_desc,
+  v_entry := private.post_journal(p_company, p_term.branch_id, (v_dd ->> 'date')::date, 'pos_cash_movement', v_id, v_desc,
     case when p_doc ->> 'kind' = 'in'
-         then jsonb_build_array(jsonb_build_object('account_id', v_box, 'debit', v_amt, 'branch_id', v_s.branch_id, 'memo', v_memo),
-                                jsonb_build_object('account_id', v_ctr, 'credit', v_amt, 'branch_id', v_s.branch_id, 'memo', v_memo))
-         else jsonb_build_array(jsonb_build_object('account_id', v_ctr, 'debit', v_amt, 'branch_id', v_s.branch_id, 'memo', v_memo),
-                                jsonb_build_object('account_id', v_box, 'credit', v_amt, 'branch_id', v_s.branch_id, 'memo', v_memo)) end);
-  insert into public.pos_cash_movements (id, company_id, branch_id, shift_id, kind, amount, reason, member_id, counter_account_id, journal_entry_id,
-                                         client_created_at, created_by)
-  values (v_id, p_company, v_s.branch_id, v_s.id, p_doc ->> 'kind', v_amt, nullif(btrim(p_doc ->> 'reason'), ''), v_s.cashier_member_id, v_ctr, v_entry,
+         then jsonb_build_array(jsonb_build_object('account_id', v_box, 'debit', v_amt, 'branch_id', p_term.branch_id, 'memo', v_memo),
+                                jsonb_build_object('account_id', v_ctr, 'credit', v_amt, 'branch_id', p_term.branch_id, 'memo', v_memo))
+         else jsonb_build_array(jsonb_build_object('account_id', v_ctr, 'debit', v_amt, 'branch_id', p_term.branch_id, 'memo', v_memo),
+                                jsonb_build_object('account_id', v_box, 'credit', v_amt, 'branch_id', p_term.branch_id, 'memo', v_memo)) end);
+  insert into public.pos_cash_movements (id, company_id, branch_id, shift_id, shift_client_uuid, kind, amount, reason, member_id, counter_account_id,
+                                         journal_entry_id, client_created_at, created_by)
+  values (v_id, p_company, p_term.branch_id, v_s.id, v_sid, p_doc ->> 'kind', v_amt, nullif(btrim(p_doc ->> 'reason'), ''), v_member, v_ctr, v_entry,
           v_at, auth.uid());
-  return jsonb_build_object('client_uuid', v_id, 'status', 'posted', 'id', v_id, 'journal_entry_id', v_entry, 'warnings', v_warn);
+  if v_s.status = 'closed' then
+    v_late := private.pos_late_cash(p_company, v_s, v_id, case when p_doc ->> 'kind' = 'in' then v_amt else - v_amt end, v_desc, (v_dd ->> 'date')::date);
+  end if;
+  perform private.audit_event(p_company, 'pos_cash_movement', 'pos_cash_movements', v_id, p_term.code,
+    jsonb_build_object('member_id', v_member, 'uploader_member_id', p_uploader, 'resolver_member_id', p_resolver, 'kind', p_doc ->> 'kind', 'amount', v_amt,
+                       'shift_client_uuid', v_sid, 'entry_id', v_entry));
+  select jsonb_agg(w) into v_review from jsonb_array_elements(v_warn) w where w ->> 'code' in ('SHIFT_UNKNOWN', 'SHIFT_CLOSED');
+  if v_review is not null then
+    v_issue := private.pos_issue_open(p_company, p_term.branch_id, p_term.id, p_batch, 'cash_movement', v_id, 'review', v_review -> 0 ->> 'code',
+                                      jsonb_build_object('warnings', v_review), p_doc, null, p_uploader);
+  end if;
+  return jsonb_build_object('client_uuid', v_id, 'status', 'posted', 'id', v_id, 'journal_entry_id', v_entry, 'warnings', v_warn)
+         || case when v_late is not null then jsonb_build_object('late_cash_entry_id', v_late) else '{}'::jsonb end
+         || case when v_issue is not null then jsonb_build_object('issue_id', v_issue) else '{}'::jsonb end;
 end $$;
-revoke execute on function private.pos_cash_move_apply(uuid, public.pos_terminals, jsonb, uuid) from public, anon, authenticated;
+revoke execute on function private.pos_cash_move_apply(uuid, public.pos_terminals, jsonb, uuid, uuid, uuid) from public, anon, authenticated;
 
 -- closes a shift: expected cash from the server's own figures; counted - expected posts to cash_over_short (source 'pos_shift').
--- The cash refunds (E2-I3): sales_return_post (frozen) carries no shift, so the SDG cash refund rows paid out of the drawer box with a time in
--- [opened_at, close time] count against the drawer. KNOWN LIMIT: two terminals of one branch share the drawer box, so a refund made while both have a
--- shift open counts in both shifts (and a refund made from another box never counts).
+-- The cash refunds (E2-I3, round 1 E): sales_return_post (frozen) carries no shift; each SDG cash refund paid from the drawer box is attributed to exactly one
+-- shift (private.pos_shift_refunds) and counts against that shift's drawer only. A refund paid from another box never counts.
 create or replace function private.pos_shift_close_apply(p_company uuid, p_shift uuid, p_counted numeric, p_at timestamptz, p_member uuid, p_device_expected numeric)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -1165,10 +1324,7 @@ begin
    where p.company_id = p_company and p.document_type = 'sales_invoice' and i.shift_id = v_s.id and i.status = 'posted';
   select coalesce(sum(case when m.kind = 'in' then m.amount else - m.amount end), 0) into v_moves
     from public.pos_cash_movements m where m.company_id = p_company and m.shift_id = v_s.id;
-  select coalesce(sum(p.amount), 0) into v_ref
-    from public.document_payments p
-   where p.company_id = p_company and p.document_type = 'sales_return' and p.method = 'cash' and p.currency = 'SDG'
-     and p.cash_account_id = v_s.cash_account_id and p.created_at >= v_s.opened_at and p.created_at <= p_at;
+  v_ref := private.pos_shift_refunds(p_company, v_s.id, p_at);
   v_expected := v_s.opening_cash + v_sales + v_moves - v_ref;
   v_diff := p_counted - v_expected;
   if p_device_expected is not null and p_device_expected <> v_expected then
@@ -1197,7 +1353,7 @@ end $$;
 revoke execute on function private.pos_shift_close_apply(uuid, uuid, numeric, timestamptz, uuid, numeric) from public, anon, authenticated;
 
 -- a shift close of a device: {shift_client_uuid, closed_at, counted_cash, expected_cash?}; the result is keyed by the shift's client_uuid
-create or replace function private.pos_shift_close_sync(p_company uuid, p_term public.pos_terminals, p_doc jsonb, p_uploader uuid)
+create or replace function private.pos_shift_close_sync(p_company uuid, p_term public.pos_terminals, p_doc jsonb, p_uploader uuid, p_resolver uuid default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -1232,19 +1388,18 @@ begin
   if not found then
     perform private.pos_fail(jsonb_build_array(jsonb_build_object('field', 'shift_client_uuid', 'code', 'not_found')));
   end if;
-  if v_s.cashier_member_id <> p_uploader and not private.pos_member_grants(p_company, p_uploader, p_term.branch_id, 'pos.sync.resolve') then
-    raise exception using errcode = 'P0001', message = 'CASHIER_NOT_UPLOADER',
-      detail = jsonb_build_object('member_id', v_s.cashier_member_id, 'uploader_member_id', p_uploader)::text;
-  end if;
   if v_at < v_s.opened_at then
     v_warn := v_warn || jsonb_build_object('code', 'CLOCK_SKEW', 'detail', jsonb_build_object('field', 'closed_at', 'device', v_at, 'used', v_s.opened_at));
     v_at := v_s.opened_at;
   end if;
   v_r := private.pos_shift_close_apply(p_company, v_sid, v_counted, v_at, v_s.cashier_member_id, v_dev);
+  perform private.audit_event(p_company, 'pos_shift_close', 'pos_shifts', v_sid, p_term.code,
+    jsonb_build_object('cashier_member_id', v_s.cashier_member_id, 'uploader_member_id', p_uploader, 'resolver_member_id', p_resolver,
+                       'expected_cash', v_r -> 'expected_cash', 'counted_cash', v_counted, 'refund_cash', v_r -> 'refund_cash'));
   return jsonb_build_object('client_uuid', v_sid, 'status', 'posted', 'id', v_sid, 'expected_cash', v_r -> 'expected_cash', 'refund_cash', v_r -> 'refund_cash',
                             'difference', v_r -> 'difference', 'warnings', v_warn || (v_r -> 'warnings'));
 end $$;
-revoke execute on function private.pos_shift_close_sync(uuid, public.pos_terminals, jsonb, uuid) from public, anon, authenticated;
+revoke execute on function private.pos_shift_close_sync(uuid, public.pos_terminals, jsonb, uuid, uuid) from public, anon, authenticated;
 
 -- ================================================================ a device invoice
 -- p_doc: the PosInvoice of TRD 04 §4 {client_uuid, number, shift_client_uuid?, cashier_member_id, approver_member_id?, client_created_at, customer_id|null,
@@ -1255,9 +1410,11 @@ revoke execute on function private.pos_shift_close_sync(uuid, public.pos_termina
 -- later: it posts and opens ONE review sync_issue listing what to look at (the review codes below). Refused: a malformed document, a line whose own
 -- arithmetic is wrong, an item / customer / warehouse that cannot take the sale (stopped item, R54 fraction, expired batch under 'block', no stock under
 -- allow_negative_stock = false, ...).
--- E2 fixes: the cashier is the uploader (C2); the device rate (I5); TOTAL_MISMATCH by tax posts the device figures (I5); PRICE_OVERRIDE_UNAPPROVED (I6);
--- SHIFT_CLOSED / SHIFT_UNKNOWN with the late cash reversed out of cash_over_short (I2); the time floor and the stock-count date (I9).
-create or replace function private.pos_invoice_apply(p_company uuid, p_term public.pos_terminals, p_doc jsonb, p_batch uuid, p_uploader uuid)
+-- E2 fixes: the privileges are the minimum of the named cashier and the uploader (C2, round 1 ruling A); the device rate (I5); TOTAL_MISMATCH by tax posts the
+-- device figures, a tax no company tax explains is TAX_UNEXPLAINED (I5, round 1 C); PRICE_OVERRIDE_UNAPPROVED (I6); SHIFT_CLOSED / SHIFT_UNKNOWN with the late
+-- cash reversed out of cash_over_short and the device shift kept for later (I2, round 1 D); the time floor and the stock-count date (I9).
+create or replace function private.pos_invoice_apply(p_company uuid, p_term public.pos_terminals, p_doc jsonb, p_batch uuid, p_uploader uuid,
+                                                     p_resolver uuid default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -1398,13 +1555,9 @@ begin
   end if;
   perform private.pos_fail(v_errors);
 
-  -- the cashier: an active member with pos.use at the terminal's branch, and the uploader itself unless the uploader is a supervisor (E2-C2)
+  -- the cashier: an active member with pos.use at the terminal's branch (round 1, ruling A: not necessarily the uploader; privileges = minimum of both)
   if not private.pos_member_grants(p_company, v_cashier, p_term.branch_id, 'pos.use') then
     raise exception using errcode = 'P0001', message = 'CASHIER_NOT_ALLOWED', detail = jsonb_build_object('member_id', v_cashier)::text;
-  end if;
-  if v_cashier <> p_uploader and not private.pos_member_grants(p_company, p_uploader, p_term.branch_id, 'pos.sync.resolve') then
-    raise exception using errcode = 'P0001', message = 'CASHIER_NOT_UPLOADER',
-      detail = jsonb_build_object('member_id', v_cashier, 'uploader_member_id', p_uploader)::text;
   end if;
   -- the customer: none = the cash customer (the engine judges active / branch / currency)
   if coalesce(jsonb_typeof(p_doc -> 'customer_id'), 'null') = 'null' then
@@ -1450,20 +1603,7 @@ begin
   exception when sqlstate 'P0001' then
     v_sr := null;
   end;
-  if v_drate is not null then
-    v_lr := v_drate;
-    if not exists (select 1 from public.exchange_rates x
-                    where x.company_id = p_company and x.currency = 'USD' and x.rate = v_drate
-                      and x.effective_at <= clock_timestamp()
-                      and (x.effective_at > v_at - interval '48 hours'
-                           or x.id = (select y.id from public.exchange_rates y
-                                       where y.company_id = p_company and y.currency = 'USD' and y.effective_at <= v_at - interval '48 hours'
-                                       order by y.effective_at desc, y.created_at desc, y.id desc limit 1))) then
-      v_warn := v_warn || jsonb_build_object('code', 'RATE_OUT_OF_RANGE', 'detail', jsonb_build_object('device_rate', v_drate, 'server_rate', v_sr));
-    end if;
-  else
-    v_lr := v_sr;
-  end if;
+  v_lr := coalesce(v_drate, v_sr);
 
   -- the lines, priced as sold (only the keys the line engine knows; the line's tax is the item's (S22): a device tax is judged with the totals below)
   for v_l in select e from jsonb_array_elements(p_doc -> 'lines') e loop
@@ -1476,9 +1616,21 @@ begin
   perform private.pos_fail(v_calc -> 'errors');
   v_prate := case when (v_calc ->> 'rate_used')::boolean then v_lr end;
   v_rows := v_calc -> 'rows';
-  -- the device total differs from the server's arithmetic (E2-I5): accepted with the DEVICE's tax figures only when the difference is the tax (a tax the item
-  -- no longer has, a tax removed, ...): every line must carry tax_amount and line_total, its own arithmetic must hold (qty x price - discounts = the line's
-  -- amount before / including the device tax of the tax it names), and the lines must add up to the device total. Else TOTAL_MISMATCH refuses it.
+  -- the device rate is judged only when it is used (a USD-priced line, or a dollar payment): round 1, m3
+  if v_drate is not null and (v_prate is not null or exists (select 1 from jsonb_array_elements(v_pays) e where e ->> 'method' = 'cash_usd'))
+     and not exists (select 1 from public.exchange_rates x
+                      where x.company_id = p_company and x.currency = 'USD' and x.rate = v_drate
+                        and x.effective_at <= clock_timestamp()
+                        and (x.effective_at > v_at - interval '48 hours'
+                             or x.id = (select y.id from public.exchange_rates y
+                                         where y.company_id = p_company and y.currency = 'USD' and y.effective_at <= v_at - interval '48 hours'
+                                         order by y.effective_at desc, y.created_at desc, y.id desc limit 1))) then
+    v_warn := v_warn || jsonb_build_object('code', 'RATE_OUT_OF_RANGE', 'detail', jsonb_build_object('device_rate', v_drate, 'server_rate', v_sr));
+  end if;
+  -- the device total differs from the server's arithmetic (E2-I5, round 1 ruling C): accepted with the DEVICE's tax figures only when the difference is the tax.
+  -- Every line must carry tax_amount and line_total; a line naming no tax has tax 0; a line naming a tax names a tax of the company that is the item's
+  -- current tax or still active, and its tax_amount is compute_tax(the line's amount after discounts, that tax) within 0.01 (else TAX_UNEXPLAINED, refused);
+  -- the line's own arithmetic holds (net + tax = line_total) and the lines add up to the device total (else TOTAL_MISMATCH, refused).
   if v_total <> (v_calc ->> 'total')::numeric then
     v_bad := null; v_sum := 0; v_tsum := 0;
     for v_r, v_n in select e, n from jsonb_array_elements(v_rows) with ordinality t(e, n) order by n loop
@@ -1487,16 +1639,27 @@ begin
       v_dtot := private.pos_money(v_l -> 'line_total');
       v_tid := private.pos_uuid(v_l -> 'tax_id');
       v_tax := null;
-      if v_tid is not null then
-        select * into v_tax from public.taxes t where t.company_id = p_company and t.id = v_tid;
-      end if;
       v_after := (v_r ->> 'gross')::numeric - (v_r ->> 'discount')::numeric - (v_r ->> 'header_discount')::numeric;
-      v_net := v_after - case when v_tax.is_inclusive then coalesce(v_dtax, 0) else 0 end;
+      if v_dtax is null or v_dtot is null then
+        v_bad := jsonb_build_object('line', v_n, 'code', 'TOTAL_MISMATCH', 'device_line_total', v_l -> 'line_total', 'device_tax_amount', v_l -> 'tax_amount');
+        exit;
+      end if;
+      if v_tid is not null then
+        select * into v_tax from public.taxes t
+         where t.company_id = p_company and t.id = v_tid and (t.is_active or t.id is not distinct from (v_r ->> 'tax_id')::uuid);
+      end if;
+      if (v_tid is not null and v_tax.id is null)
+         or (v_tax.id is null and v_dtax <> 0)
+         or (v_tax.id is not null and abs(v_dtax - (select t.tax from private.compute_tax(v_after, v_tax.rate, v_tax.is_inclusive) t)) > 0.01) then
+        v_bad := jsonb_build_object('line', v_n, 'code', 'TAX_UNEXPLAINED', 'tax_id', v_tid, 'device_tax_amount', v_dtax, 'amount', v_after,
+                                    'expected_tax', case when v_tax.id is not null then (select t.tax from private.compute_tax(v_after, v_tax.rate, v_tax.is_inclusive) t) end);
+        exit;
+      end if;
+      v_net := v_after - case when v_tax.is_inclusive then v_dtax else 0 end;
       v_base := case when v_tax.id is null then (v_r ->> 'gross')::numeric
                      else (select t.net from private.compute_tax((v_r ->> 'gross')::numeric, v_tax.rate, v_tax.is_inclusive) t) end;
-      if v_dtax is null or v_dtot is null or (v_tid is not null and v_tax.id is null) or (v_tax.id is null and v_dtax <> 0)
-         or v_net < 0 or v_net + v_dtax <> v_dtot or v_base < v_net then
-        v_bad := jsonb_build_object('line', v_n, 'device_line_total', v_l -> 'line_total', 'device_tax_amount', v_l -> 'tax_amount', 'amount', v_after);
+      if v_net < 0 or v_net + v_dtax <> v_dtot or v_base < v_net then
+        v_bad := jsonb_build_object('line', v_n, 'code', 'TOTAL_MISMATCH', 'device_line_total', v_l -> 'line_total', 'device_tax_amount', v_l -> 'tax_amount', 'amount', v_after);
         exit;
       end if;
       v_rows := jsonb_set(v_rows, array[(v_n - 1)::text],
@@ -1505,16 +1668,22 @@ begin
       v_sum := v_sum + v_dtot;
       v_tsum := v_tsum + v_dtax;
     end loop;
+    if v_bad ->> 'code' = 'TAX_UNEXPLAINED' then
+      raise exception using errcode = 'P0001', message = 'TAX_UNEXPLAINED',
+        detail = (jsonb_build_object('device_total', v_total, 'server_total', (v_calc ->> 'total')::numeric) || (v_bad - 'code'))::text;
+    end if;
     if v_bad is not null or v_sum <> v_total then
       raise exception using errcode = 'P0001', message = 'TOTAL_MISMATCH',
-        detail = (jsonb_build_object('device_total', v_total, 'server_total', (v_calc ->> 'total')::numeric) || coalesce(v_bad, '{}'::jsonb))::text;
+        detail = (jsonb_build_object('device_total', v_total, 'server_total', (v_calc ->> 'total')::numeric) || coalesce(v_bad - 'code', '{}'::jsonb))::text;
     end if;
     v_warn := v_warn || jsonb_build_object('code', 'TOTAL_MISMATCH', 'detail', jsonb_build_object('device_total', v_total, 'server_total', (v_calc ->> 'total')::numeric,
                                                                                                   'device_tax_total', v_tsum, 'server_tax_total', (v_calc ->> 'tax_total')::numeric));
     v_calc := v_calc || jsonb_build_object('tax_total', v_tsum, 'total', v_total);
   end if;
-  -- a price that is not the list price (or an item with none) needs pos.price.override (S18); the cashier without it posts, for review (E2-I6)
-  if not private.pos_member_grants(p_company, v_cashier, p_term.branch_id, 'pos.price.override') then
+  -- a price that is not the list price (or an item with none) needs pos.price.override (S18); clean only when BOTH the named cashier and the uploader hold it
+  -- (round 1, ruling A); else it posts, for review (E2-I6)
+  if not (private.pos_member_grants(p_company, v_cashier, p_term.branch_id, 'pos.price.override')
+          and (p_uploader = v_cashier or private.pos_member_grants(p_company, p_uploader, p_term.branch_id, 'pos.price.override'))) then
     select jsonb_agg(jsonb_build_object('line', (r ->> 'line_no')::int, 'unit_price', (r ->> 'unit_price')::numeric, 'list_price', (r ->> 'list_price')::numeric)
                      order by (r ->> 'line_no')::int) into v_review
       from jsonb_array_elements(v_rows) r
@@ -1560,10 +1729,11 @@ begin
   -- the draft under the device id, then the shared engine with the device number
   insert into public.sales_invoices (id, company_id, branch_id, warehouse_id, invoice_date, customer_id, price_list_id, currency, price_rate, invoice_discount,
                                      subtotal, discount_total, tax_total, total, status, draft_payments, notes, origin, terminal_id, shift_id, cashier_member_id,
-                                     client_created_at, created_by, updated_by)
+                                     client_created_at, pos_shift_client_uuid, created_by, updated_by)
   values (v_id, p_company, p_term.branch_id, v_wh, v_date, v_cust.id, v_cust.price_list_id, 'SDG', v_prate, v_disc,
           (v_calc ->> 'subtotal')::numeric, (v_calc ->> 'discount_total')::numeric, (v_calc ->> 'tax_total')::numeric, (v_calc ->> 'total')::numeric,
-          'draft', v_pays, nullif(btrim(p_doc ->> 'notes'), ''), 'pos', p_term.id, v_shift.id, v_cashier, v_cat, v_uid, v_uid);
+          'draft', v_pays, nullif(btrim(p_doc ->> 'notes'), ''), 'pos', p_term.id, v_shift.id, v_cashier, v_cat,
+          private.pos_uuid(p_doc -> 'shift_client_uuid'), v_uid, v_uid);
   insert into public.sales_invoice_lines (company_id, invoice_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price, list_price, gross, discount, header_discount,
                                           tax_id, tax_rate, tax_inclusive, net, tax_amount, line_total, batch_id, weight_from_barcode)
   select p_company, v_id, (x ->> 'line_no')::int, (x ->> 'item_id')::uuid, (x ->> 'item_unit_id')::uuid, (x ->> 'qty')::numeric, (x ->> 'factor')::numeric,
@@ -1572,7 +1742,8 @@ begin
          (x ->> 'line_total')::numeric, (x ->> 'batch_id')::uuid, (x ->> 'weight_from_barcode')::boolean
     from jsonb_array_elements(v_rows) x;
   v_post := private.sales_invoice_post_core(p_company, v_id, null,
-              jsonb_build_object('member_id', v_cashier, 'number', v_number, 'approver_member_id', p_doc ->> 'approver_member_id', 'uploader_member_id', p_uploader)
+              jsonb_build_object('member_id', v_cashier, 'number', v_number, 'approver_member_id', p_doc ->> 'approver_member_id', 'uploader_member_id', p_uploader,
+                                 'resolver_member_id', p_resolver)
               || case when v_drate is not null then jsonb_build_object('rate', v_drate) else '{}'::jsonb end);
   v_warn := v_warn || coalesce(v_post -> 'warnings', '[]'::jsonb);
   -- the device share token: a token the server refuses (format, taken) is a warning, never the sale's refusal (E2-M5)
@@ -1589,47 +1760,40 @@ begin
            - coalesce(sum(case when p.method = 'cash_usd' then p.change_amount else 0 end), 0)
       into v_cash from public.document_payments p
      where p.company_id = p_company and p.document_type = 'sales_invoice' and p.document_id = v_id;
-    if v_cash <> 0 then
-      v_late := private.post_journal(p_company, p_term.branch_id, v_date, 'pos_shift_late', v_id, 'نقد بيع بعد إقفال وردية ' || v_number,
-        case when v_cash > 0
-             then jsonb_build_array(jsonb_build_object('account_key', 'cash_over_short', 'debit', v_cash, 'branch_id', p_term.branch_id, 'memo', v_number),
-                                    jsonb_build_object('account_id', (select x.account_id from public.cash_accounts x where x.company_id = p_company and x.id = v_shift.cash_account_id),
-                                                       'credit', v_cash, 'branch_id', p_term.branch_id, 'memo', v_number))
-             else jsonb_build_array(jsonb_build_object('account_id', (select x.account_id from public.cash_accounts x where x.company_id = p_company and x.id = v_shift.cash_account_id),
-                                                       'debit', - v_cash, 'branch_id', p_term.branch_id, 'memo', v_number),
-                                    jsonb_build_object('account_key', 'cash_over_short', 'credit', - v_cash, 'branch_id', p_term.branch_id, 'memo', v_number)) end);
-      update public.pos_shifts s set late_cash = s.late_cash + v_cash, updated_at = now(), updated_by = v_uid where s.company_id = p_company and s.id = v_shift.id;
-    end if;
+    v_late := private.pos_late_cash(p_company, v_shift, v_id, v_cash, 'بيع ' || v_number, v_date);
   end if;
   -- posted, but someone must look at it
   select jsonb_agg(w) into v_review from jsonb_array_elements(v_warn) w where w ->> 'code' = any (c_review);
   if v_review is not null then
     v_issue := private.pos_issue_open(p_company, p_term.branch_id, p_term.id, p_batch, 'invoice', v_id, 'review', v_review -> 0 ->> 'code',
-                                      jsonb_build_object('warnings', v_review), p_doc, v_id);
+                                      jsonb_build_object('warnings', v_review), p_doc, v_id, p_uploader);
   end if;
   return jsonb_build_object('client_uuid', v_id, 'status', 'posted', 'id', v_id, 'number', v_post ->> 'number', 'warnings', v_warn)
          || case when v_late is not null then jsonb_build_object('late_cash_entry_id', v_late) else '{}'::jsonb end
          || case when v_issue is not null then jsonb_build_object('issue_id', v_issue) else '{}'::jsonb end;
 end $$;
-revoke execute on function private.pos_invoice_apply(uuid, public.pos_terminals, jsonb, uuid, uuid) from public, anon, authenticated;
+revoke execute on function private.pos_invoice_apply(uuid, public.pos_terminals, jsonb, uuid, uuid, uuid) from public, anon, authenticated;
 
-create or replace function private.pos_doc_apply(p_company uuid, p_term public.pos_terminals, p_type text, p_doc jsonb, p_batch uuid, p_uploader uuid)
+-- p_uploader: the member whose session uploaded the document (on a resolver retry: the ORIGINAL uploader, round 1 ruling B); p_resolver: the resolver, for the
+-- audit only (it never grants anything).
+create or replace function private.pos_doc_apply(p_company uuid, p_term public.pos_terminals, p_type text, p_doc jsonb, p_batch uuid, p_uploader uuid,
+                                                 p_resolver uuid default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 begin
   if p_type = 'invoice' then
-    return private.pos_invoice_apply(p_company, p_term, p_doc, p_batch, p_uploader);
+    return private.pos_invoice_apply(p_company, p_term, p_doc, p_batch, p_uploader, p_resolver);
   elsif p_type = 'shift' then
-    return private.pos_shift_apply(p_company, p_term, p_doc, p_uploader);
+    return private.pos_shift_apply(p_company, p_term, p_doc, p_uploader, p_resolver);
   elsif p_type = 'cash_movement' then
-    return private.pos_cash_move_apply(p_company, p_term, p_doc, p_uploader);
+    return private.pos_cash_move_apply(p_company, p_term, p_doc, p_uploader, p_batch, p_resolver);
   elsif p_type = 'shift_close' then
-    return private.pos_shift_close_sync(p_company, p_term, p_doc, p_uploader);
+    return private.pos_shift_close_sync(p_company, p_term, p_doc, p_uploader, p_resolver);
   end if;
   raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED';
 end $$;
-revoke execute on function private.pos_doc_apply(uuid, public.pos_terminals, text, jsonb, uuid, uuid) from public, anon, authenticated;
+revoke execute on function private.pos_doc_apply(uuid, public.pos_terminals, text, jsonb, uuid, uuid, uuid) from public, anon, authenticated;
 
 -- one document of a batch: duplicate / an earlier rejection / its own subtransaction (a failure = rejected + a sync_issue holding the payload).
 -- E2-I1: a transaction-scoped advisory lock on the client_uuid comes FIRST, so a second request carrying the same document (a resend while the first is still
@@ -1705,7 +1869,7 @@ begin
   if v_cu is null then
     return jsonb_build_object('client_uuid', coalesce(p_doc -> 'client_uuid', p_doc -> 'shift_client_uuid'), 'status', 'rejected', 'error_code', v_code, 'error_detail', v_detail);
   end if;
-  v_issue := private.pos_issue_open(p_company, p_term.branch_id, p_term.id, p_batch, p_type, v_cu, 'rejected', v_code, v_detail, p_doc, null);
+  v_issue := private.pos_issue_open(p_company, p_term.branch_id, p_term.id, p_batch, p_type, v_cu, 'rejected', v_code, v_detail, p_doc, null, p_uploader);
   return jsonb_build_object('client_uuid', v_cu, 'status', 'rejected', 'issue_id', v_issue, 'error_code', v_code, 'error_detail', v_detail);
 end $$;
 revoke execute on function private.pos_doc_sync(uuid, public.pos_terminals, text, jsonb, uuid, uuid) from public, anon, authenticated;
@@ -2014,8 +2178,8 @@ grant execute on function public.pos_sync(uuid, uuid, jsonb) to authenticated;
 
 -- ================================================================ online shifts
 -- The same rules as an uploaded shift, for a terminal that is online. pos_shift_open: the caller is the cashier. Result {id, status:'open', terminal_id,
--- opened_at, opening_cash, cashier_member_id}. pos_shift_close: needs pos.use at the shift's branch, and the caller is the shift's cashier or holds
--- pos.sync.resolve there (E2-M6); result {id, status:'closed', opening_cash, expected_cash, counted_cash, refund_cash, difference, over_short_entry_id, warnings}.
+-- opened_at, opening_cash, cashier_member_id}. pos_shift_close: needs pos.use at the shift's branch (round 1, ruling A: membership; the closer is
+-- closed_by and in the audit event); result {id, status:'closed', opening_cash, expected_cash, counted_cash, refund_cash, difference, over_short_entry_id, warnings}.
 create or replace function public.pos_shift_open(p_company_id uuid, p_terminal_id uuid, p_opening_cash numeric)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -2045,6 +2209,7 @@ as $$
 declare
   v_member uuid;
   v_s public.pos_shifts%rowtype;
+  v_r jsonb;
 begin
   v_member := private.authorize(p_company_id, 'pos.use');
   select * into v_s from public.pos_shifts s where s.company_id = p_company_id and s.id = p_shift_id;
@@ -2052,18 +2217,21 @@ begin
     raise exception using errcode = 'P0001', message = 'NOT_FOUND';
   end if;
   perform private.authorize(p_company_id, 'pos.use', v_s.branch_id);
-  if v_s.cashier_member_id <> v_member and not private.pos_member_grants(p_company_id, v_member, v_s.branch_id, 'pos.sync.resolve') then
-    raise exception using errcode = 'P0001', message = 'CASHIER_NOT_UPLOADER',
-      detail = jsonb_build_object('member_id', v_s.cashier_member_id, 'uploader_member_id', v_member)::text;
-  end if;
-  return private.pos_shift_close_apply(p_company_id, p_shift_id, p_counted_cash, now(), v_member, null);
+  v_r := private.pos_shift_close_apply(p_company_id, p_shift_id, p_counted_cash, now(), v_member, null);
+  perform private.audit_event(p_company_id, 'pos_shift_close', 'pos_shifts', p_shift_id, null,
+    jsonb_build_object('cashier_member_id', v_s.cashier_member_id, 'uploader_member_id', v_member, 'online', true,
+                       'expected_cash', v_r -> 'expected_cash', 'counted_cash', p_counted_cash, 'refund_cash', v_r -> 'refund_cash'));
+  return v_r;
 end $$;
 revoke execute on function public.pos_shift_close(uuid, uuid, numeric) from public, anon;
 grant execute on function public.pos_shift_close(uuid, uuid, numeric) to authenticated;
 
 -- ================================================================ sync_issue_resolve
--- Needs pos.sync.resolve at the issue's branch. 'retry' posts the stored payload again (or p_payload, the corrected document) as the original terminal,
--- with the resolver as the uploader; a failure raises as the document's own error and the issue stays open. E2-I7: a corrected payload may differ from what
+-- Needs pos.sync.resolve at the issue's branch. 'retry' posts the stored payload again (or p_payload, the corrected document) as the original terminal and
+-- AS THE ORIGINAL UPLOADER (sync_issues.uploader_member_id; round 1 ruling B): the resolver's own rights never lift the document's privileges (minimum of the
+-- named cashier and that uploader). A review the retried document opens is recorded at once as resolved by the resolver (it is the resolver who looked at it):
+-- the review issue is 'resolved' / 'retry' with resolved_by = the resolver, and the audit event 'sync_issue_resolve' names who, when and what. A failure
+-- raises as the document's own error and the issue stays open. A CLIENT_UUID_CONFLICT issue cannot be retried (not_retryable): only discarded. E2-I7: a corrected payload may differ from what
 -- the DEVICE sent (device_payload, never changed) only in lines[*].item_id / item_unit_id / batch_id, customer_id and number, and only for an invoice
 -- (payload/edit_not_allowed): prices, discounts, payments, dates, cashier and approver stay the device's. 'discard' closes it without posting; discarding a
 -- REJECTED INVOICE needs p_reason (money was taken: reason/required); a 'review' issue is closed with 'discard' only (its document is posted). A closed issue
@@ -2081,6 +2249,8 @@ declare
   v_r jsonb;
   v_inv uuid;
   v_reason text := nullif(btrim(p_reason), '');
+  v_upl uuid;
+  v_items uuid[];
 begin
   v_member := private.authorize(p_company_id, 'pos.sync.resolve');
   select * into v_i from public.sync_issues i where i.company_id = p_company_id and i.id = p_issue_id for update;
@@ -2094,7 +2264,7 @@ begin
   if v_i.status <> 'open' then
     v_errors := v_errors || jsonb_build_object('field', 'issue_id', 'code', 'not_open');
   end if;
-  if p_action = 'retry' and v_i.kind = 'review' then
+  if p_action = 'retry' and (v_i.kind = 'review' or v_i.error_code = 'CLIENT_UUID_CONFLICT') then
     v_errors := v_errors || jsonb_build_object('field', 'action', 'code', 'not_retryable');
   end if;
   if v_reason is not null and char_length(v_reason) > 400 then
@@ -2122,15 +2292,40 @@ begin
   perform private.pos_fail(v_errors);
 
   if p_action = 'retry' then
+    v_doc := coalesce(p_payload, v_i.payload);
+    -- the locks in pos_sync's order (round 1, m5): the credit customer, then the items, then the document's advisory lock
+    if v_i.doc_type = 'invoice' then
+      perform 1 from public.customers c
+       where c.company_id = p_company_id
+         and c.id = case when (v_doc ->> 'customer_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then (v_doc ->> 'customer_id')::uuid end
+         and jsonb_typeof(v_doc -> 'payments') = 'array'
+         and exists (select 1 from jsonb_array_elements(v_doc -> 'payments') p where jsonb_typeof(p) = 'object' and p ->> 'method' = 'credit')
+       for no key update;
+      select array_agg(i.id order by i.id) into v_items from public.items i
+       where i.company_id = p_company_id
+         and i.id in (select case when jsonb_typeof(l) = 'object' and (l ->> 'item_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                  then (l ->> 'item_id')::uuid end
+                        from jsonb_array_elements(case when jsonb_typeof(v_doc -> 'lines') = 'array' then v_doc -> 'lines' else '[]'::jsonb end) l);
+      perform private.lock_items(v_items);
+    end if;
     perform pg_advisory_xact_lock(hashtextextended('pos:' || p_company_id::text || ':' || v_i.client_uuid::text, 0));   -- as pos_doc_sync (E2-I1)
     select * into v_t from public.pos_terminals t where t.company_id = p_company_id and t.id = v_i.terminal_id;
-    v_doc := coalesce(p_payload, v_i.payload);
-    v_r := private.pos_doc_apply(p_company_id, v_t, v_i.doc_type, v_doc, v_i.batch_id, v_member);
+    v_upl := coalesce(v_i.uploader_member_id, (select b.member_id from public.sync_batches b where b.company_id = p_company_id and b.id = v_i.batch_id));
+    v_r := private.pos_doc_apply(p_company_id, v_t, v_i.doc_type, v_doc, v_i.batch_id, v_upl, v_member);
     v_inv := case when v_i.doc_type = 'invoice' then (v_r ->> 'id')::uuid end;
     update public.sync_issues i
        set status = 'resolved', resolution = 'retry', resolved_at = clock_timestamp(), resolved_by_member_id = v_member, invoice_id = v_inv,
            payload = v_doc, resolution_note = v_reason
      where i.company_id = p_company_id and i.id = v_i.id;
+    if v_r ? 'issue_id' then                                                    -- the review of the retried document: seen by the resolver
+      update public.sync_issues i
+         set status = 'resolved', resolution = 'retry', resolved_at = clock_timestamp(), resolved_by_member_id = v_member,
+             resolution_note = coalesce(v_reason, 'reviewed at retry')
+       where i.company_id = p_company_id and i.id = (v_r ->> 'issue_id')::uuid and i.status = 'open';
+    end if;
+    perform private.audit_event(p_company_id, 'sync_issue_resolve', 'sync_issues', v_i.id, null,
+      jsonb_build_object('action', 'retry', 'client_uuid', v_i.client_uuid, 'doc_type', v_i.doc_type, 'uploader_member_id', v_upl,
+                         'resolver_member_id', v_member, 'review_issue_id', v_r -> 'issue_id', 'review', v_r -> 'warnings', 'reason', v_reason));
     return jsonb_build_object('id', v_i.id, 'status', 'resolved', 'invoice_id', v_inv, 'invoice_number', v_r ->> 'number',
                               'warnings', coalesce(v_r -> 'warnings', '[]'::jsonb))
            || case when v_r ? 'issue_id' then jsonb_build_object('review_issue_id', v_r -> 'issue_id') else '{}'::jsonb end;
@@ -2138,6 +2333,9 @@ begin
   update public.sync_issues i
      set status = 'discarded', resolution = 'discard', resolved_at = clock_timestamp(), resolved_by_member_id = v_member, resolution_note = v_reason
    where i.company_id = p_company_id and i.id = v_i.id;
+  perform private.audit_event(p_company_id, 'sync_issue_resolve', 'sync_issues', v_i.id, null,
+    jsonb_build_object('action', 'discard', 'client_uuid', v_i.client_uuid, 'doc_type', v_i.doc_type, 'kind', v_i.kind, 'error_code', v_i.error_code,
+                       'resolver_member_id', v_member, 'reason', v_reason));
   return jsonb_build_object('id', v_i.id, 'status', 'discarded');
 end $$;
 revoke execute on function public.sync_issue_resolve(uuid, uuid, text, jsonb, text) from public, anon;

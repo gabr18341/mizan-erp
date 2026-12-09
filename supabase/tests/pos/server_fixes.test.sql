@@ -53,34 +53,62 @@ begin
   return next is(tests.pos_st(o), 'duplicate duplicate duplicate duplicate duplicate duplicate duplicate duplicate', 'the same batch again: all duplicates');
 end $$;
 
--- ------------------------------------------------------------------ C2: the cashier is the uploader; device approvals are reviewed
+-- ------------------------------------------------------------------ C2 / round 1 ruling A: a named cashier other than the uploader posts; privileges = minimum
 create or replace function tests.test_pos_fx_02_cashier_and_approver()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.pos_new('pfx02@x.test'); c uuid := tests.tr_k(r, 'company'); i jsonb; o jsonb; e jsonb;
+  r jsonb := tests.pos_new('pfx02@x.test'); c uuid := tests.tr_k(r, 'company'); i jsonb; o jsonb; e jsonb; s jsonb;
 begin
-  -- a cashier names the branch manager as the cashier (to borrow the manager's discount right): refused
+  -- a cashier's session uploads an invoice the manager sold on the same device (PIN switch), 50 % off: it posts under the manager, but the discount is
+  -- reviewed (the uploader has no discount right: minimum of both)
   i := tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, '{"discount": 500}'::jsonb)), 500, null,
                      jsonb_build_object('cashier_member_id', r ->> 'mgr_m'));
-  o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(i)));
-  return next is(o -> 'results' -> 0 ->> 'error_code', 'CASHIER_NOT_UPLOADER', 'a cashier cannot upload an invoice in the manager''s name');
-  o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('shifts', jsonb_build_array(tests.pos_shift(r, 't1', 0, jsonb_build_object('cashier_member_id', r ->> 'mgr_m')))));
-  return next is(o -> 'results' -> 0 ->> 'error_code', 'CASHIER_NOT_UPLOADER', '... nor a shift');
-  -- the cashier names itself as approver without the right: unapproved, never self-approved
-  i := tests.pos_inv(r, 't1', 2, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, '{"discount": 500}'::jsonb)), 500, null,
-                     jsonb_build_object('approver_member_id', r ->> 'cash_m'));
-  o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(i)));
-  return next is(tests.pos_rv(i), 'DISCOUNT_UNAPPROVED', 'the cashier as its own approver without the right: DISCOUNT_UNAPPROVED');
-  -- a supervisor (pos.sync.resolve) uploads the cashier's queue: posted, the cashier stays the cashier, the audit names the uploader
-  i := tests.pos_inv(r, 't1', 3, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1000);
-  o := tests.pos_sync(r, 'user', 't1', jsonb_build_object('invoices', jsonb_build_array(i)));
-  return next is(tests.pos_st(o), 'posted', 'the owner uploads a cashier''s invoice: posted');
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  return next is(tests.pos_st(o) || ':' || tests.pos_rv(i), 'posted:DISCOUNT_DEVICE_APPROVED', 'another cashier on the device: posted, the discount reviewed (minimum of both)');
   perform tests.as_postgres();
-  return next is((select cashier_member_id from public.sales_invoices where id = (i ->> 'client_uuid')::uuid), tests.tr_k(r, 'cash_m'), '... the cashier is kept');
-  return next is((select (new_data ->> 'uploader_member_id')::uuid from audit.log where action = 'sales_invoice_post' and record_id = (i ->> 'client_uuid')::uuid),
-                 tests.tr_k(r, 'owner_m'), '... and the audit records the uploader');
+  return next is((select cashier_member_id::text || ':' || approved_by::text from public.sales_invoices where id = (i ->> 'client_uuid')::uuid),
+                 (r ->> 'mgr_m') || ':' || (r ->> 'mgr_m'), '... under the named cashier');
+  return next is((select (new_data ->> 'uploader_member_id') || ':' || (new_data ->> 'approved_via') from audit.log
+                   where action = 'sales_invoice_post' and record_id = (i ->> 'client_uuid')::uuid), (r ->> 'cash_m') || ':device_pin',
+                 '... the audit names the uploader, approved_via device_pin (never cashier)');
+  return next is((select uploader_member_id from public.sync_issues where client_uuid = (i ->> 'client_uuid')::uuid), tests.tr_k(r, 'cash_m'),
+                 '... and the review issue stores the uploader');
+  -- a shift and a movement of another cashier: accepted on membership; the audit names the uploader
+  s := tests.pos_shift(r, 't1', 0, jsonb_build_object('cashier_member_id', r ->> 'mgr_m'));
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('shift', s, 'cash_movement', tests.pos_move(s, 'in', 100, tests.tr_k(r, 'bank_acc'))));
+  return next is(tests.pos_st(o), 'posted posted', 'a shift opened by another cashier on the device: posted');
+  perform tests.as_postgres();
+  return next is((select new_data ->> 'uploader_member_id' from audit.log where action = 'pos_shift_open' and record_id = (s ->> 'client_uuid')::uuid),
+                 r ->> 'cash_m', '... its audit event names the uploader');
+  -- the supervisor has no bypass: the owner uploading the cashier's discount gets the minimum too
+  i := tests.pos_inv(r, 't1', 2, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, '{"discount": 500}'::jsonb)), 500);
+  o := tests.pos_sync(r, 'user', 't1', tests.pos_seq('invoice', i));
+  return next is(tests.pos_st(o) || ':' || tests.pos_rv(i), 'posted:DISCOUNT_UNAPPROVED', 'the owner uploads a cashier''s 50 % discount: still unapproved (no bypass)');
+  -- both hold the right: clean (the owner uploads the manager's discount)
+  i := tests.pos_inv(r, 't1', 3, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, '{"discount": 500}'::jsonb)), 500, null,
+                     jsonb_build_object('cashier_member_id', r ->> 'mgr_m'));
+  o := tests.pos_sync(r, 'user', 't1', tests.pos_seq('invoice', i));
+  return next is(tests.pos_st(o) || ':' || tests.pos_rv(i), 'posted:', 'cashier and uploader both hold the right: clean');
+  -- price override: the cashier role holds it (fixture), the uploader must too
+  perform tests.as_postgres();
+  update public.company_role_overrides set granted = false where company_id = c and role_code = 'cashier' and permission = 'pos.price.override';
+  i := tests.pos_inv(r, 't1', 4, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 7)), 7, null, jsonb_build_object('cashier_member_id', r ->> 'mgr_m'));
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  return next is(tests.pos_rv(i), 'PRICE_OVERRIDE_UNAPPROVED', 'the manager''s price uploaded by a cashier without pos.price.override: reviewed');
+  update public.company_role_overrides set granted = true where company_id = c and role_code = 'cashier' and permission = 'pos.price.override';
+  -- the cashier names itself as approver without the right: unapproved, never self-approved
+  i := tests.pos_inv(r, 't1', 5, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, '{"discount": 500}'::jsonb)), 500, null,
+                     jsonb_build_object('approver_member_id', r ->> 'cash_m'));
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  return next is(tests.pos_rv(i), 'DISCOUNT_UNAPPROVED', 'the cashier as its own approver without the right: DISCOUNT_UNAPPROVED');
+  -- m2: a device approver without pos.use at the branch (its hash could never be on this device): not taken
+  perform tests.pos_pin(r, 'bm_u', '1357');
+  i := tests.pos_inv(r, 't1', 6, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, '{"discount": 500}'::jsonb)), 500, null,
+                     jsonb_build_object('approver_member_id', r ->> 'bm_m'));
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  return next is(tests.pos_rv(i), 'DISCOUNT_UNAPPROVED', 'a device approver of another branch (no pos.use here): not taken');
   -- a supervisor cannot make a member without pos.use at the branch the cashier (cross-branch storekeeper)
-  i := tests.pos_inv(r, 't1', 4, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1000, null, jsonb_build_object('cashier_member_id', r ->> 'kb_m'));
+  i := tests.pos_inv(r, 't1', 14, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1000, null, jsonb_build_object('cashier_member_id', r ->> 'kb_m'));
   o := tests.pos_sync(r, 'user', 't1', jsonb_build_object('invoices', jsonb_build_array(i)));
   return next is(o -> 'results' -> 0 ->> 'error_code', 'CASHIER_NOT_ALLOWED', 'a cashier without pos.use at the branch: CASHIER_NOT_ALLOWED');
   -- a branch-B manager cannot upload for a MAIN terminal
@@ -90,14 +118,14 @@ begin
   perform tests.as_postgres();
   update public.customers set all_branches = false where id = tests.tr_k(r, 'cc');
   insert into public.customer_branches (company_id, customer_id, branch_id) values (c, tests.tr_k(r, 'cc'), tests.tr_k(r, 'b'));
-  i := tests.pos_inv(r, 't1', 5, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1000,
+  i := tests.pos_inv(r, 't1', 15, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1000,
                      jsonb_build_array(jsonb_build_object('method', 'credit', 'amount', 1000, 'currency', 'SDG')), jsonb_build_object('customer_id', r ->> 'cc'));
   o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(i)));
   return next ok(o -> 'results' -> 0 ->> 'status' = 'rejected' and o -> 'results' -> 0 -> 'error_detail' -> 'errors' @> '[{"field":"customer_id","code":"branch_not_allowed"}]',
                  'a customer of another branch: rejected (customer_id/branch_not_allowed)');
   perform tests.as_postgres();
   update public.customers set all_branches = true, is_active = false where id = tests.tr_k(r, 'cc');
-  i := tests.pos_inv(r, 't1', 6, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1000,
+  i := tests.pos_inv(r, 't1', 16, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1000,
                      jsonb_build_array(jsonb_build_object('method', 'credit', 'amount', 1000, 'currency', 'SDG')), jsonb_build_object('customer_id', r ->> 'cc'));
   o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(i)));
   return next ok(o -> 'results' -> 0 -> 'error_detail' -> 'errors' @> '[{"field":"customer_id","code":"inactive"}]', 'an inactive customer: rejected (customer_id/inactive)');
@@ -105,7 +133,7 @@ begin
   perform tests.as_postgres();
   update public.customers set is_active = true where id = tests.tr_k(r, 'cc');
   perform tests.pos_pin(r, 'user', '9753');
-  i := tests.pos_inv(r, 't1', 7, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 150000)), 150000,
+  i := tests.pos_inv(r, 't1', 17, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 150000)), 150000,
                      jsonb_build_array(jsonb_build_object('method', 'credit', 'amount', 150000, 'currency', 'SDG')),
                      jsonb_build_object('customer_id', r ->> 'cc', 'approver_member_id', r ->> 'owner_m'));
   o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(i)));
@@ -191,7 +219,7 @@ end $$;
 create or replace function tests.test_pos_fx_05_late_shift()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.pos_new('pfx05@x.test'); c uuid := tests.tr_k(r, 'company'); s jsonb; i jsonb; o jsonb; v_cash uuid;
+  r jsonb := tests.pos_new('pfx05@x.test'); c uuid := tests.tr_k(r, 'company'); s jsonb; i jsonb; o jsonb; v_cash uuid; m jsonb;
 begin
   v_cash := (select account_id from public.cash_accounts where id = tests.tr_k(r, 'box'));
   s := tests.pos_shift(r, 't1', 1000);
@@ -209,6 +237,15 @@ begin
   return next is((select round(sum(l.debit - l.credit), 2) from public.journal_lines l where l.company_id = c and l.account_id = v_cash), 2000.00,
                  '... so the drawer holds the 2,000 once');
   return next is((select late_cash from public.pos_shifts where id = (s ->> 'client_uuid')::uuid), 2000.00::numeric(20, 2), '... recorded on the shift');
+  -- m7: a drawer 'out' of 300 that reaches the closed shift: the expense is booked and the 300 is reversed into cash over/short
+  m := tests.pos_move(s, 'out', 300, tests.tr_k(r, 'exp'));
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('cash_movement', m));
+  perform tests.as_postgres();
+  return next is(tests.pos_st(o) || ':' || (select error_code from public.sync_issues where client_uuid = (m ->> 'client_uuid')::uuid and kind = 'review'),
+                 'posted:SHIFT_CLOSED', 'a late drawer movement: posted, reviewed SHIFT_CLOSED');
+  return next is(tests.sinv_lines((o -> 'results' -> 0 ->> 'late_cash_entry_id')::uuid), 'cash:D:300 cash_over_short:C:300', '... the 300 leaves cash over/short');
+  return next is((select round(sum(l.debit - l.credit), 2) from public.journal_lines l where l.company_id = c and l.account_id = v_cash), 2000.00,
+                 '... the drawer stays what was counted (the 300 had left before the count): expense booked, over/short +300');
   i := tests.pos_inv(r, 't1', 2, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 500)), 500, null, jsonb_build_object('shift_client_uuid', gen_random_uuid()));
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
   return next is(tests.pos_st(o) || ':' || tests.pos_rv(i), 'posted:SHIFT_UNKNOWN', 'a sale of a shift the server does not know: posted, reviewed SHIFT_UNKNOWN');
@@ -275,7 +312,7 @@ end $$;
 create or replace function tests.test_pos_fx_08_rate_and_tax()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.pos_new('pfx08@x.test'); c uuid := tests.tr_k(r, 'company'); v_usd uuid; v_tax uuid; i jsonb; o jsonb;
+  r jsonb := tests.pos_new('pfx08@x.test'); c uuid := tests.tr_k(r, 'company'); v_usd uuid; v_tax uuid; v_tax2 uuid; i jsonb; o jsonb;
 begin
   perform tests.as_user(tests.tr_k(r, 'user'));
   v_usd := (public.item_upsert(c, tests.inv_item('USD1', tests.tr_k(r, 'piece'), '{"kind":"service","price_currency":"USD"}'::jsonb)) ->> 'id')::uuid;
@@ -318,6 +355,29 @@ begin
   i := tests.pos_inv(r, 't1', 5, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, jsonb_build_object('tax_id', v_tax, 'tax_amount', 100, 'line_total', 1100))), 1100);
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
   return next is(tests.pos_st(o) || ':' || tests.pos_rv(i), 'posted:', 'the same tax as the server: no mismatch, no review');
+  -- round 1 (C): the reviewer's example: 1,000 + an exclusive 10 % tax declared as 9,000 on credit: no company tax explains it => TAX_UNEXPLAINED
+  i := tests.pos_inv(r, 't1', 8, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, jsonb_build_object('tax_id', v_tax, 'tax_amount', 9000, 'line_total', 10000))),
+                     10000, jsonb_build_array(jsonb_build_object('method', 'credit', 'amount', 10000, 'currency', 'SDG')), jsonb_build_object('customer_id', r ->> 'cc'));
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  return next is(o -> 'results' -> 0 ->> 'status' || ':' || (o -> 'results' -> 0 ->> 'error_code') || ':' || (o -> 'results' -> 0 -> 'error_detail' ->> 'expected_tax'),
+                 'rejected:TAX_UNEXPLAINED:100.00', 'a tax of 9,000 on 1,000 at 10 %: rejected TAX_UNEXPLAINED (expected 100)');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.journal_lines l join public.accounts a on a.id = l.account_id
+                   where l.company_id = c and a.system_key = 'tax_output' and l.credit = 9000), 0, '... no 9,000 of output tax is booked');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  return next is(public.sync_issue_resolve(c, (o -> 'results' -> 0 ->> 'issue_id')::uuid, 'discard', null, 'ضريبة خاطئة من الجهاز') ->> 'status', 'discarded',
+                 '... the resolver discards it with a reason');
+  -- a tax the device names that is inactive and not the item's: unexplained
+  perform tests.as_postgres();
+  insert into public.taxes (company_id, name_ar, rate, is_inclusive, is_active) values (c, 'قديمة 5', 5, false, false) returning id into v_tax2;
+  i := tests.pos_inv(r, 't1', 9, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, jsonb_build_object('tax_id', v_tax2, 'tax_amount', 50, 'line_total', 1050))), 1050);
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  return next is(o -> 'results' -> 0 ->> 'error_code', 'TAX_UNEXPLAINED', 'an inactive tax that is not the item''s: TAX_UNEXPLAINED');
+  -- m3: an SDG sale with no USD line and no dollar payment is never judged on the device rate
+  i := tests.pos_inv(r, 't1', 10, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, jsonb_build_object('tax_id', v_tax, 'tax_amount', 100, 'line_total', 1100))),
+                     1100, null, jsonb_build_object('rate_used', jsonb_build_object('USD', 1234)));
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  return next is(tests.pos_st(o) || ':' || tests.pos_rv(i), 'posted:', 'an SDG-only sale with an old device rate: no RATE_OUT_OF_RANGE');
   -- a line whose own arithmetic is wrong is still refused
   i := tests.pos_inv(r, 't1', 6, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 2, 500, '{"tax_amount": 0, "line_total": 900}'::jsonb)), 900);
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
@@ -514,4 +574,159 @@ begin
   for k in 1 .. 4 loop perform tests.pos_sync(r, 'cash_u', 't2', '{"docs": []}'::jsonb); end loop;
   e := tests.pos_serr(r, 'cash_u', 't2', '{"docs": []}'::jsonb);
   return next is(e ->> 'code', 'RATE_LIMITED', 'the 31st pos_sync of a terminal within the minute: RATE_LIMITED');
+end $$;
+
+-- ------------------------------------------------------------------ round 1 ruling B: a resolver retry judges as the ORIGINAL uploader
+create or replace function tests.test_pos_fx_14_retry_as_uploader()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('pfx14@x.test'); c uuid := tests.tr_k(r, 'company'); i jsonb; o jsonb; v_issue uuid; v_rev uuid;
+begin
+  -- a cashier's session uploads the manager's 50 % sale of an item stopped meanwhile: rejected, the issue keeps the cashier as uploader
+  perform tests.as_postgres();
+  update public.items set is_active = false where id = tests.tr_k(r, 'ci');
+  i := tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'ci'), 1, 1000, '{"discount": 500}'::jsonb)), 500, null,
+                     jsonb_build_object('cashier_member_id', r ->> 'mgr_m'));
+  v_issue := (tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i)) -> 'results' -> 0 ->> 'issue_id')::uuid;
+  perform tests.as_postgres();
+  return next is((select uploader_member_id from public.sync_issues where id = v_issue), tests.tr_k(r, 'cash_m'), 'the rejected issue stores the uploader');
+  update public.items set is_active = true where id = tests.tr_k(r, 'ci');
+  -- the owner (every right) retries: still judged as the cashier who uploaded it, so the discount is reviewed; the review is recorded as seen by the owner
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  o := public.sync_issue_resolve(c, v_issue, 'retry');
+  v_rev := (o ->> 'review_issue_id')::uuid;
+  return next is(o ->> 'status', 'resolved', 'the retry posts');
+  perform tests.as_postgres();
+  return next is((select new_data ->> 'approved_via' from audit.log where action = 'sales_invoice_post' and record_id = (i ->> 'client_uuid')::uuid), 'device_pin',
+                 '... never approved_via cashier: the resolver''s rights do not lift it');
+  return next is((select kind || ':' || error_code || ':' || status || ':' || resolved_by_member_id::text from public.sync_issues where id = v_rev),
+                 'review:DISCOUNT_DEVICE_APPROVED:resolved:' || (r ->> 'owner_m'), '... its review is recorded as resolved by the resolver');
+  return next ok(exists (select 1 from audit.log where action = 'sync_issue_resolve' and record_id = v_issue
+                           and new_data ->> 'resolver_member_id' = r ->> 'owner_m' and new_data ->> 'uploader_member_id' = r ->> 'cash_m'),
+                 '... the audit says who resolved and who uploaded');
+  -- m6: a CLIENT_UUID_CONFLICT issue cannot be retried
+  i := tests.pos_inv(r, 't1', 2, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 100)), 100);
+  perform tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  o := tests.pos_sync(r, 'cash_u', 't2', tests.pos_seq('invoice', i || jsonb_build_object('number', 'MAIN2-000001')));
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  return next is(tests.inv_err(format($q$select public.sync_issue_resolve(%L, %L, 'retry')$q$, c, (o -> 'results' -> 0 ->> 'issue_id')::uuid)) -> 'detail' -> 'errors',
+                 '[{"field":"action","code":"not_retryable"}]'::jsonb, 'a CLIENT_UUID_CONFLICT issue is not retryable');
+end $$;
+
+-- ------------------------------------------------------------------ round 1 ruling D: sales and movements of a shift that arrives later join it (a reinstall)
+create or replace function tests.test_pos_fx_15_reinstall_late_shift()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('pfx15@x.test'); c uuid := tests.tr_k(r, 'company'); s1 jsonb; s2 jsonb; o jsonb; v_open uuid; v_close uuid; k int;
+begin
+  -- S1 is open on the server; the reinstalled device opens S2 offline, sells 3 x 4,000 cash, takes 500 out, closes counting 50,000 + 12,000 - 500
+  s1 := tests.pos_shift(r, 't1', 1000);
+  perform tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('shift', s1));
+  s2 := tests.pos_shift(r, 't1', 50000);
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('shift', s2,
+         'invoice', tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 4000)), 4000, null, jsonb_build_object('shift_client_uuid', s2 ->> 'client_uuid')),
+         'invoice', tests.pos_inv(r, 't1', 2, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 4000)), 4000, null, jsonb_build_object('shift_client_uuid', s2 ->> 'client_uuid')),
+         'invoice', tests.pos_inv(r, 't1', 3, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 4000)), 4000, null, jsonb_build_object('shift_client_uuid', s2 ->> 'client_uuid')),
+         'cash_movement', tests.pos_move(s2, 'out', 500, tests.tr_k(r, 'exp')),
+         'shift_close', tests.pos_close(s2, 61500)));
+  return next is(tests.pos_st(o), 'rejected posted posted posted posted rejected', 'S2 open and close rejected (S1 still open); its sales and movement post');
+  v_open := (o -> 'results' -> 0 ->> 'issue_id')::uuid; v_close := (o -> 'results' -> 5 ->> 'issue_id')::uuid;
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.sales_invoices where pos_shift_client_uuid = (s2 ->> 'client_uuid')::uuid and shift_id is null), 3,
+                 '... the sales keep the device shift');
+  -- the manager closes S1 online, then retries the S2 open and the S2 close
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  perform public.pos_shift_close(c, (s1 ->> 'client_uuid')::uuid, 1000);
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  o := public.sync_issue_resolve(c, v_open, 'retry');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.sales_invoices where shift_id = (s2 ->> 'client_uuid')::uuid), 3, 'the S2 open attaches its 3 sales');
+  return next is((select count(*)::int from public.pos_cash_movements where shift_id = (s2 ->> 'client_uuid')::uuid), 1, '... and its movement');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  o := public.sync_issue_resolve(c, v_close, 'retry');
+  perform tests.as_postgres();
+  return next is((select expected_cash::text || ':' || counted_cash::text || ':' || coalesce(over_short_entry_id::text, 'none') from public.pos_shifts
+                   where id = (s2 ->> 'client_uuid')::uuid), '61500.00:61500.00:none', 'the S2 close expects its sales: no fictitious overage');
+end $$;
+
+-- ------------------------------------------------------------------ round 1 ruling E: a refund counts in ONE shift; Z of an open shift; m8
+create or replace function tests.test_pos_fx_16_refund_attribution()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('pfx16@x.test'); c uuid := tests.tr_k(r, 'company'); v_a uuid; v_b uuid; i jsonb; v_inv uuid; v_l uuid; o jsonb;
+begin
+  -- two shifts open on the branch drawer box at once: A (cashier, MAIN1, opened 2 h ago), B (manager, MAIN2, opened 1 h ago)
+  perform tests.as_user(tests.tr_k(r, 'cash_u'));
+  v_a := (public.pos_shift_open(c, tests.tr_k(r, 't1'), 1000) ->> 'id')::uuid;
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  v_b := (public.pos_shift_open(c, tests.tr_k(r, 't2'), 5000) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  update public.pos_shifts set opened_at = now() - interval '2 hours' where id = v_a;
+  update public.pos_shifts set opened_at = now() - interval '1 hour' where id = v_b;
+  i := tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 2, 2500)), 5000, null, jsonb_build_object('shift_client_uuid', v_a));
+  perform tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  v_inv := (i ->> 'client_uuid')::uuid;
+  perform tests.as_postgres();
+  v_l := (select id from public.sales_invoice_lines where invoice_id = v_inv);
+  -- a refund of 2,500 made by the owner (cashier of neither shift): the earliest opened shift, A
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.sales_return_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v_inv,
+            'lines', jsonb_build_array(jsonb_build_object('original_line_id', v_l, 'qty', 1)),
+            'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 2500, 'currency', 'SDG'))), null);
+  -- a refund of 2,500 made by the manager, B's cashier: B
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  perform public.sales_return_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v_inv,
+            'lines', jsonb_build_array(jsonb_build_object('original_line_id', v_l, 'qty', 1)),
+            'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 2500, 'currency', 'SDG'))), null);
+  -- m8: the X report of an open shift already expects what the close will
+  perform tests.as_user(tests.tr_k(r, 'cash_u'));
+  o := public.report_shift_z(c, v_a);
+  return next is(trim_scale((o ->> 'refund_cash')::numeric) || ':' || trim_scale((o ->> 'expected_cash')::numeric), '2500:3500', 'Z of open A: refund 2,500, expected 1,000 + 5,000 - 2,500');
+  perform tests.as_user(tests.tr_k(r, 'cash_u'));
+  o := public.pos_shift_close(c, v_a, 3500);
+  return next is(o ->> 'refund_cash' || ':' || (o ->> 'difference'), '2500.00:0.00', 'A counts only the refund attributed to it: exact');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  o := public.pos_shift_close(c, v_b, 2500);
+  return next is(o ->> 'refund_cash' || ':' || (o ->> 'difference'), '2500.00:0.00', 'B counts only the manager''s refund: exact, no fake overage');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.journal_entries where company_id = c and source_type = 'pos_shift'), 0, 'no over / short entry');
+  perform tests.as_user(tests.tr_k(r, 'cash_u'));
+  o := public.report_shift_z(c, v_a);
+  return next ok(o ? 'late_cash' and o ? 'net_difference' and (o ->> 'refund_cash')::numeric = 2500, 'the Z report shows refund_cash, late_cash, net_difference');
+end $$;
+
+-- ------------------------------------------------------------------ round 1 ruling F: an SDG invoice with a dollar payment is at rate 1, both engines
+create or replace function tests.test_pos_fx_17_sdg_rate_one()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('pfx17@x.test'); c uuid := tests.tr_k(r, 'company'); v_bo uuid; o jsonb; i jsonb; v_l uuid; v_tz text; d date;
+  v_pay jsonb := jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 47000, 'currency', 'SDG'), jsonb_build_object('method', 'cash_usd', 'amount', 20, 'currency', 'USD'));
+begin
+  -- the back office: 100,000 SDG paid 47,000 SDG + $20 at 2,650 (53,000)
+  v_bo := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(tests.tr_k(r, 'sv'), 1, 100000)), v_pay));
+  o := tests.sinv_post(r, 'user', v_bo);
+  return next is(trim_scale((o ->> 'exchange_rate')::numeric) || ':' || trim_scale((o ->> 'total_base')::numeric), '1:100000', 'back office: an SDG invoice is at rate 1, total_base = total');
+  perform tests.as_postgres();
+  return next is((select rate::text || ':' || amount_base::text from public.document_payments where document_id = v_bo and method = 'cash_usd'), '2650.00000000:53000.00',
+                 '... the dollar rate lives on the payment row');
+  -- the POS
+  i := tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 100000)), 100000, v_pay, jsonb_build_object('rate_used', jsonb_build_object('USD', 2650)));
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  perform tests.as_postgres();
+  return next is((select exchange_rate::text || ':' || total_base::text from public.sales_invoices where id = (i ->> 'client_uuid')::uuid), '1.00000000:100000.00',
+                 'POS: the same');
+  -- a return of the back-office invoice copies the invoice rate: total_base right too
+  v_l := (select id from public.sales_invoice_lines where invoice_id = v_bo);
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  o := public.sales_return_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v_bo,
+         'lines', jsonb_build_array(jsonb_build_object('original_line_id', v_l, 'qty', 1)),
+         'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 100000, 'currency', 'SDG'))), null);
+  return next is(trim_scale((o ->> 'exchange_rate')::numeric) || ':' || trim_scale((o ->> 'total_base')::numeric), '1:100000', 'its return: rate 1, total_base 100,000');
+  -- the readers (000007) sum total_base: the day shows 200,000 sold, 100,000 returned, not hundreds of millions
+  perform tests.as_postgres();
+  select timezone into v_tz from public.companies where id = c;
+  d := (now() at time zone v_tz)::date;
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  o := public.report_sales_summary(c, jsonb_build_object('from', d, 'to', d));
+  return next is(trim_scale((o -> 'totals' ->> 'sales')::numeric) || ':' || trim_scale((o -> 'totals' ->> 'returns')::numeric), '200000:100000', 'report_sales_summary: sales 200,000, returns 100,000');
 end $$;

@@ -34,7 +34,8 @@
 --  G. report_shift_z: the server's Z report of one POS shift (the device has its own offline): the shift's branch must be in the caller's
 --     scope and the caller its cashier or a holder of pos.use, sales.invoice.post or reports.profit.view; otherwise NOT_FOUND (a shift is not
 --     disclosed). expected_cash is the stored figure of a closed shift, else computed like the close (opening + SDG cash taken net of the
---     change of dollar payments + drawer in - out).
+--     change of dollar payments + drawer in - out - the cash refunds attributed to the shift, private.pos_shift_refunds). Also refund_cash, late_cash (cash
+--     of documents that reached the shift after its close) and net_difference = difference - late_cash (fix wave 2 round 1, m8).
 --  H. All four are VOLATILE security definer with statement_timeout 15s (rate rule rpc:report_*, invariant 13) and p_write = false.
 --     Filters: from / to 'YYYY-MM-DD' (to defaults to today, from to the first day of to's month); an unknown key =>
 --     {field:'filters', code:'unknown_key', key}; from > to => {field:'from', code:'after_to'}.
@@ -497,7 +498,7 @@ grant execute on function public.report_item_profitability(uuid, jsonb) to authe
 
 -- ================================================================ report_shift_z (decision G)
 -- {shift_id, branch_id, terminal_id, cashier_member_id, cashier_name, status, opened_at, closed_at, invoices, total,
---  by_method:[{method, currency, amount}], usd_received, opening, cash_in, cash_out, expected_cash, counted_cash, difference}
+--  by_method:[{method, currency, amount}], usd_received, opening, cash_in, cash_out, refund_cash, expected_cash, counted_cash, difference, late_cash, net_difference}
 create or replace function public.report_shift_z(p_company_id uuid, p_shift_id uuid)
 returns jsonb
 language plpgsql security definer set search_path = '' set statement_timeout = '15s'
@@ -513,6 +514,7 @@ declare
   v_in numeric;
   v_out numeric;
   v_expected numeric;
+  v_ref numeric;
 begin
   v_member := private.authorize(p_company_id, null, null, false);
   select * into v_s from public.pos_shifts s where s.company_id = p_company_id and s.id = p_shift_id;
@@ -535,7 +537,10 @@ begin
   select coalesce(sum(m.amount) filter (where m.kind = 'in'), 0), coalesce(sum(m.amount) filter (where m.kind = 'out'), 0)
     into v_in, v_out
     from public.pos_cash_movements m where m.company_id = p_company_id and m.shift_id = v_s.id;
-  v_expected := coalesce(v_s.expected_cash, v_s.opening_cash + v_cash + v_in - v_out);
+  -- the cash refunds attributed to this shift (fix wave 2 round 1, E: private.pos_shift_refunds; the close stores them in refund_cash): an open shift's X
+  -- report expects what its close will expect
+  v_ref := coalesce(v_s.refund_cash, private.pos_shift_refunds(p_company_id, v_s.id, clock_timestamp()));
+  v_expected := coalesce(v_s.expected_cash, v_s.opening_cash + v_cash + v_in - v_out - v_ref);
 
   return jsonb_build_object(
     'shift_id', v_s.id, 'branch_id', v_s.branch_id, 'terminal_id', v_s.terminal_id, 'cashier_member_id', v_s.cashier_member_id,
@@ -543,8 +548,11 @@ begin
                       where m.company_id = p_company_id and m.id = v_s.cashier_member_id),
     'status', v_s.status, 'opened_at', v_s.opened_at, 'closed_at', v_s.closed_at,
     'invoices', v_inv, 'total', v_total, 'by_method', v_by, 'usd_received', v_usd,
-    'opening', v_s.opening_cash, 'cash_in', v_in, 'cash_out', v_out, 'expected_cash', v_expected,
-    'counted_cash', v_s.counted_cash, 'difference', case when v_s.counted_cash is not null then v_s.counted_cash - v_expected end);
+    'opening', v_s.opening_cash, 'cash_in', v_in, 'cash_out', v_out, 'refund_cash', v_ref, 'expected_cash', v_expected,
+    'counted_cash', v_s.counted_cash, 'difference', case when v_s.counted_cash is not null then v_s.counted_cash - v_expected end,
+    -- late_cash: the cash of documents that reached the shift after its close (reversed out of cash over / short); net_difference = what over / short holds
+    'late_cash', v_s.late_cash,
+    'net_difference', case when v_s.counted_cash is not null then v_s.counted_cash - v_expected - v_s.late_cash end);
 end $mzz$;
 revoke execute on function public.report_shift_z(uuid, uuid) from public, anon;
 grant execute on function public.report_shift_z(uuid, uuid) to authenticated;
