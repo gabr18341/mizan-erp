@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { money } from "@/features/sales/components/format";
+import { errorMessage } from "@/lib/actions/error-message";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { StatementSend } from "@/features/sales/components/StatementSend";
 import { StatementView } from "@/features/sales/components/StatementView";
@@ -26,7 +27,7 @@ export default function StatementPage({ params, searchParams }: PageProps<"/[com
 
 async function Statement({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
-  const [t, shell] = await Promise.all([getTranslations("sales.statement"), getShell(companyId)]);
+  const [t, te, shell] = await Promise.all([getTranslations("sales.statement"), getTranslations("errors"), getShell(companyId)]);
   if (!shell?.can.customersView) return <NoPermission />;
   const [from, to] = [pick(sp.from), pick(sp.to)];
   const [customer, res] = await Promise.all([salesService.customer(companyId, id), salesService.statement(companyId, id, from, to)]);
@@ -41,7 +42,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
           <StatementSend phone={customer.phone} name={customer.name} total={money(String(res.data.closing_balance), customer.currency)} date={res.data.to} />
           <StatementView st={res.data} />
         </>
-      ) : <Alert tone="error">{res.code}</Alert>}
+      ) : <Alert tone="error">{errorMessage(te, res)}</Alert>}
     </Stack>
   );
 }

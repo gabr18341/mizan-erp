@@ -7,6 +7,7 @@ import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { REPORT_TABS, SalesReports } from "@/features/sales/components/SalesReports";
 import { salesService } from "@/features/sales/service";
 import type { SummaryGroup } from "@/types/sales";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
@@ -27,17 +28,18 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   if (!shell?.can.salesPost && !shell?.can.reports) return <NoPermission />;
   const profitAllowed = Boolean(shell.can.reports && shell.can.costView);
   const group = REPORT_TABS.find((g) => g === sp.group) ?? "day";
-  const range = { from: pick(sp.from), to: pick(sp.to) };
+  const branch = currentBranchId(sp, shell.branches); // R42: the shell's current branch narrows the report; none = the member's scope
+  const range = { from: pick(sp.from), to: pick(sp.to), ...(branch ? { branchIds: [branch] } : {}) };
   const [summary, profit] = await Promise.all([
     group === "profit" ? null : salesService.salesSummary(companyId, group as SummaryGroup, range),
     group === "profit" && profitAllowed ? salesService.itemProfitability(companyId, range) : null,
   ]);
   const base = `/${companyId}/sales/reports`;
-  const query = `${range.from ? `&from=${range.from}` : ""}${range.to ? `&to=${range.to}` : ""}`;
+  const query = `${range.from ? `&from=${range.from}` : ""}${range.to ? `&to=${range.to}` : ""}${branch ? `&branch=${branch}` : ""}`;
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} />
-      <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group }} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
+      <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group, ...(branch ? { branch } : {}) }} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
       <SalesReports base={base} active={group} query={query} profitAllowed={profitAllowed}
         summary={summary?.ok ? summary.data : null} profit={profit?.ok ? profit.data : null} />
     </Stack>

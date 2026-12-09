@@ -66,7 +66,7 @@ export function makeSalesService(repo: SalesRepo) {
   return {
     currentUserId: () => repo.currentUserId(),
 
-    dashboard: (companyId: string) => data<OwnerDashboard>(repo.dashboard(companyId)),
+    dashboard: (companyId: string, branchIds?: string[]) => data<OwnerDashboard>(repo.dashboard(companyId, filters({ branchIds }))),
     salesSummary: (companyId: string, group: SummaryGroup, range: ReportRange) =>
       repo.salesSummary(companyId, filters(range, { group_by: group })) as Res<unknown> as Res<SalesSummary>,
     itemProfitability: (companyId: string, range: ReportRange) =>

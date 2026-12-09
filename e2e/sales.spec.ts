@@ -109,6 +109,8 @@ test.describe("sales", () => {
     await expect(row).toContainText("10,000");
     await page.context().route("https://wa.me/**", (r) => r.fulfill({ body: "whatsapp" }));
     const [popup] = await Promise.all([page.waitForEvent("popup"), row.getByRole("button", { name: "تذكير واتساب" }).click()]);
+    // the window opens inside the click (empty) and gets the wa.me address once the link is ready (E4-I8)
+    await popup.waitForURL(/^https:\/\/wa\.me\//, { timeout: 20_000 });
     const wa = new URL(popup.url());
     expect(wa.host).toBe("wa.me");
     expect(wa.pathname).toMatch(/^\/2499\d{8}$/);

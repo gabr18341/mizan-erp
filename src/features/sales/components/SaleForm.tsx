@@ -19,6 +19,7 @@ import { Heading, Text } from "@/components/ui/text";
 import { useItemSearch } from "@/features/inventory/components/stock/doc-client";
 import { fetchLookup } from "@/features/inventory/components/lookup-client";
 import type { ActionResult } from "@/lib/actions/result";
+import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -199,7 +200,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       return true;
     }
     if (!res) {
-      setErrors({ ...NO_SALES_ERRORS, form: form.error ?? te("network") });
+      setErrors(NO_SALES_ERRORS); // the request failed: form.error says why (offline, or a page older than the server: reload)
       return false;
     }
     const d = (res.detail ?? {}) as { draftId?: string; context?: SaleApprovalNeed["context"]; errors?: Parameters<typeof applyListPrices>[1] };
@@ -266,7 +267,8 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     inFlight.current = true;
     setLocked(true);
     try {
-      const res = await postSaleDraftAction({ companyId, invoiceId: draftId, approval: tokens.current }).catch(() => undefined);
+      let stale = false;
+      const res = await postSaleDraftAction({ companyId, invoiceId: draftId, approval: tokens.current }).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
       if (res?.ok) {
         setNeed(null);
         settle(res, sentPayments);
@@ -274,7 +276,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       }
       inFlight.current = false;
       setLocked(false);
-      if (!res) return te("network");
+      if (!res) return te(stale ? "staleVersion" : "network");
       if (res.code === "INVALID_APPROVER") tokens.current = {};
       const next = (res.code === "APPROVAL_REQUIRED" || res.code === "CREDIT_LIMIT_EXCEEDED") ? (res.code === "CREDIT_LIMIT_EXCEEDED" ? "credit" : "discount") : null;
       if (next && next !== need.kind) {
@@ -315,6 +317,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={(lines.length > 0 || notes.trim() !== "" || draftId !== null) && !pending} messages={ui.leave} />
       {problem ? <Alert tone="error">{problem}</Alert> : null}
+      {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
       {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
       {notice ? <Alert tone="info">{notice}</Alert> : null}
       {draftId ? (

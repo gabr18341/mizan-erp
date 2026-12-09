@@ -45,3 +45,23 @@ describe("the return form (M-2 batches, refund without decimal.js)", () => {
     expect(refundTotal([line({ lineTotal: "100.00" })], [{ originalLineId: "l1", qty: "1" }])).toBe("33.33");
   });
 });
+
+describe("the collect form (E4-I6, S29)", () => {
+  it("offers a customer his own currency's boxes and pound boxes only", async () => {
+    const { collectBoxes } = await import("../components/collect-model");
+    const boxes = [
+      { id: "s", name: "s", kind: "cash" as const, currency: "SDG" as const, branchId: "b" },
+      { id: "u", name: "u", kind: "cash" as const, currency: "USD" as const, branchId: "b" },
+    ];
+    expect(collectBoxes(boxes, "SDG").map((b) => b.id)).toEqual(["s"]);
+    expect(collectBoxes(boxes, "USD").map((b) => b.id)).toEqual(["s", "u"]);
+  });
+
+  it("reads the exact amount of an S29 refusal so the form can offer it", async () => {
+    const { expectedAmount } = await import("../components/collect-model");
+    const { fail, ok } = await import("@/lib/actions/result");
+    expect(expectedAmount(fail("VALIDATION_FAILED", { errors: [{ field: "amount", code: "not_fully_allocated", expected: 299999.81, rule: "invoices_only" }] }))).toBe("299999.81");
+    expect(expectedAmount(fail("VALIDATION_FAILED", { errors: [{ field: "amount", code: "invalid" }] }))).toBeNull();
+    expect(expectedAmount(ok({}))).toBeNull();
+  });
+});

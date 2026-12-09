@@ -66,3 +66,13 @@ describe("renderTemplate", () => {
     expect(renderTemplate("{customer_name} {link}", { customer_name: "{link}", link: "L" })).toBe("{link} L");
   });
 });
+
+describe("phoneState (E4-I8: decide before creating a link)", () => {
+  it("no phone, an invalid phone and a good one", async () => {
+    const { phoneState } = await import("../whatsapp");
+    expect(phoneState(null)).toBe("missing");
+    expect(phoneState("  ")).toBe("missing");
+    expect(phoneState("12345")).toBe("invalid");
+    expect(phoneState("0912345678")).toBe("ok");
+  });
+});

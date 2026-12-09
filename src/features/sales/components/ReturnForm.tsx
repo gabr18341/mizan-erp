@@ -82,7 +82,7 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
       return;
     }
     if (isRequestConflict(res)) requestIds.reset();
-    setErrors(res ? salesErrorsOf(ts, te, res, { currency: inv.currency, shown: ["payments"] }) : { ...NO_SALES_ERRORS, form: form.error ?? te("network") });
+    setErrors(res ? salesErrorsOf(ts, te, res, { currency: inv.currency, shown: ["payments"] }) : NO_SALES_ERRORS); // a failed request: form.error says why
   }
 
   // a line error names the n-th line SENT; the refund is the one payment
@@ -96,6 +96,7 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
       <LeaveGuard when={picked.length > 0 && !form.pending && !sent} messages={ui.leave} />
       <Text>{t("intro")}</Text>
       {problem ? <Alert tone="error">{problem}</Alert> : null}
+      {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
       {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
       <DataTable label={t("title", { number: inv.number ?? "" })} rows={inv.lines} rowKey={(l) => l.id} editable gridFrom="md"
         rowError={(l) => lineError(l.id)} errorSummary={ui.tableErrors} columns={[

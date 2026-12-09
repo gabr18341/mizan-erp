@@ -41,3 +41,12 @@ const VARIABLE = /\{(customer_name|number|total|link)\}/g;
 export function renderTemplate(template: string, vars: TemplateVars): string {
   return template.replace(VARIABLE, (_, key: keyof TemplateVars) => vars[key] ?? "");
 }
+
+/**
+ * Whether a document can be sent to this customer by WhatsApp, decided BEFORE anything is created (E4-I8): no phone, or a phone that is
+ * not a Sudanese mobile number, disables the button with the reason (no share link is made for nothing).
+ */
+export function phoneState(phone: string | null | undefined): "ok" | "missing" | "invalid" {
+  if (phone == null || phone.trim() === "") return "missing";
+  return normalizeSudanPhone(phone) ? "ok" : "invalid";
+}

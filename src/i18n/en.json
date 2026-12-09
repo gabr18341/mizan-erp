@@ -481,7 +481,8 @@
     },
     "periodClosedOn": "The accounting period of {date} is closed — ask the accountant to open it, or pick another date",
     "periodClosedDate": "The accounting period of {date} is closed — ask the accountant to open it",
-    "dateClock": "Today's date is before the document's date — check the clock or time zone, then try again"
+    "dateClock": "Today's date is before the document's date — check the clock or time zone, then try again",
+    "staleVersion": "The app was updated after you opened this page — reload the page, then try again."
   },
   "fields": {
     "email": "Email",
@@ -2954,7 +2955,9 @@
       "statementText": "Hello {customer_name}, your balance with us as of {date}: {total}.",
       "langLabel": "Link language",
       "langAr": "Arabic",
-      "langBoth": "Arabic and English"
+      "langBoth": "Arabic and English",
+      "noPhone": "This customer has no phone number — add it to the customer to send by WhatsApp.",
+      "openWhatsapp": "The browser blocked a new window — tap here to open WhatsApp"
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -2979,7 +2982,7 @@
     },
     "collect": {
       "title": "Collect from a customer",
-      "intro": "The amount settles the oldest invoices first.",
+      "intro": "The amount goes to the oldest invoices first, or stays on the customer's account.",
       "customer": "Customer",
       "box": "Cash box or bank",
       "amount": "Amount",
@@ -2987,7 +2990,12 @@
       "submit": "Record the payment",
       "done": "Payment {number} recorded.",
       "owes": "owes {amount}",
-      "noCustomers": "No customer owes anything."
+      "noCustomers": "No customer owes anything.",
+      "invoicesOnly": "A dollar customer paying in pounds: only an amount that settles his dollar invoices is accepted, nothing stays on his account.",
+      "modeLabel": "What does the amount go to?",
+      "modeInvoices": "His invoices, oldest first",
+      "modeAccount": "On account (not set against an invoice)",
+      "useExpected": "Use the exact amount {amount}"
     },
     "debts": {
       "title": "Debts",
