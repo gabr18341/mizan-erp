@@ -452,7 +452,7 @@ begin
   return next is(jsonb_array_length(v), 1, 'the owner reads the open row of his invoice');
   return next is(array[(v -> 0 ->> 'balance_due')::numeric, (v -> 0 ->> 'allocated')::numeric, (v -> 0 ->> 'open_amount')::numeric], array[100, 0, 100]::numeric[],
                  '... balance_due 100, allocated 0, open 100');
-  perform tests.rcp_post(r, 'user', tests.rcp_pl(r, n, 40));
+  perform tests.rcp_post(r, 'user', tests.rcp_pl(r, n, 40, jsonb_build_object('allocations', jsonb_build_array(jsonb_build_object('invoice_id', a, 'amount', 40)))));
   v := tests.rcp_open_row(r, 'user', a);
   return next is(array[(v -> 0 ->> 'balance_due')::numeric, (v -> 0 ->> 'allocated')::numeric, (v -> 0 ->> 'open_amount')::numeric], array[100, 40, 60]::numeric[],
                  'after a receipt of 40: balance_due stays 100 (frozen), allocated 40, open_amount 60');
