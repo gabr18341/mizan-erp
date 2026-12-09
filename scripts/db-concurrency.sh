@@ -73,6 +73,10 @@
 #      save vs the stop of its warehouse in both orders (open_documents / inactive), (e) branch scope on the locked row: the owner moves a B2 draft to MAIN
 #      while the B2 manager posts it, both orders (BRANCH_OUT_OF_SCOPE / DOCUMENT_NOT_DRAFT).
 #  23. (T004 Task 4) customer receipts: two receipts naming one invoice (exceeds_open), two naming none (never over-allocated), one request id twice, a receipt vs the cancel of its invoice in both orders.
+#  24. (T004 fix wave 2, E2-I1 / E2-I8) the POS upload: (a) one batch sent by two sessions at once (a resend while the first request still runs): the advisory
+#      lock on the client_uuid makes the second wait, then answer 'duplicate' with the posted id; one invoice, no sync_issue; (b) two terminals uploading
+#      [P1, P2] and [P2, P1] with every invoice insert paused by a fixture trigger (a real interleaving that deadlocks without the batch's up-front item lock):
+#      both batches post, nothing deadlocks.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1827,3 +1831,63 @@ tr_one_wins not_open "23d cancel first"
   || fail "23: the customer's ledger equals posted invoices minus posted receipts (ledger $(rc_bal))"
 sr_ties "23"
 echo "ok - 23: customer receipts from two sessions: two receipts naming one invoice (one exceeds_open, allocated exactly once), two with no invoice (both succeed, the second on account, never over-allocated), one request id twice (one receipt, one replay), a receipt vs the cancel of its invoice in both orders (has_settlements / not_open); the customer's ledger equals invoices minus receipts"
+
+# ---------------------------------------------------------------- 24. (T004 fix wave 2) the POS upload from two sessions
+"${P[@]}" <<'SQL' || fail "24 fixture"
+do $$
+declare v_c uuid; v_b uuid; v_w uuid; v_u uuid; v_o uuid; v_t1 uuid; v_t2 uuid; v_m uuid; i int; v_i uuid;
+begin
+  select company, b, w, u, owner into v_c, v_b, v_w, v_u, v_o from public.zz_tr;
+  update public.warehouses set is_default_sales = (id = v_w) where company_id = v_c and branch_id = v_b and kind = 'normal';
+  insert into public.pos_terminals (company_id, branch_id, code, name, status, approved_at) values (v_c, v_b, 'CT1', 'c1', 'active', now() - interval '1 day') returning id into v_t1;
+  insert into public.pos_terminals (company_id, branch_id, code, name, status, approved_at) values (v_c, v_b, 'CT2', 'c2', 'active', now() - interval '1 day') returning id into v_t2;
+  select id into v_m from public.company_members where company_id = v_c and user_id = v_o;
+  for i in 1..2 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'PS' || i, 'PS' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+    perform private.apply_stock_move(v_c, v_b, v_w, v_i, null, 100, 5, 'purchase_receipt', 'fixture', gen_random_uuid(), null, now());
+  end loop;
+  drop table if exists public.zz_pos;
+  create table public.zz_pos (t1 uuid, t2 uuid, m uuid, p1 uuid, p2 uuid);
+  insert into public.zz_pos values (v_t1, v_t2, v_m, (select id from public.items where company_id = v_c and code = 'PS1'), (select id from public.items where company_id = v_c and code = 'PS2'));
+  drop trigger if exists zz_pause_si on public.sales_invoices;
+  create trigger zz_pause_si before insert on public.sales_invoices for each row execute function public.zz_pause();
+end $$;
+SQL
+read -r PT1 PT2 PM PP1 PP2 < <("${P[@]}" -F ' ' -c "select t1, t2, m, p1, p2 from public.zz_pos")
+pos_inv() { # terminal code, number, client uuid, item -> one invoice document (1 x 10 SDG cash)
+  echo "jsonb_build_object('kind','invoice','seq',$2,'payload',jsonb_build_object('client_uuid','$3','number','$1-'||lpad('$2',6,'0'),'cashier_member_id','$PM','client_created_at',now(),'customer_id',null,'currency','SDG','lines',jsonb_build_array(jsonb_build_object('item_id','$4','qty',1,'unit_price',10)),'totals',jsonb_build_object('total',10),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',10,'currency','SDG'))))"
+}
+pos_call() { # terminal, docs..., [pause] -> a session's statement
+  echo "public.pos_sync('$TC', '$1', jsonb_build_object('docs', jsonb_build_array($2)))"
+}
+pos_inv_n() { "${P[@]}" -c "select count(*) from public.sales_invoices where company_id = '$TC' and id = '$1' and status = 'posted'"; }
+# 24a. the same batch from two sessions: the first holds the document (paused in its insert), the second waits and answers duplicate
+U1=$(cat /proc/sys/kernel/random/uuid)
+B="$(pos_call $PT1 "$(pos_inv CT1 1 $U1 $PP1)")"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "begin; set local zz.pause = '1'; $TCLAIMS select $B::text; commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $TCLAIMS select $B::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "24a: both sessions must succeed: $(cat "$T"/t*.err)"
+grep -q '"status": "posted"' "$T/t1.out" && grep -q '"status": "duplicate"' "$T/t2.out" && grep -q "\"id\": \"$U1\"" "$T/t2.out" \
+  || fail "24a: the first posts, the second answers duplicate with the posted id: $(cat "$T"/t*.out)"
+[ "$(pos_inv_n $U1)" = "1" ] && [ "$("${P[@]}" -c "select count(*) from public.sync_issues where company_id = '$TC' and client_uuid = '$U1'")" = "0" ] \
+  || fail "24a: one invoice and no sync_issue (invoices $(pos_inv_n $U1))"
+echo "ok - 24a: one POS batch sent by two sessions at once: the second waits on the document's advisory lock and answers duplicate with the posted id; one invoice, no false sync_issue"
+# 24b. two terminals, items in opposite orders, every invoice insert paused 1.5 s (without the up-front lock: S1 holds P1 and wants P2 while S2 holds P2 and wants P1)
+U2=$(cat /proc/sys/kernel/random/uuid); U3=$(cat /proc/sys/kernel/random/uuid); U4=$(cat /proc/sys/kernel/random/uuid); U5=$(cat /proc/sys/kernel/random/uuid)
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "begin; set local zz.pause = '1'; $TCLAIMS select $(pos_call $PT1 "$(pos_inv CT1 2 $U2 $PP1), $(pos_inv CT1 3 $U3 $PP2)")::text; commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; set local zz.pause = '1'; $TCLAIMS select $(pos_call $PT2 "$(pos_inv CT2 1 $U4 $PP2), $(pos_inv CT2 2 $U5 $PP1)")::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "24b: both batches must commit (no deadlock): $(cat "$T"/t*.err)"
+[ "$(( $(pos_inv_n $U2) + $(pos_inv_n $U3) + $(pos_inv_n $U4) + $(pos_inv_n $U5) ))" = "4" ] || fail "24b: the four invoices are posted once each"
+bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                     except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+[ "$bad" = "0" ] || fail "24b: balance != sum(moves)"
+"${P[@]}" -c "drop trigger if exists zz_pause_si on public.sales_invoices" >/dev/null
+echo "ok - 24b: two terminals upload [P1, P2] and [P2, P1] with every invoice paused: the batch's up-front ascending item lock queues them, both post, no deadlock"
