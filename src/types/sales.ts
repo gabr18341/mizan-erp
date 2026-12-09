@@ -10,7 +10,7 @@ export type OwnerDashboard = {
   invoices_today?: number;
   branch_sales?: { branch_id: string; name: string; today: number; month: number }[];
   recent?: { kind: "sales_invoice" | "sales_return" | "receipt"; id: string; number: string; at: string; party: string; amount: number; currency: Currency }[];
-  receivables?: { currency: Currency; balance: number; overdue: number; customers: number }[];
+  receivables?: { currency: Currency; balance: number; not_due: number; overdue: number; customers: number }[];
   net_profit_month?: number;
   profit_month?: { revenue: number; expense: number; net_income: number };
   cash_balances?: { total: number; boxes: { cash_account_id: string; name: string; kind: "cash" | "bank"; currency: Currency; branch_name: string; balance: number; currency_balance?: number }[] };
@@ -42,8 +42,9 @@ export type ItemProfitability = {
 export type ArAging = {
   as_of: string;
   branch_scoped: boolean;
-  rows: { customer_id: string; code: string; name: string; currency: Currency; balance: number; d0_30: number; d31_60: number; d61_90: number; d90_plus: number; overdue: number; credit: number }[];
-  totals: { currency: Currency; customers: number; balance: number; overdue: number }[];
+  /** Buckets by days PAST DUE (wave 1): not_due (not yet due), d0_30 = 1–30, d31_60, d61_90, d90_plus = 91+; overdue = the four past-due buckets. */
+  rows: { customer_id: string; code: string; name: string; currency: Currency; balance: number; not_due: number; d0_30: number; d31_60: number; d61_90: number; d90_plus: number; overdue: number; credit: number }[];
+  totals: { currency: Currency; customers: number; balance: number; not_due: number; overdue: number }[];
   truncated: boolean;
 };
 
@@ -61,18 +62,33 @@ export type CustomerStatement = {
   branch_scoped: boolean;
 };
 
+/** A tax as the sale form computes it (the item's tax, S22). */
+export type SaleTax = { id: string; rate: string; inclusive: boolean; active: boolean };
+/** A price list as the sale form needs it: which one prices the chosen customer (S21). */
+export type SalePriceList = { id: string; isDefault: boolean; isActive: boolean };
+/** Who may approve on a branch (a hint from role defaults; the RPC decides). */
+export type SaleApprover = { memberId: string; email: string | null; role: string };
+
 export type CustomerRow = { id: string; code: string; name: string; phone: string | null; currency: Currency; isCash: boolean; priceListId: string | null };
-export type WarehouseRef = { id: string; code: string; name: string; branchId: string };
+export type WarehouseRef = { id: string; code: string; name: string; branchId: string; isDefaultSales?: boolean };
 export type CashBoxRef = { id: string; name: string; kind: "cash" | "bank"; currency: Currency; branchId: string };
 
+/**
+ * `openAmount` is what is still owed, from public.sales_invoice_open (balance_due minus the posted receipts' allocations); null when the
+ * reader may not read the allocations (the screen then says it cannot show it). Never the frozen balance_due.
+ */
 export type InvoiceListRow = {
   id: string; number: string | null; date: string | null; status: "draft" | "posted" | "cancelled"; customerId: string; customerName: string;
-  currency: Currency; total: string; balanceDue: string; origin: "backoffice" | "pos";
+  currency: Currency; total: string; openAmount: string | null; origin: "backoffice" | "pos";
 };
 
+/** A batch a sold line left from (base units). */
+export type InvoiceLineBatch = { batchId: string; baseQty: string; batchNo: string | null; expiry: string | null };
+
+/** paidAmount and balanceDue are the FROZEN figures of the sale (paid at the sale / sold on credit); allocated = collected later (null = not readable). */
 export type InvoiceDetail = InvoiceListRow & {
-  branchId: string; customerPhone: string | null; paidAmount: string; dueDate: string | null; notes: string | null;
-  lines: { id: string; lineNo: number; itemName: string; qty: string; unitPrice: string; lineTotal: string }[];
+  branchId: string; warehouseId: string; customerPhone: string | null; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
+  lines: { id: string; lineNo: number; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[] }[];
   payments: { method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
 };
 
@@ -80,9 +96,13 @@ export type InvoiceDetail = InvoiceListRow & {
 export type SaleInput = {
   companyId: string;
   requestId: string;
+  /** the draft an earlier refused attempt left: saved again (replaced) instead of a new one, so a retry leaves no hidden draft (E4-I4) */
+  draftId?: string;
   warehouseId: string;
   customerId?: string;
   notes?: string;
+  /** the invoice discount (an amount, up to 2 decimals) */
+  discount?: string;
   lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId?: string; reference?: string; attachmentPath?: string }[];
 };

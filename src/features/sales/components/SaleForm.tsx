@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -17,31 +17,55 @@ import { CellInput, Select, TextInput } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
 import { useItemSearch } from "@/features/inventory/components/stock/doc-client";
+import { fetchLookup } from "@/features/inventory/components/lookup-client";
+import type { ActionResult } from "@/lib/actions/result";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
-import type { CashBoxRef, CustomerRow, PaymentMethod, WarehouseRef } from "@/types/sales";
-import { confirmSaleAction, uploadPaymentAttachmentAction } from "../actions";
+import type { CashBoxRef, CustomerRow, PaymentMethod, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
+import { cancelSaleDraftAction, confirmSaleAction, postSaleDraftAction, uploadPaymentAttachmentAction } from "../actions";
 import { ATTACHMENT_TYPES } from "../attachment";
 import { money } from "./format";
-import { addLine, boxesFor, isZeroAmount, lineTotal, paymentAmounts, remaining, saleTotal } from "./sale-model";
-import type { SaleLine, SalePayment } from "./sale-model";
+import { SaleApproval } from "./SaleApproval";
+import type { SaleApprovalNeed } from "./SaleApproval";
+import {
+  addLine, applyListPrices, boxesFor, customerListId, isZeroAmount, paymentAmounts, rebox, remaining, saleFigures, unitPrice,
+} from "./sale-model";
+import type { SaleLine, SalePayment, TaxRef } from "./sale-model";
+import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
+import type { SalesErrors } from "./sales-errors";
 
 const METHODS: PaymentMethod[] = ["cash", "bank", "credit", "cash_usd"];
+/** The fields this form marks itself; any other refusal is said in the banner. */
+const SHOWN = ["discount", "customer_id", "warehouse_id", "payments"] as const;
 let seq = 0;
 const nextKey = () => `k${++seq}`;
+type Tokens = { discount_token?: string; credit_token?: string };
+type Saved = { id: string; number: string | null };
 
 /**
- * The back-office sales invoice (PRD 04 §4): warehouse, customer, items (search or scan), several payments (cash, Bankak with its
- * transaction number and receipt image, credit, dollars) and ONE «اعتمد البيع» that saves and posts. A second press while the first is
- * in flight is ignored, and the request id makes a retry find the same invoice: one sale, never two.
+ * The back-office sales invoice (PRD 04 §4): warehouse, customer, items (search or scan), an invoice discount, several payments (cash,
+ * Bankak with its transaction number and receipt image, credit, dollars) and ONE «اعتمد البيع» that saves and posts.
+ * - The total is the SERVER's (E4-C1): prices from the customer's price list (S21, re-read when the customer changes), the item's tax
+ *   (S22), the invoice discount spread like the server; a line the form cannot price (no list price, no dollar rate) is marked and the
+ *   sale is not sent.
+ * - A refusal leaves ONE draft: the next press saves that same draft again (E4-I4); «ألغِ المسودة» cancels it for a member who may.
+ * - A discount above the branch limit or a credit over the limit opens the manager's PIN (approval_request_v2) and posts the same draft
+ *   with the token (E4-I1); the server's codes are said on their field, line or payment (E4-I2); warnings go to the invoice page (I3).
+ * A second press while the first is in flight is ignored, and the request id makes a retry find the same invoice: one sale, never two.
  */
-export function SaleForm({ companyId, warehouses, customers, boxes }: {
-  companyId: string; warehouses: WarehouseRef[]; customers: CustomerRow[]; boxes: CashBoxRef[];
+export function SaleForm({ companyId, warehouses, customers, boxes, taxes, priceLists, initialWarehouseId, canCancelDraft }: {
+  companyId: string; warehouses: WarehouseRef[]; customers: CustomerRow[]; boxes: CashBoxRef[]; taxes: SaleTax[]; priceLists: SalePriceList[];
+  /** the warehouse a new invoice starts in (R42/O36: the current branch's sales warehouse; with «all branches» the main branch's) */
+  initialWarehouseId: string;
+  /** sales.invoice.cancel: may cancel the draft a refused sale left */
+  canCancelDraft: boolean;
 }) {
   const t = useTranslations("sales.sale");
   const tm = useTranslations("sales.methods");
+  const ts = useTranslations("sales.errors");
+  const te = useTranslations("errors");
   const ui = useUiMessages();
   const router = useRouter();
   const form = useActionForm(confirmSaleAction);
@@ -50,16 +74,28 @@ export function SaleForm({ companyId, warehouses, customers, boxes }: {
   const [locked, setLocked] = useState(false);
   const pickerInput = useRef<HTMLInputElement>(null);
   const sdgCustomers = customers.filter((c) => c.currency === "SDG");
-  const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id ?? "");
+  const [warehouseId, setWarehouseId] = useState(warehouses.some((w) => w.id === initialWarehouseId) ? initialWarehouseId : warehouses[0]?.id ?? "");
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
   const [customerId, setCustomerId] = useState(sdgCustomers.find((c) => c.isCash)?.id ?? sdgCustomers[0]?.id ?? "");
+  const customer = sdgCustomers.find((c) => c.id === customerId);
+  const listId = customerListId(customer?.priceListId, priceLists) ?? undefined;
   const [lines, setLines] = useState<SaleLine[]>([]);
   const [payments, setPayments] = useState<SalePayment[]>(() => [newPayment("cash", true)]);
+  const [discount, setDiscount] = useState("");
   const [notes, setNotes] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [errors, setErrors] = useState<SalesErrors>(NO_SALES_ERRORS);
+  /** the payments as sent with the last refusal (a payment error names the n-th payment SENT) */
+  const [sentPayments, setSentPayments] = useState<string[]>([]);
+  const [repricing, setRepricing] = useState(false);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [need, setNeed] = useState<SaleApprovalNeed | null>(null);
+  const tokens = useRef<Tokens>({});
   const [uploading, setUploading] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const search = useItemSearch(companyId, branchId);
+  const search = useItemSearch(companyId, branchId, listId);
+  const taxMap = useMemo(() => Object.fromEntries(taxes.map((x) => [x.id, { rate: x.rate, inclusive: x.inclusive, active: x.active } satisfies TaxRef])), [taxes]);
 
   function newPayment(method: PaymentMethod, auto = false): SalePayment {
     return { key: nextKey(), method, amount: "", auto, cashAccountId: boxesFor(method, boxes, branchId)[0]?.id ?? "", reference: "", attachmentPath: null };
@@ -67,20 +103,66 @@ export function SaleForm({ companyId, warehouses, customers, boxes }: {
 
   if (warehouses.length === 0) return <Alert tone="warning">{t("noWarehouse")}</Alert>;
 
-  const total = saleTotal(lines);
+  const figures = saleFigures(lines, { discount, taxes: taxMap });
+  const total = figures.total;
   const amounts = paymentAmounts(payments, total);
   const left = remaining(payments, total);
-  const customer = sdgCustomers.find((c) => c.id === customerId);
+  const itemName = (id: string) => lines.find((l) => l.itemId === id)?.name;
+
+  /** Any edit makes the server's last answer stale: its marks go (the draft stays, to be saved again). */
+  function edited() {
+    setErrors(NO_SALES_ERRORS);
+    setProblem(null);
+  }
 
   function pick(item: LookupItem | null) {
     if (!item) return;
     const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => u.factor === "1") ?? item.units[0];
     if (!unit) return;
-    setLines((ls) => addLine(ls, { itemId: item.id, itemUnitId: unit.itemUnitId, name: item.nameAr, unitName: unit.nameAr, price: unit.price?.amount == null ? null : String(unit.price.amount) }, nextKey()));
+    const p = unitPrice(unit.price ? { amount: unit.price.amount, currency: unit.price.currency } : null);
+    edited();
+    setLines((ls) => addLine(ls, { itemId: item.id, itemUnitId: unit.itemUnitId, name: item.nameAr, unitName: unit.nameAr, code: item.code, taxId: item.taxId ?? null, ...p }, nextKey()));
     search.setQuery("");
   }
 
+  /** The customer changed: his price list may differ, so every line is priced again from it (S21) and the user is told what changed. */
+  async function chooseCustomer(id: string) {
+    edited();
+    setCustomerId(id);
+    const next = customerListId(sdgCustomers.find((c) => c.id === id)?.priceListId, priceLists) ?? undefined;
+    if (next === listId || lines.length === 0 || !branchId) return;
+    setRepricing(true);
+    try {
+      const found = new Map<string, LookupItem>();
+      for (const code of [...new Set(lines.map((l) => l.code).filter((c): c is string => !!c))]) {
+        const r = await fetchLookup(companyId, code, { branchId, listId: next });
+        if (!r.ok) throw new Error("lookup");
+        for (const it of r.data.items) found.set(it.id, it);
+      }
+      const priced = (l: SaleLine) => {
+        const unit = found.get(l.itemId)?.units.find((u) => u.itemUnitId === l.itemUnitId);
+        return unitPrice(unit?.price ? { amount: unit.price.amount, currency: unit.price.currency } : null);
+      };
+      const changed = lines.filter((l) => { const p = priced(l); return p.price !== l.price || p.priceIssue !== (l.priceIssue ?? null); }).length;
+      setLines((ls) => ls.map((l) => (found.has(l.itemId) ? { ...l, ...priced(l) } : l)));
+      setNotice(changed > 0 ? t("repriced", { count: changed }) : null);
+    } catch {
+      setNotice(t("repriceFailed"));
+    } finally {
+      setRepricing(false);
+    }
+  }
+
+  function chooseWarehouse(id: string) {
+    edited();
+    const nextBranch = warehouses.find((w) => w.id === id)?.branchId ?? null;
+    setWarehouseId(id);
+    setLines([]); // branch prices and stock belong to the warehouse's branch
+    setPayments((ps) => rebox(ps, boxes, nextBranch)); // a box of the old branch is refused (cash_account_branch)
+  }
+
   function setPayment(key: string, patch: Partial<SalePayment>) {
+    edited();
     setPayments((ps) => ps.map((p) => {
       if (p.key !== key) return p;
       const next = { ...p, ...patch };
@@ -107,55 +189,148 @@ export function SaleForm({ companyId, warehouses, customers, boxes }: {
     }
   }
 
+  /** The answer of a save-and-post or of a post with approvals: success = the invoice page (with its warnings); else say why, keep the draft. */
+  function settle(res: ActionResult<Saved> | undefined, sent: string[]): boolean {
+    if (res?.ok) {
+      requestIds.reset();
+      tokens.current = {};
+      const codes = [...new Set(res.warnings.map((w) => w.code).filter((c) => /^[A-Z_]{3,40}$/.test(c)))];
+      router.push(`/${companyId}/sales/invoices/${res.data.id}?saved=1${codes.length ? `&warn=${codes.join(".")}` : ""}`);
+      return true;
+    }
+    if (!res) {
+      setErrors({ ...NO_SALES_ERRORS, form: form.error ?? te("network") });
+      return false;
+    }
+    const d = (res.detail ?? {}) as { draftId?: string; context?: SaleApprovalNeed["context"]; errors?: Parameters<typeof applyListPrices>[1] };
+    if (typeof d.draftId === "string") setDraftId(d.draftId);
+    if (isRequestConflict(res)) {
+      requestIds.reset();
+      setErrors({ ...NO_SALES_ERRORS, form: t("requestConflict") });
+      return false;
+    }
+    const mapped = salesErrorsOf(ts, te, res, { shown: SHOWN, itemName });
+    setSentPayments(sent);
+    if ((res.code === "APPROVAL_REQUIRED" || res.code === "CREDIT_LIMIT_EXCEEDED") && d.context?.type === "sales_invoice") {
+      setNeed({ kind: res.code === "CREDIT_LIMIT_EXCEEDED" ? "credit" : "discount", context: d.context, why: mapped.form ?? "" });
+    }
+    // a price the list no longer has (the dollar rate moved, the list changed): take the server's list price and let the user look again
+    const repriced = applyListPrices(lines, d.errors ?? []);
+    if (repriced.changed > 0) {
+      setLines(repriced.lines);
+      setNotice(t("listPricesApplied", { count: repriced.changed }));
+    }
+    setErrors(mapped);
+    return false;
+  }
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (inFlight.current) return; // a double click: the first press is already on its way
+    if (inFlight.current || repricing) return; // a double click: the first press is already on its way
     setProblem(null);
+    setNotice(null);
     if (lines.length === 0) return setProblem(t("needLines"));
+    if (Object.keys(figures.problems.line).length > 0) return setProblem(t("fixLines"));
+    if (figures.problems.discount) return setProblem(ts(`discount.${figures.problems.discount}`));
     if (payments.some((p) => p.method === "credit") && (!customer || customer.isCash)) return setProblem(t("creditNeedsCustomer"));
     if (!isZeroAmount(left)) return setProblem(t("sumMismatch"));
+    const kept = payments.map((p, i) => ({ p, amount: amounts[i] })).filter((x) => Number(x.amount) > 0);
     const body = {
-      companyId, warehouseId, customerId: customerId || undefined, notes: notes.trim() || undefined,
+      companyId, warehouseId, customerId: customerId || undefined, notes: notes.trim() || undefined, discount: discount.trim() || undefined,
+      draftId: draftId ?? undefined,
       lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "" })),
-      payments: payments.map((p, i) => ({
-        method: p.method, amount: amounts[i],
+      payments: kept.map(({ p, amount }) => ({
+        method: p.method, amount,
         ...(p.method !== "credit" && p.cashAccountId ? { cashAccountId: p.cashAccountId } : {}),
         ...(p.method === "bank" && p.reference.trim() ? { reference: p.reference.trim() } : {}),
         ...(p.method === "bank" && p.attachmentPath ? { attachmentPath: p.attachmentPath } : {}),
-      })).filter((p) => Number(p.amount) > 0),
+      })),
     };
     inFlight.current = true;
     setLocked(true);
+    tokens.current = {}; // a new save makes a new version of the draft: an earlier approval no longer fits it
     try {
       const res = await form.submit({ ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
-      if (res?.ok) {
-        requestIds.reset();
-        router.push(`/${companyId}/sales/invoices/${res.data.id}?saved=1`);
-        return; // keep the button blocked while the page changes
-      }
-      if (isRequestConflict(res)) requestIds.reset();
+      if (settle(res, kept.map((x) => x.p.key))) return; // keep the button blocked while the page changes
     } catch {
-      // the error shows through form.error
+      setErrors({ ...NO_SALES_ERRORS, form: te("network") });
     }
     inFlight.current = false;
     setLocked(false);
   }
 
+  /** The PIN dialog gave a token: post the SAME draft with every token gathered so far (a discount and a credit may both be needed). */
+  async function postApproved(token: string): Promise<string | null> {
+    if (!need || !draftId) return te("UNKNOWN");
+    tokens.current = { ...tokens.current, [need.kind === "credit" ? "credit_token" : "discount_token"]: token };
+    inFlight.current = true;
+    setLocked(true);
+    try {
+      const res = await postSaleDraftAction({ companyId, invoiceId: draftId, approval: tokens.current }).catch(() => undefined);
+      if (res?.ok) {
+        setNeed(null);
+        settle(res, sentPayments);
+        return null;
+      }
+      inFlight.current = false;
+      setLocked(false);
+      if (!res) return te("network");
+      if (res.code === "INVALID_APPROVER") tokens.current = {};
+      const next = (res.code === "APPROVAL_REQUIRED" || res.code === "CREDIT_LIMIT_EXCEEDED") ? (res.code === "CREDIT_LIMIT_EXCEEDED" ? "credit" : "discount") : null;
+      if (next && next !== need.kind) {
+        setNeed(null); // the other need: its own dialog, its own approver list
+        settle(res, sentPayments);
+        return null;
+      }
+      return salesErrorsOf(ts, te, res, { shown: SHOWN, itemName }).form;
+    } catch {
+      inFlight.current = false;
+      setLocked(false);
+      return te("network");
+    }
+  }
+
+  async function discardDraft() {
+    if (!draftId) return;
+    const res = await cancelSaleDraftAction({ companyId, invoiceId: draftId }).catch(() => undefined);
+    if (res?.ok || (res && res.code === "DOCUMENT_NOT_DRAFT")) {
+      setDraftId(null);
+      requestIds.reset();
+      setNotice(t("draftDiscarded"));
+    } else setErrors({ ...NO_SALES_ERRORS, form: res ? salesErrorsOf(ts, te, res).form : te("network") });
+  }
+
   const pending = form.pending || locked;
+  const paymentError = (key: string) => {
+    const n = sentPayments.indexOf(key);
+    return n >= 0 ? errors.payments[n + 1] : undefined;
+  };
+  const lineProblem = (l: SaleLine, i: number) => {
+    const p = figures.problems.line[i + 1];
+    const mine = p ? t(`lineProblem.${p}`) : undefined;
+    return [mine, errors.lines[i + 1]].filter(Boolean).join(" · ") || undefined;
+  };
 
   return (
     <Form onSubmit={submit} gap="lg">
-      <LeaveGuard when={(lines.length > 0 || notes.trim() !== "") && !pending} messages={ui.leave} />
+      <LeaveGuard when={(lines.length > 0 || notes.trim() !== "" || draftId !== null) && !pending} messages={ui.leave} />
       {problem ? <Alert tone="error">{problem}</Alert> : null}
-      {form.error ? <Alert tone="error">{isRequestConflict(form.result) ? t("requestConflict") : form.error}</Alert> : null}
+      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
+      {notice ? <Alert tone="info">{notice}</Alert> : null}
+      {draftId ? (
+        <Alert tone="warning" action={canCancelDraft ? <Button type="button" variant="ghost" disabled={pending} onClick={() => void discardDraft()}>{t("discardDraft")}</Button> : undefined}>
+          {t("draftKept")}
+        </Alert>
+      ) : null}
       <Card>
         <Stack>
           <Row>
-            <Select label={t("warehouse")} value={warehouseId} onChange={(e) => { setWarehouseId(e.target.value); setLines([]); }}
+            <Select label={t("warehouse")} value={warehouseId} onChange={(e) => chooseWarehouse(e.target.value)} error={errors.fields.warehouse_id}
               options={warehouses.map((w) => ({ value: w.id, label: `${w.name} (${w.code})` }))} />
-            <Select label={t("customer")} value={customerId} onChange={(e) => setCustomerId(e.target.value)}
+            <Select label={t("customer")} value={customerId} onChange={(e) => void chooseCustomer(e.target.value)} error={errors.fields.customer_id} disabled={repricing}
               options={sdgCustomers.map((c) => ({ value: c.id, label: c.isCash ? t("cashCustomer") : `${c.name} (${c.code})` }))} />
           </Row>
+          {repricing ? <Text variant="meta">{t("repricing")}</Text> : null}
           <ItemPicker label={t("addItem")} hint={t("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
             onPick={(o) => pick(search.byId(o.id))} onEnter={(code) => search.enter(code, pick)} loading={search.loading}
             loadingLabel={t("loading")} emptyLabel={t("noItem")} countLabel={ui.pickerCount} inputRef={pickerInput} />
@@ -166,23 +341,40 @@ export function SaleForm({ companyId, warehouses, customers, boxes }: {
             emptyLabel={t("noLines")}
             onAdd={() => pickerInput.current?.focus()}
             addLabel={t("addItem")}
-            onRemove={(l) => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+            onRemove={(l) => { edited(); setLines((ls) => ls.filter((x) => x.key !== l.key)); }}
             removeLabel={(l) => t("remove", { item: l.name })}
             removeHeader={t("removeHeader")}
             addedMessage={ui.lineAdded}
             removedMessage={ui.lineRemoved}
             errorSummary={ui.tableErrors}
-            rowErrors={(l) => (l.price === null ? t("noPrice") : undefined)}
+            rowErrors={lineProblem}
             columns={[
               { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.name} — {l.unitName}</bdi> },
               { key: "qty", header: t("qty"), kind: "num", size: "s",
                 cell: (l) => <CellInput label={`${t("qty")} ${l.name}`} inputMode="decimal" dir="ltr" value={l.qty}
-                  onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} /> },
+                  onChange={(e) => { edited(); setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x))); }} /> },
               { key: "price", header: t("price"), kind: "num", cell: (l) => (l.price === null ? "—" : <bdi dir="ltr">{money(l.price)}</bdi>) },
-              { key: "total", header: t("lineTotal"), kind: "num", cell: (l) => <bdi dir="ltr">{money(lineTotal(l) ?? 0)}</bdi> },
+              { key: "tax", header: t("tax"), kind: "num", cell: (l) => {
+                const f = figures.lines[lines.indexOf(l)];
+                return f && f.tax !== "0.00" ? <bdi dir="ltr">{money(f.tax)}</bdi> : "—";
+              } },
+              { key: "total", header: t("lineTotal"), kind: "num", cell: (l) => {
+                const f = figures.lines[lines.indexOf(l)];
+                return f ? <bdi dir="ltr">{money(f.total)}</bdi> : "—";
+              } },
             ]}
             totals={{ total: <bdi dir="ltr" data-testid="sale-total">{money(total)}</bdi> }}
           />
+          <Row>
+            <TextInput label={t("discount")} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
+              onChange={(e) => { edited(); setDiscount(e.target.value); }}
+              error={errors.fields.discount ?? (figures.problems.discount ? ts(`discount.${figures.problems.discount}`) : undefined)} />
+          </Row>
+          {figures.discountTotal !== "0.00" || figures.taxTotal !== "0.00" ? (
+            <Text variant="meta" testId="sale-breakdown">
+              {t("breakdown", { subtotal: money(figures.subtotal), discount: money(figures.discountTotal), tax: money(figures.taxTotal) })}
+            </Text>
+          ) : null}
           <KpiCard label={t("total")} value={money(total)} testId="sale-total-figure" />
         </Stack>
       </Card>
@@ -191,6 +383,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes }: {
         <Stack>
           <Heading>{t("paymentsTitle")}</Heading>
           {uploadError ? <Alert tone="error">{uploadError}</Alert> : null}
+          {errors.fields.payments ? <Alert tone="error">{errors.fields.payments}</Alert> : null}
           {payments.map((p, i) => {
             const options = boxesFor(p.method, boxes, branchId);
             return (
@@ -199,7 +392,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes }: {
                   <Select label={t("method")} value={p.method} onChange={(e) => setPayment(p.key, { method: e.target.value as PaymentMethod })}
                     options={METHODS.map((m) => ({ value: m, label: tm(m) }))} />
                   <TextInput label={`${t("amount")}${p.method === "cash_usd" ? " (USD)" : ""}`} inputMode="decimal" dir="ltr" autoComplete="off"
-                    value={amounts[i]} onChange={(e) => setPayment(p.key, { amount: e.target.value, auto: false })} />
+                    value={amounts[i]} onChange={(e) => setPayment(p.key, { amount: e.target.value, auto: false })} error={paymentError(p.key)} />
                   {p.method !== "credit" ? (
                     <Select label={t("box")} value={p.cashAccountId} onChange={(e) => setPayment(p.key, { cashAccountId: e.target.value })}
                       options={options.map((b) => ({ value: b.id, label: b.name }))} />
@@ -216,21 +409,25 @@ export function SaleForm({ companyId, warehouses, customers, boxes }: {
                   </Row>
                 ) : null}
                 {payments.length > 1 ? (
-                  <Button variant="ghost" type="button" onClick={() => setPayments((ps) => {
+                  <Button variant="ghost" type="button" onClick={() => { edited(); setPayments((ps) => {
                     const rest = ps.filter((x) => x.key !== p.key);
                     return rest.some((x) => x.auto) ? rest : rest.map((x, j) => (j === 0 ? { ...x, auto: true } : x));
-                  })}>{t("removePayment")}</Button>
+                  }); }}>{t("removePayment")}</Button>
                 ) : null}
               </Stack>
             );
           })}
-          <Button type="button" onClick={() => setPayments((ps) => [...ps, newPayment("bank")])}>{t("addPayment")}</Button>
+          <Button type="button" onClick={() => { edited(); setPayments((ps) => [...ps, newPayment("bank")]); }}>{t("addPayment")}</Button>
           <Text testId="sale-remaining">{isZeroAmount(left) ? t("paidAll") : t("remaining", { amount: money(left) })}</Text>
-          <TextInput label={t("notes")} maxLength={400} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <TextInput label={t("notes")} maxLength={400} value={notes} onChange={(e) => { edited(); setNotes(e.target.value); }} />
         </Stack>
       </Card>
 
-      <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("submitting")}>{t("submit")}</Button>
+      <Button variant="primary" type="submit" block pending={pending} disabled={repricing} pendingLabel={t("submitting")}>{t("submit")}</Button>
+      {branchId ? (
+        <SaleApproval need={need} companyId={companyId} branchId={branchId} onToken={postApproved}
+          onClose={() => setNeed(null)} />
+      ) : null}
     </Form>
   );
 }

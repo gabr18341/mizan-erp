@@ -37,8 +37,11 @@ export function DocWarnings({ data, warnings }: { data: unknown; warnings: Warni
   return <Warnings warnings={list} unavailable={tc("warningsUnavailable")} />;
 }
 
-/** Debounced item search for ItemPicker (item_lookup through /api/inventory/lookup, scoped to the document's branch). */
-export function useItemSearch(companyId: string, branchId: string | null) {
+/**
+ * Debounced item search for ItemPicker (item_lookup through /api/inventory/lookup, scoped to the document's branch). `listId` = the price
+ * list the prices come from (the sale form passes the customer's list, S21); absent = the company's default list.
+ */
+export function useItemSearch(companyId: string, branchId: string | null, listId?: string) {
   const [query, setQueryState] = useState("");
   // every keystroke (or scanner burst) moves this on: a code's lookup clears the box only if nothing was typed since its Enter (I-6)
   const typed = useRef(0);
@@ -54,19 +57,19 @@ export function useItemSearch(companyId: string, branchId: string | null) {
     const ctl = new AbortController();
     const timer = setTimeout(() => {
       setLoading(true);
-      fetchLookup(companyId, q, { branchId, signal: ctl.signal })
+      fetchLookup(companyId, q, { branchId, listId, signal: ctl.signal })
         .then((r) => setItems(r.ok ? r.data.items : []))
         .catch(() => undefined)
         .finally(() => setLoading(false));
     }, 250);
     return () => { clearTimeout(timer); ctl.abort(); };
-  }, [query, companyId, branchId]);
+  }, [query, companyId, branchId, listId]);
   const visible = query.trim() && branchId ? items : [];
   const options: PickerOption[] = visible.map((i) => ({ id: i.id, primary: locale === "en" && i.nameEn ? i.nameEn : i.nameAr, secondary: i.code, meta: i.units.find((u) => u.factor === "1")?.nameAr }));
   /** The exact item for a scanned code (Enter before the list arrived). */
   async function exact(code: string): Promise<LookupItem | null> {
     if (!branchId) return null;
-    const r = await fetchLookup(companyId, code, { branchId }).catch(() => null);
+    const r = await fetchLookup(companyId, code, { branchId, listId }).catch(() => null);
     if (!r?.ok) return null;
     return r.data.items.find((i) => i.match === "barcode" || i.match === "code") ?? (r.data.items.length === 1 ? r.data.items[0] : null);
   }

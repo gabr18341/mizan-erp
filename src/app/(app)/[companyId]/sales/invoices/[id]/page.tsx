@@ -20,5 +20,6 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   if (!shell?.can.salesCreate && !shell?.can.salesPost && !shell?.can.customersView) return <NoPermission />;
   const inv = await salesService.invoice(companyId, id);
   if (!inv) notFound();
-  return <InvoiceView companyId={companyId} inv={inv} saved={sp.saved === "1"} canReturn={shell.can.returnPost} />;
+  const warnings = typeof sp.warn === "string" ? sp.warn.split(".").filter((c) => /^[A-Z_]{3,40}$/.test(c)).slice(0, 10) : [];
+  return <InvoiceView companyId={companyId} inv={inv} saved={sp.saved === "1"} warnings={warnings} canReturn={shell.can.returnPost} />;
 }

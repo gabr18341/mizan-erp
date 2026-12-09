@@ -1,6 +1,5 @@
 "use client";
 
-import Decimal from "decimal.js";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -17,74 +16,119 @@ import { Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
-import { parseAmountInput } from "@/lib/money";
 import type { CashBoxRef, InvoiceDetail } from "@/types/sales";
 import { postReturnAction } from "../actions";
-import { money, qty as fmtQty } from "./format";
+import { day, money, qty as fmtQty } from "./format";
+import { defaultRefundMethod } from "./open-amount";
+import { asksBatches, refundTotal, returnLine, soldFromBatch } from "./return-model";
+import type { ReturnEntry } from "./return-model";
+import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
+import type { SalesErrors } from "./sales-errors";
 
 type Method = "cash" | "bank" | "credit";
+const NO_ENTRY: ReturnEntry = { qty: "", batches: {} };
 
-/** A return from a posted invoice: the quantity back per line and how the money goes back (cash, Bankak, or off the customer's account). */
+/**
+ * A return from a posted invoice: the quantity back per line (per batch when the line was sold from several, M-2) and how the money
+ * goes back (cash, Bankak, or off the customer's account). The refund method starts from what is still owed (sales_invoice_open); when
+ * that cannot be read the user chooses (E4-C2). The server's codes are said on their line (E4-I2).
+ */
 export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: InvoiceDetail; boxes: CashBoxRef[] }) {
   const t = useTranslations("sales.return");
+  const ts = useTranslations("sales.errors");
+  const te = useTranslations("errors");
   const router = useRouter();
   const form = useActionForm(postReturnAction);
   const requestIds = useRequestId();
   const busy = useRef(false);
   const ui = useUiMessages();
   const [sent, setSent] = useState(false);
-  const [qtys, setQtys] = useState<Record<string, string>>({});
-  const [method, setMethod] = useState<Method>(Number(inv.balanceDue) > 0 ? "credit" : "cash");
-  const options = boxes.filter((b) => b.branchId === inv.branchId && b.currency === inv.currency && (method === "bank" ? b.kind === "bank" : b.kind === "cash"));
-  const [box, setBox] = useState(options[0]?.id ?? "");
+  const [entries, setEntries] = useState<Record<string, ReturnEntry>>({});
+  const [method, setMethod] = useState<Method | "">(defaultRefundMethod(inv.openAmount));
+  const boxesOf = (m: Method | "") => boxes.filter((b) => b.branchId === inv.branchId && b.currency === inv.currency && (m === "bank" ? b.kind === "bank" : b.kind === "cash"));
+  const options = boxesOf(method);
+  const [box, setBox] = useState(method && method !== "credit" ? options[0]?.id ?? "" : "");
   const [problem, setProblem] = useState<string | null>(null);
+  const [errors, setErrors] = useState<SalesErrors>(NO_SALES_ERRORS);
+  const [sentLines, setSentLines] = useState<string[]>([]);
 
-  const picked = inv.lines.map((l) => ({ l, q: parseAmountInput(qtys[l.id] ?? "") })).filter((x) => x.q !== null && Number(x.q) > 0);
-  // what the form shows; the server computes the exact share of discounts and tax and the refund follows it
-  const total = picked.reduce((s, x) => s.add(new Decimal(x.l.lineTotal).div(x.l.qty).mul(x.q as string)), new Decimal(0)).toDecimalPlaces(2);
+  const picked = inv.lines.map((l) => returnLine(l, entries[l.id])).filter((x): x is NonNullable<typeof x> => x !== null);
+  const total = refundTotal(inv.lines, picked);
+
+  function edit(lineId: string, patch: Partial<ReturnEntry>) {
+    setErrors(NO_SALES_ERRORS);
+    setEntries((all) => ({ ...all, [lineId]: { ...(all[lineId] ?? NO_ENTRY), ...patch } }));
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy.current) return;
     setProblem(null);
     if (picked.length === 0) return setProblem(t("none"));
+    if (!method) return setProblem(t("chooseMethod"));
     const body = {
       companyId, invoiceId: inv.id,
-      lines: picked.map((x) => ({ originalLineId: x.l.id, qty: x.q as string })),
-      refund: { method, amount: total.toFixed(2), ...(method !== "credit" && box ? { cashAccountId: box } : {}) },
+      lines: picked,
+      refund: { method, amount: total, ...(method !== "credit" && box ? { cashAccountId: box } : {}) },
     };
     busy.current = true;
     const res = await form.submit({ ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
     busy.current = false;
+    setSentLines(picked.map((p) => p.originalLineId));
     if (res?.ok) {
       requestIds.reset();
       setSent(true); // the edits are saved: leaving to the invoice is not a loss
       router.push(`/${companyId}/sales/invoices/${inv.id}`);
-    } else if (isRequestConflict(res)) requestIds.reset();
+      return;
+    }
+    if (isRequestConflict(res)) requestIds.reset();
+    setErrors(res ? salesErrorsOf(ts, te, res, { currency: inv.currency, shown: ["payments"] }) : { ...NO_SALES_ERRORS, form: form.error ?? te("network") });
   }
+
+  // a line error names the n-th line SENT; the refund is the one payment
+  const lineError = (lineId: string) => {
+    const n = sentLines.indexOf(lineId);
+    return n >= 0 ? errors.lines[n + 1] : undefined;
+  };
 
   return (
     <Form onSubmit={submit} gap="lg">
-      <LeaveGuard when={Object.values(qtys).some((q) => q.trim() !== "") && !form.pending && !sent} messages={ui.leave} />
+      <LeaveGuard when={picked.length > 0 && !form.pending && !sent} messages={ui.leave} />
       <Text>{t("intro")}</Text>
       {problem ? <Alert tone="error">{problem}</Alert> : null}
-      {form.error ? <Alert tone="error">{form.error}</Alert> : null}
-      <DataTable label={t("title", { number: inv.number ?? "" })} rows={inv.lines} rowKey={(l) => l.id} editable gridFrom="md" columns={[
+      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
+      <DataTable label={t("title", { number: inv.number ?? "" })} rows={inv.lines} rowKey={(l) => l.id} editable gridFrom="md"
+        rowError={(l) => lineError(l.id)} errorSummary={ui.tableErrors} columns={[
         { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
         { key: "sold", header: t("sold"), kind: "num", cell: (l) => <bdi dir="ltr">{fmtQty(l.qty)}</bdi> },
-        { key: "qty", header: t("qty"), kind: "num", size: "s", cell: (l) => (
-          <CellInput label={`${t("qty")} ${l.itemName}`} inputMode="decimal" dir="ltr" value={qtys[l.id] ?? ""}
-            onChange={(e) => setQtys((q) => ({ ...q, [l.id]: e.target.value }))} />
-        ) },
+        { key: "qty", header: t("qty"), kind: "num", size: "s", cell: (l) => (asksBatches(l) ? (
+          <Stack>
+            {l.batches.map((b) => {
+              const label = t("batchQty", { batch: b.batchNo ?? "—", expiry: b.expiry ? day(b.expiry) : "—", sold: fmtQty(soldFromBatch(b.baseQty, l.factor)) });
+              return (
+                <Stack key={b.batchId}>
+                  <Text variant="meta">{label}</Text>
+                  <CellInput label={`${t("qty")} ${l.itemName} — ${label}`} inputMode="decimal" dir="ltr" value={entries[l.id]?.batches[b.batchId] ?? ""}
+                    onChange={(e) => edit(l.id, { batches: { ...(entries[l.id]?.batches ?? {}), [b.batchId]: e.target.value } })} />
+                </Stack>
+              );
+            })}
+          </Stack>
+        ) : (
+          <CellInput label={`${t("qty")} ${l.itemName}`} inputMode="decimal" dir="ltr" value={entries[l.id]?.qty ?? ""}
+            onChange={(e) => edit(l.id, { qty: e.target.value })} />
+        )) },
       ]} />
       <Card>
         <Stack>
           <Row>
-            <Select label={t("refund")} value={method} onChange={(e) => { const m = e.target.value as Method; setMethod(m); setBox(boxes.find((b) => b.branchId === inv.branchId && b.currency === inv.currency && (m === "bank" ? b.kind === "bank" : b.kind === "cash"))?.id ?? ""); }}
-              options={(["credit", "cash", "bank"] as Method[]).map((m) => ({ value: m, label: t(`methods.${m}`) }))} />
-            {method !== "credit" ? <Select label={t("box")} value={box} onChange={(e) => setBox(e.target.value)} options={options.map((b) => ({ value: b.id, label: b.name }))} /> : null}
+            <Select label={t("refund")} value={method} error={errors.payments[1] ?? errors.fields.payments}
+              onChange={(e) => { const m = e.target.value as Method | ""; setErrors(NO_SALES_ERRORS); setMethod(m); setBox(m && m !== "credit" ? boxesOf(m)[0]?.id ?? "" : ""); }}
+              options={[...(method === "" ? [{ value: "", label: t("chooseMethod") }] : []), ...(["credit", "cash", "bank"] as Method[]).map((m) => ({ value: m, label: t(`methods.${m}`) }))]} />
+            {method && method !== "credit" ? <Select label={t("box")} value={box} onChange={(e) => setBox(e.target.value)} options={options.map((b) => ({ value: b.id, label: b.name }))} /> : null}
           </Row>
-          <Text>{t("total")}: <bdi dir="ltr">{money(total.toString(), inv.currency)}</bdi></Text>
+          {inv.openAmount === null ? <Text variant="meta">{t("openUnknown")}</Text> : null}
+          <Text>{t("total")}: <bdi dir="ltr">{money(total, inv.currency)}</bdi></Text>
         </Stack>
       </Card>
       <Button variant="primary" type="submit" block pending={form.pending}>{t("submit")}</Button>

@@ -25,7 +25,8 @@ export function salesSections(companyId: string, c: ShellPermissions): NavSectio
   const s = (key: string, href: string, icon: IconName, allowed: boolean): NavSection[] =>
     allowed ? [{ key, href: `${base}/${href}`, icon, label: `sales.hub.${key}`, desc: `sales.hub.${key}Desc` }] : [];
   return [
-    ...s("newSale", "new", "plus", c.salesCreate),
+    // the sale form saves AND posts: create without post would be refused on every press (E4-I4)
+    ...s("newSale", "new", "plus", c.salesCreate && c.salesPost),
     ...s("invoices", "invoices", "receipt", c.salesCreate || c.salesPost),
     ...s("debts", "debts", "wallet", c.customersView),
     ...s("collect", "collect", "cash", c.receiptPost),

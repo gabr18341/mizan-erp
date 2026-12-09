@@ -121,6 +121,8 @@ export type LookupItem = {
   nameEn: string | null;
   kind: ItemKind;
   priceCurrency: Currency;
+  /** the item's tax (the tax of every sales line of it, S22); null = none */
+  taxId?: string | null;
   isWeighed: boolean;
   scaleCode: string | null;
   match: "barcode" | "code" | "name";

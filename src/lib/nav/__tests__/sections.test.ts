@@ -11,7 +11,7 @@ describe("the side menu's areas", () => {
   });
 
   it("lists the areas a member may open, in order, each with only its allowed sections", () => {
-    const areas = navAreas(shell({ expense: true, salesCreate: true, inventory: true, stockTransfer: true, reports: true, settings: true }));
+    const areas = navAreas(shell({ expense: true, salesCreate: true, salesPost: true, inventory: true, stockTransfer: true, reports: true, settings: true }));
     expect(areas.map((a) => a.id)).toEqual(["home", "expense", "sales", "inventory", "accounting", "settings"]);
     expect(areas.find((a) => a.id === "sales")!.sections.map((s) => s.key)).toEqual(["newSale", "invoices", "reports"]);
     expect(areas.find((a) => a.id === "accounting")!.sections.map((s) => s.key)).toEqual(["reports"]);
@@ -34,7 +34,7 @@ describe("the side menu's areas", () => {
 });
 
 describe("the current page in the menu", () => {
-  const areas = navAreas(shell({ inventory: true, itemsManage: true, salesCreate: true }));
+  const areas = navAreas(shell({ inventory: true, itemsManage: true, salesCreate: true, salesPost: true }));
   it("marks the section the path lies under, the longest match winning", () => {
     expect(activeNav(areas, "/c/inventory/items/import")).toEqual({ area: "inventory", section: "import" });
     expect(activeNav(areas, "/c/inventory/items/123")).toEqual({ area: "inventory", section: "items" });
@@ -81,8 +81,11 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
     expect(keys({ reports: true }, "sales")).toEqual(["reports"]);
   });
   it("a cashier (sells, no stock, no books) sees Home, Sales and nothing of Inventory, Accounting or Settings", () => {
-    expect(ids({ salesCreate: true, customersView: true })).toEqual(["home", "sales"]);
-    expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "debts"]);
+    expect(ids({ salesCreate: true, salesPost: true, customersView: true })).toEqual(["home", "sales"]);
+    expect(keys({ salesCreate: true, salesPost: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "debts", "reports"]);
+  });
+  it("a member who may prepare but not post an invoice gets no «new sale» (the form posts; E4-I4)", () => {
+    expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["invoices", "debts"]);
   });
   it("a storekeeper (stock, no sales, no books) sees Home and Inventory only", () => {
     expect(ids({ inventory: true, stockTransfer: true })).toEqual(["home", "inventory"]);

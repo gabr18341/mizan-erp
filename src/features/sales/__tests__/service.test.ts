@@ -48,6 +48,61 @@ describe("confirmSale: one press or two make one invoice", () => {
   });
 });
 
+describe("a refused sale leaves ONE draft, and approvals post that draft (E4-I4, E4-I1)", () => {
+  it("the next press saves the refused draft again (its id in the payload), not a new one", async () => {
+    const saveInvoiceDraft = vi.fn().mockResolvedValue(ok({ id: "d", number: null, status: "draft" }));
+    const svc = makeSalesService(repo({ saveInvoiceDraft, postInvoice: vi.fn().mockResolvedValue(ok({ id: "d", number: "INV-1" })) }));
+    await svc.confirmSale({ ...input, draftId: "d", discount: "10" });
+    expect(saveInvoiceDraft.mock.calls[0][1]).toMatchObject({ id: "d", discount: "10" });
+    expect(saveInvoiceDraft.mock.calls[0][1]).not.toHaveProperty("tax_id");
+    expect(saveInvoiceDraft.mock.calls[0][1]).not.toHaveProperty("price_list_id");
+  });
+
+  it("a refused draft that an earlier press posted meanwhile is that success", async () => {
+    const svc = makeSalesService(repo({
+      saveInvoiceDraft: vi.fn().mockResolvedValue(fail("DOCUMENT_NOT_DRAFT", { status: "posted" })),
+      invoice: vi.fn().mockResolvedValue({ number: "INV-7" }),
+    }));
+    expect(await svc.confirmSale({ ...input, draftId: "d" })).toEqual(ok({ id: "d", number: "INV-7" }));
+  });
+
+  it("a save refused on the stored draft keeps its id for the form", async () => {
+    const svc = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(fail("VALIDATION_FAILED", { errors: [] })) }));
+    expect(await svc.confirmSale({ ...input, draftId: "d" })).toEqual(fail("VALIDATION_FAILED", { errors: [], draftId: "d" }));
+  });
+
+  it("an approval refusal keeps the draft id and the context; the approved post sends the tokens on the same draft", async () => {
+    const context = { type: "sales_invoice", id: "d", reason: "discount:20.0000:40.00:1" };
+    const postInvoice = vi.fn()
+      .mockResolvedValueOnce(fail("APPROVAL_REQUIRED", { reason: "discount", context }))
+      .mockResolvedValueOnce(ok({ id: "d", number: "INV-2" }, [{ code: "NEGATIVE_STOCK" }]));
+    const svc = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(ok({ id: "d", number: null, status: "draft" })), postInvoice }));
+    expect(await svc.confirmSale(input)).toEqual(fail("APPROVAL_REQUIRED", { reason: "discount", context, draftId: "d" }));
+    const done = await svc.postSaleDraft("c", "d", { discount_token: "tok-123456789" });
+    expect(postInvoice.mock.calls[1]).toEqual(["c", "d", { discount_token: "tok-123456789" }]);
+    expect(done).toEqual(ok({ id: "d", number: "INV-2" }, [{ code: "NEGATIVE_STOCK" }]));
+  });
+
+  it("the save's warnings (CUSTOMER_LIST_INACTIVE) reach the form with the post's", async () => {
+    const svc = makeSalesService(repo({
+      saveInvoiceDraft: vi.fn().mockResolvedValue(ok({ id: "d", number: null, status: "draft" }, [{ code: "CUSTOMER_LIST_INACTIVE" }])),
+      postInvoice: vi.fn().mockResolvedValue(ok({ id: "d", number: "INV-1" }, [{ code: "NEGATIVE_STOCK" }])),
+    }));
+    const r = await svc.confirmSale(input);
+    expect(r.ok && r.warnings.map((w) => w.code)).toEqual(["NEGATIVE_STOCK", "CUSTOMER_LIST_INACTIVE"]);
+  });
+
+  it("asks approval_request_v2 for the permission the context's reason names, never the browser's choice", async () => {
+    const approvalRequest = vi.fn().mockResolvedValue(ok({ ok: true, approval_token: "t" }));
+    const svc = makeSalesService(repo({ approvalRequest }));
+    await svc.requestApproval("c", "m", "1234", { type: "sales_invoice", id: "d", reason: "credit:150000:150000.00:9" });
+    await svc.requestApproval("c", "m", "1234", { type: "sales_invoice", id: "d", reason: "discount:20.0000:40.00:9" });
+    expect(approvalRequest.mock.calls.map((c) => c[3])).toEqual(["sales.credit.override", "sales.discount.approve"]);
+    approvalRequest.mockResolvedValueOnce(ok({ ok: false, code: "INVALID_APPROVER" }));
+    expect((await svc.requestApproval("c", "m", "0", { type: "sales_invoice", id: "d", reason: "credit:1:1.00:9" })).ok).toBe(false);
+  });
+});
+
 describe("postReturn refunds the server's total", () => {
   it("retries once with the total the server computed", async () => {
     const postReturn = vi.fn()

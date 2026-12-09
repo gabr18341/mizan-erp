@@ -24,9 +24,11 @@ const method = z.enum(["cash", "bank", "credit", "cash_usd"]);
 export const saleSchema = z.object({
   companyId: z.uuid(),
   requestId: z.uuid(),
+  draftId: z.uuid().optional(),
   warehouseId: z.uuid(),
   customerId: z.uuid().optional(),
   notes: z.string().trim().max(400).optional(),
+  discount: decimalText(2, true).optional(),
   lines: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid(), qty: decimalText(6), unitPrice: decimalText(4, true) })).min(1).max(500),
   payments: z.array(z.object({
     method,
@@ -37,11 +39,36 @@ export const saleSchema = z.object({
   })).min(1).max(10),
 });
 
+/** Post a saved draft again with the approvals the refusal asked for (tokens of approval_request_v2; never re-saved: a token is bound to the draft's version). */
+export const salePostSchema = z.object({
+  companyId: z.uuid(),
+  invoiceId: z.uuid(),
+  approval: z.object({ discount_token: z.string().min(10).max(200).optional(), credit_token: z.string().min(10).max(200).optional() }),
+});
+
+/** Cancel a draft an abandoned sale left (sales.invoice.cancel; a draft needs no reason). */
+export const saleDraftSchema = z.object({ companyId: z.uuid(), invoiceId: z.uuid() });
+
+/** A manager's PIN for one sales invoice (approval_request_v2). The permission follows the reason on the server, never the browser's choice. */
+export const saleApprovalSchema = z.object({
+  companyId: z.uuid(),
+  approverMemberId: z.uuid(),
+  pin: z.string().min(1).max(32),
+  context: z.object({ type: z.literal("sales_invoice"), id: z.uuid(), reason: z.string().regex(/^(discount|credit):[0-9.]+:[0-9.]+:[0-9]+$/).max(200) }),
+});
+
+export const saleApproversSchema = z.object({ companyId: z.uuid(), branchId: z.uuid(), kind: z.enum(["discount", "credit"]) });
+
 export const returnSchema = z.object({
   companyId: z.uuid(),
   requestId: z.uuid(),
   invoiceId: z.uuid(),
-  lines: z.array(z.object({ originalLineId: z.uuid(), qty: decimalText(6) })).min(1).max(500),
+  lines: z.array(z.object({
+    originalLineId: z.uuid(),
+    qty: decimalText(6),
+    /** the split of a line sold from several batches (qty in the line's unit, M-2) */
+    batches: z.array(z.object({ batchId: z.uuid(), qty: decimalText(6) })).min(1).max(50).optional(),
+  })).min(1).max(500),
   refund: z.object({ method: z.enum(["cash", "bank", "credit"]), cashAccountId: z.uuid().optional(), amount: decimalText(4) }),
   notes: z.string().trim().max(400).optional(),
 });
@@ -52,6 +79,8 @@ export const receiptSchema = z.object({
   customerId: z.uuid(),
   cashAccountId: z.uuid(),
   amount: decimalText(4),
+  /** «على الحساب»: the whole amount stays on the customer's account (allocations: []); absent = oldest invoices first */
+  onAccount: z.boolean().optional(),
   reference: z.string().trim().max(120).optional(),
   notes: z.string().trim().max(400).optional(),
 });

@@ -42,7 +42,7 @@ function mapLookupItem(r: Record<string, unknown>): LookupItem {
   const units = Array.isArray(r.units) ? (r.units as Record<string, unknown>[]) : [];
   return {
     id: String(r.id), code: String(r.code), nameAr: String(r.name_ar), nameEn: (r.name_en as string | null) ?? null, kind: r.kind as ItemKind,
-    priceCurrency: r.price_currency as Currency, isWeighed: r.is_weighed === true, scaleCode: (r.scale_code as string | null) ?? null,
+    priceCurrency: r.price_currency as Currency, taxId: (r.tax_id as string | null | undefined) ?? null, isWeighed: r.is_weighed === true, scaleCode: (r.scale_code as string | null) ?? null,
     match: r.match as LookupItem["match"], matchedItemUnitId: (r.matched_item_unit_id as string | null) ?? null,
     units: units.map((u) => {
       const p = u.price as { amount: string | number | null; native: string | number; currency: Currency; source: "branch" | "list" } | null;

@@ -3,30 +3,40 @@ import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
+import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
 import { SaleForm } from "@/features/sales/components/SaleForm";
 import { salesService } from "@/features/sales/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
-export default function NewSalePage({ params }: PageProps<"/[companyId]/sales/new">) {
+export default function NewSalePage({ params, searchParams }: PageProps<"/[companyId]/sales/new">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="form" />}>
-      <NewSale params={params} />
+      <NewSale params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function NewSale({ params }: { params: Promise<{ companyId: string }> }) {
-  const { companyId } = await params;
+async function NewSale({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const [t, shell] = await Promise.all([getTranslations("sales"), getShell(companyId)]);
-  if (!shell?.can.salesCreate) return <NoPermission />;
-  const [warehouses, customers, boxes] = await Promise.all([
+  // «اعتمد البيع» saves AND posts: a member who may only prepare drafts would be refused on every press (E4-I4)
+  if (!shell?.can.salesCreate || !shell.can.salesPost) return <NoPermission />;
+  const [warehouses, customers, boxes, taxes, priceLists] = await Promise.all([
     salesService.warehouses(companyId), salesService.customers(companyId), salesService.cashBoxes(companyId),
+    salesService.taxes(companyId), salesService.priceLists(companyId),
   ]);
+  // R42/O36: the current branch's sales warehouse; with «all branches» the main branch's (the inventory documents' rule)
+  const initial = defaultWarehouseId(
+    warehouses.map((w) => ({ id: w.id, code: w.code, nameAr: w.name, nameEn: null, branchId: w.branchId, ...(w.isDefaultSales ? { isDefaultSales: true as const } : {}) })),
+    shell.branches, currentBranchId(sp, shell.branches),
+  );
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("sale.title")} />
-      <SaleForm companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} />
+      <SaleForm companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
+        initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel} />
     </Stack>
   );
 }

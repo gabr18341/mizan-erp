@@ -135,4 +135,6 @@ export type ShellPermissions = {
   receiptPost: boolean;
   returnPost: boolean;
   customersView: boolean;
+  /** sales.invoice.cancel: cancels an invoice, and the draft a refused sale left */
+  salesCancel: boolean;
 };

@@ -24,7 +24,7 @@ async function Debts({ params }: { params: Promise<{ companyId: string }> }) {
   const [aging, customers] = await Promise.all([salesService.arAging(companyId), salesService.customers(companyId)]);
   return (
     <Stack gap="lg">
-      <PageHeader eyebrow={t("eyebrow")} title={t("debts.title")} intro={t("debts.intro")} />
+      <PageHeader eyebrow={t("eyebrow")} title={t("debts.title")} intro={`${t("debts.intro")} ${t("debts.agingNote")}`} />
       {aging ? (
         <DebtsList companyId={companyId} aging={aging} phones={new Map(customers.map((c) => [c.id, c]))} canCollect={shell.can.receiptPost} />
       ) : <Alert tone="error">{t("reports.failed")}</Alert>}

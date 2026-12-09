@@ -2891,7 +2891,26 @@
       "needLines": "Add at least one item.",
       "creditNeedsCustomer": "A credit sale needs a named customer (not the cash customer).",
       "sumMismatch": "The payments do not add up to the total.",
-      "requestConflict": "The invoice changed after the previous attempt — press «Confirm the sale» again."
+      "requestConflict": "The invoice changed after the previous attempt — press «Confirm the sale» again.",
+      "discount": "Invoice discount (amount, optional)",
+      "discountHint": "A discount above the branch limit needs the supervisor's approval.",
+      "tax": "Tax",
+      "breakdown": "Items {subtotal} · discount {discount} · tax {tax}",
+      "lineProblem": {
+        "noRate": "A dollar-priced item and there is no dollar rate today — enter today's rate first",
+        "qty": "The quantity is not valid — enter a positive number",
+        "taxUnknown": "This item's tax is unknown — refresh the page",
+        "taxInactive": "This item's tax is stopped — activate it or change the item's tax",
+        "noPrice": "This item has no price in the price list"
+      },
+      "fixLines": "Correct the marked lines first — without them we cannot know the total the system will post.",
+      "repricing": "Updating the prices to the customer's price list…",
+      "repriced": "{count, plural, one {One price} other {# prices}} changed to this customer's price list — check the total.",
+      "repriceFailed": "The prices could not be updated for the new customer — remove the lines and add them again.",
+      "listPricesApplied": "The list price of {count, plural, one {one item} other {# items}} changed since it was added — we put the current price; check the total and the payments, then press «Confirm the sale» again.",
+      "draftKept": "The invoice was saved as a draft and not posted. Pressing «Confirm the sale» again updates that same draft and posts it.",
+      "discardDraft": "Cancel the draft",
+      "draftDiscarded": "The draft was cancelled."
     },
     "invoices": {
       "title": "Sales invoices",
@@ -2902,21 +2921,24 @@
       "due": "Remaining",
       "status": "Status",
       "empty": "No invoices yet.",
-      "pos": "POS"
+      "pos": "POS",
+      "openUnknown": "The «Remaining» column needs permission to see collections; «—» marks what you cannot see."
     },
     "invoice": {
       "title": "Invoice {number}",
       "date": "Date",
       "customer": "Customer",
       "total": "Total",
-      "paid": "Paid",
+      "paid": "Paid at the sale",
       "due": "Owed by the customer",
       "linesLabel": "Items",
       "paymentsLabel": "Payments",
       "attachment": "Receipt image attached",
       "return": "Return from this invoice",
       "saved": "The invoice is confirmed.",
-      "notFound": "We could not find this invoice."
+      "notFound": "We could not find this invoice.",
+      "collected": "Collected since",
+      "openUnknown": "You cannot see collections, so the open amount is not shown — ask the accountant."
     },
     "share": {
       "send": "Send on WhatsApp",
@@ -2936,7 +2958,7 @@
     },
     "return": {
       "title": "Return from invoice {number}",
-      "intro": "Enter the quantity returned for each item.",
+      "intro": "Enter the quantity returned per item. An item sold from several batches: enter the quantity of each batch.",
       "item": "Item",
       "sold": "Sold",
       "qty": "Returned quantity",
@@ -2950,7 +2972,10 @@
         "cash": "Refund in cash",
         "bank": "Refund by Bankak",
         "credit": "Take off the customer's account"
-      }
+      },
+      "chooseMethod": "Choose how the money goes back",
+      "batchQty": "Batch {batch} (expires {expiry}) — sold from it {sold}",
+      "openUnknown": "You cannot see collections, so we cannot tell whether the customer still owes on this invoice — choose the refund method yourself."
     },
     "collect": {
       "title": "Collect from a customer",
@@ -2969,20 +2994,21 @@
       "intro": "Who owes you, how much, and since when.",
       "customer": "Customer",
       "balance": "Owes",
-      "since": "Since",
       "overdue": "Overdue",
       "age": {
-        "d0_30": "Under a month",
-        "d31_60": "1–2 months",
-        "d61_90": "2–3 months",
-        "d90_plus": "Over 3 months"
+        "not_due": "Not yet due",
+        "d0_30": "1–30",
+        "d31_60": "31–60",
+        "d61_90": "61–90",
+        "d90_plus": "Over 90"
       },
       "remind": "WhatsApp reminder",
       "statement": "Statement",
       "collect": "Collect",
       "empty": "Nobody owes you right now.",
       "total": "Total",
-      "credit": "has a credit of {amount}"
+      "credit": "has a credit of {amount}",
+      "agingNote": "The columns count days past the due date."
     },
     "statement": {
       "title": "Statement of {name}",
@@ -3037,6 +3063,156 @@
       "to": "To",
       "apply": "Show",
       "failed": "The report could not be loaded."
+    },
+    "errors": {
+      "payments": {
+        "sum_mismatch": "The payments ({paid}) do not equal the total ({total}) — correct the amounts",
+        "change_with_credit": "No change with a credit sale — make the amounts equal the total exactly",
+        "refund_exceeds_paid": "The refund is more than was paid ({max}) — choose «Off the customer's account» or lower it",
+        "overtender": "This payment is more than what is left — lower it",
+        "method_not_allowed": "This payment method is not allowed here — choose another",
+        "currency_mismatch": "The payment currency does not fit the invoice",
+        "credit_cash_customer": "A credit sale needs a named customer, not the cash customer",
+        "duplicate_credit": "Only one credit payment per invoice",
+        "duplicate_cash_usd": "Only one dollar payment per invoice",
+        "cash_account_required": "Choose the cash box or bank for this payment",
+        "cash_account_kind": "This account does not fit the payment method (cash box or bank) — choose another",
+        "cash_account_branch": "This box belongs to another branch — choose a box of the invoice's branch",
+        "cash_account_currency": "The box currency does not fit the payment — choose a box in the same currency",
+        "cash_account_inactive": "This box is stopped — choose another",
+        "cash_account_not_found": "We could not find this box — refresh the page and choose from the list",
+        "cash_account_invalid": "We could not find this box — refresh the page and choose from the list",
+        "cash_account_not_allowed": "Taking it off the customer's account needs no box",
+        "change_box_missing": "The branch has no pound cash box to give change from — add one or pay the exact amount",
+        "amount_invalid": "The amount is not valid — a positive number with at most two decimals",
+        "method_invalid": "The payment method is not valid — choose from the list",
+        "currency_invalid": "The payment currency is not valid",
+        "reference_invalid": "The transaction number is too long — 120 characters at most",
+        "attachment_invalid": "The receipt image could not be linked — upload it again",
+        "required": "Add a payment method",
+        "invalid": "The payments are not valid — check them",
+        "unknown": "The payments are not valid — check them"
+      },
+      "unit_price": {
+        "not_list_price": "The price is not the list price ({list_price}) — the list price applies",
+        "no_list_price": "This item has no price in the customer's price list — add it to the list or remove the item",
+        "invalid": "The price is not valid",
+        "required": "The price is required"
+      },
+      "price_list_id": {
+        "not_customer_list": "This price list is not the customer's — refresh the page",
+        "inactive": "The price list is stopped",
+        "not_found": "We could not find the price list — refresh the page"
+      },
+      "tax_id": {
+        "not_item_tax": "The line's tax is not the item's tax — refresh the page",
+        "item_tax_inactive": "This item's tax is stopped — activate it or change the item's tax first",
+        "not_found": "This item's tax does not exist — check the item"
+      },
+      "customer_id": {
+        "branch_not_allowed": "This customer is not open to the invoice's branch — choose another customer or add the branch to the customer",
+        "cash_customer": "The cash customer owes nothing — choose a customer",
+        "inactive": "This customer is stopped — choose another",
+        "not_found": "We could not find this customer — refresh the page",
+        "required": "Choose the customer"
+      },
+      "discount": {
+        "exceeds": "The discount is more than the items' value — lower it",
+        "invalid": "The discount is not valid — a number with at most two decimals"
+      },
+      "total": {
+        "not_positive": "The invoice total is zero — an invoice without value cannot be posted"
+      },
+      "invoice_date": {
+        "future": "The invoice date is after today — correct it"
+      },
+      "receipt_date": {
+        "future": "The receipt date is after today — correct it"
+      },
+      "return_date": {
+        "future": "The return date is after today — correct it",
+        "before_invoice": "The return date is before the invoice date ({invoice_date})"
+      },
+      "invoice_id": {
+        "not_posted": "The invoice is no longer posted (it may have been cancelled) — refresh the page"
+      },
+      "qty": {
+        "exceeds_returnable": "More than can be returned: sold {sold}, returned {returned}, so {returnable} left",
+        "invalid": "The quantity is not valid — a positive number"
+      },
+      "batches": {
+        "exceeds_returnable": "More than can go back to this batch: sold from it {sold}, returned {returned}, so {returnable} left",
+        "not_original": "This batch is not one the sale left from — refresh the page",
+        "sum_mismatch": "The batch quantities do not add up to the returned quantity",
+        "duplicate": "The batch is repeated on the line",
+        "conflict": "Choose batches or one batch, not both",
+        "invalid": "The batch quantities are not valid"
+      },
+      "batch_id": {
+        "not_original": "This batch is not one the sale left from — refresh the page"
+      },
+      "warehouse_id": {
+        "inactive": "The warehouse is stopped — choose an active one",
+        "required": "Choose the warehouse",
+        "not_found": "We could not find the warehouse — refresh the page"
+      },
+      "exchange_rate": {
+        "missing": "There is no dollar rate for today — enter today's rate first"
+      },
+      "amount": {
+        "not_fully_allocated": "A dollar customer paying in pounds pays his invoices only: the amount that settles them all is {expected} — enter exactly that or choose a dollar box",
+        "invalid": "The amount is not valid — a positive number",
+        "required": "Enter the amount"
+      },
+      "currency": {
+        "usd_required_for_opening_balance": "This customer owes dollars that are not an invoice — collect them into a dollar box",
+        "mismatch": "The document currency does not fit the customer's currency"
+      },
+      "allocations": {
+        "before_invoice": "One of the invoices is dated {invoice_date}, after the receipt date",
+        "currency_mismatch": "One of the invoices is in a currency other than the customer's",
+        "not_found": "We could not find one of the invoices — refresh the page",
+        "duplicate": "An invoice is repeated in the allocation",
+        "invalid": "The allocation is not valid"
+      },
+      "cash_account_id": {
+        "currency_mismatch": "The box currency does not fit the customer's currency — choose a box in his currency or in pounds",
+        "inactive": "This box is stopped — choose another",
+        "not_found": "We could not find this box — refresh the page",
+        "required": "Choose the cash box or bank"
+      },
+      "lines": {
+        "too_many_lines": "More than {max} items — split the invoice",
+        "invalid": "Add at least one item"
+      },
+      "item_id": {
+        "inactive": "This item is stopped — remove it from the invoice",
+        "not_found": "We could not find this item — remove it and add it again"
+      },
+      "item_unit_id": {
+        "not_found": "We could not find this unit — remove the line and add it again"
+      },
+      "code": {
+        "creditLimit": "The customer is over his credit limit: limit {limit}, he owes {balance} now, and this invoice adds {new_amount} — collect first or ask for approval",
+        "creditOverdue": "The customer has a debt past its due date (he owes {balance}) — collect it first or ask for approval of the credit sale",
+        "stock": "Not enough «{item}»: {available} available, {requested} requested — lower the quantity",
+        "discountApproval": "The discount of {effective_pct}% is above what the branch allows ({max_discount_pct}%) — it needs approval",
+        "approvalStale": "The approval is no longer valid (it expired or the invoice changed after it) — ask for it again",
+        "notDraft": "The invoice's status changed — refresh the page"
+      },
+      "warning": {
+        "NEGATIVE_STOCK": "Some items' stock went below zero with this sale — check the stock",
+        "PRICE_RATE_CHANGED": "The dollar rate changed since the invoice's prices were computed; it was posted at the saved prices",
+        "RATE_STALE": "The dollar rate used is older than 24 hours — update it",
+        "CUSTOMER_LIST_INACTIVE": "The customer's price list is stopped, so the invoice was priced from the default list",
+        "RATE_MISSING": "There is no dollar rate for today",
+        "other": "The document was posted with a notice — check it"
+      }
+    },
+    "approval": {
+      "discountTitle": "Discount approval",
+      "creditTitle": "Credit sale approval",
+      "none": "No one else in this branch may approve — ask the owner."
     }
   }
 }

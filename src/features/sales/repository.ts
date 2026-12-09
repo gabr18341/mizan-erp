@@ -4,7 +4,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
-import type { CashBoxRef, CustomerRow, InvoiceDetail, InvoiceListRow, PaymentMethod, WarehouseRef } from "@/types/sales";
+import type { CashBoxRef, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -32,6 +32,37 @@ function readFailed(what: string, error: { code?: string }): never {
 }
 
 const PAYMENT_BUCKET = "payment-attachments";
+
+/**
+ * What is still owed on each invoice, from public.sales_invoice_open (the client read path of the open amount, E4-C2): balance_due minus the
+ * posted receipts' allocations. allocated / open are null when the reader may not read the allocations: the screen then shows no figure.
+ */
+async function openAmounts(db: Db, companyId: string, ids: string[]): Promise<Map<string, { open: string | null; allocated: string | null }>> {
+  const out = new Map<string, { open: string | null; allocated: string | null }>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await db.from("sales_invoice_open").select("invoice_id,open_amount,allocated").eq("company_id", companyId).in("invoice_id", ids.slice(i, i + 200));
+    if (error) readFailed("open amounts", error);
+    for (const r of data ?? []) out.set(r.invoice_id, { open: r.open_amount === null ? null : String(r.open_amount), allocated: r.allocated === null ? null : String(r.allocated) });
+  }
+  return out;
+}
+
+/** The batches each line of a posted invoice left from (a return of a line sold from several batches asks which, M-2). Quantities only. */
+async function lineBatches(db: Db, companyId: string, invoiceId: string): Promise<Map<string, InvoiceLineBatch[]>> {
+  const { data, error } = await db.from("sales_invoice_line_batches").select("line_id,batch_id,base_qty,batches(batch_no,expiry_date)")
+    .eq("company_id", companyId).eq("invoice_id", invoiceId);
+  if (error) readFailed("invoice batches", error);
+  const out = new Map<string, InvoiceLineBatch[]>();
+  for (const r of data ?? []) {
+    const b = r.batches as { batch_no: string | null; expiry_date: string | null } | null;
+    const list = out.get(r.line_id) ?? [];
+    list.push({ batchId: r.batch_id, baseQty: String(r.base_qty), batchNo: b?.batch_no ?? null, expiry: b?.expiry_date ?? null });
+    out.set(r.line_id, list);
+  }
+  // the server's own order: earlier expiry first, then batch number
+  for (const list of out.values()) list.sort((a, b) => (a.expiry ?? "\uffff").localeCompare(b.expiry ?? "\uffff") || (a.batchNo ?? "").localeCompare(b.batchNo ?? ""));
+  return out;
+}
 
 export const salesRepo = {
   async currentUserId(): Promise<string | null> {
@@ -61,6 +92,11 @@ export const salesRepo = {
     call((db) => db.rpc("sales_return_post", { p_company_id: companyId, p_return: payload })),
   postReceipt: (companyId: string, payload: Json) =>
     call((db) => db.rpc("customer_receipt_post", { p_company_id: companyId, p_receipt: payload })),
+  cancelInvoice: (companyId: string, invoiceId: string) =>
+    call((db) => db.rpc("sales_invoice_cancel", { p_company_id: companyId, p_invoice_id: invoiceId, p_reason: "" })),
+  /** A token bound to one sales invoice (TRD 03 §2.3). A wrong PIN is an ok answer {ok:false, code:'INVALID_APPROVER', locked_until?}. */
+  approvalRequest: (companyId: string, approverMemberId: string, pin: string, permission: string, context: Json) =>
+    call((db) => db.rpc("approval_request_v2", { p_company_id: companyId, p_approver_member_id: approverMemberId, p_pin: pin, p_permission: permission, p_context: context })),
   shareLink: (companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string) =>
     call((db) => db.rpc("share_link_create", { p_company_id: companyId, p_doc_type: docType, p_doc_id: docId })),
 
@@ -99,10 +135,49 @@ export const salesRepo = {
 
   async warehouses(companyId: string): Promise<WarehouseRef[]> {
     const db = await createServerClient();
-    const { data, error } = await db.from("warehouses").select("id,code,name_ar,branch_id,is_active,kind")
+    const { data, error } = await db.from("warehouses").select("id,code,name_ar,branch_id,is_active,kind,is_default_sales")
       .eq("company_id", companyId).eq("is_active", true).order("code");
     if (error) readFailed("warehouses", error);
-    return (data ?? []).filter((w) => w.kind !== "transit" && w.branch_id).map((w) => ({ id: w.id, code: w.code, name: w.name_ar, branchId: w.branch_id as string }));
+    return (data ?? []).filter((w) => w.kind !== "transit" && w.branch_id)
+      .map((w) => ({ id: w.id, code: w.code, name: w.name_ar, branchId: w.branch_id as string, ...(w.is_default_sales ? { isDefaultSales: true } : {}) }));
+  },
+
+  /** The company's taxes as the sale form computes them (the line's tax is the item's, S22). Readable by every member. */
+  async taxes(companyId: string): Promise<SaleTax[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("taxes").select("id,rate,is_inclusive,is_active").eq("company_id", companyId);
+    if (error) readFailed("taxes", error);
+    return (data ?? []).map((t) => ({ id: t.id, rate: String(t.rate), inclusive: t.is_inclusive, active: t.is_active }));
+  },
+
+  /** The price lists, to know which one prices a customer (S21: his own while active, else the default). */
+  async priceLists(companyId: string): Promise<SalePriceList[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("price_lists").select("id,is_default,is_active").eq("company_id", companyId);
+    if (error) readFailed("price lists", error);
+    return (data ?? []).map((l) => ({ id: l.id, isDefault: l.is_default, isActive: l.is_active }));
+  },
+
+  /**
+   * Who may be asked to approve on `branchId`: active members other than the caller whose role grants `permission` by default and who
+   * cover the branch. A hint (company overrides are not readable by every member): the RPC decides.
+   */
+  async approvers(companyId: string, branchId: string, permission: string): Promise<SaleApprover[]> {
+    const db = await createServerClient();
+    const me = await salesRepo.currentUserId();
+    const roles = await db.from("role_permissions").select("role_code").eq("permission", permission);
+    if (roles.error) readFailed("role_permissions", roles.error);
+    const codes = (roles.data ?? []).map((r) => r.role_code);
+    if (codes.length === 0) return [];
+    const [members, links] = await Promise.all([
+      db.from("company_members").select("id,user_id,invited_email,role,all_branches").eq("company_id", companyId).eq("status", "active").in("role", codes),
+      db.from("member_branches").select("member_id,branch_id").eq("company_id", companyId).eq("branch_id", branchId),
+    ]);
+    if (members.error) readFailed("company_members", members.error);
+    if (links.error) readFailed("member_branches", links.error);
+    const covered = new Set((links.data ?? []).map((l) => l.member_id));
+    return (members.data ?? []).filter((m) => m.user_id && m.user_id !== me && (m.all_branches || covered.has(m.id)))
+      .map((m) => ({ memberId: m.id, email: m.invited_email, role: m.role }));
   },
 
   async cashBoxes(companyId: string): Promise<CashBoxRef[]> {
@@ -116,16 +191,17 @@ export const salesRepo = {
   async invoices(companyId: string, opts: { status?: string; customerId?: string; limit?: number } = {}): Promise<InvoiceListRow[]> {
     const db = await createServerClient();
     let q = db.from("sales_invoices")
-      .select("id,number,invoice_date,status,customer_id,currency,total,balance_due,origin,posted_at,created_at,customers(name)")
+      .select("id,number,invoice_date,status,customer_id,currency,total,origin,posted_at,created_at,customers(name)")
       .eq("company_id", companyId).neq("status", "draft");
     if (opts.status) q = q.eq("status", opts.status);
     if (opts.customerId) q = q.eq("customer_id", opts.customerId);
     const { data, error } = await q.order("posted_at", { ascending: false, nullsFirst: false }).limit(opts.limit ?? 100);
     if (error) readFailed("invoices", error);
+    const open = await openAmounts(db, companyId, (data ?? []).map((i) => i.id));
     return (data ?? []).map((i) => ({
       id: i.id, number: i.number, date: i.invoice_date, status: i.status as InvoiceListRow["status"], customerId: i.customer_id,
       customerName: (i.customers as { name: string } | null)?.name ?? "", currency: i.currency as InvoiceListRow["currency"],
-      total: String(i.total), balanceDue: String(i.balance_due), origin: i.origin as InvoiceListRow["origin"],
+      total: String(i.total), openAmount: open.get(i.id)?.open ?? null, origin: i.origin as InvoiceListRow["origin"],
     }));
   },
 
@@ -133,9 +209,9 @@ export const salesRepo = {
     const db = await createServerClient();
     const [inv, lines, pays] = await Promise.all([
       db.from("sales_invoices")
-        .select("id,number,invoice_date,due_date,status,branch_id,customer_id,currency,total,paid_amount,balance_due,origin,notes,customers(name,phone)")
+        .select("id,number,invoice_date,due_date,status,branch_id,warehouse_id,customer_id,currency,total,paid_amount,balance_due,origin,notes,customers(name,phone)")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
-      db.from("sales_invoice_lines").select("id,line_no,qty,unit_price,line_total,items(name_ar)")
+      db.from("sales_invoice_lines").select("id,line_no,qty,factor,unit_price,line_total,item_id,items(name_ar,track_batches)")
         .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
       db.from("document_payments").select("line_no,method,currency,amount,reference,attachment_path")
         .eq("company_id", companyId).eq("document_type", "sales_invoice").eq("document_id", id).order("line_no"),
@@ -145,27 +221,35 @@ export const salesRepo = {
     if (pays.error) readFailed("invoice payments", pays.error);
     const i = inv.data;
     if (!i) return null;
+    const [open, batches] = await Promise.all([openAmounts(db, companyId, [i.id]), lineBatches(db, companyId, i.id)]);
+    const o = open.get(i.id);
     const cust = i.customers as { name: string; phone: string | null } | null;
     return {
       id: i.id, number: i.number, date: i.invoice_date, dueDate: i.due_date, status: i.status as InvoiceDetail["status"], branchId: i.branch_id,
       customerId: i.customer_id, customerName: cust?.name ?? "", customerPhone: cust?.phone ?? null, currency: i.currency as InvoiceDetail["currency"],
-      total: String(i.total), paidAmount: String(i.paid_amount), balanceDue: String(i.balance_due), origin: i.origin as InvoiceDetail["origin"], notes: i.notes,
+      warehouseId: i.warehouse_id, total: String(i.total), paidAmount: String(i.paid_amount), balanceDue: String(i.balance_due),
+      allocated: o?.allocated ?? null, openAmount: o?.open ?? null, origin: i.origin as InvoiceDetail["origin"], notes: i.notes,
       lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
-        qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total) })),
+        qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total), factor: String(l.factor),
+        batches: batches.get(l.id) ?? [] })),
       payments: (pays.data ?? []).map((p) => ({ method: p.method as PaymentMethod, currency: p.currency as InvoiceDetail["currency"], amount: String(p.amount),
         reference: p.reference, hasAttachment: !!p.attachment_path })),
     };
   },
 
-  /** The oldest posted invoice of the customer with something still owed on it (a reminder links to it). */
+  /**
+   * The oldest posted invoice of the customer with something still owed on it (a reminder links to it). The open amount is the one client
+   * read path, public.sales_invoice_open (balance_due minus the posted receipts' allocations), never the frozen balance_due. A reader who
+   * cannot read the allocations gets null open amounts there: no invoice is linked rather than a settled one.
+   */
   async oldestOpenInvoice(companyId: string, customerId: string): Promise<{ id: string; number: string } | null> {
     const db = await createServerClient();
-    const { data, error } = await db.from("sales_invoices").select("id,number")
-      .eq("company_id", companyId).eq("customer_id", customerId).eq("status", "posted").gt("balance_due", 0)
-      .order("invoice_date").order("posted_at").limit(1);
+    const { data, error } = await db.from("sales_invoice_open").select("invoice_id,number")
+      .eq("company_id", companyId).eq("customer_id", customerId).eq("status", "posted").gt("open_amount", 0)
+      .order("invoice_date").order("number").limit(1);
     if (error) readFailed("open invoice", error);
     const row = data?.[0];
-    return row?.number ? { id: row.id, number: row.number } : null;
+    return row?.number ? { id: row.invoice_id, number: row.number } : null;
   },
 };
 

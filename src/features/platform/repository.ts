@@ -317,6 +317,7 @@ export const platformRepo = {
         receiptPost: has.has("sales.receipt.post"),
         returnPost: has.has("sales.return.post"),
         customersView: has.has("sales.customers.view"),
+        salesCancel: has.has("sales.invoice.cancel"),
       },
       ...(perms.error ? { permissionsUnavailable: true as const } : {}),
     };

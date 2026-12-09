@@ -9,23 +9,36 @@ import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, PageHeader } from "@/components/ui/text";
 import type { InvoiceDetail } from "@/types/sales";
 import { day, money, qty } from "./format";
+import { openFigure } from "./open-amount";
+import { salesWarningMessage } from "./sales-errors";
 import { ShareActions } from "./ShareActions";
 
 /** One sales invoice after «اعتمد البيع»: figures, items, payments, and the WhatsApp / print / return actions. */
-export async function InvoiceView({ companyId, inv, saved, canReturn }: { companyId: string; inv: InvoiceDetail; saved: boolean; canReturn: boolean }) {
-  const [t, ts, tm, te] = await Promise.all([getTranslations("sales.invoice"), getTranslations("sales.status"), getTranslations("sales.methods"), getTranslations("sales")]);
+export async function InvoiceView({ companyId, inv, saved, warnings = [], canReturn }: {
+  companyId: string; inv: InvoiceDetail; saved: boolean;
+  /** the codes of the post's warnings (NEGATIVE_STOCK, PRICE_RATE_CHANGED…), carried from the form in the address (E4-I3) */
+  warnings?: string[];
+  canReturn: boolean;
+}) {
+  const [t, ts, tm, te, terr] = await Promise.all([getTranslations("sales.invoice"), getTranslations("sales.status"), getTranslations("sales.methods"), getTranslations("sales"), getTranslations("sales.errors")]);
   const cur = inv.currency;
+  const open = openFigure(inv.openAmount);
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={te("eyebrow")} title={t("title", { number: inv.number ?? "—" })}
         actions={<StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge>} />
       {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {saved ? [...new Set(warnings.map((w) => salesWarningMessage(terr, w)))].map((text) => <Alert key={text} tone="warning">{text}</Alert>) : null}
       <FactGrid columns={3} items={[
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(inv.date)}</bdi> },
         { label: t("customer"), icon: "user", value: <bdi>{inv.customerName}</bdi> },
         { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="invoice-total">{money(inv.total, cur)}</bdi> },
         { label: t("paid"), icon: "check", value: <bdi dir="ltr">{money(inv.paidAmount, cur)}</bdi>, tone: "good" },
-        { label: t("due"), icon: "wallet", value: <bdi dir="ltr">{money(inv.balanceDue, cur)}</bdi>, tone: Number(inv.balanceDue) > 0 ? "warn" : undefined },
+        ...(inv.allocated !== null && Number(inv.allocated) !== 0
+          ? [{ label: t("collected"), icon: "check" as const, value: <bdi dir="ltr">{money(inv.allocated, cur)}</bdi>, tone: "good" as const }] : []),
+        open.kind === "amount"
+          ? { label: t("due"), icon: "wallet", value: <bdi dir="ltr" data-testid="invoice-open">{money(open.value, cur)}</bdi>, tone: open.owed ? "warn" : undefined }
+          : { label: t("due"), icon: "wallet", value: <span data-testid="invoice-open">—</span>, hint: t("openUnknown") },
       ]} />
       <Stack>
         <Heading>{t("linesLabel")}</Heading>

@@ -31,7 +31,7 @@ export type SharedInvoice = Common & {
   document: {
     number: string; date: string; due_date: string | null; status: SharedStatus; currency: Currency;
     subtotal: number; discount_total: number; tax_total: number; total: number;
-    paid_amount: number; balance_due: number; change_amount: number; notes: string | null;
+    paid_amount: number; balance_due: number; open_amount: number; change_amount: number; notes: string | null;
   };
   lines: SharedLine[];
   payments: SharedPayment[];

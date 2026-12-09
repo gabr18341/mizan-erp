@@ -1,36 +1,154 @@
 import { sumDecimal } from "@/lib/money/decimal-sum";
-import { mulUnits, parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
+import { mulUnits, parseUnits, roundDiv, unitsToFixed } from "@/lib/money/decimal-text";
 import { parseAmountInput } from "@/lib/money/parse";
 import type { CashBoxRef, PaymentMethod } from "@/types/sales";
 
-// The arithmetic of the sale form, pure (unit-tested). The server recomputes everything; this is what the cashier sees while typing.
-// Exact cents in BigInt, no floats and no decimal.js (the page's first load must stay under the 200 KB budget): amounts
-// leave as fixed two-decimal text ("1050.00").
-export type SaleLine = { key: string; itemId: string; itemUnitId: string; name: string; unitName: string; qty: string; price: string | null };
+// The arithmetic of the sale form, pure (unit-tested against the figures of the pgTAP tests). It is the SERVER's arithmetic
+// (private.sales_doc_lines + private.compute_tax, migration 20270112000002) so the total the form asks to be paid is the total the post
+// checks the payments against (E4-C1): line gross = round(qty x price, 2); the invoice discount spread over the lines in cents by the
+// largest remainder (ties: the earlier line); then the ITEM's tax on what is left (S22): exclusive tax = round(after x rate / 100, 2) on
+// top, inclusive net = round(after / (1 + rate / 100), 2) and tax = after - net. Exact cents in BigInt, no floats and no decimal.js
+// (the page's first load must stay under the 200 KB budget): amounts leave as fixed two-decimal text ("1050.00").
+export type SaleLine = {
+  key: string; itemId: string; itemUnitId: string; name: string; unitName: string; qty: string; price: string | null;
+  /** the item's code (the lookup key when the price list changes) and the item's tax (null = no tax) */
+  code?: string; taxId?: string | null;
+  /** why there is no price: the list has none, or a dollar-priced item and no dollar rate today */
+  priceIssue?: "noPrice" | "noRate" | null;
+};
 export type SalePayment = { key: string; method: PaymentMethod; amount: string; auto: boolean; cashAccountId: string; reference: string; attachmentPath: string | null };
+/** A tax as the form needs it: percent rate as text ("15", "12.5"), inclusive or not, active or stopped. */
+export type TaxRef = { rate: string; inclusive: boolean; active: boolean };
 
 const ZERO = BigInt(0);
+const ONE = BigInt(1);
+const HUNDRED = BigInt(100);
+const RATE_SCALE = 4; // a tax rate has at most 4 decimals (numeric(7,4))
+const RATE_ONE = BigInt(10) ** BigInt(RATE_SCALE);
 /** A typed value as ASCII decimal text (Arabic digits and separators accepted), or null. */
 const num = (s: string | null | undefined): string | null => parseAmountInput(s ?? "");
 
-/** A line's total in cents: round(qty x price, 2) like the server (no tax, no discount on this form); null while qty or price is not a number. */
+/** A line's gross in cents: round(qty x price, 2) like the server; null while qty or price is not a number. */
 function lineCents(l: SaleLine): bigint | null {
   const q = num(l.qty);
   const p = num(l.price);
   return q !== null && p !== null ? mulUnits(q, p, 2) : null;
 }
 
+/** A line's gross (qty x price, before the invoice discount and tax), fixed text; null while qty or price is not a number. */
 export function lineTotal(l: SaleLine): string | null {
   const c = lineCents(l);
   return c === null ? null : unitsToFixed(c, 2);
 }
 
-function totalCents(lines: SaleLine[]): bigint {
-  return lines.reduce((s, l) => s + (lineCents(l) ?? ZERO), ZERO);
+/** (net, tax) of an amount in cents at a percent rate: private.compute_tax. */
+export function computeTax(afterCents: bigint, rate: string, inclusive: boolean): { net: bigint; tax: bigint } | null {
+  const r = parseUnits(rate, RATE_SCALE);
+  if (r === null || r < ZERO || r > HUNDRED * RATE_ONE) return null;
+  if (inclusive) {
+    const net = roundDiv(afterCents * HUNDRED * RATE_ONE, HUNDRED * RATE_ONE + r);
+    return { net, tax: afterCents - net };
+  }
+  return { net: afterCents, tax: roundDiv(afterCents * r, HUNDRED * RATE_ONE) };
 }
 
-export function saleTotal(lines: SaleLine[]): string {
-  return unitsToFixed(totalCents(lines), 2);
+/** The invoice discount (cents) spread over the bases (cents) by the largest remainder, ties to the earlier line: the server's spread. */
+export function spreadDiscount(discount: bigint, bases: bigint[]): bigint[] {
+  const total = bases.reduce((s, b) => s + b, ZERO);
+  if (discount <= ZERO || total <= ZERO) return bases.map(() => ZERO);
+  const floors = bases.map((b) => (discount * b) / total);
+  const rem = bases.map((b, i) => discount * b - floors[i] * total);
+  let extra = discount - floors.reduce((s, f) => s + f, ZERO);
+  const order = bases.map((_, i) => i).sort((a, b) => (rem[b] > rem[a] ? 1 : rem[b] < rem[a] ? -1 : a - b));
+  const out = [...floors];
+  for (const i of order) {
+    if (extra <= ZERO) break;
+    out[i] += ONE;
+    extra -= ONE;
+  }
+  return out;
+}
+
+export type LineFigures = { gross: string; discount: string; net: string; tax: string; total: string };
+export type SaleFigures = {
+  lines: (LineFigures | null)[];
+  subtotal: string; discountTotal: string; taxTotal: string; total: string;
+  /** what keeps the form from knowing the server's total: per line (1-based) and for the invoice discount */
+  problems: { line: Record<number, "noPrice" | "noRate" | "qty" | "taxUnknown" | "taxInactive">; discount: "invalid" | "exceeds" | null };
+};
+
+/** The invoice discount as typed: up to 2 decimals, >= 0 (the server's rule); "" = none; null = not acceptable. */
+export function discountCents(text: string): bigint | null {
+  if (text.trim() === "") return ZERO;
+  const v = num(text);
+  if (v === null || v.startsWith("-") || (v.split(".")[1]?.length ?? 0) > 2) return null;
+  return parseUnits(v, 2);
+}
+
+/**
+ * The figures the server will compute for these lines, this invoice discount and these taxes. A line that cannot be computed (no price,
+ * no rate, an unknown or stopped tax, a quantity that is not a number) is named in `problems` and left out of the total.
+ */
+export function saleFigures(lines: SaleLine[], opts: { discount?: string; taxes?: Record<string, TaxRef> } = {}): SaleFigures {
+  const problems: SaleFigures["problems"] = { line: {}, discount: null };
+  const gross = lines.map((l, i) => {
+    if (l.priceIssue) problems.line[i + 1] = l.priceIssue;
+    else if (l.price === null) problems.line[i + 1] = "noPrice";
+    const c = lineCents(l);
+    if (c === null && !problems.line[i + 1]) problems.line[i + 1] = "qty";
+    return c;
+  });
+  const bases = gross.map((g) => g ?? ZERO);
+  const subtotal = bases.reduce((s, b) => s + b, ZERO);
+  let disc = discountCents(opts.discount ?? "");
+  if (disc === null) {
+    problems.discount = "invalid";
+    disc = ZERO;
+  } else if (disc > subtotal) {
+    problems.discount = "exceeds";
+    disc = ZERO;
+  }
+  const shares = spreadDiscount(disc, bases);
+  let tax = ZERO;
+  let total = ZERO;
+  const out = lines.map((l, i) => {
+    if (gross[i] === null) return null;
+    const after = bases[i] - shares[i];
+    let parts: { net: bigint; tax: bigint } | null = { net: after, tax: ZERO };
+    if (l.taxId) {
+      const t = opts.taxes?.[l.taxId];
+      if (!t) problems.line[i + 1] ??= "taxUnknown";
+      else if (!t.active) problems.line[i + 1] ??= "taxInactive";
+      parts = t ? computeTax(after, t.rate, t.inclusive) : null;
+    }
+    if (!parts) return null;
+    tax += parts.tax;
+    total += parts.net + parts.tax;
+    return { gross: unitsToFixed(bases[i], 2), discount: unitsToFixed(shares[i], 2), net: unitsToFixed(parts.net, 2), tax: unitsToFixed(parts.tax, 2), total: unitsToFixed(parts.net + parts.tax, 2) };
+  });
+  return { lines: out, subtotal: unitsToFixed(subtotal, 2), discountTotal: unitsToFixed(disc, 2), taxTotal: unitsToFixed(tax, 2), total: unitsToFixed(total, 2), problems };
+}
+
+/** The total of the lines (with their taxes and the invoice discount when given): what the payments must cover. */
+export function saleTotal(lines: SaleLine[], opts: { discount?: string; taxes?: Record<string, TaxRef> } = {}): string {
+  return saleFigures(lines, opts).total;
+}
+
+/**
+ * The price of a unit from item_lookup (asked with the customer's price list): the lookup already applies the server's rule (a dollar
+ * item = round_to_step(price x today's rate, step), a pound item = round(price, 2)), the same the save applies to an invoice of today.
+ * No price in the list = noPrice; a dollar price and no rate = noRate (the server could not price it either).
+ */
+export function unitPrice(price: { amount: string | null; currency: "SDG" | "USD" } | null): { price: string | null; priceIssue: "noPrice" | "noRate" | null } {
+  if (!price) return { price: null, priceIssue: "noPrice" };
+  if (price.amount === null) return { price: null, priceIssue: price.currency === "USD" ? "noRate" : "noPrice" };
+  return { price: price.amount, priceIssue: null };
+}
+
+/** The price list the server prices a customer's invoice from (S21): his own list while it is active, else the company's default list. */
+export function customerListId(customerListId: string | null | undefined, lists: { id: string; isDefault: boolean; isActive: boolean }[]): string | null {
+  const own = customerListId ? lists.find((l) => l.id === customerListId && l.isActive) : undefined;
+  return own?.id ?? lists.find((l) => l.isDefault)?.id ?? null;
 }
 
 // Payments are compared EXACTLY, at four decimals (what the invoice schema accepts), not rounded to cents: a payment typed as 99.995
@@ -72,9 +190,32 @@ export function boxesFor(method: PaymentMethod, boxes: CashBoxRef[], branchId: s
   return boxes.filter((b) => b.kind === kind && b.currency === currency && (!branchId || b.branchId === branchId));
 }
 
+/** The payments after the invoice moved to another branch: each takes the first box of its method there (a box of the old branch is refused). */
+export function rebox(payments: SalePayment[], boxes: CashBoxRef[], branchId: string | null): SalePayment[] {
+  return payments.map((p) => (boxesFor(p.method, boxes, branchId).some((b) => b.id === p.cashAccountId) ? p : { ...p, cashAccountId: boxesFor(p.method, boxes, branchId)[0]?.id ?? "" }));
+}
+
 /** Adds an item, or one more of it when the same unit is already on the invoice (a second scan). */
 export function addLine(lines: SaleLine[], line: Omit<SaleLine, "key" | "qty">, key: string): SaleLine[] {
   const same = lines.find((l) => l.itemId === line.itemId && l.itemUnitId === line.itemUnitId);
   if (same) return lines.map((l) => (l === same ? { ...l, qty: sumDecimal([num(l.qty) ?? "0", "1"], 12) ?? "1" } : l));
   return [...lines, { ...line, key, qty: "1" }];
+}
+
+/**
+ * The lines after the server said a price is not the list price (unit_price/not_list_price {list_price}, 1-based line): each such line
+ * takes the server's list price (null = the list has none). Returns the new lines and how many prices changed, so the form can say so
+ * and let the user confirm the new total before sending again.
+ */
+export function applyListPrices(lines: SaleLine[], errors: { field?: string; code?: string; line?: number; list_price?: number | string | null }[]): { lines: SaleLine[]; changed: number } {
+  let changed = 0;
+  const next = lines.map((l, i) => {
+    const e = errors.find((x) => x.field === "unit_price" && x.code === "not_list_price" && x.line === i + 1);
+    if (!e) return l;
+    changed += 1;
+    return e.list_price === null || e.list_price === undefined
+      ? { ...l, price: null, priceIssue: "noPrice" as const }
+      : { ...l, price: String(e.list_price), priceIssue: null };
+  });
+  return { lines: next, changed };
 }

@@ -20,7 +20,7 @@ export function parseUnits(text: string, scale: number): bigint | null {
 }
 
 /** a / d rounded half-up (away from zero), d > 0. */
-function roundDiv(a: bigint, d: bigint): bigint {
+export function roundDiv(a: bigint, d: bigint): bigint {
   const neg = a < ZERO;
   const abs = neg ? -a : a;
   const q = abs / d + (((abs % d) * BigInt(2)) >= d ? BigInt(1) : ZERO);
