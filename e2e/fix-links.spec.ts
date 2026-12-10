@@ -110,7 +110,8 @@ test.describe("fix links and the way back (nav round N3)", () => {
     const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
     await expect(picker).toBeEnabled();
     await picker.fill("سكر");
-    const fix = page.getByRole("alert").getByRole("link", { name: "أضف صنفاً", exact: true });
+    // «لا صنف بهذا الاسم أو الكود» is information (an info Alert = a polite status), not an alert
+    const fix = page.getByRole("status").getByRole("link", { name: "أضف صنفاً", exact: true });
     await expect(fix).toBeVisible({ timeout: 20_000 });
     await expect(fix).toHaveAttribute("href", `/${companyId}/inventory/items/new?return=${encodeURIComponent(`/${companyId}/sales/new`)}`);
 
