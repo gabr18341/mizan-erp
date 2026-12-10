@@ -336,12 +336,13 @@ export const platformRepo = {
   async listBranches(companyId: string): Promise<BranchRow[]> {
     const db = await createServerClient();
     const { data, error } = await db.from("branches")
-      .select("id,code,name_ar,name_en,address,phone,is_active").eq("company_id", companyId).order("code");
+      .select("id,code,name_ar,name_en,address,phone,is_active,settings").eq("company_id", companyId).order("code");
     if (error) readFailed("branches", error);
-    return (data ?? []).map((b) => ({
-      id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en,
-      address: b.address, phone: b.phone, isActive: b.is_active,
-    }));
+    return (data ?? []).map((b) => {
+      const pct = (b.settings as { max_discount_pct?: unknown } | null)?.max_discount_pct;
+      return { id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, address: b.address, phone: b.phone, isActive: b.is_active,
+        maxDiscountPct: typeof pct === "number" || (typeof pct === "string" && /^\d{1,3}(\.\d{1,4})?$/.test(pct)) ? String(pct) : null };
+    });
   },
 
   /**

@@ -170,11 +170,14 @@ describe("list reads", () => {
 
   it("listBranches and listTerminals map columns to view models", async () => {
     seed({
-      branches: ok([{ id: "b1", code: "KH", name_ar: "ا", name_en: "K", address: "x", phone: "1", is_active: false }]),
+      branches: ok([{ id: "b1", code: "KH", name_ar: "ا", name_en: "K", address: "x", phone: "1", is_active: false, settings: { max_discount_pct: 7.5 } },
+        { id: "b2", code: "OM", name_ar: "ب", name_en: null, address: null, phone: null, is_active: true, settings: { max_discount_pct: "bad" } }]),
       pos_terminals: ok([{ id: "t1", code: "KH1", name: "جهاز", status: "pending", branch_id: "b1", last_seen_at: null }]),
     });
     expect(await platformRepo.listBranches(C)).toEqual([
-      { id: "b1", code: "KH", nameAr: "ا", nameEn: "K", address: "x", phone: "1", isActive: false },
+      { id: "b1", code: "KH", nameAr: "ا", nameEn: "K", address: "x", phone: "1", isActive: false, maxDiscountPct: "7.5" },
+      // nav round N4 item 4: a value the readers would ignore shows as no limit
+      { id: "b2", code: "OM", nameAr: "ب", nameEn: null, address: null, phone: null, isActive: true, maxDiscountPct: null },
     ]);
     expect(await platformRepo.listTerminals(C)).toEqual([
       { id: "t1", code: "KH1", name: "جهاز", status: "pending", branchId: "b1", lastSeenAt: null },

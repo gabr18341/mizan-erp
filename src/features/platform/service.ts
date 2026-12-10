@@ -97,6 +97,7 @@ export function makePlatformService(repo: PlatformRepo) {
         address: i.address,
         phone: i.phone,
         is_active: i.isActive,
+        max_discount_pct: i.maxDiscountPct === undefined ? undefined : i.maxDiscountPct === null ? null : Number(i.maxDiscountPct),
       }),
 
     upsertWarehouse: (i: UpsertWarehouseInput): Res =>

@@ -789,8 +789,11 @@
         "code": "Code",
         "name": "Name",
         "phone": "Phone",
-        "status": "Status"
-      }
+        "status": "Status",
+        "maxDiscount": "Discount limit"
+      },
+      "maxDiscount": "Discount allowed without approval (%)",
+      "maxDiscountHint": "The largest invoice discount a seller or cashier at this branch gives without a manager's approval PIN; more needs an approval. Leave it blank so every discount needs one."
     },
     "members": {
       "title": "Users",

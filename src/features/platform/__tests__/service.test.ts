@@ -118,5 +118,10 @@ describe("platformService", () => {
     await svc.upsertBranch({ companyId: C, id: B, nameAr: "فرع", phone: null });
     const edited = JSON.parse(JSON.stringify((repo.branchUpsert as ReturnType<typeof vi.fn>).mock.calls[1][1]));
     expect(edited).toEqual({ id: B, name_ar: "فرع", phone: null });
+    // nav round N4 item 4: the discount limit as a JSON number; null removes it (limit 0)
+    await svc.upsertBranch({ companyId: C, id: B, nameAr: "فرع", maxDiscountPct: "12.5" });
+    expect(JSON.parse(JSON.stringify((repo.branchUpsert as ReturnType<typeof vi.fn>).mock.calls[2][1]))).toEqual({ id: B, name_ar: "فرع", max_discount_pct: 12.5 });
+    await svc.upsertBranch({ companyId: C, id: B, nameAr: "فرع", maxDiscountPct: null });
+    expect(JSON.parse(JSON.stringify((repo.branchUpsert as ReturnType<typeof vi.fn>).mock.calls[3][1]))).toEqual({ id: B, name_ar: "فرع", max_discount_pct: null });
   });
 });

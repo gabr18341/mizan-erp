@@ -35,6 +35,8 @@ export const upsertBranchSchema = z.object({
   address: optionalText(300).nullable(),
   phone: optionalText(40).nullable(),
   isActive: z.boolean().optional(),
+  // nav round N4 item 4: the branch discount limit, 0..100 with at most 2 decimals; null removes it (limit 0), absent = unchanged
+  maxDiscountPct: z.string().trim().regex(/^\d{1,3}(\.\d{1,2})?$/).refine((v) => Number(v) <= 100, { message: "invalid" }).nullable().optional(),
 });
 export type UpsertBranchInput = z.infer<typeof upsertBranchSchema>;
 

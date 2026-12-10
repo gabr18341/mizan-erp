@@ -13,6 +13,8 @@ export type BranchRow = {
   address: string | null;
   phone: string | null;
   isActive: boolean;
+  /** settings.max_discount_pct: the largest discount (percent of the invoice) a cashier gives without approval at this branch; null = 0 */
+  maxDiscountPct?: string | null;
 };
 
 /** A normal warehouse (the transit warehouse is not listed: only transfers manage it). */
