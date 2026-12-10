@@ -72,7 +72,7 @@
 #      both orders, (c) the last unit sold by two drafts with allow_negative_stock = false (one INSUFFICIENT_STOCK, the loser writes nothing), (d) a draft
 #      save vs the stop of its warehouse in both orders (open_documents / inactive), (e) branch scope on the locked row: the owner moves a B2 draft to MAIN
 #      while the B2 manager posts it, both orders (BRANCH_OUT_OF_SCOPE / DOCUMENT_NOT_DRAFT).
-#  23. (T004 Task 4) customer receipts: two receipts naming one invoice (exceeds_open), two naming none (never over-allocated), one request id twice, a receipt vs the cancel of its invoice in both orders.
+#  23. (T004 Task 4) customer receipts: two receipts naming one invoice (exceeds_open), two naming none (never over-allocated), one request id twice, a receipt vs the cancel of its invoice in both orders; (N6) two receipts naming one non-invoice debit.
 #  24. (T004 fix wave 2, E2-I1 / E2-I8) the POS upload: (a) a drawer movement (no item, no terminal row lock: only the advisory lock on the client_uuid can
 #      serialise it) sent by two sessions at once: the second waits, then answers 'duplicate'; one movement, no sync_issue (without the advisory lock the
 #      second session gets a raw unique violation turned into a false 'rejected' issue); (c) the same with an invoice; (b) two terminals uploading
@@ -1836,7 +1836,20 @@ tr_one_wins not_open "23d cancel first"
 [ "$(rc_bal)" = "$("${P[@]}" -c "select (select coalesce(sum(balance_due), 0) from public.sales_invoices where company_id = '$TC' and customer_id = '$RC_CUST' and status = 'posted') - (select coalesce(sum(amount), 0) from public.vouchers where company_id = '$TC' and party_id = '$RC_CUST' and status = 'posted' and type = 'receipt')")" ] \
   || fail "23: the customer's ledger equals posted invoices minus posted receipts (ledger $(rc_bal))"
 sr_ties "23"
-echo "ok - 23: customer receipts from two sessions: two receipts naming one invoice (one exceeds_open, allocated exactly once), two with no invoice (both succeed, the second on account, never over-allocated), one request id twice (one receipt, one replay), a receipt vs the cancel of its invoice in both orders (has_settlements / not_open); the customer's ledger equals invoices minus receipts"
+# 23e. (N6) two receipts naming one non-invoice debit of a fresh customer (a refund voucher of 100 paid to him): one wins, the other says
+# exceeds_open (the customer row lock queues them; the second sees the debit owed 0); the debit is named exactly 100 by one receipt
+RC2=$("${P[@]}" -c "begin; $TCLAIMS select (public.customer_upsert('$TC', '{\"name\":\"عميل الدين المسمى\",\"currency\":\"SDG\"}'::jsonb) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "23e customer"
+RC_RV=$("${P[@]}" -c "begin; $TCLAIMS select (public.voucher_save_draft('$TC', jsonb_build_object('type','payment','cash_account_id','$RC_BOX','amount',100,'party_type','customer','party_id','$RC2')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "23e refund draft"
+"${P[@]}" -c "begin; $TCLAIMS select public.voucher_post('$TC', '$RC_RV'); commit;" >/dev/null || fail "23e refund post"
+RC_DEB=$("${P[@]}" -c "select l.id from public.vouchers v join public.journal_lines l on l.company_id = v.company_id and l.entry_id = v.journal_entry_id and l.party_type = 'customer' where v.id = '$RC_RV'") || fail "23e debit"
+rc_ed() { # request_id amount debit_id: a receipt of RC2 naming the debit for the whole amount
+  echo "public.customer_receipt_post('$TC', jsonb_build_object('request_id','$1','customer_id','$RC2','cash_account_id','$RC_BOX','amount',$2,'currency','SDG','allocations',jsonb_build_array(jsonb_build_object('debit_id','$3','amount',$2))))"
+}
+aj_two "$TO" "$(rc_ed $(sr_uuid) 100 $RC_DEB)" "$TO" "$(rc_ed $(sr_uuid) 100 $RC_DEB)"
+tr_one_wins exceeds_open "23e"
+[ "$(rc_alloc $RC_DEB)" = "100.0000" ] || fail "23e: the debit is named exactly 100 (named $(rc_alloc $RC_DEB))"
+[ "$("${P[@]}" -c "select coalesce(sum(owed), 0) from private.customer_open_items('$TC', '$RC2') where kind <> 'credit'")" = "0" ] || fail "23e: the customer owes nothing"
+echo "ok - 23: customer receipts from two sessions: two receipts naming one invoice (one exceeds_open, allocated exactly once), two with no invoice (both succeed, the second on account, never over-allocated), one request id twice (one receipt, one replay), a receipt vs the cancel of its invoice in both orders (has_settlements / not_open); the customer's ledger equals invoices minus receipts; (N6) two receipts naming one non-invoice debit (one exceeds_open, named exactly once)"
 
 # ---------------------------------------------------------------- 24. (T004 fix wave 2) the POS upload from two sessions
 "${P[@]}" <<'SQL' || fail "24 fixture"

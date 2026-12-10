@@ -5,6 +5,7 @@
 -- old shape keep their exact effect (the open items equal the RELEASED query, copied below verbatim from 20270113000005, on such data).
 -- Dates do not depend on the calendar (the opening date is the fiscal year's first day; "today" is the company's).
 -- Helpers: nav_openings/n5_openings.test.sql (tests.n5o_*), receivables/receipts_rules.test.sql (tests.rcp_*), sales/invoices.test.sql (tests.sinv_*),
+-- sales/share_links.test.sql (tests.shr_*),
 -- inventory/transfers.test.sql (tests.tr_*), inventory/catalog.test.sql (tests.inv_err).
 
 -- the RELEASED open-items rule (20270113000005, private.customer_open_items), verbatim but for its name: the reference for the old shape
@@ -261,4 +262,68 @@ begin
   return next ok((select count(*) from private.customer_open_items(c)) >= 5, '... over a non-trivial set');
   return next is(rc -> 'debit_allocations', '[]'::jsonb, 'an old-shape receipt result: debit_allocations is empty');
   return next is(trim_scale((rc ->> 'unallocated')::numeric), 100::numeric, '... and its unallocated is unchanged');
+end $$;
+
+-- ------------------------------------------------------------------ n6_10 fix round 1: owed cap, scope, USD bound, guards, branch view, share page
+create or replace function tests.test_n6_10_bounds_guards_share()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.n5o_new('n610@x.test'); c uuid := tests.tr_k(r, 'company'); n uuid := tests.tr_k(r, 'n'); od date := (r ->> 'od')::date;
+  op jsonb; l uuid[]; v_ref uuid; v_refv uuid; rc jsonb; e jsonb; g jsonb; v_boxb uuid; v_tok text; pv jsonb;
+begin
+  op := tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', jsonb_build_array(jsonb_build_object('amount', 1000, 'reference', 'OLD-7'))));
+  l := tests.n6r_lines(op);
+  -- an automatic receipt of 300 goes on account to the opening (O39): it owes 700, so at most 700 may be named
+  perform tests.rcp_post(r, 'user', tests.rcp_pl(r, n, 300));
+  e := tests.rcp_err(r, 'user', tests.rcp_pl(r, n, 800, jsonb_build_object('allocations', jsonb_build_array(tests.n6r_al(l[1], 800)))));
+  return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('line', 1, 'field', 'allocations', 'code', 'exceeds_open', 'document_id', l[1], 'open', 700)),
+                 'naming more than the debit still owes: exceeds_open {open: owed}');
+  g := tests.rcp_aging(r, 'user', jsonb_build_object('customer_id', n));
+  return next is((select (x ->> 'open')::numeric from jsonb_array_elements(g -> 'rows' -> 0 -> 'items') x where x ->> 'debit_id' = l[1]::text), 700::numeric,
+                 'aging items[].open of a debit = what it owes');
+  -- a debit of a branch outside the caller's scope: not_found
+  perform tests.as_postgres();
+  select id into v_boxb from public.cash_accounts where company_id = c and branch_id = tests.tr_k(r, 'b') and kind = 'cash' and currency = 'SDG' order by created_at limit 1;
+  e := tests.rcp_err(r, 'bm_u', tests.rcp_pl(r, n, 10, jsonb_build_object('cash_account_id', v_boxb, 'allocations', jsonb_build_array(tests.n6r_al(l[1], 10)))));
+  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"allocations","code":"not_found"}]'::jsonb, 'a debit on a branch the caller does not cover: not_found');
+  -- the accounting voucher path cannot name a customer debit
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.voucher_save_draft(%L, %L::jsonb)$q$, c,
+         jsonb_build_object('type', 'receipt', 'cash_account_id', r ->> 'box', 'amount', 10, 'party_type', 'customer', 'party_id', n,
+                            'allocations', jsonb_build_array(jsonb_build_object('document_type', 'customer_debit', 'document_id', l[1], 'amount', 10)))));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"allocations","code":"not_allowed","document_type":"customer_debit"}]'::jsonb,
+                 'voucher_save_draft naming a customer_debit: allocations/not_allowed');
+  -- a named refund cannot be reversed while the receipt stands; after the receipt is cancelled it can
+  v_ref := tests.n6r_refund(r, n, 250);
+  perform tests.as_postgres();
+  v_refv := (select e.source_id from public.journal_lines jl join public.journal_entries e on e.id = jl.entry_id where jl.id = v_ref);
+  rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, n, 250, jsonb_build_object('allocations', jsonb_build_array(tests.n6r_al(v_ref, 250)))));
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.voucher_cancel(%L, %L, 'خطأ')$q$, c, v_refv));
+  return next is(e ->> 'code' || ':' || (e -> 'detail' ->> 'reason'), 'IN_USE:has_settlements', 'cancelling a refund a receipt names: IN_USE has_settlements');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.voucher_cancel(c, (rc ->> 'id')::uuid, 'خطأ');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  return next is(public.voucher_cancel(c, v_refv, 'خطأ') ->> 'status', 'cancelled', '... after the receipt is cancelled, the refund can be');
+  -- USD: the bound is the USD owed
+  op := tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'nu', '[{"amount": 100}]'::jsonb));
+  e := tests.rcp_err(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'nu'), 150, jsonb_build_object('cash_account_id', r -> 'usdbox', 'currency', 'USD',
+         'allocations', jsonb_build_array(tests.n6r_al((tests.n6r_lines(op))[1], 150)))));
+  return next ok(e -> 'detail' -> 'errors' @> '[{"line":1,"field":"allocations","code":"exceeds_open","open":100}]', 'USD: naming 150 of a 100 debit: exceeds_open');
+  -- branch-scoped aging: a main-branch receipt naming a branch-B opening (the released KNOWN LIMIT, as for invoices); the company view is exact
+  op := tests.n5o_set(r, 'acc_u', jsonb_build_object('request_id', gen_random_uuid(), 'customer_id', r ->> 'cc', 'branch_id', r ->> 'b', 'lines', '[{"amount": 400}]'::jsonb));
+  perform tests.rcp_post(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'cc'), 400, jsonb_build_object('allocations', jsonb_build_array(tests.n6r_al((tests.n6r_lines(op))[1], 400)))));
+  return next is(tests.rcp_eq(r, 'user', tests.tr_k(r, 'cc')), array[0, 0, 0]::numeric[], 'company view: aging = statement = balance = 0');
+  g := tests.rcp_aging(r, 'user', jsonb_build_object('customer_id', r ->> 'cc', 'branch_ids', jsonb_build_array(r ->> 'main')));
+  return next is((g -> 'rows' -> 0 ->> 'credit')::numeric, 400::numeric, 'main-branch view: the receipt is a credit there (the debit is B''s)');
+  g := tests.rcp_aging(r, 'user', jsonb_build_object('customer_id', r ->> 'cc', 'branch_ids', jsonb_build_array(r ->> 'b')));
+  return next is((g -> 'rows' -> 0 ->> 'balance')::numeric, 400::numeric, 'B view: the opening still owed there (the settling receipt is main''s)');
+  -- the share page of a receipt naming a debt: debit_allocations and on_account, no internal id, read by anon
+  rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, n, 1000, jsonb_build_object('allocations', jsonb_build_array(tests.n6r_al(l[1], 700)))));
+  v_tok := tests.shr_create(r, 'user', 'customer_receipt', (rc ->> 'id')::uuid);
+  pv := tests.shr_view(v_tok);
+  return next is(pv -> 'debit_allocations', jsonb_build_array(jsonb_build_object('kind', 'opening_balance', 'date', od, 'reference', 'OLD-7', 'currency', 'SDG', 'amount', 700)),
+                 'anon: the share page lists the opening it settled (kind, date, reference, amount)');
+  return next is(trim_scale((pv ->> 'on_account')::numeric) || ':' || (pv -> 'allocations')::text, '300:[]', '... and 300 on account, apart; no invoice');
+  return next ok(position(l[1]::text in pv::text) = 0 and position(n::text in pv::text) = 0, '... with no internal id');
 end $$;

@@ -33,8 +33,18 @@
 --     entry_number, reference (an opening line's), currency (the customer's), original (an invoice's credit portion / the debit line's amount) and
 --     open (what a receipt may still allocate to it: original - the named allocations of posted vouchers, company-wide, the bound of exceeds_open).
 --     This is the customer's open-debts list of the collect screen (it already reads this report); no new function.
---  G. The generic voucher_save_draft / voucher_post path accepts document_type 'customer_debit' too (the registry is shared), with its own checks
---     (party, currency, open, amount); only customer_receipt_post checks the debit's date and the caller's branch.
+--  G. Fix round 1: a debit may be named up to what it still OWES (customer_open_items.owed, company-wide: after its named settlements and the
+--     credits on account oldest first), not only up to what is not yet named: allocations/exceeds_open {document_id, open}. report_ar_aging's
+--     items[].open is that bound for a debit.
+--  H. Fix round 1: only customer_receipt_post names a debit. NEW trigger private.voucher_named_debit_guard on vouchers (insert, or an update of
+--     draft_allocations) refuses a draft whose allocations hold document_type 'customer_debit' unless customer_receipt_post marked THAT voucher
+--     (transaction-local setting mizan.named_debit_voucher = its id, written only there, cleared after posting): the accounting voucher_save_draft /
+--     voucher_post path answers VALIDATION_FAILED {field:'allocations', code:'not_allowed', document_type:'customer_debit'}.
+--  I. Fix round 1: a named debit's entry cannot be reversed while a POSTED receipt names one of its lines (cancel the receipt first). NEW trigger
+--     private.journal_named_debit_guard on journal_entries (posted -> reversed) raises IN_USE {reason:'has_settlements', document_type:
+--     'customer_debit'}, the invoices' code; it covers every reversal path (voucher_cancel of a refund voucher, journal reversal; the customer
+--     opening undo already refuses earlier, opening_id/not_reversible). Chosen over releasing the settlement silently: the receipt and its result
+--     never point at a dead debt.
 -- Same signatures, security definer, search_path and grants; changes marked "N6".
 set local lock_timeout = '5s';
 
@@ -57,6 +67,44 @@ revoke all on private.settlement_customer_debits from public, anon, authenticate
 insert into private.settlement_sources (document_type, relation, party_type)
 values ('customer_debit', 'private.settlement_customer_debits'::regclass, 'customer')
 on conflict (document_type) do update set relation = excluded.relation, party_type = excluded.party_type;
+
+-- ================================================================ private.voucher_named_debit_guard (H)
+create or replace function private.voucher_named_debit_guard()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if current_setting('mizan.named_debit_voucher', true) is distinct from new.id::text then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'allocations', 'code', 'not_allowed', 'document_type', 'customer_debit')))::text;
+  end if;
+  return new;
+end $$;
+revoke execute on function private.voucher_named_debit_guard() from public, anon, authenticated;
+create trigger vouchers_named_debit_guard before insert or update of draft_allocations on public.vouchers
+  for each row when (jsonb_typeof(new.draft_allocations) = 'array' and new.draft_allocations @> '[{"document_type": "customer_debit"}]'::jsonb)
+  execute function private.voucher_named_debit_guard();
+
+-- ================================================================ private.journal_named_debit_guard (I)
+create or replace function private.journal_named_debit_guard()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.journal_lines l
+               join public.voucher_allocations a on a.company_id = l.company_id and a.document_type = 'customer_debit' and a.document_id = l.id
+               join public.vouchers v on v.company_id = a.company_id and v.id = a.voucher_id and v.status = 'posted'
+              where l.company_id = old.company_id and l.entry_id = old.id) then
+    raise exception using errcode = 'P0001', message = 'IN_USE',
+      detail = jsonb_build_object('reason', 'has_settlements', 'document_type', 'customer_debit')::text;
+  end if;
+  return new;
+end $$;
+revoke execute on function private.journal_named_debit_guard() from public, anon, authenticated;
+create trigger journal_entries_named_debit_guard before update of status on public.journal_entries
+  for each row when (old.status = 'posted' and new.status = 'reversed')
+  execute function private.journal_named_debit_guard();
 
 -- ================================================================ private.customer_open_items (latest earlier body: 20270113000005) (D)
 create or replace function private.customer_open_items(p_company uuid, p_customer uuid default null, p_branches uuid[] default null)
@@ -238,6 +286,7 @@ declare
   v_post jsonb;
   v_scope uuid[];   -- O39: the caller's branches (the open items of the automatic plan)
   v_ddate date;     -- N6: a named debit's date
+  v_owed numeric;   -- N6 fix round 1: what that debit still owes, company-wide
 begin
   perform private.authorize(p_company_id, 'sales.receipt.post');
   if p_receipt is null or jsonb_typeof(p_receipt) <> 'object' then
@@ -423,7 +472,14 @@ begin
             -- ruling S29 unchanged: an SDG receipt of a USD customer settles USD invoices only; a USD debit is settled by a USD receipt
             v_errors := v_errors || jsonb_build_object('field', 'allocations', 'line', v_i, 'code', 'currency_mismatch');
           else
-            v_list := v_list || jsonb_build_object('document_type', 'customer_debit', 'document_id', v_inv, 'amount', v_amt);
+            -- fix round 1: at most what the debit still OWES (after its named settlements and the credits on account oldest first, company-wide),
+            -- so a name never pulls back credit that already paid it
+            select o.owed into v_owed from private.customer_open_items(p_company_id, v_cust.id) o where o.kind = 'debit' and o.doc_id = v_inv;
+            if v_amt > coalesce(v_owed, 0) then
+              v_errors := v_errors || jsonb_build_object('field', 'allocations', 'line', v_i, 'code', 'exceeds_open', 'document_id', v_inv, 'open', coalesce(v_owed, 0));
+            else
+              v_list := v_list || jsonb_build_object('document_type', 'customer_debit', 'document_id', v_inv, 'amount', v_amt);
+            end if;
           end if;
         else
           select i.currency, i.invoice_date into v_icur, v_idate from public.sales_invoices i
@@ -531,6 +587,8 @@ begin
   end if;
 
   v_id := gen_random_uuid();
+  -- fix round 1 (H): only this receipt may carry 'customer_debit' allocations (private.voucher_named_debit_guard)
+  perform set_config('mizan.named_debit_voucher', v_id::text, true);
   insert into public.vouchers (id, company_id, branch_id, type, status, voucher_date, cash_account_id, party_type, party_id, currency, exchange_rate,
                                amount, reference, notes, attachment_path, draft_allocations, created_by, client_request_id, request_hash)
   values (v_id, p_company_id, v_box.branch_id, 'receipt', 'draft', v_date, v_box.id, 'customer', v_cust.id, v_box.currency,
@@ -539,6 +597,7 @@ begin
   perform 1 from public.vouchers v where v.company_id = p_company_id and v.id = v_id for update;
   -- the rate instant of the receipt date for the conversion; the real time for posted_at (review I-1)
   v_post := private.voucher_post_core(p_company_id, v_id, v_at, clock_timestamp());
+  perform set_config('mizan.named_debit_voucher', '', true);                    -- fix round 1 (H): set before the insert above
 
   return private.customer_receipt_result(p_company_id, v_id) || jsonb_build_object('warnings', coalesce(v_post -> 'warnings', '[]'::jsonb));
 end $mzrcp$;
@@ -656,7 +715,7 @@ begin
                                                   'original', case when t.kind = 'invoice' then si.balance_due else t.amount end,
                                                   'open', case when t.kind = 'invoice'
                                                                then greatest(si.balance_due - private.document_allocated(p_company_id, 'sales_invoice', t.doc_id), 0)
-                                                               else greatest(t.amount - private.document_allocated(p_company_id, 'customer_debit', t.doc_id), 0) end)
+                                                               else coalesce(w.owed, 0) end)
                                                   order by t.due_date nulls last, t.doc_date, t.doc_id), '[]'::jsonb)
                                            from it t
                                            left join public.sales_invoices si on t.kind = 'invoice' and si.company_id = p_company_id and si.id = t.doc_id
@@ -664,6 +723,8 @@ begin
                                            left join public.journal_entries je on je.company_id = p_company_id and je.id = jl.entry_id
                                            left join public.customer_opening_lines ol on je.source_type = 'customer_opening' and ol.company_id = p_company_id
                                                                                      and ol.opening_id = je.source_id and ol.line_no = jl.line_no
+                                           -- fix round 1: a debit may be named up to what it still owes company-wide (the bound customer_receipt_post checks)
+                                           left join private.customer_open_items(p_company_id, f.id) w on t.kind = 'debit' and w.kind = 'debit' and w.doc_id = t.doc_id
                                           where t.customer_id = f.id and t.kind <> 'credit' and t.owed > 0)) end
                                     order by f.rn), '[]'::jsonb)
             from fin f where f.rn <= v_limit),
