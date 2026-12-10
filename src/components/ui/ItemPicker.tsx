@@ -15,7 +15,7 @@ export type PickerOption = { id: string; primary: string; secondary?: string; me
  * Scanner-safe: Enter never submits the form. With an option highlighted it picks it; otherwise `onEnter(query)` is called so the
  * parent can resolve the exact typed code (a scanner types the code and presses Enter before any answer arrives).
  */
-export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnter, loading, loadingLabel, emptyLabel, countLabel, hint, error, disabled, open: forcedOpen, inputRef }: {
+export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnter, loading, loadingLabel, emptyLabel, countLabel, hint, error, disabled, open: forcedOpen, inputRef, emptyBelow = false }: {
   label: string;
   query: string;
   onQueryChange: (query: string) => void;
@@ -34,6 +34,11 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
   inputRef?: Ref<HTMLInputElement>;
   /** Controls the list's visibility (tests and previews); normally left to the picker. */
   open?: boolean;
+  /**
+   * The page says «no match» itself, below the picker, with its action (the sale form's «أضف صنفاً»): the picker draws no line of its own
+   * (it is still announced). Otherwise that line, gone on blur, moved the action up under a pressed mouse and the click was lost.
+   */
+  emptyBelow?: boolean;
 }) {
   const id = useId();
   const listId = `${id}-list`;
@@ -76,7 +81,7 @@ export function ItemPicker({ label, query, onQueryChange, options, onPick, onEnt
             ))}
           </ul>
         ) : null}
-        {options.length === 0 || loading ? <p className="mz-combo__status mz-meta" aria-hidden="true">{loading ? loadingLabel : emptyLabel}</p> : null}
+        {loading || (options.length === 0 && !emptyBelow) ? <p className="mz-combo__status mz-meta" aria-hidden="true">{loading ? loadingLabel : emptyLabel}</p> : null}
       </>
     );
   }

@@ -159,6 +159,12 @@ describe("ItemPicker (combobox)", () => {
     expect(html(h(ItemPicker, { ...base, options: [], loading: true, open: true }))).toContain("جارٍ البحث…");
     expect(html(h(ItemPicker, { ...base, options: [], open: true }))).toContain("لا نتائج");
   });
+  it("emptyBelow: the page says «no match» itself, so the picker draws no line that vanishes on blur (it still announces it)", () => {
+    const out = html(h(ItemPicker, { ...base, options: [], open: true, emptyBelow: true }));
+    expect(out).not.toContain("mz-combo__status");
+    expect(out).toMatch(/role="status" aria-live="polite">لا نتائج</);
+    expect(html(h(ItemPicker, { ...base, options: [], loading: true, open: true, emptyBelow: true }))).toContain("mz-combo__status");
+  });
   it("the input is left-to-right friendly (scanner codes) and has its label", () => {
     const out = html(h(ItemPicker, { ...base, open: false }));
     expect(out).toMatch(/<label[^>]*>الصنف<\/label>/);
