@@ -6,6 +6,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { createRefreshTriggers } from "./events";
 import {
   adoptServerShift,
+  claimTerminal,
   clearBlocked,
   getBlocked,
   getMeta,
@@ -20,6 +21,7 @@ import type { PosDb } from "./local-repository";
 import { BLOCK_CODES, STUCK_AFTER_ATTEMPTS, WIPE_CODES } from "./protocol";
 import type { StuckCode, SyncBatch, SyncResponse } from "./protocol";
 import { createSyncLock } from "./sync-lock";
+import type { SyncLock } from "./sync-lock";
 import { createSyncWorker } from "./sync-worker";
 import type { PosBootstrap, PosCommon, PosDelta } from "./types";
 
@@ -44,6 +46,11 @@ export type TerminalStatus = {
   blocked?: string;
   /** the upload queue stands still behind its head document (protocol STUCK_CODES); number = an invoice's number */
   stuck?: { code: StuckCode; number?: string };
+  /**
+   * the device's database belongs to another terminal of the company that still has documents to upload (error TERMINAL_SWITCH_PENDING):
+   * that terminal and how many; nothing is uploaded or sold here until they are sent from that terminal's address (nav round N3)
+   */
+  switchRefused?: { terminal: { id: string; code: string | null; name: string | null }; unsent: number };
   /** a new version of the app is on the server (a stale server action): reload when the till is idle */
   updateReady?: boolean;
   /** navigator.storage.persist(): false = the browser may evict the device's data (the cashier is told) */
@@ -91,7 +98,33 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     }
     win.addEventListener("online", done);
   });
-  const lock = createSyncLock({ db, name: `mizan-pos-sync-${companyId}`, locks, now: () => now().getTime() });
+  /** this page is the database's terminal (claimTerminal): false before the claim, after a refused one, or after another tab took it */
+  let owned = false;
+  const lost = () => {
+    owned = false;
+    set({ phase: "failed", error: "TERMINAL_SWITCHED" });
+  };
+  /** the database's record, read again (a delta, before it writes) */
+  async function stillOwned(): Promise<boolean> {
+    if (owned && (await getMeta<string>(db, "owner")) !== terminalId) lost();
+    return owned;
+  }
+  // another tab that opens the device as another terminal says so at once: this page stops before its next upload reads the queue
+  const ownerChannel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(`mizan-pos-owner:${companyId}`);
+  if (ownerChannel) {
+    ownerChannel.onmessage = (e: MessageEvent<{ terminalId?: unknown }>) => {
+      if (owned && e.data?.terminalId !== terminalId) lost();
+    };
+    (ownerChannel as { unref?: () => void }).unref?.(); // Node (tests): never keeps the process alive
+  }
+  const SWITCHED = new Error("TERMINAL_SWITCHED");
+  const baseLock = createSyncLock({ db, name: `mizan-pos-sync-${companyId}`, locks, now: () => now().getTime() });
+  // the worker renews the lock before it reads the queue and before every request: there it also checks that this page is still the
+  // database's terminal, so it never reads (and sends under its own id) the documents of a terminal another tab switched to
+  const lock: SyncLock = (fn) => baseLock((renew) => fn(async () => {
+    await renew();
+    if (!owned) throw SWITCHED;
+  }));
   const worker = createSyncWorker({ db, send, sleep, now, lock, isOnline: () => win.navigator.onLine });
   const q = (extra = "") => `?company=${encodeURIComponent(companyId)}&terminal=${encodeURIComponent(terminalId)}${extra}`;
   let busyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -166,7 +199,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
   }
 
   async function delta(): Promise<void> {
-    if (!win.navigator.onLine) return;
+    if (!win.navigator.onLine || !(await stillOwned())) return;
     const since = await getMeta<string>(db, "lastDeltaAt");
     if (!since) return;
     try {
@@ -188,11 +221,18 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     await counts();
   }
 
+
   async function sync(): Promise<void> {
     if (!win.navigator.onLine) return;
     set({ syncing: true });
     try {
-      const out = await worker.run();
+      let out: Awaited<ReturnType<typeof worker.run>>;
+      try {
+        out = await worker.run();
+      } catch (e) {
+        if (e === SWITCHED) return; // said by stillOwned; nothing was read or sent
+        throw e;
+      }
       set({ stopped: out.stopped });
       // a stale action or a refused request may be an ended session the proxy redirected to /login: then say "sign in again"
       // a block raised by THIS run stands until a later positive answer: an earlier request of the same run answered ok must not lift
@@ -273,6 +313,14 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
      * that fails while this terminal's data is cached opens on the cache (E3-M10); an answer that blocks selling is shown on the till.
      */
     async start(): Promise<void> {
+      // the database belongs to one terminal at a time: another terminal's unsent documents are never uploaded under this one
+      const claim = await claimTerminal(db, terminalId);
+      if (!claim.ok) return set({ phase: "failed", error: "TERMINAL_SWITCH_PENDING", switchRefused: { terminal: claim.owner, unsent: claim.unsent } });
+      owned = true;
+      if (claim.reset) {
+        ownerChannel?.postMessage({ terminalId });
+        changed();
+      }
       win.removeEventListener("online", onOnline);
       win.removeEventListener("offline", onOffline);
       win.addEventListener("online", onOnline);

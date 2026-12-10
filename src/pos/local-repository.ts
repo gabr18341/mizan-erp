@@ -300,6 +300,41 @@ export async function unreflectedCredit(db: PosDb, customerId: string, snapshotA
     .reduce((a, r) => a.plus(r.credit ?? "0"), new Decimal(0));
 }
 
+// ---------------------------------------------------------------- which terminal the database belongs to (nav round N3)
+/**
+ * The database is one per company and its outbox rows carry no terminal: whatever it holds is uploaded under the terminal id of the
+ * page that opens it. So the database records its terminal (meta "owner"; an install from before this record counts the terminal of
+ * its last bootstrap, meta "terminal") and a page opened as ANOTHER terminal of the same company:
+ * - is refused while documents of the old terminal still wait to be uploaded (pending / sending): they would go under the new id;
+ * - else starts clean: every store is emptied (the old terminal's catalog, counter, shifts, held carts and synced history) and the
+ *   database now belongs to the new terminal, which bootstraps.
+ * A database with no record at all adopts the terminal it is opened with. Check and reset run in ONE transaction (another tab cannot
+ * add a document in between).
+ */
+export type TerminalClaim =
+  | { ok: true; reset: boolean }
+  | { ok: false; owner: { id: string; code: string | null; name: string | null }; unsent: number };
+
+export async function claimTerminal(db: PosDb, terminalId: string): Promise<TerminalClaim> {
+  return db.transaction("rw", db.tables, async () => {
+    const owner = await getMeta<string>(db, "owner");
+    const last = await getMeta<PosCommon["terminal"]>(db, "terminal");
+    const current = owner ?? last?.id ?? null;
+    if (current === null || current === terminalId) {
+      if (owner !== terminalId) await setMeta(db, "owner", terminalId);
+      return { ok: true, reset: false } as const;
+    }
+    const unsent = await db.outbox.where("status").anyOf("pending", "sending").count();
+    if (unsent > 0) {
+      const named = last?.id === current ? last : null;
+      return { ok: false, owner: { id: current, code: named?.code ?? null, name: named?.name ?? null }, unsent } as const;
+    }
+    await Promise.all(db.tables.map((tb) => tb.clear()));
+    await setMeta(db, "owner", terminalId);
+    return { ok: true, reset: true } as const;
+  });
+}
+
 // ---------------------------------------------------------------- the server's open shift (E3-I9)
 /**
  * The server has an open shift for this terminal and the device none (its storage was lost or cleared): the device continues that

@@ -30,6 +30,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const companyKey = terminalCompanyKey;
 const cashierKey = (terminalId: string) => `mizan-pos-cashier:${terminalId}`;
 
+/** The till of another terminal of the company (a full load: its own page, state and service worker scope). */
+const oldTill = (terminalId: string, companyId: string) => `/pos/${encodeURIComponent(terminalId)}?company=${encodeURIComponent(companyId)}`;
+
 /** The company of a terminal: from the link (?company=) the first time, then remembered on the device (an offline reload). */
 function resolveCompany(terminalId: string): string | null {
   const fromUrl = new URLSearchParams(window.location.search).get("company");
@@ -127,8 +130,27 @@ export function PosApp({ terminalId }: { terminalId: string }) {
     body = (
       <Centered title={t("cannotOpen")}>
         <Alert tone="error">{t.has(`openErrors.${status.error}`) ? t(`openErrors.${status.error}`) : t("openErrors.other")}</Alert>
-        {/* not approved yet, or revoked: the app's «نقطة البيع» page shows this device's state, who approves it, and the approve button for them */}
-        {status.error === "TERMINAL_NOT_ACTIVE" ? <Link tap href={`/${companyId}/pos`}>{t("openDevicePage")}</Link> : null}
+        {/* not approved yet, or revoked: the app's «نقطة البيع» page shows this device's state, who approves it, and the approve button
+            for them (the till cannot know the member's permissions before its first load); «حدّث» once it is approved (C5, nav N3) */}
+        {status.error === "TERMINAL_NOT_ACTIVE" ? (
+          <>
+            <Link tap href={`/${companyId}/pos`}>{t("openDevicePage")}</Link>
+            <Button onClick={() => window.location.reload()}>{t("refreshNow")}</Button>
+          </>
+        ) : null}
+        {/* the device's database still holds another terminal's unsent documents (nav N3): which, how many, and its address */}
+        {status.switchRefused ? (
+          <>
+            <Text>{status.switchRefused.terminal.code
+              ? t("switch.named", { count: status.switchRefused.unsent, name: status.switchRefused.terminal.name ?? "", code: status.switchRefused.terminal.code })
+              : t("switch.unnamed", { count: status.switchRefused.unsent })}</Text>
+            {/* a full load: the till of that terminal is its own page (its own state, service worker scope) */}
+            <Button variant="primary" onClick={() => window.location.assign(oldTill(status.switchRefused!.terminal.id, companyId))}>
+              {t("switch.openOld")}
+            </Button>
+          </>
+        ) : null}
+        {status.error === "TERMINAL_SWITCHED" ? <Button onClick={() => window.location.reload()}>{t("refreshNow")}</Button> : null}
       </Centered>
     );
   } else if (!cashier) {

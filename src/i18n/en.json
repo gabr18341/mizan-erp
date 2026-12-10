@@ -2780,7 +2780,9 @@
       "SUBSCRIPTION_READ_ONLY": "The subscription has ended, so invoices are not uploaded until it is renewed.",
       "RATE_LIMITED": "Too many requests in a short time. Try again in a few minutes.",
       "VALIDATION_FAILED": "The point of sale link is not valid.",
-      "other": "Something went wrong. Try again."
+      "other": "Something went wrong. Try again.",
+      "TERMINAL_SWITCH_PENDING": "This device holds documents of another terminal that were never uploaded, so it does not open as a new terminal until they are.",
+      "TERMINAL_SWITCHED": "This device was opened as another terminal in another window, so selling stopped here. Continue in that window or open the point of sale again."
     },
     "lock": {
       "title": "Who is selling on this device?",
@@ -3052,7 +3054,13 @@
       "NO_RESULT": "The server did not answer for a document after several tries. It retries by itself; if it goes on, tell the manager. The documents are kept."
     },
     "backToApp": "Back to Mizan",
-    "openDevicePage": "Open this device's point-of-sale page"
+    "openDevicePage": "Open this device's point-of-sale page",
+    "switch": {
+      "named": "{count, plural, one {# document} other {# documents}} of terminal «{name}» ({code}) {count, plural, one {was} other {were}} never uploaded. Open the point of sale at that terminal's address so they upload, then open this one. If that terminal was stopped, ask the owner or the branch manager to reinstate it.",
+      "unnamed": "{count, plural, one {# document} other {# documents}} of an earlier terminal on this device {count, plural, one {was} other {were}} never uploaded. Open the point of sale at that terminal's address so they upload, then open this one. If that terminal was stopped, ask the owner or the branch manager to reinstate it.",
+      "openOld": "Open that terminal"
+    },
+    "refreshNow": "Refresh"
   },
   "sales": {
     "eyebrow": "Sales",
