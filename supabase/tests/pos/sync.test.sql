@@ -198,16 +198,18 @@ begin
           tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'bi'), 50, 100)), 5000))));
   o2 := tests.pos_sync(r, 'cash_u', 't2', jsonb_build_object('invoices', jsonb_build_array(
           tests.pos_inv(r, 't2', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'bi'), 1, 100)), 100))));
-  return next is(tests.pos_st(o1) || ' ' || tests.pos_st(o2), 'posted rejected', 'negative stock refused: the second is rejected');
-  return next is(o2 -> 'results' -> 0 ->> 'error_code', 'INSUFFICIENT_STOCK', '... INSUFFICIENT_STOCK');
-  return next is(tests.pos_qty(tests.tr_k(r, 'w'), tests.tr_k(r, 'bi')), 0::numeric, 'the balance is 0');
+  -- N5 ruling (2026-12-10; migration 20270113000002): a sale completed on a device is never refused for stock. Until then the second sale was
+  -- 'rejected' with INSUFFICIENT_STOCK and no invoice; now it posts below zero and is reviewed (NEGATIVE_STOCK_SOLD). Back-office sales stay strict.
+  return next is(tests.pos_st(o1) || ' ' || tests.pos_st(o2), 'posted posted', 'negative stock refused for the company: the device sale still posts');
+  return next ok(o2 -> 'results' -> 0 -> 'warnings' @> '[{"code":"NEGATIVE_STOCK_SOLD"}]'::jsonb, '... with NEGATIVE_STOCK_SOLD');
+  return next is(tests.pos_qty(tests.tr_k(r, 'w'), tests.tr_k(r, 'bi')), -1::numeric, 'the balance is -1');
   perform tests.as_postgres();
-  return next is((select status || ':' || error_code from public.sync_issues where id = (o2 -> 'results' -> 0 ->> 'issue_id')::uuid), 'open:INSUFFICIENT_STOCK',
-                 'a sync issue is opened with the stored payload');
-  return next ok(not exists (select 1 from public.sales_invoices where id = (o2 -> 'results' -> 0 ->> 'client_uuid')::uuid), 'no invoice is left behind');
+  return next is((select kind || ':' || status || ':' || error_code from public.sync_issues where id = (o2 -> 'results' -> 0 ->> 'issue_id')::uuid),
+                 'review:open:NEGATIVE_STOCK_SOLD', 'a review issue is opened');
+  return next ok(exists (select 1 from public.sales_invoices where id = (o2 -> 'results' -> 0 ->> 'client_uuid')::uuid and status = 'posted'), 'the invoice is posted');
   o2 := tests.pos_sync(r, 'cash_u', 't2', jsonb_build_object('invoices', jsonb_build_array(
           (select payload from public.sync_issues where id = (o2 -> 'results' -> 0 ->> 'issue_id')::uuid))));
-  return next is(tests.pos_st(o2), 'rejected', 'the rejected invoice sent again stays rejected');
+  return next is(tests.pos_st(o2), 'duplicate', 'the invoice sent again is a duplicate');
   perform tests.as_postgres();
   return next is((select count(*)::int from public.sync_issues where company_id = c), 1, '... with the same issue (no second one)');
 end $$;
@@ -259,10 +261,11 @@ begin
   perform tests.as_postgres();
   return next is((select resolution_note from public.sync_issues where client_uuid = (i2 ->> 'client_uuid')::uuid), 'الصنف أُعيد للمخزن والنقد رُدّ للزبون', '... and keeps the reason');
 
-  -- the cashier member of the invoice must hold pos.use on the branch
+  -- the cashier member of the invoice must be the uploader (N6, owner O41; before: CASHIER_NOT_ALLOWED for a named member without pos.use, whom the
+  -- uploader can no longer name at all). CASHIER_NOT_ALLOWED stays for an uploader who lost pos.use before a retry: nav_pos/n6_cashier.test.sql.
   i3 := tests.pos_inv(r, 't1', 5, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1000, null, jsonb_build_object('cashier_member_id', r ->> 'km_m'));
   o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(i3)));
-  return next is(o -> 'results' -> 0 ->> 'error_code', 'CASHIER_NOT_ALLOWED', 'an invoice whose cashier has no pos.use is rejected');
+  return next is(o -> 'results' -> 0 ->> 'error_code', 'CASHIER_NOT_UPLOADER', 'an invoice naming another member (without pos.use) as cashier is rejected');
   -- the device total must be the server's arithmetic
   i3 := tests.pos_inv(r, 't1', 6, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1100);
   o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(i3)));

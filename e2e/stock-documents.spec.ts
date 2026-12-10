@@ -379,9 +379,14 @@ test.describe("inventory reports, settings and effective permissions (T003 9c, d
     await page.reload();
     await expect(cell).toBeChecked({ timeout: 20_000 });
     const neg = page.getByRole("switch", { name: "السماح بالرصيد السالب" });
-    await expect(neg).toBeChecked();
+    // O37 (N5, migration 20270113000001): a new company starts with negative stock NOT allowed; the owner allows it, then switches it off again
+    await expect(neg).not.toBeChecked();
     await expect(neg).toBeEnabled();
     await neg.click();   // by role: the switch itself (its accessible name is the label)
+    await expect(page.getByRole("status").filter({ hasText: /^صار الرصيد السالب مسموحاً\.$/ })).toHaveCount(1, { timeout: 20_000 });
+    await page.reload();
+    await expect(neg).toBeChecked({ timeout: 20_000 });
+    await neg.click();
     await expect(page.getByRole("status").filter({ hasText: /^صار الرصيد السالب غير مسموح\.$/ })).toHaveCount(1, { timeout: 20_000 });
     await page.reload();
     await expect(neg).not.toBeChecked({ timeout: 20_000 });

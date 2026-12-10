@@ -108,6 +108,7 @@ begin
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
   r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'Concurrency',
          'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  update public.companies set settings = settings - 'allow_negative_stock' where id = (r ->> 'company_id')::uuid;  -- the sections were written for the pre-O37 default (absent = allowed) and set the key where they test it
   perform set_config('request.jwt.claims', '', true);
   v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
   update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
@@ -263,6 +264,7 @@ begin
     insert into public.profiles (user_id, full_name) values (v_o, 'o'), (v_e, 'e') on conflict (user_id) do nothing;
     perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
     r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'Open ' || v_tag, 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+    update public.companies set settings = settings - 'allow_negative_stock' where id = (r ->> 'company_id')::uuid;  -- the sections were written for the pre-O37 default (absent = allowed) and set the key where they test it
     v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
     update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
     insert into public.company_members (company_id, user_id, role, all_branches, status) values (v_c, v_e, 'external_accountant', true, 'active');
@@ -381,6 +383,7 @@ begin
   insert into public.profiles (user_id, full_name) values (v_o, 'os') on conflict (user_id) do nothing;
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
   r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'OS', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  update public.companies set settings = settings - 'allow_negative_stock' where id = (r ->> 'company_id')::uuid;  -- the sections were written for the pre-O37 default (absent = allowed) and set the key where they test it
   perform set_config('request.jwt.claims', '', true);
   v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
   update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
@@ -637,6 +640,7 @@ begin
   insert into public.profiles (user_id, full_name) values (v_o, 'tr') on conflict (user_id) do nothing;
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
   r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'TR', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  update public.companies set settings = settings - 'allow_negative_stock' where id = (r ->> 'company_id')::uuid;  -- the sections were written for the pre-O37 default (absent = allowed) and set the key where they test it
   v_c := (r ->> 'company_id')::uuid; v_b := (r ->> 'branch_id')::uuid;
   update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose
   v_b2 := (public.branch_upsert(v_c, '{"code":"B2","name_ar":"فرع 2"}'::jsonb) ->> 'id')::uuid;
@@ -1174,6 +1178,7 @@ begin
   insert into public.profiles (user_id, full_name) values (v_o, 'imp') on conflict (user_id) do nothing;
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
   r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'IMP', 'branch_name', 'فرع', 'activity_type', 'supermarket'));
+  update public.companies set settings = settings - 'allow_negative_stock' where id = (r ->> 'company_id')::uuid;  -- the sections were written for the pre-O37 default (absent = allowed) and set the key where they test it
   perform set_config('request.jwt.claims', '', true);
   v_c := (r ->> 'company_id')::uuid;
   update public.units set allows_fractions = true where company_id = v_c and name_ar in ('حبة', 'كرتونة');  -- O22: the fixtures' quantities are fractional on purpose

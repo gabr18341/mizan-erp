@@ -232,7 +232,7 @@ begin
     $q$values ('rpc:*','user',120,60), ('rpc:approval_request','user',20,60), ('rpc:approval_request_v2','user',20,60),
               ('rpc:exchange_rate_set','company',60,3600), ('rpc:import_*_apply','company',10,3600),
               ('rpc:item_prices_bulk_update','company',20,3600),
-              ('rpc:member_invite','company',30,3600), ('rpc:member_set_pin','user',5,3600),
+              ('rpc:member_change_pin','user',5,3600), ('rpc:member_invite','company',30,3600), ('rpc:member_set_pin','user',5,3600),
               ('rpc:onboarding_create_company','user',5,3600), ('rpc:opening_balances_apply','company',10,3600),
               ('rpc:opening_balances_undo','company',10,3600), ('rpc:opening_stock_apply','company',10,3600), ('rpc:opening_stock_undo','company',10,3600),
               ('rpc:pos_bootstrap','terminal',6,3600), ('rpc:pos_pin_set','user',5,3600), ('rpc:pos_sync','terminal',30,60),

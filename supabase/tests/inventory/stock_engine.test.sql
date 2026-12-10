@@ -30,6 +30,10 @@ begin
   if exists (select 1 from pg_attribute a where a.attrelid = 'public.units'::regclass and a.attname = 'allows_fractions' and not a.attisdropped) then
     execute 'update public.units set allows_fractions = true where company_id = $1 and name_ar in (''حبة'', ''كرتونة'')' using c;
   end if;
+  -- O37 (N5, 20270113000001): onboarding now writes allow_negative_stock = false. The suites built on this fixture were written for the earlier
+  -- default (key absent = allowed) and set the key themselves where they test it, so the fixture keeps that state; the new default is tested in
+  -- nav/n5_stock.test.sql.
+  update public.companies set settings = settings - 'allow_negative_stock' where id = c;
   return r || jsonb_build_object(
     'wh', (select id from public.warehouses where company_id = c and kind = 'normal'),
     'transit', (select id from public.warehouses where company_id = c and kind = 'transit'),
