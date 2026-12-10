@@ -52,3 +52,34 @@ export function parseScaleBarcode(code: string, cfg: ScaleConfig): ScaleBarcode 
   const value = cfg.decimals === 0 ? whole : `${whole}.${digits.slice(split)}`;
   return { scaleCode, kind: cfg.valueKind, value };
 }
+
+/**
+ * The company's stored setting `scale_barcode` ({prefixes?, item_code_length?, value_kind?, decimals?}, snake_case, TRD 03) as a
+ * ScaleConfig, with the defaults and the refusals of public.scale_barcode_parse: a key of the wrong type (or a fractional number)
+ * makes the whole configuration unusable (null: no scan is read as a scale label, as on the server). decimals defaults to 3 for
+ * weight and 2 for price. Anything else than an object = the defaults.
+ */
+export function scaleConfigFromSettings(raw: unknown): ScaleConfig | null {
+  const cfg = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const prefixes = "prefixes" in cfg ? cfg.prefixes : DEFAULT_SCALE_CONFIG.prefixes;
+  if (!Array.isArray(prefixes) || prefixes.length === 0 || !prefixes.every((p) => typeof p === "string" && PREFIX.test(p))) return null;
+  const whole = (v: unknown) => typeof v === "number" && Number.isInteger(v);
+  let itemCodeLength = DEFAULT_SCALE_CONFIG.itemCodeLength;
+  if ("item_code_length" in cfg) {
+    if (!whole(cfg.item_code_length)) return null;
+    itemCodeLength = cfg.item_code_length as number;
+  }
+  if (itemCodeLength < 1 || itemCodeLength > 9) return null;
+  let valueKind: ScaleConfig["valueKind"] = "weight";
+  if ("value_kind" in cfg) {
+    if (cfg.value_kind !== "weight" && cfg.value_kind !== "price") return null;
+    valueKind = cfg.value_kind;
+  }
+  let decimals = valueKind === "weight" ? 3 : 2;
+  if ("decimals" in cfg) {
+    if (!whole(cfg.decimals)) return null;
+    decimals = cfg.decimals as number;
+  }
+  if (decimals < 0 || decimals > 10 - itemCodeLength) return null;
+  return { prefixes: prefixes as string[], itemCodeLength, valueKind, decimals };
+}

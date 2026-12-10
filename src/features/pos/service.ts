@@ -1,7 +1,8 @@
 import "server-only";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
-import type { PosBootstrap, PosDelta, SyncResponse } from "@/pos/types";
+import type { SyncResponse } from "@/pos/protocol";
+import type { PosBootstrap, PosDelta } from "@/pos/types";
 import { posRepo } from "./repository";
 
 // The POS server calls are thin: pos_bootstrap / pos_delta / pos_sync do the work and the authorization (TRD 03 §7).
@@ -14,4 +15,6 @@ export const posService = {
     posRepo.delta(companyId, terminalId, since) as Promise<ActionResult<PosDelta>>,
   sync: (companyId: string, terminalId: string, batch: Json) =>
     posRepo.sync(companyId, terminalId, batch) as Promise<ActionResult<SyncResponse>>,
+  setPosPin: (companyId: string, pin: string | null) =>
+    posRepo.posPinSet(companyId, pin) as Promise<ActionResult<{ ok: true; has_pos_pin: boolean }>>,
 };

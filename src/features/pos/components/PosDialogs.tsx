@@ -7,7 +7,8 @@ import { ApprovalDialog } from "@/components/ui/ApprovalDialog";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { FormDialog } from "@/components/ui/dialogs";
-import { Checkbox, RadioGroup, TextInput } from "@/components/ui/inputs";
+import { Alert } from "@/components/ui/Alert";
+import { Checkbox, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { DescriptionList, List, ListItem } from "@/components/ui/List";
 import { Text } from "@/components/ui/text";
@@ -18,7 +19,10 @@ import { createPinGuard } from "@/pos/pin";
 import { printHtml } from "@/pos/print/print-frame";
 import { money } from "@/pos/print/receipt-core";
 import { zHtml } from "@/pos/print/z";
-import type { LocalCustomer, LocalUser, PosPayment } from "@/pos/types";
+import { isParked } from "@/pos/local-repository";
+import type { OutboxRow } from "@/pos/local-repository";
+import { syncCodeKey } from "@/pos/protocol";
+import type { CashCounter, LocalCustomer, LocalUser, PosInvoice, PosPayment } from "@/pos/types";
 import type { ZReport } from "@/pos/z-report";
 import { useMemberLabel } from "./member-label";
 
@@ -146,9 +150,13 @@ export function DiscountDialog({ open, line, onClose, onApply }: {
   );
 }
 
-/** A manager's PIN for a discount above the branch limit: checked offline against the cached hash (pin.ts). */
-export function ApproveDiscount({ open, approvers, db, onClose, onApproved }: {
-  open: boolean; approvers: LocalUser[]; db: PosDb; onClose: () => void; onApproved: (approverMemberId: string) => Promise<string | null>;
+/**
+ * A supervisor's POS PIN for a discount above the branch limit or a credit over the customer's limit: checked offline against the
+ * cached POS PIN hash (pin.ts). Members who hold the right but set no POS PIN are named, with where to set it.
+ */
+export function ApproveDiscount({ open, kind = "discount", approvers, withoutPin = [], db, onClose, onApproved }: {
+  open: boolean; kind?: "discount" | "credit"; approvers: LocalUser[]; withoutPin?: LocalUser[]; db: PosDb; onClose: () => void;
+  onApproved: (approverMemberId: string) => Promise<string | null>;
 }) {
   const t = useTranslations("pos");
   const guard = useMemo(() => createPinGuard({ db }), [db]);
@@ -167,7 +175,11 @@ export function ApproveDiscount({ open, approvers, db, onClose, onApproved }: {
     }
   }
   return (
-    <ApprovalDialog open={open} title={t("approval.title")} description={t("approval.description")} pinLabel={t("lock.pin")}
+    <ApprovalDialog open={open} title={kind === "credit" ? t("approval.creditTitle") : t("approval.title")}
+      description={withoutPin.length > 0
+        ? `${kind === "credit" ? t("approval.creditDescription") : t("approval.description")} ${t("approval.noPin", { names: withoutPin.map((u) => label(u)).join(t("review.separator")) })}`
+        : kind === "credit" ? t("approval.creditDescription") : t("approval.description")}
+      pinLabel={t("lock.pin")}
       requiredMessage={t("lock.required")} submitLabel={t("approval.submit")} cancelLabel={t("cancel")} onApprove={approve} onClose={onClose}
       pending={pending} error={error}
       approver={{ label: t("approval.approver"), value: who, onChange: setWho, emptyMessage: t("approval.none"),
@@ -206,25 +218,35 @@ export function CustomerDialog({ open, db, onClose, onPick }: { open: boolean; d
   );
 }
 
-export function CashDialog({ open, onClose, onSave, errorText }: {
-  open: boolean; onClose: () => void; onSave: (kind: "in" | "out", amount: string, reason?: string) => Promise<void>; errorText: ErrorText;
+/** Cash in or out of the drawer, always against a counter account of the bootstrap's list (an expense, another cash box: E2-I3). */
+export function CashDialog({ open, counters, onClose, onSave, errorText }: {
+  open: boolean; counters: CashCounter[]; onClose: () => void;
+  onSave: (kind: "in" | "out", amount: string, counterAccountId: string, reason?: string) => Promise<void>; errorText: ErrorText;
 }) {
   const t = useTranslations("pos");
   const [kind, setKind] = useState<"in" | "out">("out");
   const [value, setValue] = useState("");
+  const [counter, setCounter] = useState("");
   const [reason, setReason] = useState("");
   const s = useSubmit(errorText);
+  const en = typeof document !== "undefined" && document.documentElement.lang === "en";
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const v = amount(value);
     if (!v) return s.setError(t("errors.INVALID_AMOUNT"));
-    void s.run(() => onSave(kind, v, reason.trim() || undefined));
+    if (!counter) return s.setError(t("errors.COUNTER_REQUIRED"));
+    void s.run(() => onSave(kind, v, counter, reason.trim() || undefined));
   }
   return (
     <FormDialog open={open} title={t("cash.title")} onClose={onClose} onSubmit={submit} pending={s.pending} error={s.error}
-      submitLabel={t("cash.submit")} cancelLabel={t("cancel")}>
+      submitLabel={t("cash.submit")} cancelLabel={t("cancel")} submitDisabled={counters.length === 0}>
+      {counters.length === 0 ? <Alert tone="warning">{t("cash.counterNone")}</Alert> : null}
       <RadioGroup legend={t("cash.kind")} name="pos-cash-kind" value={kind} onChange={(v) => setKind(v as "in" | "out")}
         options={[{ value: "out", label: t("cash.out") }, { value: "in", label: t("cash.in") }]} />
+      <Select label={t("cash.counter")} value={counter} onChange={(e) => setCounter(e.target.value)}
+        options={[{ value: "", label: t("cash.counterPick") }, ...counters.map((c) => ({
+          value: c.account_id, label: `${c.code} — ${en && c.name_en ? c.name_en : c.name_ar} (${t(`cash.kinds.${c.kind}`)})`,
+        }))]} />
       <TextInput label={t("cash.amount")} inputMode="decimal" dir="ltr" value={value} onChange={(e) => setValue(e.target.value)} />
       <TextInput label={t("cash.reason")} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
     </FormDialog>
@@ -279,6 +301,50 @@ export function ZDialog({ report, onClose }: { report: ZReport | null; onClose: 
             document.documentElement.lang === "en" ? "en" : "ar"))}>{t("z.print")}</Button>
           <Button onClick={onClose}>{t("z.done")}</Button>
         </Row>
+      </Stack>
+    </Dialog>
+  );
+}
+
+/**
+ * The documents to follow up on this device: those the server refused or the device parked (with the reason, never a raw code, and a
+ * "send again" for the parked ones), and those posted for the manager's review.
+ */
+export function SyncIssuesDialog({ open, db, onClose, onRetry }: { open: boolean; db: PosDb; onClose: () => void; onRetry: () => Promise<void> }) {
+  const t = useTranslations("pos");
+  const [rows, setRows] = useState<OutboxRow[]>([]);
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    void db.outbox.filter((r) => r.status === "rejected" || (r.status === "synced" && (r.reviewCodes?.length ?? 0) > 0)).toArray().then(setRows);
+  }, [open, db, pending]);
+  const rejected = rows.filter((r) => r.status === "rejected");
+  const review = rows.filter((r) => r.status === "synced");
+  const title = (r: OutboxRow) => {
+    const n = r.kind === "invoice" ? ` ${(r.doc as PosInvoice).number}` : "";
+    return `${t(`sync.kinds.${r.kind}`)}${n}`;
+  };
+  const why = (codes: string[]) => codes.map((c) => t(`sync.codes.${syncCodeKey(c)}`)).join(" ");
+  return (
+    <Dialog open={open} onClose={onClose} title={t("sync.title")} closeLabel={t("z.done")}>
+      <Stack>
+        {rows.length === 0 ? <Text variant="meta">{t("sync.none")}</Text> : null}
+        {rejected.length > 0 ? (
+          <>
+            <Text>{t("sync.rejected")}</Text>
+            <List>{rejected.map((r) => <ListItem key={r.key}>{`${title(r)}: ${why([r.lastError ?? ""])}`}</ListItem>)}</List>
+            {rejected.some(isParked) ? (
+              <Button pending={pending} onClick={() => { setPending(true); void onRetry().finally(() => setPending(false)); }}>{t("sync.retry")}</Button>
+            ) : null}
+          </>
+        ) : null}
+        {review.length > 0 ? (
+          <>
+            <Text>{t("sync.review")}</Text>
+            <List>{review.map((r) => <ListItem key={r.key}>{`${title(r)}: ${why(r.reviewCodes ?? [])}`}</ListItem>)}</List>
+          </>
+        ) : null}
+        {rows.length > 0 ? <Text variant="meta">{t("sync.handled")}</Text> : null}
       </Stack>
     </Dialog>
   );

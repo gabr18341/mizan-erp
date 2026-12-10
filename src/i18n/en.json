@@ -2663,12 +2663,13 @@
     "lock": {
       "title": "Who is selling on this device?",
       "cashier": "Cashier",
-      "pin": "PIN",
+      "pin": "POS PIN",
       "start": "Start selling",
       "required": "Choose the cashier and type the PIN.",
       "wrong": "The PIN is not right.",
       "locked": "Locked on this device after wrong PINs. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
-      "noUsers": "Nobody on this device has a PIN. Set yours in settings while online."
+      "noUsers": "No member on this device has a POS PIN. Set yours with «Set my POS PIN» below while online.",
+      "setPin": "Set my POS PIN"
     },
     "switchCashier": "Switch cashier",
     "scan": "Scan a barcode or search for an item (F1)",
@@ -2680,7 +2681,7 @@
     "soldChange": "Sold {number} — change: {change}",
     "cashSaved": "The drawer movement is saved.",
     "subscriptionEnded": "The subscription ended more than 3 days ago, so new invoices are stopped. Renew it to sell again.",
-    "rateStale": "The saved dollar rate is older than 24 hours. It updates when the connection is back; selling goes on.",
+    "rateStale": "The saved dollar rate is older than 24 hours. It updates when the connection returns and selling goes on at this rate; a sale at a rate older than 48 hours is flagged for the manager's review.",
     "total": "Due",
     "currency": "SDG",
     "cashCustomer": "Cash customer",
@@ -2693,7 +2694,9 @@
       "online": "Online",
       "offline": "Offline — {count, plural, =0 {no invoices waiting} one {1 invoice waiting} other {{count} invoices waiting}}",
       "syncing": "Online — {count, plural, one {uploading 1 invoice} other {uploading {count} invoices}}",
-      "rejected": "{count, plural, one {1 document needs review} other {{count} documents need review}}"
+      "rejected": "{count, plural, one {1 document needs review} other {{count} documents need review}}",
+      "review": "{count, plural, one {1 document under the manager's review} other {{count} documents under the manager's review}}",
+      "details": "Details"
     },
     "lines": {
       "label": "Invoice items",
@@ -2747,15 +2750,19 @@
     "discountErrors": {
       "INVALID": "Type a percentage from 0 to 100.",
       "DISCOUNT_EXCEEDS": "The discount is larger than the amount.",
-      "APPROVAL_REQUIRED": "This discount needs a manager's approval."
+      "APPROVAL_REQUIRED": "This discount needs a manager's approval.",
+      "APPROVER_BOTH": "Another supervisor approved part of this sale, and this one may not approve both."
     },
     "approval": {
       "title": "Manager approval",
-      "description": "The discount is above the branch limit, so a manager's PIN is needed.",
+      "description": "The discount is above the branch limit: a supervisor enters their POS PIN. The manager reviews it after upload.",
       "submit": "Approve",
       "approver": "Manager",
-      "none": "No manager with a PIN who may approve discounts is on this device.",
-      "notAllowed": "This member may not approve discounts."
+      "none": "No supervisor on this device with a POS PIN may approve this.",
+      "notAllowed": "This member cannot give this approval on this device.",
+      "creditTitle": "Supervisor approval for credit",
+      "creditDescription": "This credit sale is over the customer's limit: a supervisor who may override it enters their POS PIN. The manager reviews it after upload.",
+      "noPin": "Without a POS PIN, so they cannot approve on this device: {names}. Each sets it from the till's start screen: «Set my POS PIN»."
     },
     "customer": {
       "title": "Customer",
@@ -2770,7 +2777,15 @@
       "out": "Out",
       "in": "In",
       "amount": "Amount",
-      "reason": "Reason"
+      "reason": "Reason",
+      "counter": "Counter account",
+      "counterPick": "Choose an account",
+      "counterNone": "No account is allowed for drawer movements on this device. Ask the accountant to set them, then refresh.",
+      "kinds": {
+        "expense": "Expense",
+        "cash": "Cash box",
+        "bank": "Bank"
+      }
     },
     "shift": {
       "openTitle": "Open a shift",
@@ -2823,9 +2838,94 @@
       "NO_SHIFT": "Open a shift first.",
       "INVALID_AMOUNT": "Type a valid amount.",
       "NOT_FOUND": "Not found.",
-      "other": "Something went wrong. Try again."
+      "other": "Something went wrong. Try again.",
+      "BLOCKED": "Selling has stopped on this device. See the reason above.",
+      "BUSY": "The previous sale is still saving, wait a moment.",
+      "APPROVAL_REQUIRED": "The discount needs a supervisor's approval. Apply it again.",
+      "CREDIT_APPROVAL_REQUIRED": "The credit sale is over the customer's limit and needs a supervisor.",
+      "PRICE_NOT_ALLOWED": "You may not type a price for an item without one. Ask a supervisor who may override prices.",
+      "FRACTION_NOT_ALLOWED": "This unit takes no fractions (a weighed item: at most 3 decimals).",
+      "COUNTER_REQUIRED": "Choose the counter account of the drawer movement."
     },
-    "signInAgain": "Sign in again"
+    "signInAgain": "Sign in again",
+    "pinSetup": {
+      "title": "My POS PIN",
+      "description": "A 4 to 6 digit code for the account signed in on this device. It starts selling and approves offline, and is not your approval PIN. The code itself is never stored.",
+      "pin": "New PIN",
+      "confirm": "Type the PIN again",
+      "submit": "Save the PIN",
+      "mismatch": "The two PINs differ.",
+      "saved": "Your POS PIN is saved and the device data is refreshed.",
+      "offline": "Setting the PIN needs a connection.",
+      "errors": {
+        "invalid": "Type 4 to 6 digits.",
+        "same_as_approval_pin": "The POS PIN may not be your approval PIN.",
+        "RATE_LIMITED": "Too many attempts. Try again in an hour.",
+        "INSUFFICIENT_PERMISSION": "You have no POS permission.",
+        "NOT_AUTHENTICATED": "Your session ended. Sign in and try again.",
+        "other": "The PIN could not be saved. Try again."
+      }
+    },
+    "review": {
+      "note": "The manager will review this after upload: {what}",
+      "discount": "the discount",
+      "credit": "the credit over the limit",
+      "price": "a typed price",
+      "separator": ", "
+    },
+    "soldReview": "Sold {number} — the manager will review it.",
+    "blocked": {
+      "title": "Selling has stopped on this device",
+      "kept": "The sales saved on this device are kept and upload once this is solved."
+    },
+    "update": {
+      "ready": "A newer version of the app is out and uploads wait for a reload. The till reloads by itself when the sale is empty.",
+      "now": "Reload now"
+    },
+    "storageNotPersisted": "The browser did not promise to keep the till's data on this device and may clear it when storage runs low. Go online regularly to upload sales, and never clear the site's data.",
+    "sync": {
+      "title": "Documents to follow up",
+      "rejected": "Refused by the server or held on the device",
+      "review": "Uploaded and waiting for the manager's review",
+      "none": "No document needs follow-up.",
+      "retry": "Send the held documents again",
+      "handled": "The manager follows them up on the server. Nothing of them is deleted from the device.",
+      "kinds": {
+        "invoice": "Invoice",
+        "shift": "Shift open",
+        "cash_movement": "Drawer movement",
+        "shift_close": "Shift close"
+      },
+      "codes": {
+        "CASHIER_NOT_ALLOWED": "The cashier may no longer sell at this branch.",
+        "CLIENT_UUID_CONFLICT": "The document clashes with another one on the server.",
+        "TOTAL_MISMATCH": "The device's total differs from the server's arithmetic.",
+        "TAX_UNEXPLAINED": "The sale's tax matches no tax of the company.",
+        "VALIDATION_FAILED": "The document's data was not accepted.",
+        "INSUFFICIENT_STOCK": "Not enough stock in the warehouse.",
+        "EXPIRED_BATCH": "An expired batch.",
+        "PERIOD_CLOSED": "The accounting period is closed.",
+        "DUPLICATE_NUMBER": "The invoice number is already used.",
+        "DISCOUNT_DEVICE_APPROVED": "A discount a supervisor approved on the device.",
+        "CREDIT_DEVICE_APPROVED": "Credit over the limit a supervisor approved on the device.",
+        "DISCOUNT_UNAPPROVED": "A discount over the limit without approval.",
+        "CREDIT_UNAPPROVED": "Credit over the limit without approval.",
+        "PRICE_OVERRIDE_UNAPPROVED": "A price that differs from the price list.",
+        "SHIFT_CLOSED": "It arrived after its shift was closed.",
+        "SHIFT_UNKNOWN": "It arrived before its shift.",
+        "RATE_OUT_OF_RANGE": "The dollar rate used is old or unknown.",
+        "STOCK_DATE_MOVED": "Posted on a later date because of a stock count or opening.",
+        "CLOCK_SKEW": "The device clock is wrong.",
+        "POSTED_IN_LATER_PERIOD": "Posted in a later period.",
+        "NEGATIVE_STOCK": "The stock went negative.",
+        "SHARE_TOKEN_REJECTED": "The invoice's share link was not accepted.",
+        "EXPECTED_CASH_MISMATCH": "The device's expected cash differs from the server's.",
+        "TOO_LARGE": "The document is too large to upload. Held on the device.",
+        "NO_RESULT": "The server did not answer for it several times. Held on the device.",
+        "ENVELOPE_INVALID": "The server refused the document's shape. Held on the device.",
+        "other": "An unknown reason."
+      }
+    }
   },
   "sales": {
     "eyebrow": "Sales",

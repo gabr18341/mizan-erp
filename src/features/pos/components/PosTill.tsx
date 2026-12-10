@@ -14,7 +14,7 @@ import { ConnectionBar, PosPanel, PosShell, QuickGrid, TotalDisplay } from "@/co
 import { LiveStatus } from "@/components/ui/states";
 import { Heading, Text } from "@/components/ui/text";
 import { createPosClient, normalizeDigits, PosError } from "@/pos/client-service";
-import type { CartLine } from "@/pos/client-service";
+import type { CartLine, ReviewFlag } from "@/pos/client-service";
 import { getMeta } from "@/pos/local-repository";
 import { printHtml } from "@/pos/print/print-frame";
 import { money, qty as fmtQty } from "@/pos/print/receipt-core";
@@ -22,15 +22,15 @@ import type { ReceiptData, ReceiptLabels } from "@/pos/print/receipt-core";
 import { receipt58 } from "@/pos/print/receipt58";
 import { receipt80 } from "@/pos/print/receipt80";
 import type { Terminal, TerminalStatus } from "@/pos/terminal";
-import type { HeldCart, LocalItem, LocalShift, LocalUser, PosCommon, PosInvoice, PosPayment } from "@/pos/types";
+import type { CashCounter, HeldCart, LocalItem, LocalShift, LocalUser, PosCommon, PosInvoice, PosPayment, ServerPermission } from "@/pos/types";
 import { zReport } from "@/pos/z-report";
 import type { ZReport } from "@/pos/z-report";
 import { useMemberLabel } from "./member-label";
 import { receiptWidth } from "./receipt-width";
-import { ApproveDiscount, CashDialog, CloseShiftDialog, CustomerDialog, DiscountDialog, OpenShiftDialog, PayDialog, ZDialog } from "./PosDialogs";
+import { ApproveDiscount, CashDialog, CloseShiftDialog, CustomerDialog, DiscountDialog, OpenShiftDialog, PayDialog, SyncIssuesDialog, ZDialog } from "./PosDialogs";
 
-type Open = null | "pay" | "discount" | "customer" | "cash" | "close" | "held";
-type Pending = { lineId: string | null; pct: string };
+type Open = null | "pay" | "discount" | "customer" | "cash" | "close" | "held" | "issues";
+type Pending = { kind: "discount"; lineId: string | null; pct: string } | { kind: "credit"; payments: PosPayment[] };
 const DAY = 86_400_000;
 const GRACE = 3 * DAY;
 
@@ -53,8 +53,8 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
   const [results, setResults] = useState<LocalItem[]>([]);
   const [held, setHeld] = useState<HeldCart[]>([]);
   const [lastInvoice, setLastInvoice] = useState<PosInvoice | null>(null);
-  const [info, setInfo] = useState<{ users: LocalUser[]; terminal?: PosCommon["terminal"]; company?: PosCommon["company"]; branch?: PosCommon["branch"];
-    subscriptionEndsAt?: string | null; rateAt?: string; quick: { id: string; item_id: string; item_unit_id: string | null; label: string | null }[]; customerName: string | null }>({ users: [], quick: [], customerName: null });
+  const [info, setInfo] = useState<{ users: LocalUser[]; counters: CashCounter[]; terminal?: PosCommon["terminal"]; company?: PosCommon["company"]; branch?: PosCommon["branch"];
+    subscriptionEndsAt?: string | null; rateAt?: string; quick: { id: string; item_id: string; item_unit_id: string | null; label: string | null }[]; customerName: string | null }>({ users: [], counters: [], quick: [], customerName: null });
 
   const labels: ReceiptLabels = useMemo(() => ({
     invoice: t("receipt.invoice"), date: t("receipt.date"), cashier: t("receipt.cashier"), customer: t("receipt.customer"), qty: t("receipt.qty"),
@@ -89,19 +89,20 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
 
   const focusScan = () => setTimeout(() => scanRef.current?.focus(), 30);
 
-  // the cached reference data the screen shows
+  // the cached reference data the screen shows (read again whenever a bootstrap or delta changed it)
+  const dataVersion = status.dataVersion;
   useEffect(() => {
     void (async () => {
-      const [users, term, company, branch, ends, rate, quick, current] = await Promise.all([
+      const [users, term, company, branch, ends, rate, quick, current, counters] = await Promise.all([
         db.users.toArray(), getMeta<PosCommon["terminal"]>(db, "terminal"), getMeta<PosCommon["company"]>(db, "company"),
         getMeta<PosCommon["branch"]>(db, "branch"), getMeta<string | null>(db, "subscriptionEndsAt"), db.rates.get("USD"),
-        db.quickButtons.orderBy("position").toArray(), pos.currentShift(),
+        db.quickButtons.orderBy("position").toArray(), pos.currentShift(), pos.cashCounters(),
       ]);
-      setInfo((i) => ({ ...i, users, terminal: term, company, branch, subscriptionEndsAt: ends, rateAt: rate?.effective_at, quick }));
+      setInfo((i) => ({ ...i, users, counters, terminal: term, company, branch, subscriptionEndsAt: ends, rateAt: rate?.effective_at, quick }));
       setShift(current ?? null);
       setHeld(await db.held.toArray());
     })();
-  }, [db, pos]);
+  }, [db, pos, dataVersion]);
 
   useEffect(() => {
     if (shift) focusScan();
@@ -208,24 +209,54 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
     focusScan();
   }
 
-  async function pay(payments: PosPayment[]) {
-    const invoice = await pos.checkout(payments);
+  /** "will be reviewed by the manager: the discount, the credit over the limit" (an approval given on this device, server ruling A) */
+  function reviewNote(flags: ReviewFlag[]): string {
+    return flags.length === 0 ? "" : t("review.note", { what: flags.map((f) => t(`review.${f}`)).join(t("review.separator")) });
+  }
+
+  /** true = sold; false = it waits for a supervisor's credit approval (the approval dialog is open) */
+  async function pay(payments: PosPayment[]): Promise<boolean> {
+    let invoice: PosInvoice;
+    try {
+      invoice = await pos.checkout(payments);
+    } catch (e) {
+      if (e instanceof PosError && e.code === "CREDIT_APPROVAL_REQUIRED") {
+        setOpen(null);
+        setApproval({ kind: "credit", payments });
+        return false;
+      }
+      throw e;
+    }
     setLastInvoice(invoice);
     setInfo((i) => ({ ...i, customerName: null }));
     setSelected(null);
-    setMessage(Number(invoice.change_due) > 0 ? t("soldChange", { number: invoice.number, change: money(invoice.change_due) }) : t("sold", { number: invoice.number }));
+    const sold = Number(invoice.change_due) > 0 ? t("soldChange", { number: invoice.number, change: money(invoice.change_due) }) : t("sold", { number: invoice.number });
+    const note = reviewNote(pos.lastReviewFlags());
+    setMessage(note ? `${sold} — ${note}` : sold);
     terminal.afterSave();
     bump();
+    return true;
   }
 
   function errorText(e: unknown): string {
     return e instanceof PosError && t.has(`errors.${e.code}`) ? t(`errors.${e.code}`) : t("errors.other");
   }
 
+  // a new build is on the server: reload as soon as the till is idle (no line in the sale, no dialog), so nothing typed is lost
+  const idle = lines.length === 0 && !open && !approval && !z;
+  useEffect(() => {
+    if (status.updateReady && idle && navigator.onLine) window.location.reload();
+  }, [status.updateReady, idle]);
+
   const subscriptionOver = info.subscriptionEndsAt ? Date.now() > new Date(info.subscriptionEndsAt).getTime() + GRACE : false;
   const rateStale = info.rateAt ? Date.now() - new Date(info.rateAt).getTime() > DAY : false;
   const cashier = info.users.find((u) => u.member_id === cashierMemberId);
-  const approvers = info.users.filter((u) => u.member_id !== cashierMemberId && u.pin_hash && u.permissions.includes("sales.discount.approve"));
+  // who may approve on this device: another member with the right, pos.use and a POS PIN; those without a POS PIN are named
+  const approvalPerm: ServerPermission = approval?.kind === "credit" ? "sales.credit.override" : "sales.discount.approve";
+  const holders = info.users.filter((u) => u.member_id !== cashierMemberId && u.permissions.includes("pos.use") && u.permissions.includes(approvalPerm));
+  const approvers = holders.filter((u) => u.pos_pin_hash);
+  const withoutPin = holders.filter((u) => !u.pos_pin_hash);
+  const cartReview = reviewNote(pos.reviewFlags());
   const tone = status.rejected > 0 || status.stopped ? "problem" : !status.online ? "offline" : status.pending > 0 ? "syncing" : "online";
   const connText = !status.online ? t("conn.offline", { count: status.pending })
     : status.pending > 0 ? t("conn.syncing", { count: status.pending }) : t("conn.online");
@@ -236,7 +267,9 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
       {connText}
       {status.rejected > 0 ? ` · ${t("conn.rejected", { count: status.rejected })}` : ""}
       {status.stopped && t.has(`openErrors.${status.stopped}`) ? ` · ${t(`openErrors.${status.stopped}`)}` : ""}
+      {status.review > 0 ? ` · ${t("conn.review", { count: status.review })}` : ""}
       {status.stopped === "NOT_AUTHENTICATED" ? <> · <Link href={`/login${typeof window === "undefined" ? "" : `?next=${encodeURIComponent(window.location.pathname)}`}`}>{t("signInAgain")}</Link></> : null}
+      {status.rejected > 0 || status.review > 0 ? <> · <Button variant="ghost" onClick={() => setOpen("issues")}>{t("conn.details")}</Button></> : null}
     </ConnectionBar>
   );
 
@@ -244,6 +277,8 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
     <Stack>
       {subscriptionOver ? <Banner tone="error">{t("subscriptionEnded")}</Banner> : null}
       {rateStale ? <Banner tone="warn">{t("rateStale")}</Banner> : null}
+      {status.updateReady ? <Banner tone="info" action={<Button onClick={() => window.location.reload()}>{t("update.now")}</Button>}>{t("update.ready")}</Banner> : null}
+      {status.persisted === false ? <Banner tone="warn">{t("storageNotPersisted")}</Banner> : null}
       <TextInput ref={scanRef} label={t("scan")} autoComplete="off" onKeyDown={onScanKey} disabled={!shift} enterKeyHint="enter"
         onBlur={(e) => { if (!e.relatedTarget && shift && !open && !approval && !z) focusScan(); }} />
       <LiveStatus>{message}</LiveStatus>
@@ -269,7 +304,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
           ) },
           { key: "price", header: t("lines.price"), kind: "num", cell: (l) => (l.needs_price ? (
             <CellInput label={t("lines.priceOf", { name: l.name_ar })} inputMode="decimal" dir="ltr" invalid
-              onBlur={(e) => commitPrice(l, e.currentTarget.value)} />
+              onBlur={(e) => void commitPrice(l, e.currentTarget.value)} />
           ) : money(l.unit_price)) },
           { key: "discount", header: t("lines.discount"), kind: "num", cell: (l) => (l.discount_pct ? `${l.discount_pct}%` : "") },
           { key: "total", header: t("lines.total"), kind: "num", cell: (_l, i) => (totals ? money(totals.rows[i].lineTotal) : "") },
@@ -294,11 +329,12 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
     bump();
   }
 
-  function commitPrice(l: CartLine, raw: string) {
+  async function commitPrice(l: CartLine, raw: string) {
     const v = normalizeDigits(raw.trim());
     if (!v) return;
     try {
-      pos.setPrice(l.id, v);
+      await pos.setPrice(l.id, v);
+      setMessage(reviewNote(pos.reviewFlags()));
     } catch (e) {
       setMessage(errorText(e));
     }
@@ -316,6 +352,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
           { term: t("receipt.tax"), value: money(totals.taxTotal) },
         ]} />
       ) : null}
+      {cartReview ? <Text variant="meta">{cartReview}</Text> : null}
       <PosPanel>
         <Button variant="primary" block disabled={lines.length === 0 || !shift} onClick={() => setOpen("pay")}>{t("actions.pay")}</Button>
         <Row>
@@ -353,31 +390,51 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
     <>
       <PosShell label={t("title")} bar={bar} main={main} side={side} />
       <OpenShiftDialog open={shift === null && !z} onOpen={async (cash) => {
-        const doc = await pos.openShift(cash);
-        setShift({ ...doc, status: "open" });
+        try {
+          const doc = await pos.openShift(cash);
+          setShift({ ...doc, status: "open" });
+        } catch (e) {
+          // the device took over the server's open shift meanwhile (its storage had been lost): continue that one
+          if (e instanceof PosError && e.code === "SHIFT_OPEN") return setShift((await pos.currentShift()) ?? null);
+          throw e;
+        }
         terminal.afterSave();
         terminal.shiftOpened();
       }} errorText={errorText} />
       {open === "pay" ? (
         <PayDialog open={open === "pay"} total={totals?.total ?? "0"} hasCustomer={!!info.customerName} onClose={() => { setOpen(null); focusScan(); }}
-          onPay={async (p) => { await pay(p); setOpen(null); focusScan(); }} errorText={errorText} />
+          onPay={async (p) => { if (await pay(p)) { setOpen(null); focusScan(); } }} errorText={errorText} />
       ) : null}
       {open === "discount" ? (
         <DiscountDialog open={open === "discount"} line={lines.find((l) => l.id === selected) ?? null} onClose={() => { setOpen(null); focusScan(); }}
           onApply={async (lineId, pct) => {
             const r = await pos.applyDiscount(lineId, pct);
-            if (r.ok) { setOpen(null); bump(); focusScan(); return null; }
-            if (r.reason === "APPROVAL_REQUIRED") { setOpen(null); setApproval({ lineId, pct }); return null; }
+            if (r.ok) { setOpen(null); setMessage(r.review ? reviewNote(pos.reviewFlags()) : ""); bump(); focusScan(); return null; }
+            if (r.reason === "APPROVAL_REQUIRED") { setOpen(null); setApproval({ kind: "discount", lineId, pct }); return null; }
             return t(`discountErrors.${r.reason}`);
           }} />
       ) : null}
       {approval !== null ? (
-        <ApproveDiscount open={approval !== null} approvers={approvers} db={db} onClose={() => { setApproval(null); focusScan(); }}
+        <ApproveDiscount open={approval !== null} kind={approval.kind} approvers={approvers} withoutPin={withoutPin} db={db}
+          onClose={() => { setApproval(null); focusScan(); }}
           onApproved={async (approverMemberId) => {
             if (!approval) return t("errors.other");
+            if (approval.kind === "credit") {
+              const c = await pos.approveCredit(approverMemberId);
+              if (!c.ok) return c.reason === "APPROVAL_REQUIRED" ? t("approval.notAllowed") : t(`discountErrors.${c.reason}`);
+              try {
+                await pay(approval.payments);
+              } catch (e) {
+                return errorText(e);
+              }
+              setApproval(null);
+              focusScan();
+              return null;
+            }
             const r = await pos.applyDiscount(approval.lineId, approval.pct, { approverMemberId });
             if (!r.ok) return r.reason === "APPROVAL_REQUIRED" ? t("approval.notAllowed") : t(`discountErrors.${r.reason}`);
             setApproval(null);
+            setMessage(reviewNote(pos.reviewFlags()));
             bump();
             focusScan();
             return null;
@@ -385,11 +442,11 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
       ) : null}
       {open === "customer" ? (
         <CustomerDialog open={open === "customer"} db={db} onClose={() => { setOpen(null); focusScan(); }}
-          onPick={(c) => { pos.setCustomer(c ? c.id : null); setInfo((i) => ({ ...i, customerName: c && !c.is_cash_customer ? c.name : null })); setOpen(null); bump(); focusScan(); }} />
+          onPick={async (c) => { await pos.setCustomer(c ? c.id : null); setInfo((i) => ({ ...i, customerName: c && !c.is_cash_customer ? c.name : null })); setOpen(null); bump(); focusScan(); }} />
       ) : null}
       {open === "cash" ? (
-        <CashDialog open={open === "cash"} onClose={() => { setOpen(null); focusScan(); }} errorText={errorText}
-          onSave={async (kind, amount, reason) => { await pos.cashMovement(kind, amount, reason); terminal.afterSave(); setOpen(null); setMessage(t("cashSaved")); focusScan(); }} />
+        <CashDialog open={open === "cash"} counters={info.counters} onClose={() => { setOpen(null); focusScan(); }} errorText={errorText}
+          onSave={async (kind, amount, counter, reason) => { await pos.cashMovement(kind, amount, counter, reason); terminal.afterSave(); setOpen(null); setMessage(t("cashSaved")); focusScan(); }} />
       ) : null}
       {open === "close" ? (
         <CloseShiftDialog open={open === "close"} onClose={() => { setOpen(null); focusScan(); }} errorText={errorText}
@@ -403,6 +460,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
           }} />
       ) : null}
       <ZDialog report={z} onClose={() => setZ(null)} />
+      <SyncIssuesDialog open={open === "issues"} db={db} onClose={() => { setOpen(null); focusScan(); }} onRetry={() => terminal.retryParked()} />
     </>
   );
 }

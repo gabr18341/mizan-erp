@@ -21,8 +21,9 @@ import type {
   PosDelta,
   ServerCustomer,
   ServerItem,
-  SyncResult,
 } from "./types";
+import { isSynced, PARK_CODES, reviewCodesOf } from "./protocol";
+import type { ParkCode, SyncResult } from "./protocol";
 
 export const SCHEMA_VERSION = 1;
 
@@ -97,6 +98,13 @@ function splitItem(it: ServerItem): { item: LocalItem; barcodes: LocalBarcode[];
   };
 }
 
+/**
+ * The server's clock when a bootstrap / delta answer was computed: their server_time lags the clock by one minute on purpose
+ * (pos_bootstrap / pos_delta: "clock_timestamp() - interval '1 minute'", so p_since never misses a late commit). A customer's
+ * balance is taken at the real clock, so its snapshot time is server_time + 1 minute (E3-I5).
+ */
+export const snapshotTime = (serverTime: string): string => new Date(new Date(serverTime).getTime() + 60_000).toISOString();
+
 const localCustomer = (c: ServerCustomer, at: string): LocalCustomer => ({
   ...c,
   credit_limit: dec(c.credit_limit),
@@ -115,6 +123,7 @@ async function putCommon(db: PosDb, c: PosCommon): Promise<void> {
     { key: "subscriptionEndsAt", value: c.subscription_ends_at },
     { key: "priceLists", value: c.price_lists },
     { key: "units", value: c.units },
+    { key: "cashCounters", value: c.cash_counters ?? [] },
     { key: "lastDeltaAt", value: c.server_time },
   ]);
   await db.rates.put({ currency: "USD", rate: dec(c.rates.USD), effective_at: c.server_time });
@@ -156,7 +165,7 @@ export async function saveBootstrap(db: PosDb, b: PosBootstrap, nowIso: string):
             })),
       ),
     );
-    await db.customers.bulkPut(b.customers.map((c) => localCustomer(c, b.server_time)));
+    await db.customers.bulkPut(b.customers.map((c) => localCustomer(c, snapshotTime(b.server_time))));
     await setMeta(db, "lastBootstrapAt", nowIso);
   });
 }
@@ -171,10 +180,10 @@ export async function saveDelta(db: PosDb, d: PosDelta): Promise<void> {
       await db.barcodes.where("item_id").anyOf(d.deleted_items).delete();
       await db.prices.where("item_id").anyOf(d.deleted_items).delete();
     }
-    // a customer's cached balance stays the bootstrap's unless the customer itself changed (TRD 04 §3)
+    // a customer the delta carries comes with its CURRENT balance, which already includes every invoice the server posted: its
+    // snapshot time moves with it, so the device's synced credit invoices are not counted a second time (E3-I5)
     for (const c of d.customers) {
-      const old = await db.customers.get(c.id);
-      await db.customers.put(localCustomer(c, old?.snapshot_at ?? d.server_time));
+      await db.customers.put(localCustomer(c, snapshotTime(d.server_time)));
     }
     for (const i of d.issues) {
       const row = await db.outbox.get(i.client_uuid);
@@ -208,7 +217,10 @@ export async function commitNumbered<T extends OutboxEntry["doc"]>(
   build: (counter: number) => { key: string; doc: T; extra?: Partial<OutboxEntry>; also?: () => Promise<unknown> },
 ): Promise<T> {
   return db.transaction("rw", [db.meta, db.outbox, db.shifts], async () => {
-    const counter = ((await getMeta<number>(db, "numberCounter")) ?? 0) + 1;
+    // a device whose counter was lost (site data cleared, storage evicted) continues after the server's last number (E3-I9)
+    const server = (await getMeta<PosCommon["terminal"]>(db, "terminal"))?.last_number;
+    const local = (await getMeta<number>(db, "numberCounter")) ?? 0;
+    const counter = Math.max(local, Number.isSafeInteger(server) && (server as number) > 0 ? (server as number) : 0) + 1;
     const { key, doc, extra, also } = build(counter);
     await addOutbox(db, "invoice", key, doc, extra);
     if (also) await also();
@@ -223,20 +235,46 @@ export async function pendingOutbox(db: PosDb, limit: number): Promise<OutboxRow
   return rows;
 }
 
-/** Applies a pos_sync answer. Only posted / duplicate make a document synced; it is kept 30 days, then purged. */
-export async function applySyncResults(db: PosDb, results: SyncResult[], nowIso: string): Promise<void> {
+/**
+ * Applies a pos_sync answer (rows matched to their results by protocol.matchResults). Only posted / duplicate make a document
+ * synced; synced is final: a late or second answer never turns it back (E3-I1). syncedAt is the SERVER's time of the answer, the
+ * same clock as a customer's snapshot (E3-I5).
+ */
+export async function applySyncResults(db: PosDb, matched: { row: { key: string }; result: SyncResult }[], serverTime: string): Promise<void> {
   await db.transaction("rw", db.outbox, async () => {
-    for (const r of results) {
-      const key = r.client_uuid;
-      if (!(await db.outbox.get(key))) continue;
-      if (r.status === "posted" || r.status === "duplicate") {
-        await db.outbox.update(key, { status: "synced", serverId: r.id, syncedAt: nowIso, lastError: undefined });
+    for (const { row, result: r } of matched) {
+      const cur = await db.outbox.get(row.key);
+      if (!cur || cur.status === "synced") continue;
+      if (isSynced(r.status)) {
+        const review = reviewCodesOf(r);
+        await db.outbox.update(row.key, {
+          status: "synced", serverId: r.id, syncedAt: serverTime, lastError: undefined,
+          issueId: review.length > 0 ? r.issue_id : undefined, reviewCodes: review.length > 0 ? review : undefined,
+        });
       } else if (r.status === "rejected") {
-        await db.outbox.update(key, { status: "rejected", issueId: r.issue_id, lastError: r.error_code });
+        await db.outbox.update(row.key, { status: "rejected", issueId: r.issue_id, lastError: r.error_code ?? "VALIDATION_FAILED" });
       } else {
-        await db.outbox.update(key, { status: "discarded", issueId: r.issue_id });
+        await db.outbox.update(row.key, { status: "discarded", issueId: r.issue_id });
       }
     }
+  });
+}
+
+/** Parks documents on the device (a device-side reason, no server issue): they leave the queue until the cashier sends them again. */
+export async function parkOutbox(db: PosDb, keys: string[], code: ParkCode): Promise<void> {
+  await db.outbox.bulkUpdate(keys.map((key) => ({ key, changes: { status: "rejected", lastError: code } })));
+}
+
+const PARKED = new Set<string>(PARK_CODES);
+export const isParked = (r: Pick<OutboxEntry, "status" | "lastError" | "issueId">): boolean =>
+  r.status === "rejected" && !r.issueId && PARKED.has(r.lastError ?? "");
+
+/** Puts the parked documents back in the queue (the cashier's "send again"). */
+export async function unparkOutbox(db: PosDb): Promise<number> {
+  return db.transaction("rw", db.outbox, async () => {
+    const rows = (await db.outbox.where("status").equals("rejected").toArray()).filter(isParked);
+    await db.outbox.bulkUpdate(rows.map((r) => ({ key: r.key, changes: { status: "pending", attempts: 0, lastError: undefined } })));
+    return rows.length;
   });
 }
 
@@ -254,4 +292,47 @@ export async function unreflectedCredit(db: PosDb, customerId: string, snapshotA
   return rows
     .filter((r) => r.kind === "invoice" && r.credit && (r.status === "pending" || r.status === "sending" || (r.status === "synced" && (r.syncedAt ?? "") >= snapshotAt)))
     .reduce((a, r) => a.plus(r.credit ?? "0"), new Decimal(0));
+}
+
+// ---------------------------------------------------------------- the server's open shift (E3-I9)
+/**
+ * The server has an open shift for this terminal and the device none (its storage was lost or cleared): the device continues that
+ * shift instead of opening another one the server would refuse. A shift the device knows (open, or closed with its close still in
+ * the queue) is never adopted again.
+ */
+export async function adoptServerShift(db: PosDb, open: PosCommon["open_shift"]): Promise<boolean> {
+  if (!open) return false;
+  return db.transaction("rw", [db.shifts], async () => {
+    if (await db.shifts.get(open.id)) return false;
+    if ((await db.shifts.where("status").equals("open").count()) > 0) return false;
+    await db.shifts.put({
+      client_uuid: open.id, cashier_member_id: open.cashier_member_id, opened_at: open.opened_at,
+      opening_cash: new Decimal(open.opening_cash).toFixed(2), status: "open",
+    });
+    return true;
+  });
+}
+
+// ---------------------------------------------------------------- a blocked device (TRD 04 §7, E3-I10)
+export type Blocked = { code: string; at: string };
+
+export const getBlocked = (db: PosDb) => getMeta<Blocked | null>(db, "blocked").then((b) => b ?? null);
+
+/**
+ * Selling stops: the server said the terminal was revoked, the member is out, the session ended or the subscription is read-only.
+ * The queue is kept (it uploads after the next successful contact). With wipe, the members (their PIN hashes) and the customers
+ * (balances, phones) are removed from the device at once; a later successful bootstrap brings them back.
+ */
+export async function setBlocked(db: PosDb, code: string, nowIso: string, wipe: boolean): Promise<void> {
+  await db.transaction("rw", [db.meta, db.users, db.customers], async () => {
+    await setMeta(db, "blocked", { code, at: nowIso });
+    if (wipe) {
+      await db.users.clear();
+      await db.customers.clear();
+    }
+  });
+}
+
+export async function clearBlocked(db: PosDb): Promise<void> {
+  await db.meta.delete("blocked");
 }

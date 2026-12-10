@@ -6,7 +6,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import { posRepo } from "../repository";
-import { syncPosBatchAction } from "../actions";
+import { setPosPinAction, syncPosBatchAction } from "../actions";
 
 const C = "00000000-0000-4000-8000-000000000001";
 const T = "00000000-0000-4000-8000-000000000002";
@@ -22,11 +22,13 @@ describe("posRepo", () => {
     session.rpc.mockResolvedValue({ data: { ok: 1 }, error: null, status: 200 });
     await posRepo.bootstrap(C, T);
     await posRepo.delta(C, T, "2026-12-06T08:00:00Z");
-    await posRepo.sync(C, T, { invoices: [] });
+    await posRepo.sync(C, T, { docs: [] });
+    await posRepo.posPinSet(C, "2468");
     expect(session.rpc.mock.calls).toEqual([
       ["pos_bootstrap", { p_company_id: C, p_terminal_id: T }],
       ["pos_delta", { p_company_id: C, p_terminal_id: T, p_since: "2026-12-06T08:00:00Z" }],
-      ["pos_sync", { p_company_id: C, p_terminal_id: T, p_batch: { invoices: [] } }],
+      ["pos_sync", { p_company_id: C, p_terminal_id: T, p_batch: { docs: [] } }],
+      ["pos_pin_set", { p_company_id: C, p_pin: "2468" }],
     ]);
   });
 
@@ -36,24 +38,61 @@ describe("posRepo", () => {
     session.rpc.mockResolvedValueOnce({ data: null, error: { code: "PT429", message: "RATE_LIMITED", details: '{"retry_after":12}' }, status: 429 });
     expect(await posRepo.sync(C, T, {})).toMatchObject({ ok: false, code: "RATE_LIMITED", detail: { retry_after: 12 } });
   });
+
+  it("E3-I2: a statement timeout (57014) is told apart, so the device makes the request smaller", async () => {
+    session.rpc.mockResolvedValueOnce({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" }, status: 500 });
+    expect(await posRepo.sync(C, T, { docs: [] })).toEqual({ ok: false, code: "UNKNOWN", detail: { reason: "statement_timeout" } });
+  });
 });
 
-describe("syncPosBatchAction", () => {
+describe("syncPosBatchAction: the ordered docs envelope (E3-C1)", () => {
+  const doc = (seq: number, kind = "invoice") => ({ kind, seq, payload: { client_uuid: "x" } }) as never;
   it("validates the input before the session and the RPC", async () => {
-    expect(await syncPosBatchAction({ companyId: "x", terminalId: T, batch: {} })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
-    const many = { invoices: Array.from({ length: 51 }, () => ({})) };
+    expect(await syncPosBatchAction({ companyId: "x", terminalId: T, batch: { docs: [] } })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    const many = { docs: Array.from({ length: 51 }, (_, i) => doc(i)) };
     expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: many })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
-    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: { other: [] } as never })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    // the old keyed lists are gone
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: { invoices: [] } as never })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    // seq must strictly increase; the kind is one of four
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: { docs: [doc(2), doc(2)] } })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: { docs: [doc(1, "refund")] } })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
     expect(session.rpc).not.toHaveBeenCalled();
   });
 
   it("refuses without a session and otherwise returns the sync answer", async () => {
     session.getClaims.mockResolvedValueOnce({ data: null, error: null });
-    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: {} })).toMatchObject({ ok: false, code: "NOT_AUTHENTICATED" });
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: { docs: [] } })).toMatchObject({ ok: false, code: "NOT_AUTHENTICATED" });
     session.rpc.mockResolvedValue({ data: { results: [], server_time: "t" }, error: null, status: 200 });
-    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: { invoices: [] } })).toEqual({
-      ok: true, data: { results: [], server_time: "t" }, warnings: [],
-    });
+    const batch = { docs: [doc(1, "shift"), doc(2), doc(5, "shift_close")] };
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch })).toEqual({ ok: true, data: { results: [], server_time: "t" }, warnings: [] });
+    expect(session.rpc).toHaveBeenCalledWith("pos_sync", { p_company_id: C, p_terminal_id: T, p_batch: batch });
+  });
+});
+
+describe("the envelope's cap is the protocol's", () => {
+  it("POS_BATCH_MAX = SYNC_MAX_DOCS", async () => {
+    const { POS_BATCH_MAX } = await import("../schemas");
+    const { SYNC_MAX_DOCS } = await import("@/pos/protocol");
+    expect(POS_BATCH_MAX).toBe(SYNC_MAX_DOCS);
+  });
+});
+
+describe("setPosPinAction (fix wave 3 item 3)", () => {
+  it("4-6 digits or null, the member's own (no member id is sent), never logged", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await setPosPinAction({ companyId: C, pin: "12" })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(await setPosPinAction({ companyId: C, pin: "1234567" })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(session.rpc).not.toHaveBeenCalled();
+    session.rpc.mockResolvedValueOnce({ data: { ok: true, has_pos_pin: true }, error: null, status: 200 });
+    expect(await setPosPinAction({ companyId: C, pin: "8642" })).toEqual({ ok: true, data: { ok: true, has_pos_pin: true }, warnings: [] });
+    expect(session.rpc).toHaveBeenLastCalledWith("pos_pin_set", { p_company_id: C, p_pin: "8642" });
+    session.rpc.mockResolvedValueOnce({ data: null, error: { code: "P0001", message: "VALIDATION_FAILED", details: '{"errors":[{"field":"pin","code":"same_as_approval_pin"}]}' }, status: 400 });
+    expect(await setPosPinAction({ companyId: C, pin: "1111" })).toMatchObject({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ code: "same_as_approval_pin" }] } });
+    session.rpc.mockResolvedValueOnce({ data: null, error: { code: "XX000", message: "boom" }, status: 500 });
+    await setPosPinAction({ companyId: C, pin: "1357" });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("1357");
+    session.rpc.mockResolvedValueOnce({ data: { ok: true, has_pos_pin: false }, error: null, status: 200 });
+    expect(await setPosPinAction({ companyId: C, pin: null })).toMatchObject({ ok: true });
   });
 });
 

@@ -13,6 +13,9 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
   const db = await createServerClient();
   const { data, error, status } = await run(db);
   if (error) {
+    // the 15 s statement timeout of pos_sync / pos_bootstrap / pos_delta (57014): the request rolled back whole; the device
+    // makes it smaller (sync-worker TIMEOUT_DETAIL)
+    if (error.code === "57014") return fail("UNKNOWN", { reason: "statement_timeout" });
     const mapped = toActionError({ ...error, status });
     // Never log the batch: it holds amounts, customers and names.
     if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
@@ -33,4 +36,7 @@ export const posRepo = {
     call((db) => db.rpc("pos_delta", { p_company_id: companyId, p_terminal_id: terminalId, p_since: since })),
   sync: (companyId: string, terminalId: string, batch: Json) =>
     call((db) => db.rpc("pos_sync", { p_company_id: companyId, p_terminal_id: terminalId, p_batch: batch })),
+  // the PIN is never logged (call() logs only the error code and status)
+  posPinSet: (companyId: string, pin: string | null) =>
+    call((db) => db.rpc("pos_pin_set", { p_company_id: companyId, p_pin: pin as string })),
 };

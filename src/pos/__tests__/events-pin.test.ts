@@ -61,9 +61,24 @@ describe("pin.verify", () => {
     expect(await pin.lockedUntil(IDS.manager)).toBeNull();
   });
 
-  it("an unknown member or one without a PIN never passes", async () => {
+  it("an unknown member or one without a POS PIN never passes", async () => {
     const db = await freshDb();
     const pin = createPinGuard({ db, now: () => 0 });
     expect(await pin.verify("00000000-0000-4000-8000-00000000ffff", "1234")).toBe(false);
+    expect(await pin.verify(IDS.owner, "1234")).toBe(false); // the owner set no POS PIN
+  });
+
+  it("E2-C3: only the POS PIN hash counts; an approval-PIN hash in the cache is never used", async () => {
+    const db = await freshDb();
+    const bcrypt = (await import("bcryptjs")).default;
+    await db.users.update(IDS.owner, { pin_hash: bcrypt.hashSync("9999", 4) } as never);
+    expect(await createPinGuard({ db, now: () => 0 }).verify(IDS.owner, "9999")).toBe(false);
+  });
+
+  it("E3-M9: wrong PINs checked at the same time are all counted", async () => {
+    const db = await freshDb();
+    const pin = createPinGuard({ db, now: () => 1_000 });
+    await Promise.all(Array.from({ length: 5 }, () => pin.verify(IDS.manager, "0000")));
+    expect(await pin.lockedUntil(IDS.manager)).toBe(1_000 + 5 * 60_000);
   });
 });

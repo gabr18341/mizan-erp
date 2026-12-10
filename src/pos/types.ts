@@ -28,6 +28,9 @@ export type ServerItem = {
   units: { id: string; unit_id: string; factor: number | string; barcodes: string[]; prices: { price_list_id: string; price: number | string }[] }[];
 };
 
+/** A unit of measure. allows_fractions (R54) is optional: pos_common_json does not send it yet (see client-service fractionError). */
+export type ServerUnit = { id: string; name_ar: string; name_en: string | null; is_active: boolean; allows_fractions?: boolean };
+
 export type ServerCustomer = {
   id: string;
   code: string | null;
@@ -47,14 +50,20 @@ export type ServerUser = {
   user_id: string;
   name: string | null;
   role: string;
-  pin_hash: string | null;
+  /** the member's OFFLINE POS PIN (bcrypt), present only for a member who set one (pos_pin_set); without it the member can
+   * neither sign in on the till nor approve offline */
+  pos_pin_hash?: string;
   permissions: ServerPermission[];
 };
+
+/** An account a drawer movement may book against (bootstrap / delta `cash_counters`). */
+export type CashCounter = { account_id: string; kind: "expense" | "cash" | "bank"; code: string; name_ar: string; name_en: string | null };
 
 export type ServerTax = { id: string; name_ar: string; rate: number | string; is_inclusive: boolean; is_active: boolean };
 
 export type PosCommon = {
-  terminal: { id: string; code: string; name: string; branch_id: string };
+  /** last_number: the highest invoice number of this terminal the server knows (the device continues after max(local, it)) */
+  terminal: { id: string; code: string; name: string; branch_id: string; last_number?: number };
   company: { id: string; name: string; base_currency: string; timezone: string; settings: Record<string, unknown> };
   subscription_ends_at: string | null;
   branch: { id: string; code: string; name_ar: string; name_en: string | null; address: string | null; phone: string | null; settings: Record<string, unknown> };
@@ -62,9 +71,10 @@ export type PosCommon = {
   cash_account_id: string | null;
   rates: { USD: number | string | null };
   taxes: ServerTax[];
-  units: { id: string; name_ar: string; name_en: string | null; is_active: boolean }[];
+  units: ServerUnit[];
   price_lists: { id: string; name_ar: string; name_en: string | null; is_default: boolean }[];
   users: ServerUser[];
+  cash_counters?: CashCounter[];
   quick_buttons: { id: string; item_id: string; item_unit_id: string | null; position: number; label: string | null }[];
   open_shift: { id: string; opened_at: string; opening_cash: number | string; cashier_member_id: string } | null;
   server_time: string;
@@ -111,7 +121,7 @@ export type PosPayment = { method: PaymentMethod; amount: Dec; currency: "SDG" |
 export type PosInvoice = {
   client_uuid: string;
   number: string;
-  shift_client_uuid?: string;
+  shift_client_uuid: string;
   cashier_member_id: string;
   approver_member_id?: string;
   client_created_at: string;
@@ -128,27 +138,11 @@ export type PosInvoice = {
 };
 
 export type PosShiftDoc = { client_uuid: string; cashier_member_id: string; opened_at: string; opening_cash: Dec };
-export type PosCashMovementDoc = { client_uuid: string; shift_client_uuid: string; kind: "in" | "out"; amount: Dec; reason?: string; created_at: string };
+export type PosCashMovementDoc = {
+  client_uuid: string; shift_client_uuid: string; kind: "in" | "out"; amount: Dec; counter_account_id: string; reason?: string; created_at: string;
+};
 export type PosShiftCloseDoc = { shift_client_uuid: string; closed_at: string; counted_cash: Dec; expected_cash: Dec };
 
-export type PosBatch = {
-  shifts?: PosShiftDoc[];
-  cash_movements?: PosCashMovementDoc[];
-  invoices?: PosInvoice[];
-  shift_closes?: PosShiftCloseDoc[];
-};
-
-export type SyncStatus = "posted" | "duplicate" | "rejected" | "discarded";
-export type SyncResult = {
-  client_uuid: string;
-  status: SyncStatus;
-  id?: string;
-  number?: string;
-  issue_id?: string;
-  error_code?: string;
-  warnings?: { code: string; detail?: unknown }[];
-};
-export type SyncResponse = { results: SyncResult[]; server_time: string };
 
 // ---------------------------------------------------------------- local rows
 export type OutboxKind = "shift" | "cash_movement" | "invoice" | "shift_close";
@@ -161,8 +155,12 @@ export type OutboxEntry = {
   doc: PosInvoice | PosShiftDoc | PosCashMovementDoc | PosShiftCloseDoc;
   status: OutboxStatus;
   attempts: number;
+  /** the last error: a server code (rejected), or a device code for a document parked on the device (PARK_CODES) */
   lastError?: string;
+  /** the server's error_detail of a rejection (shown to the cashier through its code only) */
   issueId?: string;
+  /** posted but held for review: the review codes the server listed (protocol REVIEW_CODES) */
+  reviewCodes?: string[];
   serverId?: string;
   syncedAt?: string;
   /** for the credit check: the customer and the credit amount of an invoice */

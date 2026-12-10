@@ -17,6 +17,7 @@ const LABELS = {
 async function data(): Promise<ReceiptData> {
   const db = await freshDb();
   const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: () => new Date("2026-12-06T09:00:00Z") });
+  await pos.openShift("0"); // every invoice carries its shift
   await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);
   await pos.addByBarcode(ITEMS.taxed.units[0].barcodes[0]);
   const invoice = await pos.checkout([{ method: "cash", amount: "10000", currency: "SDG" }]);

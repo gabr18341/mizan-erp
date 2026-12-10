@@ -1,24 +1,38 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
-import { createPosClient, PosError } from "../client-service";
-import { getMeta, pendingOutbox } from "../local-repository";
-import { freshDb, IDS, ITEMS } from "./fixtures";
+import { createPosClient, fractionError, PosError } from "../client-service";
+import { getMeta, pendingOutbox, setBlocked } from "../local-repository";
+import type { PosDb } from "../local-repository";
+import type { PosBootstrap, PosInvoice } from "../types";
+import { bootstrap, freshDb, IDS, ITEMS } from "./fixtures";
 
 const NOW = () => new Date("2026-12-06T09:00:00Z");
 const barcode = (i: { units: { barcodes: string[] }[] }) => i.units[0].barcodes[0];
+const CASH = (amount: string) => [{ method: "cash" as const, amount, currency: "SDG" as const }];
 
-async function client(over = {}) {
-  const db = await freshDb(over);
+/** a till: the cashier signed in by POS PIN, `me` the account signed in on the device (the uploader), a shift open */
+async function client(over: Partial<PosBootstrap> = {}, opts: { me?: string | null; cashier?: string; shift?: boolean } = {}) {
+  const db = await freshDb(over, opts.me === undefined ? "u1" : opts.me);
   const print = vi.fn();
-  const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW, print });
+  const pos = createPosClient({ db, cashierMemberId: opts.cashier ?? IDS.cashier, now: NOW, print });
+  if (opts.shift !== false) await pos.openShift("0");
   return { db, pos, print };
 }
+const invoicesOf = async (db: PosDb) => (await pendingOutbox(db, 50)).filter((e) => e.kind === "invoice").map((e) => e.doc as PosInvoice);
+
+/** an EAN-13 with its check digit */
+function ean(first12: string): string {
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(first12[i]) * (i % 2 === 0 ? 1 : 3);
+  return first12 + String((10 - (sum % 10)) % 10);
+}
+const company = (settings: Record<string, unknown>) => ({ company: { ...bootstrap().company, settings } });
 
 describe("posClient cart", () => {
   it("adds by barcode, then by a scale label; an unknown code is null", async () => {
     const { pos } = await client();
     const a = await pos.addByBarcode(barcode(ITEMS.a));
-    expect(a).toMatchObject({ item_id: ITEMS.a.id, qty: "1", unit_price: "5000.00" });
+    expect(a).toMatchObject({ item_id: ITEMS.a.id, qty: "1", unit_price: "5000.00", list_price: "5000.00" });
     await pos.addByBarcode(barcode(ITEMS.a));
     expect(pos.lines()).toHaveLength(1);
     expect(pos.lines()[0].qty).toBe("2");
@@ -40,16 +54,11 @@ describe("posClient cart", () => {
     expect(u?.unit_price).toBe("5300.00"); // 2 x 2650, step 50
   });
 
-  it("a discount above the branch limit needs an approver who holds sales.discount.approve", async () => {
-    const { pos } = await client();
-    const a = await pos.addByBarcode(barcode(ITEMS.a));
-    expect(await pos.applyDiscount(a!.id, "20")).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" });
-    expect(await pos.applyDiscount(a!.id, "20", { approverMemberId: IDS.cashier })).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" });
-    expect(await pos.applyDiscount(a!.id, "20", { approverMemberId: IDS.manager })).toEqual({ ok: true });
-    expect(pos.lines()[0].discount).toBe("1000.00");
-    expect(pos.totals().total).toBe("4000.00");
-    expect(await pos.applyDiscount(null, "5")).toEqual({ ok: true });
-    expect(pos.totals().total).toBe("3800.00");
+  it("E3-M3: price_rounding_step counts only as a JSON number, as on the server", async () => {
+    const asString = await client(company({ price_rounding_step: "1000" }));
+    expect((await asString.pos.addByBarcode(barcode(ITEMS.usd)))?.unit_price).toBe("5300.00");
+    const asNumber = await client(company({ price_rounding_step: 1000 }));
+    expect((await asNumber.pos.addByBarcode(barcode(ITEMS.usd)))?.unit_price).toBe("5000.00");
   });
 
   it("holds and resumes a cart", async () => {
@@ -62,76 +71,268 @@ describe("posClient cart", () => {
   });
 });
 
+describe("E3-I3: the company's scale-label settings, in their stored snake_case keys", () => {
+  it("value_kind price: the label is an amount, not a weight", async () => {
+    const { pos } = await client(company({ scale_barcode: { prefixes: ["23"], value_kind: "price" } }));
+    // 23 | 00123 | 015 00: 15.00 SDG of the weighed item at 2,000 a kilo (decimals default to 2 for price)
+    const line = await pos.addByBarcode(ean("230012301500"));
+    expect(line).toMatchObject({ item_id: ITEMS.weighed.id, scale_price: "15.00", qty: "0.008" });
+  });
+
+  it("item_code_length 6 reads a six-digit item code", async () => {
+    const { pos } = await client(company({ scale_barcode: { item_code_length: 6 } }));
+    // 20 | 000123 | 1250 -> 1.250 kg
+    expect(await pos.addByBarcode(ean("200001231250"))).toMatchObject({ item_id: ITEMS.weighed.id, qty: "1.250" });
+    // the default layout no longer reads as this item
+    expect(await pos.addByBarcode("2000123012506")).toBeNull();
+  });
+
+  it("a malformed setting reads no label at all (as scale_barcode_parse)", async () => {
+    const { pos } = await client(company({ scale_barcode: { item_code_length: "5" } }));
+    expect(await pos.addByBarcode("2000123012506")).toBeNull();
+  });
+});
+
+describe("E3-I4: the unit-fraction rule (R54) on the device, as private.qty_fraction_check", () => {
+  const base = { weighedBase: false, isBase: true, factor: "1", isWeighed: false };
+  it("judges like the server", () => {
+    expect(fractionError({ ...base, weighedBase: true, isWeighed: true }, "1.234")).toBeNull();
+    expect(fractionError({ ...base, weighedBase: true, isWeighed: true }, "1.2345")).toBe("fraction_not_allowed");
+    expect(fractionError({ ...base, unitAllows: false }, "1.5")).toBe("fraction_not_allowed");
+    expect(fractionError({ ...base, unitAllows: true }, "1.5")).toBeNull();
+    expect(fractionError({ ...base, unitAllows: false }, "2")).toBeNull();
+    // a carton of 0.5 base units that take no fractions: 3 cartons = 1.5 base units
+    expect(fractionError({ ...base, isBase: false, factor: "0.5", unitAllows: false, baseAllows: false }, "3")).toBe("fraction_base_qty");
+    expect(fractionError({ ...base, isBase: false, factor: "0.5", unitAllows: false, baseAllows: false }, "4")).toBeNull();
+    // the server did not say (pos_common_json does not send allows_fractions yet): left to the server
+    expect(fractionError(base, "1.5")).toBeNull();
+  });
+
+  it("setQty refuses a fraction the unit does not take; a weighed line takes 3 decimals", async () => {
+    const units = [{ id: IDS.unit, name_ar: "حبة", name_en: null, is_active: true, allows_fractions: false }];
+    const { pos } = await client({ units });
+    const a = await pos.addByBarcode(barcode(ITEMS.a));
+    expect(() => pos.setQty(a!.id, "1.5")).toThrow(PosError);
+    pos.setQty(a!.id, "2");
+    const w = await pos.addByBarcode("2000123012506");
+    expect(() => pos.setQty(w!.id, "1.2345")).toThrowError("FRACTION_NOT_ALLOWED");
+    pos.setQty(w!.id, "1.234");
+    expect(pos.lines().map((l) => l.qty)).toEqual(["2", "1.234"]);
+  });
+});
+
+describe("discounts: the server's measure and the minimum of cashier and uploader", () => {
+  it("a discount above the branch limit needs an approver who holds the right AND a POS PIN; it is reviewed", async () => {
+    const { pos } = await client();
+    const a = await pos.addByBarcode(barcode(ITEMS.a));
+    expect(await pos.applyDiscount(a!.id, "20")).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" });
+    expect(await pos.applyDiscount(a!.id, "20", { approverMemberId: IDS.cashier })).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" });
+    // the owner holds the right but set no POS PIN: cannot approve offline
+    expect(await pos.applyDiscount(a!.id, "20", { approverMemberId: IDS.owner })).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" });
+    expect(pos.lines()[0].discount_pct).toBeNull(); // a refusal leaves the cart as it was
+    expect(await pos.applyDiscount(a!.id, "20", { approverMemberId: IDS.manager })).toEqual({ ok: true, review: true });
+    expect(pos.lines()[0].discount).toBe("1000.00");
+    expect(pos.totals().total).toBe("4000.00");
+    expect(pos.reviewFlags()).toEqual(["discount"]);
+    // 5% more on the invoice makes 24% in effect: more than the 20% approved, so it asks again
+    expect(await pos.applyDiscount(null, "5")).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" });
+    expect(await pos.applyDiscount(null, "5", { approverMemberId: IDS.manager })).toEqual({ ok: true, review: true });
+    expect(pos.totals().total).toBe("3800.00");
+    const inv = await pos.checkout(CASH("3800"));
+    expect(inv.approver_member_id).toBe(IDS.manager);
+    expect(pos.lastReviewFlags()).toEqual(["discount"]);
+  });
+
+  it("E3-I8: a 10% line discount and a 10% invoice discount are 19% in effect, over a 10% limit", async () => {
+    const { pos } = await client();
+    const a = await pos.addByBarcode(barcode(ITEMS.a));
+    expect(await pos.applyDiscount(a!.id, "10")).toEqual({ ok: true, review: false });
+    expect(await pos.applyDiscount(null, "10")).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" });
+  });
+
+  it("ruling A: clean when cashier and uploader hold the right; reviewed (no other PIN) when only the cashier does", async () => {
+    // the manager sells on a device signed in as the cashier's account: the minimum lacks the right
+    const onCashierAccount = await client({}, { cashier: IDS.manager, me: "u1" });
+    const a = await onCashierAccount.pos.addByBarcode(barcode(ITEMS.a));
+    expect(await onCashierAccount.pos.applyDiscount(a!.id, "20")).toEqual({ ok: true, review: true });
+    const inv = await onCashierAccount.pos.checkout(CASH("4000"));
+    expect(inv.approver_member_id).toBeUndefined(); // approved by the cashier: the server reviews it as device_pin
+    expect(inv.cashier_member_id).toBe(IDS.manager);
+    // on the manager's own account: clean
+    const own = await client({}, { cashier: IDS.manager, me: "u2" });
+    const b = await own.pos.addByBarcode(barcode(ITEMS.a));
+    expect(await own.pos.applyDiscount(b!.id, "20")).toEqual({ ok: true, review: false });
+    expect(own.pos.reviewFlags()).toEqual([]);
+    // the cashier on the manager's account: the cashier lacks it, so a supervisor's PIN is still needed
+    const mixed = await client({}, { cashier: IDS.cashier, me: "u2" });
+    const c = await mixed.pos.addByBarcode(barcode(ITEMS.a));
+    expect(await mixed.pos.applyDiscount(c!.id, "20")).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" });
+  });
+
+  it("E3-M16: an approval is not sent once the discount it approved is gone", async () => {
+    const { pos } = await client();
+    const a = await pos.addByBarcode(barcode(ITEMS.a));
+    await pos.applyDiscount(a!.id, "20", { approverMemberId: IDS.manager });
+    expect(await pos.applyDiscount(a!.id, "0")).toEqual({ ok: true, review: false });
+    const inv = await pos.checkout(CASH("5000"));
+    expect(inv.approver_member_id).toBeUndefined();
+    expect(pos.lastReviewFlags()).toEqual([]);
+  });
+});
+
+describe("prices", () => {
+  const noPrice = { items: [{ ...ITEMS.a, units: [{ ...ITEMS.a.units[0], prices: [] }] }] };
+
+  it("E3-M6: typing a price needs pos.price.override; reviewed when the uploader lacks it", async () => {
+    const cashier = await client(noPrice);
+    const l = await cashier.pos.addByBarcode(barcode(ITEMS.a));
+    expect(l).toMatchObject({ needs_price: true, list_price: null });
+    await expect(cashier.pos.setPrice(l!.id, "4000")).rejects.toMatchObject({ code: "PRICE_NOT_ALLOWED" });
+    await expect(cashier.pos.checkout(CASH("4000"))).rejects.toMatchObject({ code: "INVALID_AMOUNT" });
+
+    const manager = await client(noPrice, { cashier: IDS.manager, me: "u1" });
+    const m = await manager.pos.addByBarcode(barcode(ITEMS.a));
+    await manager.pos.setPrice(m!.id, "4000");
+    expect(manager.pos.reviewFlags()).toEqual(["price"]);
+    const own = await client(noPrice, { cashier: IDS.manager, me: "u2" });
+    const o = await own.pos.addByBarcode(barcode(ITEMS.a));
+    await own.pos.setPrice(o!.id, "4000");
+    expect(own.pos.reviewFlags()).toEqual([]);
+  });
+
+  it("E3-M7: no customer = the cash customer's list; choosing a customer prices the list lines again", async () => {
+    const L2 = "00000000-0000-4000-8000-000000000005";
+    const b = bootstrap();
+    const { pos } = await client({
+      price_lists: [...b.price_lists, { id: L2, name_ar: "قطاعي", name_en: null, is_default: false }],
+      customers: b.customers.map((c) => (c.is_cash_customer ? { ...c, price_list_id: L2 } : c)),
+      items: [{ ...ITEMS.a, units: [{ ...ITEMS.a.units[0], prices: [{ price_list_id: IDS.list, price: "5000" }, { price_list_id: L2, price: "4500" }] }] }],
+    });
+    expect((await pos.addByBarcode(barcode(ITEMS.a)))?.unit_price).toBe("4500.00");
+    await pos.setCustomer(IDS.credit); // no list of its own: the default list
+    expect(pos.lines()[0]).toMatchObject({ unit_price: "5000.00", list_price: "5000.00" });
+  });
+});
+
 describe("posClient.checkout", () => {
   it("numbers invoices without a gap and saves them with the counter in one transaction, then prints", async () => {
     const { db, pos, print } = await client();
     await pos.addByBarcode(barcode(ITEMS.a));
-    const i1 = await pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }]);
+    const i1 = await pos.checkout(CASH("5000"));
     await pos.addByBarcode(barcode(ITEMS.b));
-    const i2 = await pos.checkout([{ method: "cash", amount: "3000", currency: "SDG" }]);
+    const i2 = await pos.checkout(CASH("3000"));
     expect([i1.number, i2.number]).toEqual(["MAIN1-000001", "MAIN1-000002"]);
     expect(await getMeta(db, "numberCounter")).toBe(2);
-    expect((await pendingOutbox(db, 50)).map((e) => e.key)).toEqual([i1.client_uuid, i2.client_uuid]);
+    expect((await invoicesOf(db)).map((i) => i.client_uuid)).toEqual([i1.client_uuid, i2.client_uuid]);
     expect(print).toHaveBeenCalledTimes(2);
     expect(i1.share_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(i1.totals.total).toBe("5000.00");
+    expect(i1.shift_client_uuid).toBe((await pos.currentShift())?.client_uuid);
   });
 
-  it("a failed save leaves the counter where it was and prints nothing", async () => {
+  it("E3-I9: a device whose counter was lost continues after the server's last number", async () => {
+    const t = bootstrap().terminal;
+    const { db, pos } = await client({ terminal: { ...t, last_number: 41 } });
+    await pos.addByBarcode(barcode(ITEMS.a));
+    expect((await pos.checkout(CASH("5000"))).number).toBe("MAIN1-000042");
+    // a local counter ahead of the server wins
+    await db.meta.put({ key: "numberCounter", value: 50 });
+    await pos.addByBarcode(barcode(ITEMS.a));
+    expect((await pos.checkout(CASH("5000"))).number).toBe("MAIN1-000051");
+  });
+
+  it("E3-M2: a save failing AFTER the counter write rolls the invoice, the counter and the sequence back", async () => {
     const { db, pos, print } = await client();
     await pos.addByBarcode(barcode(ITEMS.a));
-    const spy = vi.spyOn(db.outbox, "add").mockRejectedValueOnce(new Error("QuotaExceededError"));
-    await expect(pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }])).rejects.toThrow();
+    const seq = await getMeta<number>(db, "outboxSeq");
+    const put = db.meta.put.bind(db.meta);
+    const spy = vi.spyOn(db.meta, "put").mockImplementation(((row: { key: string }) =>
+      row.key === "numberCounter" ? Promise.reject(new Error("QuotaExceededError")) : put(row as never)) as never);
+    await expect(pos.checkout(CASH("5000"))).rejects.toThrow("QuotaExceededError");
+    spy.mockRestore();
     expect((await getMeta(db, "numberCounter")) ?? 0).toBe(0);
+    expect(await getMeta(db, "outboxSeq")).toBe(seq);
+    expect(await invoicesOf(db)).toHaveLength(0);
     expect(print).not.toHaveBeenCalled();
     expect(pos.lines()).toHaveLength(1); // the cart is kept for another try
-    spy.mockRestore();
-    const inv = await pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }]);
-    expect(inv.number).toBe("MAIN1-000001");
+    expect((await pos.checkout(CASH("5000"))).number).toBe("MAIN1-000001");
   });
 
-  it("change: SDG cash over the total; dollars cash with the change in SDG (Review Focus 4)", async () => {
+  it("E3-M1: a second checkout while the first is saving is refused; one invoice only", async () => {
+    const { db, pos } = await client();
+    await pos.addByBarcode(barcode(ITEMS.a));
+    const [a, b] = await Promise.allSettled([pos.checkout(CASH("5000")), pos.checkout(CASH("5000"))]);
+    expect(a.status).toBe("fulfilled");
+    expect(b).toMatchObject({ status: "rejected", reason: { code: "BUSY" } });
+    expect(await invoicesOf(db)).toHaveLength(1);
+  });
+
+  it("change: SDG cash over the total; dollars cash with the change in SDG at the rate sent as rate_used", async () => {
     const { pos } = await client();
     await pos.addByBarcode(barcode(ITEMS.b));
-    const i1 = await pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }]);
+    const i1 = await pos.checkout(CASH("5000"));
     expect(i1.change_due).toBe("2000.00");
+    expect(i1.rate_used).toBeUndefined();
     // 25,000: 5 x A1 at 5000; USD 10 at 2650 = 26,500 -> change 1,500
     const a = await pos.addByBarcode(barcode(ITEMS.a));
     pos.setQty(a!.id, "5");
     const i2 = await pos.checkout([{ method: "cash_usd", amount: "10", currency: "USD" }]);
     expect(i2.totals.total).toBe("25000.00");
     expect(i2.change_due).toBe("1500.00");
-    expect(i2.rate_used?.USD).toBe("2650");
+    expect(i2.rate_used).toEqual({ USD: "2650", effective_at: "2026-12-06T08:00:00Z" });
+  });
+
+  it("a USD-priced line sends the rate it was shown at, even when paid in pounds", async () => {
+    const { db, pos } = await client();
+    await pos.addByBarcode(barcode(ITEMS.usd));
+    await db.rates.put({ currency: "USD", rate: "3000", effective_at: "2026-12-06T08:30:00Z" }); // a refresh after the line was priced
+    const inv = await pos.checkout(CASH("5300"));
+    expect(inv.rate_used?.USD).toBe("2650");
+    expect(inv.lines[0].unit_price).toBe("5300.00");
   });
 
   it("refuses a payment that does not cover the total", async () => {
     const { pos } = await client();
     await pos.addByBarcode(barcode(ITEMS.a));
-    await expect(pos.checkout([{ method: "cash", amount: "4000", currency: "SDG" }])).rejects.toMatchObject({ code: "PAYMENT_SUM" });
+    await expect(pos.checkout(CASH("4000"))).rejects.toMatchObject({ code: "PAYMENT_SUM" });
   });
 
   it("tax-inclusive lines total like the server", async () => {
     const { pos } = await client();
     await pos.addByBarcode(barcode(ITEMS.taxed));
-    const inv = await pos.checkout([{ method: "cash", amount: "1150", currency: "SDG" }]);
+    const inv = await pos.checkout(CASH("1150"));
     expect(inv.lines[0]).toMatchObject({ tax_amount: "150.00", line_total: "1150.00", tax_id: IDS.tax });
   });
 
   it("stops selling three days after the subscription ends", async () => {
     const { pos } = await client({ subscription_ends_at: "2026-12-02T00:00:00Z" });
     await pos.addByBarcode(barcode(ITEMS.a));
-    await expect(pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }])).rejects.toBeInstanceOf(PosError);
-    await expect(pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }])).rejects.toMatchObject({ code: "SUBSCRIPTION_ENDED" });
+    await expect(pos.checkout(CASH("5000"))).rejects.toBeInstanceOf(PosError);
+    await expect(pos.checkout(CASH("5000"))).rejects.toMatchObject({ code: "SUBSCRIPTION_ENDED" });
+  });
+
+  it("E3-I10: a blocked device sells nothing and opens no shift", async () => {
+    const { db, pos } = await client({}, { shift: false });
+    await setBlocked(db, "TERMINAL_NOT_ACTIVE", NOW().toISOString(), false);
+    await expect(pos.openShift("0")).rejects.toMatchObject({ code: "BLOCKED" });
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await expect(pos.checkout(CASH("5000"))).rejects.toMatchObject({ code: "BLOCKED" });
+  });
+
+  it("every invoice carries its shift: no sale without an open shift", async () => {
+    const { pos } = await client({}, { shift: false });
+    await pos.addByBarcode(barcode(ITEMS.a));
+    await expect(pos.checkout(CASH("5000"))).rejects.toMatchObject({ code: "NO_SHIFT" });
   });
 });
 
-describe("posClient.canSellOnCredit (Review Focus 3)", () => {
-  it("counts the device's unsynced credit invoices on top of the cached balance", async () => {
+describe("posClient credit (Review Focus 3)", () => {
+  it("counts the device's unsynced credit invoices on top of the cached balance; over the limit a supervisor approves", async () => {
     const { pos } = await client();
     // limit 100,000, cached balance 60,000
     expect(await pos.canSellOnCredit(IDS.credit, "30000")).toEqual({ ok: true });
     for (let k = 0; k < 2; k++) {
-      pos.setCustomer(IDS.credit);
+      await pos.setCustomer(IDS.credit);
       const a = await pos.addByBarcode(barcode(ITEMS.a));
       pos.setQty(a!.id, "3"); // 15,000 on credit
       await pos.checkout([{ method: "credit", amount: "15000", currency: "SDG" }]);
@@ -139,21 +340,29 @@ describe("posClient.canSellOnCredit (Review Focus 3)", () => {
     expect(await pos.canSellOnCredit(IDS.credit, "15000")).toEqual({ ok: false, reason: "LIMIT" });
     expect(await pos.canSellOnCredit(IDS.credit, "10000")).toEqual({ ok: true });
     expect(await pos.canSellOnCredit("00000000-0000-4000-8000-00000000ffff", "1")).toEqual({ ok: false, reason: "NOT_CACHED" });
-    pos.setCustomer(IDS.credit);
+    await pos.setCustomer(IDS.credit);
     const a = await pos.addByBarcode(barcode(ITEMS.a));
     pos.setQty(a!.id, "3");
-    await expect(pos.checkout([{ method: "credit", amount: "15000", currency: "SDG" }])).rejects.toMatchObject({ code: "CREDIT_LIMIT" });
+    const credit = [{ method: "credit" as const, amount: "15000", currency: "SDG" as const }];
+    await expect(pos.checkout(credit)).rejects.toMatchObject({ code: "CREDIT_APPROVAL_REQUIRED" });
+    expect(await pos.approveCredit(IDS.owner)).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" }); // no POS PIN
+    expect(await pos.approveCredit(IDS.manager)).toEqual({ ok: true });
+    const inv = await pos.checkout(credit);
+    expect(inv.approver_member_id).toBe(IDS.manager);
+    expect(pos.lastReviewFlags()).toEqual(["credit"]);
   });
 });
 
 describe("shifts", () => {
-  it("opens a shift, moves cash and closes with the expected cash of the device", async () => {
-    const { db, pos } = await client();
+  it("opens a shift, moves cash against a counter account and closes with the expected cash of the device", async () => {
+    const { db, pos } = await client({}, { shift: false });
     await pos.openShift("10000");
-    await pos.cashMovement("in", "1000", "فكة");
+    await expect(pos.cashMovement("in", "1000", "00000000-0000-4000-8000-00000000ffff")).rejects.toMatchObject({ code: "COUNTER_REQUIRED" });
+    const move = await pos.cashMovement("in", "1000", IDS.expense, "فكة");
+    expect(move).toMatchObject({ counter_account_id: IDS.expense, amount: "1000.00" });
     await pos.addByBarcode(barcode(ITEMS.b));
-    const inv = await pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }]);
-    expect(inv.shift_client_uuid).toBeDefined();
+    const inv = await pos.checkout(CASH("5000"));
+    expect(inv.shift_client_uuid).toBe(move.shift_client_uuid);
     const close = await pos.closeShift("14000");
     expect(close.expected_cash).toBe("14000.00"); // 10,000 + 3,000 (5,000 - 2,000 change) + 1,000
     const kinds = (await pendingOutbox(db, 50)).map((e) => e.kind);

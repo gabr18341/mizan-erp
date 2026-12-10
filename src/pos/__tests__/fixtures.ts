@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import bcrypt from "bcryptjs";
-import { openPosDb, saveBootstrap } from "../local-repository";
+import { openPosDb, saveBootstrap, setMeta } from "../local-repository";
 import type { PosDb } from "../local-repository";
 import type { PosBootstrap, ServerItem } from "../types";
 
@@ -14,6 +14,9 @@ export const IDS = {
   cashCustomer: "00000000-0000-4000-8000-000000000020",
   credit: "00000000-0000-4000-8000-000000000021",
   tax: "00000000-0000-4000-8000-000000000030",
+  owner: "00000000-0000-4000-8000-000000000012",
+  expense: "00000000-0000-4000-8000-000000000060",
+  unit: "00000000-0000-4000-8000-000000000300",
 };
 
 function item(n: number, code: string, price: string, extra: Partial<ServerItem> = {}): ServerItem {
@@ -39,7 +42,7 @@ export const ITEMS = {
 export function bootstrap(over: Partial<PosBootstrap> = {}): PosBootstrap {
   const hash = (pin: string) => bcrypt.hashSync(pin, 4);
   return {
-    terminal: { id: IDS.terminal, code: "MAIN1", name: "جهاز 1", branch_id: IDS.branch },
+    terminal: { id: IDS.terminal, code: "MAIN1", name: "جهاز 1", branch_id: IDS.branch, last_number: 0 },
     company: { id: IDS.company, name: "شركة", base_currency: "SDG", timezone: "Africa/Khartoum", settings: { price_rounding_step: 50 } },
     subscription_ends_at: "2099-01-01T00:00:00Z",
     branch: { id: IDS.branch, code: "MAIN", name_ar: "الرئيسي", name_en: null, address: null, phone: null, settings: { max_discount_pct: 10 } },
@@ -48,11 +51,15 @@ export function bootstrap(over: Partial<PosBootstrap> = {}): PosBootstrap {
     rates: { USD: "2650" },
     taxes: [{ id: IDS.tax, name_ar: "قيمة مضافة", rate: "15", is_inclusive: true, is_active: true }],
     units: [{ id: "00000000-0000-4000-8000-000000000300", name_ar: "قطعة", name_en: null, is_active: true }],
+    cash_counters: [{ account_id: IDS.expense, kind: "expense", code: "5100", name_ar: "مصروفات نثرية", name_en: null }],
     price_lists: [{ id: IDS.list, name_ar: "عام", name_en: null, is_default: true }],
     users: [
-      { member_id: IDS.cashier, user_id: "u1", name: "كاشير", role: "cashier", pin_hash: hash("1234"), permissions: ["pos.use"] },
-      { member_id: IDS.manager, user_id: "u2", name: "مدير", role: "branch_manager", pin_hash: hash("4321"),
-        permissions: ["pos.use", "pos.price.override", "pos.sync.resolve", "sales.discount.approve"] },
+      { member_id: IDS.cashier, user_id: "u1", name: "كاشير", role: "cashier", pos_pin_hash: hash("1234"), permissions: ["pos.use"] },
+      { member_id: IDS.manager, user_id: "u2", name: "مدير", role: "branch_manager", pos_pin_hash: hash("4321"),
+        permissions: ["pos.use", "pos.price.override", "pos.sync.resolve", "sales.discount.approve", "sales.credit.override"] },
+      // the owner holds every right but set no POS PIN: may not approve offline
+      { member_id: IDS.owner, user_id: "u3", name: null, role: "owner",
+        permissions: ["pos.use", "pos.price.override", "pos.sync.resolve", "sales.discount.approve", "sales.credit.override"] },
     ],
     quick_buttons: [],
     open_shift: null,
@@ -70,10 +77,14 @@ export function bootstrap(over: Partial<PosBootstrap> = {}): PosBootstrap {
 }
 
 let n = 0;
-/** A fresh database per test (fake-indexeddb keeps them in memory). */
-export async function freshDb(over: Partial<PosBootstrap> = {}): Promise<PosDb> {
+/**
+ * A fresh database per test (fake-indexeddb keeps them in memory). me = the user signed in to the app on the device (the uploader):
+ * the cashier's own account by default.
+ */
+export async function freshDb(over: Partial<PosBootstrap> = {}, me: string | null = "u1"): Promise<PosDb> {
   n += 1;
   const db = openPosDb(`${IDS.company}-${n}-${Math.random()}`);
   await saveBootstrap(db, bootstrap(over), "2026-12-06T08:00:00Z");
+  await setMeta(db, "me", me);
   return db;
 }

@@ -5,19 +5,23 @@ import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Alert } from "@/components/ui/Alert";
+import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
+import { Link } from "@/components/ui/Link";
 import { Select, TextInput } from "@/components/ui/inputs";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { createPinGuard } from "@/pos/pin";
 import { getMeta } from "@/pos/local-repository";
+import { isTillPage } from "@/pos/sw-cache-rule";
 import { createTerminal } from "@/pos/terminal";
 import type { Terminal, TerminalStatus } from "@/pos/terminal";
 import type { LocalUser } from "@/pos/types";
 import { syncPosBatchAction } from "../actions";
 import { useMemberLabel } from "./member-label";
+import { PosPinDialog } from "./PosPinDialog";
 import { PosTill } from "./PosTill";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,12 +39,19 @@ function resolveCompany(terminalId: string): string | null {
   return saved && UUID.test(saved) ? saved : null;
 }
 
-/** Keeps this page (and only it) available offline: the HTML of the till is stored at once, the scripts are precached by the worker. */
+/**
+ * Keeps this page (and only it) available offline: the HTML of the till is stored at once, the scripts are precached by the worker.
+ * Only the till's own page is stored: a redirect (an ended session sends the request to the sign-in page) or an error page is
+ * never kept under the till's address (fix wave 3 item 9; the service worker applies the same rule).
+ */
 async function keepOffline() {
   if (!("caches" in window) || !navigator.onLine) return;
   try {
+    const path = window.location.pathname;
+    const res = await fetch(path, { credentials: "same-origin", redirect: "manual" });
+    if (!isTillPage(new URL(path, window.location.href).href, res)) return;
     const cache = await caches.open("mizan-pos-pages");
-    await cache.add(window.location.pathname);
+    await cache.put(path, res);
   } catch {
     // the next visit tries again
   }
@@ -59,6 +70,24 @@ export function PosApp({ terminalId }: { terminalId: string }) {
   const { companyId, terminal } = setup;
   const [status, setStatus] = useState<TerminalStatus | null>(() => terminal?.status() ?? null);
   const [cashier, setCashier] = useState<string | null>(() => window.sessionStorage.getItem(cashierKey(terminalId)));
+
+  // a member removed or deactivated since they signed in on the till (the refreshed member list no longer has them): back to the lock
+  const version = status?.dataVersion ?? 0;
+  useEffect(() => {
+    if (!terminal || !cashier || version === 0) return;
+    void terminal.db.users.get(cashier).then((u) => {
+      if (!u?.pos_pin_hash) {
+        window.sessionStorage.removeItem(cashierKey(terminalId));
+        setCashier(null);
+      }
+    });
+  }, [terminal, cashier, version, terminalId]);
+
+  // a new build is on the server: on the lock screen nothing is in progress, so reload now (the till reloads when its sale is empty)
+  const updateReady = !!status?.updateReady;
+  useEffect(() => {
+    if (updateReady && !cashier && navigator.onLine) window.location.reload();
+  }, [updateReady, cashier]);
 
   useEffect(() => {
     if (!terminal) return;
@@ -90,15 +119,28 @@ export function PosApp({ terminalId }: { terminalId: string }) {
       </Centered>
     );
   } else if (!cashier) {
-    body = <CashierLock terminal={terminal} onSignIn={signIn} />;
+    body = <CashierLock terminal={terminal} companyId={companyId} version={status.dataVersion} onSignIn={signIn} />;
   } else {
     body = <PosTill terminal={terminal} status={status} cashierMemberId={cashier} onSignOut={() => signIn(null)} />;
   }
 
   return (
     <SerwistProvider swUrl="/serwist/sw.js" options={{ scope: "/pos/" }} reloadOnOnline={false} cacheOnNavigation={false}>
+      {status?.blocked ? <BlockedBanner code={status.blocked} /> : null}
       {body}
     </SerwistProvider>
+  );
+}
+
+/** Why selling stopped (the server's answer), and that nothing sold is lost. */
+function BlockedBanner({ code }: { code: string }) {
+  const t = useTranslations("pos");
+  const why = t.has(`openErrors.${code}`) ? t(`openErrors.${code}`) : t("openErrors.other");
+  return (
+    <Banner tone="error" action={code === "NOT_AUTHENTICATED"
+      ? <Link href={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`}>{t("signInAgain")}</Link> : undefined}>
+      {`${t("blocked.title")}: ${why} ${t("blocked.kept")}`}
+    </Banner>
   );
 }
 
@@ -115,25 +157,30 @@ function Centered({ title, children }: { title: string; children?: ReactNode }) 
   );
 }
 
-/** Who sells on this device: a member of the cached list with a PIN, checked offline (5 wrong PINs lock that member 5 minutes). */
-function CashierLock({ terminal, onSignIn }: { terminal: Terminal; onSignIn: (memberId: string) => void }) {
+/**
+ * Who sells on this device: a member of the cached list with a POS PIN, checked offline (5 wrong PINs lock that member 5 minutes).
+ * The member signed in to the app on this device sets their own POS PIN here (online).
+ */
+function CashierLock({ terminal, companyId, version, onSignIn }: { terminal: Terminal; companyId: string; version: number; onSignIn: (memberId: string) => void }) {
   const t = useTranslations("pos");
   const [users, setUsers] = useState<LocalUser[]>([]);
   const [member, setMember] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [saved, setSaved] = useState(false);
   const guard = useMemo(() => createPinGuard({ db: terminal.db }), [terminal]);
   const label = useMemberLabel();
 
   useEffect(() => {
     void (async () => {
-      const all = (await terminal.db.users.toArray()).filter((u) => u.pin_hash && u.permissions.includes("pos.use"));
+      const all = (await terminal.db.users.toArray()).filter((u) => u.pos_pin_hash && u.permissions.includes("pos.use"));
       const me = await getMeta<string | null>(terminal.db, "me");
       setUsers(all);
-      setMember((all.find((u) => u.user_id === me) ?? all[0])?.member_id ?? "");
+      setMember((m) => (all.some((u) => u.member_id === m) ? m : (all.find((u) => u.user_id === me) ?? all[0])?.member_id ?? ""));
     })();
-  }, [terminal]);
+  }, [terminal, version]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -164,6 +211,10 @@ function CashierLock({ terminal, onSignIn }: { terminal: Terminal; onSignIn: (me
           <Button type="submit" variant="primary" pending={pending}>{t("lock.start")}</Button>
         </Form>
       )}
+      {saved ? <Alert tone="success">{t("pinSetup.saved")}</Alert> : null}
+      <Button variant="ghost" onClick={() => { setSaved(false); setPinOpen(true); }}>{t("lock.setPin")}</Button>
+      <PosPinDialog open={pinOpen} companyId={companyId} onClose={() => setPinOpen(false)}
+        onSaved={async () => { setPinOpen(false); await terminal.refresh(); setSaved(true); }} />
     </Centered>
   );
 }

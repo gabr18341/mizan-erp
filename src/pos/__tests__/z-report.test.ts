@@ -9,7 +9,7 @@ describe("zReport", () => {
     const db = await freshDb();
     const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: () => new Date("2026-12-06T09:00:00Z") });
     const shift = await pos.openShift("10000");
-    await pos.cashMovement("out", "500", "نثرية");
+    await pos.cashMovement("out", "500", IDS.expense, "نثرية");
     await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);
     await pos.checkout([{ method: "cash", amount: "6000", currency: "SDG" }]);
     await pos.addByBarcode(ITEMS.b.units[0].barcodes[0]);
