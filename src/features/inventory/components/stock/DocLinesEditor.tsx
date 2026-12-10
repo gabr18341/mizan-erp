@@ -18,8 +18,8 @@ import { ADJUSTMENT_REASONS } from "@/types/stock";
 import { fetchItemCost, fetchItemStock, useItemSearch } from "./doc-client";
 import { baseQtyIssue, qtyDecimalsFor } from "./stock-model";
 import type { LineDraft, LineProblem } from "./stock-model";
-import { COST_DECIMALS, costColumnShown, entryCost } from "./voucher-model";
-import type { VoucherCostLabels, VoucherLineExtras } from "./voucher-model";
+import { COST_DECIMALS, costColumnShown, entryCost } from "./voucher-cost";
+import type { VoucherCostLabels, VoucherLineExtras } from "./voucher-cost";
 import type { VoucherDirection } from "@/types/voucher";
 import { fmtIsoDate, fmtNum } from "./stock-format";
 

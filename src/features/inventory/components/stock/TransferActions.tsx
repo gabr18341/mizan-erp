@@ -1,9 +1,8 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import type { FormEvent } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -34,7 +33,9 @@ import { fmtNum } from "./stock-format";
 const stale = (r: { ok: boolean; code?: string; detail?: unknown }) =>
   !r.ok && r.code === "VALIDATION_FAILED" && ((r.detail as { errors?: { field: string; code: string }[] } | undefined)?.errors ?? []).some((e) => e.field === "version" && e.code === "stale");
 
-const StockApproval = dynamic(() => import("./StockApproval").then((m) => m.StockApproval), { ssr: false });
+// loaded on first need with React.lazy, not next/dynamic: next/dynamic adds its own loader (and the server's async-storage shims) to
+// the page's first load; the dialog only ever renders after a click (fix wave 6 round 1, bundle budget)
+const StockApproval = lazy(() => import("./StockApproval").then((m) => ({ default: m.StockApproval })));
 
 export type ReceiveRow = { lineId: string; lineNo: number; item: string; batch: string | null; unit: string; sent: string; decimals: number;
   /** R54: present only on a whole-only base when the line is in another unit: the received quantity x factor must be whole */
@@ -235,6 +236,7 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
         <Text>{transfer.status === "sent" ? t("cancelSent", { from: transfer.from }) : t("cancelDraft")}</Text>
       </ConfirmDialog>
       {approval ? (
+        <Suspense fallback={null}>
         <StockApproval open title={t("approveShortage", { number: isolated(transfer.number) })} companyId={companyId} approvers={approvers}
           context={shortageContext(transfer.id)} onToken={(token) => receive(token)} onClose={() => setApproval(false)}>
           <Text>{t("shortIntro", { lines: tc("lineCount", { count: shortRows.length }), from: transfer.from })}</Text>
@@ -244,6 +246,7 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
             ))}
           </List>
         </StockApproval>
+        </Suspense>
       ) : null}
     </Stack>
   );

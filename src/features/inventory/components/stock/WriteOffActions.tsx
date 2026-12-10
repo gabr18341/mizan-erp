@@ -1,9 +1,8 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -21,7 +20,9 @@ import { approvalRefusal, postPath, reversePath, writeOffContext } from "./stock
 import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./DraftScope";
 import { isolated } from "./stock-format";
 
-const StockApproval = dynamic(() => import("./StockApproval").then((m) => m.StockApproval), { ssr: false });
+// loaded on first need with React.lazy, not next/dynamic: next/dynamic adds its own loader (and the server's async-storage shims) to
+// the page's first load; the dialog only ever renders after a click (fix wave 6 round 1, bundle budget)
+const StockApproval = lazy(() => import("./StockApproval").then((m) => ({ default: m.StockApproval })));
 
 const isStale = (r: ActionResult<unknown>) =>
   !r.ok && r.code === "VALIDATION_FAILED" && ((r.detail as { errors?: { field: string; code: string }[] } | undefined)?.errors ?? []).some((e) => e.field === "version" && e.code === "stale");
@@ -159,6 +160,7 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
         <Text>{t("cancelConfirm")}</Text>
       </ConfirmDialog>
       {approval ? (
+        <Suspense fallback={null}>
         <StockApproval open companyId={companyId} approvers={approvers}
           title={approval === "post" ? t("approveTitle", { number: isolated(doc.number) }) : t("approveReverseTitle", { number: isolated(doc.number) })}
           context={approval === "post" ? writeOffContext(doc.id, { post: doc.version }) : writeOffContext(doc.id, "reverse")}
@@ -167,6 +169,7 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
           {approval === "reverse" && reason ? <Text variant="meta">{`${t("reverseReason")}: ${reason}`}</Text> : null}
           {summary}
         </StockApproval>
+        </Suspense>
       ) : null}
     </Stack>
   );
