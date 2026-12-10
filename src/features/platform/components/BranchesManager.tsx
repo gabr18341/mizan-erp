@@ -32,7 +32,10 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const data = new FormData(e.currentTarget);
+    // kept before the await: React clears the event's currentTarget once the handler has returned, and a null form here threw before
+    // router.refresh() (the list kept the old values after «حُفظ الفرع»)
+    const formEl = e.currentTarget;
+    const data = new FormData(formEl);
     setSaved(false);
     const res = await form.submit({
       companyId,
@@ -49,7 +52,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
     if (res?.ok) {
       setSaved(true);
       setEditing(null);
-      e.currentTarget.reset();
+      formEl.reset();
       router.refresh();
     }
   }
