@@ -35,12 +35,14 @@ begin
                  '... with their balance');
   return next is((select (x ->> 'qty')::numeric from jsonb_array_elements(o -> 'stock') x where x ->> 'item_id' = r ->> 'a'), 100::numeric,
                  'the stock of the branch warehouse');
+  -- E2-C3: the approval PIN hash never reaches a device; the POS PIN hash only for a member who set one
   return next ok(exists (select 1 from jsonb_array_elements(o -> 'users') x where x ->> 'member_id' = r ->> 'mgr_m'
-                           and x ->> 'pin_hash' like '$2%' and x -> 'permissions' ? 'sales.discount.approve'),
-                 'the branch users with their PIN hash and permissions (an approver)');
+                           and not x ? 'pos_pin_hash' and x -> 'permissions' ? 'sales.discount.approve'),
+                 'the branch users with their permissions; no POS PIN set = no hash');
+  return next ok(o::text !~ '"pin_hash"' and o::text !~ '\$2[aby]\$', 'no approval PIN hash and no bcrypt hash anywhere in the bootstrap');
   return next ok(not exists (select 1 from jsonb_array_elements(o -> 'users') x where x ->> 'member_id' = r ->> 'km_m'),
                  '... only members who can use the POS');
-  return next ok(o::text !~* '"(avg_)?cost', 'no cost anywhere in the bootstrap');
+  return next ok(o::text !~* '"[a-z_]*(cost|margin|profit|stock_value|value_base)[a-z_]*"', 'no cost anywhere in the bootstrap');
   return next ok(o ? 'quick_buttons' and o ? 'taxes' and o ? 'units' and o ? 'price_lists', 'quick buttons, taxes, units, price lists');
   perform tests.as_postgres();
   return next ok((select last_seen_at from public.pos_terminals where id = tests.tr_k(r, 't1')) is not null, 'the terminal is seen');
@@ -91,7 +93,7 @@ begin
   perform public.sync_issue_resolve(c, v_issue, 'retry');
 
   o := tests.pos_dl(r, 'cash_u', 't1', v_since);
-  return next is((select string_agg(x ->> 'code', ' ' order by x ->> 'code') from jsonb_array_elements(o -> 'items') x), 'A1 B1 C1',
+  return next is((select string_agg(x ->> 'code', ' ' order by x ->> 'code' collate "C") from jsonb_array_elements(o -> 'items') x), 'A1 B1 C1',
                  'the changed items: a price, a deleted barcode, an item reactivated');
   return next is((select sum(jsonb_array_length(u -> 'barcodes'))::int from jsonb_array_elements(o -> 'items') x, jsonb_array_elements(x -> 'units') u
                    where x ->> 'code' = 'B1'), 0, 'the deleted barcode is gone from the item');
@@ -100,7 +102,7 @@ begin
   return next is((o -> 'rates' ->> 'USD')::numeric, 2700::numeric, 'the delta carries the new rate');
   return next is((select x ->> 'status' from jsonb_array_elements(o -> 'issues') x where x ->> 'client_uuid' = i1 ->> 'client_uuid'), 'resolved',
                  'the resolved issue, by client_uuid');
-  return next ok(o::text !~* '"(avg_)?cost', 'no cost in the delta');
+  return next ok(o::text !~* '"[a-z_]*(cost|margin|profit|stock_value|value_base)[a-z_]*"', 'no cost in the delta');
   perform tests.as_postgres();
   update public.pos_terminals set status = 'revoked' where id = tests.tr_k(r, 't1');
   perform tests.as_user(tests.tr_k(r, 'cash_u'));

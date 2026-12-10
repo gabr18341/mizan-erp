@@ -182,8 +182,10 @@ begin
   perform tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object(
     'shifts', jsonb_build_array(s),
     'cash_movements', jsonb_build_array(
-       jsonb_build_object('client_uuid', gen_random_uuid(), 'shift_client_uuid', v_shift, 'kind', 'in', 'amount', 1000, 'reason', 'فكة', 'created_at', now()),
-       jsonb_build_object('client_uuid', gen_random_uuid(), 'shift_client_uuid', v_shift, 'kind', 'out', 'amount', 500, 'reason', 'مصروف', 'created_at', now())),
+       jsonb_build_object('client_uuid', gen_random_uuid(), 'shift_client_uuid', v_shift, 'kind', 'in', 'amount', 1000, 'reason', 'فكة', 'created_at', now(),
+                          'counter_account_id', r ->> 'bank_acc'),                                   -- fix wave 2 (E2-I3): a movement names its counter account
+       jsonb_build_object('client_uuid', gen_random_uuid(), 'shift_client_uuid', v_shift, 'kind', 'out', 'amount', 500, 'reason', 'مصروف', 'created_at', now(),
+                          'counter_account_id', r ->> 'exp')),
     'invoices', jsonb_build_array(
        tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 5000)), 5000, null, jsonb_build_object('shift_client_uuid', v_shift)),
        tests.pos_inv(r, 't1', 2, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 4000)), 4000,

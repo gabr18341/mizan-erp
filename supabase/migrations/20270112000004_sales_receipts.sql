@@ -2,7 +2,8 @@
 -- New: the RPCs customer_receipt_post and report_ar_aging; the private helpers private.voucher_post_core, private.customer_open_items and
 -- private.customer_receipt_result; the column vouchers.request_hash. Redefined (same signature and result): private.check_credit, now a reader of
 -- private.customer_open_items (fix wave 1: one open-items rule, E1 m-1). Redefined (same signature, grants kept): voucher_post, now the authorization / replay / status prologue around
--- private.voucher_post_core, whose body is the previous voucher_post body (20261218000002) byte for byte except that the posting instant is a parameter.
+-- private.voucher_post_core, whose body is the previous voucher_post body (20261218000002) byte for byte except that the posting instant is a parameter
+-- (p_at: the instant of the rate and of the allocations; p_posted_at: the posted_at stamp, default p_at).
 -- No permission is added: sales.receipt.post (owner, branch_manager, accountant, external_accountant) and sales.customers.view exist.
 -- Decisions:
 --  A. A receipt IS a T002 receipt voucher (type 'receipt', party customer, number RCV-<branch>-<n>, source 'voucher'): one call creates and posts it through
@@ -61,7 +62,9 @@ alter table public.vouchers add column request_hash text check (request_hash is 
 -- ================================================================ voucher_post = prologue + private.voucher_post_core (latest earlier body: 20261218000002)
 -- The core posts a DRAFT voucher whose row the caller holds FOR UPDATE, at the instant p_at (one instant, one rate). voucher_post keeps its signature,
 -- grants, checks, replay and result; customer_receipt_post calls the core with the instant its automatic allocation converted dollars at.
-create or replace function private.voucher_post_core(p_company_id uuid, p_voucher_id uuid, p_at timestamptz)
+-- p_posted_at (fix wave 1 round 1, review I-1): the real posting time written to posted_at when it differs from the rate instant p_at (a back-dated
+-- customer receipt converts at the rate of its day but is stamped when it is posted); null = p_at (voucher_post: one instant for both, as before).
+create or replace function private.voucher_post_core(p_company_id uuid, p_voucher_id uuid, p_at timestamptz, p_posted_at timestamptz default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -210,7 +213,7 @@ begin
   v_number := private.next_number(p_company_id, v.branch_id, v.type);
   update public.vouchers x
      set status = 'posted', number = v_number, journal_entry_id = v_entry, draft_allocations = null,
-         posted_at = v_at, posted_by = auth.uid(), updated_at = now(), updated_by = auth.uid()
+         posted_at = coalesce(p_posted_at, v_at), posted_by = auth.uid(), updated_at = now(), updated_by = auth.uid()
    where x.company_id = p_company_id and x.id = v.id;
 
   perform private.audit_event(p_company_id, 'post', 'vouchers', v.id, v_number,
@@ -226,7 +229,7 @@ begin
   end if;
   return jsonb_build_object('id', v.id, 'number', v_number, 'status', 'posted', 'journal_entry_id', v_entry, 'warnings', v_warnings);
 end $$;
-revoke execute on function private.voucher_post_core(uuid, uuid, timestamptz) from public, anon, authenticated;
+revoke execute on function private.voucher_post_core(uuid, uuid, timestamptz, timestamptz) from public, anon, authenticated;
 
 create or replace function public.voucher_post(p_company_id uuid, p_voucher_id uuid)
 returns jsonb
@@ -685,6 +688,10 @@ begin
   if v_box.currency = 'SDG' and v_cust.currency = 'USD' and v_amount is distinct from private.round_money(v_susd * v_rate) then
     if v_auto and v_susd = 0 and exists (select 1 from private.customer_open_items(p_company_id, v_cust.id) o where o.kind = 'debit' and o.owed > 0) then
       v_errors := v_errors || jsonb_build_object('field', 'currency', 'code', 'usd_required_for_opening_balance');
+    elsif private.round_money(v_susd * v_rate) > v_amount then
+      -- named allocations worth MORE than the receipt (review m-6): their own code, with what they would need
+      v_errors := v_errors || jsonb_build_object('field', 'allocations', 'code', 'exceeds_amount',
+                                                 'expected', private.round_money(v_susd * v_rate), 'rule', 'invoices_only');
     else
       v_errors := v_errors || jsonb_build_object('field', 'amount', 'code', 'not_fully_allocated',
                                                  'expected', private.round_money(v_susd * v_rate), 'rule', 'invoices_only');
@@ -699,7 +706,8 @@ begin
           case when v_box.currency = 'SDG' then 1 end, v_amount, v_ref, v_notes, v_att,
           case when jsonb_array_length(v_list) > 0 then v_list end, v_uid, v_req, v_hash);
   perform 1 from public.vouchers v where v.company_id = p_company_id and v.id = v_id for update;
-  v_post := private.voucher_post_core(p_company_id, v_id, v_at);
+  -- the rate instant of the receipt date for the conversion; the real time for posted_at (review I-1)
+  v_post := private.voucher_post_core(p_company_id, v_id, v_at, clock_timestamp());
 
   return private.customer_receipt_result(p_company_id, v_id) || jsonb_build_object('warnings', coalesce(v_post -> 'warnings', '[]'::jsonb));
 end $mzrcp$;
@@ -834,14 +842,16 @@ grant execute on function public.report_ar_aging(uuid, jsonb) to authenticated;
 -- row exists only for an invoice the caller may read (sales_invoices_select: branch scope + a sales permission); nothing is elevated.
 -- The allocations are read under the caller's RLS too (voucher_allocations_select / vouchers_select: cash.vouchers.post, cash.expense.post or
 -- reports.profit.view, in the voucher's branch). For a caller who holds none of those three (e.g. a cashier with pos.use only) the figures would
--- be silently incomplete, so allocated and open_amount are NULL for him (the UI then shows no open figure rather than a wrong one).
+-- be silently incomplete, so allocated and open_amount are NULL for him on a POSTED invoice (the UI then shows no open figure rather than a wrong
+-- one; a consumer must not filter `open_amount > 0` nor fall back to balance_due for such a reader); a draft or cancelled invoice is 0 for everyone.
 -- KNOWN LIMIT (as the aging's): an invoice of branch B settled by a receipt of branch A (only a member of both can make it) shows that allocation
 -- only to a reader of branch A; a B-only reader sees the invoice still open by that amount.
 create view public.sales_invoice_open with (security_invoker = on) as
 select i.company_id, i.id as invoice_id, i.branch_id, i.customer_id, i.number, i.invoice_date, i.due_date, i.status, i.currency, i.balance_due,
-       case when p.ok then coalesce(al.allocated, 0) end as allocated,
-       case when not p.ok then null
-            when i.status <> 'posted' then 0
+       -- a draft or cancelled invoice owes nothing and counts no allocation, whoever reads it (no allocation needs to be read for that)
+       case when i.status <> 'posted' then 0 when p.ok then coalesce(al.allocated, 0) end as allocated,
+       case when i.status <> 'posted' then 0
+            when not p.ok then null
             else greatest(i.balance_due - coalesce(al.allocated, 0), 0) end as open_amount
   from public.sales_invoices i
   cross join lateral (select (select private.has_permission(i.company_id, 'cash.vouchers.post'))

@@ -168,7 +168,7 @@ begin
   v_c := tests.create_company_fixture(v_o);
   update public.company_members set pin_hash = 'secret' where company_id = v_c;
   perform tests.as_user(v_o);
-  foreach v_col in array array['pin_hash', 'pin_failed_count', 'pin_locked_until', '*'] loop
+  foreach v_col in array array['pin_hash', 'pin_failed_count', 'pin_locked_until', 'pos_pin_hash', '*'] loop   -- pos_pin_hash: fix wave 2 (E2-C3)
     v_state := null;
     begin
       execute format('select %s from public.company_members', v_col);
@@ -178,7 +178,7 @@ begin
   end loop;
   select role into v_role from public.company_members where company_id = v_c and user_id = v_o;
   perform tests.as_postgres();
-  return next is(v_bad, '', 'pin_hash, pin_failed_count, pin_locked_until and select * => 42501');
+  return next is(v_bad, '', 'pin_hash, pin_failed_count, pin_locked_until, pos_pin_hash and select * => 42501');
   return next is(v_role, 'owner', 'select id, role ... on company_members works');
   return next is(
     (select string_agg(column_name, ',' order by column_name collate "C") from information_schema.column_privileges
