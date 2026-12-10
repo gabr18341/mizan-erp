@@ -79,7 +79,8 @@ export function issueActions(i: IssueFacts, held: Iterable<string>): IssueAction
   const has = new Set(held);
   if (i.status !== "open" || !has.has(RESOLVE_PERMISSION)) return none;
   if (i.kind === "rejected") {
-    const retry = i.errorCode !== "CLIENT_UUID_CONFLICT";
+    // O41: a document under another member's name is never retried (the server answers action/not_retryable): discard with a reason
+    const retry = i.errorCode !== "CLIENT_UUID_CONFLICT" && i.errorCode !== "CASHIER_NOT_UPLOADER";
     return { ...none, retry, edit: retry && i.docType === "invoice", discard: true, reasonRequired: true };
   }
   const missing = missingPermissions(closePermissions(i.codes), has);

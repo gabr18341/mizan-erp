@@ -19,6 +19,7 @@ import type {
   PosBootstrap,
   PosCommon,
   PosDelta,
+  PosShiftDoc,
   ServerCustomer,
   ServerItem,
 } from "./types";
@@ -343,6 +344,94 @@ export async function claimTerminal(db: PosDb, terminalId: string): Promise<Term
     await Promise.all(db.tables.map((tb) => tb.clear()));
     await setMeta(db, "owner", terminalId);
     return { ok: true, reset: true, from: { id: current, code: named?.code ?? null, name: named?.name ?? null }, heldCleared, shiftOpen } as const;
+  });
+}
+
+// ---------------------------------------------------------------- who sells and who uploads (owner decision O41, nav N4b)
+/**
+ * O41: the till sells only as the account signed in on the device, and the server refuses a document whose cashier is not the member
+ * who uploads it (CASHIER_NOT_UPLOADER). `me` is that account's USER id (bootstrap / delta); its MEMBER id is remembered next to it
+ * (meta "meMember"), so a device whose member list was wiped by a block still knows whose session it holds.
+ */
+export async function setSignedIn(db: PosDb, userId: string | null): Promise<void> {
+  await db.transaction("rw", [db.meta, db.users], async () => {
+    await setMeta(db, "me", userId);
+    const u = userId ? await db.users.filter((x) => x.user_id === userId).first() : undefined;
+    if (u) await setMeta(db, "meMember", { userId, memberId: u.member_id });
+  });
+}
+
+/** The member signed in on the device (the cashier and the uploader), or null when the device does not know it. */
+export async function signedInMember(db: PosDb): Promise<string | null> {
+  const me = await getMeta<string | null>(db, "me");
+  if (!me) return null;
+  const u = await db.users.filter((x) => x.user_id === me).first();
+  if (u) return u.member_id;
+  const known = await getMeta<{ userId: string; memberId: string }>(db, "meMember");
+  return known?.userId === me ? known.memberId : null;
+}
+
+/**
+ * Whose document a queued row is (O41): the cashier it names (an invoice, a shift open), else the cashier of its shift (a drawer
+ * movement, a shift close). A queue written before O41 is read the same way: its owner is the cashier recorded on its documents, so a
+ * till that switched cashiers by POS PIN holds documents of several owners. null = the owner cannot be told (its shift is gone).
+ */
+export async function docOwner(db: PosDb, row: Pick<OutboxRow, "kind" | "doc">): Promise<string | null> {
+  if (row.kind === "invoice" || row.kind === "shift") return (row.doc as { cashier_member_id?: string }).cashier_member_id ?? null;
+  const shiftId = (row.doc as { shift_client_uuid?: string }).shift_client_uuid;
+  if (!shiftId) return null;
+  const shift = await db.shifts.get(shiftId);
+  if (shift) return shift.cashier_member_id;
+  const open = await db.outbox.get(shiftId);
+  return open?.kind === "shift" ? (open.doc as PosShiftDoc).cashier_member_id : null;
+}
+
+/** Unsent documents that are not `me`'s: the first one's owner (null = unknown) and how many there are. null = none. */
+export type ForeignQueue = { owner: string | null; count: number; key: string };
+
+export async function foreignQueue(db: PosDb, me: string | null): Promise<ForeignQueue | null> {
+  const rows = await db.outbox.orderBy("seq").filter((r) => r.status === "pending" || r.status === "sending").toArray();
+  let first: { owner: string | null; key: string } | null = null;
+  let count = 0;
+  for (const r of rows) {
+    const owner = await docOwner(db, r);
+    if (owner !== null && owner === me) continue;
+    count += 1;
+    first ??= { owner, key: r.key };
+  }
+  return first ? { ...first, count } : null;
+}
+
+/** The unsent documents in queue order up to the first that is not `me`'s (the upload of `me`'s session never sends past it). */
+export async function ownPrefix<T extends OutboxRow>(db: PosDb, rows: T[], me: string | null): Promise<T[]> {
+  const out: T[] = [];
+  for (const r of rows) {
+    const owner = await docOwner(db, r);
+    if (me === null || owner !== me) break;
+    out.push(r);
+  }
+  return out;
+}
+
+/**
+ * What the server's open shift says about the device's own (O41 item 3): a shift the device holds open that the server knows (its open
+ * was answered posted before this answer was computed, or the device took it over from the server) and that the server no longer has
+ * open was closed online (by a supervisor, pos_shift_close). It is marked closed here, with closed_remotely, so the till stops selling in
+ * it and says so. A shift whose open the back office discarded (it never posted) is closed the same way. Its close never goes to the
+ * queue: the server closed it. Returns the shift closed this way, if any.
+ */
+export async function reconcileOpenShift(db: PosDb, open: PosCommon["open_shift"], serverTime: string): Promise<LocalShift | null> {
+  return db.transaction("rw", [db.shifts, db.outbox], async () => {
+    const local = await db.shifts.where("status").equals("open").first();
+    if (!local || open?.id === local.client_uuid) return null;
+    const row = await db.outbox.get(local.client_uuid);
+    const known = !row || (row.status === "synced" && (row.syncedAt ?? "") !== "" && (row.syncedAt as string) <= serverTime);
+    const dropped = row?.status === "discarded";
+    if (!known && !dropped) return null;
+    if (await db.outbox.get(`close:${local.client_uuid}`)) return null;
+    const closed: LocalShift = { ...local, status: "closed", closed_at: serverTime, closed_remotely: true };
+    await db.shifts.put(closed);
+    return closed;
   });
 }
 

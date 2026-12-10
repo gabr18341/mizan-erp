@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { fail, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
-import { SYNC_MAX_BYTES, syncBatchBytes } from "@/pos/protocol";
+import { SYNC_MAX_BYTES, syncBatchBytes, UPLOADER_CHANGED } from "@/pos/protocol";
 import type { SyncResponse } from "@/pos/protocol";
 import { posService } from "./service";
 import { setPosPinSchema, syncPosBatchSchema } from "./schemas";
@@ -20,8 +20,13 @@ const syncInputSchema = syncPosBatchSchema.refine((i) => syncBatchBytes(i.batch.
 export async function syncPosBatchAction(input: z.input<typeof syncPosBatchSchema>): Promise<ActionResult<SyncResponse>> {
   const parsed = syncInputSchema.safeParse(input);
   if (!parsed.success) return validationFailed(parsed.error);
-  if (!(await posService.currentUserId())) return fail("NOT_AUTHENTICATED");
-  const { companyId, terminalId, batch } = parsed.data;
+  const me = await posService.currentUserId();
+  if (!me) return fail("NOT_AUTHENTICATED");
+  const { companyId, terminalId, batch, uploaderUserId } = parsed.data;
+  // O41: the device uploads a member's documents only under that member's session. Another account signed in on this browser since the
+  // device last heard `me` (an expired session, then someone else's sign-in) would upload them as its own and the server would refuse
+  // every one (CASHIER_NOT_UPLOADER): nothing is sent, the device learns who is signed in and uploads only what is theirs
+  if (uploaderUserId && uploaderUserId !== me) return fail("VALIDATION_FAILED", UPLOADER_CHANGED);
   return posService.sync(companyId, terminalId, batch as Json);
 }
 

@@ -3057,19 +3057,21 @@
       "TERMINAL_SWITCHED": "This device was opened as another terminal in another window, so selling stopped here. Continue in that window or open the point of sale again."
     },
     "lock": {
-      "title": "Who is selling on this device?",
-      "cashier": "Cashier",
+      "title": "Open the till",
       "pin": "POS PIN",
       "start": "Start selling",
-      "required": "Choose the cashier and type the PIN.",
+      "required": "Type your POS PIN.",
       "wrong": "The PIN is not right.",
       "locked": "Locked on this device after wrong PINs. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
-      "noUsers": "No member on this device has a POS PIN.",
       "whereToSet": "Each member sets their own POS PIN in their account in the app: «My POS PIN» in the menu (under Settings for those who manage the company). Then refresh the device data here while online.",
       "openSettings": "Open «My POS PIN»",
-      "refresh": "Refresh the device data"
+      "refresh": "Refresh the device data",
+      "signedInAs": "The account signed in on this device: {name}. Only this account sells here; type your POS PIN to open the till.",
+      "noPin": "Your account ({name}) has no POS PIN yet, so the till cannot open.",
+      "unknownMe": "The device does not know yet which account is signed in on it. Go online, then refresh the device data.",
+      "otherAccount": "For another cashier to sell: the current cashier hands over the shift and signs out, then the other signs in with their own account (needs a connection).",
+      "signOut": "Sign out to use another account"
     },
-    "switchCashier": "Switch cashier",
     "scan": "Scan a barcode or search for an item (F1)",
     "quick": "Quick items",
     "notFound": "No item with the code “{code}”.",
@@ -3244,7 +3246,10 @@
       "CREDIT_APPROVAL_REQUIRED": "The credit sale is over the customer's limit and needs a supervisor.",
       "PRICE_NOT_ALLOWED": "You may not type a price for an item without one. Ask a supervisor who may override prices.",
       "FRACTION_NOT_ALLOWED": "This unit takes no fractions (a weighed item: at most 3 decimals).",
-      "COUNTER_REQUIRED": "Choose the counter account of the drawer movement."
+      "COUNTER_REQUIRED": "Choose the counter account of the drawer movement.",
+      "NOT_SIGNED_IN": "This sale is not under the account signed in on the device. Open the till again with your PIN.",
+      "FOREIGN_QUEUE": "The device holds another cashier's sales that are not uploaded yet, so nothing is saved under your name until they are.",
+      "SHIFT_FOREIGN": "The shift open on the device is another cashier's. They or a branch supervisor close it before you sell."
     },
     "signInAgain": "Sign in again",
     "review": {
@@ -3308,7 +3313,8 @@
         "other": "An unknown reason.",
         "TOTAL_MISMATCH_POSTED": "Posted at the device's figures; its total differs from the server's because of the tax.",
         "EXPIRED_BATCH_POSTED": "Posted from an expired batch (allowed by the company's settings).",
-        "NEGATIVE_STOCK_SOLD": "A sale on the device took an item's stock below zero, which the company does not allow. The sale is recorded and a manager will review it (a count or a stock receipt)."
+        "NEGATIVE_STOCK_SOLD": "A sale on the device took an item's stock below zero, which the company does not allow. The sale is recorded and a manager will review it (a count or a stock receipt).",
+        "CASHIER_NOT_UPLOADER": "This document names a cashier other than the account that uploaded it, so it was refused and not recorded. A manager discards it with a reason; any money taken is entered as a normal back-office sale."
       },
       "reviewed": "Reviewed by the manager",
       "outcome": {
@@ -3338,7 +3344,42 @@
       "heldCleared": "{count, plural, one {# held sale} other {# held sales}} of the previous terminal {count, plural, one {was} other {were}} removed."
     },
     "refreshNow": "Refresh",
-    "openReview": "Open the point of sale review"
+    "openReview": "Open the point of sale review",
+    "handOver": {
+      "action": "Hand over / sign out",
+      "title": "Hand over the shift and sign out",
+      "intro": "For another cashier to sell on this device: your shift is closed, all your sales are uploaded, then you sign out and they sign in with their own account.",
+      "offline": "Handing over needs an internet connection to upload the sales and sign out, and the device is offline now. You may keep selling; hand over when the connection is back.",
+      "closeFirst": "First close your shift: count the cash in the drawer.",
+      "closeShift": "Close the shift",
+      "uploading": "Uploading the sales…",
+      "uploadFirst": "Upload the sales first: {count, plural, one {# document is} other {# documents are}} not uploaded yet. You cannot sign out before they are.",
+      "retry": "Upload now",
+      "ready": "The shift is closed and every sale is uploaded. You can sign out now.",
+      "signOut": "Sign out",
+      "signOutFailed": "Could not sign out. Check the connection and try again.",
+      "close": "Back to selling"
+    },
+    "foreign": {
+      "title": "This device holds another cashier's sales that are not uploaded",
+      "body": "{count, plural, one {# document} other {# documents}} under {name} {count, plural, one {is} other {are}} not uploaded yet, and only {name}'s account uploads them. Sign out, then {name} signs in on this device while online and they upload by themselves. No sale is saved under your name before that.",
+      "unknownOwner": "a cashier the device no longer knows",
+      "whoCan": "If they cannot come, a branch supervisor (who holds POS review) uploads them for review from this device with their own account.",
+      "supervisor": "If they cannot come: upload them for review. The server refuses them because they are not under your name and records them under nobody's; they show on «POS review», where they are discarded with a reason, and any money taken is entered as a normal back-office sale.",
+      "uploadForReview": "Upload them for review",
+      "confirm": "Upload {name}'s documents for review? They will be refused, not posted, and the supervisor discards them on «POS review».",
+      "sent": "Uploaded for review. Open «POS review» to discard them with a reason.",
+      "signOut": "Sign out",
+      "ownUnsent": "You have documents on this device that are not uploaded yet; you cannot sign out before they are."
+    },
+    "foreignShift": {
+      "title": "The shift open on this device is another cashier's",
+      "body": "{name}'s shift has been open since {time}. {name} closes it after signing in on this device, or a branch supervisor closes it from the «POS shifts» page. Then you open your own shift.",
+      "openShifts": "Open POS shifts",
+      "refresh": "Check now"
+    },
+    "shiftClosedRemotely": "A branch supervisor closed your shift on the server (or it was cancelled there). Open a new shift to keep selling.",
+    "dismiss": "OK"
   },
   "sales": {
     "eyebrow": "Sales",

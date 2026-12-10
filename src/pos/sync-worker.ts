@@ -7,12 +7,16 @@
 // device. A shift open or close ends its request, and while the server's refusal of one is unresolved nothing newer uploads. A head
 // document that keeps failing stops the run and is reported (stuck) with what to do. A page older than the server's build (a stale
 // server-action id after a deploy) is reported as such, never as "offline".
+// O41 (nav N4b): a request is sent only for the member signed in on the device, and only that member's documents: the queue is uploaded
+// up to the first document of another member and stops there (`foreign`; the server would refuse it as CASHIER_NOT_UPLOADER), unless a
+// supervisor uploads such documents on purpose for the review board (run({ allowForeign })). The request names the user it is meant for
+// (the upload action refuses it (protocol UPLOADER_CHANGED) when the browser's session is another account's: `identityChanged`).
 // The transport is injected (the POS page passes syncPosBatchAction), so this module never imports server code.
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { applySyncResults, heldBehind, pendingOutbox } from "./local-repository";
+import { applySyncResults, heldBehind, ownPrefix, pendingOutbox } from "./local-repository";
 import type { OutboxRow, PosDb } from "./local-repository";
-import { buildSyncBatch, docBytes, isSynced, matchResults, reviewCodesOf, STOP_CODES, SYNC_MAX_BYTES, SYNC_MAX_DOCS, takeBatch } from "./protocol";
+import { buildSyncBatch, docBytes, isSynced, isUploaderChanged, matchResults, reviewCodesOf, STOP_CODES, SYNC_MAX_BYTES, SYNC_MAX_DOCS, takeBatch } from "./protocol";
 import type { StuckCode, SyncBatch, SyncResponse } from "./protocol";
 import type { SyncLock } from "./sync-lock";
 
@@ -48,11 +52,21 @@ export type SyncSummary = {
   stuck?: StuckCode;
   stuckKey?: string;
   stuckAttempts?: number;
+  /** O41: the head of the queue is another member's (or the device does not know who is signed in): nothing of it was sent */
+  foreign?: boolean;
+  /** O41: the session of this browser is not the account the device knows (UPLOADER_CHANGED): learn who is signed in, then try again */
+  identityChanged?: boolean;
 };
+
+/** The account signed in on the device: its user id (named in the request) and its member id (whose documents it uploads). */
+export type Uploader = { userId: string; memberId: string | null };
 
 export type SyncWorkerDeps = {
   db: PosDb;
-  send: (batch: SyncBatch) => Promise<ActionResult<SyncResponse>>;
+  /** uploaderUserId: the user the request is meant for (the action refuses it under another session: UPLOADER_CHANGED) */
+  send: (batch: SyncBatch, uploaderUserId?: string) => Promise<ActionResult<SyncResponse>>;
+  /** O41: who is signed in on the device (none = tests of the transport alone: every document is sent) */
+  uploader?: () => Promise<Uploader | null>;
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
   now?: () => Date;
@@ -68,6 +82,7 @@ type Sent =
   | { kind: "offline" }
   | { kind: "stale" }
   | { kind: "envelope" }
+  | { kind: "identity" }
   | { kind: "shrink"; code: "TIMEOUT" | "TRANSPORT" | "UNKNOWN"; attempts: number };
 
 const isTimeout = (r: { code: string; detail?: unknown }) =>
@@ -75,20 +90,20 @@ const isTimeout = (r: { code: string; detail?: unknown }) =>
 
 
 export function createSyncWorker({
-  db, send, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), random = Math.random, now = () => new Date(), lock,
+  db, send, uploader, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), random = Math.random, now = () => new Date(), lock,
   isOnline = () => typeof navigator === "undefined" || navigator.onLine !== false, maxBytes = SYNC_MAX_BYTES,
 }: SyncWorkerDeps) {
   let running: Promise<SyncSummary> | null = null;
   /** the request size this worker uses now: halved on a request the server could not take, doubled back after a success */
   let limit = SYNC_MAX_DOCS;
 
-  async function sendOnce(rows: OutboxRow[], renew: () => Promise<void>): Promise<Sent> {
+  async function sendOnce(rows: OutboxRow[], renew: () => Promise<void>, userId?: string): Promise<Sent> {
     const batch = buildSyncBatch(rows);
     for (let attempt = 1; ; attempt++) {
       await renew(); // the lease never runs out during a backoff (round 1, m1)
       let r: ActionResult<SyncResponse>;
       try {
-        r = await send(batch);
+        r = await (userId === undefined ? send(batch) : send(batch, userId));
       } catch (e) {
         if (isStaleActionError(e)) return { kind: "stale" };
         if (e instanceof TypeError || !isOnline()) {
@@ -101,6 +116,7 @@ export function createSyncWorker({
         return { kind: "shrink", code: "TRANSPORT", attempts: attempt };
       }
       if (r.ok) return { kind: "ok", res: r.data, attempts: attempt };
+      if (isUploaderChanged(r)) return { kind: "identity" };
       if (r.code === "RATE_LIMITED") {
         if (attempt >= MAX_ATTEMPTS) return { kind: "offline" };
         const after = Number((r.detail as { retry_after?: unknown } | undefined)?.retry_after);
@@ -120,7 +136,7 @@ export function createSyncWorker({
     }
   }
 
-  async function runOnce(renew: () => Promise<void>): Promise<SyncSummary> {
+  async function runOnce(renew: () => Promise<void>, allowForeign: boolean): Promise<SyncSummary> {
     const out: SyncSummary = { posted: 0, rejected: 0, review: 0 };
     /** within a run, a request never grows back to a size the server could not take */
     let ceiling = SYNC_MAX_DOCS;
@@ -134,15 +150,23 @@ export function createSyncWorker({
       if (pending.length === 0) return out;
       // a shift open / close the server refused holds every newer document until the back office resolves it
       const held = await heldBehind(db);
-      const head = held ? pending.filter((r) => r.seq < held.seq) : pending;
+      let head = held ? pending.filter((r) => r.seq < held.seq) : pending;
       if (head.length === 0) return { ...out, stuck: "SHIFT_HELD", stuckKey: held!.key };
+      // O41: only the signed-in member's documents, up to the first of another member (a supervisor's upload for review sends those too)
+      const who = uploader ? await uploader() : null;
+      if (uploader && !who) return { ...out, foreign: true };
+      if (who && !allowForeign) {
+        head = await ownPrefix(db, head, who.memberId);
+        if (head.length === 0) return { ...out, foreign: true };
+      }
       // a document larger than any request can carry: the queue stops at it and says so (never skipped, never parked)
       if (docBytes(head[0]) > maxBytes) return stuck("TOO_LARGE", head[0]);
       let rows = takeBatch(head, limit, maxBytes);
       // a shift open or close ends its request: if the server refuses it, nothing that depends on it has gone after it
       const cut = rows.findIndex((r) => r.kind === "shift" || r.kind === "shift_close");
       if (cut >= 0) rows = rows.slice(0, cut + 1);
-      const sent = await sendOnce(rows, renew);
+      const sent = await sendOnce(rows, renew, who?.userId);
+      if (sent.kind === "identity") return { ...out, identityChanged: true };
       if (sent.kind === "stale") return { ...out, stale: true };
       if (sent.kind === "offline") return { ...out, offline: true };
       if (sent.kind === "stop") return { ...out, stopped: sent.code };
@@ -176,11 +200,13 @@ export function createSyncWorker({
   }
 
   return {
-    run(): Promise<SyncSummary> {
+    /** allowForeign: a supervisor uploads another member's documents on purpose (they are refused and land on the review board) */
+    run(opts: { allowForeign?: boolean } = {}): Promise<SyncSummary> {
       if (!running) {
+        const allowForeign = opts.allowForeign === true;
         const go = lock
-          ? lock((renew) => runOnce(renew)).then((r) => r ?? { posted: 0, rejected: 0, review: 0, busy: true })
-          : runOnce(async () => {});
+          ? lock((renew) => runOnce(renew, allowForeign)).then((r) => r ?? { posted: 0, rejected: 0, review: 0, busy: true })
+          : runOnce(async () => {}, allowForeign);
         running = go.finally(() => {
           running = null;
         });

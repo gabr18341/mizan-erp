@@ -53,6 +53,8 @@ export const isSynced = (s: SyncStatus): boolean => s === "posted" || s === "dup
 /** A document the server refused (it did not post; an issue is open for the back office). */
 export const REJECT_CODES = [
   "CASHIER_NOT_ALLOWED",
+  // O41 (20270113000012): the document names a cashier (or a shift of a cashier) other than the account that uploaded it
+  "CASHIER_NOT_UPLOADER",
   "CLIENT_UUID_CONFLICT",
   "TOTAL_MISMATCH",
   "TAX_UNEXPLAINED",
@@ -145,6 +147,16 @@ export function reviewCodesOf(r: Pick<SyncResult, "status" | "warnings">): strin
   const review = new Set<string>(REVIEW_CODES);
   return [...new Set((r.warnings ?? []).map((w) => w.code).filter((c) => review.has(c)))];
 }
+
+/**
+ * O41 (nav N4b): the upload action's answer when the request names an uploader that is not the browser's session (an expired session and
+ * another account signed in since): VALIDATION_FAILED with this detail. Not an envelope error: the device learns who is signed in.
+ */
+export const UPLOADER_CHANGED = { field: "uploaderUserId", code: "changed" } as const;
+export const isUploaderChanged = (r: { ok: boolean; code?: string; detail?: unknown }): boolean => {
+  const d = r.detail as { field?: unknown; code?: unknown } | undefined;
+  return !r.ok && r.code === "VALIDATION_FAILED" && d?.field === UPLOADER_CHANGED.field && d?.code === UPLOADER_CHANGED.code;
+};
 
 // ---------------------------------------------------------------- the builder
 export type OutboxDoc = { key: string; kind: SyncDocKind; seq: number; doc: SyncPayload };

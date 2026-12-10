@@ -8,14 +8,17 @@ import {
   adoptServerShift,
   claimTerminal,
   clearBlocked,
+  foreignQueue,
   getBlocked,
   getMeta,
   openPosDb,
   purgeSynced,
+  reconcileOpenShift,
   saveBootstrap,
   saveDelta,
   setBlocked,
-  setMeta,
+  setSignedIn,
+  signedInMember,
 } from "./local-repository";
 import type { PosDb } from "./local-repository";
 import { BLOCK_CODES, STUCK_AFTER_ATTEMPTS, WIPE_CODES } from "./protocol";
@@ -57,6 +60,14 @@ export type TerminalStatus = {
   updateReady?: boolean;
   /** navigator.storage.persist(): false = the browser may evict the device's data (the cashier is told) */
   persisted?: boolean | null;
+  /** O41: the member signed in on the device (the only one who may sell here); null = not known yet */
+  me?: string | null;
+  /** O41: unsent documents of another member (owner null = unknown): nothing is sold or uploaded by this session until they go */
+  foreign?: { owner: string | null; count: number };
+  /** O41: the shift open on the device is another member's: only they close it here, or a supervisor online */
+  foreignShift?: { owner: string; openedAt: string };
+  /** O41: the server closed this device's shift (a supervisor's online close) or discarded its open: learned from bootstrap / delta */
+  shiftClosedRemotely?: { closedAt: string };
   /** bumped whenever the reference data changed (bootstrap, delta, a block): the screens read it again */
   dataVersion: number;
 };
@@ -66,7 +77,8 @@ type StorageLike = { persist?: () => Promise<boolean>; persisted?: () => Promise
 export type TerminalDeps = {
   companyId: string;
   terminalId: string;
-  send: (batch: SyncBatch) => Promise<ActionResult<SyncResponse>>;
+  /** uploaderUserId: the account the request is meant for (O41: the action refuses it under another session) */
+  send: (batch: SyncBatch, uploaderUserId?: string) => Promise<ActionResult<SyncResponse>>;
   win?: Window;
   fetchJson?: (url: string) => Promise<ActionResult<unknown>>;
   now?: () => Date;
@@ -127,17 +139,38 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     await renew();
     if (!owned) throw SWITCHED;
   }));
-  const worker = createSyncWorker({ db, send, sleep, now, lock, isOnline: () => win.navigator.onLine });
+  // O41: the account signed in on the device, as the device last heard it from the server (bootstrap / delta `me`)
+  const uploader = async () => {
+    const userId = await getMeta<string | null>(db, "me");
+    return userId ? { userId, memberId: await signedInMember(db) } : null;
+  };
+  const worker = createSyncWorker({ db, send, uploader, sleep, now, lock, isOnline: () => win.navigator.onLine });
+  /** one identity refresh per UPLOADER_CHANGED streak (never a loop of deltas) */
+  let identityRetried = false;
   const q = (extra = "") => `?company=${encodeURIComponent(companyId)}&terminal=${encodeURIComponent(terminalId)}${extra}`;
   let busyTimer: ReturnType<typeof setTimeout> | null = null;
 
   async function counts() {
-    const [pending, rejected, review] = await Promise.all([
+    const [pending, rejected, review, me, open] = await Promise.all([
       db.outbox.where("status").anyOf("pending", "sending").count(),
       db.outbox.where("status").equals("rejected").count(),
       db.outbox.where("status").equals("synced").filter((r) => (r.reviewCodes?.length ?? 0) > 0).count(),
+      signedInMember(db),
+      db.shifts.where("status").equals("open").first(),
     ]);
-    set({ pending, rejected, review });
+    const f = await foreignQueue(db, me);
+    set({
+      pending, rejected, review, me,
+      foreign: f ? { owner: f.owner, count: f.count } : undefined,
+      foreignShift: open && open.cashier_member_id !== me ? { owner: open.cashier_member_id, openedAt: open.opened_at } : undefined,
+    });
+  }
+
+  /** the server's open shift against the device's (O41 item 3): a shift closed online is closed here too, and the till says so */
+  async function learnShift(open: PosCommon["open_shift"], serverTime: string) {
+    const closed = await reconcileOpenShift(db, open, serverTime);
+    if (closed) set({ shiftClosedRemotely: { closedAt: serverTime } });
+    await adoptServerShift(db, open);
   }
 
   /** a server answer that stops selling (BLOCK_CODES); the revoked terminal / removed member also forgets members and customers */
@@ -193,8 +226,8 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     }
     const data = r.data as PosBootstrap & { me?: string };
     await saveBootstrap(db, data, now().toISOString());
-    await setMeta(db, "me", data.me ?? null);
-    await adoptServerShift(db, data.open_shift);
+    await setSignedIn(db, data.me ?? null);
+    await learnShift(data.open_shift, data.server_time);
     await unblock("bootstrap");
     changed();
     return true;
@@ -210,8 +243,8 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
         const d = r.data as PosDelta & { me?: string };
         await saveDelta(db, d);
         // the account signed in on the device may have changed since the bootstrap (round 1, m4)
-        if (d.me) await setMeta(db, "me", d.me);
-        await adoptServerShift(db, d.open_shift);
+        if (d.me) await setSignedIn(db, d.me);
+        await learnShift(d.open_shift, d.server_time);
         await unblock("read");
         changed();
       } else if (BLOCK_CODES.has(r.code)) {
@@ -224,18 +257,35 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
   }
 
 
-  async function sync(): Promise<void> {
+  async function sync(opts: { allowForeign?: boolean } = {}): Promise<void> {
+    if (await syncRun(opts)) await syncRun(opts);
+  }
+
+  /** one upload run; true = the device learned who is signed in now (UPLOADER_CHANGED) and should upload again */
+  async function syncRun(opts: { allowForeign?: boolean }): Promise<boolean | void> {
     if (!win.navigator.onLine) return;
     set({ syncing: true });
+    let again = false;
     try {
       let out: Awaited<ReturnType<typeof worker.run>>;
       try {
-        out = await worker.run();
+        out = await worker.run(opts);
       } catch (e) {
         if (e === SWITCHED) return; // said by stillOwned; nothing was read or sent
         throw e;
       }
       set({ stopped: out.stopped });
+      // O41: this browser's session is another account than the device knew: learn who is signed in (delta `me`), then upload what is
+      // that member's. Once per streak: a second refusal waits for the next event
+      if (out.identityChanged) {
+        if (!identityRetried) {
+          identityRetried = true;
+          await delta();
+          again = true;
+        }
+        return again;
+      }
+      if (out.contacted) identityRetried = false;
       // a stale action or a refused request may be an ended session the proxy redirected to /login: then say "sign in again"
       // a block raised by THIS run stands until a later positive answer: an earlier request of the same run answered ok must not lift
       // it (fix wave 6 round 1, w3 re-review new minor 2)
@@ -253,7 +303,8 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       else if (status.blocked && !out.busy && !out.offline && !out.stale && !out.stuck && !out.stopped) {
         // blocked with nothing to upload: an empty request asks the server whether the condition is gone (a positive answer only)
         try {
-          const r = await send({ docs: [] });
+          const who = await uploader();
+          const r = await (who ? send({ docs: [] }, who.userId) : send({ docs: [] }));
           if (r.ok) await unblock("write");
           else if (BLOCK_CODES.has(r.code)) await block(r.code);
         } catch {
@@ -354,7 +405,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       if (status.phase !== "ready") return;
       await counts();
       offTriggers = triggers.onRefreshTrigger(() => {
-        void delta().then(sync);
+        void delta().then(() => sync());
       });
       if (!stale) void delta();
       void sync();
@@ -362,7 +413,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
 
     /** after a sale or a drawer document: try to upload it now */
     afterSave: () => {
-      void counts().then(sync);
+      void counts().then(() => sync());
     },
     shiftOpened: () => triggers.shiftOpened(),
     refreshCounts: counts,
@@ -370,8 +421,16 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     refresh: async () => {
       await delta();
     },
-    /** the cashier asks for an upload now (the stuck-queue message's "try again") */
+    /** the cashier asks for an upload now (the stuck-queue message's "try again", the hand-over's upload step) */
     retry: () => sync(),
+    /**
+     * O41: a supervisor (pos.sync.resolve; the screen offers it only to them) uploads another member's documents on purpose: the server
+     * refuses them (CASHIER_NOT_UPLOADER) and they land on «مراجعة نقطة البيع», where they are discarded with a reason and any money
+     * taken is entered as a back-office sale. Nothing is posted under the other member's name.
+     */
+    uploadForeign: () => sync({ allowForeign: true }),
+    /** the till has shown that the server closed its shift */
+    dismissShiftClosed: () => set({ shiftClosedRemotely: undefined }),
 
     stop() {
       win.removeEventListener("online", onOnline);

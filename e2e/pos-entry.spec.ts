@@ -106,7 +106,7 @@ test.describe("the way into the till (nav round N2)", () => {
     await expect(till.getByRole("heading", { name: "هذا الجهاز جاهز للبيع" })).toBeVisible({ timeout: 15_000 });
     await till.getByRole("button", { name: "افتح نقطة البيع" }).click();
     await expect(till).toHaveURL(new RegExp(`/pos/[0-9a-f-]{36}\\?company=${companyId}$`), { timeout: 20_000 });
-    await expect(till.getByRole("heading", { name: "من يبيع على هذا الجهاز؟" })).toBeVisible({ timeout: 30_000 });
+    await expect(till.getByRole("heading", { name: "افتح شاشة البيع" })).toBeVisible({ timeout: 30_000 });
     await context.close();
   });
 

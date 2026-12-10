@@ -55,6 +55,8 @@ describe("who may close a review (sync_issue_resolve round 2, R-3)", () => {
     const rejected = { kind: "rejected" as const, status: "open" as const, docType: "invoice" as const, errorCode: "INSUFFICIENT_STOCK", codes: ["INSUFFICIENT_STOCK"] };
     expect(issueActions(rejected, [RESOLVE])).toEqual({ retry: true, edit: true, discard: true, close: false, missing: [], reasonRequired: true });
     expect(issueActions({ ...rejected, errorCode: "CLIENT_UUID_CONFLICT" }, [RESOLVE])).toMatchObject({ retry: false, edit: false, discard: true });
+    // O41 (nav N6 contract): a document under another member's name is never retried (action/not_retryable); discard needs a reason
+    expect(issueActions({ ...rejected, errorCode: "CASHIER_NOT_UPLOADER" }, [RESOLVE])).toMatchObject({ retry: false, edit: false, discard: true, reasonRequired: true });
     // round 1 m6: every discard asks for a reason on the board (a shift or a drawer movement moves the drawer too)
     expect(issueActions({ ...rejected, docType: "shift" }, [RESOLVE])).toMatchObject({ retry: true, edit: false, discard: true, reasonRequired: true });
     expect(issueActions({ ...rejected, docType: "cash_movement" }, [RESOLVE])).toMatchObject({ discard: true, reasonRequired: true });

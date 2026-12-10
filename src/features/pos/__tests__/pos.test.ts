@@ -69,6 +69,19 @@ describe("syncPosBatchAction: the ordered docs envelope (E3-C1)", () => {
   });
 });
 
+describe("syncPosBatchAction: the uploader named by the device (O41, nav N4b)", () => {
+  const U1 = "00000000-0000-4000-8000-0000000000e1";
+  const U2 = "00000000-0000-4000-8000-0000000000e2";
+  it("another account's session uploads nothing meant for the device's account; the same account's does", async () => {
+    session.getClaims.mockResolvedValue({ data: { claims: { sub: U2 } }, error: null });
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: { docs: [] }, uploaderUserId: U1 }))
+      .toEqual({ ok: false, code: "VALIDATION_FAILED", detail: { field: "uploaderUserId", code: "changed" } });
+    expect(session.rpc).not.toHaveBeenCalled();
+    session.rpc.mockResolvedValue({ data: { results: [], server_time: "t" }, error: null, status: 200 });
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: { docs: [] }, uploaderUserId: U2 })).toMatchObject({ ok: true });
+  });
+});
+
 describe("the envelope's cap is the protocol's", () => {
   it("POS_BATCH_MAX = SYNC_MAX_DOCS", async () => {
     const { POS_BATCH_MAX } = await import("../schemas");

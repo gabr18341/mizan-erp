@@ -37,7 +37,7 @@ describe("the pos_sync protocol (one place)", () => {
 
   it("every code has a message key; an unknown code shows the generic text", () => {
     for (const c of ["TAX_UNEXPLAINED", "CASHIER_NOT_ALLOWED", "RATE_OUT_OF_RANGE", "SHIFT_UNKNOWN", "CLOCK_SKEW"]) expect(syncCodeKey(c)).toBe(c);
-    expect(syncCodeKey("CASHIER_NOT_UPLOADER")).toBe("other"); // removed from the contract
+    expect(syncCodeKey("CASHIER_NOT_UPLOADER")).toBe("CASHIER_NOT_UPLOADER"); // back in the contract under O41 (20270113000012)
     expect(syncCodeKey(undefined)).toBe("other");
     // round 1 m7: a code that means "refused" or "posted" depending on the answer has its own posted text
     expect(syncCodeKey("TOTAL_MISMATCH")).toBe("TOTAL_MISMATCH");

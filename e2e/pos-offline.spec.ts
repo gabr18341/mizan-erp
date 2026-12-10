@@ -127,12 +127,14 @@ async function startSelling(page: Page, w: World) {
     bodies.push(readBody(r, page.context()));
   });
   await page.goto(`/pos/${w.terminalId}?company=${w.companyId}`);
-  await expect(page.getByRole("heading", { name: "من يبيع على هذا الجهاز؟" })).toBeVisible({ timeout: 30_000 });
+  // O41 (nav N4b): the till opens only for the account signed in on the device; there is no choice of another cashier
+  await expect(page.getByRole("heading", { name: "افتح شاشة البيع" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/الحساب المسجّل على هذا الجهاز:/)).toBeVisible();
+  await expect(page.getByLabel("الكاشير", { exact: true })).toHaveCount(0);
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15_000 }).toBe(true);
   // the lock screen only points to where a PIN is set; it sets none
   await expect(page.getByRole("button", { name: /اضبط رمز/ })).toHaveCount(0);
-  // the cashier list starts on the member signed in on this device (the cashier, not the owner)
   await page.getByLabel("رمز نقطة البيع (PIN)", { exact: true }).fill(CASHIER_PIN);
   await page.getByRole("button", { name: "ابدأ البيع" }).click();
   await page.getByLabel("النقدية الافتتاحية في الدرج").fill("10000");
@@ -214,6 +216,37 @@ test.describe("point of sale", () => {
     // no cost reached the cashier's device, on screen or in any response
     expect(await c.page.locator("body").innerText()).not.toMatch(COST_ON_SCREEN);
     expect(await responses()).not.toMatch(COST_DATA);
+  });
+
+  test("O41: hand over = close the shift, upload, sign out; offline it waits (nav N4b)", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    const c = await cashier(page, browser, w);
+    await startSelling(c.page, w);
+    // no «تبديل الكاشير» any more: the one way out is the hand-over
+    await expect(c.page.getByRole("button", { name: "تبديل الكاشير" })).toHaveCount(0);
+    await c.context.setOffline(true);
+    await sellOne(c.page, w);
+    await c.page.getByRole("button", { name: "سلّم الوردية / خروج" }).click();
+    const dlg = c.page.getByRole("dialog", { name: "تسليم الوردية والخروج" });
+    await expect(dlg.getByText(/التسليم يحتاج اتصالاً بالإنترنت/)).toBeVisible({ timeout: 15_000 });
+    await expect(dlg.getByRole("button", { name: "اخرج" })).toHaveCount(0);
+    await dlg.getByRole("button", { name: "ارجع إلى البيع" }).first().click();
+    await c.context.setOffline(false);
+    await c.page.getByRole("button", { name: "سلّم الوردية / خروج" }).click();
+    // first the shift: count the drawer, close, the Z report, then back to the hand-over
+    await dlg.getByRole("button", { name: "أقفل الوردية" }).click();
+    const close = c.page.getByRole("dialog", { name: "إقفال الوردية" });
+    await close.getByLabel("النقدية المعدودة في الدرج").fill("15000");
+    await close.getByRole("button", { name: "أقفل الوردية" }).click();
+    await c.page.getByRole("button", { name: "تم" }).first().click();
+    // then the upload, then «اخرج» once nothing is left
+    await expect(dlg.getByText("أُقفلت الوردية ورُفعت كل المبيعات. يمكنك الخروج الآن.")).toBeVisible({ timeout: 60_000 });
+    await dlg.getByRole("button", { name: "اخرج" }).click();
+    await expect(c.page).toHaveURL(new RegExp(`/login\\?next=${encodeURIComponent(`/pos/${w.terminalId}`)}`), { timeout: 20_000 });
+    const shifts = must(await w.owner.from("pos_shifts").select("status").eq("terminal_id", w.terminalId), "shifts") as { status: string }[];
+    expect(shifts.map((x) => x.status)).toEqual(["closed"]);
+    await c.context.close();
   });
 
   test("a discount above the branch limit asks for a manager's PIN", async ({ page, browser }) => {

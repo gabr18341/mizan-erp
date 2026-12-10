@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
@@ -30,13 +31,16 @@ import { useMemberLabel } from "./member-label";
 import { receiptWidth } from "./receipt-width";
 import { ApproveDiscount, CashDialog, CloseShiftDialog, CustomerDialog, DiscountDialog, OpenShiftDialog, PayDialog, SyncIssuesDialog, ZDialog } from "./PosDialogs";
 
-type Open = null | "pay" | "discount" | "customer" | "cash" | "close" | "held" | "issues";
+type Open = null | "pay" | "discount" | "customer" | "cash" | "close" | "held" | "issues" | "handover";
+// the hand-over dialog is opened once a shift: its own chunk, loaded when the cashier asks for it
+const HandOverDialog = dynamic(() => import("./PosHandOver").then((m) => m.HandOverDialog));
 type Pending = { kind: "discount"; lineId: string | null; pct: string } | { kind: "credit"; payments: PosPayment[] };
 const DAY = 86_400_000;
 const GRACE = 3 * DAY;
 
 export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
-  terminal: Terminal; status: TerminalStatus; cashierMemberId: string; onSignOut: () => void;
+  /** O41: the till's cashier is the account signed in on the device; onSignOut signs that account out (false = it failed) */
+  terminal: Terminal; status: TerminalStatus; cashierMemberId: string; onSignOut: () => Promise<boolean>;
 }) {
   const t = useTranslations("pos");
   const db = terminal.db;
@@ -55,6 +59,8 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
   const [held, setHeld] = useState<HeldCart[]>([]);
   const [lastInvoice, setLastInvoice] = useState<PosInvoice | null>(null);
   const [lastSaleAt, setLastSaleAt] = useState<number | null>(null);
+  /** the shift was closed as the hand-over's first step: the hand-over comes back once the Z report is closed */
+  const [handingOver, setHandingOver] = useState(false);
   const [info, setInfo] = useState<{ users: LocalUser[]; counters: CashCounter[]; terminal?: PosCommon["terminal"]; company?: PosCommon["company"]; branch?: PosCommon["branch"];
     subscriptionEndsAt?: string | null; rateAt?: string; quick: { id: string; item_id: string; item_unit_id: string | null; label: string | null }[]; customerName: string | null }>({ users: [], counters: [], quick: [], customerName: null });
 
@@ -211,7 +217,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
     focusScan();
   }
 
-  /** "will be reviewed by the manager: the discount, the credit over the limit" (an approval given on this device, server ruling A) */
+  /** "will be reviewed by the manager: the discount, the credit over the limit" (an approval given on this device, always reviewed) */
   function reviewNote(flags: ReviewFlag[]): string {
     return flags.length === 0 ? "" : t("review.note", { what: flags.map((f) => t(`review.${f}`)).join(t("review.separator")) });
   }
@@ -278,7 +284,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
 
   const bar = (
     <ConnectionBar tone={tone} title={`${info.terminal?.name ?? ""} · ${memberLabel(cashier)}`}
-      action={<Button variant="ghost" onClick={onSignOut}>{t("switchCashier")}</Button>}>
+      action={<Button variant="ghost" onClick={() => setOpen("handover")}>{t("handOver.action")}</Button>}>
       {connText}
       {status.rejected > 0 ? ` · ${t("conn.rejected", { count: status.rejected })}` : ""}
       {status.stopped && t.has(`openErrors.${status.stopped}`) ? ` · ${t(`openErrors.${status.stopped}`)}` : ""}
@@ -292,6 +298,10 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
   const main = (
     <Stack>
       {subscriptionOver ? <Banner tone="error">{t("subscriptionEnded")}</Banner> : null}
+      {/* O41: a supervisor closed this shift online (or its open was discarded): the till learned it from the server */}
+      {status.shiftClosedRemotely ? (
+        <Banner tone="info" action={<Button onClick={() => terminal.dismissShiftClosed()}>{t("dismiss")}</Button>}>{t("shiftClosedRemotely")}</Banner>
+      ) : null}
       {rateStale ? <Banner tone="warn">{t("rateStale")}</Banner> : null}
       {status.updateReady ? <Banner tone="info" action={<Button onClick={() => window.location.reload()}>{t("update.now")}</Button>}>{t("update.ready")}</Banner> : null}
       {status.persisted === false ? <Banner tone="warn">{t("storageNotPersisted")}</Banner> : null}
@@ -414,10 +424,11 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
   return (
     <>
       <PosShell label={t("title")} bar={bar} main={main} side={side} />
-      <OpenShiftDialog open={shift === null && !z} onOpen={async (cash) => {
+      <OpenShiftDialog open={shift === null && !z && !handingOver} onOpen={async (cash) => {
         try {
           const doc = await pos.openShift(cash);
           setShift({ ...doc, status: "open" });
+          terminal.dismissShiftClosed();
         } catch (e) {
           // the device took over the server's open shift meanwhile (its storage had been lost): continue that one
           if (e instanceof PosError && e.code === "SHIFT_OPEN") return setShift((await pos.currentShift()) ?? null);
@@ -475,7 +486,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
           onSave={async (kind, amount, counter, reason) => { await pos.cashMovement(kind, amount, counter, reason); terminal.afterSave(); setOpen(null); setMessage(t("cashSaved")); focusScan(); }} />
       ) : null}
       {open === "close" ? (
-        <CloseShiftDialog open={open === "close"} onClose={() => { setOpen(null); focusScan(); }} errorText={errorText}
+        <CloseShiftDialog open={open === "close"} onClose={() => { setOpen(handingOver ? "handover" : null); focusScan(); }} errorText={errorText}
           onCloseShift={async (counted) => {
             const current = shift;
             await pos.closeShift(counted);
@@ -485,7 +496,17 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
             setShift(null);
           }} />
       ) : null}
-      <ZDialog report={z} onClose={() => setZ(null)} />
+      <ZDialog report={z} onClose={() => {
+        setZ(null);
+        if (handingOver) setOpen("handover");
+      }} />
+      {open === "handover" ? (
+        <HandOverDialog online={status.online} shiftOpen={!!shift} unsent={status.pending} syncing={status.syncing} reviewHref={reviewHref}
+          onCloseShift={() => { setHandingOver(true); setOpen("close"); }}
+          onUpload={() => terminal.retry()}
+          onSignOut={onSignOut}
+          onClose={() => { setHandingOver(false); setOpen(null); focusScan(); }} />
+      ) : null}
       <SyncIssuesDialog open={open === "issues"} db={db} onClose={() => { setOpen(null); focusScan(); }} />
     </>
   );

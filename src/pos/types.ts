@@ -180,5 +180,7 @@ export type LocalBarcode = { barcode: string; item_id: string; item_unit_id: str
 export type LocalPrice = { item_unit_id: string; price_list_id: string; item_id: string; price: Dec };
 export type LocalCustomer = Omit<ServerCustomer, "credit_limit" | "balance"> & { credit_limit: Dec | null; balance: Dec; snapshot_at: string };
 export type LocalUser = ServerUser;
-export type LocalShift = { client_uuid: string; cashier_member_id: string; opened_at: string; opening_cash: Dec; status: "open" | "closed"; closed_at?: string };
+export type LocalShift = { client_uuid: string; cashier_member_id: string; opened_at: string; opening_cash: Dec; status: "open" | "closed"; closed_at?: string;
+  /** closed on the server (a supervisor's online close) or its open discarded there: the till learned it from bootstrap / delta (O41) */
+  closed_remotely?: boolean };
 export type HeldCart = { id: string; saved_at: string; cart: unknown };
