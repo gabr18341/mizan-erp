@@ -174,6 +174,9 @@ export const salesRepo = {
     call((db) => db.rpc("approval_request_v2", { p_company_id: companyId, p_approver_member_id: approverMemberId, p_pin: pin, p_permission: permission, p_context: context })),
   shareLink: (companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string) =>
     call((db) => db.rpc("share_link_create", { p_company_id: companyId, p_doc_type: docType, p_doc_id: docId })),
+  /** share_link_revoke: every live link of the document stops working ({revoked: n}); the next send makes a new one (nav N4b item 9) */
+  revokeShareLinks: (companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string) =>
+    call((db) => db.rpc("share_link_revoke", { p_company_id: companyId, p_doc_type: docType, p_doc_id: docId })),
 
   /** Stores a Bankak receipt image under the company's folder; the storage policy checks the permission. Returns the path. */
   async uploadPaymentAttachment(companyId: string, file: File): Promise<ActionResult<{ path: string }>> {

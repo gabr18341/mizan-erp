@@ -220,3 +220,16 @@ describe("nothing is posted at a price, a total or a dollar rate the user did no
     expect((await same.confirmSale(usd)).ok).toBe(true);
   });
 });
+
+describe("«ألغِ الرابط» (nav N4b item 9)", () => {
+  it("says how many live links share_link_revoke cancelled, and passes a refusal through", async () => {
+    const revokeShareLinks = vi.fn().mockResolvedValue(ok({ revoked: 2 }));
+    const svc = makeSalesService(repo({ revokeShareLinks }));
+    expect(await svc.revokeShareLinks("c", "sales_return", "d")).toEqual(ok({ revoked: 2 }));
+    expect(revokeShareLinks).toHaveBeenCalledWith("c", "sales_return", "d");
+    const none = makeSalesService(repo({ revokeShareLinks: vi.fn().mockResolvedValue(ok({ revoked: 0 })) }));
+    expect(await none.revokeShareLinks("c", "sales_invoice", "d")).toEqual(ok({ revoked: 0 }));
+    const refused = makeSalesService(repo({ revokeShareLinks: vi.fn().mockResolvedValue(fail("NOT_FOUND")) }));
+    expect(await refused.revokeShareLinks("c", "customer_receipt", "d")).toMatchObject({ ok: false, code: "NOT_FOUND" });
+  });
+});

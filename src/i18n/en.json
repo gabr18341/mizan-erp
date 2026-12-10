@@ -3591,7 +3591,19 @@
       "phoneWho": "Members who manage customers (the owner, the accountant or a branch manager) add the number.",
       "cashNoPhone": "This is a cash-customer sale, and a phone is saved only for a named customer — to send invoices by WhatsApp, choose a named customer when selling.",
       "returnText": "Hello {customer_name}, your return {number} for {total}. Details: {link}",
-      "receiptText": "Hello {customer_name}, we received {total} from you — receipt {number}. Details: {link}"
+      "receiptText": "Hello {customer_name}, we received {total} from you — receipt {number}. Details: {link}",
+      "revoke": {
+        "hint": "Sent this document's link to someone who should not see it, or the document changed? Cancel the link.",
+        "button": "Cancel the link",
+        "confirm": "Every link sent for this document (WhatsApp, a printed QR code, the till's receipt) stops opening it at once, and this cannot be undone. Sending the document again makes a new link.",
+        "confirmButton": "Yes, cancel the link",
+        "cancel": "Keep it",
+        "done": "The link is cancelled: it no longer opens the document. The next send makes a new link.",
+        "none": "This document has no live link: it was not sent yet, or its link was cancelled before.",
+        "notFound": "The document was not found, or you cannot see it.",
+        "stale": "A newer version of the app is out. Reload the page, then try again.",
+        "failed": "Could not cancel the link. Try again."
+      }
     },
     "return": {
       "title": "Return from invoice {number}",

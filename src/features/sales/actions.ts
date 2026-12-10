@@ -85,6 +85,11 @@ export async function shareTokenAction(input: z.input<typeof shareSchema>) {
   return run(shareSchema, input, (d) => salesService.shareToken(d.companyId, d.docType, d.docId));
 }
 
+/** «ألغِ الرابط» (nav N4b item 9): share_link_revoke for a document the member can see (the RPC decides). */
+export async function revokeShareAction(input: z.input<typeof shareSchema>) {
+  return run(shareSchema, input, (d) => salesService.revokeShareLinks(d.companyId, d.docType, d.docId));
+}
+
 export async function debtReminderAction(input: z.input<typeof reminderSchema>) {
   return run(reminderSchema, input, (d) => salesService.reminder(d.companyId, d.customerId));
 }

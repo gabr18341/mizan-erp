@@ -11,6 +11,7 @@ import type { InvoiceDetail } from "@/types/sales";
 import { day, money, qty } from "./format";
 import { openFigure } from "./open-amount";
 import { salesWarningMessage } from "./sales-errors";
+import { RevokeShareLink } from "./RevokeShareLink";
 import { ShareActions } from "./ShareActions";
 import { Link } from "@/components/ui/Link";
 import type { PhoneFix } from "./customer-links";
@@ -74,6 +75,8 @@ export async function InvoiceView({ companyId, inv, saved, warnings = [], canRet
             vars={{ customer_name: inv.customerName, number: inv.number, total: money(inv.total, cur) }} phoneFix={phoneFix} />
         </Card>
       ) : null}
+      {/* a link already sent stops working (nav N4b item 9); a cancelled invoice's links too */}
+      {inv.status !== "draft" && inv.number ? <Card><RevokeShareLink companyId={companyId} docType="sales_invoice" docId={inv.id} /></Card> : null}
       {inv.status === "posted" && canReturn ? (
         <Actions><Button icon="swap" href={`/${companyId}/sales/invoices/${inv.id}/return`}>{t("return")}</Button></Actions>
       ) : null}

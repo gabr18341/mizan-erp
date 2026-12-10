@@ -291,6 +291,13 @@ export function makeSalesService(repo: SalesRepo) {
       return ok({ token: String(res.data) });
     },
 
+    /** «ألغِ الرابط»: the document's live links stop working; revoked = how many were live (0 = none was) */
+    async revokeShareLinks(companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string): Res<{ revoked: number }> {
+      const res = await repo.revokeShareLinks(companyId, docType, docId);
+      if (!res.ok) return res;
+      return ok({ revoked: Number((res.data as { revoked?: unknown } | null)?.revoked ?? 0) });
+    },
+
     /** What a debt reminder links to: the customer's oldest invoice with something still owed, and its share token. */
     async reminder(companyId: string, customerId: string): Res<{ token: string | null; number: string | null }> {
       const inv = await repo.oldestOpenInvoice(companyId, customerId);

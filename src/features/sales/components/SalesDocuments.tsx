@@ -13,6 +13,7 @@ import type { ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow } from 
 import type { PhoneFix } from "./customer-links";
 import { day, money, qty } from "./format";
 import { onAccountPart } from "./receipt-model";
+import { RevokeShareLink } from "./RevokeShareLink";
 import { ShareActions } from "./ShareActions";
 
 // The return and receipt documents and their lists (nav round N4 item 3, audit A12 / B6): view a posted document, print it A4 and send it on
@@ -99,6 +100,8 @@ export async function ReturnView({ companyId, doc, saved, customerHref, phoneFix
           template={template} vars={{ customer_name: doc.customerName, number: doc.number, total: money(doc.total, cur) }} />
       </Card>
       ) : null}
+      {/* a link already sent stops working (nav N4b item 9), a cancelled return's too */}
+      <Card><RevokeShareLink companyId={companyId} docType="sales_return" docId={doc.id} /></Card>
     </Stack>
   );
 }
@@ -152,6 +155,8 @@ export async function ReceiptView({ companyId, doc, saved, customerHref, phoneFi
             vars={{ customer_name: doc.customerName, number: doc.number, total: money(doc.amount, cur) }} />
         </Card>
       ) : null}
+      {/* a link already sent stops working (nav N4b item 9), a cancelled receipt's too */}
+      <Card><RevokeShareLink companyId={companyId} docType="customer_receipt" docId={doc.id} /></Card>
     </Stack>
   );
 }
