@@ -85,8 +85,9 @@ test.describe("nav round N4a screens", () => {
     await page.getByRole("button", { name: "سجّل التحصيل" }).click();
     await page.getByRole("link", { name: "افتح سند القبض" }).click({ timeout: 20_000 });
     await expect(page).toHaveURL(/\/sales\/receipts\/[0-9a-f-]{36}$/);
-    await expect(page.getByText("رصيد افتتاحي — Q-17")).toBeVisible();
-    await expect(page.getByText("سداد رصيد سابق / على الحساب")).toBeVisible();
+    // the collect page is kept alive but hidden (cacheComponents / Activity) and lists the same debt: the receipt's own lines are the visible ones
+    await expect(page.getByText("رصيد افتتاحي — Q-17").filter({ visible: true })).toBeVisible();
+    await expect(page.getByText("سداد رصيد سابق / على الحساب").filter({ visible: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "اطبع A4" })).toBeVisible();
     await page.goto(`/${w.companyId}/sales/receipts`);
     await expect(page.locator("[data-testid^=\"receipt-\"]").first()).toBeVisible();

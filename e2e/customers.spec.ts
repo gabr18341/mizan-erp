@@ -76,7 +76,8 @@ test.describe("customers (nav round N1)", () => {
     await page.getByRole("button", { name: "احفظ العميل" }).click();
     await expect(page).toHaveURL(/\/sales\/customers\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
     await expect(page.getByText("حُفظ العميل.")).toBeVisible();
-    await expect(page.getByLabel("رقم الهاتف", { exact: true })).toHaveValue("+249912345678");
+    // the new-customer page is kept alive but hidden (cacheComponents / Activity) with its own phone field: the visible one is this page's
+    await expect(page.getByLabel("رقم الهاتف", { exact: true }).filter({ visible: true })).toHaveValue("+249912345678");
 
     await page.goto(`/${w.companyId}/sales/customers`);
     await page.getByRole("link", { name: "سعاد علي" }).click();

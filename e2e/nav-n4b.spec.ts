@@ -92,7 +92,8 @@ test.describe("nav round N4b screens", () => {
     await expect(z.getByText("نقد وصل بعد الإقفال")).toBeVisible();
     // reachable from the POS review board and the sales reports
     await page.goto(`/${w.companyId}/sales/pos-review`);
-    await expect(page.getByRole("link", { name: "ورديات نقطة البيع" })).toHaveAttribute("href", new RegExp(`/${w.companyId}/sales/pos-shifts`));
+    // the board's own link (the side menu has «ورديات نقطة البيع» too)
+    await expect(page.getByRole("main").getByRole("link", { name: "ورديات نقطة البيع" })).toHaveAttribute("href", new RegExp(`/${w.companyId}/sales/pos-shifts`));
     await page.goto(`/${w.companyId}/sales/reports`);
     await expect(page.getByRole("link", { name: "تقارير الورديات (Z)" })).toHaveAttribute("href", `/${w.companyId}/sales/pos-shifts`);
   });
@@ -120,7 +121,10 @@ test.describe("nav round N4b screens", () => {
     });
     const popup = page.waitForEvent("popup");
     await page.getByRole("button", { name: "إرسال واتساب" }).click();
-    await (await popup).close();
+    // the window opens inside the click (empty) and gets the wa.me address once the link is ready (E4-I8): closed only after that
+    const wa = await popup;
+    await wa.waitForURL(/^https:\/\/wa\.me\//, { timeout: 20_000 });
+    await wa.close();
     await expect.poll(() => sent).toMatch(/^https:\/\/wa\.me\//);
     const link = (new URL(sent).searchParams.get("text") ?? "").match(/https?:\/\/\S+\/share\/[A-Za-z0-9_-]+/)?.[0];
     expect(link).toBeTruthy();
