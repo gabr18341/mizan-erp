@@ -189,3 +189,13 @@ describe("the way into the till and the approval PIN (nav round N2)", () => {
     expect(adjuster.filter((a) => a.id === "approvalPin").map((a) => a.href)).toEqual(["/c/settings/approval-pin"]);
   });
 });
+
+describe("the audit log (nav N4b item 10)", () => {
+  it("is a Settings section for audit.view holders, and opens the hub for an accountant who has nothing else there", () => {
+    const settings = (on: Partial<ShellPermissions>) => navAreas(shell(on)).find((a) => a.id === "settings");
+    expect(settings({ auditView: true, accounts: true })?.sections.map((s) => s.href)).toEqual(["/c/settings/audit"]);
+    expect(settings({ settings: true, auditView: true })?.sections.map((s) => s.key)).toContain("audit");
+    expect(settings({ settings: true })?.sections.map((s) => s.key)).not.toContain("audit");
+    expect(settings({ posUse: true })).toBeUndefined();
+  });
+});

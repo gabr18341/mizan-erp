@@ -92,6 +92,8 @@ export type ShellPermissions = {
   posUse?: boolean;
   /** pos.sync.resolve: the POS sync-issue board «مراجعة نقطة البيع» (fix wave 6) */
   posSyncResolve?: boolean;
+  /** audit.view: the audit log «سجل التدقيق» (audit_log_list; nav N4b item 10) */
+  auditView?: boolean;
   /** sales.discount.approve / sales.credit.override / pos.price.override: closing a POS review of a discount / credit / typed price */
   discountApprove?: boolean;
   creditOverride?: boolean;

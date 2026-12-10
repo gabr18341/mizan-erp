@@ -344,6 +344,7 @@ export const platformRepo = {
         terminals: has.has("terminals.manage"),
         posUse: has.has("pos.use"),
         posSyncResolve: has.has("pos.sync.resolve"),
+        auditView: has.has("audit.view"),
         discountApprove: has.has("sales.discount.approve"),
         creditOverride: has.has("sales.credit.override"),
         priceOverride: has.has("pos.price.override"),

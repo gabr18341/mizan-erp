@@ -131,6 +131,8 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
     ...s("approvalPin", "shield", canApproveAnything(c), { href: `/${companyId}/settings/approval-pin` }),
     // T003 9c: permissions per role, negative stock; read by inventory members, changed by the owner
     ...s("inventory", "box", c.settings),
+    // the audit log (nav N4b item 10): audit_log_list, audit.view (owner, accountant, external accountant by default)
+    ...s("audit", "eye", !!c.auditView),
     // the warehouses screen lives in the inventory area; this is the owner's way to it from the settings hub
     ...s("warehouses", "warehouse", c.settings, { href: `/${companyId}/inventory/warehouses`, menu: false }),
   ];
@@ -138,11 +140,11 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
 
 /**
  * Who may open the company's Settings hub: a member with a company setting to manage (branches and company data, members
- * and roles, the POS terminals). The member's own POS PIN alone does not open it (CI run on d30e4de: a cashier was shown
+ * and roles, the POS terminals), or the audit log to read (nav N4b). The member's own POS PIN alone does not open it (CI run on d30e4de: a cashier was shown
  * «الإعدادات» and a hub page): such a member gets the PIN page as its own entry of the menu instead.
  */
 export function canOpenSettingsHub(c: ShellPermissions): boolean {
-  return !!(c.settings || c.members || c.terminals);
+  return !!(c.settings || c.members || c.terminals || c.auditView);
 }
 
 /** The side menu: the areas this member may open, in order; an area without a section it may open is left out. */
