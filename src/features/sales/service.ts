@@ -188,6 +188,14 @@ export function makeSalesService(repo: SalesRepo) {
       repo.upsertCustomer(companyId, customerPayload(input)) as Res<unknown> as Res<{ id: string; code: string; created: boolean }>,
     /** «أوقف العميل» (customer_deactivate); reactivating is saveCustomer {id, isActive: true}. */
     deactivateCustomer: (companyId: string, customerId: string) => repo.deactivateCustomer(companyId, customerId),
+    customerOpening: repo.customerOpening,
+    /** customer_opening_set (nav round N4 item 1): the payload of the contract; amounts as JSON numbers in the customer's currency. */
+    setOpening: (companyId: string, i: { requestId: string; customerId: string; branchId?: string; lines: { amount: string; dueDate?: string; reference?: string }[] }) =>
+      repo.openingSet(companyId, {
+        request_id: i.requestId, customer_id: i.customerId, ...(i.branchId ? { branch_id: i.branchId } : {}),
+        lines: i.lines.map((l) => ({ amount: Number(l.amount), ...(l.dueDate ? { due_date: l.dueDate } : {}), ...(l.reference ? { reference: l.reference } : {}) })),
+      }),
+    undoOpening: (companyId: string, openingId: string, reason: string) => repo.openingUndo(companyId, openingId, reason),
     taxes: repo.taxes,
     usdRate: repo.usdRate,
     priceStep: repo.priceStep,

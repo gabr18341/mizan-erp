@@ -127,3 +127,9 @@ export type SaleInput = {
   lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId?: string; reference?: string; attachmentPath?: string }[];
 };
+
+/** A customer's live opening balance (customer_openings, status 'posted'; nav round N4 item 1). Amounts in the customer's currency. */
+export type CustomerOpening = {
+  id: string; branchId: string; entryDate: string; currency: Currency; amount: string;
+  lines: { lineNo: number; amount: string; dueDate: string | null; reference: string | null }[];
+};

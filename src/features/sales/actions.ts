@@ -7,7 +7,7 @@ import type { Json } from "@/types/database";
 import { attachmentProblem } from "./attachment";
 import { salesService } from "./service";
 import {
-  customerIdSchema, customerSchema, receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
+  customerIdSchema, customerOpeningSchema, customerOpeningUndoSchema, customerSchema, receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
   saleSchema, shareSchema,
 } from "./schemas";
 
@@ -107,4 +107,14 @@ export async function saveCustomerAction(input: z.input<typeof customerSchema>) 
 /** «أوقف العميل» (customer_deactivate). */
 export async function deactivateCustomerAction(input: z.input<typeof customerIdSchema>) {
   return run(customerIdSchema, input, (d) => salesService.deactivateCustomer(d.companyId, d.customerId));
+}
+
+/** «سجّل الرصيد الافتتاحي» on the customer page (customer_opening_set; accounting.opening is checked by the RPC). */
+export async function setCustomerOpeningAction(input: z.input<typeof customerOpeningSchema>) {
+  return run(customerOpeningSchema, input, ({ companyId, ...rest }) => salesService.setOpening(companyId, rest));
+}
+
+/** «تراجع عن الرصيد الافتتاحي» (customer_opening_undo; the owner only). */
+export async function undoCustomerOpeningAction(input: z.input<typeof customerOpeningUndoSchema>) {
+  return run(customerOpeningUndoSchema, input, (d) => salesService.undoOpening(d.companyId, d.openingId, d.reason));
 }

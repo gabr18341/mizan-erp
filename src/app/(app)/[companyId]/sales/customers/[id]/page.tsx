@@ -7,6 +7,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { CustomerForm } from "@/features/sales/components/CustomerForm";
+import { CustomerOpening } from "@/features/sales/components/CustomerOpening";
 import { collectHref } from "@/features/sales/components/customer-links";
 import { salesService } from "@/features/sales/service";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
@@ -27,8 +28,11 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
   const canManage = !!shell?.can.customersManage;
   if (!shell || (!shell.can.customersView && !canManage)) return <NoPermission />;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [customer, priceLists] = await Promise.all([salesService.customerDetail(companyId, id), salesService.priceListOptions(companyId)]);
+  const [customer, priceLists, opening] = await Promise.all([salesService.customerDetail(companyId, id), salesService.priceListOptions(companyId),
+    shell.can.customersView || shell.can.opening ? salesService.customerOpening(companyId, id) : Promise.resolve(null)]);
   if (!customer) notFound();
+  // the opening is entered at a branch the member covers and the customer is open to (nav round N4 item 1)
+  const openingBranches = shell.branches.filter((b) => b.isActive && (customer.allBranches || customer.branchIds.includes(b.id))).map((b) => ({ id: b.id, name: b.nameAr }));
   // «حصّل من العميل» only for a customer who owes (the collect form lists debtors only); unknown balance = offered, the form decides
   const aging = shell.can.receiptPost && !customer.isCash ? await salesService.customerAging(companyId, id) : null;
   const owes = aging ? aging.balance > 0 : true;
@@ -46,6 +50,10 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
           collect: shell.can.receiptPost && !customer.isCash && owes ? collectHref(companyId, id, here) : undefined,
           newSale: shell.can.salesCreate && shell.can.salesPost && customer.isActive && !customer.isCash ? `/${companyId}/sales/new?customer=${id}` : undefined,
         }} />
+      {!customer.isCash || opening ? (
+        <CustomerOpening companyId={companyId} opening={opening} canSet={shell.can.opening} isOwner={shell.role === "owner"} branches={openingBranches}
+          customer={{ id: customer.id, currency: customer.currency, isCash: customer.isCash, isActive: customer.isActive, paymentTermsDays: customer.paymentTermsDays }} />
+      ) : null}
     </Stack>
   );
 }

@@ -28,6 +28,8 @@ export const FIXES = {
   drafts: { to: "sales/invoices?tab=drafts", can: "salesCreate" },
   newSale: { to: "sales/new", can: "salesPost" },
   mappings: { to: null, can: "accounts" },
+  // a customer's opening balance is entered on his page (nav round N4 item 1): the customers list leads there
+  customers: { to: "sales/customers", can: "customersView" },
 } satisfies Record<string, Fix>;
 
 export type FixId = keyof typeof FIXES;

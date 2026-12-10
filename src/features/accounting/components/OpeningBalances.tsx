@@ -306,8 +306,9 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
       ) : null}
       {locked ? <Banner tone="info"><span data-testid="opening-locked">{t(phase.kind === "stopped" && phase.nextBatch === 1 ? "lockedHintFirst" : "lockedHint")}</span></Banner> : null}
       {rowErrors.length ? (
-        // C36 (nav N3): a stock control account's balance comes from the opening stock screen (the customers' from the customer pages)
-        <Banner tone="error" action={rowErrors.some((e) => e.code === "control_account") ? <FixLink fix={{ id: "stockOpening" }} /> : undefined}>
+        // C36 (nav N3, N4): a stock control account's balance comes from the opening stock screen, the customers' from each customer's page
+        <Banner tone="error" action={rowErrors.some((e) => e.code === "control_account")
+          ? <><FixLink fix={{ id: "stockOpening" }} /><FixLink fix={{ id: "customers" }} /></> : undefined}>
           <ul className="mz-list" style={{ gap: 0 }}>
             {rowErrors.map((e, i) => (
               <li key={i} style={{ padding: 0, border: 0 }}>{t("rowError", { n: uiRow(e.row), message: errText(e) })}</li>

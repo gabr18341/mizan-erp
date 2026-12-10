@@ -5,7 +5,7 @@ import { todayIso } from "@/lib/date/dates";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
-import type { CashBoxRef, CustomerDetail, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
+import type { CashBoxRef, CustomerDetail, CustomerOpening, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -196,6 +196,26 @@ export const salesRepo = {
       isCash: c.is_cash_customer, priceListId: c.price_list_id, isActive: c.is_active, creditLimit: c.credit_limit === null ? null : String(c.credit_limit),
       paymentTermsDays: c.payment_terms_days, allBranches: c.all_branches, notes: c.notes,
       branchIds: ((c.customer_branches ?? []) as { branch_id: string }[]).map((b) => b.branch_id) };
+  },
+
+  // ------------------------------------------------------------ customer opening balance (nav round N4 item 1)
+  /** customer_opening_set: {id, status, entry_date, currency, amount, lines…}. */
+  openingSet: (companyId: string, payload: Json) =>
+    call((db) => db.rpc("customer_opening_set", { p_company_id: companyId, p_opening: payload })),
+  /** customer_opening_undo (owner): {id, status:'undone', undo_entry_id}. */
+  openingUndo: (companyId: string, openingId: string, reason: string) =>
+    call((db) => db.rpc("customer_opening_undo", { p_company_id: companyId, p_opening_id: openingId, p_reason: reason })),
+  /** The customer's live opening with its lines (RLS: accounting.opening or sales.customers.view at its branch); null = none or not readable. */
+  async customerOpening(companyId: string, customerId: string): Promise<CustomerOpening | null> {
+    const db = await createServerClient();
+    const { data: o, error } = await db.from("customer_openings").select("id,branch_id,entry_date,currency,amount")
+      .eq("company_id", companyId).eq("customer_id", customerId).eq("status", "posted").maybeSingle();
+    if (error) readFailed("customer opening", error);
+    if (!o) return null;
+    const lines = await db.from("customer_opening_lines").select("line_no,amount,due_date,reference").eq("company_id", companyId).eq("opening_id", o.id).order("line_no");
+    if (lines.error) readFailed("customer opening lines", lines.error);
+    return { id: o.id, branchId: o.branch_id, entryDate: o.entry_date, currency: o.currency as CustomerOpening["currency"], amount: String(o.amount),
+      lines: (lines.data ?? []).map((l) => ({ lineNo: l.line_no, amount: String(l.amount), dueDate: l.due_date, reference: l.reference })) };
   },
 
   /** The price lists a customer may be given (name for the select). */

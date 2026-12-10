@@ -391,7 +391,7 @@
         "cash_customer": "The cash customer has no opening balance. Choose a named customer."
       },
       "opening_id": {
-        "not_reversible": "Part of this opening balance was collected, so it cannot be undone. Correct it with an entry or a voucher."
+        "not_reversible": "Part of this opening balance was collected: cancel the receipt first, then undo the balance, then post the receipt again."
       },
       "pin": {
         "already_set": "You already have an approval PIN. Change it with your current PIN.",
@@ -1391,7 +1391,7 @@
       "applied": "Opening balances applied in entry {number}",
       "alreadyApplied": "Opening balances were already applied for this year — if they are wrong, ask the owner to undo them, then import again",
       "rowError": "Row {n}: {message}",
-      "controlAccount": "Control account: its opening balance comes in through the customers / suppliers / stock screens",
+      "controlAccount": "Control account: its opening balance comes from each customer's page (customers' balances) or from the opening stock screen",
       "applyConfirm": "Apply the opening balances? One entry is posted and cannot be repeated for this year.",
       "applyConfirmBatches": "Apply the opening balances? There are many rows, so they go in {count, plural, one {# batch} other {# batches}}, one entry each, and cannot be repeated for this year.",
       "appliedMany": "Opening balances applied in {count, plural, one {# entry} other {# entries}}, the last one {number}",
@@ -3389,7 +3389,8 @@
         "sales_return": "Return",
         "voucher": "Voucher",
         "opening": "Opening balance",
-        "other": "Entry"
+        "other": "Entry",
+        "customer_opening": "Opening balance"
       },
       "truncated": "Only the first 2,000 lines are shown — narrow the period."
     },
@@ -3855,7 +3856,93 @@
       "stopWarning": "Stopping the customer blocks sales to him until he is reactivated; his statement stays. Press «Yes, stop the customer» to confirm.",
       "balancesCut": "Balances were read for the first {count} debtors only, so later ones show «—» here — open a customer's statement to see his balance.",
       "emptyBranch": "No customers are open to this branch yet. Choose «All branches» at the top to see the others.",
-      "openingCredit": "A customer's opening balance is only what they owe (an amount above zero). What they paid in advance is recorded as a receipt on account."
+      "openingCredit": "A customer's opening balance is only what they owe (an amount above zero). What they paid in advance is recorded as a receipt on account.",
+      "opening": {
+        "title": "Opening balance",
+        "intro": "What the customer owed before you started with Mizan. Add a line for each old invoice with its due date, or one line with the total.",
+        "dateNote": "It is recorded on the first day of the current fiscal year.",
+        "dueTerms": "A line without a due date is due {days} days (the customer's payment terms) after that date.",
+        "dueNoTerms": "This customer has no payment terms, so a line without a due date is never overdue.",
+        "usdNote": "Amounts are in dollars, valued at that day's dollar rate.",
+        "creditNote": "Enter only what the customer owes. What they paid in advance before Mizan is recorded as a receipt on account.",
+        "branch": "Branch",
+        "amountN": "Amount {n} ({currency})",
+        "amount": "Amount",
+        "dueDate": "Due date (optional)",
+        "reference": "Old invoice number (optional)",
+        "addLine": "Add a line",
+        "removeLine": "Remove line",
+        "total": "Total: {amount}",
+        "submit": "Record the opening balance",
+        "noLines": "Enter an amount on at least one line.",
+        "saved": "The opening balance was recorded; it shows in the statement and the debts.",
+        "posted": "Opening balance recorded on {date}: {amount}.",
+        "linesLabel": "Opening balance lines",
+        "undo": "Undo the opening balance",
+        "undoTitle": "Undo the opening balance",
+        "undoWarning": "The opening entry is reversed on its date, so it leaves the customer's account, and you can enter it again. It is refused if anything was collected from it.",
+        "undoReason": "Reason for undoing",
+        "undoConfirm": "Yes, undo",
+        "undone": "The opening balance was undone. You can enter it again.",
+        "ownerUndoes": "To correct it, the owner undoes it and it is entered again.",
+        "who": "A customer's opening balance is entered by members with the opening-balances permission (the owner or the accountant).",
+        "cashCustomer": "The cash customer owes nothing, so it has no opening balance.",
+        "inactive": "This customer is stopped — reactivate them first to enter their opening balance.",
+        "errors": {
+          "line": {
+            "amount": {
+              "credit_not_supported": "An opening balance is only what the customer owes (an amount above zero). What they paid in advance is recorded as a receipt on account.",
+              "invalid": "Enter an amount above zero with at most 2 decimals (4 for dollars).",
+              "required": "Enter the amount."
+            },
+            "dueDate": {
+              "invalid": "Enter a valid date within ten years of the opening date."
+            },
+            "reference": {
+              "invalid": "At most 60 characters."
+            }
+          },
+          "customer_id": {
+            "already_opened": "This customer already has an opening balance — refresh the page to see it. To correct it, the owner undoes it and it is entered again.",
+            "cash_customer": "The cash customer has no opening balance.",
+            "inactive": "This customer is stopped — reactivate them first.",
+            "branch_not_allowed": "The customer is not open to this branch — choose another branch or add it in the customer's details.",
+            "not_found": "We could not find this customer — refresh the page.",
+            "invalid": "We could not find this customer — refresh the page.",
+            "required": "We could not find this customer — refresh the page."
+          },
+          "branch_id": {
+            "required": "Choose the branch.",
+            "invalid": "Choose the branch.",
+            "not_found": "The branch no longer exists — refresh the page.",
+            "inactive": "This branch is stopped — choose another one."
+          },
+          "lines": {
+            "required": "Enter an amount on at least one line.",
+            "invalid": "Enter an amount on at least one line.",
+            "too_many": "At most {max} lines — combine some old invoices into one line.",
+            "too_large": "The total is larger than accepted — check the amounts."
+          },
+          "request_id": {
+            "conflict": "The lines changed after an earlier attempt — press «Record» again.",
+            "required": "Refresh the page and try again.",
+            "invalid": "Refresh the page and try again."
+          },
+          "opening_id": {
+            "not_reversible": "Part of this balance was collected: cancel the receipt first, then undo the balance, then post the receipt again.",
+            "invalid": "Refresh the page and try again."
+          },
+          "period": {
+            "year_closed": "The fiscal year of this balance is closed for good, so it cannot be undone."
+          },
+          "reasonRequired": "Write the reason (up to 400 characters).",
+          "duplicate": "Another user made this request — refresh the page.",
+          "ownerOnly": "Only the owner may undo an opening balance.",
+          "noPermission": "Opening balances are entered by members with the opening-balances permission (the owner or the accountant).",
+          "alreadyUndone": "This balance was already undone — refresh the page.",
+          "notFound": "We could not find this balance — refresh the page."
+        }
+      }
     }
   },
   "posEntry": {
@@ -3983,6 +4070,10 @@
     "stockCount": {
       "label": "Start a count",
       "who": "The storekeeper, the branch manager or the owner counts stock."
+    },
+    "customers": {
+      "label": "Customers (the opening balance is on each customer's page)",
+      "who": "A customer's opening balance is entered on the customer's page by members with the opening-balances permission who can see customers."
     }
   }
 }

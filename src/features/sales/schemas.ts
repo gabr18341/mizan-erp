@@ -136,3 +136,21 @@ export const customerSchema = z.object({
 });
 
 export const customerIdSchema = z.object({ companyId: z.uuid(), customerId: z.uuid() });
+
+/** A signed decimal as typed (the server refuses a negative opening with credit_not_supported, O40: it must reach it). */
+const signedText = z.string().trim().min(1).max(40).transform((s, ctx) => {
+  const v = parseAmountInput(s);
+  if (v === null) { ctx.addIssue({ code: "custom", message: "invalid" }); return z.NEVER; }
+  return v;
+});
+
+/** customer_opening_set (nav round N4 item 1): amounts in the customer's currency; the server checks the rest. */
+export const customerOpeningSchema = z.object({
+  companyId: z.uuid(),
+  requestId: z.uuid(),
+  customerId: z.uuid(),
+  branchId: z.uuid().optional(),
+  lines: z.array(z.object({ amount: signedText, dueDate: date.optional(), reference: z.string().trim().min(1).max(60).optional() })).min(1).max(200),
+});
+
+export const customerOpeningUndoSchema = z.object({ companyId: z.uuid(), openingId: z.uuid(), reason: z.string().trim().min(1).max(400) });
