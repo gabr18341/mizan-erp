@@ -9,12 +9,14 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import { phoneState, renderTemplate, whatsappLink } from "@/lib/whatsapp";
 import { debtReminderAction } from "../actions";
 import { openPending } from "./wa-window";
+import { PhoneHint } from "./PhoneHint";
+import type { PhoneFix } from "./customer-links";
 
 /**
  * «تذكير واتساب» of one debtor: a ready message with what he owes and the link of his oldest open invoice (PRD 04 §7). Disabled, with the
  * reason, when the customer has no usable phone; the WhatsApp window opens inside the click and gets its address when the link is ready.
  */
-export function RemindButton({ companyId, customerId, name, phone, total }: { companyId: string; customerId: string; name: string; phone: string | null; total: string }) {
+export function RemindButton({ companyId, customerId, name, phone, total, phoneFix }: { companyId: string; customerId: string; name: string; phone: string | null; total: string; /** how the user fixes a missing or wrong phone (nav round N1) */ phoneFix?: PhoneFix }) {
   const t = useTranslations("sales.share");
   const te = useTranslations("errors");
   const td = useTranslations("sales.debts");
@@ -48,7 +50,7 @@ export function RemindButton({ companyId, customerId, name, phone, total }: { co
   return (
     <>
       <Button type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void remind()}>{td("remind")}</Button>
-      {state !== "ok" ? <Text variant="meta">{state === "missing" ? t("noPhone") : t("badPhone")}</Text> : null}
+      <PhoneHint state={state} fix={phoneFix} />
       {error ? <Text variant="meta">{error}</Text> : null}
       {fallback ? <Link href={fallback}>{t("openWhatsapp")}</Link> : null}
     </>

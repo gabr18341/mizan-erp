@@ -24,8 +24,10 @@ import type { SalesErrors } from "./sales-errors";
  * customer paying into a pound box pays his invoices only (S29): the form says so, offers no «on account», and after a refusal offers
  * the exact amount the server named. The box list follows the chosen customer (E4-I6).
  */
-export function CollectForm({ companyId, debtors, boxes, initialCustomer }: {
+export function CollectForm({ companyId, debtors, boxes, initialCustomer, back }: {
   companyId: string; debtors: { id: string; label: string; currency: "SDG" | "USD" }[]; boxes: CashBoxRef[]; initialCustomer?: string;
+  /** where the user came from to collect (a refused credit sale, the debts list): offered after the payment is recorded (nav round N1) */
+  back?: string | null;
 }) {
   const t = useTranslations("sales.collect");
   const ts = useTranslations("sales.errors");
@@ -90,7 +92,7 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer }: {
     <Card>
       <Form onSubmit={submit}>
         <LeaveGuard when={(amount.trim() !== "" || reference.trim() !== "") && !form.pending} messages={ui.leave} />
-        {done ? <Alert tone="success">{done}</Alert> : null}
+        {done ? <Alert tone="success" action={back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{done}</Alert> : null}
         {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
         {errors.form && errors.form !== te("VALIDATION_FAILED") ? <Alert tone="error">{errors.form}</Alert> : null}
         <Select label={t("customer")} value={customerId} onChange={(e) => chooseCustomer(e.target.value)} error={errors.fields.customer_id}

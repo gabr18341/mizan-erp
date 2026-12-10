@@ -28,6 +28,8 @@ export function salesSections(companyId: string, c: ShellPermissions): NavSectio
     // the sale form saves AND posts: create without post would be refused on every press (E4-I4)
     ...s("newSale", "new", "plus", c.salesCreate && c.salesPost),
     ...s("invoices", "invoices", "receipt", c.salesCreate || c.salesPost),
+    // the customers list (nav round N1): every member who reads or manages customers; adding and editing need sales.customers.manage
+    ...s("customers", "customers", "users", c.customersView || !!c.customersManage),
     ...s("debts", "debts", "wallet", c.customersView),
     ...s("collect", "collect", "cash", c.receiptPost),
     ...s("reports", "reports", "chart", c.salesPost || c.reports),
@@ -152,7 +154,7 @@ const EXTRA_CRUMB: Record<string, string> = { new: "shell.crumbNew", return: "sh
 /**
  * The trail shown above every page: Home, then the area and the section of the menu the path lies under, then what lies
  * deeper (a record's details, a new document, a report). A deeper step gets a link only when a page stands there (a
- * record right under its section); folders without a page of their own (sales/customers/…) are skipped. Labels are
+ * record right under its section); folders without a page of their own are skipped. Labels are
  * message keys. The step before the last is where the back button leads.
  */
 export function navTrail(areas: NavArea[], pathname: string): Crumb[] {

@@ -1,0 +1,70 @@
+import { getTranslations } from "next-intl/server";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { DataTable } from "@/components/ui/DataTable";
+import { Form } from "@/components/ui/Form";
+import { HiddenInput, Select, TextInput } from "@/components/ui/inputs";
+import { Alert } from "@/components/ui/Alert";
+import { Link } from "@/components/ui/Link";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { FilterBar, Stack } from "@/components/ui/layout";
+import { EmptyState } from "@/components/ui/states";
+import type { CustomerListRow } from "@/types/sales";
+import { money } from "./format";
+
+export type CustomerFilters = { q: string; status: "active" | "inactive" | "all" };
+
+/**
+ * «العملاء» (nav round N1): search by name, code or phone, active / stopped, and the table (name links to the customer's page). The
+ * balance column exists only when the page read the balances (sales.customers.view, report_ar_aging): a reader without it sees no figure.
+ * «أضف عميلاً» in the header and in the empty state for a member who may add; the others are told who can.
+ */
+export async function CustomersList({ companyId, rows, more, filters, keep, balances, canManage }: {
+  companyId: string; rows: CustomerListRow[]; more: boolean; filters: CustomerFilters;
+  /** query values kept by the filter form (the shell's branch) */
+  keep: Record<string, string>;
+  /** what each customer owes in his currency (absent = the reader may not see balances) */
+  balances?: Map<string, number>;
+  canManage: boolean;
+}) {
+  const t = await getTranslations("sales.customers");
+  const base = `/${companyId}/sales/customers`;
+  const addButton = canManage ? <Button variant="primary" icon="plus" href={`${base}/new`}>{t("add")}</Button> : null;
+  const searching = filters.q !== "" || filters.status !== "active";
+  const named = rows.filter((r) => !r.isCash);
+  return (
+    <Stack gap="lg">
+      <Card>
+        <Form key={`${filters.q}|${filters.status}`} action={base}>
+          {Object.entries(keep).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
+          <FilterBar>
+            <TextInput label={t("search")} name="q" type="search" defaultValue={filters.q} autoComplete="off" dir="auto" maxLength={100} />
+            <Select label={t("status")} name="status" defaultValue={filters.status}
+              options={[{ value: "active", label: t("statusActive") }, { value: "inactive", label: t("statusInactive") }, { value: "all", label: t("statusAll") }]} />
+            <Button type="submit">{t("apply")}</Button>
+          </FilterBar>
+        </Form>
+      </Card>
+      {named.length === 0 && !searching ? (
+        <EmptyState action={addButton}>{t("empty")}{canManage ? "" : ` ${t("whoAdds")}`}</EmptyState>
+      ) : null}
+      {rows.length === 0 && searching ? <EmptyState>{t("emptySearch")}</EmptyState> : null}
+      {rows.length > 0 ? (
+        <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `customer-${r.code}` })}
+          rowState={(r) => (r.isActive ? undefined : "inactive")} columns={[
+            { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={`${base}/${r.id}`}><bdi>{r.isCash ? `${r.name} · ${t("cash")}` : r.name}</bdi></Link> },
+            { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
+            { key: "phone", header: t("phone"), cell: (r) => (r.phone ? <bdi dir="ltr">{r.phone}</bdi> : "—") },
+            { key: "currency", header: t("currency"), cell: (r) => <bdi dir="ltr">{r.currency}</bdi> },
+            { key: "limit", header: t("creditLimit"), kind: "num", cell: (r) => (r.isCash ? "—" : r.creditLimit === null ? t("noLimit") : <bdi dir="ltr">{money(r.creditLimit, r.currency)}</bdi>) },
+            ...(balances ? [{ key: "balance", header: t("balance"), kind: "num" as const, cell: (r: CustomerListRow) => {
+              const b = balances.get(r.id);
+              return b ? <bdi dir="ltr">{money(b, r.currency)}</bdi> : "—";
+            } }] : []),
+            { key: "state", header: t("state"), cell: (r) => <StatusBadge tone={r.isActive ? "posted" : "neutral"}>{r.isActive ? t("active") : t("inactive")}</StatusBadge> },
+          ]} />
+      ) : null}
+      {more ? <Alert tone="info">{t("more", { count: rows.length })}</Alert> : null}
+    </Stack>
+  );
+}

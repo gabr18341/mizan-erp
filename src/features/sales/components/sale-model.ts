@@ -139,11 +139,26 @@ export function saleTotal(lines: SaleLine[], opts: { discount?: string; taxes?: 
  * item = round_to_step(price x today's rate, step), a pound item = round(price, 2)), the same the save applies to an invoice of today.
  * No price in the list = noPrice; a dollar price and no rate = noRate (the server could not price it either).
  */
-export function unitPrice(price: { amount: string | null; currency: "SDG" | "USD" } | null): { price: string | null; priceIssue: "noPrice" | "noRate" | null } {
+export function unitPrice(price: { amount: string | null; currency: "SDG" | "USD"; native?: string } | null, invoice: InvoicePricing = SDG_PRICING): { price: string | null; priceIssue: "noPrice" | "noRate" | null } {
   if (!price) return { price: null, priceIssue: "noPrice" };
+  if (invoice.currency === "USD") {
+    // a dollar invoice (a dollar customer, nav round N1): the server's list price (private.sales_doc_lines) is the dollar price as it is,
+    // and a pound price converted round(price / rate, 2) at the rate in force (today's for a sale of today)
+    if (price.native === undefined) return { price: null, priceIssue: "noPrice" };
+    if (price.currency === "USD") return { price: price.native, priceIssue: null };
+    const n = parseUnits(price.native, 12);
+    const r = invoice.rate === null ? null : parseUnits(invoice.rate, 12);
+    if (n === null) return { price: null, priceIssue: "noPrice" };
+    if (r === null || r <= ZERO) return { price: null, priceIssue: "noRate" };
+    return { price: unitsToFixed(roundDiv(n * HUNDRED, r), 2), priceIssue: null };
+  }
   if (price.amount === null) return { price: null, priceIssue: price.currency === "USD" ? "noRate" : "noPrice" };
   return { price: price.amount, priceIssue: null };
 }
+
+/** The invoice's currency (the customer's, decision D of migration 20270112000002) and the dollar rate in force (null = none). */
+export type InvoicePricing = { currency: "SDG" | "USD"; rate: string | null };
+const SDG_PRICING: InvoicePricing = { currency: "SDG", rate: null };
 
 /** The price list the server prices a customer's invoice from (S21): his own list while it is active, else the company's default list. */
 export function customerListId(customerListId: string | null | undefined, lists: { id: string; isDefault: boolean; isActive: boolean }[]): string | null {
@@ -241,17 +256,21 @@ export function remaining(payments: SalePayment[], total: string, usd: UsdTender
 /** True when a fixed amount from this model is zero ("0.00"). */
 export const isZeroAmount = (fixed: string): boolean => parseUnits(fixed, EXACT) === ZERO;
 
-/** The boxes a method can use in a branch: cash = an SDG cash box, bank = an SDG bank, cash_usd = a USD cash box; credit none. */
-export function boxesFor(method: PaymentMethod, boxes: CashBoxRef[], branchId: string | null): CashBoxRef[] {
+/**
+ * The boxes a method can use in a branch: cash = a cash box, bank = a bank, both in the invoice's currency (SDG, or USD for a dollar
+ * customer: payment currency = invoice currency = box currency, decision E); cash_usd = a USD cash box (SDG invoices only); credit none.
+ */
+export function boxesFor(method: PaymentMethod, boxes: CashBoxRef[], branchId: string | null, invoiceCurrency: "SDG" | "USD" = "SDG"): CashBoxRef[] {
   if (method === "credit") return [];
   const kind = method === "bank" ? "bank" : "cash";
-  const currency = method === "cash_usd" ? "USD" : "SDG";
+  const currency = method === "cash_usd" ? "USD" : invoiceCurrency;
   return boxes.filter((b) => b.kind === kind && b.currency === currency && (!branchId || b.branchId === branchId));
 }
 
 /** The payments after the invoice moved to another branch: each takes the first box of its method there (a box of the old branch is refused). */
-export function rebox(payments: SalePayment[], boxes: CashBoxRef[], branchId: string | null): SalePayment[] {
-  return payments.map((p) => (boxesFor(p.method, boxes, branchId).some((b) => b.id === p.cashAccountId) ? p : { ...p, cashAccountId: boxesFor(p.method, boxes, branchId)[0]?.id ?? "" }));
+export function rebox(payments: SalePayment[], boxes: CashBoxRef[], branchId: string | null, invoiceCurrency: "SDG" | "USD" = "SDG"): SalePayment[] {
+  return payments.map((p) => (boxesFor(p.method, boxes, branchId, invoiceCurrency).some((b) => b.id === p.cashAccountId) ? p
+    : { ...p, cashAccountId: boxesFor(p.method, boxes, branchId, invoiceCurrency)[0]?.id ?? "" }));
 }
 
 /** Adds an item, or one more of it when the same unit is already on the invoice (a second scan). */

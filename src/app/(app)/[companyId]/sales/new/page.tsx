@@ -44,7 +44,8 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
       {found && !draft ? <Alert tone="warning">{t("sale.notOwnDraft")}</Alert> : null}
       <SaleForm key={draft?.id ?? "new"} companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
         usd={rate === null ? null : { rate, step }} draft={draft}
-        initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel} />
+        initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel}
+        canManageCustomers={!!shell.can.customersManage} canCollect={shell.can.receiptPost} />
     </Stack>
   );
 }

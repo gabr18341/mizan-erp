@@ -5,7 +5,7 @@ import { todayIso } from "@/lib/date/dates";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
-import type { CashBoxRef, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
+import type { CashBoxRef, CustomerDetail, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -78,6 +78,17 @@ async function lineBatches(db: Db, companyId: string, invoiceId: string): Promis
   return out;
 }
 
+/**
+ * The words of a customers search, safe inside a PostgREST or-filter (no comma, bracket, quote, backslash, wildcard or dot), at most 3.
+ * A phone typed as 0912 345 678 or +249912345678 is searched by its last 9 digits, so it finds the stored +249912345678.
+ */
+export function searchTerms(q: string): string[] {
+  const latin = q.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660));
+  const digits = latin.replace(/[\s+\-().]/g, "");
+  if (/^\d{6,15}$/.test(digits)) return [digits.slice(-9)];
+  return latin.split(/\s+/).map((w) => w.replace(/[,()"'\\*%._:]/g, "")).filter((w) => w.length > 0).slice(0, 3).map((w) => w.slice(0, 50));
+}
+
 export const salesRepo = {
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
@@ -136,6 +147,63 @@ export const salesRepo = {
     if (error) readFailed("customers", error);
     return (data ?? []).map((c) => ({ id: c.id, code: c.code, name: c.name, phone: c.phone, currency: c.currency as CustomerRow["currency"],
       isCash: c.is_cash_customer, priceListId: c.price_list_id }));
+  },
+
+  // ------------------------------------------------------------ customers screen (nav round N1)
+  /** customer_upsert: {id, code, created}. */
+  upsertCustomer: (companyId: string, payload: Json) =>
+    call((db) => db.rpc("customer_upsert", { p_company_id: companyId, p_customer: payload })),
+  /** customer_deactivate: {id, is_active:false}. */
+  deactivateCustomer: (companyId: string, customerId: string) =>
+    call((db) => db.rpc("customer_deactivate", { p_company_id: companyId, p_customer_id: customerId })),
+
+  /**
+   * The customers screen's list, read under RLS (a member sees the customers open to his branches): search by name, code or phone,
+   * active / stopped / all, and, when the shell has a current branch, only the customers open to it (all branches or a row for it).
+   * The cash customer first, then by name; at most `limit` rows (more = `more`).
+   */
+  async customerList(companyId: string, opts: { q?: string; status?: "active" | "inactive" | "all"; branchId?: string | null; limit?: number } = {}): Promise<{ rows: CustomerListRow[]; more: boolean }> {
+    const db = await createServerClient();
+    const limit = opts.limit ?? 300;
+    let q = db.from("customers")
+      .select("id,code,name,phone,currency,is_cash_customer,price_list_id,is_active,credit_limit,all_branches,customer_branches(branch_id)")
+      .eq("company_id", companyId);
+    if (opts.status !== "all") q = q.eq("is_active", opts.status !== "inactive");
+    const terms = searchTerms(opts.q ?? "");
+    // every word must match (one or-filter per word: PostgREST ANDs them)
+    for (const t of terms) q = q.or(`name.ilike.*${t}*,code.ilike.*${t}*,phone.ilike.*${t}*`);
+    const { data, error } = await q.order("is_cash_customer", { ascending: false }).order("name").order("id").limit(opts.branchId ? 2000 : limit + 1);
+    if (error) readFailed("customers", error);
+    const all = (data ?? []).map((c) => {
+      const branchIds = ((c.customer_branches ?? []) as { branch_id: string }[]).map((b) => b.branch_id);
+      return { id: c.id, code: c.code, name: c.name, phone: c.phone, currency: c.currency as CustomerRow["currency"], isCash: c.is_cash_customer,
+        priceListId: c.price_list_id, isActive: c.is_active, creditLimit: c.credit_limit === null ? null : String(c.credit_limit),
+        allBranches: c.all_branches, branchIds } satisfies CustomerListRow;
+    });
+    const rows = opts.branchId ? all.filter((c) => c.allBranches || c.branchIds.includes(opts.branchId as string)) : all;
+    return { rows: rows.slice(0, limit), more: rows.length > limit };
+  },
+
+  /** One customer for the edit form (RLS: null when the reader may not see it). */
+  async customerDetail(companyId: string, id: string): Promise<CustomerDetail | null> {
+    const db = await createServerClient();
+    const { data: c, error } = await db.from("customers")
+      .select("id,code,name,phone,address,currency,is_cash_customer,price_list_id,is_active,credit_limit,payment_terms_days,all_branches,notes,customer_branches(branch_id)")
+      .eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("customer", error);
+    if (!c) return null;
+    return { id: c.id, code: c.code, name: c.name, phone: c.phone, address: c.address, currency: c.currency as CustomerRow["currency"],
+      isCash: c.is_cash_customer, priceListId: c.price_list_id, isActive: c.is_active, creditLimit: c.credit_limit === null ? null : String(c.credit_limit),
+      paymentTermsDays: c.payment_terms_days, allBranches: c.all_branches, notes: c.notes,
+      branchIds: ((c.customer_branches ?? []) as { branch_id: string }[]).map((b) => b.branch_id) };
+  },
+
+  /** The price lists a customer may be given (name for the select). */
+  async priceListOptions(companyId: string): Promise<{ id: string; name: string; isDefault: boolean; isActive: boolean }[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("price_lists").select("id,name_ar,is_default,is_active").eq("company_id", companyId).order("name_ar");
+    if (error) readFailed("price lists", error);
+    return (data ?? []).map((l) => ({ id: l.id, name: l.name_ar, isDefault: l.is_default, isActive: l.is_active }));
   },
 
   async customer(companyId: string, id: string): Promise<CustomerRow | null> {
@@ -288,7 +356,7 @@ export const salesRepo = {
     const db = await createServerClient();
     const [inv, lines, pays] = await Promise.all([
       db.from("sales_invoices")
-        .select("id,number,invoice_date,due_date,status,branch_id,warehouse_id,customer_id,currency,total,paid_amount,balance_due,origin,notes,customers(name,phone)")
+        .select("id,number,invoice_date,due_date,status,branch_id,warehouse_id,customer_id,currency,total,paid_amount,balance_due,origin,notes,customers(name,phone,is_cash_customer)")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("sales_invoice_lines").select("id,line_no,qty,factor,unit_price,line_total,item_id,items(name_ar,track_batches)")
         .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
@@ -302,10 +370,10 @@ export const salesRepo = {
     if (!i) return null;
     const [open, batches] = await Promise.all([openAmounts(db, companyId, [i.id]), lineBatches(db, companyId, i.id)]);
     const o = open.get(i.id);
-    const cust = i.customers as { name: string; phone: string | null } | null;
+    const cust = i.customers as { name: string; phone: string | null; is_cash_customer: boolean } | null;
     return {
       id: i.id, number: i.number, date: i.invoice_date, dueDate: i.due_date, status: i.status as InvoiceDetail["status"], branchId: i.branch_id,
-      customerId: i.customer_id, customerName: cust?.name ?? "", customerPhone: cust?.phone ?? null, currency: i.currency as InvoiceDetail["currency"],
+      customerId: i.customer_id, customerName: cust?.name ?? "", customerPhone: cust?.phone ?? null, customerIsCash: cust?.is_cash_customer ?? false, currency: i.currency as InvoiceDetail["currency"],
       warehouseId: i.warehouse_id, total: String(i.total), paidAmount: String(i.paid_amount), balanceDue: String(i.balance_due),
       allocated: o?.allocated ?? null, openAmount: o?.open ?? null, origin: i.origin as InvoiceDetail["origin"], notes: i.notes,
       lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",

@@ -26,7 +26,8 @@ async function Debts({ params }: { params: Promise<{ companyId: string }> }) {
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("debts.title")} intro={`${t("debts.intro")} ${t("debts.agingNote")}`} />
       {aging ? (
-        <DebtsList companyId={companyId} aging={aging} phones={new Map(customers.map((c) => [c.id, c]))} canCollect={shell.can.receiptPost} />
+        <DebtsList companyId={companyId} aging={aging} phones={new Map(customers.map((c) => [c.id, c]))} canCollect={shell.can.receiptPost}
+          canManageCustomers={!!shell.can.customersManage} back={`/${companyId}/sales/debts`} />
       ) : <Alert tone="error">{t("reports.failed")}</Alert>}
     </Stack>
   );

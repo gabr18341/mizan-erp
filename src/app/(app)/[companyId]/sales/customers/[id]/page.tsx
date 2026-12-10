@@ -1,0 +1,50 @@
+import { getTranslations } from "next-intl/server";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { z } from "zod";
+import { NoPermission } from "@/components/NoPermission";
+import { Alert } from "@/components/ui/Alert";
+import { Stack } from "@/components/ui/layout";
+import { PageHeader } from "@/components/ui/text";
+import { CustomerForm } from "@/features/sales/components/CustomerForm";
+import { collectHref } from "@/features/sales/components/customer-links";
+import { salesService } from "@/features/sales/service";
+import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
+import { getShell } from "../../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
+
+export default function CustomerPage({ params, searchParams }: PageProps<"/[companyId]/sales/customers/[id]">) {
+  return (
+    <Suspense fallback={<RouteSkeleton variant="form" />}>
+      <Customer params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function Customer({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
+  const [t, ts, shell] = await Promise.all([getTranslations("sales.customers"), getTranslations("sales"), getShell(companyId)]);
+  const canManage = !!shell?.can.customersManage;
+  if (!shell || (!shell.can.customersView && !canManage)) return <NoPermission />;
+  if (!z.uuid().safeParse(id).success) notFound();
+  const [customer, priceLists] = await Promise.all([salesService.customerDetail(companyId, id), salesService.priceListOptions(companyId)]);
+  if (!customer) notFound();
+  // «حصّل من العميل» only for a customer who owes (the collect form lists debtors only); unknown balance = offered, the form decides
+  const aging = shell.can.receiptPost && !customer.isCash ? await salesService.arAging(companyId) : null;
+  const owes = aging ? (aging.rows.find((r) => r.customer_id === id)?.balance ?? 0) > 0 : true;
+  const focus = sp.focus === "phone" || sp.focus === "creditLimit" ? sp.focus : null;
+  const here = `/${companyId}/sales/customers/${id}`;
+  return (
+    <Stack gap="lg">
+      <PageHeader eyebrow={ts("eyebrow")} title={customer.name} intro={customer.code} />
+      {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
+      <CustomerForm companyId={companyId} customer={customer} priceLists={priceLists} canManage={canManage} memberAllBranches={shell.allBranches}
+        branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))}
+        back={safeReturnPath(sp[RETURN_PARAM], companyId)} focus={focus}
+        links={{
+          statement: shell.can.customersView ? `${here}/statement` : undefined,
+          collect: shell.can.receiptPost && !customer.isCash && owes ? collectHref(companyId, id, here) : undefined,
+        }} />
+    </Stack>
+  );
+}

@@ -77,6 +77,12 @@ export type SalePriceList = { id: string; isDefault: boolean; isActive: boolean 
 export type SaleApprover = { memberId: string; email: string | null; role: string };
 
 export type CustomerRow = { id: string; code: string; name: string; phone: string | null; currency: Currency; isCash: boolean; priceListId: string | null };
+
+/** A row of the customers screen (nav round N1). `branchIds` are the restriction rows the reader can see (RLS); allBranches = open to every branch. */
+export type CustomerListRow = CustomerRow & { isActive: boolean; creditLimit: string | null; allBranches: boolean; branchIds: string[] };
+
+/** One customer as the edit form needs it (customers row read under RLS). */
+export type CustomerDetail = CustomerListRow & { address: string | null; paymentTermsDays: number | null; notes: string | null };
 export type WarehouseRef = { id: string; code: string; name: string; branchId: string; isDefaultSales?: boolean };
 export type CashBoxRef = { id: string; name: string; kind: "cash" | "bank"; currency: Currency; branchId: string };
 
@@ -96,7 +102,7 @@ export type InvoiceLineBatch = { batchId: string; baseQty: string; batchNo: stri
 
 /** paidAmount and balanceDue are the FROZEN figures of the sale (paid at the sale / sold on credit); allocated = collected later (null = not readable). */
 export type InvoiceDetail = InvoiceListRow & {
-  branchId: string; warehouseId: string; customerPhone: string | null; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
+  branchId: string; warehouseId: string; customerPhone: string | null; customerIsCash: boolean; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
   lines: { id: string; lineNo: number; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[] }[];
   payments: { method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
 };
@@ -109,6 +115,8 @@ export type SaleInput = {
   draftId?: string;
   warehouseId: string;
   customerId?: string;
+  /** the invoice's currency = the customer's (a dollar customer's invoice is USD, nav round N1); absent = SDG. The server checks it. */
+  currency?: Currency;
   notes?: string;
   /** the invoice discount (an amount, up to 2 decimals) */
   discount?: string;

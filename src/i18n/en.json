@@ -2979,7 +2979,9 @@
       "collectDesc": "Record a customer's payment against the oldest invoices.",
       "reportsDesc": "Sales by day, branch and item, and item profit.",
       "posReview": "POS review",
-      "posReviewDesc": "Documents the server refused and sales waiting for a manager."
+      "posReviewDesc": "Documents the server refused and sales waiting for a manager.",
+      "customers": "Customers",
+      "customersDesc": "Who you sell to: phone, currency and credit limit."
     },
     "status": {
       "draft": "Draft",
@@ -3044,7 +3046,8 @@
         "taxUnknown": "This item's tax is unknown — refresh the page",
         "taxInactive": "This item's tax is stopped — activate it or change the item's tax",
         "noPrice": "This item has no price in the price list",
-        "repriceFailed": "This item's price was not updated to the customer's list"
+        "repriceFailed": "This item's price was not updated to the customer's list",
+        "noRateUsdInvoice": "A pound-priced item on a dollar invoice and no dollar rate today — enter today's rate first"
       },
       "fixLines": "Correct the marked lines first — without them we cannot know the total the system will post.",
       "repricing": "Updating the prices to the customer's price list…",
@@ -3072,7 +3075,13 @@
       "usdShort": "The dollars at today's rate do not cover what is left: paid {paid} of {total} — add dollars or another payment.",
       "amountDecimals": "Amounts take at most two decimals.",
       "notOwnDraft": "This is another user's draft, so it is not continued here — ask them to finish it, or cancel it from the drafts list.",
-      "draftReopened": "The draft is open. The payments carry their saved amounts: if the total changes, adjust them before confirming."
+      "draftReopened": "The draft is open. The payments carry their saved amounts: if the total changes, adjust them before confirming.",
+      "addCustomer": "Add a customer",
+      "collectFrom": "Collect from the customer",
+      "editCreditLimit": "Edit the credit limit",
+      "creditWho": "Members who may collect take his payment; members who manage customers change his credit limit.",
+      "usdInvoice": "A dollar invoice for a dollar customer: prices and amounts in dollars, paid in cash or Bankak into a dollar account, or on credit.",
+      "noBoxForMethod": "This branch has no box or account in this currency for this method — choose another method or credit."
     },
     "invoices": {
       "title": "Sales invoices",
@@ -3129,7 +3138,11 @@
       "langAr": "Arabic",
       "langBoth": "Arabic and English",
       "noPhone": "This customer has no phone number — add it to the customer to send by WhatsApp.",
-      "openWhatsapp": "The browser blocked a new window — tap here to open WhatsApp"
+      "openWhatsapp": "The browser blocked a new window — tap here to open WhatsApp",
+      "addPhone": "Add the phone number",
+      "fixPhone": "Correct the phone number",
+      "phoneWho": "Members who manage customers (the owner, the accountant or a branch manager) add the number.",
+      "cashNoPhone": "This is a cash-customer sale, and a phone is saved only for a named customer — to send invoices by WhatsApp, choose a named customer when selling."
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -3167,7 +3180,8 @@
       "modeLabel": "What does the amount go to?",
       "modeInvoices": "His invoices, oldest first",
       "modeAccount": "On account (not set against an invoice)",
-      "useExpected": "Use the exact amount {amount}"
+      "useExpected": "Use the exact amount {amount}",
+      "returnBack": "Go back to where you were"
     },
     "debts": {
       "title": "Debts",
@@ -3586,6 +3600,86 @@
       "cappedBranch": "Only the first {count} issues are shown.",
       "older": "Older",
       "newest": "Newest"
+    },
+    "customers": {
+      "title": "Customers",
+      "intro": "Who you sell to, their phone numbers for WhatsApp invoices, and their credit limits.",
+      "add": "Add a customer",
+      "empty": "No customers yet besides the cash customer. Add one to sell on credit or in dollars and send invoices by WhatsApp.",
+      "emptySearch": "No customer matches the search.",
+      "whoAdds": "Customers are added by members who manage customers (the owner, the accountant or a branch manager).",
+      "search": "Search by name, code or phone",
+      "status": "Status",
+      "statusActive": "Active",
+      "statusInactive": "Stopped",
+      "statusAll": "All",
+      "apply": "Show",
+      "name": "Customer name",
+      "code": "Code",
+      "phone": "Phone number",
+      "currency": "Currency",
+      "creditLimit": "Credit limit",
+      "balance": "Owes",
+      "state": "Status",
+      "noLimit": "No limit",
+      "cash": "Cash customer",
+      "active": "Active",
+      "inactive": "Stopped",
+      "more": "Only the first {count} customers are shown — narrow the search to see the rest.",
+      "newTitle": "New customer",
+      "codeHint": "Leave it empty to get the next code automatically.",
+      "phoneHint": "A Sudanese mobile such as 0912345678, or a number outside Sudan starting with its country code such as +971501234567.",
+      "phoneOther": "The number will be saved, but WhatsApp sending from Mizan works with Sudanese mobile numbers only.",
+      "phoneSaved": "It will be saved as {phone}.",
+      "address": "Address",
+      "currencySDG": "Sudanese pound (SDG)",
+      "currencyUSD": "Dollar (USD) — his invoices and debt are in dollars",
+      "currencyFixed": "A customer's currency cannot change once he has entries.",
+      "creditLimitHint": "In the customer's currency. Leave it empty for no limit.",
+      "terms": "Payment terms (days)",
+      "termsHint": "After this the debt is overdue. Leave it empty for no terms.",
+      "priceList": "Price list",
+      "priceListDefault": "The company's default list",
+      "branches": "Branches he can buy at",
+      "branchesAll": "All branches",
+      "branchesHint": "Keep «All branches» or choose some branches.",
+      "notes": "Notes",
+      "save": "Save the customer",
+      "saving": "Saving…",
+      "saved": "Customer saved.",
+      "creditScope": "The credit limit, terms, currency and price list of a customer open to all branches are changed by a member who covers all branches.",
+      "cashNote": "This is the cash customer, used for every sale without a named customer: only its name, address and notes change; it has no phone, no credit limit and cannot be stopped.",
+      "stop": "Stop the customer",
+      "reactivate": "Reactivate the customer",
+      "stopped": "The customer is stopped: no sales to him until he is reactivated; his statement stays.",
+      "reactivated": "The customer is active again.",
+      "inactiveBanner": "This customer is stopped: no sales to him.",
+      "statement": "Statement",
+      "collect": "Collect from the customer",
+      "readOnly": "You can only view this customer — members who manage customers (the owner, the accountant or a branch manager) edit it.",
+      "returnBack": "Go back to where you were",
+      "savedReturning": "Customer saved — taking you back…",
+      "errors": {
+        "duplicateCode": "This code belongs to another customer — choose another",
+        "cashCustomer": "The cash customer's code, currency, credit limit and branches cannot change, and it cannot be stopped",
+        "currencyHasEntries": "This customer has entries in his currency, so it cannot change",
+        "branchScope": "This change touches branches outside yours — a member who covers all the customer's branches can make it",
+        "notFound": "This customer was not found or is no longer open to your branches — refresh the page",
+        "field": {
+          "name": "Write the customer's name (up to 200 characters)",
+          "code": "The code has no spaces, up to 30 characters",
+          "phone": "Write a Sudanese mobile (such as 0912345678) or an international number starting with + or 00",
+          "creditLimit": "Write a positive amount with at most 2 decimals (4 for dollars)",
+          "paymentTermsDays": "Write a whole number of days from 0 to 3650",
+          "priceListId": "The price list was not found — refresh and choose another",
+          "branchIds": "Choose valid branches — refresh the page"
+        }
+      },
+      "quick": {
+        "title": "New customer",
+        "hint": "Name, phone and currency now; credit limit and branches later on the customer's page.",
+        "added": "«{name}» was added and chosen for this invoice."
+      }
     }
   }
 }

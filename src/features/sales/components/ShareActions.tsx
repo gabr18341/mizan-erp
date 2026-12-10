@@ -7,11 +7,12 @@ import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
-import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { phoneState, renderTemplate, whatsappLink } from "@/lib/whatsapp";
 import { shareTokenAction } from "../actions";
 import { openPending } from "./wa-window";
+import { PhoneHint } from "./PhoneHint";
+import type { PhoneFix } from "./customer-links";
 
 /**
  * «إرسال واتساب» for one document (PRD 04 §6): makes (or reuses) the document's public link, then opens wa.me with the customer's number
@@ -19,8 +20,10 @@ import { openPending } from "./wa-window";
  * same public page, printable, in one language or two. The window opens inside the click (before the link is fetched) and gets its address
  * after; «send» is disabled, with the reason, when the customer has no usable phone, so no link is made for nothing (E4-I8).
  */
-export function ShareActions({ companyId, docType, docId, phone, vars }: {
+export function ShareActions({ companyId, docType, docId, phone, vars, phoneFix }: {
   companyId: string;
+  /** how the user fixes a missing or wrong phone (nav round N1) */
+  phoneFix?: PhoneFix;
   docType: "sales_invoice" | "sales_return" | "customer_receipt";
   docId: string;
   phone: string | null;
@@ -68,7 +71,7 @@ export function ShareActions({ companyId, docType, docId, phone, vars }: {
         <Button variant="primary" type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void run("send")}>{t("send")}</Button>
         <Button type="button" disabled={pending} onClick={() => void run("print")}>{t("print")}</Button>
       </Actions>
-      {state !== "ok" ? <Text variant="meta">{state === "missing" ? t("noPhone") : t("badPhone")}</Text> : null}
+      <PhoneHint state={state} fix={phoneFix} />
       {fallback ? <Link href={fallback}>{t("openWhatsapp")}</Link> : null}
     </Stack>
   );

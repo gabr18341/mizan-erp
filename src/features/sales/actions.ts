@@ -7,7 +7,7 @@ import type { Json } from "@/types/database";
 import { attachmentProblem } from "./attachment";
 import { salesService } from "./service";
 import {
-  receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
+  customerIdSchema, customerSchema, receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
   saleSchema, shareSchema,
 } from "./schemas";
 
@@ -97,4 +97,14 @@ const uploadSchema = z.object({
 /** The Bankak receipt image of a bank payment (FormData: companyId, file). Returns the storage path the payment keeps. */
 export async function uploadPaymentAttachmentAction(form: FormData) {
   return run(uploadSchema, { companyId: form.get("companyId"), file: form.get("file") }, (d) => salesService.uploadPaymentAttachment(d.companyId, d.file));
+}
+
+/** «احفظ العميل» on the customers screen and the sale form's quick add (customer_upsert; sales.customers.manage is checked by the RPC). */
+export async function saveCustomerAction(input: z.input<typeof customerSchema>) {
+  return run(customerSchema, input, ({ companyId, ...rest }) => salesService.saveCustomer(companyId, rest));
+}
+
+/** «أوقف العميل» (customer_deactivate). */
+export async function deactivateCustomerAction(input: z.input<typeof customerIdSchema>) {
+  return run(customerIdSchema, input, (d) => salesService.deactivateCustomer(d.companyId, d.customerId));
 }

@@ -143,6 +143,8 @@ export type ShellPermissions = {
   receiptPost: boolean;
   returnPost: boolean;
   customersView: boolean;
+  /** sales.customers.manage: adds and edits customers, stops and reactivates them (nav round N1) */
+  customersManage?: boolean;
   /** sales.invoice.cancel: cancels an invoice, and the draft a refused sale left */
   salesCancel: boolean;
 };

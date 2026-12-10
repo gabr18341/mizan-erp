@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseAmountInput } from "@/lib/money";
+import { checkCustomerPhone } from "./customer-model";
 
 // Light UX-level validation shared by the forms and the Actions; the RPCs are the authority (TRD 08 §2). Amounts are typed text
 // (Arabic digits and separators accepted) and travel as ASCII decimal strings.
@@ -27,6 +28,7 @@ export const saleSchema = z.object({
   draftId: z.uuid().optional(),
   warehouseId: z.uuid(),
   customerId: z.uuid().optional(),
+  currency: z.enum(["SDG", "USD"]).optional(),
   notes: z.string().trim().max(400).optional(),
   discount: decimalText(2, true).optional(),
   expectedTotal: z.string().regex(/^\d{1,13}(\.\d{1,4})?$/).optional(),
@@ -101,3 +103,35 @@ export const reminderSchema = z.object({ companyId: z.uuid(), customerId: z.uuid
 export const reportRangeSchema = z.object({ from: date.optional(), to: date.optional() });
 
 export { ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES } from "./attachment";
+
+/**
+ * customer_upsert from the customers screen and the sale form's quick add (nav round N1). `id` absent = a new customer. On an edit, a key
+ * that is absent is left as it is and null clears it (the RPC's own rule). The phone is checked and normalised here as on the form
+ * (checkCustomerPhone); the limit and terms are typed text.
+ */
+const nullableText = (max: number) => z.string().trim().max(max).transform((s) => (s === "" ? null : s)).nullable().optional();
+export const customerSchema = z.object({
+  companyId: z.uuid(),
+  id: z.uuid().optional(),
+  name: z.string().trim().min(1).max(200).optional(),
+  code: z.string().trim().max(30).regex(/^\S*$/).transform((s) => (s === "" ? null : s)).nullable().optional(),
+  phone: z.string().max(40).nullable().optional().transform((s, ctx) => {
+    if (s === undefined) return undefined;
+    const p = checkCustomerPhone(s);
+    if (p.kind === "invalid") {
+      ctx.addIssue({ code: "custom", message: "invalid" });
+      return z.NEVER;
+    }
+    return p.value;
+  }),
+  address: nullableText(500),
+  notes: nullableText(1000),
+  currency: z.enum(["SDG", "USD"]).optional(),
+  creditLimit: z.string().regex(/^\d{1,16}(\.\d{1,4})?$/).nullable().optional(),
+  paymentTermsDays: z.number().int().min(0).max(3650).nullable().optional(),
+  priceListId: z.uuid().nullable().optional(),
+  branchIds: z.array(z.uuid()).max(500).optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const customerIdSchema = z.object({ companyId: z.uuid(), customerId: z.uuid() });

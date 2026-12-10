@@ -36,6 +36,9 @@ import {
 } from "./sale-model";
 import type { SaleLine, SalePayment, TaxRef, UsdTender } from "./sale-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
+import { Actions } from "@/components/ui/layout";
+import { CustomerQuickAdd } from "./CustomerQuickAdd";
+import { collectHref, customerHref } from "./customer-links";
 import type { SalesErrors } from "./sales-errors";
 
 const METHODS: PaymentMethod[] = ["cash", "bank", "credit", "cash_usd"];
@@ -58,7 +61,7 @@ type Saved = { id: string; number: string | null };
  *   with the token (E4-I1); the server's codes are said on their field, line or payment (E4-I2); warnings go to the invoice page (I3).
  * A second press while the first is in flight is ignored, and the request id makes a retry find the same invoice: one sale, never two.
  */
-export function SaleForm({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft }: {
+export function SaleForm({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft, canManageCustomers = false, canCollect = false }: {
   companyId: string; warehouses: WarehouseRef[]; customers: CustomerRow[]; boxes: CashBoxRef[]; taxes: SaleTax[]; priceLists: SalePriceList[];
   /** the dollar rate in force and the rounding step (null = no rate: the dollar method is not offered) */
   usd: UsdTender | null;
@@ -68,10 +71,15 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   initialWarehouseId: string;
   /** sales.invoice.cancel: may cancel the draft a refused sale left */
   canCancelDraft: boolean;
+  /** sales.customers.manage: «أضف عميلاً» next to the customer, and «عدّل حد الائتمان» on a credit refusal (nav round N1) */
+  canManageCustomers?: boolean;
+  /** sales.receipt.post: «حصّل من العميل» on a credit refusal (nav round N1) */
+  canCollect?: boolean;
 }) {
   const t = useTranslations("sales.sale");
   const tm = useTranslations("sales.methods");
   const ts = useTranslations("sales.errors");
+  const tc = useTranslations("sales.customers");
   const te = useTranslations("errors");
   const ui = useUiMessages();
   const router = useRouter();
@@ -80,22 +88,32 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const inFlight = useRef(false);
   const [locked, setLocked] = useState(false);
   const pickerInput = useRef<HTMLInputElement>(null);
-  const sdgCustomers = customers.filter((c) => c.currency === "SDG");
+  // every active customer the member sees, dollar customers too: their invoice is in dollars (A11, nav round N1); plus the ones added here
+  const [added, setAdded] = useState<CustomerRow[]>([]);
+  const allCustomers = [...customers, ...added.filter((a) => !customers.some((c) => c.id === a.id))];
+  const [quickAdd, setQuickAdd] = useState(false);
+  /** a credit refusal (limit or overdue): the banner offers «حصّل من العميل» / «عدّل حد الائتمان» (nav round N1) */
+  const [creditFix, setCreditFix] = useState(false);
+  const [needCustomer, setNeedCustomer] = useState(false);
   const startWarehouse = draft && warehouses.some((w) => w.id === draft.warehouseId) ? draft.warehouseId : initialWarehouseId;
   const [warehouseId, setWarehouseId] = useState(warehouses.some((w) => w.id === startWarehouse) ? startWarehouse : warehouses[0]?.id ?? "");
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
-  const [customerId, setCustomerId] = useState(draft && sdgCustomers.some((c) => c.id === draft.customerId) ? draft.customerId
-    : sdgCustomers.find((c) => c.isCash)?.id ?? sdgCustomers[0]?.id ?? "");
-  const customer = sdgCustomers.find((c) => c.id === customerId);
+  const [customerId, setCustomerId] = useState(draft && allCustomers.some((c) => c.id === draft.customerId) ? draft.customerId
+    : allCustomers.find((c) => c.isCash)?.id ?? allCustomers[0]?.id ?? "");
+  const customer = allCustomers.find((c) => c.id === customerId);
+  /** the invoice's currency is the customer's (decision D of migration 20270112000002) */
+  const currency = customer?.currency ?? "SDG";
+  const fmt = (v: string) => money(v, currency);
   const listId = customerListId(customer?.priceListId, priceLists) ?? undefined;
   const [lines, setLines] = useState<SaleLine[]>(() => (draft?.lines ?? []).map((l) => ({ ...l, key: nextKey(), priceIssue: null })));
   const [payments, setPayments] = useState<SalePayment[]>(() => (draft && draft.payments.length > 0
     ? draft.payments.map((p) => ({ ...p, key: nextKey(), auto: false }))
-    : [newPayment("cash", true)]));
+    : [{ key: nextKey(), method: "cash" as const, amount: "", auto: true, cashAccountId: boxesFor("cash", boxes, branchId, currency)[0]?.id ?? "", reference: "", attachmentPath: null }]));
   const [discount, setDiscount] = useState(draft && Number(draft.discount) > 0 ? draft.discount : "");
   const [notes, setNotes] = useState(draft?.notes ?? "");
   const [usd, setUsd] = useState<UsdTender | null>(usdAtLoad);
   const [taxList, setTaxList] = useState<SaleTax[]>(taxes);
+  const pricing = (cur: "SDG" | "USD") => ({ currency: cur, rate: usd?.rate ?? null });
   /** the total the server computed when it differs from the form's (a tax changed while the form was open): the payments cover it (I-3) */
   const [serverTotal, setServerTotal] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -116,15 +134,16 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const search = useItemSearch(companyId, branchId, listId);
   const taxMap = useMemo(() => Object.fromEntries(taxList.map((x) => [x.id, { rate: x.rate, inclusive: x.inclusive, active: x.active } satisfies TaxRef])), [taxList]);
 
-  function newPayment(method: PaymentMethod, auto = false): SalePayment {
-    return { key: nextKey(), method, amount: "", auto, cashAccountId: boxesFor(method, boxes, branchId)[0]?.id ?? "", reference: "", attachmentPath: null };
+  function newPayment(method: PaymentMethod, auto = false, cur: "SDG" | "USD" = currency): SalePayment {
+    return { key: nextKey(), method, amount: "", auto, cashAccountId: boxesFor(method, boxes, branchId, cur)[0]?.id ?? "", reference: "", attachmentPath: null };
   }
 
   if (warehouses.length === 0) return <Alert tone="warning">{t("noWarehouse")}</Alert>;
 
   const figures = saleFigures(lines, { discount, taxes: taxMap });
   const total = serverTotal ?? figures.total;
-  const plan = paymentPlan(payments, total, usd);
+  // dollars handed over (cash_usd) exist on a pound invoice only; a dollar invoice is paid in dollars by its own methods
+  const plan = paymentPlan(payments, total, currency === "USD" ? null : usd);
   const amounts = plan.amounts;
   const left = plan.left;
   const hasUsd = payments.some((p) => p.method === "cash_usd");
@@ -135,6 +154,8 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   function edited(linesToo = true) {
     setErrors(NO_SALES_ERRORS);
     setProblem(null);
+    setCreditFix(false);
+    setNeedCustomer(false);
     if (linesToo) setServerTotal(null);
   }
 
@@ -142,24 +163,37 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     if (!item) return;
     const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => u.factor === "1") ?? item.units[0];
     if (!unit) return;
-    const p = unitPrice(unit.price ? { amount: unit.price.amount, currency: unit.price.currency } : null);
+    const p = unitPrice(unit.price ? { amount: unit.price.amount, currency: unit.price.currency, native: unit.price.native } : null, pricing(currency));
     edited();
     setLines((ls) => addLine(ls, { itemId: item.id, itemUnitId: unit.itemUnitId, name: item.nameAr, unitName: unit.nameAr, code: item.code, taxId: item.taxId ?? null, ...p }, nextKey()));
     search.setQuery("");
   }
 
   /** The customer changed: his price list may differ, so every line is priced again from it (S21) and the user is told what changed. */
-  function chooseCustomer(id: string) {
+  function chooseCustomer(id: string, list: CustomerRow[] = allCustomers) {
     edited();
     setCustomerId(id);
     search.setQuery(""); // the results on screen were priced from the last customer's list
-    const next = customerListId(sdgCustomers.find((c) => c.id === id)?.priceListId, priceLists) ?? undefined;
-    if (next === listId || lines.length === 0) return;
-    void reprice(next);
+    const chosen = list.find((c) => c.id === id);
+    const nextCur = chosen?.currency ?? "SDG";
+    const next = customerListId(chosen?.priceListId, priceLists) ?? undefined;
+    // another currency (a dollar customer, nav round N1): the payments start again in that currency's boxes and methods
+    if (nextCur !== currency) setPayments([newPayment("cash", true, nextCur)]);
+    if ((next === listId && nextCur === currency) || lines.length === 0) return;
+    void reprice(next, nextCur);
+  }
+
+  /** «أضف عميلاً» (quick add): the new customer joins the list and is chosen for this invoice. */
+  function customerAdded(c: CustomerRow) {
+    const list = [...allCustomers.filter((x) => x.id !== c.id), c];
+    setAdded((a) => [...a.filter((x) => x.id !== c.id), c]);
+    setQuickAdd(false);
+    chooseCustomer(c.id, list);
+    setNotice(tc("quick.added", { name: c.name }));
   }
 
   /** Every line priced again from `list`. A failure marks every line (submit is blocked) and offers to try again (review I-1). */
-  async function reprice(list: string | undefined) {
+  async function reprice(list: string | undefined, cur: "SDG" | "USD" = currency) {
     if (!branchId) return;
     setRepricing(true);
     setNotice(null);
@@ -172,7 +206,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       }
       const priced = (l: SaleLine) => {
         const unit = found.get(l.itemId)?.units.find((u) => u.itemUnitId === l.itemUnitId);
-        return unitPrice(unit?.price ? { amount: unit.price.amount, currency: unit.price.currency } : null);
+        return unitPrice(unit?.price ? { amount: unit.price.amount, currency: unit.price.currency, native: unit.price.native } : null, pricing(cur));
       };
       const changed = lines.filter((l) => { const p = priced(l); return p.price !== l.price || p.priceIssue !== (l.priceIssue ?? null); }).length;
       // a line picked while the prices were read is priced already from the new list: left as it is (R1-m-2)
@@ -192,7 +226,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     const nextBranch = warehouses.find((w) => w.id === id)?.branchId ?? null;
     setWarehouseId(id);
     setLines([]); // branch prices and stock belong to the warehouse's branch
-    setPayments((ps) => rebox(ps, boxes, nextBranch)); // a box of the old branch is refused (cash_account_branch)
+    setPayments((ps) => rebox(ps, boxes, nextBranch, currency)); // a box of the old branch is refused (cash_account_branch)
   }
 
   function setPayment(key: string, patch: Partial<SalePayment>) {
@@ -202,7 +236,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
         if (p.key !== key) return p;
         const n = { ...p, ...patch };
         if (patch.method && patch.method !== p.method) {
-          n.cashAccountId = boxesFor(patch.method, boxes, branchId)[0]?.id ?? "";
+          n.cashAccountId = boxesFor(patch.method, boxes, branchId, currency)[0]?.id ?? "";
           // dollars are typed as dollars, never the auto-filled pound remainder (review C-1)
           if (patch.method === "cash_usd") { n.auto = false; n.amount = ""; }
         }
@@ -265,8 +299,9 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       setErrors({ ...NO_SALES_ERRORS, form: t("requestConflict") });
       return false;
     }
-    const mapped = salesErrorsOf(ts, te, res, { shown: SHOWN, itemName });
+    const mapped = salesErrorsOf(ts, te, res, { shown: SHOWN, itemName, currency });
     setSentPayments(sent);
+    if (res.code === "CREDIT_LIMIT_EXCEEDED") setCreditFix(true);
     if ((res.code === "APPROVAL_REQUIRED" || res.code === "CREDIT_LIMIT_EXCEEDED") && d.context?.type === "sales_invoice") {
       setNeed({ kind: res.code === "CREDIT_LIMIT_EXCEEDED" ? "credit" : "discount", context: d.context, why: mapped.form ?? "" });
     }
@@ -307,26 +342,31 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       return x ? { ...l, taxId: x.tax_id } : l;
     }));
     setServerTotal(server);
-    setNotice(t("totalChanged", { total: money(server) }));
+    setNotice(t("totalChanged", { total: fmt(server) }));
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (inFlight.current || repricing) return; // a double click: the first press is already on its way; or prices still being read
     setProblem(null);
+    setNeedCustomer(false);
+    setCreditFix(false);
     setNotice(null);
     setElsewhere(null);
     if (lines.length === 0) return setProblem(t("needLines"));
     if (Object.keys(figures.problems.line).length > 0) return setProblem(t("fixLines"));
     if (figures.problems.discount) return setProblem(ts(`discount.${figures.problems.discount}`));
-    if (payments.some((p) => p.method === "credit") && (!customer || customer.isCash)) return setProblem(t("creditNeedsCustomer"));
+    if (payments.some((p) => p.method === "credit") && (!customer || customer.isCash)) {
+      setNeedCustomer(true);
+      return setProblem(t("creditNeedsCustomer"));
+    }
     if (plan.problem) return setProblem(t(`usdProblem.${plan.problem}`));
     // the save takes at most 2 decimals on a payment (payments/amount_invalid)
     if (payments.some((p, i) => !p.auto && (amounts[i].split(".")[1]?.length ?? 0) > 2)) return setProblem(t("amountDecimals"));
     if (!isZeroAmount(left)) return setProblem(t("sumMismatch"));
     const kept = payments.map((p, i) => ({ p, amount: amounts[i] })).filter((x) => Number(x.amount) > 0);
     const body = {
-      companyId, warehouseId, customerId: customerId || undefined, notes: notes.trim() || undefined, discount: discount.trim() || undefined,
+      companyId, warehouseId, customerId: customerId || undefined, currency, notes: notes.trim() || undefined, discount: discount.trim() || undefined,
       draftId: draftId ?? undefined, expectedTotal: total, ...(hasUsd && usd ? { usdRate: usd.rate } : {}),
       lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "" })),
       payments: kept.map(({ p, amount }) => ({
@@ -378,7 +418,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
         settle(res, sentPayments);
         return null;
       }
-      return salesErrorsOf(ts, te, res, { shown: SHOWN, itemName }).form;
+      return salesErrorsOf(ts, te, res, { shown: SHOWN, itemName, currency }).form;
     } catch {
       inFlight.current = false;
       setLocked(false);
@@ -397,7 +437,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       // posted by an earlier press whose answer was lost (a posted invoice needs a reason), or cancelled already (review m-2)
       setDraftId(null);
       setErrors({ ...NO_SALES_ERRORS, form: t("draftPosted") });
-    } else setErrors({ ...NO_SALES_ERRORS, form: res ? salesErrorsOf(ts, te, res).form : te("network") });
+    } else setErrors({ ...NO_SALES_ERRORS, form: res ? salesErrorsOf(ts, te, res, { currency }).form : te("network") });
   }
 
   const pending = form.pending || locked;
@@ -407,17 +447,32 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   };
   const lineProblem = (l: SaleLine, i: number) => {
     const p = figures.problems.line[i + 1];
-    const mine = p ? t(`lineProblem.${p}`) : undefined;
+    // a pound-priced item on a dollar invoice needs the rate too (nav round N1): said in those words
+    const mine = p ? t(p === "noRate" && currency === "USD" ? "lineProblem.noRateUsdInvoice" : `lineProblem.${p}`) : undefined;
     return [mine, errors.lines[i + 1]].filter(Boolean).join(" · ") || undefined;
   };
 
+  // a credit refusal (limit or overdue): collect from the customer, or raise his limit, and come back to this same draft (principle 2)
+  const back = draftId ? `/${companyId}/sales/new?draft=${draftId}` : null;
+  const creditActions = creditFix && customer && !customer.isCash && (canCollect || canManageCustomers) ? (
+    <Actions>
+      {canCollect ? <Button variant="ghost" icon="cash" href={collectHref(companyId, customer.id, back)}>{t("collectFrom")}</Button> : null}
+      {canManageCustomers ? <Button variant="ghost" icon="user" href={customerHref(companyId, customer.id, { back, focus: "creditLimit" })}>{t("editCreditLimit")}</Button> : null}
+    </Actions>
+  ) : undefined;
+
   return (
+    <>
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={(lines.length > 0 || notes.trim() !== "") && !pending} messages={ui.leave} />
-      {problem ? <Alert tone="error">{problem}</Alert> : null}
+      {problem ? (
+        <Alert tone="error" action={needCustomer && canManageCustomers ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{t("addCustomer")}</Button> : undefined}>{problem}</Alert>
+      ) : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
       {errors.form ? (
-        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={`/${companyId}/sales/invoices/${elsewhere}`}>{t("openPosted")}</Button> : undefined}>{errors.form}</Alert>
+        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={`/${companyId}/sales/invoices/${elsewhere}`}>{t("openPosted")}</Button> : creditActions}>
+          {errors.form}{creditFix && customer && !canCollect && !canManageCustomers ? ` ${t("creditWho")}` : ""}
+        </Alert>
       ) : null}
       {notice ? <Alert tone="info">{notice}</Alert> : null}
       {repriceFailed ? (
@@ -436,8 +491,12 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
             <Select label={t("warehouse")} value={warehouseId} onChange={(e) => chooseWarehouse(e.target.value)} error={errors.fields.warehouse_id}
               options={warehouses.map((w) => ({ value: w.id, label: `${w.name} (${w.code})` }))} />
             <Select label={t("customer")} value={customerId} onChange={(e) => void chooseCustomer(e.target.value)} error={errors.fields.customer_id} disabled={repricing}
-              options={sdgCustomers.map((c) => ({ value: c.id, label: c.isCash ? t("cashCustomer") : `${c.name} (${c.code})` }))} />
+              options={allCustomers.map((c) => ({ value: c.id, label: c.isCash ? t("cashCustomer") : `${c.name} (${c.code})${c.currency === "USD" ? " · USD" : ""}` }))} />
           </Row>
+          {canManageCustomers ? (
+            <Row><Button type="button" variant="ghost" icon="plus" disabled={repricing || pending} onClick={() => setQuickAdd(true)}>{t("addCustomer")}</Button></Row>
+          ) : null}
+          {currency === "USD" ? <Text variant="meta" testId="sale-usd-invoice">{t("usdInvoice")}</Text> : null}
           {repricing ? <Text variant="meta">{t("repricing")}</Text> : null}
           <ItemPicker label={t("addItem")} hint={t("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
             onPick={(o) => pick(search.byId(o.id))} onEnter={(code) => search.enter(code, pick)} loading={search.loading}
@@ -461,17 +520,17 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
               { key: "qty", header: t("qty"), kind: "num", size: "s",
                 cell: (l) => <CellInput label={`${t("qty")} ${l.name}`} inputMode="decimal" dir="ltr" value={l.qty}
                   onChange={(e) => { edited(); setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x))); }} /> },
-              { key: "price", header: t("price"), kind: "num", cell: (l) => (l.price === null ? "—" : <bdi dir="ltr">{money(l.price)}</bdi>) },
+              { key: "price", header: t("price"), kind: "num", cell: (l) => (l.price === null ? "—" : <bdi dir="ltr">{fmt(l.price)}</bdi>) },
               { key: "tax", header: t("tax"), kind: "num", cell: (l) => {
                 const f = figures.lines[lines.indexOf(l)];
-                return f && f.tax !== "0.00" ? <bdi dir="ltr">{money(f.tax)}</bdi> : "—";
+                return f && f.tax !== "0.00" ? <bdi dir="ltr">{fmt(f.tax)}</bdi> : "—";
               } },
               { key: "total", header: t("lineTotal"), kind: "num", cell: (l) => {
                 const f = figures.lines[lines.indexOf(l)];
-                return f ? <bdi dir="ltr">{money(f.total)}</bdi> : "—";
+                return f ? <bdi dir="ltr">{fmt(f.total)}</bdi> : "—";
               } },
             ]}
-            totals={{ total: <bdi dir="ltr" data-testid="sale-total">{money(total)}</bdi> }}
+            totals={{ total: <bdi dir="ltr" data-testid="sale-total">{fmt(total)}</bdi> }}
           />
           <Row>
             <TextInput label={t("discount")} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
@@ -480,11 +539,11 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
           </Row>
           {figures.discountTotal !== "0.00" || figures.taxTotal !== "0.00" ? (
             <Text variant="meta" testId="sale-breakdown">
-              {t("breakdown", { subtotal: money(figures.subtotal), discount: money(figures.discountTotal), tax: money(figures.taxTotal) })}
+              {t("breakdown", { subtotal: fmt(figures.subtotal), discount: fmt(figures.discountTotal), tax: fmt(figures.taxTotal) })}
             </Text>
           ) : null}
-          <KpiCard label={t("total")} value={money(total)} testId="sale-total-figure" />
-          {serverTotal !== null && serverTotal !== figures.total ? <Text variant="meta">{t("serverTotalNote", { form: money(figures.total) })}</Text> : null}
+          <KpiCard label={t("total")} value={fmt(total)} testId="sale-total-figure" />
+          {serverTotal !== null && serverTotal !== figures.total ? <Text variant="meta">{t("serverTotalNote", { form: fmt(figures.total) })}</Text> : null}
         </Stack>
       </Card>
 
@@ -493,22 +552,22 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
           <Heading>{t("paymentsTitle")}</Heading>
           {uploadError ? <Alert tone="error">{uploadError}</Alert> : null}
           {errors.fields.payments ? <Alert tone="error">{errors.fields.payments}</Alert> : null}
-          {!usd ? <Text variant="meta">{t("usdNoRate")}</Text> : null}
+          {!usd && currency === "SDG" ? <Text variant="meta">{t("usdNoRate")}</Text> : null}
           {payments.map((p, i) => {
-            const options = boxesFor(p.method, boxes, branchId);
-            // dollars: only with a rate, and one dollar row per invoice (the server's rules)
-            const methods = METHODS.filter((m) => m !== "cash_usd" || p.method === "cash_usd" || (usd && !payments.some((x) => x.key !== p.key && x.method === "cash_usd")));
+            const options = boxesFor(p.method, boxes, branchId, currency);
+            // dollars handed over: a pound invoice only, with a rate, and one dollar row per invoice (the server's rules)
+            const methods = METHODS.filter((m) => m !== "cash_usd" || (currency === "SDG" && (p.method === "cash_usd" || (usd && !payments.some((x) => x.key !== p.key && x.method === "cash_usd")))));
             return (
               <Stack key={p.key}>
                 <Row>
                   <Select label={t("method")} value={p.method} onChange={(e) => setPayment(p.key, { method: e.target.value as PaymentMethod })}
                     options={methods.map((m) => ({ value: m, label: tm(m) }))} />
-                  <TextInput label={`${t("amount")}${p.method === "cash_usd" ? " (USD)" : ""}`} inputMode="decimal" dir="ltr" autoComplete="off"
+                  <TextInput label={`${t("amount")}${p.method === "cash_usd" || currency === "USD" ? " (USD)" : ""}`} inputMode="decimal" dir="ltr" autoComplete="off"
                     value={amounts[i]} onChange={(e) => setPayment(p.key, { amount: e.target.value, auto: false })} error={paymentError(p.key)}
                     hint={p.method === "cash_usd" && usd && plan.usdValue ? t("usdValue", { value: money(plan.usdValue), rate: usd.rate.replace(/\.?0+$/, "") }) : undefined} />
                   {p.method !== "credit" ? (
                     <Select label={t("box")} value={p.cashAccountId} onChange={(e) => setPayment(p.key, { cashAccountId: e.target.value })}
-                      options={options.map((b) => ({ value: b.id, label: b.name }))} />
+                      options={options.map((b) => ({ value: b.id, label: b.name }))} hint={options.length === 0 ? t("noBoxForMethod") : undefined} />
                   ) : null}
                 </Row>
                 {p.method === "bank" ? (
@@ -531,7 +590,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
             );
           })}
           <Button type="button" onClick={() => { edited(); setPayments((ps) => [...ps, newPayment("bank")]); }}>{t("addPayment")}</Button>
-          <Text testId="sale-remaining">{isZeroAmount(left) ? t("paidAll") : t("remaining", { amount: money(left) })}</Text>
+          <Text testId="sale-remaining">{isZeroAmount(left) ? t("paidAll") : t("remaining", { amount: fmt(left) })}</Text>
           {!isZeroAmount(plan.change) ? <Text testId="sale-change">{t("changeDue", { amount: money(plan.change) })}</Text> : null}
           {plan.problem ? <Alert tone="warning">{t(`usdProblem.${plan.problem}`)}</Alert> : null}
           <TextInput label={t("notes")} maxLength={400} value={notes} onChange={(e) => { edited(); setNotes(e.target.value); }} />
@@ -544,5 +603,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
           onClose={() => setNeed(null)} />
       ) : null}
     </Form>
+    {canManageCustomers ? <CustomerQuickAdd companyId={companyId} open={quickAdd} onClose={() => setQuickAdd(false)} onAdded={customerAdded} /> : null}
+    </>
   );
 }

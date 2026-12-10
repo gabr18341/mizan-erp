@@ -66,9 +66,12 @@ describe("the page trail", () => {
     expect(trail("/c/accounting/reports/trial-balance").at(-1)).toBe("shell.crumbReport@/c/accounting/reports/trial-balance");
   });
 
-  it("links a record on the way to its return, and skips folders without a page", () => {
+  it("links a record on the way to its return or its statement (the customers list and the customer's page exist: nav round N1)", () => {
     expect(trail("/c/sales/invoices/i1/return").slice(-2)).toEqual(["shell.crumbDetails@/c/sales/invoices/i1", "shell.crumbReturn@/c/sales/invoices/i1/return"]);
-    expect(trail("/c/sales/customers/k1/statement")).toEqual(["nav.home@/c", "nav.sales@/c/sales", "shell.crumbStatement@/c/sales/customers/k1/statement"]);
+    expect(trail("/c/sales/customers/k1/statement")).toEqual(["nav.home@/c", "nav.sales@/c/sales", "sales.hub.customers@/c/sales/customers",
+      "shell.crumbDetails@/c/sales/customers/k1", "shell.crumbStatement@/c/sales/customers/k1/statement"]);
+    expect(trail("/c/sales/customers/new").at(-1)).toBe("shell.crumbNew@/c/sales/customers/new");
+    expect(trail("/c/sales/customers/k1").slice(-2)).toEqual(["sales.hub.customers@/c/sales/customers", "shell.crumbDetails@/c/sales/customers/k1"]);
   });
 });
 
@@ -82,10 +85,10 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
   });
   it("a cashier (sells, no stock, no books) sees Home, Sales and nothing of Inventory, Accounting or Settings", () => {
     expect(ids({ salesCreate: true, salesPost: true, customersView: true })).toEqual(["home", "sales"]);
-    expect(keys({ salesCreate: true, salesPost: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "debts", "reports"]);
+    expect(keys({ salesCreate: true, salesPost: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "customers", "debts", "reports"]);
   });
   it("a member who may prepare but not post an invoice gets no «new sale» (the form posts; E4-I4)", () => {
-    expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["invoices", "debts"]);
+    expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["invoices", "customers", "debts"]);
   });
   it("a storekeeper (stock, no sales, no books) sees Home and Inventory only", () => {
     expect(ids({ inventory: true, stockTransfer: true })).toEqual(["home", "inventory"]);
@@ -94,6 +97,11 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
     const on = { accounts: true, journal: true, reports: true, salesPost: false };
     expect(ids(on)).toEqual(["home", "sales", "accounting"]);
     expect(keys(on, "sales")).toEqual(["reports"]);
+  });
+  it("the customers list is offered to whoever reads or manages customers, and to no one else (nav round N1)", () => {
+    expect(keys({ customersManage: true }, "sales")).toEqual(["customers"]);
+    expect(keys({ customersView: true }, "sales")).toEqual(["customers", "debts"]);
+    expect(keys({ salesCreate: true, salesPost: true }, "sales")).toEqual(["newSale", "invoices", "reports"]);
   });
   it("a member with no permission at all gets Home alone", () => {
     expect(ids({})).toEqual(["home"]);

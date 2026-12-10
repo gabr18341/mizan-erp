@@ -26,18 +26,46 @@ export function salePayload(i: SaleInput): Json {
     ...(i.draftId ? { id: i.draftId } : {}),
     warehouse_id: i.warehouseId,
     ...(i.customerId ? { customer_id: i.customerId } : {}),
+    // the currency the form priced in (the customer's): a customer whose currency changed meanwhile is refused (currency/mismatch)
+    ...(i.currency ? { currency: i.currency } : {}),
     ...(i.notes ? { notes: i.notes } : {}),
     ...(i.discount && Number(i.discount) > 0 ? { discount: i.discount } : {}),
     lines: i.lines.map((l) => ({ item_id: l.itemId, item_unit_id: l.itemUnitId, qty: Number(l.qty), unit_price: Number(l.unitPrice) })),
     payments: i.payments.map((p) => ({
       method: p.method,
       amount: Number(p.amount),
-      currency: p.method === "cash_usd" ? "USD" : "SDG", // required on every payment (invoices of this form are SDG)
+      // required on every payment: dollars handed over on a pound invoice, else the invoice's currency (a dollar customer's, nav round N1)
+      currency: p.method === "cash_usd" ? "USD" : i.currency ?? "SDG",
       ...(p.cashAccountId ? { cash_account_id: p.cashAccountId } : {}),
       ...(p.reference ? { reference: p.reference } : {}),
       ...(p.attachmentPath ? { attachment_path: p.attachmentPath } : {}),
     })).map((p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Json),
   };
+}
+
+/** What the customers screen sends (schemas.customerSchema after parsing): absent = unchanged, null = cleared. */
+export type CustomerInput = {
+  id?: string; name?: string; code?: string | null; phone?: string | null; address?: string | null; notes?: string | null;
+  currency?: "SDG" | "USD"; creditLimit?: string | null; paymentTermsDays?: number | null; priceListId?: string | null; branchIds?: string[]; isActive?: boolean;
+};
+
+/** The p_customer of customer_upsert (migration 20270112000001): only the keys the input carries; the limit as a JSON number. */
+export function customerPayload(i: CustomerInput): Json {
+  const out: Record<string, Json> = {};
+  const put = (k: string, v: Json | undefined) => { if (v !== undefined) out[k] = v; };
+  put("id", i.id);
+  put("name", i.name);
+  put("code", i.code);
+  put("phone", i.phone);
+  put("address", i.address);
+  put("notes", i.notes);
+  put("currency", i.currency);
+  put("credit_limit", i.creditLimit === undefined ? undefined : i.creditLimit === null ? null : Number(i.creditLimit));
+  put("payment_terms_days", i.paymentTermsDays);
+  put("price_list_id", i.priceListId);
+  put("branch_ids", i.branchIds);
+  put("is_active", i.isActive);
+  return out;
 }
 
 type SavedDraft = {
@@ -144,6 +172,15 @@ export function makeSalesService(repo: SalesRepo) {
       repo.statement(companyId, customerId, from, to) as Res<unknown> as Res<CustomerStatement>,
 
     customers: repo.customers,
+    customerList: repo.customerList,
+    customerDetail: repo.customerDetail,
+    priceListOptions: repo.priceListOptions,
+
+    /** customer_upsert from the customers screen or the sale form's quick add (nav round N1): {id, code, created}. */
+    saveCustomer: (companyId: string, input: CustomerInput) =>
+      repo.upsertCustomer(companyId, customerPayload(input)) as Res<unknown> as Res<{ id: string; code: string; created: boolean }>,
+    /** «أوقف العميل» (customer_deactivate); reactivating is saveCustomer {id, isActive: true}. */
+    deactivateCustomer: (companyId: string, customerId: string) => repo.deactivateCustomer(companyId, customerId),
     taxes: repo.taxes,
     usdRate: repo.usdRate,
     priceStep: repo.priceStep,
@@ -182,7 +219,7 @@ export function makeSalesService(repo: SalesRepo) {
       const mismatch = draftMismatch(i, doc);
       if (mismatch) return fail("VALIDATION_FAILED", { ...mismatch, draftId: doc.id });
       return postDraft(i.companyId, doc.id, null, saved.warnings, doc,
-        i.payments.map((p) => ({ method: p.method, amount: p.amount, currency: p.method === "cash_usd" ? "USD" : "SDG" })));
+        i.payments.map((p) => ({ method: p.method, amount: p.amount, currency: p.method === "cash_usd" ? "USD" : i.currency ?? "SDG" })));
     },
 
     /** The draft posted again with the approvals its refusal asked for (no save in between: the tokens are bound to the draft's version). */

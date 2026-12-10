@@ -8,6 +8,7 @@ import { money } from "@/features/sales/components/format";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
+import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 
 export default function CollectPage({ params, searchParams }: PageProps<"/[companyId]/sales/collect">) {
   return (
@@ -28,7 +29,8 @@ async function Collect({ params, searchParams }: { params: Promise<{ companyId: 
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
-      <CollectForm companyId={companyId} debtors={debtors} boxes={boxes} initialCustomer={typeof sp.customer === "string" ? sp.customer : undefined} />
+      <CollectForm companyId={companyId} debtors={debtors} boxes={boxes} initialCustomer={typeof sp.customer === "string" ? sp.customer : undefined}
+        back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );
 }

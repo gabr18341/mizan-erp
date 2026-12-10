@@ -12,15 +12,21 @@ import { day, money, qty } from "./format";
 import { openFigure } from "./open-amount";
 import { salesWarningMessage } from "./sales-errors";
 import { ShareActions } from "./ShareActions";
+import { Link } from "@/components/ui/Link";
+import type { PhoneFix } from "./customer-links";
 
 /** One sales invoice after «اعتمد البيع»: figures, items, payments, and the WhatsApp / print / return actions. */
-export async function InvoiceView({ companyId, inv, saved, warnings = [], canReturn, reviewHref }: {
+export async function InvoiceView({ companyId, inv, saved, warnings = [], canReturn, reviewHref, phoneFix, customerHref }: {
   companyId: string; inv: InvoiceDetail; saved: boolean;
   /** the codes of the post's warnings (NEGATIVE_STOCK, PRICE_RATE_CHANGED…), carried from the form in the address (E4-I3) */
   warnings?: string[];
   canReturn: boolean;
   /** a till sale's open review on the POS review board (fix wave 6) */
   reviewHref?: string;
+  /** how the user adds or corrects the customer's phone and comes back (nav round N1) */
+  phoneFix?: PhoneFix;
+  /** the customer's page, for a member who may open it (nav round N1, B2) */
+  customerHref?: string;
 }) {
   const [t, ts, tm, te, terr] = await Promise.all([getTranslations("sales.invoice"), getTranslations("sales.status"), getTranslations("sales.methods"), getTranslations("sales"), getTranslations("sales.errors")]);
   const cur = inv.currency;
@@ -34,7 +40,7 @@ export async function InvoiceView({ companyId, inv, saved, warnings = [], canRet
       {saved ? [...new Set(warnings.map((w) => salesWarningMessage(terr, w)))].map((text) => <Alert key={text} tone="warning">{text}</Alert>) : null}
       <FactGrid columns={3} items={[
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(inv.date)}</bdi> },
-        { label: t("customer"), icon: "user", value: <bdi>{inv.customerName}</bdi> },
+        { label: t("customer"), icon: "user", value: customerHref ? <Link href={customerHref}><bdi>{inv.customerName}</bdi></Link> : <bdi>{inv.customerName}</bdi> },
         { label: t("total"), icon: "receipt", value: <bdi dir="ltr" data-testid="invoice-total">{money(inv.total, cur)}</bdi> },
         { label: t("paid"), icon: "check", value: <bdi dir="ltr">{money(inv.paidAmount, cur)}</bdi>, tone: "good" },
         ...(inv.allocated !== null && Number(inv.allocated) !== 0
@@ -63,7 +69,7 @@ export async function InvoiceView({ companyId, inv, saved, warnings = [], canRet
       {inv.status === "posted" && inv.number ? (
         <Card>
           <ShareActions companyId={companyId} docType="sales_invoice" docId={inv.id} phone={inv.customerPhone}
-            vars={{ customer_name: inv.customerName, number: inv.number, total: money(inv.total, cur) }} />
+            vars={{ customer_name: inv.customerName, number: inv.number, total: money(inv.total, cur) }} phoneFix={phoneFix} />
         </Card>
       ) : null}
       {inv.status === "posted" && canReturn ? (

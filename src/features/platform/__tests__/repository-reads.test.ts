@@ -80,14 +80,15 @@ describe("platformRepo.shellData", () => {
       accountingSettings: false, opening: false, vouchers: false, expense: false, rates: false, reports: false,
       inventory: true, itemsManage: false, pricesManage: false, costView: false, // the cashier (pos.use) may open the catalog, without cost
       stockTransfer: false, stockCount: false, stockCountPost: false, stockAdjust: false, stockOpening: false, stockVoucher: false, stockVoucherPost: false,
-      salesCreate: false, salesPost: false, receiptPost: false, returnPost: false, customersView: false, salesCancel: false,
+      salesCreate: false, salesPost: false, receiptPost: false, returnPost: false, customersView: false, customersManage: false, salesCancel: false,
     });
     expect(cashier?.branches).toEqual([{ id: "b1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, isActive: true }]);
     expect(cashier?.allBranches).toBe(false);
 
     seed({ company_members: ok([{ role: "owner", all_branches: true }]) });
-    perms("settings.manage", "members.manage", "terminals.manage", "cash.expense.post", "rates.manage", "reports.profit.view");
+    perms("settings.manage", "members.manage", "terminals.manage", "cash.expense.post", "rates.manage", "reports.profit.view", "sales.customers.manage");
     expect((await platformRepo.shellData(C))?.can).toMatchObject({
+      customersManage: true, customersView: false,
       settings: true, members: true, terminals: true, expense: true, rates: true, reports: true, journal: false,
       inventory: false, itemsManage: false, pricesManage: false, costView: false,
     });
