@@ -57,7 +57,7 @@ export async function ShiftZView({ companyId, z, terminal, cashier, closedBy, ca
       ]} />
       {Number(z.lateCash) !== 0 ? <Alert tone="info">{t("lateHint", { amount: money(z.lateCash, "SDG") })}</Alert> : null}
       <Stack>
-        <Heading>{title}</Heading>
+        <Heading>{t("z.figures")}</Heading>
         <DataTable label={title} rows={rows.map((r, i) => ({ ...r, i }))} rowKey={(r) => String(r.i)} columns={[
           { key: "term", header: t("z.item"), kind: "name", cell: (r) => r.term },
           { key: "value", header: t("z.value"), kind: "num", cell: (r) => <bdi dir="ltr">{r.value}</bdi> },

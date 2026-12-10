@@ -4444,7 +4444,8 @@
         "lateCash": "نقد وصل بعد الإقفال",
         "netDifference": "الفرق الصافي",
         "cashierIs": "الكاشير: {name}",
-        "closedByIs": "أقفلها: {name}"
+        "closedByIs": "أقفلها: {name}",
+        "figures": "أرقام الوردية"
       },
       "close": {
         "title": "أقفل الوردية من هنا",

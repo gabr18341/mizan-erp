@@ -4443,7 +4443,8 @@
         "lateCash": "Cash after the close",
         "netDifference": "Net difference",
         "cashierIs": "Cashier: {name}",
-        "closedByIs": "Closed by: {name}"
+        "closedByIs": "Closed by: {name}",
+        "figures": "The shift in figures"
       },
       "close": {
         "title": "Close the shift from here",
