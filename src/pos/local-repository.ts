@@ -22,8 +22,8 @@ import type {
   ServerCustomer,
   ServerItem,
 } from "./types";
-import { isSynced, PARK_CODES, reviewCodesOf } from "./protocol";
-import type { ParkCode, SyncResult } from "./protocol";
+import { isSynced, reviewCodesOf } from "./protocol";
+import type { SyncResult } from "./protocol";
 
 export const SCHEMA_VERSION = 1;
 
@@ -185,12 +185,22 @@ export async function saveDelta(db: PosDb, d: PosDelta): Promise<void> {
     for (const c of d.customers) {
       await db.customers.put(localCustomer(c, snapshotTime(d.server_time)));
     }
+    // the issues the back office closed since: a refused document resolved (retried: it is on the server now) or discarded; a review
+    // closed (resolved, discarded, or 'attached' when its shift arrived) no longer needs following up on the device (round 1, m6/m8).
+    // A shift close's issue carries the SHIFT's uuid: its outbox row is close:<uuid>, not the shift open's row.
     for (const i of d.issues) {
-      const row = await db.outbox.get(i.client_uuid);
-      if (!row || (row.status !== "rejected" && row.status !== "pending")) continue;
-      await db.outbox.update(i.client_uuid, i.status === "resolved"
-        ? { status: "synced", serverId: i.invoice_id ?? row.serverId, syncedAt: d.server_time }
-        : i.status === "discarded" ? { status: "discarded" } : {});
+      const key = i.doc_type === "shift_close" ? `close:${i.client_uuid}` : i.client_uuid;
+      const row = await db.outbox.get(key);
+      if (!row || i.status === "open") continue;
+      if (i.kind === "review") {
+        if (row.issueId === i.issue_id || row.status === "synced") await db.outbox.update(key, { reviewCodes: undefined, issueId: undefined });
+        continue;
+      }
+      if (row.status !== "rejected" && row.status !== "pending") continue;
+      // a retried document is on the server; a review its retry opened is followed up by the resolver, not by the till
+      await db.outbox.update(key, i.status === "resolved"
+        ? { status: "synced", serverId: i.invoice_id ?? row.serverId, syncedAt: d.server_time, lastError: undefined, issueId: undefined, reviewCodes: undefined }
+        : { status: "discarded" });
     }
   });
 }
@@ -260,22 +270,13 @@ export async function applySyncResults(db: PosDb, matched: { row: { key: string 
   });
 }
 
-/** Parks documents on the device (a device-side reason, no server issue): they leave the queue until the cashier sends them again. */
-export async function parkOutbox(db: PosDb, keys: string[], code: ParkCode): Promise<void> {
-  await db.outbox.bulkUpdate(keys.map((key) => ({ key, changes: { status: "rejected", lastError: code } })));
-}
-
-const PARKED = new Set<string>(PARK_CODES);
-export const isParked = (r: Pick<OutboxEntry, "status" | "lastError" | "issueId">): boolean =>
-  r.status === "rejected" && !r.issueId && PARKED.has(r.lastError ?? "");
-
-/** Puts the parked documents back in the queue (the cashier's "send again"). */
-export async function unparkOutbox(db: PosDb): Promise<number> {
-  return db.transaction("rw", db.outbox, async () => {
-    const rows = (await db.outbox.where("status").equals("rejected").toArray()).filter(isParked);
-    await db.outbox.bulkUpdate(rows.map((r) => ({ key: r.key, changes: { status: "pending", attempts: 0, lastError: undefined } })));
-    return rows.length;
-  });
+/**
+ * The oldest shift open or shift close the server refused (still unresolved): nothing newer may upload past it, because the server
+ * replays the queue in order (a close before its open, or a new open while the old shift stays open, would be refused too: I-2).
+ */
+export async function heldBehind(db: PosDb): Promise<OutboxRow | null> {
+  const rows = await db.outbox.where("status").equals("rejected").filter((r) => r.kind === "shift" || r.kind === "shift_close").toArray();
+  return rows.sort((a, b) => a.seq - b.seq)[0] ?? null;
 }
 
 export async function purgeSynced(db: PosDb, nowMs: number, keepDays = 30): Promise<number> {

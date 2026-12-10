@@ -1,17 +1,19 @@
 // The upload loop (TRD 04 §5): the outbox in its order as ONE ordered `docs` list (protocol.buildSyncBatch; the server replays it as it
 // happened, E3-C1), at most 50 documents and SYNC_MAX_BYTES per request (E3-I2), the same request again after a network failure
 // (pos_sync is idempotent by client_uuid), exponential backoff with jitter, retry_after on RATE_LIMITED, and a stop on answers no
-// retry fixes. One upload at a time across tabs (sync-lock, E3-I1). A request the server cannot take whole (statement timeout,
-// a body the transport refused, an envelope error) is halved down to one document; a document that can never be sent is parked on
-// the device with a visible reason instead of blocking the queue (E3-I2, M15). A page older than the server's build (a stale
-// server-action id after a deploy) is reported as such, never as "offline" (fix wave 3 item 9).
+// retry fixes. One upload at a time across tabs (sync-lock, E3-I1). A request the server cannot take whole (statement timeout, a body
+// the transport refused) is halved down to one document.
+// Order is never broken (round 1, I-2): a document leaves the queue only on the server's own answer for it; nothing is parked on the
+// device. A shift open or close ends its request, and while the server's refusal of one is unresolved nothing newer uploads. A head
+// document that keeps failing stops the run and is reported (stuck) with what to do. A page older than the server's build (a stale
+// server-action id after a deploy) is reported as such, never as "offline".
 // The transport is injected (the POS page passes syncPosBatchAction), so this module never imports server code.
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { applySyncResults, parkOutbox, pendingOutbox } from "./local-repository";
+import { applySyncResults, heldBehind, pendingOutbox } from "./local-repository";
 import type { OutboxRow, PosDb } from "./local-repository";
 import { buildSyncBatch, docBytes, isSynced, matchResults, reviewCodesOf, STOP_CODES, SYNC_MAX_BYTES, SYNC_MAX_DOCS, takeBatch } from "./protocol";
-import type { SyncBatch, SyncResponse } from "./protocol";
+import type { StuckCode, SyncBatch, SyncResponse } from "./protocol";
 import type { SyncLock } from "./sync-lock";
 
 /** kept for the callers that size things by it */
@@ -19,8 +21,6 @@ export const BATCH_SIZE = SYNC_MAX_DOCS;
 const MAX_ATTEMPTS = 8;
 /** UNKNOWN answers retried as they are before the request is made smaller */
 const UNKNOWN_RETRIES = 3;
-/** a document the server leaves unanswered this many times is parked */
-const NO_RESULT_PARK = 3;
 /** the detail the repository gives a pos_sync statement timeout (Postgres 57014) */
 export const TIMEOUT_DETAIL = { reason: "statement_timeout" } as const;
 
@@ -35,8 +35,8 @@ export type SyncSummary = {
   rejected: number;
   /** posted, but held for the manager's review */
   review: number;
-  /** parked on the device this run */
-  parked: number;
+  /** the server answered at least one request ok in this run: a positive contact (round 1, I-1) */
+  contacted?: boolean;
   /** a whole-request answer no retry fixes (protocol.STOP_CODES) */
   stopped?: string;
   offline?: boolean;
@@ -44,8 +44,10 @@ export type SyncSummary = {
   stale?: boolean;
   /** another tab (or run) is uploading */
   busy?: boolean;
-  /** the request failed for a reason a later run may not have (a timeout of a single document, a server error) */
-  failed?: string;
+  /** the head of the queue cannot go now (protocol STUCK_CODES); stuckKey = its outbox key, stuckAttempts = its failed tries */
+  stuck?: StuckCode;
+  stuckKey?: string;
+  stuckAttempts?: number;
 };
 
 export type SyncWorkerDeps = {
@@ -65,18 +67,12 @@ type Sent =
   | { kind: "stop"; code: string }
   | { kind: "offline" }
   | { kind: "stale" }
-  | { kind: "park_line"; line: number }
-  | { kind: "shrink"; code: string; attempts: number };
+  | { kind: "envelope" }
+  | { kind: "shrink"; code: "TIMEOUT" | "TRANSPORT" | "UNKNOWN"; attempts: number };
 
 const isTimeout = (r: { code: string; detail?: unknown }) =>
   r.code === "UNKNOWN" && (r.detail as { reason?: unknown } | undefined)?.reason === TIMEOUT_DETAIL.reason;
 
-/** the document of an envelope error (VALIDATION_FAILED {errors:[{field:'docs', line, code}]}), 1-based; null = not one document's */
-function envelopeLine(detail: unknown): number | null {
-  const errors = (detail as { errors?: { field?: unknown; line?: unknown }[] } | undefined)?.errors;
-  const e = Array.isArray(errors) ? errors.find((x) => x?.field === "docs" && Number.isInteger(x.line)) : undefined;
-  return e ? Number(e.line) : null;
-}
 
 export function createSyncWorker({
   db, send, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), random = Math.random, now = () => new Date(), lock,
@@ -86,9 +82,10 @@ export function createSyncWorker({
   /** the request size this worker uses now: halved on a request the server could not take, doubled back after a success */
   let limit = SYNC_MAX_DOCS;
 
-  async function sendOnce(rows: OutboxRow[]): Promise<Sent> {
+  async function sendOnce(rows: OutboxRow[], renew: () => Promise<void>): Promise<Sent> {
     const batch = buildSyncBatch(rows);
     for (let attempt = 1; ; attempt++) {
+      await renew(); // the lease never runs out during a backoff (round 1, m1)
       let r: ActionResult<SyncResponse>;
       try {
         r = await send(batch);
@@ -111,44 +108,45 @@ export function createSyncWorker({
         continue;
       }
       if (STOP_CODES.has(r.code)) return { kind: "stop", code: r.code };
-      if (r.code === "VALIDATION_FAILED") {
-        const line = envelopeLine(r.detail);
-        return line !== null && line >= 1 && line <= rows.length ? { kind: "park_line", line } : { kind: "shrink", code: "ENVELOPE", attempts: attempt };
-      }
+      // the request's shape was refused (the action's schema or pos_sync's envelope): a version mismatch, never one document's fault
+      if (r.code === "VALIDATION_FAILED") return { kind: "envelope" };
       // a 15 s statement timeout rolled the whole request back: it is safe to resend, smaller
       if (isTimeout(r)) return { kind: "shrink", code: "TIMEOUT", attempts: attempt };
       if (attempt < UNKNOWN_RETRIES) {
         await sleep(backoffMs(attempt, random));
         continue;
       }
-      return { kind: "shrink", code: r.code, attempts: attempt };
+      return { kind: "shrink", code: "UNKNOWN", attempts: attempt };
     }
   }
 
   async function runOnce(renew: () => Promise<void>): Promise<SyncSummary> {
-    const out: SyncSummary = { posted: 0, rejected: 0, review: 0, parked: 0 };
+    const out: SyncSummary = { posted: 0, rejected: 0, review: 0 };
     /** within a run, a request never grows back to a size the server could not take */
     let ceiling = SYNC_MAX_DOCS;
+    const stuck = async (code: StuckCode, row: OutboxRow, tries = 0): Promise<SyncSummary> => {
+      if (tries > 0) await db.outbox.update(row.key, { attempts: row.attempts + tries, lastError: code });
+      return { ...out, stuck: code, stuckKey: row.key, stuckAttempts: row.attempts + tries };
+    };
     for (;;) {
       await renew();
-      const head = await pendingOutbox(db, SYNC_MAX_DOCS);
-      if (head.length === 0) return out;
-      // a document larger than any request can carry is never sent (it would block the queue for good)
-      if (docBytes(head[0]) > maxBytes) {
-        await parkOutbox(db, [head[0].key], "TOO_LARGE");
-        out.parked += 1;
-        continue;
-      }
-      const rows = takeBatch(head, limit, maxBytes);
-      const sent = await sendOnce(rows);
+      const pending = await pendingOutbox(db, SYNC_MAX_DOCS);
+      if (pending.length === 0) return out;
+      // a shift open / close the server refused holds every newer document until the back office resolves it
+      const held = await heldBehind(db);
+      const head = held ? pending.filter((r) => r.seq < held.seq) : pending;
+      if (head.length === 0) return { ...out, stuck: "SHIFT_HELD", stuckKey: held!.key };
+      // a document larger than any request can carry: the queue stops at it and says so (never skipped, never parked)
+      if (docBytes(head[0]) > maxBytes) return stuck("TOO_LARGE", head[0]);
+      let rows = takeBatch(head, limit, maxBytes);
+      // a shift open or close ends its request: if the server refuses it, nothing that depends on it has gone after it
+      const cut = rows.findIndex((r) => r.kind === "shift" || r.kind === "shift_close");
+      if (cut >= 0) rows = rows.slice(0, cut + 1);
+      const sent = await sendOnce(rows, renew);
       if (sent.kind === "stale") return { ...out, stale: true };
       if (sent.kind === "offline") return { ...out, offline: true };
       if (sent.kind === "stop") return { ...out, stopped: sent.code };
-      if (sent.kind === "park_line") {
-        await parkOutbox(db, [rows[sent.line - 1].key], "ENVELOPE_INVALID");
-        out.parked += 1;
-        continue;
-      }
+      if (sent.kind === "envelope") return stuck("ENVELOPE", rows[0]);
       if (sent.kind === "shrink") {
         ceiling = Math.max(1, Math.min(ceiling, rows.length - 1));
         if (rows.length > 1) {
@@ -156,16 +154,11 @@ export function createSyncWorker({
           continue;
         }
         limit = 1;
-        if (sent.code === "ENVELOPE") {
-          await parkOutbox(db, [rows[0].key], "ENVELOPE_INVALID");
-          out.parked += 1;
-          continue;
-        }
-        // one document still fails: count it and stop this run (a server outage must not park the whole queue one by one)
-        await db.outbox.update(rows[0].key, { attempts: rows[0].attempts + sent.attempts, lastError: sent.code });
-        return { ...out, failed: sent.code };
+        // one document still fails: count it and stop this run; it is tried again on the next run, in its place
+        return stuck(sent.code, rows[0], sent.attempts);
       }
 
+      out.contacted = true;
       const matched = matchResults(rows, sent.res);
       await applySyncResults(db, matched, sent.res.server_time || now().toISOString());
       for (const { result } of matched) {
@@ -175,17 +168,10 @@ export function createSyncWorker({
         } else out.rejected += 1;
       }
       limit = Math.min(ceiling, limit * 2);
-      // a document the server did not answer for: count it; after a few runs park it, so it never holds the queue (E3-M15)
+      // a document the server did not answer for stays in its place: count it and stop this run (E3-M15: it is reported, not skipped)
       const answered = new Set(matched.map((m) => m.row.key));
-      const missing = rows.filter((r) => !answered.has(r.key));
-      if (missing.length > 0) {
-        const park = missing.filter((r) => r.attempts + 1 >= NO_RESULT_PARK);
-        await db.outbox.bulkUpdate(missing.filter((r) => !park.includes(r))
-          .map((r) => ({ key: r.key, changes: { attempts: r.attempts + 1, lastError: "NO_RESULT" } })));
-        if (park.length > 0) await parkOutbox(db, park.map((r) => r.key), "NO_RESULT");
-        out.parked += park.length;
-        return out;
-      }
+      const missing = rows.find((r) => !answered.has(r.key));
+      if (missing) return stuck("NO_RESULT", missing, 1);
     }
   }
 
@@ -193,7 +179,7 @@ export function createSyncWorker({
     run(): Promise<SyncSummary> {
       if (!running) {
         const go = lock
-          ? lock((renew) => runOnce(renew)).then((r) => r ?? { posted: 0, rejected: 0, review: 0, parked: 0, busy: true })
+          ? lock((renew) => runOnce(renew)).then((r) => r ?? { posted: 0, rejected: 0, review: 0, busy: true })
           : runOnce(async () => {});
         running = go.finally(() => {
           running = null;

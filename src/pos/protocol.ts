@@ -82,9 +82,19 @@ export const WARNING_CODES = [
   "EXPECTED_CASH_MISMATCH",
 ] as const;
 
-/** Device-side reasons a document is parked on the device (not sent again until the cashier asks): never a server code. */
-export const PARK_CODES = ["TOO_LARGE", "NO_RESULT", "ENVELOPE_INVALID"] as const;
-export type ParkCode = (typeof PARK_CODES)[number];
+/**
+ * Why the upload queue stands still on the device (never a server code; fix wave 3 round 1, I-2). Nothing is ever parked: a document
+ * leaves the queue only on the server's own answer for it, so the order the server replays is never broken. Each has a message with
+ * what to do (pos.stuck.<code>).
+ *  - SHIFT_HELD: the server refused a shift open or close; nothing newer may overtake it until the manager resolves it.
+ *  - TOO_LARGE: the head document is larger than any request can carry.
+ *  - ENVELOPE: the server refused the request's shape (a version mismatch): nothing is sent until the app is updated.
+ *  - TIMEOUT / TRANSPORT / UNKNOWN / NO_RESULT: the head document keeps failing; it is tried again on every run.
+ */
+export const STUCK_CODES = ["SHIFT_HELD", "TOO_LARGE", "ENVELOPE", "TIMEOUT", "TRANSPORT", "UNKNOWN", "NO_RESULT"] as const;
+export type StuckCode = (typeof STUCK_CODES)[number];
+/** after this many failed tries of the head document a transient failure is shown as a stuck queue */
+export const STUCK_AFTER_ATTEMPTS = 3;
 
 /** Whole-request answers no retry fixes. */
 export const STOP_CODES = new Set([
@@ -105,9 +115,15 @@ export const BLOCK_CODES = new Set(STOP_CODES);
 /** Of those, the ones after which the device forgets the cached members (their PIN hashes) and customers. */
 export const WIPE_CODES = new Set(["TERMINAL_NOT_ACTIVE", "NOT_A_MEMBER"]);
 
-const KNOWN = new Set<string>([...REJECT_CODES, ...REVIEW_CODES, ...WARNING_CODES, ...PARK_CODES]);
-/** The message key of a code (pos.sync.codes.<key>): an unknown code shows the generic text, never the raw code. */
-export const syncCodeKey = (code: string | undefined | null): string => (code && KNOWN.has(code) ? code : "other");
+const KNOWN = new Set<string>([...REJECT_CODES, ...REVIEW_CODES, ...WARNING_CODES]);
+/** codes that mean one thing when the document was refused and another when it posted: their posted text has its own key */
+const BOTH = new Set(["TOTAL_MISMATCH", "EXPIRED_BATCH"]);
+/**
+ * The message key of a code (pos.sync.codes.<key>): an unknown code shows the generic text, never the raw code. posted = the code
+ * came with a document that posted (a review or a warning), so TOTAL_MISMATCH / EXPIRED_BATCH say so (round 1, m7).
+ */
+export const syncCodeKey = (code: string | undefined | null, posted = false): string =>
+  code && KNOWN.has(code) ? (posted && BOTH.has(code) ? `${code}_POSTED` : code) : "other";
 
 /** The review codes of a posted document (empty when it posted clean). */
 export function reviewCodesOf(r: Pick<SyncResult, "status" | "warnings">): string[] {

@@ -17,8 +17,18 @@ export const posBatchSchema = z
 
 export const syncPosBatchSchema = z.object({ companyId: z.uuid(), terminalId: z.uuid(), batch: posBatchSchema });
 
-/** The member's own offline POS PIN: 4-6 digits, or null to clear it (pos_pin_set). */
-export const setPosPinSchema = z.object({ companyId: z.uuid(), pin: z.string().regex(/^[0-9]{4,6}$/).nullable() });
+/**
+ * The member's own offline POS PIN (pos_pin_set): pin = 4-6 digits, or null to clear it; currentPin = the PIN in force, needed to change
+ * or clear an existing one (a first set ignores it).
+ */
+export const setPosPinSchema = z.object({
+  companyId: z.uuid(),
+  pin: z.string().regex(/^[0-9]{4,6}$/).nullable(),
+  currentPin: z.string().regex(/^[0-9]{4,6}$/).nullable().optional(),
+});
+
+/** pos_pin_set's answer: a wrong or missing current PIN is an answer, not an error (locked_until after the 5th in a row). */
+export type PosPinResult = { ok: true; has_pos_pin: boolean } | { ok: false; code: "INVALID_PIN"; locked_until?: string };
 
 export const posTerminalQuerySchema = z.object({ company: z.uuid(), terminal: z.uuid() });
 export const posDeltaQuerySchema = posTerminalQuerySchema.extend({ since: z.iso.datetime({ offset: true }) });

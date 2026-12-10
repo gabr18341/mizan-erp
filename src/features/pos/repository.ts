@@ -37,6 +37,8 @@ export const posRepo = {
   sync: (companyId: string, terminalId: string, batch: Json) =>
     call((db) => db.rpc("pos_sync", { p_company_id: companyId, p_terminal_id: terminalId, p_batch: batch })),
   // the PIN is never logged (call() logs only the error code and status)
-  posPinSet: (companyId: string, pin: string | null) =>
-    call((db) => db.rpc("pos_pin_set", { p_company_id: companyId, p_pin: pin as string })),
+  posPinSet: (companyId: string, pin: string | null, currentPin: string | null) =>
+    call((db) => db.rpc("pos_pin_set", {
+      p_company_id: companyId, p_pin: pin as string, ...(currentPin ? { p_current_pin: currentPin } : {}),
+    })),
 };

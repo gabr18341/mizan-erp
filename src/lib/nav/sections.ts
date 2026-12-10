@@ -81,6 +81,8 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
     ...s("branches", "store", c.settings),
     ...s("members", "users", c.members),
     ...s("terminals", "terminal", c.terminals),
+    // every POS member's OWN offline POS PIN (never set on the shared till: fix wave 3 round 1, I-3)
+    ...s("posPin", "lock", !!c.posUse, { href: `/${companyId}/settings/pos-pin` }),
     // T003 9c: permissions per role, negative stock; read by inventory members, changed by the owner
     ...s("inventory", "box", c.settings),
     // the warehouses screen lives in the inventory area; this is the owner's way to it from the settings hub
@@ -104,7 +106,7 @@ export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   if (c.accounts || c.journal || c.reports || c.vouchers || c.periods) {
     areas.push({ id: "accounting", href: `/${id}/accounting`, icon: "ledger", label: "nav.accounting", sections: accountingSections(id, c) });
   }
-  if (c.settings || c.members || c.terminals) {
+  if (c.settings || c.members || c.terminals || c.posUse) {
     areas.push({ id: "settings", href: `/${id}/settings`, icon: "settings", label: "nav.settings", sections: settingsSections(id, c) });
   }
   return areas.map((a) => ({ ...a, sections: a.sections.filter((s) => s.menu !== false) }));

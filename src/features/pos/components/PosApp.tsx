@@ -12,16 +12,16 @@ import { Form } from "@/components/ui/Form";
 import { Link } from "@/components/ui/Link";
 import { Select, TextInput } from "@/components/ui/inputs";
 import { Stack } from "@/components/ui/layout";
-import { PageHeader } from "@/components/ui/text";
+import { PageHeader, Text } from "@/components/ui/text";
 import { createPinGuard } from "@/pos/pin";
 import { getMeta } from "@/pos/local-repository";
+import { markAutoReload, mayAutoReload } from "@/pos/reload-guard";
 import { isTillPage } from "@/pos/sw-cache-rule";
 import { createTerminal } from "@/pos/terminal";
 import type { Terminal, TerminalStatus } from "@/pos/terminal";
 import type { LocalUser } from "@/pos/types";
 import { syncPosBatchAction } from "../actions";
 import { useMemberLabel } from "./member-label";
-import { PosPinDialog } from "./PosPinDialog";
 import { PosTill } from "./PosTill";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -86,7 +86,10 @@ export function PosApp({ terminalId }: { terminalId: string }) {
   // a new build is on the server: on the lock screen nothing is in progress, so reload now (the till reloads when its sale is empty)
   const updateReady = !!status?.updateReady;
   useEffect(() => {
-    if (updateReady && !cashier && navigator.onLine) window.location.reload();
+    if (updateReady && !cashier && navigator.onLine && mayAutoReload(window.sessionStorage, Date.now(), null)) {
+      markAutoReload(window.sessionStorage, Date.now());
+      window.location.reload();
+    }
   }, [updateReady, cashier]);
 
   useEffect(() => {
@@ -159,7 +162,8 @@ function Centered({ title, children }: { title: string; children?: ReactNode }) 
 
 /**
  * Who sells on this device: a member of the cached list with a POS PIN, checked offline (5 wrong PINs lock that member 5 minutes).
- * The member signed in to the app on this device sets their own POS PIN here (online).
+ * The POS PIN is set by each member in their own settings in the app (round 1, I-3: never here, on a screen shared by everyone at
+ * the till); this screen only says where, and picks a new PIN up with the next refresh.
  */
 function CashierLock({ terminal, companyId, version, onSignIn }: { terminal: Terminal; companyId: string; version: number; onSignIn: (memberId: string) => void }) {
   const t = useTranslations("pos");
@@ -168,8 +172,6 @@ function CashierLock({ terminal, companyId, version, onSignIn }: { terminal: Ter
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [pinOpen, setPinOpen] = useState(false);
-  const [saved, setSaved] = useState(false);
   const guard = useMemo(() => createPinGuard({ db: terminal.db }), [terminal]);
   const label = useMemberLabel();
 
@@ -211,10 +213,9 @@ function CashierLock({ terminal, companyId, version, onSignIn }: { terminal: Ter
           <Button type="submit" variant="primary" pending={pending}>{t("lock.start")}</Button>
         </Form>
       )}
-      {saved ? <Alert tone="success">{t("pinSetup.saved")}</Alert> : null}
-      <Button variant="ghost" onClick={() => { setSaved(false); setPinOpen(true); }}>{t("lock.setPin")}</Button>
-      <PosPinDialog open={pinOpen} companyId={companyId} onClose={() => setPinOpen(false)}
-        onSaved={async () => { setPinOpen(false); await terminal.refresh(); setSaved(true); }} />
+      <Text variant="meta">{t("lock.whereToSet")}</Text>
+      <Link href={`/${companyId}/settings/pos-pin`}>{t("lock.openSettings")}</Link>
+      <Button variant="ghost" onClick={() => void terminal.refresh()}>{t("lock.refresh")}</Button>
     </Centered>
   );
 }

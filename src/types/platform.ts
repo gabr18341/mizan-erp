@@ -86,6 +86,8 @@ export type ShellPermissions = {
   settings: boolean;
   members: boolean;
   terminals: boolean;
+  /** pos.use: the member sets their own offline POS PIN in the settings (fix wave 3 round 1) */
+  posUse?: boolean;
   /** accounting.accounts.manage */
   accounts: boolean;
   /** accounting.journal.post */

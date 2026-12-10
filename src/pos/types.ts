@@ -155,7 +155,7 @@ export type OutboxEntry = {
   doc: PosInvoice | PosShiftDoc | PosCashMovementDoc | PosShiftCloseDoc;
   status: OutboxStatus;
   attempts: number;
-  /** the last error: a server code (rejected), or a device code for a document parked on the device (PARK_CODES) */
+  /** the last error: a server code (rejected), or why the head of the queue keeps failing (protocol STUCK_CODES) */
   lastError?: string;
   /** the server's error_detail of a rejection (shown to the cashier through its code only) */
   issueId?: string;

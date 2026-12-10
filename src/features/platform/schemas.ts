@@ -79,6 +79,12 @@ export const suspendMemberSchema = z.object({
 });
 export type SuspendMemberInput = z.infer<typeof suspendMemberSchema>;
 
+export const clearPosPinSchema = z.object({
+  companyId: z.uuid(),
+  memberId: z.uuid(),
+});
+export type ClearPosPinInput = z.infer<typeof clearPosPinSchema>;
+
 export const setPinSchema = z.object({
   companyId: z.uuid(),
   pin: z.string().regex(/^[0-9]{4,6}$/),

@@ -17,13 +17,20 @@ function fakeWin(onLine = true) {
   return win as unknown as Window;
 }
 
+type Send = (b: SyncBatch) => Promise<ActionResult<SyncResponse>>;
+type Fetch = (url: string) => Promise<ActionResult<unknown>>;
 let n = 0;
-function terminal(send: (b: SyncBatch) => Promise<ActionResult<SyncResponse>>, fetchJson: (url: string) => Promise<ActionResult<unknown>>,
-  storage: { persist?: () => Promise<boolean>; persisted?: () => Promise<boolean> } | null = null) {
+function terminal(send: Send, fetchJson: Fetch, storage: { persist?: () => Promise<boolean>; persisted?: () => Promise<boolean> } | null = null) {
   n += 1;
-  return createTerminal({ companyId: `${IDS.company}-t${n}-${Math.random()}`, terminalId: IDS.terminal, send, win: fakeWin(), fetchJson, now: NOW, locks: null, storage });
+  const win = fakeWin();
+  const t = createTerminal({ companyId: `${IDS.company}-t${n}-${Math.random()}`, terminalId: IDS.terminal, send, win, fetchJson, now: NOW, locks: null, storage });
+  return Object.assign(t, { win });
 }
 const ok = <T,>(data: T): ActionResult<T> => ({ ok: true, data, warnings: [] });
+const posted: Send = async (b) => ok({ server_time: "2026-12-06T09:00:30Z", results: b.docs.map((d) => ({ kind: d.kind, seq: d.seq, client_uuid: "x", status: "posted" as const })) });
+/** the routes: bootstrap ok; delta and session as given */
+const routes = (delta: () => ActionResult<unknown>, session: () => ActionResult<unknown> = () => ok({ signed_in: true })): Fetch => async (url) =>
+  url.startsWith("/api/pos/bootstrap") ? ok({ ...bootstrap(), me: "u1" }) : url.startsWith("/api/pos/delta") ? delta() : session();
 
 async function sellOne(t: ReturnType<typeof terminal>) {
   await setMeta(t.db, "me", "u1");
@@ -32,52 +39,129 @@ async function sellOne(t: ReturnType<typeof terminal>) {
   await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);
   return pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }]);
 }
+const settle = () => new Promise((r) => setTimeout(r, 30));
 
-describe("terminal (fix wave 3)", () => {
+describe("terminal: a blocked device (E3-I10, round 1 I-1)", () => {
   it("item 8: a revoked terminal stops selling at the next contact and says why; the queue is kept", async () => {
-    const t = terminal(async () => ({ ok: false, code: "TERMINAL_NOT_ACTIVE" }), async () => ok({ ...bootstrap(), me: "u1" }));
+    const t = terminal(async () => ({ ok: false, code: "TERMINAL_NOT_ACTIVE" }), routes(() => ok({})));
     await t.start();
     await sellOne(t);
     t.afterSave();
     await vi.waitFor(() => expect(t.status().blocked).toBe("TERMINAL_NOT_ACTIVE"));
     expect(await getBlocked(t.db)).toMatchObject({ code: "TERMINAL_NOT_ACTIVE" });
     expect(await t.db.users.count()).toBe(0); // the PIN hashes are gone
-    expect(await t.db.outbox.where("status").equals("pending").count()).toBe(2); // the shift and the sale are kept
+    expect(await t.db.outbox.where("status").equals("pending").count()).toBe(2);
     const pos = createPosClient({ db: t.db, cashierMemberId: IDS.cashier, now: NOW });
     await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);
     await expect(pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }])).rejects.toMatchObject({ code: "BLOCKED" });
     t.stop();
   });
 
-  it("item 8: a successful contact lifts the block and the queue uploads", async () => {
-    let revoked = true;
-    const send = vi.fn(async (b: SyncBatch): Promise<ActionResult<SyncResponse>> => revoked ? { ok: false, code: "NOT_AUTHENTICATED" }
-      : ok({ server_time: "2026-12-06T09:00:30Z", results: b.docs.map((d) => ({ kind: d.kind, seq: d.seq, client_uuid: "x", status: "posted" as const })) }));
-    const t = terminal(send, async () => ok({ ...bootstrap(), me: "u1" }));
+  it("probe P1: the delta blocks, the queue is empty, a trigger fires: the till stays blocked (no contact lifts nothing)", async () => {
+    let deltaAnswer: ActionResult<unknown> = { ok: false, code: "INSUFFICIENT_PERMISSION" };
+    const send = vi.fn<Send>(async () => ({ ok: false, code: "INSUFFICIENT_PERMISSION" }));
+    const t = terminal(send, routes(() => deltaAnswer));
+    await saveBootstrap(t.db, bootstrap(), NOW().toISOString()); // fresh cache: start() asks for a delta
+    await t.start();
+    await vi.waitFor(() => expect(t.status().blocked).toBe("INSUFFICIENT_PERMISSION"));
+    t.win.dispatchEvent(new Event("online"));
+    await settle();
+    expect(t.status().blocked).toBe("INSUFFICIENT_PERMISSION");
+    // the empty probe went to the server and was refused: still blocked; nothing was uploaded
+    expect(send.mock.calls.every((c) => c[0].docs.length === 0)).toBe(true);
+    const pos = createPosClient({ db: t.db, cashierMemberId: IDS.cashier, now: NOW });
+    await expect(pos.openShift("0")).rejects.toMatchObject({ code: "BLOCKED" });
+    // a positive answer (the delta ok: pos.use at the branch again) lifts it
+    deltaAnswer = ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z" });
+    await t.refresh();
+    expect(t.status().blocked).toBeUndefined();
+    t.stop();
+  });
+
+  it("a read-only subscription is lifted only by a write the server accepted, never by a read", async () => {
+    let readOnly = true;
+    const send = vi.fn(async (b: SyncBatch): Promise<ActionResult<SyncResponse>> => (readOnly ? { ok: false, code: "SUBSCRIPTION_READ_ONLY" } : posted(b)));
+    const delta = () => ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z" });
+    const t = terminal(send, routes(delta));
+    await saveBootstrap(t.db, bootstrap(), NOW().toISOString());
+    await t.start();
+    await sellOne(t);
+    t.afterSave();
+    await vi.waitFor(() => expect(t.status().blocked).toBe("SUBSCRIPTION_READ_ONLY"));
+    await t.refresh(); // the delta is a read: allowed on a read-only subscription, proves nothing
+    expect(t.status().blocked).toBe("SUBSCRIPTION_READ_ONLY");
+    readOnly = false;
+    t.afterSave();
+    await vi.waitFor(() => expect(t.status().blocked).toBeUndefined());
+    expect(t.status().pending).toBe(0);
+    t.stop();
+  });
+
+  it("a session that ended wipes nothing; the next upload the server accepts lifts it", async () => {
+    let signedOut = true;
+    const send = vi.fn(async (b: SyncBatch): Promise<ActionResult<SyncResponse>> => (signedOut ? { ok: false, code: "NOT_AUTHENTICATED" } : posted(b)));
+    const t = terminal(send, routes(() => ok({})));
     await t.start();
     await sellOne(t);
     t.afterSave();
     await vi.waitFor(() => expect(t.status().blocked).toBe("NOT_AUTHENTICATED"));
-    expect(await t.db.users.count()).toBe(3); // a session that ended wipes nothing
-    revoked = false;
+    expect(await t.db.users.count()).toBe(3);
+    signedOut = false;
     t.afterSave();
     await vi.waitFor(() => expect(t.status().pending).toBe(0));
     expect(t.status().blocked).toBeUndefined();
     t.stop();
   });
+});
 
-  it("item 9: a stale server action makes an update ready, not 'offline'", async () => {
-    const t = terminal(async () => {
-      throw new Error("Failed to find Server Action \"abc\". This request might be from an older or newer deployment.");
-    }, async () => ok({ ...bootstrap(), me: "u1" }));
+describe("terminal: after a deploy, and an ended session (item 9, round 1 m5)", () => {
+  const staleSend: Send = async () => {
+    throw new Error("Failed to find Server Action \"abc\". This request might be from an older or newer deployment.");
+  };
+
+  it("a stale server action makes an update ready, not 'offline'", async () => {
+    const t = terminal(staleSend, routes(() => ok({})));
     await t.start();
     await sellOne(t);
     t.afterSave();
     await vi.waitFor(() => expect(t.status().updateReady).toBe(true));
     expect(t.status().pending).toBe(2);
+    expect(t.status().blocked).toBeUndefined();
     t.stop();
   });
 
+  it("the same failure with the session gone (the proxy sent the POST to /login) says «sign in again», not «update ready»", async () => {
+    const t = terminal(staleSend, routes(() => ok({}), () => ({ ok: false, code: "NOT_AUTHENTICATED" })));
+    await t.start();
+    await sellOne(t);
+    t.afterSave();
+    await vi.waitFor(() => expect(t.status().blocked).toBe("NOT_AUTHENTICATED"));
+    expect(t.status().updateReady).toBeFalsy();
+    t.stop();
+  });
+});
+
+describe("terminal: the queue standing still (round 1, I-2 / m2)", () => {
+  it("shows a stuck queue at once for an envelope refusal, after three tries for a transient one", async () => {
+    const envelope = terminal(async () => ({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "batch.docs", code: "custom" }] } }), routes(() => ok({})));
+    await envelope.start();
+    await sellOne(envelope);
+    envelope.afterSave();
+    await vi.waitFor(() => expect(envelope.status().stuck).toEqual({ code: "ENVELOPE" }));
+    envelope.stop();
+
+    const timeout = terminal(async () => ({ ok: false, code: "UNKNOWN", detail: { reason: "statement_timeout" } }), routes(() => ok({})));
+    await timeout.start();
+    await sellOne(timeout);
+    for (let k = 0; k < 2; k++) await timeout.retry();
+    expect(timeout.status().stuck).toBeUndefined();
+    await timeout.retry();
+    expect(timeout.status().stuck).toEqual({ code: "TIMEOUT" });
+    timeout.stop();
+  });
+});
+
+describe("terminal: opening", () => {
   it("E3-M10: a failed re-bootstrap after 7 days opens on the cached data", async () => {
     const t = terminal(async () => ({ ok: false, code: "UNKNOWN" }), async () => ({ ok: false, code: "RATE_LIMITED" }));
     await saveBootstrap(t.db, bootstrap(), "2026-11-20T00:00:00Z"); // 16 days old
@@ -103,9 +187,19 @@ describe("terminal (fix wave 3)", () => {
     t.stop();
   });
 
+  it("round 1 m4: the delta refreshes the account signed in on the device", async () => {
+    const delta = () => ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u2" });
+    const t = terminal(posted, routes(delta));
+    await saveBootstrap(t.db, bootstrap(), NOW().toISOString());
+    await setMeta(t.db, "me", "u1");
+    await t.start();
+    await t.refresh();
+    expect(await getMeta(t.db, "me")).toBe("u2");
+    t.stop();
+  });
+
   it("tells the cashier when the browser refuses persistent storage", async () => {
-    const t = terminal(async () => ({ ok: false, code: "UNKNOWN" }), async () => ok({ ...bootstrap(), me: "u1" }),
-      { persist: async () => false, persisted: async () => false });
+    const t = terminal(async () => ({ ok: false, code: "UNKNOWN" }), routes(() => ok({})), { persist: async () => false, persisted: async () => false });
     await t.start();
     await vi.waitFor(() => expect(t.status().persisted).toBe(false));
     t.stop();

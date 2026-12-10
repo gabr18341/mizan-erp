@@ -108,6 +108,21 @@ describe("E3-I4: the unit-fraction rule (R54) on the device, as private.qty_frac
     expect(fractionError(base, "1.5")).toBeNull();
   });
 
+  it("E3-I4: allows_fractions from the bootstrap's units: a whole-only unit refuses 1.5, a fractional unit takes it", async () => {
+    const LITRE = "00000000-0000-4000-8000-000000000301";
+    const units = [
+      { id: IDS.unit, name_ar: "حبة", name_en: null, is_active: true, allows_fractions: false },
+      { id: LITRE, name_ar: "لتر", name_en: null, is_active: true, allows_fractions: true },
+    ];
+    const oil = { ...ITEMS.b, base_unit_id: LITRE, units: [{ ...ITEMS.b.units[0], unit_id: LITRE }] };
+    const { pos } = await client({ units, items: [ITEMS.a, oil] });
+    const a = await pos.addByBarcode(barcode(ITEMS.a));
+    expect(() => pos.setQty(a!.id, "1.5")).toThrowError("FRACTION_NOT_ALLOWED");
+    const o = await pos.addByBarcode(barcode(oil));
+    pos.setQty(o!.id, "1.5");
+    expect(pos.lines().find((l) => l.id === o!.id)?.qty).toBe("1.5");
+  });
+
   it("setQty refuses a fraction the unit does not take; a weighed line takes 3 decimals", async () => {
     const units = [{ id: IDS.unit, name_ar: "حبة", name_en: null, is_active: true, allows_fractions: false }];
     const { pos } = await client({ units });

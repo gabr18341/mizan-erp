@@ -18,6 +18,7 @@ import {
   inviteMemberSchema,
   revokeTerminalSchema,
   setPinSchema,
+  clearPosPinSchema,
   suspendMemberSchema,
   updateMemberSchema,
   upsertBranchSchema,
@@ -68,6 +69,11 @@ export async function suspendMemberAction(input: z.input<typeof suspendMemberSch
 
 export async function setPinAction(input: z.input<typeof setPinSchema>) {
   return run(setPinSchema, input, platformService.setPin);
+}
+
+/** members.manage clears a member's forgotten POS PIN (member_clear_pos_pin; audited, never sets or reads a PIN). */
+export async function clearPosPinAction(input: z.input<typeof clearPosPinSchema>) {
+  return run(clearPosPinSchema, input, platformService.clearPosPin);
 }
 
 export async function approveTerminalAction(input: z.input<typeof approveTerminalSchema>) {

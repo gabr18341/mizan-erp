@@ -36,9 +36,14 @@ describe("the pos_sync protocol (one place)", () => {
   });
 
   it("every code has a message key; an unknown code shows the generic text", () => {
-    for (const c of ["TAX_UNEXPLAINED", "CASHIER_NOT_ALLOWED", "RATE_OUT_OF_RANGE", "SHIFT_UNKNOWN", "CLOCK_SKEW", "NO_RESULT"]) expect(syncCodeKey(c)).toBe(c);
+    for (const c of ["TAX_UNEXPLAINED", "CASHIER_NOT_ALLOWED", "RATE_OUT_OF_RANGE", "SHIFT_UNKNOWN", "CLOCK_SKEW"]) expect(syncCodeKey(c)).toBe(c);
     expect(syncCodeKey("CASHIER_NOT_UPLOADER")).toBe("other"); // removed from the contract
     expect(syncCodeKey(undefined)).toBe("other");
+    // round 1 m7: a code that means "refused" or "posted" depending on the answer has its own posted text
+    expect(syncCodeKey("TOTAL_MISMATCH")).toBe("TOTAL_MISMATCH");
+    expect(syncCodeKey("TOTAL_MISMATCH", true)).toBe("TOTAL_MISMATCH_POSTED");
+    expect(syncCodeKey("EXPIRED_BATCH", true)).toBe("EXPIRED_BATCH_POSTED");
+    expect(syncCodeKey("SHIFT_UNKNOWN", true)).toBe("SHIFT_UNKNOWN");
   });
 
   it("the review codes of a posted document; warnings only are not reviews", () => {

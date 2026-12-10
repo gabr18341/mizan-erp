@@ -10,7 +10,8 @@ export type SyncLock = <T>(fn: (renew: () => Promise<void>) => Promise<T>) => Pr
 
 type Lease = { owner: string; until: number };
 const LEASE_KEY = "syncLease";
-export const LEASE_MS = 120_000;
+/** longer than the longest single backoff wait (300 s + 20% jitter); the worker also renews it before every attempt (round 1, m1) */
+export const LEASE_MS = 600_000;
 
 type LockManagerLike = {
   request: (name: string, options: { ifAvailable: boolean }, cb: (lock: unknown) => Promise<unknown>) => Promise<unknown>;

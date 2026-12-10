@@ -23,7 +23,7 @@ describe("posRepo", () => {
     await posRepo.bootstrap(C, T);
     await posRepo.delta(C, T, "2026-12-06T08:00:00Z");
     await posRepo.sync(C, T, { docs: [] });
-    await posRepo.posPinSet(C, "2468");
+    await posRepo.posPinSet(C, "2468", null);
     expect(session.rpc.mock.calls).toEqual([
       ["pos_bootstrap", { p_company_id: C, p_terminal_id: T }],
       ["pos_delta", { p_company_id: C, p_terminal_id: T, p_since: "2026-12-06T08:00:00Z" }],
@@ -74,6 +74,34 @@ describe("the envelope's cap is the protocol's", () => {
     const { POS_BATCH_MAX } = await import("../schemas");
     const { SYNC_MAX_DOCS } = await import("@/pos/protocol");
     expect(POS_BATCH_MAX).toBe(SYNC_MAX_DOCS);
+  });
+});
+
+describe("setPosPinAction: a change or a clear needs the current PIN (round 1, I-3)", () => {
+  it("sends p_current_pin only when given; INVALID_PIN is an answer, not an error", async () => {
+    session.rpc.mockResolvedValueOnce({ data: { ok: false, code: "INVALID_PIN", locked_until: "2026-12-06T09:05:00Z" }, error: null, status: 200 });
+    expect(await setPosPinAction({ companyId: C, pin: "8642", currentPin: "1111" })).toEqual({
+      ok: true, data: { ok: false, code: "INVALID_PIN", locked_until: "2026-12-06T09:05:00Z" }, warnings: [],
+    });
+    expect(session.rpc).toHaveBeenLastCalledWith("pos_pin_set", { p_company_id: C, p_pin: "8642", p_current_pin: "1111" });
+    session.rpc.mockResolvedValueOnce({ data: { ok: true, has_pos_pin: false }, error: null, status: 200 });
+    await setPosPinAction({ companyId: C, pin: null, currentPin: "8642" });
+    expect(session.rpc).toHaveBeenLastCalledWith("pos_pin_set", { p_company_id: C, p_pin: null, p_current_pin: "8642" });
+    expect(await setPosPinAction({ companyId: C, pin: "8642", currentPin: "12" })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+  });
+
+  it("the form's messages: the wait time when locked, never which part was wrong, never a raw code", async () => {
+    const { posPinMessage } = await import("../components/PosPinSettings");
+    const now = Date.parse("2026-12-06T09:00:00Z");
+    expect(posPinMessage({ ok: true, warnings: [], data: { ok: true, has_pos_pin: true } }, now)).toEqual({ key: "saved", ok: true });
+    expect(posPinMessage({ ok: true, warnings: [], data: { ok: true, has_pos_pin: false } }, now)).toEqual({ key: "cleared", ok: true });
+    expect(posPinMessage({ ok: true, warnings: [], data: { ok: false, code: "INVALID_PIN" } }, now)).toEqual({ key: "errors.notAccepted", ok: false });
+    expect(posPinMessage({ ok: true, warnings: [], data: { ok: false, code: "INVALID_PIN", locked_until: "2026-12-06T09:04:10Z" } }, now))
+      .toEqual({ key: "errors.locked", values: { minutes: 5 }, ok: false });
+    expect(posPinMessage({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "pin", code: "same_as_approval_pin" }] } }, now).key).toBe("errors.same_as_approval_pin");
+    expect(posPinMessage({ ok: false, code: "RATE_LIMITED" }, now).key).toBe("errors.RATE_LIMITED");
+    expect(posPinMessage({ ok: false, code: "NOT_A_MEMBER" }, now).key).toBe("errors.NOT_A_MEMBER");
+    expect(posPinMessage({ ok: false, code: "UNKNOWN" }, now).key).toBe("errors.other");
   });
 });
 

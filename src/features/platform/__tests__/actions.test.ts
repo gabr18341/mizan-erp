@@ -9,6 +9,7 @@ const repo = vi.hoisted(() => ({
   myCompanies: vi.fn<() => Promise<{ id: string; name: string; status: string }[]>>(),
   onboardingCreateCompany: vi.fn(),
   memberSetPin: vi.fn(),
+  memberClearPosPin: vi.fn(),
   terminalApprove: vi.fn(),
   adminSubscriptionExtend: vi.fn(),
 }));
@@ -17,6 +18,7 @@ vi.mock("../repository", () => ({ platformRepo: repo }));
 import {
   adminExtendAction,
   approveTerminalAction,
+  clearPosPinAction,
   clearRecoveryAction,
   createCompanyAction,
   setPinAction,
@@ -62,6 +64,17 @@ describe("platform actions", () => {
       code: "VALIDATION_FAILED",
     });
     expect(repo.memberSetPin).not.toHaveBeenCalled();
+  });
+
+  it("fix wave 3 round 1: the owner clears a member's POS PIN (member_clear_pos_pin authorizes members.manage)", async () => {
+    repo.currentUserId.mockResolvedValue("user-1");
+    expect(await clearPosPinAction({ companyId: ID, memberId: "x" })).toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(repo.memberClearPosPin).not.toHaveBeenCalled();
+    repo.memberClearPosPin.mockResolvedValue({ ok: true, data: { ok: true, member_id: ID, had_pos_pin: true }, warnings: [] });
+    expect(await clearPosPinAction({ companyId: ID, memberId: ID })).toMatchObject({ ok: true, data: { had_pos_pin: true } });
+    expect(repo.memberClearPosPin).toHaveBeenCalledWith(ID, ID);
+    repo.memberClearPosPin.mockResolvedValue({ ok: false, code: "INSUFFICIENT_PERMISSION" });
+    expect(await clearPosPinAction({ companyId: ID, memberId: ID })).toEqual({ ok: false, code: "INSUFFICIENT_PERMISSION" });
   });
 
   it("surfaces RPC errors from the repository", async () => {

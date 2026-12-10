@@ -15,11 +15,10 @@ import {
   saveDelta,
   setBlocked,
   setMeta,
-  unparkOutbox,
 } from "./local-repository";
 import type { PosDb } from "./local-repository";
-import { BLOCK_CODES, WIPE_CODES } from "./protocol";
-import type { SyncBatch, SyncResponse } from "./protocol";
+import { BLOCK_CODES, STUCK_AFTER_ATTEMPTS, WIPE_CODES } from "./protocol";
+import type { StuckCode, SyncBatch, SyncResponse } from "./protocol";
 import { createSyncLock } from "./sync-lock";
 import { createSyncWorker } from "./sync-worker";
 import type { PosBootstrap, PosCommon, PosDelta } from "./types";
@@ -43,6 +42,8 @@ export type TerminalStatus = {
   stopped?: string;
   /** selling stopped: the server said the terminal, the member, the session or the subscription is no longer valid */
   blocked?: string;
+  /** the upload queue stands still behind its head document (protocol STUCK_CODES); number = an invoice's number */
+  stuck?: { code: StuckCode; number?: string };
   /** a new version of the app is on the server (a stale server action): reload when the till is idle */
   updateReady?: boolean;
   /** navigator.storage.persist(): false = the browser may evict the device's data (the cashier is told) */
@@ -111,12 +112,29 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     changed();
   }
 
-  /** a successful contact: whatever blocked the device is over */
-  async function unblock() {
-    if (!status.blocked && !(await getBlocked(db))) return;
+  /**
+   * A POSITIVE answer of the server lifts the block (round 1, I-1): a bootstrap or delta answered ok proves the terminal, the member,
+   * the branch and the session are valid again (they authorize pos.use at the terminal's branch), but they are reads, allowed on a
+   * read-only subscription: only a WRITE answered ok (a sync request, possibly the empty probe) lifts SUBSCRIPTION_READ_ONLY. A run that
+   * sent nothing, or failed, lifts nothing.
+   */
+  async function unblock(via: "read" | "write") {
+    const b = await getBlocked(db);
+    if (!b) return;
+    if (via === "read" && b.code === "SUBSCRIPTION_READ_ONLY") return;
     await clearBlocked(db);
     set({ blocked: undefined });
     changed();
+  }
+
+  /** after an upload that could not tell why it failed: is the session still there? (an expired one is sent to /login by the proxy) */
+  async function sessionGone(): Promise<boolean> {
+    try {
+      const r = await fetchJson("/api/pos/session");
+      return !r.ok && r.code === "NOT_AUTHENTICATED";
+    } catch {
+      return false;
+    }
   }
 
   /** true = saved; else the error code */
@@ -130,7 +148,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     await saveBootstrap(db, data, now().toISOString());
     await setMeta(db, "me", data.me ?? null);
     await adoptServerShift(db, data.open_shift);
-    await unblock();
+    await unblock("read");
     changed();
     return true;
   }
@@ -142,10 +160,12 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     try {
       const r = await fetchJson(`/api/pos/delta${q(`&since=${encodeURIComponent(since)}`)}`);
       if (r.ok) {
-        const d = r.data as PosDelta;
+        const d = r.data as PosDelta & { me?: string };
         await saveDelta(db, d);
+        // the account signed in on the device may have changed since the bootstrap (round 1, m4)
+        if (d.me) await setMeta(db, "me", d.me);
         await adoptServerShift(db, d.open_shift);
-        await unblock();
+        await unblock("read");
         changed();
       } else if (BLOCK_CODES.has(r.code)) {
         await block(r.code);
@@ -162,9 +182,25 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     try {
       const out = await worker.run();
       set({ stopped: out.stopped });
-      if (out.stale) set({ updateReady: true });
+      // a stale action or a refused request may be an ended session the proxy redirected to /login: then say "sign in again"
+      if ((out.stale || out.stuck === "TRANSPORT" || out.stuck === "ENVELOPE") && (await sessionGone())) {
+        await block("NOT_AUTHENTICATED");
+      } else if (out.stale) {
+        set({ updateReady: true });
+      }
       if (out.stopped && BLOCK_CODES.has(out.stopped)) await block(out.stopped);
-      else if (!out.busy && !out.offline && !out.stale && !out.failed && !out.stopped) await unblock();
+      else if (out.contacted) await unblock("write");
+      else if (status.blocked && !out.busy && !out.offline && !out.stale && !out.stuck && !out.stopped) {
+        // blocked with nothing to upload: an empty request asks the server whether the condition is gone (a positive answer only)
+        try {
+          const r = await send({ docs: [] });
+          if (r.ok) await unblock("write");
+          else if (BLOCK_CODES.has(r.code)) await block(r.code);
+        } catch {
+          // offline or the server is away: stay blocked
+        }
+      }
+      if (!out.busy && !out.offline && !out.stale) await showStuck(out);
       if (out.busy && !busyTimer) {
         busyTimer = setTimeout(() => {
           busyTimer = null;
@@ -176,6 +212,16 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       set({ syncing: false });
       await counts();
     }
+  }
+
+  /** what the cashier sees about a queue that stands still: at once for a stop that needs someone, after a few tries for a transient one */
+  async function showStuck(out: { stuck?: StuckCode; stuckKey?: string; stuckAttempts?: number }) {
+    if (!out.stuck || !out.stuckKey) return set({ stuck: undefined });
+    const transient = out.stuck === "TIMEOUT" || out.stuck === "TRANSPORT" || out.stuck === "UNKNOWN" || out.stuck === "NO_RESULT";
+    if (transient && (out.stuckAttempts ?? 0) < STUCK_AFTER_ATTEMPTS) return;
+    const row = await db.outbox.get(out.stuckKey);
+    const number = row?.kind === "invoice" ? (row.doc as { number?: string }).number : undefined;
+    set({ stuck: { code: out.stuck, ...(number ? { number } : {}) } });
   }
 
   async function persistStorage() {
@@ -255,11 +301,8 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     refresh: async () => {
       await delta();
     },
-    /** the cashier sends the parked documents again */
-    async retryParked(): Promise<void> {
-      if ((await unparkOutbox(db)) > 0) await sync();
-      else await counts();
-    },
+    /** the cashier asks for an upload now (the stuck-queue message's "try again") */
+    retry: () => sync(),
 
     stop() {
       win.removeEventListener("online", onOnline);

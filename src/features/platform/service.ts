@@ -15,6 +15,7 @@ import type {
   InviteMemberInput,
   RevokeTerminalInput,
   SetPinInput,
+  ClearPosPinInput,
   SuspendMemberInput,
   UpdateMemberInput,
   UpsertBranchInput,
@@ -116,6 +117,8 @@ export function makePlatformService(repo: PlatformRepo) {
     suspendMember: (i: SuspendMemberInput): Res => repo.memberSuspend(i.companyId, i.memberId),
 
     setPin: (i: SetPinInput): Res => repo.memberSetPin(i.companyId, i.pin),
+
+    clearPosPin: (i: ClearPosPinInput): Res => repo.memberClearPosPin(i.companyId, i.memberId),
 
     revokeTerminal: (i: RevokeTerminalInput): Res => repo.terminalRevoke(i.companyId, i.terminalId),
 

@@ -784,7 +784,11 @@
         "role": "Role",
         "branches": "Branches",
         "status": "Status"
-      }
+      },
+      "clearPosPin": "Clear POS PIN",
+      "clearPosPinConfirm": "This member's POS PIN is cleared: they cannot sell or approve offline until they set a new one in their account. Sure?",
+      "clearPosPinDone": "The POS PIN is cleared. The member sets a new one in their account.",
+      "clearPosPinNone": "This member had no POS PIN."
     },
     "terminals": {
       "title": "POS devices",
@@ -908,7 +912,35 @@
         "addTitleReceipt": "New receipt reason"
       }
     },
-    "inventoryDesc": "Who sees cost and manages items and prices in your company, and whether stock may go below zero."
+    "inventoryDesc": "Who sees cost and manages items and prices in your company, and whether stock may go below zero.",
+    "posPinDesc": "Your code to start selling and to approve on the till offline",
+    "posPin": {
+      "title": "My POS PIN",
+      "description": "A 4 to 6 digit code for your own account, to start selling and to approve on POS tills offline. It is not your approval PIN, and the code itself is never stored. To change or clear an existing PIN, type the current one. Tills receive the new PIN with their next data refresh.",
+      "current": "Current PIN",
+      "currentHint": "Leave empty if you have no PIN yet.",
+      "pin": "New PIN",
+      "confirm": "Type the new PIN again",
+      "submit": "Save the PIN",
+      "clear": "Clear my PIN",
+      "mismatch": "The two new PINs differ.",
+      "saved": "Your POS PIN is saved. Refresh the device data on the till to receive it.",
+      "cleared": "Your POS PIN is cleared.",
+      "errors": {
+        "invalid": "Type 4 to 6 digits.",
+        "currentRequired": "Type the current PIN to clear it.",
+        "notAccepted": "The change was not accepted. Check the current PIN.",
+        "locked": "Changing the PIN is locked for now. Try again in {minutes, plural, one {1 minute} other {# minutes}}.",
+        "same_as_approval_pin": "The POS PIN may not be your approval PIN.",
+        "RATE_LIMITED": "Too many attempts. Try again in an hour.",
+        "INSUFFICIENT_PERMISSION": "You have no POS permission.",
+        "NOT_A_MEMBER": "Your account is not a member of this company.",
+        "NOT_AUTHENTICATED": "Your session ended. Sign in and try again.",
+        "stale": "A newer version of the app is out. Reload the page and try again.",
+        "network": "The server could not be reached. Try again.",
+        "other": "The PIN could not be saved. Try again."
+      }
+    }
   },
   "admin": {
     "eyebrow": "Platform admin",
@@ -2668,8 +2700,10 @@
       "required": "Choose the cashier and type the PIN.",
       "wrong": "The PIN is not right.",
       "locked": "Locked on this device after wrong PINs. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
-      "noUsers": "No member on this device has a POS PIN. Set yours with «Set my POS PIN» below while online.",
-      "setPin": "Set my POS PIN"
+      "noUsers": "No member on this device has a POS PIN.",
+      "whereToSet": "Each member sets their own POS PIN in their account in the app: Settings → My POS PIN. Then refresh the device data here while online.",
+      "openSettings": "Open «My POS PIN»",
+      "refresh": "Refresh the device data"
     },
     "switchCashier": "Switch cashier",
     "scan": "Scan a barcode or search for an item (F1)",
@@ -2762,7 +2796,7 @@
       "notAllowed": "This member cannot give this approval on this device.",
       "creditTitle": "Supervisor approval for credit",
       "creditDescription": "This credit sale is over the customer's limit: a supervisor who may override it enters their POS PIN. The manager reviews it after upload.",
-      "noPin": "Without a POS PIN, so they cannot approve on this device: {names}. Each sets it from the till's start screen: «Set my POS PIN»."
+      "noPin": "Without a POS PIN, so they cannot approve on this device: {names}. Each sets it in their account: Settings → My POS PIN."
     },
     "customer": {
       "title": "Customer",
@@ -2848,24 +2882,6 @@
       "COUNTER_REQUIRED": "Choose the counter account of the drawer movement."
     },
     "signInAgain": "Sign in again",
-    "pinSetup": {
-      "title": "My POS PIN",
-      "description": "A 4 to 6 digit code for the account signed in on this device. It starts selling and approves offline, and is not your approval PIN. The code itself is never stored.",
-      "pin": "New PIN",
-      "confirm": "Type the PIN again",
-      "submit": "Save the PIN",
-      "mismatch": "The two PINs differ.",
-      "saved": "Your POS PIN is saved and the device data is refreshed.",
-      "offline": "Setting the PIN needs a connection.",
-      "errors": {
-        "invalid": "Type 4 to 6 digits.",
-        "same_as_approval_pin": "The POS PIN may not be your approval PIN.",
-        "RATE_LIMITED": "Too many attempts. Try again in an hour.",
-        "INSUFFICIENT_PERMISSION": "You have no POS permission.",
-        "NOT_AUTHENTICATED": "Your session ended. Sign in and try again.",
-        "other": "The PIN could not be saved. Try again."
-      }
-    },
     "review": {
       "note": "The manager will review this after upload: {what}",
       "discount": "the discount",
@@ -2888,8 +2904,7 @@
       "rejected": "Refused by the server or held on the device",
       "review": "Uploaded and waiting for the manager's review",
       "none": "No document needs follow-up.",
-      "retry": "Send the held documents again",
-      "handled": "The manager follows them up on the server. Nothing of them is deleted from the device.",
+      "handled": "The manager follows them up on the server (retry or discard), and the device learns the outcome with its next refresh. Nothing of them is deleted from the device.",
       "kinds": {
         "invoice": "Invoice",
         "shift": "Shift open",
@@ -2920,11 +2935,21 @@
         "NEGATIVE_STOCK": "The stock went negative.",
         "SHARE_TOKEN_REJECTED": "The invoice's share link was not accepted.",
         "EXPECTED_CASH_MISMATCH": "The device's expected cash differs from the server's.",
-        "TOO_LARGE": "The document is too large to upload. Held on the device.",
-        "NO_RESULT": "The server did not answer for it several times. Held on the device.",
-        "ENVELOPE_INVALID": "The server refused the document's shape. Held on the device.",
-        "other": "An unknown reason."
+        "other": "An unknown reason.",
+        "TOTAL_MISMATCH_POSTED": "Posted at the device's figures; its total differs from the server's because of the tax.",
+        "EXPIRED_BATCH_POSTED": "Posted from an expired batch (allowed by the company's settings)."
       }
+    },
+    "stuck": {
+      "which": "Invoice {number}: ",
+      "retry": "Try now",
+      "SHIFT_HELD": "The server refused a shift open or close, so nothing after it uploads, to keep the order. The documents are kept on the device. Ask the manager to resolve it under sync issues (retry or discard); uploading then resumes by itself.",
+      "TOO_LARGE": "A document is too large to upload, so uploading stops at it. Do not clear the site's data, and contact support.",
+      "ENVELOPE": "The server refused the upload's shape: the app on this device does not match the server's version. Reload the page while online; the documents are kept.",
+      "TIMEOUT": "The server was too busy to take a document after several tries. It retries by itself; if it goes on, tell the manager. The documents are kept.",
+      "TRANSPORT": "The upload could not reach the server after several tries. It retries by itself; if it goes on, reload the page or tell the manager. The documents are kept.",
+      "UNKNOWN": "A server error keeps a document from uploading after several tries. It retries by itself; if it goes on, tell the manager. The documents are kept.",
+      "NO_RESULT": "The server did not answer for a document after several tries. It retries by itself; if it goes on, tell the manager. The documents are kept."
     }
   },
   "sales": {

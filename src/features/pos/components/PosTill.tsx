@@ -23,6 +23,7 @@ import { receipt58 } from "@/pos/print/receipt58";
 import { receipt80 } from "@/pos/print/receipt80";
 import type { Terminal, TerminalStatus } from "@/pos/terminal";
 import type { CashCounter, HeldCart, LocalItem, LocalShift, LocalUser, PosCommon, PosInvoice, PosPayment, ServerPermission } from "@/pos/types";
+import { markAutoReload, mayAutoReload, AFTER_SALE_MS } from "@/pos/reload-guard";
 import { zReport } from "@/pos/z-report";
 import type { ZReport } from "@/pos/z-report";
 import { useMemberLabel } from "./member-label";
@@ -53,6 +54,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
   const [results, setResults] = useState<LocalItem[]>([]);
   const [held, setHeld] = useState<HeldCart[]>([]);
   const [lastInvoice, setLastInvoice] = useState<PosInvoice | null>(null);
+  const [lastSaleAt, setLastSaleAt] = useState<number | null>(null);
   const [info, setInfo] = useState<{ users: LocalUser[]; counters: CashCounter[]; terminal?: PosCommon["terminal"]; company?: PosCommon["company"]; branch?: PosCommon["branch"];
     subscriptionEndsAt?: string | null; rateAt?: string; quick: { id: string; item_id: string; item_unit_id: string | null; label: string | null }[]; customerName: string | null }>({ users: [], counters: [], quick: [], customerName: null });
 
@@ -228,6 +230,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
       throw e;
     }
     setLastInvoice(invoice);
+    setLastSaleAt(Date.now());
     setInfo((i) => ({ ...i, customerName: null }));
     setSelected(null);
     const sold = Number(invoice.change_due) > 0 ? t("soldChange", { number: invoice.number, change: money(invoice.change_due) }) : t("sold", { number: invoice.number });
@@ -242,11 +245,21 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
     return e instanceof PosError && t.has(`errors.${e.code}`) ? t(`errors.${e.code}`) : t("errors.other");
   }
 
-  // a new build is on the server: reload as soon as the till is idle (no line in the sale, no dialog), so nothing typed is lost
+  // a new build is on the server: reload when the till is idle (no line in the sale, no dialog), not while the last sale's change is
+  // on screen, and never in a loop (reload-guard); otherwise the banner's «reload now» button
   const idle = lines.length === 0 && !open && !approval && !z;
   useEffect(() => {
-    if (status.updateReady && idle && navigator.onLine) window.location.reload();
-  }, [status.updateReady, idle]);
+    if (!status.updateReady || !idle) return;
+    const tryReload = () => {
+      if (navigator.onLine && mayAutoReload(window.sessionStorage, Date.now(), lastSaleAt)) {
+        markAutoReload(window.sessionStorage, Date.now());
+        window.location.reload();
+      }
+    };
+    const wait = lastSaleAt === null ? 0 : Math.max(0, lastSaleAt + AFTER_SALE_MS - Date.now());
+    const timer = setTimeout(tryReload, wait);
+    return () => clearTimeout(timer);
+  }, [status.updateReady, idle, lastSaleAt]);
 
   const subscriptionOver = info.subscriptionEndsAt ? Date.now() > new Date(info.subscriptionEndsAt).getTime() + GRACE : false;
   const rateStale = info.rateAt ? Date.now() - new Date(info.rateAt).getTime() > DAY : false;
@@ -279,6 +292,11 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
       {rateStale ? <Banner tone="warn">{t("rateStale")}</Banner> : null}
       {status.updateReady ? <Banner tone="info" action={<Button onClick={() => window.location.reload()}>{t("update.now")}</Button>}>{t("update.ready")}</Banner> : null}
       {status.persisted === false ? <Banner tone="warn">{t("storageNotPersisted")}</Banner> : null}
+      {status.stuck ? (
+        <Banner tone="warn" action={<Button onClick={() => void terminal.retry()}>{t("stuck.retry")}</Button>}>
+          {`${status.stuck.number ? t("stuck.which", { number: status.stuck.number }) : ""}${t(`stuck.${status.stuck.code}`)}`}
+        </Banner>
+      ) : null}
       <TextInput ref={scanRef} label={t("scan")} autoComplete="off" onKeyDown={onScanKey} disabled={!shift} enterKeyHint="enter"
         onBlur={(e) => { if (!e.relatedTarget && shift && !open && !approval && !z) focusScan(); }} />
       <LiveStatus>{message}</LiveStatus>
@@ -460,7 +478,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
           }} />
       ) : null}
       <ZDialog report={z} onClose={() => setZ(null)} />
-      <SyncIssuesDialog open={open === "issues"} db={db} onClose={() => { setOpen(null); focusScan(); }} onRetry={() => terminal.retryParked()} />
+      <SyncIssuesDialog open={open === "issues"} db={db} onClose={() => { setOpen(null); focusScan(); }} />
     </>
   );
 }

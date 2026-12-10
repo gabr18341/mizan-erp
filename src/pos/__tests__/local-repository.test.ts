@@ -71,3 +71,49 @@ describe("E3-I10: a blocked device", () => {
     expect(await pendingOutbox(db, 50)).toHaveLength(1);
   });
 });
+
+describe("round 1 m6/m8: the issues a delta brings", () => {
+  it("a resolved shift_close issue updates the close row, not the shift open", async () => {
+    const db = await freshDb();
+    const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW });
+    const shift = await pos.openShift("0");
+    await pos.closeShift("0");
+    const closeKey = `close:${shift.client_uuid}`;
+    await db.outbox.update(shift.client_uuid, { status: "synced" });
+    await db.outbox.update(closeKey, { status: "rejected", issueId: "c1", lastError: "VALIDATION_FAILED" });
+    await saveDelta(db, delta({ issues: [{ issue_id: "c1", client_uuid: shift.client_uuid, doc_type: "shift_close", kind: "rejected", status: "resolved", invoice_id: null, invoice_number: null }] }));
+    const close = await db.outbox.get(closeKey);
+    expect(close?.status).toBe("synced");
+    expect(close?.lastError).toBeUndefined();
+    expect(await db.outbox.get(shift.client_uuid)).toMatchObject({ status: "synced" });
+  });
+
+  it("a review closed on the server (resolved, or 'attached' when its shift arrived) leaves the till's follow-up list", async () => {
+    const db = await freshDb();
+    const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW });
+    await pos.openShift("0");
+    await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);
+    const inv = await pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }]);
+    await db.outbox.update(inv.client_uuid, { status: "synced", issueId: "r1", reviewCodes: ["SHIFT_UNKNOWN"] });
+    await saveDelta(db, delta({ issues: [{ issue_id: "r1", client_uuid: inv.client_uuid, doc_type: "invoice", kind: "review", status: "resolved", invoice_id: inv.client_uuid, invoice_number: inv.number }] }));
+    expect((await db.outbox.get(inv.client_uuid))?.reviewCodes).toBeUndefined();
+  });
+
+  it("a refused invoice retried by the back office becomes synced on the device; one discarded becomes discarded", async () => {
+    const db = await freshDb();
+    const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW });
+    await pos.openShift("0");
+    const ids: string[] = [];
+    for (let k = 0; k < 2; k++) {
+      await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);
+      const inv = await pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }]);
+      await db.outbox.update(inv.client_uuid, { status: "rejected", issueId: `i${k}`, lastError: "INSUFFICIENT_STOCK" });
+      ids.push(inv.client_uuid);
+    }
+    const issue = (k: number, status: "resolved" | "discarded") =>
+      ({ issue_id: `i${k}`, client_uuid: ids[k], doc_type: "invoice" as const, kind: "rejected" as const, status, invoice_id: status === "resolved" ? ids[k] : null, invoice_number: null });
+    await saveDelta(db, delta({ issues: [issue(0, "resolved"), issue(1, "discarded")] }));
+    expect(await db.outbox.get(ids[0])).toMatchObject({ status: "synced", serverId: ids[0] });
+    expect(await db.outbox.get(ids[1])).toMatchObject({ status: "discarded" });
+  });
+});

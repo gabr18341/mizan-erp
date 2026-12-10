@@ -103,6 +103,10 @@ export const platformRepo = {
   memberAcceptInvite: (token: string) =>
     call((db) => db.rpc("member_accept_invite", { p_token: token })),
 
+  // a member forgot their POS PIN: members.manage clears it (never sets or reads one); the member then sets a new one
+  memberClearPosPin: (companyId: string, memberId: string) =>
+    call((db) => db.rpc("member_clear_pos_pin", { p_company_id: companyId, p_member_id: memberId })),
+
   memberSetPin: (companyId: string, pin: string) =>
     call((db) => db.rpc("member_set_pin", { p_company_id: companyId, p_pin: pin })),
 
@@ -292,6 +296,7 @@ export const platformRepo = {
         settings: has.has("settings.manage"),
         members: has.has("members.manage"),
         terminals: has.has("terminals.manage"),
+        posUse: has.has("pos.use"),
         accounts: has.has("accounting.accounts.manage"),
         journal: has.has("accounting.journal.post"),
         periods: has.has("accounting.period.close"),

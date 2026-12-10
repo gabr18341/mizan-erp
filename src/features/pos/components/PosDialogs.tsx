@@ -19,7 +19,6 @@ import { createPinGuard } from "@/pos/pin";
 import { printHtml } from "@/pos/print/print-frame";
 import { money } from "@/pos/print/receipt-core";
 import { zHtml } from "@/pos/print/z";
-import { isParked } from "@/pos/local-repository";
 import type { OutboxRow } from "@/pos/local-repository";
 import { syncCodeKey } from "@/pos/protocol";
 import type { CashCounter, LocalCustomer, LocalUser, PosInvoice, PosPayment } from "@/pos/types";
@@ -307,24 +306,23 @@ export function ZDialog({ report, onClose }: { report: ZReport | null; onClose: 
 }
 
 /**
- * The documents to follow up on this device: those the server refused or the device parked (with the reason, never a raw code, and a
- * "send again" for the parked ones), and those posted for the manager's review.
+ * The documents to follow up on this device: those the server refused (with the reason, never a raw code) and those posted for the
+ * manager's review. Nothing here is resent by the till: the back office retries or discards them, and the delta brings the outcome.
  */
-export function SyncIssuesDialog({ open, db, onClose, onRetry }: { open: boolean; db: PosDb; onClose: () => void; onRetry: () => Promise<void> }) {
+export function SyncIssuesDialog({ open, db, onClose }: { open: boolean; db: PosDb; onClose: () => void }) {
   const t = useTranslations("pos");
   const [rows, setRows] = useState<OutboxRow[]>([]);
-  const [pending, setPending] = useState(false);
   useEffect(() => {
     if (!open) return;
     void db.outbox.filter((r) => r.status === "rejected" || (r.status === "synced" && (r.reviewCodes?.length ?? 0) > 0)).toArray().then(setRows);
-  }, [open, db, pending]);
+  }, [open, db]);
   const rejected = rows.filter((r) => r.status === "rejected");
   const review = rows.filter((r) => r.status === "synced");
   const title = (r: OutboxRow) => {
     const n = r.kind === "invoice" ? ` ${(r.doc as PosInvoice).number}` : "";
     return `${t(`sync.kinds.${r.kind}`)}${n}`;
   };
-  const why = (codes: string[]) => codes.map((c) => t(`sync.codes.${syncCodeKey(c)}`)).join(" ");
+  const why = (codes: string[], posted: boolean) => codes.map((c) => t(`sync.codes.${syncCodeKey(c, posted)}`)).join(" ");
   return (
     <Dialog open={open} onClose={onClose} title={t("sync.title")} closeLabel={t("z.done")}>
       <Stack>
@@ -332,16 +330,13 @@ export function SyncIssuesDialog({ open, db, onClose, onRetry }: { open: boolean
         {rejected.length > 0 ? (
           <>
             <Text>{t("sync.rejected")}</Text>
-            <List>{rejected.map((r) => <ListItem key={r.key}>{`${title(r)}: ${why([r.lastError ?? ""])}`}</ListItem>)}</List>
-            {rejected.some(isParked) ? (
-              <Button pending={pending} onClick={() => { setPending(true); void onRetry().finally(() => setPending(false)); }}>{t("sync.retry")}</Button>
-            ) : null}
+            <List>{rejected.map((r) => <ListItem key={r.key}>{`${title(r)}: ${why([r.lastError ?? ""], false)}`}</ListItem>)}</List>
           </>
         ) : null}
         {review.length > 0 ? (
           <>
             <Text>{t("sync.review")}</Text>
-            <List>{review.map((r) => <ListItem key={r.key}>{`${title(r)}: ${why(r.reviewCodes ?? [])}`}</ListItem>)}</List>
+            <List>{review.map((r) => <ListItem key={r.key}>{`${title(r)}: ${why(r.reviewCodes ?? [], true)}`}</ListItem>)}</List>
           </>
         ) : null}
         {rows.length > 0 ? <Text variant="meta">{t("sync.handled")}</Text> : null}

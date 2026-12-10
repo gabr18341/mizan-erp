@@ -99,3 +99,11 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
     expect(ids({})).toEqual(["home"]);
   });
 });
+
+describe("the member's own POS PIN (fix wave 3 round 1, I-3)", () => {
+  it("is in the settings for every POS member, even one with no other setting", () => {
+    expect(settingsSections("c", can({ posUse: true })).map((s) => s.href)).toEqual(["/c/settings/pos-pin"]);
+    expect(navAreas(shell({ posUse: true })).map((a) => a.id)).toContain("settings");
+    expect(settingsSections("c", can({})).map((s) => s.key)).not.toContain("posPin");
+  });
+});

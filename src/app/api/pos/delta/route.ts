@@ -10,6 +10,9 @@ export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
   const q = posDeltaQuerySchema.safeParse({ company: sp.get("company"), terminal: sp.get("terminal"), since: sp.get("since") });
   if (!q.success) return actionResponse(fail("VALIDATION_FAILED"));
-  if (!(await posService.currentUserId())) return actionResponse(fail("NOT_AUTHENTICATED"));
-  return actionResponse(await posService.delta(q.data.company, q.data.terminal, q.data.since));
+  const me = await posService.currentUserId();
+  if (!me) return actionResponse(fail("NOT_AUTHENTICATED"));
+  const res = await posService.delta(q.data.company, q.data.terminal, q.data.since);
+  // `me`: the account signed in on the device now (it may have changed since the bootstrap): the till's "uploader"
+  return actionResponse(res.ok ? { ...res, data: { ...res.data, me } } : res);
 }
