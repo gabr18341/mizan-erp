@@ -954,7 +954,7 @@ isOneToOne: false
     },{
       foreignKeyName: "pos_shift_refund_claims_payment_id_fkey"
       columns: ["payment_id"]
-isOneToOne: false
+isOneToOne: true
       referencedRelation: "document_payments"
       referencedColumns: ["id"]
     }
