@@ -2966,7 +2966,9 @@
       "invoicesDesc": "Every invoice, its status and what is still due.",
       "debtsDesc": "Who owes what and since when — with a WhatsApp reminder.",
       "collectDesc": "Record a customer's payment against the oldest invoices.",
-      "reportsDesc": "Sales by day, branch and item, and item profit."
+      "reportsDesc": "Sales by day, branch and item, and item profit.",
+      "posReview": "POS review",
+      "posReviewDesc": "Documents the server refused and sales waiting for a manager."
     },
     "status": {
       "draft": "Draft",
@@ -3095,7 +3097,9 @@
       "saved": "The invoice is confirmed.",
       "notFound": "We could not find this invoice.",
       "collected": "Collected since",
-      "openUnknown": "You cannot see collections, so the open amount is not shown — ask the accountant."
+      "openUnknown": "You cannot see collections, so the open amount is not shown — ask the accountant.",
+      "review": "This invoice waits for a manager's review (posted from a till).",
+      "openReview": "Open the review"
     },
     "share": {
       "send": "Send on WhatsApp",
@@ -3382,6 +3386,186 @@
       "discountTitle": "Discount approval",
       "creditTitle": "Credit sale approval",
       "none": "No one else in this branch may approve — ask the owner."
+    },
+    "posReview": {
+      "title": "POS review",
+      "intro": "Till documents the server refused, and sales that posted but wait for a manager's decision. Resolve them here so the till's queue moves again.",
+      "tabsLabel": "Views of the issues",
+      "tab": {
+        "rejected": "Rejected",
+        "review": "Needs a decision",
+        "done": "Closed"
+      },
+      "empty": {
+        "rejected": "No rejected documents — everything the tills uploaded was posted.",
+        "review": "No sales wait for a decision.",
+        "done": "No issue has been resolved yet."
+      },
+      "capped": "Only the first {count} issues are shown. Pick a branch to narrow the list.",
+      "col": {
+        "time": "Time",
+        "terminal": "Terminal",
+        "cashier": "Cashier",
+        "uploader": "Uploaded by",
+        "document": "Document",
+        "amount": "Amount",
+        "reason": "Reason",
+        "outcome": "Outcome"
+      },
+      "doc": {
+        "invoice": "Invoice",
+        "shift": "Shift open",
+        "cash_movement": "Drawer movement",
+        "shift_close": "Shift close"
+      },
+      "docNumber": "{doc} {number}",
+      "kind": {
+        "rejected": "Rejected — not posted",
+        "review": "Posted — waits for a decision"
+      },
+      "status": {
+        "open": "Open",
+        "resolved": "Resolved",
+        "discarded": "Closed"
+      },
+      "resolution": {
+        "retry": "Posted again",
+        "discard": "Discarded",
+        "discardReview": "Review closed",
+        "attached": "Joined its shift automatically"
+      },
+      "detail": {
+        "title": "{doc} {number}",
+        "titleNoNumber": "{doc}",
+        "kind": "State",
+        "terminal": "Terminal",
+        "branch": "Branch",
+        "cashier": "Cashier",
+        "uploader": "Uploaded by",
+        "time": "Reached the server",
+        "deviceTime": "Device time",
+        "resolvedBy": "Resolved by",
+        "resolvedAt": "Resolved at",
+        "note": "Written reason",
+        "objection": "What the server objected to",
+        "asSent": "The document as the till sent it",
+        "asSentHint": "Selling prices, discounts and payments as the till recorded them. Cost and profit are not shown here.",
+        "line": "Line {line}: {message}",
+        "lines": "Items",
+        "item": "Item",
+        "unit": "Unit",
+        "qty": "Quantity",
+        "price": "Price",
+        "discount": "Discount",
+        "tax": "Tax",
+        "lineTotal": "Total",
+        "batch": "Batch",
+        "batchAuto": "Automatic",
+        "payments": "Payments",
+        "method": "Method",
+        "amount": "Amount",
+        "currency": "Currency",
+        "reference": "Reference",
+        "totals": "Totals",
+        "subtotal": "Before discount",
+        "discountTotal": "Total discount",
+        "taxTotal": "Total tax",
+        "total": "Total",
+        "invoiceDiscount": "Invoice discount",
+        "change": "Change given",
+        "rate": "Dollar rate used",
+        "customer": "Customer",
+        "noCustomer": "No customer (cash)",
+        "number": "Invoice number",
+        "approver": "Approved on the till by",
+        "shift": "Shift",
+        "shiftOpen": "Open since {time}",
+        "shiftClosed": "Closed {time}",
+        "shiftUnknown": "Its shift has not reached the server yet",
+        "openingCash": "Opening cash",
+        "openedAt": "Opened at",
+        "movementKind": "Movement",
+        "movementIn": "Cash put in the drawer",
+        "movementOut": "Cash taken from the drawer",
+        "movementReason": "Description",
+        "counterAccount": "Counter account",
+        "countedCash": "Counted cash",
+        "expectedCash": "Expected cash on the till",
+        "closedAt": "Closed at",
+        "openInvoice": "Open invoice {number}",
+        "backToBoard": "Back to the review"
+      },
+      "act": {
+        "title": "Decision",
+        "retry": "Try again",
+        "retryHint": "The document is posted again as {uploader} uploaded it, with the same prices, discounts and payments. You may correct only the item, unit, batch, customer or number.",
+        "retryNoEdits": "The document is posted again as {uploader} uploaded it, unchanged.",
+        "editsTitle": "Allowed corrections",
+        "change": "Change the item",
+        "changeOf": "Change the item of line {line}",
+        "undo": "Undo the change",
+        "undoOf": "Undo the change of line {line}",
+        "pickItem": "Pick the right item for line {line}",
+        "pickHint": "Type the name or code, or scan the barcode.",
+        "loading": "Searching…",
+        "noItem": "No item with this name or code.",
+        "unit": "Unit",
+        "batch": "Batch",
+        "batchAuto": "Automatic (earliest expiry first)",
+        "batchOption": "{batch} — expires {expiry}",
+        "batchOptionNoExpiry": "{batch}",
+        "batchUnavailable": "The batches could not be loaded — the server will pick automatically.",
+        "customer": "Customer",
+        "noCustomer": "No customer (cash)",
+        "number": "Invoice number",
+        "changed": "Changed",
+        "retried": "The document was posted again.",
+        "retriedInvoice": "Invoice {number} was posted.",
+        "retriedReview": "It posted, but needs a separate review.",
+        "openReview": "Open the review",
+        "discard": "Discard",
+        "discardTitle": "Discard the document",
+        "discardInvoiceBody": "This invoice will never post: no stock leaves and no entry is made. Careful: the cashier may have taken its money from the customer — check the drawer before discarding.",
+        "discardBody": "This document will not post and is closed for good.",
+        "discardShiftBody": "This shift or its close will not post. What follows it on the till waits until it is resolved.",
+        "discardReason": "Reason for discarding",
+        "discardReasonHint": "Kept in the audit log (up to 400 characters).",
+        "discarded": "The document was discarded.",
+        "close": "Approve and close the review",
+        "closeTitle": "Close the review",
+        "closeBody": "The sale is already posted. Closing the review accepts what it lists ({codes}). The entry and the stock do not change.",
+        "closeNote": "Note (optional)",
+        "closed": "The review was closed.",
+        "cannotClose": "Closing this review needs the right to: {perms}.",
+        "whoCan": "At this branch it can be closed by: {names}.",
+        "noOneCan": "By the roles, nobody at this branch holds all these rights — ask the owner to grant them.",
+        "readOnly": "This issue is no longer open.",
+        "conflictOnly": "The document's id clashes with another document on the server, so it cannot be tried again — it can only be discarded.",
+        "cancel": "Back"
+      },
+      "perm": {
+        "posSyncResolve": "resolve POS issues",
+        "discountApprove": "approve discounts",
+        "creditOverride": "exceed the credit limit",
+        "priceOverride": "change prices"
+      },
+      "errors": {
+        "action": {
+          "invalid": "Unknown action.",
+          "not_retryable": "This issue cannot be tried again — it can only be closed."
+        },
+        "issue_id": {
+          "not_open": "Someone resolved this issue before you — the page was refreshed."
+        },
+        "reason": {
+          "required": "Write why you discard it: the money may have been taken.",
+          "invalid": "The reason is longer than 400 characters."
+        },
+        "payload": {
+          "invalid": "The corrected document does not match the issue.",
+          "edit_not_allowed": "Only the item, unit, batch, customer and number may change."
+        }
+      }
     }
   }
 }

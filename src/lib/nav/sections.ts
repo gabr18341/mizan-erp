@@ -31,6 +31,8 @@ export function salesSections(companyId: string, c: ShellPermissions): NavSectio
     ...s("debts", "debts", "wallet", c.customersView),
     ...s("collect", "collect", "cash", c.receiptPost),
     ...s("reports", "reports", "chart", c.salesPost || c.reports),
+    // the POS sync issues (fix wave 6): rejected device documents and posted sales waiting for a manager (sync_issue_resolve)
+    ...s("posReview", "pos-review", "shield", !!c.posSyncResolve),
   ];
 }
 

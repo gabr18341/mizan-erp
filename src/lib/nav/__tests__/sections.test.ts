@@ -107,3 +107,20 @@ describe("the member's own POS PIN (fix wave 3 round 1, I-3)", () => {
     expect(settingsSections("c", can({})).map((s) => s.key)).not.toContain("posPin");
   });
 });
+
+describe("the POS review board (fix wave 6)", () => {
+  const areas = (on: Partial<ShellPermissions>) => navAreas(shell(on));
+  it("is a Sales section for holders of pos.sync.resolve only, even with no other sales right", () => {
+    const sales = areas({ posSyncResolve: true }).find((a) => a.id === "sales");
+    expect(sales?.sections.map((s) => s.href)).toEqual(["/c/sales/pos-review"]);
+    expect(areas({ salesCreate: true, salesPost: true }).find((a) => a.id === "sales")!.sections.map((s) => s.key)).not.toContain("posReview");
+    expect(areas({ discountApprove: true }).map((a) => a.id)).toEqual(["home"]);
+  });
+  it("marks itself and trails an issue as its details", () => {
+    const a = areas({ posSyncResolve: true });
+    expect(activeNav(a, "/c/sales/pos-review/x1")).toEqual({ area: "sales", section: "posReview" });
+    expect(navTrail(a, "/c/sales/pos-review/x1").map((c) => `${c.label}@${c.href}`)).toEqual([
+      "nav.home@/c", "nav.sales@/c/sales", "sales.hub.posReview@/c/sales/pos-review", "shell.crumbDetails@/c/sales/pos-review/x1",
+    ]);
+  });
+});

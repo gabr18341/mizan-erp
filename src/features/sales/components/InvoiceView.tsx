@@ -14,11 +14,13 @@ import { salesWarningMessage } from "./sales-errors";
 import { ShareActions } from "./ShareActions";
 
 /** One sales invoice after «اعتمد البيع»: figures, items, payments, and the WhatsApp / print / return actions. */
-export async function InvoiceView({ companyId, inv, saved, warnings = [], canReturn }: {
+export async function InvoiceView({ companyId, inv, saved, warnings = [], canReturn, reviewHref }: {
   companyId: string; inv: InvoiceDetail; saved: boolean;
   /** the codes of the post's warnings (NEGATIVE_STOCK, PRICE_RATE_CHANGED…), carried from the form in the address (E4-I3) */
   warnings?: string[];
   canReturn: boolean;
+  /** a till sale's open review on the POS review board (fix wave 6) */
+  reviewHref?: string;
 }) {
   const [t, ts, tm, te, terr] = await Promise.all([getTranslations("sales.invoice"), getTranslations("sales.status"), getTranslations("sales.methods"), getTranslations("sales"), getTranslations("sales.errors")]);
   const cur = inv.currency;
@@ -28,6 +30,7 @@ export async function InvoiceView({ companyId, inv, saved, warnings = [], canRet
       <PageHeader eyebrow={te("eyebrow")} title={t("title", { number: inv.number ?? "—" })}
         actions={<StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge>} />
       {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {reviewHref ? <Alert tone="warning" action={<Button href={reviewHref}>{t("openReview")}</Button>}>{t("review")}</Alert> : null}
       {saved ? [...new Set(warnings.map((w) => salesWarningMessage(terr, w)))].map((text) => <Alert key={text} tone="warning">{text}</Alert>) : null}
       <FactGrid columns={3} items={[
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(inv.date)}</bdi> },
