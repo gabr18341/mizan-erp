@@ -2047,7 +2047,9 @@ as $$
     'rates', private.pos_rates(p_company),
     'taxes', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'name_ar', t.name_ar, 'rate', t.rate, 'is_inclusive', t.is_inclusive, 'is_active', t.is_active)
                                         order by t.name_ar), '[]'::jsonb) from public.taxes t where t.company_id = p_company),
-    'units', (select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'name_ar', u.name_ar, 'name_en', u.name_en, 'is_active', u.is_active) order by u.name_ar), '[]'::jsonb)
+    -- allows_fractions (O22 / R54): the device refuses a fraction of a whole-only unit before the sale (a quantity flag, not a cost)
+    'units', (select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'name_ar', u.name_ar, 'name_en', u.name_en, 'is_active', u.is_active,
+                                                           'allows_fractions', u.allows_fractions) order by u.name_ar), '[]'::jsonb)
                 from public.units u where u.company_id = p_company),
     'price_lists', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'name_ar', l.name_ar, 'name_en', l.name_en, 'is_default', l.is_default) order by l.name_ar), '[]'::jsonb)
                       from public.price_lists l where l.company_id = p_company and l.is_active),

@@ -44,6 +44,15 @@ begin
                  '... only members who can use the POS');
   return next ok(o::text !~* '"[a-z_]*(cost|margin|profit|stock_value|value_base)[a-z_]*"', 'no cost anywhere in the bootstrap');
   return next ok(o ? 'quick_buttons' and o ? 'taxes' and o ? 'units' and o ? 'price_lists', 'quick buttons, taxes, units, price lists');
+  -- the R54 flag of each unit (the device refuses a fraction of a whole-only unit): a whole-only and a fractional unit
+  perform tests.as_postgres();
+  update public.units set allows_fractions = false where id = tests.tr_k(r, 'carton');
+  update public.units set allows_fractions = true where id = tests.tr_k(r, 'piece');
+  o := tests.pos_boot(r, 'cash_u', 't1');
+  return next is((select (x -> 'allows_fractions')::text from jsonb_array_elements(o -> 'units') x where x ->> 'id' = r ->> 'carton'), 'false',
+                 'units carry allows_fractions: false for a whole-only unit');
+  return next is((select (x -> 'allows_fractions')::text from jsonb_array_elements(o -> 'units') x where x ->> 'id' = r ->> 'piece'), 'true',
+                 '... true for a fractional unit');
   perform tests.as_postgres();
   return next ok((select last_seen_at from public.pos_terminals where id = tests.tr_k(r, 't1')) is not null, 'the terminal is seen');
 
@@ -56,7 +65,7 @@ begin
   return next is(tests.inv_err(format($q$select public.pos_bootstrap(%L, %L)$q$, c, tests.tr_k(r, 't2'))) ->> 'code', 'TERMINAL_NOT_ACTIVE',
                  'a pending terminal: TERMINAL_NOT_ACTIVE');
 
-  for k in 2 .. 6 loop perform tests.pos_boot(r, 'cash_u', 't1'); end loop;
+  for k in 3 .. 6 loop perform tests.pos_boot(r, 'cash_u', 't1'); end loop;   -- two bootstraps above
   perform tests.as_user(tests.tr_k(r, 'cash_u'));
   return next is(tests.inv_err(format($q$select public.pos_bootstrap(%L, %L)$q$, c, tests.tr_k(r, 't1'))) ->> 'code', 'RATE_LIMITED',
                  'the 7th bootstrap within the hour: RATE_LIMITED');
