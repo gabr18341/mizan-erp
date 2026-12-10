@@ -35,10 +35,13 @@
   --space-12: 48px;
   --space-16: 64px;
 
+  /* Square edges are the product rule: cards, buttons, inputs, dialogs, banners and tables have no rounded corner. sm/md/lg stay
+     as names so existing rules keep their role, but they are 0 (guarded by src/styles/__tests__/radius.test.ts). --radius-pill is
+     only for shapes whose roundness is the meaning: a status dot, a spinner. */
   --radius-none: 0px;
-  --radius-sm: 2px;
-  --radius-md: 4px;
-  --radius-lg: 8px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
   --radius-pill: 9999px;
 
   --shadow-ring: 0 0 0 1px #0a0f14 inset;

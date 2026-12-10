@@ -304,7 +304,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-tabs__tab:hover { color: var(--ink); }
 .mz-tabs__tab:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 .mz-tabs__tab.is-active { color: var(--ink); font-weight: 700; border-block-end-color: var(--nile-link); }
-.mz-tabs__count { min-width: 22px; padding: 0 6px; border: 1px solid var(--edge); border-radius: 11px; font-size: 12px; text-align: center; color: var(--ink); }
+.mz-tabs__count { min-width: 22px; padding: 0 6px; border: 1px solid var(--edge); border-radius: var(--radius-none); font-size: 12px; text-align: center; color: var(--ink); }
 
 /* Document header: number + status, facts, the steps so far */
 .mz-doc-head { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -748,8 +748,8 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 @keyframes mz-banner-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
 /* ---- Auth pages, redesigned (login, signup, reset, invite, onboarding) ----
-   Phone: one column on paper. From 960px: the form on the start side, the brand on the end side (nile, the thin scale,
-   three lines on what Mizan does, a balanced trial balance). */
+   Phone and tablet: one column on paper. From 960px: the form on the start side, the brand on the end side (the balance
+   illustration on nile, the headline and three plain sentences above it). Square edges throughout. */
 .mz-auth { display: grid; grid-template-columns: minmax(0, 1fr); place-items: stretch; min-height: 100dvh; padding: 0; background: var(--paper); }
 .mz-auth__panel { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; padding: var(--space-4) var(--space-4) var(--space-6); }
 .mz-auth__top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
@@ -780,7 +780,8 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-password__toggle:hover { color: var(--nile); }
 .mz-password__toggle:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 
-/* the brand side */
+/* the brand side: the illustration is the picture, the copy sits in the empty dark space above it. Below 960px the panel is not
+   shown (the form comes first on a phone or tablet), and a display:none box never fetches its background: phones never download it. */
 .mz-auth__brand { display: none; }
 @media (min-width: 960px) {
   .mz-auth { grid-template-columns: minmax(440px, 1fr) minmax(0, 1.1fr); }
@@ -788,61 +789,33 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   .mz-auth .mz-auth__box { justify-content: center; padding-block-start: 0; }
   .mz-auth__logo { height: 52px; }
   .mz-auth__brand {
-    position: sticky; top: 0; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; justify-content: center;
-    gap: var(--space-12); padding: var(--space-16) clamp(40px, 5vw, 88px); color: var(--on-nile);
-    background:
-      radial-gradient(90% 70% at 0% 100%, rgba(127, 179, 184, 0.18), transparent 60%),
-      var(--nile);
+    position: sticky; top: 0; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-start;
+    padding: clamp(48px, 8vh, 88px) clamp(40px, 5vw, 88px); color: var(--on-nile); background: var(--nile);
   }
-  /* a faint ledger grid behind the copy */
+  /* The illustration, anchored to the bottom and sized so the top of the boxes stays under the copy (about 380px of headline and
+     sentences above two thirds of the square): never wider than the panel, never taller than 80% of the screen. Its top and its
+     sides fade into the nile behind it (the picture's own edges are a slightly darker teal), so there is no seam and no scrim
+     over the text. Nile alone shows until it loads, in print, and is all there is under forced colours. */
   .mz-auth__brand::before {
-    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.07;
-    background-image: linear-gradient(var(--on-nile) 1px, transparent 1px), linear-gradient(90deg, var(--on-nile) 1px, transparent 1px);
-    background-size: 48px 48px;
-    mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%);
+    content: ""; position: absolute; inset-block-end: 0; inset-inline: 0; margin-inline: auto; pointer-events: none;
+    width: min(100%, 80dvh, calc((100dvh - 380px) * 1.5)); aspect-ratio: 1;
+    background: url("../assets/auth/mizan-auth-illustration.webp") center / cover no-repeat;
+    mask-image: linear-gradient(to bottom, transparent, #000 24%), linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+    mask-composite: intersect;
   }
-  .mz-auth__scale { position: absolute; inset-block-start: 32px; inset-inline-end: -48px; width: 300px; height: 300px; opacity: 0.14; }
-  .mz-auth__scale-line { fill: none; stroke: var(--gold); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-  .mz-auth__scale-dot { fill: var(--gold); }
-  .mz-auth__scale-beam { transform-box: view-box; transform-origin: 60px 40px; }
-  .mz-auth__copy { position: relative; display: flex; flex-direction: column; gap: var(--space-4); max-width: 480px; }
-  .mz-auth__kicker {
-    margin: 0; align-self: flex-start; padding: 4px 12px; border: 1px solid rgba(255, 255, 255, 0.24); border-radius: var(--radius-pill);
-    color: var(--sand); font-size: 13px; font-weight: 600;
-  }
+  .mz-auth__copy { position: relative; display: flex; flex-direction: column; gap: var(--space-4); max-width: 30rem; }
   .mz-auth__heading {
-    margin: 0; font-family: var(--font-display); font-size: clamp(30px, 2.8vw, 42px); line-height: 1.2; font-weight: 700; text-wrap: balance;
+    margin: 0; font-family: var(--font-display); font-size: clamp(28px, 2.5vw, 38px); line-height: 1.35; font-weight: 700; text-wrap: balance;
   }
-  .mz-auth__lead { margin: 0; color: var(--tint); font-size: 17px; line-height: 1.7; }
-  .mz-auth__points { list-style: none; margin: var(--space-4) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); font-size: 16px; }
-  .mz-auth__points li { display: flex; align-items: center; gap: var(--space-3); }
-  .mz-auth__tick {
-    flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--radius-pill);
-    background: rgba(198, 96, 31, 0.2); color: var(--sand);
-  }
-  .mz-auth__ledger {
-    position: relative; margin: 0; max-width: 380px; padding: var(--space-4) var(--space-6); border-radius: var(--radius-lg);
-    background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: 0 24px 48px -16px rgba(0, 0, 0, 0.35); backdrop-filter: blur(6px);
-  }
-  .mz-auth__ledger-head {
-    display: flex; align-items: center; justify-content: space-between; padding-block-end: var(--space-3); margin-block-end: var(--space-2);
-    border-block-end: 1px solid rgba(255, 255, 255, 0.14); font-size: 14px; font-weight: 600; color: var(--tint);
-  }
-  .mz-auth__ledger-ok {
-    display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: var(--radius-pill);
-    background: rgba(127, 179, 184, 0.2); color: var(--on-nile); font-size: 12px;
-  }
-  .mz-auth__ledger-row { display: flex; justify-content: space-between; padding-block: var(--space-2); font-size: 15px; color: var(--tint); }
-  .mz-auth__ledger-row bdi { font-family: var(--font-mono); color: var(--on-nile); font-variant-numeric: tabular-nums; }
+  .mz-auth__lead { margin: 0; color: var(--tint); font-size: 17px; line-height: 1.8; text-wrap: pretty; }
+  .mz-auth__points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); color: var(--tint); font-size: 16px; line-height: 1.8; }
 }
-@media (min-width: 960px) and (prefers-reduced-motion: no-preference) {
-  .mz-auth__scale-beam { animation: mz-auth-sway 9s ease-in-out infinite alternate; }
-  .mz-auth__copy, .mz-auth__ledger { animation: mz-auth-rise 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-  .mz-auth__ledger { animation-delay: 150ms; }
+/* forced colours: the system draws the panel; no picture under the system's text colours */
+@media (min-width: 960px) and (forced-colors: active) {
+  .mz-auth__brand { background: Canvas; color: CanvasText; }
+  .mz-auth__brand::before { content: none; }
+  .mz-auth__lead, .mz-auth__points { color: CanvasText; }
 }
-@keyframes mz-auth-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
-@keyframes mz-auth-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 /* the auth pages' wait: the scale in the middle of the form column */
 .mz-auth__box > .mz-balance { margin-block: auto; padding-block: var(--space-12); }
 
