@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { carryReturn } from "@/lib/nav/return-path";
+import { carryReturn } from "@/lib/nav/carry-return";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";

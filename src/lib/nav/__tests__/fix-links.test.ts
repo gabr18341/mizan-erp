@@ -171,3 +171,12 @@ describe("who may follow the link (the shell's flags; the page and the RPC decid
     expect(canFix({ can: { salesPost: true, salesCreate: true } }, "newSale")).toBe(true);
   });
 });
+
+describe("the way back survives a page that moves on (review N3 I-3)", () => {
+  it("a new voucher's own page keeps the return of the page that was opened", async () => {
+    const { carryReturn } = await import("../carry-return");
+    expect(carryReturn("/c1/inventory/receipt-vouchers/v1?branch=b", "?branch=b&return=%2Fc1%2Fsales%2Fnew%3Fdraft%3Dd"))
+      .toBe("/c1/inventory/receipt-vouchers/v1?branch=b&return=%2Fc1%2Fsales%2Fnew%3Fdraft%3Dd");
+    expect(carryReturn("/c1/inventory/counts/k1", "")).toBe("/c1/inventory/counts/k1");
+  });
+});

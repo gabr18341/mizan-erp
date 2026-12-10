@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { carryReturn } from "@/lib/nav/return-path";
+import { carryReturn } from "@/lib/nav/carry-return";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { hasEdits } from "@/components/ui/leave-guard-model";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
