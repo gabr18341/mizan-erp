@@ -18,6 +18,13 @@ begin
   perform public.member_set_pin(c, '1357');
   perform tests.set_claims(tests.n5p_k(r, 'o'));
   return next is(public.member_clear_pin(c, tests.n5p_k(r, 'bm_m')) ->> 'had_pin', 'true', 'another member''s PIN is still cleared');
+  -- fix round 1 (parity): nor his own POS PIN
+  perform tests.set_claims(tests.n5p_k(r, 'o'));
+  perform public.pos_pin_set(c, '9753');
+  e := tests.n5p_err(format($q$select public.member_clear_pos_pin(%L, %L)$q$, c, r ->> 'o_m'));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"member_id","code":"self"}]'::jsonb, 'nor his own POS PIN (member_clear_pos_pin member_id/self)');
+  perform tests.as_postgres();
+  return next ok((select pos_pin_hash from public.company_members where id = tests.n5p_k(r, 'o_m')) is not null, '... it is kept');
   -- a revoked terminal of a branch made inactive
   perform tests.set_claims(tests.n5p_k(r, 'cs'));
   t := public.terminal_register(c, b1, 'fp-n605', 'جهاز');

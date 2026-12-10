@@ -16,21 +16,39 @@
 --     released rule (it posts on the uploader with a SHIFT_UNKNOWN review).
 --  B. The minimum-of-both path of the engine (private.sales_invoice_post_core, pos_invoice_apply's price override) is not redefined: with A the
 --     named cashier IS the uploader, so "the minimum of both" is that one member's rights; the code path is unreachable with two members.
+--     The comments of 20270112000006 that describe ruling A (the pos_shift_apply / pos_invoice_apply / sales_invoice_post_core / sync_issue_resolve
+--     headers: "may differ from the signed-in uploader", "minimum of both") are superseded by this file; that migration is frozen.
 --     A supervisor's offline approval (approver_member_id <> cashier, POS PIN) is unchanged: device-approved => always a review issue.
 --  C. pos_shift_apply (latest body 20270112000006): a shift that arrives late adopts only the SHIFT_UNKNOWN sales and drawer movements of ITS
 --     cashier; another member's document never joins this cashier's drawer (it stays on its member with its review open).
 --  D. pos_shift_close (online; latest body 20270112000006): the shift's own cashier closes it; another member needs pos.sync.resolve at the branch
---     (a supervisor closing a shift its cashier left open: closed_by and the audit name him); anyone else = CASHIER_NOT_UPLOADER {field:'shift_id'}.
+--     (owner ruling: a supervisor closing a shift its cashier left open; closed_by_member_id and the audit name him, the over / short stays on the
+--     shift, whose cashier held the drawer); anyone else = CASHIER_NOT_UPLOADER {field:'shift_id'}. A device close by a supervisor of a colleague's
+--     shift is refused (A): the supervisor closes it online.
 --  E. sync_issue_resolve (latest body 20270113000002): a CASHIER_NOT_UPLOADER issue is not retryable (action/not_retryable; the retry would be
 --     judged as the same uploader and the cashier is not editable), and its discard needs a reason (reason/required) for every document kind: the
 --     money, if any was taken, is then entered by the manager as a normal back-office sale or voucher.
---  F. pos_doc_sync (latest body 20270112000006): a CASHIER_NOT_UPLOADER issue raised by another uploader's copy of a document (same client uuid;
---     for a close: the shift id) no longer answers 'rejected' / 'discarded' for the true cashier's own upload of it: his document is applied.
+--  F. pos_doc_sync (latest body 20270112000006), for a SHIFT CLOSE only (its key is the shift id, which a colleague on the same device knows): an
+--     OPEN CASHIER_NOT_UPLOADER issue raised by another uploader's close of this shift no longer answers 'rejected' for the shift cashier's own close:
+--     his close is applied, and when it posts the colleague's issue is closed in the same transaction (status 'resolved', NEW resolution
+--     'superseded', resolved_by = the uploader, a note naming the shift; audit event 'sync_issue_superseded'), so no resolver acts on it. A closed
+--     shift cannot be closed twice. The online pos_shift_close (D) supersedes such an issue the same way. Every other document kind, and a
+--     DISCARDED issue of any kind, keeps the released answer: a discarded document stays discarded for good (its client uuid never posts), so a
+--     sale the manager re-entered in the back office is never booked twice. sync_issues.resolution accepts 'superseded' (rejected issues only).
+--  G. Order: a sale, a drawer movement or a close that names a shift the server does not know yet takes the terminal row lock (the lock under which
+--     pos_shift_apply opens a shift) and reads the shift again, so a shift committed meanwhile by another member is seen and the document refused,
+--     never posted into that member's drawer.
 -- Documents already queued on devices when this ships: the released till (58afc84) signs cashiers in by POS PIN and sends that member as
 -- cashier_member_id. A queued document of a PIN-switched cashier uploaded under another member's session is now rejected CASHIER_NOT_UPLOADER (before:
 -- posted under the named cashier with the minimum privileges); one uploaded by its own cashier posts exactly as before.
 -- Same signatures, security definer, search_path and grants; changes marked "N6".
 set local lock_timeout = '5s';
+
+-- ================================================================ sync_issues.resolution (F): + 'superseded', for a rejected issue only
+alter table public.sync_issues drop constraint sync_issues_resolution_check;
+alter table public.sync_issues add constraint sync_issues_resolution_check
+  check (resolution in ('retry', 'discard', 'attached', 'reviewed', 'superseded'));
+alter table public.sync_issues add constraint sync_issues_superseded_ck check (kind = 'rejected' or resolution is distinct from 'superseded');
 
 -- ================================================================ private.pos_doc_apply (latest earlier body: 20270113000002)
 -- Same dispatch and the N5 NEGATIVE_STOCK_SOLD step; N6: the cashier check (A) first.
@@ -64,6 +82,11 @@ begin
     v_sid := private.pos_uuid(p_doc -> 'shift_client_uuid');
     if v_sid is not null then
       select s.cashier_member_id into v_owner from public.pos_shifts s where s.company_id = p_company and s.id = v_sid and s.terminal_id = p_term.id;
+      if v_owner is null then
+        -- (G) not known yet: wait for any shift being opened on this terminal (pos_shift_apply holds this row lock) and read again
+        perform 1 from public.pos_terminals t where t.company_id = p_company and t.id = p_term.id for update;
+        select s.cashier_member_id into v_owner from public.pos_shifts s where s.company_id = p_company and s.id = v_sid and s.terminal_id = p_term.id;
+      end if;
       if v_owner is not null and v_owner is distinct from p_uploader then
         raise exception using errcode = 'P0001', message = 'CASHIER_NOT_UPLOADER',
           detail = jsonb_build_object('field', 'shift_client_uuid', 'member_id', v_owner, 'uploader_member_id', p_uploader)::text;
@@ -108,10 +131,10 @@ end $$;
 revoke execute on function private.pos_doc_apply(uuid, public.pos_terminals, text, jsonb, uuid, uuid, uuid) from public, anon, authenticated;
 
 -- ================================================================ private.pos_doc_sync (latest earlier body: 20270112000006)
--- Same locks, duplicate / earlier-rejection answers, subtransaction and issue; N6 (F): an open or discarded CASHIER_NOT_UPLOADER issue that ANOTHER
--- member's upload created for the same client uuid does not answer for this uploader's document (it is applied); without this a colleague could block
--- a cashier's own close for good by sending a close of his shift first. If this uploader's document fails too, the result carries its own code and the
--- earlier issue's id (one rejected issue per document).
+-- Same locks, duplicate / earlier-rejection answers, subtransaction and issue; N6 (F): for a shift close only, an OPEN CASHIER_NOT_UPLOADER issue
+-- that ANOTHER member's upload created for the same shift does not answer for this uploader's close (it is applied, and superseded when it posts);
+-- without this a colleague could block a cashier's own close by sending a close of his shift first. If this close fails too, the result carries its
+-- own code and the earlier issue's id (one rejected issue per document and kind).
 create or replace function private.pos_doc_sync(p_company uuid, p_term public.pos_terminals, p_type text, p_doc jsonb, p_batch uuid, p_uploader uuid)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -129,6 +152,8 @@ declare
   v_code text;
   v_detail jsonb;
   v_issue uuid;
+  v_stale uuid;     -- N6 (F): the colleague's open CASHIER_NOT_UPLOADER close this close supersedes
+  v_r jsonb;
 begin
   if v_cu is not null then
     perform pg_advisory_xact_lock(hashtextextended('pos:' || p_company::text || ':' || v_cu::text, 0));
@@ -150,10 +175,10 @@ begin
     if v_id is null then
       select * into v_iss from public.sync_issues i
        where i.company_id = p_company and i.doc_type = p_type and i.client_uuid = v_cu and i.kind = 'rejected';
-      -- N6 (O41): a CASHIER_NOT_UPLOADER rejection of ANOTHER uploader (a colleague who sent a document of this cashier, e.g. the close of his shift,
-      -- whose key is the shift id) never stands in for this uploader's own document: it is applied (the earlier issue stays for a resolver)
-      if found and v_iss.error_code = 'CASHIER_NOT_UPLOADER' and v_iss.uploader_member_id is distinct from p_uploader then
-        v_iss := null;
+      -- N6 (F): a colleague's OPEN CASHIER_NOT_UPLOADER close of this shift never stands in for this uploader's own close: it is applied
+      if found and p_type = 'shift_close' and v_iss.status = 'open' and v_iss.error_code = 'CASHIER_NOT_UPLOADER'
+         and v_iss.uploader_member_id is distinct from p_uploader then
+        v_stale := v_iss.id;
       elsif found and v_iss.status = 'open' then
         return jsonb_build_object('client_uuid', v_cu, 'status', 'rejected', 'issue_id', v_iss.id, 'error_code', v_iss.error_code);
       elsif found and v_iss.status = 'discarded' then
@@ -166,7 +191,17 @@ begin
     if v_id is not null then
       raise exception using errcode = 'P0001', message = 'CLIENT_UUID_CONFLICT';
     end if;
-    return private.pos_doc_apply(p_company, p_term, p_type, p_doc, p_batch, p_uploader);
+    v_r := private.pos_doc_apply(p_company, p_term, p_type, p_doc, p_batch, p_uploader);
+    if v_stale is not null then
+      -- N6 (F): the shift is closed by its cashier; the colleague's refused close of it needs no decision any more
+      update public.sync_issues i
+         set status = 'resolved', resolution = 'superseded', resolved_at = clock_timestamp(), resolved_by_member_id = p_uploader,
+             resolution_note = 'superseded: shift ' || v_cu::text || ' closed by its cashier'
+       where i.company_id = p_company and i.id = v_stale and i.status = 'open';
+      perform private.audit_event(p_company, 'sync_issue_superseded', 'sync_issues', v_stale, p_term.code,
+        jsonb_build_object('client_uuid', v_cu, 'doc_type', p_type, 'by_uploader_member_id', p_uploader, 'online', false));
+    end if;
+    return v_r;
   exception when others then
     get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text, v_det = pg_exception_detail, v_con = constraint_name;
     if v_state like '40%' or v_state in ('55P03', '57014', '53100', '53200', '53300') then
@@ -244,7 +279,7 @@ begin
                where i.company_id = p_company and i.terminal_id = p_term.id and i.pos_shift_client_uuid = v_id and i.shift_id is null
                  and i.cashier_member_id = v_cashier returning i.id)
   select count(*)::int, coalesce(array_agg(u.id), '{}') into v_ni, v_docs from u;
-  -- round 2 (r-m2): matched by THIS terminal; the movement becomes the shift cashier's
+  -- round 2 (r-m2): matched by THIS terminal; N6: only the cashier's own movements, so member_id is already his
   with u as (update public.pos_cash_movements m set shift_id = v_id, member_id = v_cashier
                where m.company_id = p_company and m.terminal_id = p_term.id and m.shift_client_uuid = v_id and m.shift_id is null
                  and m.member_id = v_cashier returning m.id)
@@ -281,6 +316,7 @@ declare
   v_member uuid;
   v_s public.pos_shifts%rowtype;
   v_r jsonb;
+  v_x uuid;
 begin
   v_member := private.authorize(p_company_id, 'pos.use');
   select * into v_s from public.pos_shifts s where s.company_id = p_company_id and s.id = p_shift_id;
@@ -289,12 +325,25 @@ begin
   end if;
   perform private.authorize(p_company_id, 'pos.use', v_s.branch_id);
   -- N6 (O41): the shift's own cashier closes it; another member only with pos.sync.resolve at the branch (a supervisor closing a shift its cashier
-  -- left open; the closer is closed_by and in the audit event). A colleague never closes it, so a shortage is never counted in a colleague's name.
+  -- left open; the closer is closed_by_member_id and in the audit event; the difference stays on the shift, whose cashier held the drawer). A plain
+  -- colleague never closes it.
   if v_s.cashier_member_id is distinct from v_member and not private.pos_member_grants(p_company_id, v_member, v_s.branch_id, 'pos.sync.resolve') then
     raise exception using errcode = 'P0001', message = 'CASHIER_NOT_UPLOADER',
       detail = jsonb_build_object('field', 'shift_id', 'member_id', v_s.cashier_member_id, 'uploader_member_id', v_member)::text;
   end if;
   v_r := private.pos_shift_close_apply(p_company_id, p_shift_id, p_counted_cash, now(), v_member, null);
+  -- N6 (F): a colleague's refused device close of this shift is superseded by this close
+  for v_x in
+    update public.sync_issues i
+       set status = 'resolved', resolution = 'superseded', resolved_at = clock_timestamp(), resolved_by_member_id = v_member,
+           resolution_note = 'superseded: shift ' || p_shift_id::text || ' closed online'
+     where i.company_id = p_company_id and i.doc_type = 'shift_close' and i.client_uuid = p_shift_id and i.kind = 'rejected' and i.status = 'open'
+       and i.error_code = 'CASHIER_NOT_UPLOADER'
+    returning i.id
+  loop
+    perform private.audit_event(p_company_id, 'sync_issue_superseded', 'sync_issues', v_x, null,
+      jsonb_build_object('client_uuid', p_shift_id, 'doc_type', 'shift_close', 'by_uploader_member_id', v_member, 'online', true));
+  end loop;
   perform private.audit_event(p_company_id, 'pos_shift_close', 'pos_shifts', p_shift_id, null,
     jsonb_build_object('cashier_member_id', v_s.cashier_member_id, 'uploader_member_id', v_member, 'online', true,
                        'expected_cash', v_r -> 'expected_cash', 'counted_cash', p_counted_cash, 'refund_cash', v_r -> 'refund_cash'));

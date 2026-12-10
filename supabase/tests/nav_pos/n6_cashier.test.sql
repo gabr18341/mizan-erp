@@ -58,8 +58,11 @@ begin
   return next is(tests.pos_st(o) || ':' || trim_scale((o -> 'results' -> 0 ->> 'difference')::numeric), 'posted:0',
                  'the cashier closes his own shift exactly: the colleague''s refused close of it does not block his own (F)');
   perform tests.as_postgres();
-  return next is((select status from public.sync_issues where client_uuid = (s ->> 'client_uuid')::uuid and doc_type = 'shift_close'), 'open',
-                 '... the colleague''s rejected close stays for a resolver');
+  return next is((select status || ':' || resolution || ':' || resolved_by_member_id::text from public.sync_issues
+                   where client_uuid = (s ->> 'client_uuid')::uuid and doc_type = 'shift_close'), 'resolved:superseded:' || (r ->> 'cash_m'),
+                 '... the colleague''s rejected close is superseded in the same transaction (no resolver acts on it)');
+  return next ok(exists (select 1 from audit.log where company_id = c and action = 'sync_issue_superseded'
+                           and new_data ->> 'client_uuid' = s ->> 'client_uuid' and (new_data ->> 'online')::boolean = false), '... audited');
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('shift_close', tests.pos_close(s, 2700)));
   return next is(tests.pos_st(o), 'duplicate', '... and his close sent again is a duplicate');
   -- existing reviews unchanged: a supervisor's offline approval (approver <> cashier) is always a review
@@ -183,4 +186,45 @@ begin
   v_sid := (public.pos_shift_open(c, tests.tr_k(r, 't1'), 0) ->> 'id')::uuid;
   perform tests.as_user(tests.tr_k(r, 'cash_u'));
   return next is(public.pos_shift_close(c, v_sid, 0) ->> 'status', 'closed', 'the cashier closes his own shift online');
+end $$;
+
+-- ------------------------------------------------------------------ n6_09 rule F (fix round 1): close only, open only; a discard is final
+create or replace function tests.test_n6_09_discard_is_final()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('n609@x.test'); c uuid := tests.tr_k(r, 'company'); i jsonb; s jsonb; s2 jsonb; o jsonb; v_iss uuid; v_sid uuid;
+begin
+  -- an invoice of A uploaded by B: rejected; the manager discards it and re-enters the sale in the back office; A's own upload later: discarded, no posting
+  i := tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 800)), 800);
+  v_iss := (tests.pos_sync(r, 'mgr_u', 't1', tests.pos_seq('invoice', i)) -> 'results' -> 0 ->> 'issue_id')::uuid;
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.sync_issue_resolve(c, v_iss, 'discard', null, 'أُدخل البيع من المكتب');
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  return next is(tests.pos_st(o), 'discarded', 'the cashier''s own upload of a discarded invoice answers discarded');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.sales_invoices where id = (i ->> 'client_uuid')::uuid), 0, '... it is never booked a second time');
+  -- a shift of A uploaded by B, still open: A's own upload of it is still answered by that issue (rule F is for a close only)
+  s := tests.pos_shift(r, 't1', 0);
+  perform tests.pos_sync(r, 'mgr_u', 't1', tests.pos_seq('shift', s));
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('shift', s));
+  return next is(tests.n6p_r(o), 'rejected:CASHIER_NOT_UPLOADER:', 'a shift: the open rejected issue still answers (no override outside a close)');
+  -- a close of A's shift by B, discarded: A's own device close answers discarded (final); A closes online instead
+  s2 := tests.pos_shift(r, 't2', 100);
+  perform tests.pos_sync(r, 'cash_u', 't2', tests.pos_seq('shift', s2));
+  v_iss := (tests.pos_sync(r, 'mgr_u', 't2', tests.pos_seq('shift_close', tests.pos_close(s2, 0))) -> 'results' -> 0 ->> 'issue_id')::uuid;
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.sync_issue_resolve(c, v_iss, 'discard', null, 'إقفال باسم زميل');
+  o := tests.pos_sync(r, 'cash_u', 't2', tests.pos_seq('shift_close', tests.pos_close(s2, 100)));
+  return next is(tests.pos_st(o), 'discarded', 'a DISCARDED colleague close stays final for the device close too');
+  perform tests.as_user(tests.tr_k(r, 'cash_u'));
+  return next is(public.pos_shift_close(c, (s2 ->> 'client_uuid')::uuid, 100) ->> 'status', 'closed', '... the cashier closes it online');
+  -- an OPEN colleague close is superseded by the online close as well
+  perform tests.as_user(tests.tr_k(r, 'cash_u'));
+  v_sid := (public.pos_shift_open(c, tests.tr_k(r, 't2'), 0) ->> 'id')::uuid;
+  v_iss := (tests.pos_sync(r, 'mgr_u', 't2', tests.pos_seq('shift_close', jsonb_build_object('shift_client_uuid', v_sid, 'closed_at', now(), 'counted_cash', 0)))
+            -> 'results' -> 0 ->> 'issue_id')::uuid;
+  perform tests.as_user(tests.tr_k(r, 'cash_u'));
+  perform public.pos_shift_close(c, v_sid, 0);
+  perform tests.as_postgres();
+  return next is((select status || ':' || resolution from public.sync_issues where id = v_iss), 'resolved:superseded', 'an online close supersedes the colleague''s open close');
 end $$;
