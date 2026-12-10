@@ -3,6 +3,7 @@ import { createServerClient } from "@/lib/supabase/server";
 import { ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import { ISSUE_LIST_CAP, docFigures, issueCodes, resolveError } from "@/lib/pos/sync-issues";
+import type { ResolveAction } from "@/lib/pos/sync-issues";
 import type { Json } from "@/types/database";
 import type { IssueCounts, IssueDetail, IssueDocType, IssueKind, IssueNames, IssuePerson, IssueResolution, IssueRow, IssueStatus, IssueTab } from "@/types/pos-review";
 
@@ -74,11 +75,18 @@ export const posReviewRepo = {
   },
 
   /** One view of the board: open rejected (oldest first: they hold a till's queue), open reviews (oldest first), or closed (latest first). */
-  async list(companyId: string, tab: IssueTab, branchId: string | null): Promise<IssueRow[]> {
+  async list(companyId: string, tab: IssueTab, branchId: string | null, before: string | null = null): Promise<IssueRow[]> {
     const db = await createServerClient();
     let q = db.from("sync_issues").select(ISSUE_COLUMNS).eq("company_id", companyId);
     if (branchId) q = q.eq("branch_id", branchId);
-    q = tab === "done" ? q.neq("status", "open").order("resolved_at", { ascending: false }) : q.eq("status", "open").eq("kind", tab).order("created_at", { ascending: true });
+    if (tab === "done") {
+      // keyset paging of the closed history (round 1, m2): the next page starts before the last row's resolution time
+      q = q.neq("status", "open");
+      if (before) q = q.lt("resolved_at", before);
+      q = q.order("resolved_at", { ascending: false }).order("id", { ascending: false });
+    } else {
+      q = q.eq("status", "open").eq("kind", tab).order("created_at", { ascending: true });
+    }
     const { data, error } = await q.limit(ISSUE_LIST_CAP);
     if (error) readFailed("sync_issues", error);
     const records = (data ?? []) as IssueRecord[];
@@ -189,7 +197,7 @@ export const posReviewRepo = {
   },
 
   /** sync_issue_resolve with the user's session (the RPC authorizes, audits and decides). Errors: resolveError. */
-  async resolve(companyId: string, issueId: string, action: "retry" | "discard", payload: Json | null, reason: string | null): Promise<ActionResult<Json>> {
+  async resolve(companyId: string, issueId: string, action: ResolveAction, payload: Json | null, reason: string | null): Promise<ActionResult<Json>> {
     const db = await createServerClient();
     const { data, error, status } = await db.rpc("sync_issue_resolve", {
       p_company_id: companyId, p_issue_id: issueId, p_action: action,

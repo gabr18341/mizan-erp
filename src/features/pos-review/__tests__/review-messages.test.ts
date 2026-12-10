@@ -3,7 +3,7 @@ import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
 import { fail, ok } from "@/lib/actions/result";
 import { REJECT_CODES, REVIEW_CODES } from "@/pos/protocol";
-import { codeText, heldPermissions, isNotOpen, objectionSentences, personText, resolveMessage } from "../components/review-messages";
+import { codeText, deviceNumber, heldPermissions, isNotOpen, objectionSentences, outcomeKey, outcomeTone, personText, resolveMessage } from "../components/review-messages";
 
 // A translator over the real catalog (next-intl's `has` + ICU-less interpolation is enough for these sentences).
 function tr(messages: unknown, ns: string) {
@@ -41,7 +41,7 @@ for (const [lang, m] of [["ar", ar], ["en", en]] as const) {
 
     it("maps every answer sync_issue_resolve can give to a sentence", () => {
       const field = (f: string, c: string) => resolveMessage(t, te, tc, fail("VALIDATION_FAILED", { errors: [{ field: f, code: c }] }));
-      for (const [f, c] of [["action", "invalid"], ["action", "not_retryable"], ["issue_id", "not_open"], ["reason", "required"], ["reason", "invalid"], ["payload", "invalid"], ["payload", "edit_not_allowed"]]) {
+      for (const [f, c] of [["action", "invalid"], ["action", "not_retryable"], ["action", "not_discardable"], ["action", "not_applicable"], ["issue_id", "not_open"], ["reason", "required"], ["reason", "invalid"], ["payload", "invalid"], ["payload", "edit_not_allowed"]]) {
         expect(field(f, c)).toBe(t(`errors.${f}.${c}`));
       }
       for (const code of ["NOT_FOUND", "INSUFFICIENT_PERMISSION", "BRANCH_OUT_OF_SCOPE", "NOT_A_MEMBER", "NOT_AUTHENTICATED", "SUBSCRIPTION_READ_ONLY",
@@ -55,6 +55,11 @@ for (const [lang, m] of [["ar", ar], ["en", en]] as const) {
       expect(resolveMessage(t, te, tc, ok({}))).toBeNull();
     });
 
+    it("every resolution has its own label (round 1, I-1)", () => {
+      for (const r of ["retry", "discard", "reviewed", "attached"]) expect(t(outcomeKey({ resolution: r, status: "resolved" }))).toBe(t(`resolution.${r}`));
+      expect(t(outcomeKey({ resolution: null, status: "open" }))).toBe(t("status.open"));
+    });
+
     it("names people by e-mail, else role", () => {
       expect(personText({ m1: { email: "a@x.sd", role: "owner" }, m2: { email: null, role: "branch_manager" } }, "m2", roles)).toBe(roles("branch_manager"));
       expect(personText({}, "m9", roles)).toBe("—");
@@ -63,6 +68,27 @@ for (const [lang, m] of [["ar", ar], ["en", en]] as const) {
 }
 
 describe("helpers", () => {
+  it("an approved review is never painted as cancelled; only a discarded rejected document is (round 1, I-1)", () => {
+    expect(outcomeTone({ resolution: "reviewed", status: "resolved" })).toBe("posted");
+    expect(outcomeTone({ resolution: "attached", status: "resolved" })).toBe("posted");
+    expect(outcomeTone({ resolution: "retry", status: "resolved" })).toBe("posted");
+    expect(outcomeTone({ resolution: "discard", status: "discarded" })).toBe("cancelled");
+    expect(outcomeTone({ resolution: null, status: "open" })).toBe("draft");
+  });
+  it("a device amount that is not a clean number is kept raw, never 0, never rounded (round 1, I-2)", () => {
+    expect(deviceNumber("5000")).toEqual({ kind: "ok", value: "5000" });
+    expect(deviceNumber("10.5")).toEqual({ kind: "ok", value: "10.5" });
+    expect(deviceNumber(2500)).toEqual({ kind: "ok", value: "2500" });
+    expect(deviceNumber("5000O")).toEqual({ kind: "raw", raw: "5000O" });
+    expect(deviceNumber("1,500")).toEqual({ kind: "raw", raw: "1,500" });
+    expect(deviceNumber(" ")).toEqual({ kind: "raw", raw: " " });
+    expect(deviceNumber("10.005")).toEqual({ kind: "raw", raw: "10.005" });
+    expect(deviceNumber("1.125", 3)).toEqual({ kind: "ok", value: "1.125" });
+    expect(deviceNumber({ a: 1 })).toEqual({ kind: "raw", raw: '{"a":1}' });
+    expect(deviceNumber(Number.NaN)).toEqual({ kind: "raw", raw: "NaN" });
+    expect(deviceNumber(null)).toEqual({ kind: "none" });
+    expect(deviceNumber("")).toEqual({ kind: "none" });
+  });
   it("knows an issue someone else closed meanwhile", () => {
     expect(isNotOpen(fail("VALIDATION_FAILED", { errors: [{ field: "issue_id", code: "not_open" }] }))).toBe(true);
     expect(isNotOpen(fail("NOT_FOUND"))).toBe(false);

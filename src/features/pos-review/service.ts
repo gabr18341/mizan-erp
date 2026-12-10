@@ -2,7 +2,7 @@ import "server-only";
 import { fail } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import { editsAreEmpty, retryPayload } from "@/lib/pos/sync-issues";
-import type { RetryEdits } from "@/lib/pos/sync-issues";
+import type { ResolveAction, RetryEdits } from "@/lib/pos/sync-issues";
 import type { Json } from "@/types/database";
 import type { IssueDetail, IssueNames, IssueTab } from "@/types/pos-review";
 import { salesRepo } from "@/features/sales/repository";
@@ -10,7 +10,7 @@ import { posReviewRepo } from "./repository";
 import type { PosReviewRepo } from "./repository";
 
 export type ResolveInput = {
-  companyId: string; issueId: string; action: "retry" | "discard"; reason?: string;
+  companyId: string; issueId: string; action: ResolveAction; reason?: string;
   edits?: { customerId?: string | null; number?: string; lines?: { index: number; itemId: string; itemUnitId: string; batchId: string | null }[] };
 };
 
@@ -29,7 +29,7 @@ export function namedIds(payload: Record<string, unknown>): { items: string[]; c
 export function makePosReviewService(repo: PosReviewRepo, sales: Pick<typeof salesRepo, "customers" | "warehouses"> = salesRepo) {
   return {
     currentUserId: () => repo.currentUserId(),
-    list: (companyId: string, tab: IssueTab, branchId: string | null) => repo.list(companyId, tab, branchId),
+    list: (companyId: string, tab: IssueTab, branchId: string | null, before: string | null = null) => repo.list(companyId, tab, branchId, before),
     counts: repo.counts,
     people: repo.people,
     openReviewOf: repo.openReviewOf,
@@ -69,7 +69,9 @@ export function makePosReviewService(repo: PosReviewRepo, sales: Pick<typeof sal
         };
         if (!editsAreEmpty(issue.devicePayload, edits)) payload = retryPayload(issue.devicePayload, edits) as Json;
       }
-      return repo.resolve(i.companyId, i.issueId, i.action, payload, i.reason?.trim() || null);
+      // the reason (a discard) or the note (an accept) only: a retry never carries a text typed for another action (round 1, m1)
+      const reason = i.action === "retry" ? null : i.reason?.trim() || null;
+      return repo.resolve(i.companyId, i.issueId, i.action, payload, reason);
     },
   };
 }

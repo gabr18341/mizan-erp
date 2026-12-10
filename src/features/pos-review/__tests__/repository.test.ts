@@ -10,7 +10,7 @@ const db = vi.hoisted(() => ({
 
 function builder(table: string) {
   const b: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "neq", "in", "order", "limit"]) b[m] = (...args: unknown[]) => { db.filters.push({ table, op: m, args }); return b; };
+  for (const m of ["select", "eq", "neq", "lt", "in", "order", "limit"]) b[m] = (...args: unknown[]) => { db.filters.push({ table, op: m, args }); return b; };
   const result = (): Result => ({ data: db.tables[table] ?? [], error: null, count: Array.isArray(db.tables[table]) ? (db.tables[table] as unknown[]).length : 0 });
   b.maybeSingle = () => Promise.resolve({ ...result(), data: (result().data as unknown[])[0] ?? null });
   b.then = (ok: (r: Result) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve(result()).then(ok, bad);

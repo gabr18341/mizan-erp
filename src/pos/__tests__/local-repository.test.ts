@@ -99,6 +99,37 @@ describe("round 1 m6/m8: the issues a delta brings", () => {
     expect((await db.outbox.get(inv.client_uuid))?.reviewCodes).toBeUndefined();
   });
 
+  it("fix wave 6 round 1: an accepted review shows as reviewed ('reviewed'), a shift's arrival as attached; without the key, as reviewed", async () => {
+    const db = await freshDb();
+    const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW });
+    await pos.openShift("0");
+    const ids: string[] = [];
+    for (let k = 0; k < 3; k++) {
+      await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);
+      const inv = await pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }]);
+      await db.outbox.update(inv.client_uuid, { status: "synced", issueId: `r${k}`, reviewCodes: ["DISCOUNT_UNAPPROVED"] });
+      ids.push(inv.client_uuid);
+    }
+    const review = (k: number, resolution?: "reviewed" | "attached") => ({ issue_id: `r${k}`, client_uuid: ids[k], doc_type: "invoice" as const, kind: "review" as const,
+      status: "resolved" as const, invoice_id: ids[k], invoice_number: null, ...(resolution ? { resolution } : {}) });
+    await saveDelta(db, delta({ issues: [review(0, "reviewed"), review(1, "attached"), review(2)] }));
+    expect(await db.outbox.get(ids[0])).toMatchObject({ status: "synced", reviewOutcome: "reviewed" });
+    expect((await db.outbox.get(ids[0]))?.reviewCodes).toBeUndefined();
+    expect(await db.outbox.get(ids[1])).toMatchObject({ reviewOutcome: "attached" });
+    expect(await db.outbox.get(ids[2])).toMatchObject({ reviewOutcome: "reviewed" });
+  });
+
+  it("fix wave 6 round 1: a refused document follows its resolution when the server sends it", async () => {
+    const db = await freshDb();
+    const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW });
+    await pos.openShift("0");
+    await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);
+    const inv = await pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }]);
+    await db.outbox.update(inv.client_uuid, { status: "rejected", issueId: "i9", lastError: "TAX_UNEXPLAINED" });
+    await saveDelta(db, delta({ issues: [{ issue_id: "i9", client_uuid: inv.client_uuid, doc_type: "invoice", kind: "rejected", status: "discarded", resolution: "discard", invoice_id: null, invoice_number: null }] }));
+    expect(await db.outbox.get(inv.client_uuid)).toMatchObject({ status: "discarded" });
+  });
+
   it("a refused invoice retried by the back office becomes synced on the device; one discarded becomes discarded", async () => {
     const db = await freshDb();
     const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW });

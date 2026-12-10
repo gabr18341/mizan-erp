@@ -691,7 +691,7 @@
     "alertsTitle": "Alerts",
     "alert": {
       "fx_stale": "The dollar rate is more than a day old — update it before selling in dollars.",
-      "sync_issues": "{count, plural, one {1 POS invoice needs review} other {# POS invoices need review}}.",
+      "sync_issues": "{count, plural, one {1 POS document waits for a decision} other {# POS documents wait for a decision}}.",
       "negative_stock": "{count, plural, one {1 item is below zero} other {# items are below zero}} — check the stock count.",
       "subscription_ending": "Your subscription ends on {date} — renew it so work does not stop."
     },
@@ -699,7 +699,8 @@
     "recentKind": "Operation",
     "recentNumber": "Number",
     "recentParty": "Party",
-    "recentAmount": "Amount"
+    "recentAmount": "Amount",
+    "openPosReview": "Open the POS review"
   },
   "noPermission": {
     "title": "No permission",
@@ -2938,6 +2939,11 @@
         "other": "An unknown reason.",
         "TOTAL_MISMATCH_POSTED": "Posted at the device's figures; its total differs from the server's because of the tax.",
         "EXPIRED_BATCH_POSTED": "Posted from an expired batch (allowed by the company's settings)."
+      },
+      "reviewed": "Reviewed by the manager",
+      "outcome": {
+        "reviewed": "Review approved.",
+        "attached": "Joined its shift automatically."
       }
     },
     "stuck": {
@@ -3410,7 +3416,8 @@
         "document": "Document",
         "amount": "Amount",
         "reason": "Reason",
-        "outcome": "Outcome"
+        "outcome": "Outcome",
+        "branch": "Branch"
       },
       "doc": {
         "invoice": "Invoice",
@@ -3431,7 +3438,7 @@
       "resolution": {
         "retry": "Posted again",
         "discard": "Discarded",
-        "discardReview": "Review closed",
+        "reviewed": "Review approved",
         "attached": "Joined its shift automatically"
       },
       "detail": {
@@ -3493,7 +3500,8 @@
         "expectedCash": "Expected cash on the till",
         "closedAt": "Closed at",
         "openInvoice": "Open invoice {number}",
-        "backToBoard": "Back to the review"
+        "backToBoard": "Back to the review",
+        "invalidAmount": "not a valid amount, as the till sent it"
       },
       "act": {
         "title": "Decision",
@@ -3526,22 +3534,23 @@
         "discard": "Discard",
         "discardTitle": "Discard the document",
         "discardInvoiceBody": "This invoice will never post: no stock leaves and no entry is made. Careful: the cashier may have taken its money from the customer — check the drawer before discarding.",
-        "discardBody": "This document will not post and is closed for good.",
+        "discardBody": "This document will not post and is closed for good. Careful: the drawer may have moved with it — check before discarding.",
         "discardShiftBody": "This shift or its close will not post. What follows it on the till waits until it is resolved.",
         "discardReason": "Reason for discarding",
         "discardReasonHint": "Kept in the audit log (up to 400 characters).",
         "discarded": "The document was discarded.",
-        "close": "Approve and close the review",
-        "closeTitle": "Close the review",
-        "closeBody": "The sale is already posted. Closing the review accepts what it lists ({codes}). The entry and the stock do not change.",
+        "close": "Approve the review",
+        "closeTitle": "Approve the review",
+        "closeBody": "The sale is already posted. Approving the review accepts what it lists ({codes}). The entry and the stock do not change; your name and the time are kept.",
         "closeNote": "Note (optional)",
-        "closed": "The review was closed.",
-        "cannotClose": "Closing this review needs the right to: {perms}.",
-        "whoCan": "At this branch it can be closed by: {names}.",
+        "closed": "The review was approved.",
+        "cannotClose": "Approving this review needs the right to: {perms}.",
+        "whoCan": "At this branch it can be approved by: {names}.",
         "noOneCan": "By the roles, nobody at this branch holds all these rights — ask the owner to grant them.",
         "readOnly": "This issue is no longer open.",
         "conflictOnly": "The document's id clashes with another document on the server, so it cannot be tried again — it can only be discarded.",
-        "cancel": "Back"
+        "cancel": "Back",
+        "retryWarnings": "The server noted: {list}"
       },
       "perm": {
         "posSyncResolve": "resolve POS issues",
@@ -3552,7 +3561,9 @@
       "errors": {
         "action": {
           "invalid": "Unknown action.",
-          "not_retryable": "This issue cannot be tried again — it can only be closed."
+          "not_retryable": "This issue cannot be tried again — it can only be closed.",
+          "not_discardable": "A review is not discarded: the sale is posted — approve it.",
+          "not_applicable": "This action does not fit this issue."
         },
         "issue_id": {
           "not_open": "Someone resolved this issue before you — the page was refreshed."
@@ -3565,7 +3576,10 @@
           "invalid": "The corrected document does not match the issue.",
           "edit_not_allowed": "Only the item, unit, batch, customer and number may change."
         }
-      }
+      },
+      "cappedBranch": "Only the first {count} issues are shown.",
+      "older": "Older",
+      "newest": "Newest"
     }
   }
 }

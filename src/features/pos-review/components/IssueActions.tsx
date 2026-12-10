@@ -23,7 +23,7 @@ import type { IssueDocType, IssueKind } from "@/types/pos-review";
 import type { LookupItem } from "@/types/inventory";
 import type { BatchOption } from "@/types/stock";
 import { resolveIssueAction } from "../actions";
-import { isNotOpen, resolveMessage } from "./review-messages";
+import { codeText, isNotOpen, resolveMessage } from "./review-messages";
 
 /** One line of a rejected invoice as the retry form starts it (the device's item, unit and batch, with their names). */
 export type RetryLine = {
@@ -35,21 +35,25 @@ export type RetryLine = {
 
 type LineState = { itemId: string; itemUnitId: string; batchId: string | null; itemLabel: string; units: { id: string; label: string }[] };
 type Batches = { state: "loading" } | { state: "ok"; track: boolean; batches: BatchOption[] } | { state: "failed" };
-type Outcome = { kind: "retried"; invoiceId: string | null; number: string | null; reviewId: string | null } | { kind: "discarded" } | { kind: "closed" };
+type Outcome = { kind: "retried"; invoiceId: string | null; number: string | null; reviewId: string | null; warnings: string[] } | { kind: "discarded" } | { kind: "closed" };
 
 /**
  * The decision on one open POS sync issue, as sync_issue_resolve allows it (the server decides every call; `allowed` hides what it
  * would refuse this member):
  * - rejected: «أعد المحاولة» posts the document again as its uploader, with only the whitelisted corrections of an invoice (each line's
  *   item / unit / batch, the customer, the number), built on the server from the stored device payload; edits not yet sent are guarded
- *   against leaving (LeaveGuard). «استبعد» closes it with a reason (required for an invoice: its money may have been taken);
- * - review: «اعتمد وأغلق المراجعة» only with every right its codes need; otherwise the missing rights and who holds them.
+ *   against leaving (LeaveGuard). «استبعد» closes it with a required reason (its money or the drawer may have moved);
+ * - review: «اعتمد المراجعة» ('accept', an optional note) only with every right its codes need; otherwise the missing rights and who
+ *   holds them. A review is never discarded: its sale is posted.
+ * The discard reason and the approval note are separate texts, cleared when their dialog closes, and a retry carries neither (m1).
  */
 export function IssueActions(props: {
   open: boolean; companyId: string; issueId: string; docType: IssueDocType; kind: IssueKind; branchId: string; allowed: Allowed;
   conflict: boolean; uploader: string; codesText: string; missing: string[]; holders: string[] | null;
   lines: RetryLine[]; customers: { id: string; label: string; isCash: boolean }[]; warehouseId: string | null;
   customerId: string | null; customerLabel: string | null; number: string; boardHref: string;
+  /** the member may open a sales invoice (a link to it is shown only then: round 1, m11) */
+  canOpenInvoice: boolean;
 }) {
   const { open, companyId, issueId, docType, kind, branchId, allowed } = props;
   const t = useTranslations("sales.posReview");
@@ -68,6 +72,7 @@ export function IssueActions(props: {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [dialog, setDialog] = useState<"discard" | "close" | null>(null);
   const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
   const inFlight = useRef(false);
   const search = useItemSearch(companyId, branchId);
 
@@ -112,7 +117,13 @@ export function IssueActions(props: {
     setEditing(null);
   }
 
-  async function send(action: "retry" | "discard") {
+  function closeDialog() {
+    setDialog(null);
+    setReason("");
+    setNote("");
+  }
+
+  async function send(action: "retry" | "discard" | "accept") {
     if (inFlight.current) return;
     inFlight.current = true;
     setPending(true);
@@ -122,25 +133,28 @@ export function IssueActions(props: {
       ...(numberChanged ? { number: number.trim() } : {}),
       lines: lines.map((l, index) => ({ index, itemId: l.itemId, itemUnitId: l.itemUnitId, batchId: l.batchId })).filter((_, i) => changedLine(lines[i], i)),
     } : undefined;
+    const text = action === "discard" ? reason.trim() : action === "accept" ? note.trim() : "";
     let res: ActionResult<unknown> | undefined;
     try {
-      res = await resolveIssueAction({ companyId, issueId, action, ...(reason.trim() ? { reason: reason.trim() } : {}), ...(edits ? { edits } : {}) });
+      res = await resolveIssueAction({ companyId, issueId, action, ...(text ? { reason: text } : {}), ...(edits ? { edits } : {}) });
     } catch {
       res = undefined;
     }
     inFlight.current = false;
     setPending(false);
     if (res?.ok) {
-      const d = (res.data ?? {}) as { invoice_id?: string | null; invoice_number?: string | null; review_issue_id?: string | null };
-      setOutcome(action === "retry" ? { kind: "retried", invoiceId: d.invoice_id ?? null, number: d.invoice_number ?? null, reviewId: d.review_issue_id ?? null }
-        : kind === "review" ? { kind: "closed" } : { kind: "discarded" });
-      setDialog(null);
-      setReason("");
+      const d = (res.data ?? {}) as { invoice_id?: string | null; invoice_number?: string | null; review_issue_id?: string | null; warnings?: unknown };
+      // the retry's warnings that are not the review itself (NEGATIVE_STOCK, CLOCK_SKEW, …) are said too (round 1, m8)
+      const warnings = Array.isArray(d.warnings) ? [...new Set(d.warnings.map((w) => (w && typeof w === "object" ? (w as { code?: unknown }).code : null))
+        .filter((c): c is string => typeof c === "string"))] : [];
+      setOutcome(action === "retry" ? { kind: "retried", invoiceId: d.invoice_id ?? null, number: d.invoice_number ?? null, reviewId: d.review_issue_id ?? null, warnings }
+        : action === "accept" ? { kind: "closed" } : { kind: "discarded" });
+      closeDialog();
       return;
     }
     setError(resolveMessage(t, te, tc, res));
     // someone else resolved it meanwhile: read the page again (the decision is then shown as closed)
-    if (isNotOpen(res)) { setDialog(null); router.refresh(); }
+    if (isNotOpen(res)) { closeDialog(); router.refresh(); }
   }
 
   if (outcome) {
@@ -150,7 +164,8 @@ export function IssueActions(props: {
           {outcome.kind === "retried" ? (
             <>
               <Alert tone="success">{outcome.number ? t("act.retriedInvoice", { number: outcome.number }) : t("act.retried")}</Alert>
-              {outcome.invoiceId ? <Link tap href={`/${companyId}/sales/invoices/${outcome.invoiceId}`}>{t("detail.openInvoice", { number: outcome.number ?? "" })}</Link> : null}
+              {outcome.warnings.length > 0 ? <Alert tone="warning">{t("act.retryWarnings", { list: outcome.warnings.map((c) => codeText(tc, c, true)).join(" ") })}</Alert> : null}
+              {outcome.invoiceId && props.canOpenInvoice ? <Link tap href={`/${companyId}/sales/invoices/${outcome.invoiceId}`}>{t("detail.openInvoice", { number: outcome.number ?? "" })}</Link> : null}
               {outcome.reviewId ? (
                 <Alert tone="warning" action={<Button href={`/${companyId}/sales/pos-review/${outcome.reviewId}`}>{t("act.openReview")}</Button>}>{t("act.retriedReview")}</Alert>
               ) : null}
@@ -243,14 +258,14 @@ export function IssueActions(props: {
           </Alert>
         )}
       </Stack>
-      <ConfirmDialog open={dialog === "discard"} title={t("act.discardTitle")} tone="danger" onClose={() => setDialog(null)} onConfirm={() => void send("discard")}
+      <ConfirmDialog open={dialog === "discard"} title={t("act.discardTitle")} tone="danger" onClose={closeDialog} onConfirm={() => void send("discard")}
         confirmLabel={t("act.discard")} cancelLabel={t("act.cancel")} pending={pending} notices={<ErrorAlert error={error} />} stall={{ message: ui.stalled }}
         reason={{ label: t("act.discardReason"), hint: t("act.discardReasonHint"), value: reason, onChange: setReason, required: allowed.reasonRequired }}>
         <Text>{docType === "invoice" ? t("act.discardInvoiceBody") : docType === "shift" || docType === "shift_close" ? t("act.discardShiftBody") : t("act.discardBody")}</Text>
       </ConfirmDialog>
-      <ConfirmDialog open={dialog === "close"} title={t("act.closeTitle")} onClose={() => setDialog(null)} onConfirm={() => void send("discard")}
+      <ConfirmDialog open={dialog === "close"} title={t("act.closeTitle")} onClose={closeDialog} onConfirm={() => void send("accept")}
         confirmLabel={t("act.close")} cancelLabel={t("act.cancel")} pending={pending} notices={<ErrorAlert error={error} />} stall={{ message: ui.stalled }}
-        reason={{ label: t("act.closeNote"), hint: t("act.discardReasonHint"), value: reason, onChange: setReason }}>
+        reason={{ label: t("act.closeNote"), hint: t("act.discardReasonHint"), value: note, onChange: setNote }}>
         <Text>{t("act.closeBody", { codes: props.codesText })}</Text>
       </ConfirmDialog>
     </Card>

@@ -11,10 +11,10 @@ import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { IssueActions as Allowed } from "@/lib/pos/sync-issues";
 import type { IssueDetail, IssueNames, IssuePerson } from "@/types/pos-review";
 import { fmtWhen } from "@/features/inventory/components/stock/stock-format";
-import { money, qty } from "@/features/sales/components/format";
 import { IssueActions } from "./IssueActions";
 import type { RetryLine } from "./IssueActions";
-import { PERMISSION_KEY, codeText, objectionSentences, personText } from "./review-messages";
+import { DeviceAmount } from "./DeviceAmount";
+import { PERMISSION_KEY, codeText, objectionSentences, outcomeKey, outcomeTone, personText } from "./review-messages";
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
@@ -25,7 +25,7 @@ const list = (v: unknown): Rec[] => (Array.isArray(v) ? v.map(rec) : []);
  * One POS sync issue: what it is, what the server objected to, the document exactly as the till sent it (selling figures only: the
  * payload has no cost and none is read), and the decision the server allows this member (IssueActions).
  */
-export async function IssueView({ companyId, issue, names, people, branchName, allowed, holders, retryRefs, boardHref }: {
+export async function IssueView({ companyId, issue, names, people, branchName, allowed, holders, retryRefs, boardHref, canOpenInvoice }: {
   companyId: string; issue: IssueDetail; names: IssueNames; people: Record<string, IssuePerson>; branchName: string;
   /** what the member may do (issueActions, from the shell's hints; the RPC decides) */
   allowed: Allowed;
@@ -34,6 +34,8 @@ export async function IssueView({ companyId, issue, names, people, branchName, a
   /** a retry's pickers: the active customers and the branch's sales warehouse (null: no retry for this member) */
   retryRefs: { customers: { id: string; label: string; isCash: boolean }[]; warehouseId: string | null } | null;
   boardHref: string;
+  /** the member may open a sales invoice (salesCreate / salesPost / customersView): the links to it are shown only then (round 1, m11) */
+  canOpenInvoice: boolean;
 }) {
   const [t, ts, tc, tm, roles, te, locale] = await Promise.all([
     getTranslations("sales.posReview"), getTranslations("sales"), getTranslations("pos.sync.codes"), getTranslations("sales.methods"),
@@ -54,9 +56,11 @@ export async function IssueView({ companyId, issue, names, people, branchName, a
     const b = typeof id === "string" ? names.batches[id] : undefined;
     return b ? b.batchNo : t("detail.batchAuto");
   };
-  const sdg = (v: unknown) => (str(v) === null ? "—" : <bdi dir="ltr">{money(str(v) as string, "SDG")}</bdi>);
+  // the till's figures as it sent them: a malformed one is shown raw and flagged, never as 0 (round 1, I-2)
+  const invalid = t("detail.invalidAmount");
+  const sdg = (v: unknown) => <DeviceAmount value={v} invalidLabel={invalid} />;
   const objections = objectionSentences(tc, t, te, issue.kind, issue.codes, issue.errorDetail);
-  const outcome = issue.resolution === "discard" && issue.kind === "review" ? t("resolution.discardReview") : issue.resolution ? t(`resolution.${issue.resolution}`) : t(`status.${issue.status}`);
+  const outcome = t(outcomeKey(issue));
 
   const facts: Fact[] = [
     { label: t("detail.kind"), icon: "info", value: t(`kind.${issue.kind}`), tone: issue.kind === "rejected" ? "warn" : undefined },
@@ -99,7 +103,7 @@ export async function IssueView({ companyId, issue, names, people, branchName, a
           { key: "item", header: t("detail.item"), kind: "name", cell: ({ v: l }) => <bdi>{itemName(l.item_id)}</bdi> },
           { key: "unit", header: t("detail.unit"), cell: ({ v: l }) => <bdi>{unitName(l.item_unit_id)}</bdi> },
           { key: "batch", header: t("detail.batch"), hidden: !lines.some((l) => typeof l.batch_id === "string"), cell: ({ v: l }) => <bdi dir="ltr">{batchName(l.batch_id)}</bdi> },
-          { key: "qty", header: t("detail.qty"), kind: "num", cell: ({ v: l }) => <bdi dir="ltr">{str(l.qty) === null ? "—" : qty(str(l.qty) as string)}</bdi> },
+          { key: "qty", header: t("detail.qty"), kind: "num", cell: ({ v: l }) => <DeviceAmount value={l.qty} quantity invalidLabel={invalid} /> },
           { key: "price", header: t("detail.price"), kind: "num", cell: ({ v: l }) => sdg(l.unit_price) },
           { key: "discount", header: t("detail.discount"), kind: "num", cell: ({ v: l }) => sdg(l.discount) },
           { key: "tax", header: t("detail.tax"), kind: "num", cell: ({ v: l }) => sdg(l.tax_amount) },
@@ -108,17 +112,17 @@ export async function IssueView({ companyId, issue, names, people, branchName, a
         <Heading>{t("detail.totals")}</Heading>
         <FactGrid columns={4} items={[
           { label: t("detail.subtotal"), value: sdg(totals.subtotal) },
-          { label: t("detail.discountTotal"), value: sdg(totals.discount_total), hint: str(p.discount) && Number(p.discount) !== 0 ? <>{t("detail.invoiceDiscount")}: {sdg(p.discount)}</> : undefined },
+          { label: t("detail.discountTotal"), value: sdg(totals.discount_total), hint: str(p.discount) && p.discount !== "0" && p.discount !== 0 ? <>{t("detail.invoiceDiscount")}: {sdg(p.discount)}</> : undefined },
           { label: t("detail.taxTotal"), value: sdg(totals.tax_total) },
           { label: t("detail.total"), value: sdg(totals.total) },
         ]} />
         <Heading>{t("detail.payments")}</Heading>
         <DataTable label={t("detail.payments")} rows={list(p.payments).map((v, i) => ({ v, i }))} rowKey={(x) => String(x.i)} columns={[
           { key: "method", header: t("detail.method"), kind: "name", cell: ({ v: x }) => (typeof x.method === "string" && tm.has(x.method) ? tm(x.method) : "—") },
-          { key: "amount", header: t("detail.amount"), kind: "num", cell: ({ v: x }) => (str(x.amount) === null ? "—" : <bdi dir="ltr">{money(str(x.amount) as string, x.currency === "USD" ? "USD" : "SDG")}</bdi>) },
+          { key: "amount", header: t("detail.amount"), kind: "num", cell: ({ v: x }) => <DeviceAmount value={x.amount} currency={x.currency === "USD" ? "USD" : "SDG"} invalidLabel={invalid} /> },
           { key: "ref", header: t("detail.reference"), cell: ({ v: x }) => (str(x.reference) ? <bdi dir="ltr">{str(x.reference)}</bdi> : "") },
         ]} />
-        {str(p.change_due) && Number(p.change_due) !== 0 ? <Text variant="meta">{t("detail.change")}: {sdg(p.change_due)}</Text> : null}
+        {str(p.change_due) && p.change_due !== "0" && p.change_due !== 0 ? <Text variant="meta">{t("detail.change")}: {sdg(p.change_due)}</Text> : null}
       </Stack>
     );
   } else if (issue.docType === "shift") {
@@ -157,9 +161,9 @@ export async function IssueView({ companyId, issue, names, people, branchName, a
     <Stack gap="lg">
       <PageHeader eyebrow={ts("eyebrow")}
         title={issue.number ? t("detail.title", { doc, number: issue.number }) : t("detail.titleNoNumber", { doc })}
-        actions={<StatusBadge tone={issue.status === "open" ? "draft" : issue.status === "resolved" ? "posted" : "cancelled"}>{issue.status === "open" ? t("status.open") : outcome}</StatusBadge>} />
+        actions={<StatusBadge tone={outcomeTone(issue)}>{issue.status === "open" ? t("status.open") : outcome}</StatusBadge>} />
       <FactGrid columns={3} items={facts} />
-      {issue.invoiceId ? (
+      {issue.invoiceId && canOpenInvoice ? (
         <Link tap href={`/${companyId}/sales/invoices/${issue.invoiceId}`}>{t("detail.openInvoice", { number: issue.number ?? "" })}</Link>
       ) : null}
       <Stack>
@@ -179,7 +183,7 @@ export async function IssueView({ companyId, issue, names, people, branchName, a
           lines={retryLines} customers={retryRefs?.customers ?? []} warehouseId={retryRefs?.warehouseId ?? null}
           customerId={typeof p.customer_id === "string" ? p.customer_id : null}
           customerLabel={typeof p.customer_id === "string" && names.customers[p.customer_id] ? `${names.customers[p.customer_id].name} (${names.customers[p.customer_id].code})` : null}
-          number={str(p.number) ?? ""} boardHref={boardHref} />
+          number={str(p.number) ?? ""} boardHref={boardHref} canOpenInvoice={canOpenInvoice} />
     </Stack>
   );
 }

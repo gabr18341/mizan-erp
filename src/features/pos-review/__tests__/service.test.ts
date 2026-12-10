@@ -26,6 +26,11 @@ describe("posReviewService.resolve builds the corrected invoice on the server", 
     expect(resolve).toHaveBeenLastCalledWith(C, "x1", "retry", null, null);
     await svc.resolve({ companyId: C, issueId: "x1", action: "discard", reason: "  refunded  " });
     expect(resolve).toHaveBeenLastCalledWith(C, "x1", "discard", null, "refunded");
+    // round 1: an accept carries its optional note; a retry never carries a text (m1)
+    await svc.resolve({ companyId: C, issueId: "x1", action: "accept", reason: "ok by phone" });
+    expect(resolve).toHaveBeenLastCalledWith(C, "x1", "accept", null, "ok by phone");
+    await svc.resolve({ companyId: C, issueId: "x1", action: "retry", reason: "typed in the discard dialog" });
+    expect(resolve).toHaveBeenLastCalledWith(C, "x1", "retry", null, null);
   });
 
   it("an issue the reader cannot see is NOT_FOUND, nothing is sent", async () => {

@@ -4,9 +4,11 @@
 //  - 'retry' only for an OPEN REJECTED issue that is not CLIENT_UUID_CONFLICT (action/not_retryable);
 //  - a corrected payload only for an invoice, and it may differ from what the DEVICE sent (device_payload) only in
 //    lines[*].item_id / item_unit_id / batch_id, customer_id and number (payload/edit_not_allowed);
-//  - 'discard' closes any open issue; a REJECTED INVOICE needs a reason (reason/required; at most 400 characters, reason/invalid);
-//  - closing a REVIEW ('discard') whose codes include DISCOUNT_* / CREDIT_* / PRICE_OVERRIDE_UNAPPROVED also needs
-//    sales.discount.approve / sales.credit.override / pos.price.override at the branch.
+//  - 'discard' closes an open REJECTED issue only (a review: action/not_discardable); a rejected invoice needs a reason on the server
+//    (reason/required; at most 400 characters, reason/invalid), and the board asks one for every discard (money or the drawer moved);
+//  - 'accept' closes an open REVIEW only (a rejected issue: action/not_applicable): status resolved, resolution 'reviewed', optional
+//    note; its codes DISCOUNT_* / CREDIT_* / PRICE_OVERRIDE_UNAPPROVED also need sales.discount.approve / sales.credit.override /
+//    pos.price.override at the branch.
 // These are hints for the screen: the RPC decides every call.
 import { fail, toActionError } from "@/lib/actions/result";
 import type { ActionResult, ErrorLike } from "@/lib/actions/result";
@@ -19,6 +21,8 @@ export const ISSUE_LIST_CAP = 200;
 export const REASON_MAX = 400;
 
 export const RESOLVE_PERMISSION = "pos.sync.resolve";
+/** The actions of sync_issue_resolve. */
+export type ResolveAction = "retry" | "discard" | "accept";
 export type ClosePermission = "pos.sync.resolve" | "sales.discount.approve" | "sales.credit.override" | "pos.price.override";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -57,13 +61,14 @@ export type IssueActions = {
   retry: boolean;
   /** the retry may carry the whitelisted edits (an invoice) */
   edit: boolean;
-  /** «استبعد» (a rejected document) */
+  /** «استبعد» (a rejected document only) */
   discard: boolean;
-  /** «أغلق المراجعة» (a review, with every right its codes need) */
+  /** «اعتمد المراجعة» = 'accept' (a review, with every right its codes need) */
   close: boolean;
   /** the rights a review still needs that the member lacks (empty when it can close it, or for a rejected issue) */
   missing: string[];
-  /** discarding needs a reason (a rejected invoice: money was taken) */
+  /** discarding needs a reason: always on the board (the server insists only for an invoice; a shift, a drawer movement or a close
+   *  moves the drawer too) */
   reasonRequired: boolean;
 };
 
@@ -74,7 +79,7 @@ export function issueActions(i: IssueFacts, held: Iterable<string>): IssueAction
   if (i.status !== "open" || !has.has(RESOLVE_PERMISSION)) return none;
   if (i.kind === "rejected") {
     const retry = i.errorCode !== "CLIENT_UUID_CONFLICT";
-    return { ...none, retry, edit: retry && i.docType === "invoice", discard: true, reasonRequired: i.docType === "invoice" };
+    return { ...none, retry, edit: retry && i.docType === "invoice", discard: true, reasonRequired: true };
   }
   const missing = missingPermissions(closePermissions(i.codes), has);
   return { ...none, close: missing.length === 0, missing };
@@ -140,7 +145,8 @@ export function resolveError(e: ErrorLike): ActionResult<never> {
   const mapped = toActionError(e);
   if (mapped.code !== "UNKNOWN") return fail(mapped.code, mapped.detail);
   if (e.code === "23505" && `${e.message} ${e.details ?? ""}`.includes("sales_invoices_number_uq")) return fail("VALIDATION_FAILED", { doc_code: "DUPLICATE_NUMBER" });
-  if (/^[A-Z][A-Z_]{0,63}$/.test(e.message)) {
+  // only a raised error (P0001) is the document's refusal; any other error with an upper-case text stays UNKNOWN
+  if (e.code === "P0001" && /^[A-Z][A-Z_]{0,63}$/.test(e.message)) {
     let detail: unknown;
     try { detail = e.details ? JSON.parse(e.details) : undefined; } catch { detail = undefined; }
     return fail("VALIDATION_FAILED", detail === undefined ? { doc_code: e.message } : { doc_code: e.message, doc_detail: detail });

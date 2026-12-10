@@ -40,5 +40,6 @@ async function Issue({ params, searchParams }: { params: Promise<{ companyId: st
   const tab = issue.status !== "open" ? "?tab=done" : issue.kind === "review" ? "?tab=review" : "";
   const boardHref = hrefWithBranch(`/${companyId}/sales/pos-review${tab}`, currentBranchId(sp, shell.branches));
   return <IssueView companyId={companyId} issue={issue} names={names} people={people} branchName={branchName} allowed={allowed}
-    holders={holders} retryRefs={retryRefs} boardHref={boardHref} />;
+    holders={holders} retryRefs={retryRefs} boardHref={boardHref}
+    canOpenInvoice={shell.can.salesCreate || shell.can.salesPost || shell.can.customersView} />;
 }

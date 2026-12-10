@@ -193,12 +193,17 @@ export async function saveDelta(db: PosDb, d: PosDelta): Promise<void> {
       const row = await db.outbox.get(key);
       if (!row || i.status === "open") continue;
       if (i.kind === "review") {
-        if (row.issueId === i.issue_id || row.status === "synced") await db.outbox.update(key, { reviewCodes: undefined, issueId: undefined });
+        // fix wave 6 round 1: an accepted review shows as reviewed (resolution 'reviewed'); 'attached' when its shift arrived. An older
+        // server sends no resolution: a closed review was then always an acknowledgement, so it shows as reviewed too
+        const outcome = i.resolution === "attached" ? "attached" : "reviewed";
+        if (row.issueId === i.issue_id || row.status === "synced") await db.outbox.update(key, { reviewCodes: undefined, issueId: undefined, reviewOutcome: outcome });
         continue;
       }
       if (row.status !== "rejected" && row.status !== "pending") continue;
-      // a retried document is on the server; a review its retry opened is followed up by the resolver, not by the till
-      await db.outbox.update(key, i.status === "resolved"
+      // a retried document is on the server; a review its retry opened is followed up by the resolver, not by the till. The resolution
+      // decides when the server sends it; without it, the status does (an older server)
+      const retried = i.resolution === "retry" ? true : i.resolution === "discard" ? false : i.status === "resolved";
+      await db.outbox.update(key, retried
         ? { status: "synced", serverId: i.invoice_id ?? row.serverId, syncedAt: d.server_time, lastError: undefined, issueId: undefined, reviewCodes: undefined }
         : { status: "discarded" });
     }

@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { RouteSkeleton } from "@/components/Loaders";
@@ -8,6 +8,7 @@ import { Tabs } from "@/components/ui/Tabs";
 import { IssueBoard } from "@/features/pos-review/components/IssueBoard";
 import { posReviewService } from "@/features/pos-review/service";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
+import { ISSUE_LIST_CAP } from "@/lib/pos/sync-issues";
 import type { IssueTab } from "@/types/pos-review";
 import { getShell } from "../../shell-data";
 
@@ -29,11 +30,20 @@ async function Board({ params, searchParams }: { params: Promise<{ companyId: st
   const raw = Array.isArray(sp.tab) ? sp.tab[0] : sp.tab;
   const tab: IssueTab = TABS.includes(raw as IssueTab) ? (raw as IssueTab) : "rejected";
   const branchId = currentBranchId(sp, shell.branches);
-  const [rows, counts, people] = await Promise.all([
-    posReviewService.list(companyId, tab, branchId), posReviewService.counts(companyId, branchId), posReviewService.people(companyId),
+  // the closed history pages by resolution time (round 1, m2); only a well-formed time is used
+  const rawBefore = Array.isArray(sp.before) ? sp.before[0] : sp.before;
+  const before = tab === "done" && rawBefore && !Number.isNaN(Date.parse(rawBefore)) ? rawBefore : null;
+  const [rows, counts, people, locale] = await Promise.all([
+    posReviewService.list(companyId, tab, branchId, before), posReviewService.counts(companyId, branchId), posReviewService.people(companyId), getLocale(),
   ]);
   const base = `/${companyId}/sales/pos-review`;
   const href = (id: IssueTab) => hrefWithBranch(id === "rejected" ? base : `${base}?tab=${id}`, branchId);
+  const last = rows.at(-1);
+  const paging = tab === "done" ? {
+    firstHref: before ? href("done") : null,
+    nextHref: rows.length >= ISSUE_LIST_CAP && last?.resolvedAt ? hrefWithBranch(`${base}?tab=done&before=${encodeURIComponent(last.resolvedAt)}`, branchId) : null,
+  } : undefined;
+  const branchNames = Object.fromEntries(shell.branches.map((b) => [b.id, locale === "en" && b.nameEn ? b.nameEn : b.nameAr]));
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={ts("eyebrow")} title={t("title")} intro={t("intro")} />
@@ -42,7 +52,7 @@ async function Board({ params, searchParams }: { params: Promise<{ companyId: st
         { id: "review", label: t("tab.review"), href: href("review"), count: counts.review },
         { id: "done", label: t("tab.done"), href: href("done") },
       ]} />
-      <IssueBoard companyId={companyId} rows={rows} tab={tab} people={people} branchId={branchId} />
+      <IssueBoard companyId={companyId} rows={rows} tab={tab} people={people} branchId={branchId} branchNames={branchNames} paging={paging} />
     </Stack>
   );
 }

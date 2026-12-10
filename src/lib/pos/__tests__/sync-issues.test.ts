@@ -31,6 +31,7 @@ describe("who may close a review (sync_issue_resolve round 2, R-3)", () => {
 
   it("a discount review: the branch manager closes it, the accountant (pos.sync.resolve only) is shown what is missing", () => {
     const review = { kind: "review" as const, status: "open" as const, docType: "invoice" as const, errorCode: "DISCOUNT_UNAPPROVED", codes: ["DISCOUNT_UNAPPROVED"] };
+    // a review is accepted, never discarded (round 1, I-1: sync_issue_resolve 'accept')
     expect(issueActions(review, [RESOLVE, "sales.discount.approve"])).toMatchObject({ close: true, retry: false, discard: false, missing: [] });
     expect(issueActions(review, [RESOLVE])).toMatchObject({ close: false, missing: ["sales.discount.approve"] });
   });
@@ -45,7 +46,9 @@ describe("who may close a review (sync_issue_resolve round 2, R-3)", () => {
     const rejected = { kind: "rejected" as const, status: "open" as const, docType: "invoice" as const, errorCode: "INSUFFICIENT_STOCK", codes: ["INSUFFICIENT_STOCK"] };
     expect(issueActions(rejected, [RESOLVE])).toEqual({ retry: true, edit: true, discard: true, close: false, missing: [], reasonRequired: true });
     expect(issueActions({ ...rejected, errorCode: "CLIENT_UUID_CONFLICT" }, [RESOLVE])).toMatchObject({ retry: false, edit: false, discard: true });
-    expect(issueActions({ ...rejected, docType: "shift" }, [RESOLVE])).toMatchObject({ retry: true, edit: false, discard: true, reasonRequired: false });
+    // round 1 m6: every discard asks for a reason on the board (a shift or a drawer movement moves the drawer too)
+    expect(issueActions({ ...rejected, docType: "shift" }, [RESOLVE])).toMatchObject({ retry: true, edit: false, discard: true, reasonRequired: true });
+    expect(issueActions({ ...rejected, docType: "cash_movement" }, [RESOLVE])).toMatchObject({ discard: true, reasonRequired: true });
   });
 });
 
@@ -104,5 +107,8 @@ describe("the errors of sync_issue_resolve", () => {
     expect(resolveError({ message: 'duplicate key value violates unique constraint "sales_invoices_number_uq"', code: "23505" }))
       .toEqual({ ok: false, code: "VALIDATION_FAILED", detail: { doc_code: "DUPLICATE_NUMBER" } });
     expect(resolveError({ message: "boom", code: "XX000" })).toEqual({ ok: false, code: "UNKNOWN" });
+    // round 1 m7: only a raised error (P0001) is a document's refusal
+    expect(resolveError({ message: "TAX_UNEXPLAINED", code: "42883" })).toEqual({ ok: false, code: "UNKNOWN" });
+    expect(resolveError({ message: "SOME_TEXT" })).toEqual({ ok: false, code: "UNKNOWN" });
   });
 });

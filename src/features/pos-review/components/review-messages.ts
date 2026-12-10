@@ -80,3 +80,28 @@ export function heldPermissions(can: { posSyncResolve?: boolean; discountApprove
 export const PERMISSION_KEY: Record<string, string> = {
   "pos.sync.resolve": "posSyncResolve", "sales.discount.approve": "discountApprove", "sales.credit.override": "creditOverride", "pos.price.override": "priceOverride",
 };
+
+/** How an issue ended, as a message key of sales.posReview: its resolution when known, else its status. */
+export function outcomeKey(r: { resolution: string | null; status: string }): string {
+  return r.resolution && ["retry", "discard", "reviewed", "attached"].includes(r.resolution) ? `resolution.${r.resolution}` : `status.${r.status}`;
+}
+
+/** The badge tone of an issue: open = draft; a discarded rejected document = cancelled; anything resolved (retried, approved, attached) = posted. */
+export function outcomeTone(r: { resolution: string | null; status: string }): "draft" | "posted" | "cancelled" {
+  if (r.status === "open") return "draft";
+  return r.status === "discarded" || r.resolution === "discard" ? "cancelled" : "posted";
+}
+
+/**
+ * A number the DEVICE sent, before any formatting (round 1, I-2): absent; a clean decimal (digits, optional sign, at most `maxDecimals`
+ * places) that may be formatted; or anything else, which must be shown as the raw text the till sent — never as 0 and never rounded.
+ */
+export type DeviceNumber = { kind: "none" } | { kind: "ok"; value: string } | { kind: "raw"; raw: string };
+export function deviceNumber(v: unknown, maxDecimals = 2): DeviceNumber {
+  if (v === null || v === undefined || v === "") return { kind: "none" };
+  if (typeof v === "number") return Number.isFinite(v) ? deviceNumber(String(v), maxDecimals) : { kind: "raw", raw: String(v) };
+  if (typeof v !== "string") return { kind: "raw", raw: JSON.stringify(v) };
+  const m = /^-?\d+(?:\.(\d+))?$/.exec(v);
+  if (!m || (m[1]?.length ?? 0) > maxDecimals) return { kind: "raw", raw: v };
+  return { kind: "ok", value: v };
+}

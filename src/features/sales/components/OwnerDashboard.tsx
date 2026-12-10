@@ -18,7 +18,7 @@ import { day, money } from "./format";
 export async function OwnerDashboard({ companyId, companyName, data, can }: {
   companyId: string; companyName: string; data: Data | null;
   /** the quick actions this member can use (a «new sale» for a member who cannot post leads to «no permission», review m-7) */
-  can?: { sell: boolean; collect: boolean };
+  can?: { sell: boolean; collect: boolean; posReview?: boolean };
 }) {
   const t = await getTranslations("dashboard");
   const base = `/${companyId}`;
@@ -55,7 +55,9 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
         <Stack>
           <Heading>{t("alertsTitle")}</Heading>
           {data.alerts.map((a) => (
-            <Alert key={a.code} tone="warning">
+            // the POS issues lead to the board that resolves them, for a member who may (fix wave 6 round 1, m5)
+            <Alert key={a.code} tone="warning"
+              action={a.code === "sync_issues" && can?.posReview ? <Button href={`${base}/sales/pos-review`}>{t("openPosReview")}</Button> : undefined}>
               {a.code === "subscription_ending" ? t("alert.subscription_ending", { date: day(a.ends_at) }) : t(`alert.${a.code}`, { count: a.count ?? 0 })}
             </Alert>
           ))}

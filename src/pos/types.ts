@@ -94,6 +94,9 @@ export type PosIssueState = {
   status: "open" | "resolved" | "discarded";
   invoice_id: string | null;
   invoice_number: string | null;
+  /** how the back office closed it (fix wave 6 round 1; absent from an older server): retry, discard (a rejected document),
+   *  reviewed (a review accepted), attached (a SHIFT_UNKNOWN review closed when its shift arrived) */
+  resolution?: "retry" | "discard" | "reviewed" | "attached" | null;
 };
 
 export type PosDelta = PosCommon & {
@@ -161,6 +164,8 @@ export type OutboxEntry = {
   issueId?: string;
   /** posted but held for review: the review codes the server listed (protocol REVIEW_CODES) */
   reviewCodes?: string[];
+  /** the review was closed on the server: accepted by the manager ('reviewed') or closed when its shift arrived ('attached') */
+  reviewOutcome?: "reviewed" | "attached";
   serverId?: string;
   syncedAt?: string;
   /** for the credit check: the customer and the credit amount of an invoice */

@@ -134,7 +134,8 @@ test.describe("POS review board", () => {
     expect(sold.status).toBe("rejected");
 
     await page.goto(`/${w.companyId}/sales`);
-    await page.getByRole("link", { name: /مراجعة نقطة البيع/ }).click();
+    // the hub card (the side menu's sub-link has the same name: stay inside the page's main region, review I-3.1)
+    await page.getByRole("main").getByRole("link", { name: /مراجعة نقطة البيع/ }).click();
     await expect(page.getByRole("heading", { name: "مراجعة نقطة البيع" })).toBeVisible();
     await expect(page.getByRole("link", { name: /مرفوضة/ })).toHaveAttribute("aria-current", "page");
     // the reason is a sentence, never a raw code
@@ -142,8 +143,9 @@ test.describe("POS review board", () => {
     await page.getByTestId(`issue-${sold.issue_id}`).getByRole("link").click();
     await expect(page.getByRole("heading", { name: /فاتورة/ })).toBeVisible();
     await expect(page.getByText("ما اعترض عليه الخادم")).toBeVisible();
-    // no cost anywhere on the issue (the opening cost was 3,000)
-    await expect(page.getByText(/التكلفة|3,000\.00/)).toHaveCount(0);
+    // no cost anywhere on the issue: the opening cost was 3,000 (merchant format "3,000 ج.س"); the page's own hint names the word
+    // «التكلفة», so the figure is what is checked (review I-3.2)
+    await expect(page.getByRole("main")).not.toContainText("3,000");
 
     // correct the item of line 1 to the sugar (its unit is the one sent); leaving now would ask first
     await page.getByRole("button", { name: "غيّر صنف السطر 1" }).click();
@@ -157,7 +159,8 @@ test.describe("POS review board", () => {
 
     await page.getByRole("button", { name: "أعد المحاولة" }).click();
     await expect(page.getByText(/سُجّلت الفاتورة/)).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("link", { name: /افتح الفاتورة/ }).click();
+    // the refreshed page links the invoice at its top and in the outcome card: either one (review I-3.3)
+    await page.getByRole("link", { name: /افتح الفاتورة/ }).first().click();
     await expect(page.getByText(w.sugar.name)).toBeVisible();
 
     // the issue left the rejected view and shows as closed
@@ -186,19 +189,25 @@ test.describe("POS review board", () => {
     await accountant.page.goto(`/${w.companyId}/sales/pos-review?tab=review`);
     await accountant.page.getByTestId(`issue-${sold.issue_id}`).getByRole("link").click();
     await expect(accountant.page.getByText("خصم فوق الحد بلا موافقة.").first()).toBeVisible();
-    await expect(accountant.page.getByText(/إغلاق هذه المراجعة يحتاج صلاحية: اعتماد الخصم/)).toBeVisible();
-    await expect(accountant.page.getByRole("button", { name: "اعتمد وأغلق المراجعة" })).toHaveCount(0);
+    await expect(accountant.page.getByText(/اعتماد هذه المراجعة يحتاج صلاحية: اعتماد الخصم/)).toBeVisible();
+    await expect(accountant.page.getByRole("button", { name: "اعتمد المراجعة" })).toHaveCount(0);
+    // a review is never discarded: no discard button either
+    await expect(accountant.page.getByRole("button", { name: "استبعد" })).toHaveCount(0);
     // and the server agrees
-    const refused = await accountant.db.rpc("sync_issue_resolve", { p_company_id: w.companyId, p_issue_id: sold.issue_id!, p_action: "discard" });
+    const refused = await accountant.db.rpc("sync_issue_resolve", { p_company_id: w.companyId, p_issue_id: sold.issue_id!, p_action: "accept" });
     expect(refused.error?.message).toBe("INSUFFICIENT_PERMISSION");
 
     // the branch manager closes it
     await manager.page.goto(`/${w.companyId}/sales/pos-review?tab=review`);
     await manager.page.getByTestId(`issue-${sold.issue_id}`).getByRole("link").click();
-    await manager.page.getByRole("button", { name: "اعتمد وأغلق المراجعة" }).click();
-    await manager.page.getByRole("dialog").getByRole("button", { name: "اعتمد وأغلق المراجعة" }).click();
-    await expect(manager.page.getByText("أُغلقت المراجعة.")).toBeVisible({ timeout: 20_000 });
+    await manager.page.getByRole("button", { name: "اعتمد المراجعة" }).click();
+    await manager.page.getByRole("dialog").getByLabel("ملاحظة (اختيارية)").fill("وافقت هاتفياً");
+    await manager.page.getByRole("dialog").getByRole("button", { name: "اعتمد المراجعة" }).click();
+    await expect(manager.page.getByText("اعتُمدت المراجعة.")).toBeVisible({ timeout: 20_000 });
     await manager.page.goto(`/${w.companyId}/sales/pos-review?tab=review`);
     await expect(manager.page.getByTestId(`issue-${sold.issue_id}`)).toHaveCount(0);
+    // the closed view says it was approved (never «استُبعد»)
+    await manager.page.goto(`/${w.companyId}/sales/pos-review?tab=done`);
+    await expect(manager.page.getByTestId(`issue-${sold.issue_id}`).getByText("اعتُمدت المراجعة")).toBeVisible();
   });
 });

@@ -14,7 +14,7 @@ const lineEdit = z.object({
 export const resolveIssueSchema = z.object({
   companyId: z.uuid(),
   issueId: z.uuid(),
-  action: z.enum(["retry", "discard"]),
+  action: z.enum(["retry", "discard", "accept"]),
   reason: z.string().trim().max(REASON_MAX).optional(),
   edits: z.object({
     customerId: z.uuid().nullable().optional(),
