@@ -7,6 +7,8 @@ import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
 // The point of sale against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 8:
 // a cashier sells offline after a reload, the queue is uploaded once the network is back (no duplicates), a scanned item shows in
 // under 100 ms, no cost reaches the device, a discount above the branch limit asks for a manager's PIN, and the receipt prints at 80 mm.
+// Fix wave 3: the till checks the members' OFFLINE POS PIN (pos_pin_set, a secret apart from the approval PIN); the cashier sets it
+// on the till's lock screen; the upload is one ordered docs list; a drawer movement names its counter account.
 const PASSWORD = "E2e-pass-" + Date.now();
 const OWNER_PIN = "4826";
 const CASHIER_PIN = "1357";
@@ -41,7 +43,7 @@ async function signIn(email: string) {
   return db;
 }
 
-/** An owner with a company, an item sold at 5,000 with a barcode and 100 in stock, an approved terminal, and the owner's PIN. */
+/** An owner with a company, an item sold at 5,000 with a barcode and 100 in stock, an approved terminal, and the owner's POS PIN. */
 async function world(page: Page): Promise<World> {
   const email = testEmail("pos-owner");
   await page.goto("/signup");
@@ -56,7 +58,8 @@ async function world(page: Page): Promise<World> {
   await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/, { timeout: 20_000 });
   const companyId = page.url().split("/").pop()!;
   const owner = await signIn(email);
-  must(await owner.rpc("member_set_pin", { p_company_id: companyId, p_pin: OWNER_PIN }), "member_set_pin");
+  // the owner approves on the till with the OFFLINE POS PIN (the approval PIN never reaches a device)
+  must(await owner.rpc("pos_pin_set", { p_company_id: companyId, p_pin: OWNER_PIN }), "pos_pin_set");
   const wh = must(await owner.from("warehouses").select("id,code,branch_id").eq("company_id", companyId).eq("kind", "normal").single(), "warehouse") as { id: string; code: string; branch_id: string };
   const unit = must(await owner.from("units").select("id").eq("company_id", companyId).eq("name_ar", "حبة").single(), "unit") as { id: string };
   const list = must(await owner.from("price_lists").select("id").eq("company_id", companyId).eq("is_default", true).single(), "price list") as { id: string };
@@ -74,7 +77,7 @@ async function world(page: Page): Promise<World> {
   return { companyId, terminalId: reg.id, owner, barcode, itemName };
 }
 
-/** The owner invites a cashier of the main branch; the cashier signs up in a context of its own and sets a PIN. */
+/** The owner invites a cashier of the main branch; the cashier signs up in a context of its own (the POS PIN is set on the till). */
 async function cashier(ownerPage: Page, browser: Browser, w: World): Promise<{ context: BrowserContext; page: Page }> {
   const email = testEmail("pos-cashier");
   await ownerPage.goto(`/${w.companyId}/settings/members`);
@@ -99,12 +102,10 @@ async function cashier(ownerPage: Page, browser: Browser, w: World): Promise<{ c
   await page.getByRole("button", { name: "أنشئ الحساب" }).click();
   await page.getByRole("button", { name: "اقبل الدعوة" }).click();
   await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
-  const db = await signIn(email);
-  must(await db.rpc("member_set_pin", { p_company_id: w.companyId, p_pin: CASHIER_PIN }), "cashier pin");
   return { context, page };
 }
 
-/** Opens the POS, waits for the service worker, picks the cashier with the PIN and opens a shift. */
+/** Opens the POS, waits for the service worker, sets the cashier's own POS PIN on the lock screen, signs in with it and opens a shift. */
 async function startSelling(page: Page, w: World) {
   const bodies: Promise<{ text: string; url: string; unreadable: boolean }>[] = [];
   page.on("response", (r) => {
@@ -115,8 +116,15 @@ async function startSelling(page: Page, w: World) {
   await expect(page.getByRole("heading", { name: "من يبيع على هذا الجهاز؟" })).toBeVisible({ timeout: 30_000 });
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15_000 }).toBe(true);
-  // the cashier list starts on the member signed in on this device
-  await page.getByLabel("الرمز السري (PIN)").fill(CASHIER_PIN);
+  // no member of the device has a POS PIN yet but the owner; the cashier sets their own (fix wave 3 item 3)
+  await page.getByRole("button", { name: "اضبط رمز نقطة البيع الخاص بي" }).click();
+  const setup = page.getByRole("dialog", { name: "رمز نقطة البيع الخاص بي" });
+  await setup.getByLabel("الرمز الجديد").fill(CASHIER_PIN);
+  await setup.getByLabel("أعد كتابة الرمز").fill(CASHIER_PIN);
+  await setup.getByRole("button", { name: "احفظ الرمز" }).click();
+  await expect(page.getByText("حُفظ رمز نقطة البيع، وحُدّثت بيانات الجهاز.")).toBeVisible({ timeout: 15_000 });
+  // the cashier list starts on the member signed in on this device (the cashier, not the owner)
+  await page.getByLabel("رمز نقطة البيع (PIN)").fill(CASHIER_PIN);
   await page.getByRole("button", { name: "ابدأ البيع" }).click();
   await page.getByLabel("النقدية الافتتاحية في الدرج").fill("10000");
   await page.getByRole("button", { name: "افتح الوردية" }).click();
@@ -214,8 +222,36 @@ test.describe("point of sale", () => {
     // the only member who may approve: the owner, named by the role (no profile name)
     await expect(approval.getByLabel("المشرف")).toHaveValue(/.+/);
     await expect(approval.getByLabel("المشرف").locator("option:checked")).toHaveText("المالك");
-    await approval.getByLabel("الرمز السري (PIN)").fill(OWNER_PIN);
+    await approval.getByLabel("رمز نقطة البيع (PIN)").fill(OWNER_PIN);
     await approval.getByRole("button", { name: "وافق" }).click();
     await expect(c.page.getByTestId("pos-total")).toHaveText(/4,000\.00/);
+    // an approval given on the device is always reviewed by the manager, and the cashier is told so
+    await expect(c.page.getByText(/سيراجعه المدير بعد الرفع: الخصم/).first()).toBeVisible();
+    await c.page.keyboard.press("F12");
+    await c.page.getByRole("button", { name: "أكمل البيع" }).click();
+    await expect(c.page.getByText(/تم البيع .* سيراجعه المدير/)).toBeVisible();
+    await expect.poll(async () => {
+      const r = must(await w.owner.from("sync_issues").select("kind,error_code").eq("company_id", w.companyId).eq("terminal_id", w.terminalId), "issues") as { kind: string }[];
+      return r.filter((x) => x.kind === "review").length;
+    }, { timeout: 60_000 }).toBe(1);
+  });
+
+  test("a drawer movement names its counter account and uploads in the shift's order", async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    const w = await world(page);
+    const c = await cashier(page, browser, w);
+    await startSelling(c.page, w);
+    await c.page.getByRole("button", { name: "إيداع أو سحب" }).click();
+    const dlg = c.page.getByRole("dialog", { name: "إيداع أو سحب من الدرج" });
+    await dlg.getByLabel("المبلغ").fill("500");
+    await dlg.getByRole("button", { name: "سجّل" }).click();
+    await expect(dlg.getByText("اختر الحساب المقابل لحركة الدرج.")).toBeVisible(); // no movement without a counter account
+    await dlg.getByLabel("الحساب المقابل").selectOption({ index: 1 });
+    await dlg.getByRole("button", { name: "سجّل" }).click();
+    await expect(c.page.getByText("سُجّلت حركة الدرج.")).toBeVisible();
+    await expect.poll(async () => {
+      const r = must(await w.owner.from("pos_cash_movements").select("counter_account_id,journal_entry_id").eq("company_id", w.companyId), "movements") as { counter_account_id: string | null }[];
+      return r.length === 1 && !!r[0].counter_account_id;
+    }, { timeout: 60_000 }).toBe(true);
   });
 });
