@@ -313,7 +313,8 @@ test.describe("point of sale", () => {
     // the Z report, then the open-shift dialog (the shift is closed); its second button is the hand-over (round 2)
     const reopen = c.page.getByRole("dialog", { name: "فتح وردية" });
     await expect(reopen).toBeVisible();
-    await expect(reopen.getByRole("button", { name: "سلّم الوردية / خروج" })).toBeVisible();
+    // the form's second button (FormDialog's header close carries the same label, as every FormDialog's does): the original test's .last()
+    await expect(reopen.getByRole("button", { name: "سلّم الوردية / خروج" }).last()).toBeVisible();
     await reopen.getByLabel("النقدية الافتتاحية في الدرج").fill("0");
     await reopen.getByRole("button", { name: "افتح الوردية" }).click();
     await expect(c.page.getByLabel(SCAN)).toBeFocused();
