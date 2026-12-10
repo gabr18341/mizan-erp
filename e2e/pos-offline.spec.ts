@@ -294,27 +294,28 @@ test.describe("point of sale", () => {
     await c.context.close();
   });
 
-  test("O41 round 1: a refused shift close holds the queue: the hand-over offers no exit and says who resolves it", async ({ page, browser }) => {
+  test("O41 round 2: a refused shift close holds the queue: the hand-over offers no exit and says who resolves it", async ({ page, browser }) => {
     test.setTimeout(240_000);
     const w = await world(page);
     const c = await cashier(page, browser, w);
     await startSelling(c.page, w);
     await expect(c.page.getByText("متصل", { exact: true })).toBeVisible({ timeout: 30_000 });
-    // offline, the cashier closes the shift on the device; meanwhile the owner (a supervisor) closes it online: the device's close is refused
+    // offline, the cashier closes the shift on the device (the drawer panel's «إقفال الوردية»); meanwhile the owner (a supervisor) closes it
+    // online: the device's close is refused (pos_shift_close_apply: shift_id/not_open) and holds the queue
     await c.context.setOffline(true);
-    await c.page.getByRole("button", { name: "سلّم الوردية / خروج" }).click();
-    const dlg = c.page.getByRole("dialog", { name: "تسليم الوردية والخروج" });
-    await dlg.getByRole("button", { name: "ارجع إلى البيع" }).first().click();
-    await c.page.getByRole("button", { name: "أقفل الوردية" }).first().click();
+    await c.page.getByRole("button", { name: "إقفال الوردية" }).click();
     const close = c.page.getByRole("dialog", { name: "إقفال الوردية" });
     await close.getByLabel("النقدية المعدودة في الدرج").fill("10000");
     await close.getByRole("button", { name: "أقفل الوردية" }).click();
-    await c.page.getByRole("button", { name: "تم" }).first().click();
+    // the Z report, then the open-shift dialog (the shift is closed); its second button is the hand-over (round 2)
+    await c.page.getByRole("dialog", { name: "تقرير إقفال الوردية (Z)" }).getByRole("button", { name: "تم" }).last().click();
+    const reopen = c.page.getByRole("dialog", { name: "فتح وردية" });
+    await expect(reopen).toBeVisible();
     const shift = must(await w.owner.from("pos_shifts").select("id").eq("terminal_id", w.terminalId).eq("status", "open").single(), "shift") as { id: string };
     must(await w.owner.rpc("pos_shift_close", { p_company_id: w.companyId, p_shift_id: shift.id, p_counted_cash: 10000 }), "online close");
     await c.context.setOffline(false);
-    await c.page.getByRole("dialog").first().waitFor({ state: "detached" }).catch(() => {});
-    await c.page.getByRole("button", { name: "سلّم الوردية / خروج" }).click();
+    await reopen.getByRole("button", { name: "سلّم الوردية / خروج" }).last().click();
+    const dlg = c.page.getByRole("dialog", { name: "تسليم الوردية والخروج" });
     await expect(dlg.getByText(/رفض الخادم فتح ورديتك أو إقفالها/)).toBeVisible({ timeout: 60_000 });
     await expect(dlg.getByText(/رمز المشرف على هذا الجهاز لا يحلّ ذلك/)).toBeVisible();
     await expect(dlg.getByRole("button", { name: "اخرج" })).toHaveCount(0);

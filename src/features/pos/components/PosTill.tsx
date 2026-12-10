@@ -428,7 +428,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   return (
     <>
       <PosShell label={t("title")} bar={bar} main={main} side={side} />
-      <OpenShiftDialog open={shift === null && !z && !handingOver} onOpen={async (cash) => {
+      <OpenShiftDialog open={shift === null && !z && !handingOver} onHandOver={() => { setHandingOver(true); setOpen("handover"); }} onOpen={async (cash) => {
         try {
           const doc = await pos.openShift(cash);
           setShift({ ...doc, status: "open" });

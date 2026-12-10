@@ -52,7 +52,11 @@ function useSubmit(errorText: ErrorText) {
   return { pending, error, setError, run };
 }
 
-export function OpenShiftDialog({ open, onOpen, errorText }: { open: boolean; onOpen: (cash: string) => Promise<void>; errorText: ErrorText }) {
+/**
+ * onHandOver (N4b round 2): a cashier who closed the shift from the drawer panel is not forced to open another one: the dialog's second
+ * button is «سلّم الوردية / خروج», which opens the hand-over (upload, sign out).
+ */
+export function OpenShiftDialog({ open, onOpen, errorText, onHandOver }: { open: boolean; onOpen: (cash: string) => Promise<void>; errorText: ErrorText; onHandOver?: () => void }) {
   const t = useTranslations("pos");
   const [cash, setCash] = useState("");
   const s = useSubmit(errorText);
@@ -63,8 +67,8 @@ export function OpenShiftDialog({ open, onOpen, errorText }: { open: boolean; on
     void s.run(async () => { await onOpen(v === "" ? "0" : v); setCash(""); });
   }
   return (
-    <FormDialog open={open} title={t("shift.openTitle")} onClose={() => {}} onSubmit={submit} pending={s.pending} error={s.error}
-      submitLabel={t("shift.open")} cancelLabel={t("cancel")}>
+    <FormDialog open={open} title={t("shift.openTitle")} onClose={onHandOver ?? (() => {})} onSubmit={submit} pending={s.pending} error={s.error}
+      submitLabel={t("shift.open")} cancelLabel={onHandOver ? t("handOver.action") : t("cancel")}>
       <TextInput label={t("shift.opening")} inputMode="decimal" dir="ltr" value={cash} onChange={(e) => setCash(e.target.value)} />
     </FormDialog>
   );
