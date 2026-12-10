@@ -138,7 +138,7 @@ describe("the link: the page under the company, with the way back", () => {
     stockIn: ["inventory/voucher-page-new.tsx", "inventory/voucher-page-doc.tsx"], stockCount: ["inventory/counts/new/page.tsx", "inventory/counts/[id]/page.tsx"],
     stockOpening: ["inventory/opening/page.tsx"], negativeStock: ["inventory/reports/[report]/page.tsx"], posReview: ["sales/pos-review/page.tsx"],
     terminals: ["settings/terminals/page.tsx"], posPin: ["settings/pos-pin/page.tsx"], drafts: ["sales/invoices/page.tsx"],
-    mappings: ["accounting/mappings/page.tsx"], customers: ["sales/customers/page.tsx"],
+    mappings: ["accounting/mappings/page.tsx"], branches: ["settings/branches/page.tsx"], customers: ["sales/customers/page.tsx"],
   };
   for (const id of Object.keys(FIXES) as FixId[]) {
     const f = FIXES[id] as { to: string | null; back?: false };

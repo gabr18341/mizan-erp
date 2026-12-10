@@ -32,7 +32,7 @@ const NONE: OpeningErrors = { form: null, lines: {} };
  * may undo it (customer_opening_undo) to enter it again. An advance he paid (a negative amount) is refused by the server (O40) and said
  * plainly. A line without a due date is due after the customer's payment terms (O38).
  */
-export function CustomerOpening({ companyId, customer, opening, canSet, isOwner, branches }: {
+export function CustomerOpening({ companyId, customer, opening, canSet, isOwner, branches, back = null }: {
   companyId: string;
   customer: { id: string; currency: Currency; isCash: boolean; isActive: boolean; paymentTermsDays: number | null };
   opening: Opening | null;
@@ -41,6 +41,8 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
   isOwner: boolean;
   /** the member's active branches the customer is open to: a choice only with more than one */
   branches: { id: string; name: string }[];
+  /** where a fix link came from (the accounting opening screen, review M9): offered once the opening is saved */
+  back?: string | null;
 }) {
   const t = useTranslations("sales.customers.opening");
   const to = useTranslations("sales.customers.opening.errors");
@@ -118,7 +120,7 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
     <Card>
       <Stack>
         <Heading>{t("title")}</Heading>
-        {done ? <Alert tone="success">{done}</Alert> : null}
+        {done ? <Alert tone="success" action={back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{done}</Alert> : null}
         {opening ? (
           <>
             <Text>{t("posted", { date: day(opening.entryDate), amount: money(opening.amount, opening.currency) })}</Text>

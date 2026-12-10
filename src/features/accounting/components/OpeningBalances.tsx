@@ -56,13 +56,15 @@ export type OpeningPhase =
  * batch, in order, showing «الدفعة 2 من 5». An interrupted import resumes («تابع الاستيراد») with the same import id, so
  * nothing is posted twice. The owner can undo the whole opening of the year («تراجع عن الأرصدة الافتتاحية»).
  */
-export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [], isOwner = false, hasOpening = false, previousIncomplete = null,
+export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [], controlFeeds = {}, isOwner = false, hasOpening = false, previousIncomplete = null,
   batchSize, preview }: {
   companyId: string;
   /** Codes the RPC refuses as opening rows (3213, 3214, 1155): flagged before sending; the RPC still decides. */
   blockedCodes?: string[];
   /** Control accounts (accounts.is_control): refused as a row with their own message; the server stays the authority. */
   controlCodes?: string[];
+  /** Which screen feeds each control account by code (review M9): its fix link is the only one offered. */
+  controlFeeds?: Record<string, "stock" | "customers" | "suppliers">;
   isOwner?: boolean;
   /** The current year already has posted opening entries (the undo is offered to the owner). */
   hasOpening?: boolean;
@@ -219,6 +221,11 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
     if (out.applied > from - 1) router.refresh();
   }
 
+  // the control accounts the refused rows name, and the screens that feed them (the sent rows, 1-based as the errors)
+  const sentNow = rows.filter(isSent);
+  const controlFixes = [...new Set(rowErrors.filter((e) => e.code === "control_account")
+    .map((e): "stock" | "customers" | "suppliers" | "unknown" => controlFeeds[sentNow[e.row - 1]?.accountCode.trim() ?? ""] ?? "unknown"))]
+    .flatMap((k) => (k === "stock" ? ["stockOpening" as const] : k === "customers" ? ["customers" as const] : k === "unknown" ? ["stockOpening" as const, "customers" as const] : []));
   const errText = (e: RowError) => (e.code === "control_account" ? t("controlAccount") : tf.has(e.code) ? tf(e.code) : tf("invalid"));
   const update = (key: number, patch: Partial<Row>) => { edited(); setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r))); };
   const uiRow = (sentRow: number) => {
@@ -311,8 +318,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
       {locked ? <Banner tone="info"><span data-testid="opening-locked">{t(phase.kind === "stopped" && phase.nextBatch === 1 ? "lockedHintFirst" : "lockedHint")}</span></Banner> : null}
       {rowErrors.length ? (
         // C36 (nav N3, N4): a stock control account's balance comes from the opening stock screen, the customers' from each customer's page
-        <Banner tone="error" action={rowErrors.some((e) => e.code === "control_account")
-          ? <><FixLink fix={{ id: "stockOpening" }} /><FixLink fix={{ id: "customers" }} /></> : undefined}>
+        <Banner tone="error" action={controlFixes.length > 0 ? <>{controlFixes.map((id) => <FixLink key={id} fix={{ id }} />)}</> : undefined}>
           <ul className="mz-list" style={{ gap: 0 }}>
             {rowErrors.map((e, i) => (
               <li key={i} style={{ padding: 0, border: 0 }}>{t("rowError", { n: uiRow(e.row), message: errText(e) })}</li>

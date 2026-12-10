@@ -51,7 +51,7 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
           newSale: shell.can.salesCreate && shell.can.salesPost && customer.isActive && !customer.isCash ? `/${companyId}/sales/new?customer=${id}` : undefined,
         }} />
       {!customer.isCash || opening ? (
-        <CustomerOpening companyId={companyId} opening={opening} canSet={shell.can.opening} isOwner={shell.role === "owner"} branches={openingBranches}
+        <CustomerOpening back={safeReturnPath(sp[RETURN_PARAM], companyId)} companyId={companyId} opening={opening} canSet={shell.can.opening} isOwner={shell.role === "owner"} branches={openingBranches}
           customer={{ id: customer.id, currency: customer.currency, isCash: customer.isCash, isActive: customer.isActive, paymentTermsDays: customer.paymentTermsDays }} />
       ) : null}
     </Stack>

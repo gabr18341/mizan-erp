@@ -874,7 +874,8 @@
           "noPermission": "Members are managed by whoever holds the members permission (the owner).",
           "notFound": "We could not find this member — refresh the page.",
           "other": "The request could not be completed. Try again."
-        }
+        },
+        "reissueConfirm": "A new link is issued and the old one stops working at once. Sure?"
       }
     },
     "terminals": {
@@ -1096,13 +1097,15 @@
       "submitChange": "Change the PIN",
       "clear": "Remove my PIN",
       "changed": "Your approval PIN was changed. Type the new one in the approval dialog.",
-      "cleared": "Your approval PIN was removed. You cannot approve until you set a new one."
+      "cleared": "Your approval PIN was removed. You cannot approve until you set a new one.",
+      "clearConfirm": "Yes, remove my PIN",
+      "clearWarning": "Once your PIN is removed your approvals are refused until you set a new one. Type your current PIN and press «Yes, remove my PIN»."
     },
     "companyDesc": "WhatsApp texts, scale labels and the receipt",
     "company": {
       "title": "Company settings",
       "intro": "What you send your customers on WhatsApp, how scale labels are read, and the POS receipt.",
-      "ownerOnly": "You can view these settings — the company owner changes them.",
+      "ownerOnly": "You can view these settings — they are changed by whoever holds the company settings permission (the owner).",
       "saved": "Saved.",
       "sample": {
         "customer": "Ahmed Mohamed",
@@ -1213,7 +1216,9 @@
         "label": {
           "invalid": "Up to 40 characters, without control or direction characters."
         }
-      }
+      },
+      "defaultUnit": "The item's default unit",
+      "branchStopped": "stopped"
     }
   },
   "admin": {
@@ -3602,7 +3607,7 @@
         "invoice": "Invoice {number}",
         "opening": "Opening balance",
         "openingRef": "Opening balance — {reference}",
-        "voucher": "Voucher {number}",
+        "voucher": "Voucher (entry {number})",
         "other": "Earlier debt (entry {number})"
       },
       "lineInvalid": "Enter an amount above zero with at most 2 decimals.",
@@ -4215,7 +4220,8 @@
           "noPermission": "Opening balances are entered by members with the opening-balances permission (the owner or the accountant).",
           "alreadyUndone": "This balance was already undone — refresh the page.",
           "notFound": "We could not find this balance — refresh the page."
-        }
+        },
+        "returnBack": "Go back to where you were"
       }
     },
     "returns": {
@@ -4261,10 +4267,12 @@
         "invoice": "Invoice {number}",
         "opening": "Opening balance",
         "openingRef": "Opening balance — {reference}",
-        "voucher": "Voucher {number}",
+        "voucher": "Voucher (entry {number})",
         "entry": "Earlier debt (entry {number})",
         "other": "Earlier debt"
-      }
+      },
+      "hadSettledLabel": "What this receipt had settled before it was cancelled",
+      "settledNone": "This receipt was not set against a specific debt."
     }
   },
   "posEntry": {
@@ -4402,6 +4410,10 @@
     },
     "reopen": {
       "label": "Reopen the period"
+    },
+    "branches": {
+      "label": "Branches",
+      "who": "Branches are reactivated by whoever holds the settings permission (the owner)."
     }
   }
 }

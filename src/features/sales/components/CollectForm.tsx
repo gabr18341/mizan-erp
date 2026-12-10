@@ -37,12 +37,14 @@ type Mode = "invoices" | "pick" | "account";
  * debt), or stays on account whole. Ticked amounts always reconcile with the receipt amount before posting. A dollar customer paying into a
  * pound box pays his invoices only (S29): the form says so, offers neither choice, and after a refusal offers the exact amount the server named.
  */
-export function CollectForm({ companyId, debtors, boxes, initialCustomer, initialItems, back }: {
+export function CollectForm({ companyId, debtors, boxes, initialCustomer, initialItems, back, canOpenReceipt = true }: {
   companyId: string; debtors: { id: string; label: string; currency: "SDG" | "USD" }[]; boxes: CashBoxRef[]; initialCustomer?: string;
   /** the open debts of the customer chosen first (null = not readable); others are read when chosen */
   initialItems?: ArAgingItem[] | null;
   /** where the user came from to collect (a refused credit sale, the debts list): offered after the payment is recorded (nav round N1) */
   back?: string | null;
+  /** the receipts are readable by this member (canReadReceipts): else no «افتح سند القبض» that would end on «no access» (review M5) */
+  canOpenReceipt?: boolean;
 }) {
   const t = useTranslations("sales.collect");
   const ts = useTranslations("sales.errors");
@@ -155,7 +157,7 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, initia
         <LeaveGuard when={(amount.trim() !== "" || reference.trim() !== "" || picked.length > 0) && !form.pending} messages={ui.leave} />
         {done ? (
           <Alert tone="success" action={<>
-            {done.id ? <Button variant="ghost" href={`/${companyId}/sales/receipts/${done.id}`}>{t("openReceipt")}</Button> : null}
+            {done.id && canOpenReceipt ? <Button variant="ghost" href={`/${companyId}/sales/receipts/${done.id}`}>{t("openReceipt")}</Button> : null}
             {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
           </>}>{done.text}</Alert>
         ) : null}

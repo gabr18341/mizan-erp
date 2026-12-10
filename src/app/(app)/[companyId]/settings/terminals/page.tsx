@@ -21,7 +21,7 @@ async function Terminals({ params, searchParams }: { params: Promise<{ companyId
   const { companyId } = await params;
   const shell = await getShell(companyId);
   if (!shell?.can.terminals) return <NoPermission />;
-  // the quick buttons are read under pos.use (pos_quick_buttons_select): without it the editor is not offered (nav round N4 item 6)
+  // a stopped branch may still be prepared (000006 B; review M11). The quick buttons are read under pos.use (pos_quick_buttons_select): without it the editor is not offered (nav round N4 item 6)
   const [t, terminals, buttons] = await Promise.all([getTranslations("settings"), platformService.listTerminals(companyId),
     shell.can.posUse ? platformService.quickButtons(companyId) : Promise.resolve({})]);
   const branchNames = Object.fromEntries(shell.branches.map((b) => [b.id, b.nameAr]));
@@ -35,7 +35,7 @@ async function Terminals({ params, searchParams }: { params: Promise<{ companyId
       <ReturnBanner companyId={companyId} searchParams={searchParams} />
       <TerminalsList companyId={companyId} terminals={terminals} branchNames={branchNames} canUse={shell.can.posUse} />
       <QuickButtonsEditor companyId={companyId} buttons={buttons} canRead={!!shell.can.posUse}
-        branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))} />
+        branches={shell.branches.map((b) => ({ id: b.id, name: b.isActive ? b.nameAr : `${b.nameAr} (${t("quick.branchStopped")})` }))} />
     </div>
   );
 }

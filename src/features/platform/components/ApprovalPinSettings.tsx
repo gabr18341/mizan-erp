@@ -32,12 +32,16 @@ export function ApprovalPinSettings({ companyId, back, status }: {
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [pending, setPending] = useState(false);
   const [hasPin, setHasPin] = useState(!!status?.hasApprovalPin);
+  // «احذف رمزي» asks once before it acts (review M13): the second press sends
+  const [confirmClear, setConfirmClear] = useState(false);
   const when = (iso: string) => new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ar-SD-u-nu-latn", { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
 
   async function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const clear = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "clear";
+    if (clear && !confirmClear) { setConfirmClear(true); return; }
+    setConfirmClear(false);
     const data = new FormData(form);
     const current = asciiDigits(String(data.get("current") ?? ""));
     const pin = asciiDigits(String(data.get("pin") ?? ""));
@@ -80,12 +84,13 @@ export function ApprovalPinSettings({ companyId, back, status }: {
             {msg.text}
           </Alert>
         ) : null}
+        {confirmClear ? <Alert tone="warning">{t("clearWarning")}</Alert> : null}
         {hasPin ? <TextInput name="current" label={t("current")} {...secret} /> : null}
         <TextInput name="pin" label={t("pin")} hint={hasPin ? t("pinHintChange") : undefined} {...secret} />
         <TextInput name="again" label={t("confirm")} {...secret} />
         <Row>
           <Button type="submit" variant="primary" pending={pending}>{hasPin ? t("submitChange") : t("submit")}</Button>
-          {hasPin ? <Button type="submit" variant="ghost" value="clear" disabled={pending}>{t("clear")}</Button> : null}
+          {hasPin ? <Button type="submit" variant={confirmClear ? "danger" : "ghost"} value="clear" disabled={pending}>{confirmClear ? t("clearConfirm") : t("clear")}</Button> : null}
           {back ? <Button variant="ghost" href={back}>{t("cancelBack")}</Button> : null}
         </Row>
       </Form>

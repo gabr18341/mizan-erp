@@ -24,10 +24,10 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
   const shell = await getShell(companyId);
   if (!shell?.can.opening) return <NoPermission />;
   const isOwner = shell.role === "owner";
-  const [t, accounts, years, batches, restricted, te] = await Promise.all([
+  const [t, accounts, years, batches, restricted, te, mappings] = await Promise.all([
     getTranslations("accounting"), accountingService.listAccounts(companyId),
     accountingService.listFiscalYears(companyId), accountingService.listOpeningImportBatches(companyId),
-    accountingService.openingToolsRestricted(companyId), getTranslations("errors"),
+    accountingService.openingToolsRestricted(companyId), getTranslations("errors"), accountingService.listMappings(companyId),
   ]);
   // the owner's undo is offered when the current fiscal year has posted opening entries
   const day = today();   // the company time zone, as the rest of the accounting UI
@@ -41,6 +41,12 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
     .map((a) => a.code);
   // control accounts (accounts.is_control) are refused as rows too (control_account); the screen says so before sending
   const controlCodes = accounts.filter((a) => a.isControl).map((a) => a.code);
+  // which screen feeds each control account (review M9): the opening stock, the customers' pages, or (T005) the suppliers'
+  const keyOf = new Map(mappings.map((m) => [m.accountId, m.key]));
+  const controlFeeds = Object.fromEntries(accounts.filter((a) => a.isControl).map((a) => {
+    const key = keyOf.get(a.id) ?? a.systemKey;
+    return [a.code, key === "inventory" ? "stock" : key === "ap" || a.type === "liability" ? "suppliers" : "customers"] as const;
+  }));
   return (
     <div className="mz-stack mz-stack--lg">
       <div>
@@ -51,7 +57,7 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
         // Task CC: the company's opening data holds stock cost this caller may not see, so every opening tool is refused; said up front
         <Banner tone="warn">{te("costRestricted")}</Banner>
       ) : (
-      <OpeningBalances companyId={companyId} blockedCodes={blockedCodes} controlCodes={controlCodes} isOwner={isOwner} hasOpening={hasOpening}
+      <OpeningBalances companyId={companyId} blockedCodes={blockedCodes} controlCodes={controlCodes} controlFeeds={controlFeeds} isOwner={isOwner} hasOpening={hasOpening}
         previousIncomplete={previousIncomplete}
         batchSize={e2eBatchSize()} />
       )}

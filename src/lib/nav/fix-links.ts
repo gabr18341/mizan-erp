@@ -22,6 +22,8 @@ export const FIXES = {
   accounts: { to: "accounting/accounts", can: "accounts" },
   taxes: { to: "accounting/taxes", can: "accountingSettings" },
   warehouses: { to: "inventory/warehouses", can: "settings" },
+  // a device of a stopped branch is reinstated once the branch is active again (nav N4a review M10)
+  branches: { to: "settings/branches", can: "settings" },
   reasons: { to: "settings/inventory", can: "accountingSettings" },
   roles: { to: "settings/inventory", can: "settings" },
   priceLists: { to: "inventory/price-lists", can: "pricesManage" },

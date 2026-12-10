@@ -56,7 +56,7 @@ export function MembersManager({
   const cancelInv = useActionForm(cancelInviteAction);
   const reactivate = useActionForm(reactivateMemberAction);
   const clearAppPin = useActionForm(clearPinAction);
-  const [asking, setAsking] = useState<{ id: string; kind: "cancel" | "clearPin" } | null>(null);
+  const [asking, setAsking] = useState<{ id: string; kind: "cancel" | "clearPin" | "reissue" } | null>(null);
   const [actMsg, setActMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const actText = (res: Parameters<typeof memberActError>[0], fallback: string | null) => {
     const k = memberActError(res);
@@ -163,7 +163,13 @@ export function MembersManager({
                       ) : null}
                       {m.status === "invited" ? (
                         <div className="mz-row">
-                          <Button variant="ghost" disabled={act.pending} onClick={() => void memberAct("reissue", m)}>{t("act.reissue")}</Button>
+                          {asking?.id === m.id && asking.kind === "reissue" ? (
+                            <>
+                              <span className="mz-meta">{t("act.reissueConfirm")}</span>
+                              <Button variant="primary" disabled={act.pending} onClick={() => void memberAct("reissue", m)}>{c("confirm")}</Button>
+                              <Button onClick={() => setAsking(null)}>{c("cancel")}</Button>
+                            </>
+                          ) : <Button variant="ghost" onClick={() => setAsking({ id: m.id, kind: "reissue" })}>{t("act.reissue")}</Button>}
                           {asking?.id === m.id && asking.kind === "cancel" ? (
                             <>
                               <span className="mz-meta">{t("act.cancelConfirm")}</span>

@@ -8,6 +8,7 @@ import { CollectForm } from "@/features/sales/components/CollectForm";
 import { money } from "@/features/sales/components/format";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../shell-data";
+import { canReadReceipts } from "@/lib/nav/sections";
 import { RouteSkeleton } from "@/components/Loaders";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 
@@ -38,7 +39,7 @@ async function Collect({ params, searchParams }: { params: Promise<{ companyId: 
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
       {aging?.truncated ? <Alert tone="info">{td("truncated", { count: rows.length })}</Alert> : null}
-      <CollectForm companyId={companyId} debtors={debtors} boxes={boxes} initialItems={firstItems} initialCustomer={typeof sp.customer === "string" ? sp.customer : undefined}
+      <CollectForm canOpenReceipt={canReadReceipts(shell.can)} companyId={companyId} debtors={debtors} boxes={boxes} initialItems={firstItems} initialCustomer={typeof sp.customer === "string" ? sp.customer : undefined}
         back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );

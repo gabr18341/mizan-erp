@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { Banner } from "@/components/ui/Banner";
+import { FixLink } from "@/components/ui/FixLink";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -46,6 +47,8 @@ export function TerminalsList({
   const mine = useSyncExternalStore(subscribe, () => terminalsOnDevice(window.localStorage, companyId).join(","), () => "").split(",");
   // every refusal of approve / revoke as its own sentence (max terminals, revoked, branch scope…), never the generic one
   const refusal = (r: typeof approve.result) => (r && !r.ok ? te(terminalErrorKey(r) ?? "other") : null);
+  // «فعّل الفرع أولاً»: the branches page, back here after (review M10)
+  const reinstateBranchStopped = !!reinstate.result && !reinstate.result.ok && terminalErrorKey(reinstate.result) === "branchInactive";
   const reinstateRefusal = reinstate.result && !reinstate.result.ok
     ? te(terminalErrorKey(reinstate.result) === "branchInactive" ? "reinstateBranchInactive" : terminalErrorKey(reinstate.result) ?? "other") : null;
   const error = approve.requestFailed ? approve.error : revoke.requestFailed ? revoke.error : reinstate.requestFailed ? reinstate.error
@@ -56,7 +59,7 @@ export function TerminalsList({
 
   return (
     <Card>
-      {error ? <Banner tone="error">{error}</Banner> : null}
+      {error ? <Banner tone="error" action={reinstateBranchStopped ? <FixLink fix={{ id: "branches" }} /> : undefined}>{error}</Banner> : null}
       {/* principle 3: the list's primary action in its header too, for a member who may register the device he is on */}
       {canUse && terminals.length > 0 ? (
         <div className="mz-row">

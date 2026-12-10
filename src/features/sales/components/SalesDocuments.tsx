@@ -92,10 +92,13 @@ export async function ReturnView({ companyId, doc, saved, customerHref, phoneFix
         </Stack>
       ) : null}
       {doc.notes ? <Text variant="meta">{doc.notes}</Text> : null}
+      {/* a cancelled return is not sent or printed as a live document (review M6, as a cancelled invoice) */}
+      {doc.status === "posted" ? (
       <Card>
         <ShareActions companyId={companyId} docType="sales_return" docId={doc.id} phone={doc.customerIsCash ? null : doc.customerPhone} phoneFix={phoneFix}
           template={template} vars={{ customer_name: doc.customerName, number: doc.number, total: money(doc.total, cur) }} />
       </Card>
+      ) : null}
     </Stack>
   );
 }
@@ -106,6 +109,7 @@ export async function ReceiptView({ companyId, doc, saved, customerHref, phoneFi
   const [t, ts, te] = await Promise.all([getTranslations("sales.receipts"), getTranslations("sales.status"), getTranslations("sales")]);
   const cur = doc.currency;
   const rest = onAccountPart(doc);
+  const cancelled = doc.status === "cancelled";
   const debitName = (d: ReceiptDetail["debits"][number]) =>
     d.sourceType === "customer_opening" ? (d.reference ? t("debt.openingRef", { reference: d.reference }) : t("debt.opening"))
       : d.sourceType === "voucher" ? t("debt.voucher", { number: d.entryNumber ?? "—" })
@@ -114,7 +118,8 @@ export async function ReceiptView({ companyId, doc, saved, customerHref, phoneFi
     ...doc.invoices.map((a) => ({ key: `i:${a.invoiceId}`, name: <Link href={`/${companyId}/sales/invoices/${a.invoiceId}`}>{t("debt.invoice", { number: a.number ?? "—" })}</Link>,
       date: null as string | null, amount: money(a.amount, a.currency) })),
     ...doc.debits.map((d) => ({ key: `d:${d.debitId}`, name: <>{debitName(d)}</>, date: d.date, amount: money(d.amount, d.currency) })),
-    ...(rest !== null && Number(rest) > 0 ? [{ key: "rest", name: <>{t("onAccount")}</>, date: null, amount: money(rest, cur) }] : []),
+    // a cancelled receipt settles nothing now (review M6): its rows are what it HAD settled, and no part of it is on account
+    ...(rest !== null && Number(rest) > 0 && !cancelled ? [{ key: "rest", name: <>{t("onAccount")}</>, date: null, amount: money(rest, cur) }] : []),
   ];
   return (
     <Stack gap="lg">
@@ -130,16 +135,18 @@ export async function ReceiptView({ companyId, doc, saved, customerHref, phoneFi
         ...(doc.reference ? [{ label: t("reference"), icon: "tag" as const, value: <bdi dir="ltr">{doc.reference}</bdi> }] : []),
       ]} />
       <Stack>
-        <Heading>{t("settledLabel")}</Heading>
-        <DataTable label={t("settledLabel")} rows={settled} rowKey={(r) => r.key} rowAttrs={(r) => ({ "data-testid": `settled-${r.key}` })} columns={[
+        <Heading>{cancelled ? t("hadSettledLabel") : t("settledLabel")}</Heading>
+        {settled.length === 0 ? <Text variant="meta">{t("settledNone")}</Text> : (
+        <DataTable label={cancelled ? t("hadSettledLabel") : t("settledLabel")} rows={settled} rowKey={(r) => r.key} rowAttrs={(r) => ({ "data-testid": `settled-${r.key}` })} columns={[
           { key: "debt", header: t("debtColumn"), kind: "name", cell: (r) => r.name },
           { key: "date", header: t("dateColumn"), cell: (r) => (r.date ? <bdi dir="ltr">{day(r.date)}</bdi> : "") },
           { key: "amount", header: t("amount"), kind: "num", cell: (r) => <bdi dir="ltr">{r.amount}</bdi> },
         ]} />
-        {rest !== null && Number(rest) > 0 ? <Text variant="meta">{t("onAccountRule")}</Text> : null}
+        )}
+        {rest !== null && Number(rest) > 0 && !cancelled ? <Text variant="meta">{t("onAccountRule")}</Text> : null}
       </Stack>
       {doc.notes ? <Text variant="meta">{doc.notes}</Text> : null}
-      {doc.number ? (
+      {doc.number && !cancelled ? (
         <Card>
           <ShareActions companyId={companyId} docType="customer_receipt" docId={doc.id} phone={doc.customerPhone} phoneFix={phoneFix} template={template}
             vars={{ customer_name: doc.customerName, number: doc.number, total: money(doc.amount, cur) }} />

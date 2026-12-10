@@ -83,7 +83,7 @@ export function QuickButtonsEditor({ companyId, branches, buttons, canRead }: {
               <Row>
                 {b.units.length > 1 ? (
                   <Select label={t("unit", { n: i + 1 })} value={b.itemUnitId ?? ""} onChange={(e) => change(list.map((x, j) => (j === i ? { ...x, itemUnitId: e.target.value || null } : x)))}
-                    options={b.units.map((u) => ({ value: u.id, label: u.name }))} />
+                    options={[...(b.itemUnitId ? [] : [{ value: "", label: t("defaultUnit") }]), ...b.units.map((u) => ({ value: u.id, label: u.name }))]} />
                 ) : null}
                 <TextInput label={t("label", { n: i + 1 })} maxLength={40} value={b.labelText} placeholder={b.name.slice(0, 40)}
                   onChange={(e) => change(list.map((x, j) => (j === i ? { ...x, labelText: e.target.value } : x)))} />
