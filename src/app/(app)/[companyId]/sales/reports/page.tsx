@@ -8,7 +8,7 @@ import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { REPORT_TABS, SalesReports } from "@/features/sales/components/SalesReports";
 import { salesService } from "@/features/sales/service";
 import type { SummaryGroup } from "@/types/sales";
-import { currentBranchId } from "@/lib/branch/current-branch";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
@@ -40,7 +40,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")}
-        actions={shell.can.posUse || shell.can.posSyncResolve ? <Button icon="clock" href={`/${companyId}/sales/pos-shifts`}>{t("shifts")}</Button> : undefined} />
+        actions={shell.can.posUse || shell.can.posSyncResolve ? <Button icon="clock" href={hrefWithBranch(`/${companyId}/sales/pos-shifts`, branch)}>{t("shifts")}</Button> : undefined} />
       <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group, ...(branch ? { branch } : {}) }} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
       <SalesReports base={base} active={group} query={query} profitAllowed={profitAllowed}
         summary={summary?.ok ? summary.data : null} profit={profit?.ok ? profit.data : null} />

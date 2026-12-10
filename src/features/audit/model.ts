@@ -49,7 +49,8 @@ export function auditFilters(sp: Record<string, string | string[] | undefined>, 
   if (form.from) take(DAY.test(form.from) && !Number.isNaN(Date.parse(form.from)), "from", () => { filters.from = zonedMidnight(form.from, timeZone); });
   if (form.to) {
     take(DAY.test(form.to) && !Number.isNaN(Date.parse(form.to)), "to", () => {
-      filters.to = new Date(Date.parse(zonedMidnight(form.to, timeZone, 1)) - 1).toISOString();
+      // the last microsecond of the day (occurred_at keeps microseconds; the RPC's bound is inclusive): round 1, minor 7
+      filters.to = new Date(Date.parse(zonedMidnight(form.to, timeZone, 1)) - 1).toISOString().replace(/\.(\d{3})Z$/, ".$1999Z");
     });
   }
   const at = one(sp.before_at);

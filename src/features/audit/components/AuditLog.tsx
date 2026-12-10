@@ -32,7 +32,9 @@ export async function AuditLog({ base, rows, form, invalid, nextHref, firstHref,
 }) {
   const [t, roles] = await Promise.all([getTranslations("settings.audit"), getTranslations("roles")]);
   const personText = (p: Person | undefined) => (!p ? null : p.email ?? (roles.has(p.role) ? roles(p.role) : p.role));
-  const who = (r: AuditRow) => personText(r.memberId ? people.byMember[r.memberId] : undefined) ?? personText(r.userId ? people.byUser[r.userId] : undefined) ?? t("system");
+  // a person the reader cannot resolve is «عضو», never «النظام» (round 1, minor 7): «النظام» only when the row names nobody
+  const who = (r: AuditRow) => personText(r.memberId ? people.byMember[r.memberId] : undefined) ?? personText(r.userId ? people.byUser[r.userId] : undefined)
+    ?? (r.memberId || r.userId ? t("someMember") : t("system"));
   const tableText = (x: string | null) => (!x ? "—" : t.has(`tables.${x}`) ? t(`tables.${x}`) : x);
   const actionText = (a: string) => (t.has(`actions.${a}`) ? t(`actions.${a}`) : a.replaceAll("_", " "));
   const members = Object.entries(people.byUser).map(([id, p]) => ({ value: id, label: personText(p) ?? id }));

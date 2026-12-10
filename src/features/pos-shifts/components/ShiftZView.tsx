@@ -35,13 +35,14 @@ export async function ShiftZView({ companyId, z, terminal, cashier, closedBy, ca
     { term: t("z.refundCash"), value: money(z.refundCash, "SDG") },
     { term: t("z.expected"), value: money(z.expectedCash, "SDG") },
     { term: t("z.counted"), value: z.countedCash === null ? "—" : money(z.countedCash, "SDG") },
-    { term: t("z.overShort"), value: z.difference === null ? "—" : money(z.difference, "SDG") },
+    { term: t("z.grossDifference"), value: z.difference === null ? "—" : money(z.difference, "SDG") },
     { term: t("z.lateCash"), value: money(z.lateCash, "SDG") },
-    { term: t("z.netDifference"), value: z.netDifference === null ? "—" : money(z.netDifference, "SDG") },
+    { term: t("z.overShort"), value: z.netDifference === null ? "—" : money(z.netDifference, "SDG") },
   ];
   const subtitle = [terminal ?? "", t("z.cashierIs", { name: cashier }), `${fmtWhen(z.openedAt)}${z.closedAt ? ` – ${fmtWhen(z.closedAt)}` : ""}`,
     closedBy ? t("z.closedByIs", { name: closedBy }) : ""].filter(Boolean).join(" · ");
-  const tone = diffTone(z.difference);
+  // the headline over / short is the server's net figure (late cash counted: what the books hold), round 1, I5
+  const tone = diffTone(z.netDifference);
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={te("eyebrow")} title={title} intro={open ? t("xIntro") : undefined}
@@ -52,7 +53,8 @@ export async function ShiftZView({ companyId, z, terminal, cashier, closedBy, ca
         { label: t("col.opened"), icon: "calendar", value: <bdi dir="ltr">{fmtWhen(z.openedAt)}</bdi> },
         { label: t("col.closed"), icon: "calendar", value: z.closedAt ? <bdi dir="ltr">{fmtWhen(z.closedAt)}</bdi> : "—" },
         { label: t("col.closedBy"), icon: "user", value: closedBy ? <bdi dir="ltr">{closedBy}</bdi> : "—" },
-        { label: t("z.overShort"), icon: "cash", value: z.difference === null ? "—" : <bdi dir="ltr" data-testid="shift-over-short">{money(z.difference, "SDG")}</bdi>,
+        { label: t("z.overShort"), icon: "cash", value: z.netDifference === null ? "—" : <bdi dir="ltr" data-testid="shift-over-short">{money(z.netDifference, "SDG")}</bdi>,
+          hint: Number(z.lateCash) !== 0 ? t("lateShort", { amount: money(z.lateCash, "SDG") }) : undefined,
           tone: tone === "good" ? "good" : tone ? "warn" : undefined },
       ]} />
       {Number(z.lateCash) !== 0 ? <Alert tone="info">{t("lateHint", { amount: money(z.lateCash, "SDG") })}</Alert> : null}

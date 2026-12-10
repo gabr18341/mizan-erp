@@ -1,12 +1,15 @@
 // «ورديات نقطة البيع» (nav round N4 item 8, N4b): the shapes of the shifts list and of the Z / X report (report_shift_z,
 // 20270112000007), and the pure pieces the pages and their tests share. No cost here: the report carries none.
 
-/** how many shifts the list reads (the newest first) */
-export const SHIFT_LIST_CAP = 200;
+/** how many shifts one page of the list reads (the newest first; older pages by `before`) */
+export const SHIFT_LIST_CAP = 50;
 
 export type ShiftRow = {
   id: string; branchId: string; terminalId: string; terminal: string | null; cashierMemberId: string; status: "open" | "closed";
-  openedAt: string; closedAt: string | null; closedByMemberId: string | null; countedCash: string | null; expectedCash: string | null;
+  openedAt: string; closedAt: string | null; closedByMemberId: string | null;
+  /** the server's over / short of a closed shift (report_shift_z net_difference: counted − expected − late cash); null while open */
+  netDifference: string | null;
+  /** cash of documents that reached the shift after its close (report_shift_z late_cash) */
   lateCash: string;
 };
 
@@ -35,12 +38,6 @@ export function zOf(raw: Record<string, unknown>): ShiftZ {
   };
 }
 
-/** over / short of a closed shift (counted − expected); null while it is open */
-export function overShort(r: Pick<ShiftRow, "countedCash" | "expectedCash">): string | null {
-  if (r.countedCash === null || r.expectedCash === null) return null;
-  return (Math.round((Number(r.countedCash) - Number(r.expectedCash)) * 100) / 100).toFixed(2);
-}
-
 /** The tone of a difference: short = bad, over = warn, none = good. */
 export const diffTone = (d: string | null): "good" | "bad" | "warn" | undefined =>
   d === null ? undefined : Number(d) < 0 ? "bad" : Number(d) > 0 ? "warn" : "good";
@@ -64,3 +61,27 @@ export function closeErrorKey(r: { code: string; detail?: unknown }): string {
   if (r.code === "SUBSCRIPTION_READ_ONLY") return "readOnly";
   return "other";
 }
+
+/**
+ * The list's over / short is the server's (round 1, I5): report_shift_z's net_difference and late_cash for each closed shift of the page,
+ * never recomputed here. `z` is injectable for the tests.
+ */
+export async function withServerFigures(
+  rows: Omit<ShiftRow, "netDifference" | "lateCash">[],
+  z: (id: string) => Promise<{ ok: true; data: unknown } | { ok: false; code: string }>,
+): Promise<ShiftRow[]> {
+  const out: ShiftRow[] = [];
+  for (let i = 0; i < rows.length; i += 10) {
+    const part = rows.slice(i, i + 10);
+    const figs = await Promise.all(part.map(async (r) => {
+      if (r.status !== "closed") return { netDifference: null, lateCash: "0" };
+      const res = await z(r.id);
+      if (!res.ok) return { netDifference: null, lateCash: "0" };
+      const f = zOf(res.data as Record<string, unknown>);
+      return { netDifference: f.netDifference, lateCash: f.lateCash };
+    }));
+    part.forEach((r, k) => out.push({ ...r, ...figs[k] }));
+  }
+  return out;
+}
+

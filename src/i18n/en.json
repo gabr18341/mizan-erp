@@ -1287,7 +1287,8 @@
         "pos_quick_buttons": "POS quick buttons",
         "sync_issues": "POS review",
         "import_jobs": "Imports"
-      }
+      },
+      "someMember": "A member"
     }
   },
   "admin": {
@@ -4431,7 +4432,6 @@
       "empty": "No shifts yet. A shift is opened on the till of a device, and shows here with its report.",
       "openPos": "Open the POS",
       "openReview": "POS review",
-      "capped": "Only the newest {count} shifts are shown.",
       "col": {
         "opened": "Opened",
         "branch": "Branch",
@@ -4451,7 +4451,7 @@
       "xIntro": "The shift's figures so far; final when it is closed.",
       "print80": "Print 80 mm",
       "printA4": "Print A4",
-      "lateHint": "Documents with {amount} in cash arrived after the close and were reversed out of over / short; «Net difference» counts them.",
+      "lateHint": "Documents with {amount} in cash arrived after the close and were reversed out of over / short; «Over or short» counts them, «Difference at the close» does not.",
       "z": {
         "item": "Item",
         "value": "Value",
@@ -4465,10 +4465,10 @@
         "counted": "Counted cash",
         "overShort": "Over or short",
         "lateCash": "Cash after the close",
-        "netDifference": "Net difference",
         "cashierIs": "Cashier: {name}",
         "closedByIs": "Closed by: {name}",
-        "figures": "The shift in figures"
+        "figures": "The shift in figures",
+        "grossDifference": "Difference at the close (before late cash)"
       },
       "close": {
         "title": "Close the shift from here",
@@ -4488,7 +4488,11 @@
           "readOnly": "The subscription is read-only; renew it to close the shift.",
           "other": "Could not close the shift. Try again."
         }
-      }
+      },
+      "pages": "Shift pages",
+      "newest": "Newest",
+      "older": "Older",
+      "lateShort": "of which cash after the close: {amount}"
     }
   },
   "posEntry": {

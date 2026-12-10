@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Row, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { ShiftList } from "@/features/pos-shifts/components/ShiftList";
+import { SHIFT_LIST_CAP } from "@/features/pos-shifts/model";
 import { posShiftsService } from "@/features/pos-shifts/service";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { getShell } from "../../shell-data";
@@ -25,7 +26,15 @@ async function Shifts({ params, searchParams }: { params: Promise<{ companyId: s
   const [t, ts, shell, locale] = await Promise.all([getTranslations("sales.posShifts"), getTranslations("sales"), getShell(companyId), getLocale()]);
   if (!shell || !(shell.can.posUse || shell.can.posSyncResolve)) return <NoPermission />;
   const branchId = currentBranchId(sp, shell.branches);
-  const [rows, people] = await Promise.all([posShiftsService.list(companyId, branchId), posShiftsService.people(companyId)]);
+  const rawBefore = Array.isArray(sp.before) ? sp.before[0] : sp.before;
+  const before = rawBefore && !Number.isNaN(Date.parse(rawBefore)) ? rawBefore : null;
+  const [rows, people] = await Promise.all([posShiftsService.list(companyId, branchId, before), posShiftsService.people(companyId)]);
+  const base = `/${companyId}/sales/pos-shifts`;
+  const last = rows.at(-1);
+  const paging = {
+    firstHref: before ? hrefWithBranch(base, branchId) : null,
+    nextHref: rows.length >= SHIFT_LIST_CAP && last ? hrefWithBranch(`${base}?before=${encodeURIComponent(last.openedAt)}`, branchId) : null,
+  };
   const branchNames = Object.fromEntries(shell.branches.map((b) => [b.id, locale === "en" && b.nameEn ? b.nameEn : b.nameAr]));
   const posHref = shell.can.posUse ? `/${companyId}/pos` : null;
   return (
@@ -36,7 +45,7 @@ async function Shifts({ params, searchParams }: { params: Promise<{ companyId: s
           {shell.can.posSyncResolve ? <Button href={hrefWithBranch(`/${companyId}/sales/pos-review`, branchId)}>{t("openReview")}</Button> : null}
         </Row>} />
       <ReturnBanner companyId={companyId} searchParams={sp} />
-      <ShiftList companyId={companyId} rows={rows} people={people} branchId={branchId} branchNames={branchNames} posHref={posHref} />
+      <ShiftList companyId={companyId} rows={rows} people={people} branchId={branchId} branchNames={branchNames} posHref={posHref} paging={paging} />
     </Stack>
   );
 }

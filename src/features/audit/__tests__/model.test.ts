@@ -11,7 +11,7 @@ describe("the audit log page (nav N4b item 10)", () => {
     expect(r.invalid).toEqual([]);
     expect(r.filters).toEqual({
       limit: 50, table_name: "sales_invoices", action: "post", user_id: "00000000-0000-4000-8000-000000000001",
-      from: "2026-11-30T22:00:00.000Z", to: "2026-12-06T21:59:59.999Z", cursor: { occurred_at: "2026-12-06T10:00:00Z", id: 77 },
+      from: "2026-11-30T22:00:00.000Z", to: "2026-12-06T21:59:59.999999Z", cursor: { occurred_at: "2026-12-06T10:00:00Z", id: 77 },
     });
   });
 

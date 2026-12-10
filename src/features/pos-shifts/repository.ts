@@ -15,7 +15,6 @@ function readFailed(what: string, error: { code?: string }): never {
   throw new Error(`read failed: ${what}`);
 }
 
-const num = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 
 export const posShiftsRepo = {
   async currentUserId(): Promise<string | null> {
@@ -24,13 +23,17 @@ export const posShiftsRepo = {
     return error || !data?.claims.sub ? null : data.claims.sub;
   },
 
-  /** The newest shifts of the member's branches (one branch when chosen), with their terminal's code and name. */
-  async list(companyId: string, branchId: string | null): Promise<ShiftRow[]> {
+  /**
+   * One page of the shifts of the member's branches (one branch when chosen), newest first, older than `before` (opened_at), with their
+   * terminal's code and name. The over / short is NOT computed here: the service takes it from report_shift_z (round 1, I5).
+   */
+  async list(companyId: string, branchId: string | null, before: string | null = null): Promise<Omit<ShiftRow, "netDifference" | "lateCash">[]> {
     const db = await createServerClient();
     let q = db.from("pos_shifts")
-      .select("id,branch_id,terminal_id,cashier_member_id,status,opened_at,closed_at,closed_by_member_id,counted_cash,expected_cash,late_cash")
+      .select("id,branch_id,terminal_id,cashier_member_id,status,opened_at,closed_at,closed_by_member_id")
       .eq("company_id", companyId).order("opened_at", { ascending: false }).limit(SHIFT_LIST_CAP);
     if (branchId) q = q.eq("branch_id", branchId);
+    if (before) q = q.lt("opened_at", before);
     const { data, error } = await q;
     if (error) readFailed("pos_shifts", error);
     const ids = [...new Set((data ?? []).map((s) => s.terminal_id))];
@@ -40,7 +43,6 @@ export const posShiftsRepo = {
     return (data ?? []).map((s) => ({
       id: s.id, branchId: s.branch_id, terminalId: s.terminal_id, terminal: names.get(s.terminal_id) ?? null, cashierMemberId: s.cashier_member_id,
       status: s.status === "open" ? "open" : "closed", openedAt: s.opened_at, closedAt: s.closed_at, closedByMemberId: s.closed_by_member_id,
-      countedCash: num(s.counted_cash), expectedCash: num(s.expected_cash), lateCash: num(s.late_cash) ?? "0",
     }));
   },
 

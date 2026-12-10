@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { zA4Html } from "@/pos/print/z";
-import { closeErrorKey, diffTone, overShort, zOf } from "../model";
+import { closeErrorKey, diffTone, withServerFigures, zOf } from "../model";
 
 describe("POS shifts (nav N4b item 8)", () => {
   it("reads report_shift_z with refund_cash, late_cash and the net difference", () => {
@@ -15,10 +15,12 @@ describe("POS shifts (nav N4b item 8)", () => {
     expect(zOf({ status: "open", counted_cash: null, difference: null, net_difference: null, late_cash: 0 })).toMatchObject({ status: "open", countedCash: null, difference: null });
   });
 
-  it("over / short of a row and its tone", () => {
-    expect(overShort({ countedCash: "100.10", expectedCash: "100.00" })).toBe("0.10");
-    expect(overShort({ countedCash: "90", expectedCash: "100" })).toBe("-10.00");
-    expect(overShort({ countedCash: null, expectedCash: null })).toBeNull();
+  it("round 1, I5: the list's over / short is the server's net figure (late cash counted), never recomputed; open shifts have none", async () => {
+    const row = (id: string, status: "open" | "closed") => ({ id, branchId: "b", terminalId: "t", terminal: null, cashierMemberId: "m", status, openedAt: "x", closedAt: null, closedByMemberId: null });
+    const z = async (id: string) => (id === "gone" ? { ok: false as const, code: "NOT_FOUND" }
+      : { ok: true as const, data: { status: "closed", difference: 5000, late_cash: 5000, net_difference: 0 } });
+    const out = await withServerFigures([row("s1", "closed"), row("s2", "open"), row("gone", "closed")], z);
+    expect(out.map((r) => [r.id, r.netDifference, r.lateCash])).toEqual([["s1", "0", "5000"], ["s2", null, "0"], ["gone", null, "0"]]);
     expect([diffTone("-1"), diffTone("1"), diffTone("0.00"), diffTone(null)]).toEqual(["bad", "warn", "good", undefined]);
   });
 

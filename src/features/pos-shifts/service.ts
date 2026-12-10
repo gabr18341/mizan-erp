@@ -1,12 +1,14 @@
 import "server-only";
 import { posReviewRepo } from "@/features/pos-review/repository";
-import { zOf } from "./model";
-import type { ShiftZ } from "./model";
+import { withServerFigures, zOf } from "./model";
+import type { ShiftRow, ShiftZ } from "./model";
 import { posShiftsRepo } from "./repository";
 
 export const posShiftsService = {
   currentUserId: posShiftsRepo.currentUserId,
-  list: posShiftsRepo.list,
+  async list(companyId: string, branchId: string | null, before: string | null = null): Promise<ShiftRow[]> {
+    return withServerFigures(await posShiftsRepo.list(companyId, branchId, before), (id) => posShiftsRepo.z(companyId, id));
+  },
   /** the members as the POS review board names them (e-mail, else the role) */
   people: posReviewRepo.people,
   /** the Z / X report of a shift, or null when report_shift_z answers NOT_FOUND (not the reader's, or no such shift) */
