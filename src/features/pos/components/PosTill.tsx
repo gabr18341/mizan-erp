@@ -28,6 +28,7 @@ import { markAutoReload, mayAutoReload, AFTER_SALE_MS } from "@/pos/reload-guard
 import { zReport } from "@/pos/z-report";
 import type { ZReport } from "@/pos/z-report";
 import { useMemberLabel } from "./member-label";
+import { ParkedMovements } from "./PosParked";
 import { receiptWidth } from "./receipt-width";
 import { ApproveDiscount, CashDialog, CloseShiftDialog, CustomerDialog, DiscountDialog, OpenShiftDialog, PayDialog, SyncIssuesDialog, ZDialog } from "./PosDialogs";
 
@@ -300,6 +301,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   const main = (
     <Stack>
       {subscriptionOver ? <Banner tone="error">{t("subscriptionEnded")}</Banner> : null}
+      <ParkedMovements terminal={terminal} status={status} />
       {/* O41: a supervisor closed this shift online (or its open was discarded): the till learned it from the server */}
       {status.shiftClosedRemotely ? (
         <Banner tone="info" action={<Button onClick={() => terminal.dismissShiftClosed()}>{t("dismiss")}</Button>}>{t("shiftClosedRemotely")}</Banner>

@@ -217,7 +217,8 @@ export function createSyncWorker({
         if (missing) return stuck("NO_RESULT", missing, 1);
         continue;
       }
-      const pending = await pendingOutbox(db, SYNC_MAX_DOCS);
+      // parked movements (round 2) are left in place: read past them so the signed-in member's documents are never starved by them
+      const pending = await pendingOutbox(db, SYNC_MAX_DOCS * 20);
       if (pending.length === 0) return out;
       // a shift open / close the server refused holds every newer document until the back office resolves it
       const held = await heldBehind(db);

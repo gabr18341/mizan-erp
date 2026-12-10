@@ -371,3 +371,96 @@ describe("N4b round 1: a parked cart of another member keeps no approvals (minor
     expect(csh.reviewFlags()).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------- N4b round 2
+import { parkedMovements } from "../local-repository";
+
+describe("N4b round 2: a drawer movement of a shift the server never had is parked (I-N1)", () => {
+  it("reviewer's reproduction: supervisor's upload, the shift open discarded on the board: the manager sells and uploads; the movement waits for its cashier", async () => {
+    const db = await freshDb({}, "u1");
+    const a = await sellAs(db, IDS.cashier, "u1"); // A's shift open and a sale
+    await a.pos.cashMovement("out", "100", IDS.expense); // a payout from the drawer
+    await setSignedIn(db, "u2"); // A left; the manager signs in
+    const refused = (b: SyncBatch) => ok({ server_time: "2026-12-06T09:00:30Z", results: b.docs.map((d) => ({
+      kind: d.kind, seq: d.seq, client_uuid: "x", status: "rejected" as const, issue_id: `i${d.seq}`, error_code: "CASHIER_NOT_UPLOADER" })) });
+    const sup = createSyncWorker({ db, send: async (b: SyncBatch) => refused(b), uploader: uploaderOf(db), sleep: async () => {} });
+    expect(await sup.run({ allowForeign: true })).toMatchObject({ rejected: 2, foreignSkipped: 1 });
+    // the board discards A's shift open (the next delta says so)
+    const open = (await db.outbox.orderBy("seq").toArray()).find((r) => r.kind === "shift")!;
+    await db.outbox.update(open.key, { status: "discarded" });
+    // the movement is parked: not a foreign queue, shown with its owner and amount
+    expect(await foreignQueue(db, IDS.manager)).toBeNull();
+    expect(await parkedMovements(db, IDS.manager)).toEqual([{ key: expect.any(String), owner: IDS.cashier, kind: "out", amount: "100.00" }]);
+    // the manager sells and uploads
+    await db.shifts.update(open.key, { status: "closed", closed_remotely: true }); // what reconcileOpenShift does for a discarded open
+    const mgr = createPosClient({ db, cashierMemberId: IDS.manager, now: NOW });
+    await mgr.openShift("0");
+    await mgr.addByBarcode(ITEMS.a.units[0].barcodes[0]);
+    await mgr.checkout(CASH);
+    const sent: string[] = [];
+    const own = createSyncWorker({ db, send: async (b: SyncBatch, user?: string) => { sent.push(...b.docs.map((d) => `${d.kind}:${user}`)); return posted(b); },
+      uploader: uploaderOf(db), sleep: async () => {} });
+    expect(await own.run()).toMatchObject({ posted: 2 });
+    expect(sent).toEqual(["shift:u2", "invoice:u2"]);
+    // the parked movement is still on the device, pending, and goes when its own cashier signs in (posting on A: SHIFT_UNKNOWN)
+    expect((await pendingOutbox(db, 50)).map((r) => r.kind)).toEqual(["cash_movement"]);
+    await setSignedIn(db, "u1");
+    expect(await parkedMovements(db, IDS.cashier)).toEqual([]);
+    const back: string[] = [];
+    const theirs = createSyncWorker({ db, send: async (b: SyncBatch, user?: string) => { back.push(...b.docs.map((d) => `${d.kind}:${user}`)); return posted(b); },
+      uploader: uploaderOf(db), sleep: async () => {} });
+    await theirs.run();
+    expect(back).toEqual(["cash_movement:u1"]);
+  });
+
+  it("not parked while its shift open is still pending, or once the server holds the shift", async () => {
+    const db = await freshDb({}, "u1");
+    const a = await sellAs(db, IDS.cashier, "u1");
+    await a.pos.cashMovement("out", "100", IDS.expense);
+    await setSignedIn(db, "u2");
+    expect(await parkedMovements(db, IDS.manager)).toEqual([]); // the open is pending: it may still post
+    const open = (await db.outbox.orderBy("seq").toArray()).find((r) => r.kind === "shift")!;
+    await db.outbox.update(open.key, { status: "synced", syncedAt: "2026-12-06T09:00:10Z" });
+    expect(await parkedMovements(db, IDS.manager)).toEqual([]); // the server has the shift: a normal foreign document
+    expect(await foreignQueue(db, IDS.manager)).toMatchObject({ owner: IDS.cashier });
+  });
+});
+
+describe("N4b round 2: another tab changes the session (minor 2)", () => {
+  function storageWin() {
+    const w = new EventTarget() as EventTarget & { navigator: { onLine: boolean }; document: EventTarget & { visibilityState: string } };
+    w.navigator = { onLine: false };
+    w.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    return w;
+  }
+  const storageEvent = (newValue: string | null) => Object.assign(new Event("storage"), { key: TILL_SESSION_KEY, newValue });
+
+  it("a till already open locks at once when the marker is removed (sign-out) or names another account (sign-in), offline too", async () => {
+    const company = `${IDS.company}-storage-${Math.random()}`;
+    const db = openPosDb(company);
+    await saveBootstrap(db, bootstrap(), NOW().toISOString());
+    await setSignedIn(db, "u1");
+    db.close();
+    const store = memStore();
+    rememberTillSession(store, "u1");
+    const w = storageWin();
+    const t = createTerminal({ companyId: company, terminalId: IDS.terminal, send: async (x: SyncBatch) => posted(x), win: w as unknown as Window,
+      fetchJson: async () => { throw new TypeError("offline"); }, now: NOW, locks: null, storage: null, session: store });
+    await t.start();
+    expect(t.status().identity).toBe("cached");
+    w.dispatchEvent(storageEvent("u1")); // the same account written again: nothing changes
+    expect(t.status().identity).toBe("cached");
+    w.dispatchEvent(storageEvent(null)); // another tab signed out
+    expect(t.status().identity).toBe("unconfirmed");
+    t.stop();
+    // a till confirmed earlier, another tab signs in as someone else
+    const t2 = createTerminal({ companyId: company, terminalId: IDS.terminal, send: async (x: SyncBatch) => posted(x), win: w as unknown as Window,
+      fetchJson: async () => { throw new TypeError("offline"); }, now: NOW, locks: null, storage: null, session: store });
+    rememberTillSession(store, "u1");
+    await t2.start();
+    expect(t2.status().identity).toBe("cached");
+    w.dispatchEvent(storageEvent("u2"));
+    expect(t2.status().identity).toBe("unconfirmed");
+    t2.stop();
+  });
+});

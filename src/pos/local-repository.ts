@@ -19,6 +19,7 @@ import type {
   PosBootstrap,
   PosCommon,
   PosDelta,
+  PosCashMovementDoc,
   PosShiftDoc,
   ServerCustomer,
   ServerItem,
@@ -400,6 +401,33 @@ export async function docOwner(db: PosDb, row: Pick<OutboxRow, "kind" | "doc">):
   return open?.kind === "shift" ? (open.doc as PosShiftDoc).cashier_member_id : null;
 }
 
+/**
+ * N4b round 2 (I-N1): a PARKED drawer movement. Another member's movement whose shift the server never had: its shift open was refused or
+ * discarded, so the server can never attach it to that shift, and uploaded under anyone but its cashier it would post on the uploader
+ * (SHIFT_UNKNOWN). It depends on nothing of the signed-in member's, so it neither counts as a foreign queue nor stops the signed-in
+ * member's selling or uploads; it stays on the device and uploads when its own cashier signs in (posting on them: the right name).
+ */
+export async function isParked(db: PosDb, row: Pick<OutboxRow, "kind" | "doc" | "status">, me: string | null): Promise<boolean> {
+  if (row.kind !== "cash_movement" || (row.status !== "pending" && row.status !== "sending")) return false;
+  const owner = await docOwner(db, row);
+  if (owner !== null && owner === me) return false;
+  const shiftId = (row.doc as { shift_client_uuid?: string }).shift_client_uuid;
+  const open = shiftId ? await db.outbox.get(shiftId) : undefined;
+  return !!open && (open.status === "rejected" || open.status === "discarded");
+}
+
+/** The parked drawer movements (for the till to show: owner, in / out, amount). */
+export async function parkedMovements(db: PosDb, me: string | null): Promise<{ key: string; owner: string | null; kind: "in" | "out"; amount: string }[]> {
+  const rows = await db.outbox.where("kind").equals("cash_movement").filter((r) => r.status === "pending" || r.status === "sending").toArray();
+  const out: { key: string; owner: string | null; kind: "in" | "out"; amount: string }[] = [];
+  for (const r of rows.sort((a, b) => a.seq - b.seq)) {
+    if (!(await isParked(db, r, me))) continue;
+    const d = r.doc as PosCashMovementDoc;
+    out.push({ key: r.key, owner: await docOwner(db, r), kind: d.kind, amount: d.amount });
+  }
+  return out;
+}
+
 /** Unsent documents that are not `me`'s: the first one's owner (null = unknown) and how many there are. null = none. */
 export type ForeignQueue = { owner: string | null; count: number; key: string };
 
@@ -410,6 +438,7 @@ export async function foreignQueue(db: PosDb, me: string | null): Promise<Foreig
   for (const r of rows) {
     const owner = await docOwner(db, r);
     if (owner !== null && owner === me) continue;
+    if (await isParked(db, r, me)) continue; // waits for its own cashier without blocking anyone (round 2)
     count += 1;
     first ??= { owner, key: r.key };
   }
@@ -420,6 +449,7 @@ export async function foreignQueue(db: PosDb, me: string | null): Promise<Foreig
 export async function ownPrefix<T extends OutboxRow>(db: PosDb, rows: T[], me: string | null): Promise<T[]> {
   const out: T[] = [];
   for (const r of rows) {
+    if (me !== null && (await isParked(db, r, me))) continue; // nothing of `me`'s depends on it (round 2)
     const owner = await docOwner(db, r);
     if (me === null || owner !== me) break;
     out.push(r);

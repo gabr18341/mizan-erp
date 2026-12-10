@@ -27,6 +27,7 @@ import { useMemberLabel } from "./member-label";
 import { PosTill } from "./PosTill";
 import { signOutOfTill } from "./till-sign-out";
 import { tillSend } from "./till-transport";
+import { ParkedMovements } from "./PosParked";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // the device's memory of its terminal, shared with the «نقطة البيع» page that registers the device (one mechanism)
@@ -382,6 +383,7 @@ function ForeignQueue({ terminal, status, companyId, onSignOut }: { terminal: Te
   return (
     <Centered title={t("foreign.title")}>
       <Alert tone="warning">{f.owner ? t("foreign.body", { count: f.count, name }) : t("foreign.bodyUnknown", { count: f.count })}</Alert>
+      <ParkedMovements terminal={terminal} status={status} />
       {supervisor ? (
         <>
           <Text>{t("foreign.supervisor")}</Text>
@@ -400,7 +402,7 @@ function ForeignQueue({ terminal, status, companyId, onSignOut }: { terminal: Te
           <Link href={`/${companyId}/sales/pos-review`} newTab>{t("openReview")}</Link>
         </>
       ) : <Text variant="meta">{t("foreign.whoCan")}</Text>}
-      <SignOutButton label={t("foreign.signOut")} unsent={status.pending - f.count} onSignOut={onSignOut} />
+      <SignOutButton label={t("foreign.signOut")} unsent={status.unsent - f.count} onSignOut={onSignOut} />
     </Centered>
   );
 }
@@ -418,6 +420,7 @@ function ForeignShift({ terminal, status, companyId, onSignOut }: { terminal: Te
   return (
     <Centered title={t("foreignShift.title")}>
       <Alert tone="warning">{t("foreignShift.body", { name, time })}</Alert>
+      <ParkedMovements terminal={terminal} status={status} />
       <Row>
         <Link href={`/${companyId}/sales/pos-shifts`} newTab>{t("foreignShift.openShifts")}</Link>
         <Button onClick={() => void terminal.refresh()}>{t("foreignShift.refresh")}</Button>

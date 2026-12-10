@@ -3472,8 +3472,15 @@
       "checking": "Checking the account",
       "checkingHint": "The device waits for the server to confirm the account signed in on it now before opening the till, so no sale is recorded under someone else's name.",
       "offlineTitle": "Go online to open the till",
-      "offlineHint": "The sign-in on this browser changed since the last check, or the account signed in has not been checked yet. Go online so the server confirms the account; then the till opens.",
+      "offlineHint": "The sign-in on this browser changed since the last check, or the account signed in has not been checked yet. The till opens by itself once the device is online and the server confirms the account.",
       "retry": "Check now"
+    },
+    "parked": {
+      "line": "Drawer movement parked under {name}: {kind} {amount}",
+      "in": "cash in",
+      "out": "cash out",
+      "unknown": "a cashier the device no longer knows",
+      "what": "Its shift never reached the server, so only its cashier's account uploads it, under their name, when they sign in on this device while online. It does not stop selling or your uploads. Do not clear this device's site data before then, or it is lost."
     }
   },
   "sales": {
@@ -4492,7 +4499,9 @@
       "pages": "Shift pages",
       "newest": "Newest",
       "older": "Older",
-      "lateShort": "of which cash after the close: {amount}"
+      "lateShort": "of which cash after the close: {amount}",
+      "figuresFailed": "Could not read the figure",
+      "retry": "Try again"
     }
   },
   "posEntry": {

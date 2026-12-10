@@ -11,6 +11,7 @@ import {
   docOwner,
   foreignQueue,
   heldBehind,
+  parkedMovements,
   getBlocked,
   getMeta,
   openPosDb,
@@ -25,7 +26,7 @@ import {
 import type { PosDb } from "./local-repository";
 import { BLOCK_CODES, STUCK_AFTER_ATTEMPTS, WIPE_CODES } from "./protocol";
 import type { StuckCode, SyncBatch, SyncResponse } from "./protocol";
-import { rememberTillSession, tillSessionIs } from "@/lib/pos/till-session";
+import { rememberTillSession, TILL_SESSION_KEY, tillSessionIs } from "@/lib/pos/till-session";
 import { createSyncLock } from "./sync-lock";
 import type { SyncLock } from "./sync-lock";
 import { createSyncWorker } from "./sync-worker";
@@ -79,6 +80,8 @@ export type TerminalStatus = {
   heldCarts: number;
   /** a shift is open on the device (whoever's) */
   shiftOpen: boolean;
+  /** another member's drawer movements parked on the device (round 2, I-N1): they wait for their own cashier and block nobody */
+  parked: { owner: string | null; kind: "in" | "out"; amount: string }[];
   /** O41: unsent documents of another member (owner null = unknown): nothing is sold or uploaded by this session until they go */
   foreign?: { owner: string | null; count: number };
   /** O41: the shift open on the device is another member's: only they close it here, or a supervisor online */
@@ -115,7 +118,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
   const marker = session === undefined ? (() => { try { return win.localStorage ?? null; } catch { return null; } })() : session;
   const db: PosDb = openPosDb(companyId);
   let status: TerminalStatus = {
-    phase: "loading", online: win.navigator.onLine, syncing: false, pending: 0, rejected: 0, review: 0, dataVersion: 0, identity: "unconfirmed", unsent: 0, heldCarts: 0, shiftOpen: false,
+    phase: "loading", online: win.navigator.onLine, syncing: false, pending: 0, rejected: 0, review: 0, dataVersion: 0, identity: "unconfirmed", unsent: 0, heldCarts: 0, shiftOpen: false, parked: [],
   };
   const listeners = new Set<(s: TerminalStatus) => void>();
   const set = (patch: Partial<TerminalStatus>) => {
@@ -184,8 +187,10 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     const heldRow = await heldBehind(db);
     const heldRows = await db.outbox.where("status").equals("rejected").filter((r) => r.kind === "shift" || r.kind === "shift_close").count();
     const heldCarts = await db.held.count();
+    const parked = await parkedMovements(db, me);
     set({
-      pending, rejected, review, me, unsent: pending + heldRows, heldCarts, shiftOpen: !!open,
+      // the parked movements are not this member's to upload: they count for nobody's hand-over but their cashier's
+      pending, rejected, review, me, unsent: pending - parked.length + heldRows, heldCarts, parked: parked.map(({ owner, kind, amount }) => ({ owner, kind, amount })), shiftOpen: !!open,
       held: heldRow ? { kind: heldRow.kind as "shift" | "shift_close", owner: await docOwner(db, heldRow) } : undefined,
       foreign: f ? { owner: f.owner, count: f.count } : undefined,
       foreignShift: open && open.cashier_member_id !== me ? { owner: open.cashier_member_id, openedAt: open.opened_at } : undefined,
@@ -196,14 +201,29 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
   function confirm(userId: string | null) {
     if (!userId) return;
     rememberTillSession(marker, userId);
+    trustedUser = userId;
     set({ identity: "confirmed" });
   }
+
+  /** the account the till trusts now (confirmed or vouched by the marker); another tab's change of the marker withdraws it (round 2) */
+  let trustedUser: string | null = null;
+  const onStorage = (e: Event) => {
+    const { key, newValue } = e as StorageEvent;
+    if (key !== TILL_SESSION_KEY && key !== null) return;
+    if (status.identity === "unconfirmed" || newValue === trustedUser) return;
+    // another tab signed out (removed) or signed in as another account (changed): lock at once, online and offline
+    trustedUser = null;
+    set({ identity: "unconfirmed" });
+    if (win.navigator.onLine) void delta(); // online: the server names the account now signed in
+  };
 
   /** offline start: the cached account is trusted only while the browser's marker says its session is the one here (D3) */
   async function trustCache() {
     if (status.identity === "confirmed") return;
     const userId = await getMeta<string | null>(db, "me");
-    set({ identity: tillSessionIs(marker, userId) ? "cached" : "unconfirmed" });
+    const ok = tillSessionIs(marker, userId);
+    trustedUser = ok ? userId ?? null : null;
+    set({ identity: ok ? "cached" : "unconfirmed" });
   }
 
   /** the server's open shift against the device's (O41 item 3): a shift closed online is closed here too, and the till says so */
@@ -433,8 +453,10 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       }
       win.removeEventListener("online", onOnline);
       win.removeEventListener("offline", onOffline);
+      win.removeEventListener("storage", onStorage);
       win.addEventListener("online", onOnline);
       win.addEventListener("offline", onOffline);
+      win.addEventListener("storage", onStorage);
       void persistStorage();
       const term = await getMeta<PosCommon["terminal"]>(db, "terminal");
       const last = await getMeta<string>(db, "lastBootstrapAt");
@@ -501,6 +523,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     stop() {
       win.removeEventListener("online", onOnline);
       win.removeEventListener("offline", onOffline);
+      win.removeEventListener("storage", onStorage);
       offTriggers?.();
       offTriggers = null;
       if (busyTimer) clearTimeout(busyTimer);
