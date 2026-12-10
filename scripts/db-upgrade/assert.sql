@@ -220,10 +220,19 @@ begin
   end;
   perform set_config('request.jwt.claims', '', true);
 
+  -- N5 (O37, 20270113000001): the existing companies had no allow_negative_stock key, and BACKFILL N5-1 wrote false into every one of
+  -- them (negative stock not allowed by default)
+  if (select settings -> 'allow_negative_stock' from public.companies where id = v_c) is distinct from 'false'::jsonb
+     or exists (select 1 from public.companies c where not (c.settings ? 'allow_negative_stock')) then
+    raise exception 'upgrade: allow_negative_stock must be false on every existing company (BACKFILL N5-1)';
+  end if;
+
   -- T003 Task 3: the stock engine works on the upgraded company (units from the T003-1 backfill, accounts from the T002 backfill,
   -- control accounts from the CA migration). Receipt, issue below zero, receipt: the cost-difference entry must post to the
   -- control account 1141 through the engine and leave the books equal to qty x average. Everything is rolled back at the end.
   begin
+    -- the engine checks below were written for the pre-O37 state of the company (key absent = allowed); this block is rolled back
+    update public.companies set settings = settings - 'allow_negative_stock' where id = v_c;
     declare
       v_unit uuid := (select id from public.units where company_id = v_c order by created_at, id limit 1);
       v_item uuid := gen_random_uuid();
@@ -264,12 +273,7 @@ begin
                            and l.account_id = v_inv and l.credit = 0.01) then
         raise exception 'upgrade: the rounding entry did not reach 5515 / the inventory control account';
       end if;
-      -- T003 Task EN (O10): when the setting is false the engine refuses the sale; the settings RPC knows the key. N5 (O37, 20270113000001):
-      -- the existing companies had no key, and BACKFILL N5-1 wrote false into every one of them (negative stock not allowed by default)
-      if (select settings -> 'allow_negative_stock' from public.companies where id = v_c) is distinct from 'false'::jsonb
-         or exists (select 1 from public.companies c where not (c.settings ? 'allow_negative_stock')) then
-        raise exception 'upgrade: allow_negative_stock must be false on every existing company (BACKFILL N5-1)';
-      end if;
+      -- T003 Task EN (O10): when the setting is false the engine refuses the sale; the settings RPC knows the key
       update public.companies set settings = settings || '{"allow_negative_stock": false}'::jsonb where id = v_c;
       begin
         perform private.apply_stock_move(v_c, v_br, v_wh, v_item, null, -1, null, 'sale', 'upgrade_check', gen_random_uuid(), null, now());
