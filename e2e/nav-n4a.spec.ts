@@ -90,7 +90,8 @@ test.describe("nav round N4a screens", () => {
     await expect(page.getByText("سداد رصيد سابق / على الحساب").filter({ visible: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "اطبع A4" })).toBeVisible();
     await page.goto(`/${w.companyId}/sales/receipts`);
-    await expect(page.locator("[data-testid^=\"receipt-\"]").first()).toBeVisible();
+    // the receipt's own page stays alive but hidden with its «receipt-…» figure: a visible row of the list
+    await expect(page.locator("[data-testid^=\"receipt-\"]").filter({ visible: true }).first()).toBeVisible();
   });
 
   test("account mappings list the keys and the owner changes one", async ({ page }) => {
@@ -188,7 +189,8 @@ test.describe("nav round N4a screens", () => {
     await expect(page.getByRole("button", { name: "اطبع A4" })).toBeVisible();
     await expect(page.getByRole("button", { name: "إرسال واتساب" })).toBeEnabled();
     await page.goto(`/${w.companyId}/sales/returns`);
-    await expect(page.locator("[data-testid^=\"return-\"]").first()).toBeVisible();
+    // the return's own page stays alive but hidden with its «return-…» figure: a visible row of the list
+    await expect(page.locator("[data-testid^=\"return-\"]").filter({ visible: true }).first()).toBeVisible();
   });
 
   test("a company WhatsApp text without {link} is refused; one with it is saved and the invoice's send uses it", async ({ page }) => {
