@@ -327,3 +327,24 @@ begin
   return next is(trim_scale((pv ->> 'on_account')::numeric) || ':' || (pv -> 'allocations')::text, '300:[]', '... and 300 on account, apart; no invoice');
   return next ok(position(l[1]::text in pv::text) = 0 and position(n::text in pv::text) = 0, '... with no internal id');
 end $$;
+
+-- ------------------------------------------------------------------ n6_11 (controller) amounts to the cent: allocations and the receipt amount
+create or replace function tests.test_n6_11_cent_precision()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.n5o_new('n611@x.test'); n uuid := tests.tr_k(r, 'n'); op jsonb; v_inv uuid; e jsonb;
+begin
+  op := tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', '[{"amount": 100}]'::jsonb));
+  v_inv := tests.rcp_inv(r, n, 100);
+  e := tests.rcp_err(r, 'user', tests.rcp_pl(r, n, 33.34, jsonb_build_object('allocations', jsonb_build_array(jsonb_build_object('invoice_id', v_inv, 'amount', 33.335)))));
+  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"allocations","code":"invalid"}]'::jsonb, '33.335 named on an invoice: allocations/invalid');
+  e := tests.rcp_err(r, 'user', tests.rcp_pl(r, n, 33.34, jsonb_build_object('allocations', jsonb_build_array(tests.n6r_al((tests.n6r_lines(op))[1], 33.335)))));
+  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"allocations","code":"invalid"}]'::jsonb, '33.335 named on a debit: allocations/invalid');
+  e := tests.rcp_err(r, 'user', tests.rcp_pl(r, n, 33.335));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"amount","code":"invalid"}]'::jsonb, 'a receipt of 33.335: amount/invalid');
+  e := tests.rcp_err(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'nu'), 10.005, jsonb_build_object('cash_account_id', r -> 'usdbox', 'currency', 'USD')));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"amount","code":"invalid"}]'::jsonb, 'a USD receipt of 10.005: amount/invalid (to the cent in USD too)');
+  return next is(trim_scale((tests.rcp_post(r, 'user', tests.rcp_pl(r, n, 33.34, jsonb_build_object('allocations',
+                   jsonb_build_array(jsonb_build_object('invoice_id', v_inv, 'amount', 33.34))))) -> 'allocations' -> 0 ->> 'amount')::numeric), 33.34::numeric,
+                 '33.34 is accepted');
+end $$;

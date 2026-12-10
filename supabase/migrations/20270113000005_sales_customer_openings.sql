@@ -10,7 +10,7 @@
 --     opening_stock_undo / opening_balances_undo), with accounting.opening.
 --  B. Payload {request_id (REQUIRED uuid), customer_id, branch_id?, lines:[{amount, due_date?, reference?}]} (1..200 lines: per old invoice, or one
 --     total). Unknown keys = {field:<key>, code:'unknown'} (a line's: {line, field, code:'unknown'}). amount: a JSON number > 0 in the CUSTOMER's
---     currency, SDG at most 2 decimals, USD at most 4 (the voucher rule); the sum below 1e12. due_date: 'YYYY-MM-DD' within 3650 days of the opening
+--     currency, at most 2 decimals in SDG and in USD (N6 ruling: to the cent, as invoices and receipts); the sum below 1e12. due_date: 'YYYY-MM-DD' within 3650 days of the opening
 --     date (absent = the opening date + the customer's payment terms, decision E). A negative amount is a credit opening (an advance paid before
 --     Mizan): not supported in this round (owner O40), {line, field:'amount', code:'credit_not_supported'}. reference: text 1..60 (an old invoice number). branch_id: required when the company
 --     has more than one active branch (branch_id/required), else its only active branch; an active branch the customer is open to
@@ -367,7 +367,7 @@ begin
       if jsonb_typeof(v_l -> 'amount') = 'number' and (v_l ->> 'amount')::numeric < 0 then
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'amount', 'code', 'credit_not_supported');   -- O40
       elsif jsonb_typeof(v_l -> 'amount') = 'number' and (v_l ->> 'amount')::numeric > 0 and (v_l ->> 'amount')::numeric < 1000000000000
-         and (v_l ->> 'amount')::numeric = round((v_l ->> 'amount')::numeric, case when v_cust.currency = 'USD' then 4 else 2 end) then
+         and (v_l ->> 'amount')::numeric = round((v_l ->> 'amount')::numeric, 2) then   -- N6 ruling: to the cent in SDG and USD
         v_amt := (v_l ->> 'amount')::numeric;
         v_sum := v_sum + v_amt;
       else

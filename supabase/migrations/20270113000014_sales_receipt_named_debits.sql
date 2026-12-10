@@ -36,6 +36,10 @@
 --  G. Fix round 1: a debit may be named up to what it still OWES (customer_open_items.owed, company-wide: after its named settlements and the
 --     credits on account oldest first), not only up to what is not yet named: allocations/exceeds_open {document_id, open}. report_ar_aging's
 --     items[].open is that bound for a debit.
+--  J. (controller, after the UI review) every amount of a receipt, the receipt amount and each allocation line (invoice_id or debit_id), has at most
+--     2 decimals in SDG and in USD, the rule the invoices' payments use (^[0-9]{1,12}(\.[0-9]{1,2})?$): before, an allocation took 4 decimals
+--     (33.335 named on a 100.00 invoice left 66.665 open for good) and a USD receipt 4. Refused with the receipt's own codes: amount/invalid,
+--     allocations/invalid {line}. The automatic plan (O39 / S29) is unchanged.
 --  H. Fix round 1: only customer_receipt_post names a debit. NEW trigger private.voucher_named_debit_guard on vouchers (insert, or an update of
 --     draft_allocations) refuses a draft whose allocations hold document_type 'customer_debit' unless customer_receipt_post marked THAT voucher
 --     (transaction-local setting mizan.named_debit_voucher = its id, written only there, cleared after posting): the accounting voucher_save_draft /
@@ -382,7 +386,7 @@ begin
   else
     v_amount := (p_receipt ->> 'amount')::numeric;
     if v_amount <= 0 or v_amount >= 1000000000000
-       or (v_box_id is not null and v_amount <> round(v_amount, case when v_box.currency = 'SDG' then 2 else 4 end)) then
+       or v_amount <> round(v_amount, 2) then   -- N6 fix (controller): to the cent in SDG and USD, the invoices' payment rule
       v_errors := v_errors || jsonb_build_object('field', 'amount', 'code', 'invalid');
       v_amount := null;
     end if;
@@ -450,7 +454,7 @@ begin
         end if;
         v_inv := coalesce(v_a ->> 'invoice_id', v_a ->> 'debit_id')::uuid;
         v_amt := (v_a ->> 'amount')::numeric;
-        if v_amt <= 0 or v_amt <> round(v_amt, 4) or v_amt >= 1000000000000 then
+        if v_amt <= 0 or v_amt <> round(v_amt, 2) or v_amt >= 1000000000000 then   -- N6 fix: at most 2 decimals (invoices are kept to the cent)
           v_errors := v_errors || jsonb_build_object('field', 'allocations', 'line', v_i, 'code', 'invalid');
         elsif v_inv = any (v_seen) then
           v_errors := v_errors || jsonb_build_object('field', 'allocations', 'line', v_i, 'code', 'duplicate');

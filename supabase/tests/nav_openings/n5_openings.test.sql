@@ -136,8 +136,10 @@ begin
   update public.customers set is_active = false where id = tests.tr_k(r, 'cc');
   e := tests.n5o_err(r, 'acc_u', tests.n5o_pl(r, 'cc', '[{"amount": 5}]'::jsonb));
   return next is(e -> 'detail' -> 'errors', '[{"field":"customer_id","code":"inactive"}]'::jsonb, 'an inactive customer: refused');
-  e := tests.n5o_err(r, 'acc_u', tests.n5o_pl(r, 'nu', '[{"amount": 1.23456}]'::jsonb));
-  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"amount","code":"invalid"}]'::jsonb, 'USD: at most 4 decimals');
+  e := tests.n5o_err(r, 'acc_u', tests.n5o_pl(r, 'nu', '[{"amount": 1.234}]'::jsonb));
+  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"amount","code":"invalid"}]'::jsonb, 'USD: at most 2 decimals (N6 ruling: to the cent)');
+  e := tests.n5o_err(r, 'acc_u', tests.n5o_pl(r, 'cc', '[{"amount": 33.335}]'::jsonb));
+  return next is(e -> 'detail' -> 'errors', '[{"line":1,"field":"amount","code":"invalid"}]'::jsonb, 'SDG: 33.335 refused too');
   -- who: accounting.opening (a branch manager lacks it)
   e := tests.n5o_err(r, 'mgr_u', tests.n5o_pl(r, 'nu', '[{"amount": 5}]'::jsonb));
   return next is(e ->> 'code' || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:accounting.opening', 'a branch manager cannot');
