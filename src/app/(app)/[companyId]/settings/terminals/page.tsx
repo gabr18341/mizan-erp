@@ -27,7 +27,7 @@ async function Terminals({ params }: { params: Promise<{ companyId: string }> })
         <Eyebrow>{t("eyebrow")}</Eyebrow>
         <h1 className="mz-h-page">{t("terminals.title")}</h1>
       </div>
-      <TerminalsList companyId={companyId} terminals={terminals} branchNames={branchNames} />
+      <TerminalsList companyId={companyId} terminals={terminals} branchNames={branchNames} canUse={shell.can.posUse} />
     </div>
   );
 }

@@ -12,9 +12,10 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { BranchRow, MemberRow } from "@/types/platform";
 import { clearPosPinAction, inviteMemberAction, suspendMemberAction } from "../actions";
+import { MemberEditDialog } from "./MemberEditDialog";
+import { INVITE_ROLES } from "./member-edit-model";
 
-// Owner is never invitable; the RPC rejects it too. Names come from messages (roles.*).
-const INVITE_ROLES = ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"] as const;
+// Owner is never invitable; the RPC rejects it too. Names come from messages (roles.*). Shared with the edit dialog.
 
 export function MembersManager({
   companyId,
@@ -22,12 +23,15 @@ export function MembersManager({
   currentUserId,
   members,
   branches,
+  callerIsOwner = false,
 }: {
   companyId: string;
   companyName: string;
   currentUserId: string;
   members: MemberRow[];
   branches: Pick<BranchRow, "id" | "nameAr" | "nameEn">[];
+  /** only an owner grants or removes the owner role (member_update says so too) */
+  callerIsOwner?: boolean;
 }) {
   const t = useTranslations("settings.members");
   const r = useTranslations("roles");
@@ -44,6 +48,9 @@ export function MembersManager({
   const clearPin = useActionForm(clearPosPinAction);
   const [clearing, setClearing] = useState<string | null>(null);
   const [cleared, setCleared] = useState<string | null>(null);
+  // the member whose role and branches are being edited (member_update; nav round N2)
+  const [editing, setEditing] = useState<MemberRow | null>(null);
+  const [edited, setEdited] = useState(false);
 
   const branchName = (id: string) => {
     const b = branches.find((x) => x.id === id);
@@ -78,6 +85,7 @@ export function MembersManager({
         {suspend.error ? <Banner tone="error">{suspend.error}</Banner> : null}
         {clearPin.error ? <Banner tone="error">{clearPin.error}</Banner> : null}
         {cleared ? <Banner tone="success">{cleared}</Banner> : null}
+        {edited ? <Banner tone="success">{t("edit.saved")}</Banner> : null}
         {members.length === 0 ? (
           <p className="mz-body">{t("empty")}</p>
         ) : (
@@ -89,6 +97,9 @@ export function MembersManager({
                   <th scope="col">{t("columns.role")}</th>
                   <th scope="col">{t("columns.branches")}</th>
                   <th scope="col">{t("columns.status")}</th>
+                  <th scope="col">
+                    <span className="mz-sr">{t("edit.action")}</span>
+                  </th>
                   <th scope="col">
                     <span className="mz-sr">{t("clearPosPin")}</span>
                   </th>
@@ -113,6 +124,11 @@ export function MembersManager({
                     <td>{m.allBranches ? t("allBranches") : new Intl.ListFormat(locale, { style: "narrow", type: "unit" }).format(m.branchIds.map(branchName))}</td>
                     <td>
                       <StatusBadge tone={tone(m.status)}>{s(m.status)}</StatusBadge>
+                      {/* the link of an invite is shown once and only its hash is kept: it cannot be shown again (B5, see the report) */}
+                      {m.status === "invited" ? <span className="mz-meta"> {t("invitedHint")}</span> : null}
+                    </td>
+                    <td>
+                      <Button onClick={() => { setEdited(false); setEditing(m); }}>{t("edit.action")}</Button>
                     </td>
                     <td>
                       {m.status === "active" && m.userId !== currentUserId ? (
@@ -203,6 +219,10 @@ export function MembersManager({
           </div>
         </form>
       </Card>
+
+      <MemberEditDialog companyId={companyId} member={editing} branches={branches} callerIsOwner={callerIsOwner}
+        who={editing ? (editing.userId === currentUserId ? t("you") : editing.email ?? t("unknownUser")) : ""}
+        onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setEdited(true); router.refresh(); }} />
 
       {link ? (
         <Card tone="ice">

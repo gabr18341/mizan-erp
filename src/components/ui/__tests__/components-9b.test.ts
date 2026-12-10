@@ -94,6 +94,11 @@ describe("ApprovalDialog: the approver is chosen and sees what they approve (9b)
     expect(pin).not.toContain("name=");
     expect(pin).toContain('data-1p-ignore="true"');
   });
+  it("shows where to set a missing approval PIN right under the PIN field, only when given (nav round N2)", () => {
+    const out = html(h(ApprovalDialog, { ...base, pinHelp: h("a", { href: "/c/settings/approval-pin?return=%2Fc%2Fsales%2Fnew" }, "اضبط رمز الموافقات") }));
+    expect(out.indexOf("اضبط رمز الموافقات")).toBeGreaterThan(out.indexOf('type="password"'));
+    expect(html(h(ApprovalDialog, { ...base }))).not.toContain("approval-pin");
+  });
   it("FormDialog without submitDisabled renders the same submit button as before", () => {
     const out = html(h(FormDialog, { open: true, title: "t", onClose: () => {}, onSubmit: () => {}, submitLabel: "احفظ", cancelLabel: "ألغِ" }, "x"));
     expect(out).toContain('<button type="submit" class="mz-btn mz-btn--primary">احفظ</button>');

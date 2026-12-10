@@ -9,7 +9,7 @@ import { salesService } from "@/features/sales/service";
 import { posReviewService } from "@/features/pos-review/service";
 import { getShell } from "../shell-data";
 import { currentBranchId } from "@/lib/branch/current-branch";
-import { salesSections } from "@/lib/nav/sections";
+import { posEntry, salesSections } from "@/lib/nav/sections";
 import { RouteSkeleton } from "@/components/Loaders";
 
 export default function SalesPage({ params, searchParams }: PageProps<"/[companyId]/sales">) {
@@ -39,6 +39,10 @@ async function Sales({ params, searchParams }: { params: Promise<{ companyId: st
         {salesSections(companyId, can).map((s) => (
           <NavCard key={s.key} href={s.href} icon={s.icon} title={tAll(s.label)} description={tAll(s.desc)}
             badge={s.key === "posReview" && waiting > 0 ? String(waiting) : undefined} />
+        ))}
+        {/* the way into the till (nav round N2): a card here for a POS member, its own entry in the side menu */}
+        {[posEntry(companyId, can)].filter((p) => p !== null).map((p) => (
+          <NavCard key={p.key} href={p.href} icon={p.icon} title={tAll(p.label)} description={tAll(p.desc)} />
         ))}
       </NavCardGrid>
       {can.salesCreate || can.salesPost ? <InvoiceList companyId={companyId} rows={recent} /> : null}

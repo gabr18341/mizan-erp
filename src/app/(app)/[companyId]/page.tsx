@@ -21,5 +21,6 @@ async function Dashboard({ params, searchParams }: { params: Promise<{ companyId
   const branch = currentBranchId(sp, data.branches);
   const dash = await salesService.dashboard(companyId, branch ? [branch] : undefined);
   return <OwnerDashboard companyId={companyId} companyName={data.company.name} data={dash}
-    can={{ sell: data.can.salesCreate && data.can.salesPost, collect: data.can.receiptPost, posReview: !!data.can.posSyncResolve }} />;
+    can={{ sell: data.can.salesCreate && data.can.salesPost, collect: data.can.receiptPost, posReview: !!data.can.posSyncResolve,
+      expense: data.can.expense, inventory: data.can.inventory, pos: !!data.can.posUse }} />;
 }

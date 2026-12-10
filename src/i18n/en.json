@@ -641,7 +641,8 @@
     "accounting": "Accounting",
     "expense": "I paid an expense",
     "inventory": "Inventory",
-    "sales": "Sales"
+    "sales": "Sales",
+    "pos": "Point of sale"
   },
   "banner": {
     "trial": "Free trial — {days, plural, =0 {ends today} one {ends in # day} other {ends in # days}}",
@@ -700,7 +701,8 @@
     "recentNumber": "Number",
     "recentParty": "Party",
     "recentAmount": "Amount",
-    "openPosReview": "Open the POS review"
+    "openPosReview": "Open the POS review",
+    "quickPos": "Point of sale"
   },
   "noPermission": {
     "title": "No permission",
@@ -789,11 +791,38 @@
       "clearPosPin": "Clear POS PIN",
       "clearPosPinConfirm": "This member's POS PIN is cleared: they cannot sell or approve offline until they set a new one in their account. Sure?",
       "clearPosPinDone": "The POS PIN is cleared. The member sets a new one in their account.",
-      "clearPosPinNone": "This member had no POS PIN."
+      "clearPosPinNone": "This member had no POS PIN.",
+      "invitedHint": "(The invite link is shown once, when it is created. If it is lost, invite the same email again after the seven days have passed.)",
+      "edit": {
+        "action": "Edit",
+        "title": "Edit the role and branches of {who}",
+        "role": "Role",
+        "ownerOnlyHint": "Only an owner changes the owner role.",
+        "branchesHint": "Choose at least one branch, except for a role that works in all branches (owner, accountant, HR).",
+        "suspendedHint": "This member is suspended. Editing does not reactivate them.",
+        "saved": "The member's role and branches were saved.",
+        "errors": {
+          "lastOwner": "This is the company's last active owner, so the role cannot change. Make another member an owner first.",
+          "roleInvalid": "Choose a role from the list.",
+          "branchesRequired": "Choose at least one branch for this role.",
+          "branchesConflict": "Choose «All branches» or specific branches, not both.",
+          "branchesInvalid": "One of the chosen branches does not exist. Refresh the page and choose again.",
+          "ownerOnly": "Only an owner grants or removes the owner role.",
+          "INSUFFICIENT_PERMISSION": "You cannot manage users. Ask the owner.",
+          "NOT_FOUND": "This member was not found. Refresh the page.",
+          "SUBSCRIPTION_READ_ONLY": "The company's subscription has ended, so roles cannot change until it is renewed.",
+          "NOT_A_MEMBER": "Your account is not a member of this company.",
+          "NOT_AUTHENTICATED": "Your session has ended. Sign in and try again.",
+          "RATE_LIMITED": "Too many attempts. Wait a little and try again.",
+          "stale": "A newer version is available. Reload the page and try again.",
+          "network": "Could not reach the server. Try again.",
+          "other": "Could not save the change. Try again."
+        }
+      }
     },
     "terminals": {
       "title": "POS devices",
-      "empty": "No devices registered — they appear here when a cashier first signs in on a device",
+      "empty": "POS devices are the devices cashiers sell on in the shop. None is registered yet; a device is added in two steps:",
       "approve": "Approve",
       "approved": "Device approved",
       "columns": {
@@ -804,7 +833,32 @@
       },
       "revoke": "Revoke",
       "revokeConfirm": "Revoke this device? It cannot sell until it is registered again.",
-      "revoked": "Device revoked"
+      "revoked": "Device revoked",
+      "step1": "1. On the shop's device: the cashier opens «Point of sale» from the menu and registers the device.",
+      "step2": "2. Here: the owner or the branch manager approves it, and the cashier starts selling on it.",
+      "registerHere": "Register this device as a till",
+      "openHere": "Open on this device",
+      "copyLink": "Copy link",
+      "linkCopied": "Point-of-sale link copied. Open it once on the shop's device while online.",
+      "linkCopyFailed": "Could not copy. Copy the link by hand: {url}",
+      "errors": {
+        "maxTerminals": "You reached your plan's limit of POS devices — revoke a device or contact Mizan to upgrade.",
+        "revoked": "This device is revoked and cannot be approved again. The cashier registers it again as a new device, then you approve it.",
+        "branchInactive": "This branch is stopped. Choose an active branch.",
+        "branchRequired": "Choose this device's branch.",
+        "nameTooLong": "The device name is longer than 80 characters. Shorten it.",
+        "duplicate": "An earlier registration from this device arrived but its answer was lost. Ask the owner or branch manager to revoke the pending request in «POS devices», then register the device again.",
+        "BRANCH_OUT_OF_SCOPE": "You do not work in this device's branch. Choose your branch, or ask the owner.",
+        "INSUFFICIENT_PERMISSION": "You do not have this permission in this device's branch. Ask the owner or the branch manager.",
+        "NOT_FOUND": "This device was not found. Refresh the page.",
+        "RATE_LIMITED": "Many devices were registered in the last hour. Try again in an hour.",
+        "SUBSCRIPTION_READ_ONLY": "The company's subscription has ended, so devices cannot be registered or approved until it is renewed.",
+        "NOT_A_MEMBER": "Your account is not a member of this company.",
+        "NOT_AUTHENTICATED": "Your session has ended. Sign in and try again.",
+        "stale": "A newer version is available. Reload the page and try again.",
+        "network": "Could not reach the server. Check the internet and try again.",
+        "other": "Could not complete the request. Try again."
+      }
     },
     "warehouses": {
       "title": "Warehouses"
@@ -940,6 +994,30 @@
         "stale": "A newer version of the app is out. Reload the page and try again.",
         "network": "The server could not be reached. Try again.",
         "other": "The PIN could not be saved. Try again."
+      },
+      "returnBack": "Back to where you were"
+    },
+    "approvalPinDesc": "Your PIN to approve discounts, credit, write-offs and transfer shortages",
+    "approvalPin": {
+      "title": "My approval PIN",
+      "description": "A 4 to 6 digit PIN for your own account. You type it when a colleague asks you to approve a discount, a credit sale over the limit, a write-off or a transfer shortage. It is not your POS PIN, and a new one replaces the old one at once. The PIN itself is never stored.",
+      "pin": "New approval PIN",
+      "confirm": "Type the PIN again",
+      "submit": "Save PIN",
+      "mismatch": "The two PINs do not match.",
+      "saved": "Approval PIN saved. Type it in the approval window when you are asked.",
+      "returnBack": "Back to where you were",
+      "cancelBack": "Go back without saving",
+      "errors": {
+        "invalid": "Type 4 to 6 digits.",
+        "same_as_pos_pin": "Your approval PIN cannot be your POS PIN. Choose another one.",
+        "RATE_LIMITED": "Too many attempts. Try again in an hour.",
+        "SUBSCRIPTION_READ_ONLY": "The company's subscription has ended, so the PIN cannot change until it is renewed.",
+        "NOT_A_MEMBER": "Your account is not a member of this company.",
+        "NOT_AUTHENTICATED": "Your session has ended. Sign in and try again.",
+        "stale": "A newer version is available. Reload the page and try again.",
+        "network": "Could not reach the server. Try again.",
+        "other": "Could not save the PIN. Try again."
       }
     }
   },
@@ -1918,7 +1996,8 @@
         "refusal": {
           "notAllowed": "This approver may not approve this document because they took part in it — choose another approver",
           "expired": "The approval expired (two minutes) or was used — ask for it again"
-        }
+        },
+        "setPin": "Set the approval PIN"
       },
       "transfers": {
         "eyebrow": "Inventory",
@@ -2678,7 +2757,7 @@
     "title": "Point of sale",
     "loading": "Preparing the point of sale…",
     "unknownTerminal": "This device is not known",
-    "unknownTerminalHint": "Open the point of sale from its link in settings once while online; it then works offline.",
+    "unknownTerminalHint": "The point-of-sale link has not been opened on this device yet. Go back to Mizan and open «Point of sale» from the menu while online: register or open the device there; it then works offline.",
     "needsOnline": "A connection is needed the first time",
     "needsOnlineHint": "The device needs to be online once to load items and prices, then it sells offline.",
     "cannotOpen": "The point of sale could not open",
@@ -2961,7 +3040,9 @@
       "TRANSPORT": "The upload could not reach the server after several tries. It retries by itself; if it goes on, reload the page or tell the manager. The documents are kept.",
       "UNKNOWN": "A server error keeps a document from uploading after several tries. It retries by itself; if it goes on, tell the manager. The documents are kept.",
       "NO_RESULT": "The server did not answer for a document after several tries. It retries by itself; if it goes on, tell the manager. The documents are kept."
-    }
+    },
+    "backToApp": "Back to Mizan",
+    "openDevicePage": "Open this device's point-of-sale page"
   },
   "sales": {
     "eyebrow": "Sales",
@@ -2981,7 +3062,8 @@
       "posReview": "POS review",
       "posReviewDesc": "Documents the server refused and sales waiting for a manager.",
       "customers": "Customers",
-      "customersDesc": "Who you sell to: phone, currency and credit limit."
+      "customersDesc": "Who you sell to: phone, currency and credit limit.",
+      "posDesc": "Register this device as a till or start selling on it"
     },
     "status": {
       "draft": "Draft",
@@ -3680,6 +3762,46 @@
         "hint": "Name, phone and currency now; credit limit and branches later on the customer's page.",
         "added": "«{name}» was added and chosen for this invoice."
       }
+    }
+  },
+  "posEntry": {
+    "title": "Point of sale",
+    "intro": "Selling in the shop happens on a registered, approved device. This page shows this device's state and your next step.",
+    "reading": "Reading this device's state…",
+    "pinHint": "Before you sell you need your own POS PIN. Each cashier sets theirs from their account.",
+    "setPin": "Set your POS PIN",
+    "cancel": "Cancel",
+    "register": {
+      "title": "Register this device",
+      "intro": "Register this device once to make it a till of your branch; the owner or the branch manager then approves it.",
+      "noBranch": "There is no active branch you work in. Ask the owner to add you to a branch.",
+      "branch": "Branch",
+      "pickBranch": "Choose the branch",
+      "name": "Device name (optional)",
+      "nameHint": "For example «Till 1». It is named by its code if left empty.",
+      "submit": "Register this device"
+    },
+    "facts": {
+      "code": "Code",
+      "name": "Name",
+      "branch": "Branch"
+    },
+    "pending": {
+      "title": "Waiting for approval",
+      "youApprove": "This device is registered and waiting for approval. You can approve it now.",
+      "whoApproves": "This device is registered and waiting for the owner or the branch manager to approve it in «Settings → POS devices». After approval press «Refresh».",
+      "approve": "Approve the device",
+      "refresh": "Refresh"
+    },
+    "active": {
+      "title": "This device is ready to sell",
+      "intro": "Open the point of sale once while online; it then works offline.",
+      "open": "Open the point of sale"
+    },
+    "revoked": {
+      "title": "This device was revoked",
+      "intro": "A revoked device cannot sell and is never approved again. To sell on it, register it again as a new device; the owner or the branch manager then approves it.",
+      "registerAgain": "Register this device again"
     }
   }
 }

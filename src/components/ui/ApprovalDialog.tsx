@@ -18,7 +18,7 @@ import { Text } from "./text";
 /** Who approves: one of the members who may (the server checks again). With no option, `emptyMessage` is shown and approving is off. */
 export type ApproverChoice = { label: string; options: { value: string; label: string }[]; value: string; onChange: (value: string) => void; error?: string; emptyMessage?: string };
 
-export function ApprovalDialog({ open, title, description, pinLabel, requiredMessage, submitLabel, cancelLabel, onApprove, onClose, pending, error, fieldError, stall, approver, children }: {
+export function ApprovalDialog({ open, title, description, pinLabel, requiredMessage, submitLabel, cancelLabel, onApprove, onClose, pending, error, fieldError, stall, approver, pinHelp, children }: {
   open: boolean; title: string; description?: string; pinLabel: string; /** Shown when the PIN is empty. */ requiredMessage?: string; submitLabel: string; cancelLabel: string;
   onApprove: (pin: string) => void | Promise<unknown>; onClose: () => void; pending?: boolean; error?: string | null; fieldError?: string;
   /** After a minute without an answer: say so and let the dialog close (see FormDialog). */
@@ -27,6 +27,8 @@ export function ApprovalDialog({ open, title, description, pinLabel, requiredMes
   approver?: ApproverChoice;
   /** What is being approved (the lines of a write-off, the short lines of a transfer), shown before the PIN. */
   children?: ReactNode;
+  /** Shown under the PIN field: where a missing approval PIN is set (a link with the way back). */
+  pinHelp?: ReactNode;
 }) {
   const [pin, setPin] = useState("");
   const [empty, setEmpty] = useState(false);
@@ -56,6 +58,7 @@ export function ApprovalDialog({ open, title, description, pinLabel, requiredMes
         error={fieldError ?? (empty ? requiredMessage : undefined)}
         data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"
       />
+      {pinHelp}
     </FormDialog>
   );
 }

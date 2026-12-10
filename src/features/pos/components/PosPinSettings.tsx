@@ -40,7 +40,7 @@ export function posPinMessage(r: ActionResult<PosPinResult>, nowMs: number): { k
  * current PIN. The PINs are read from the form when it is sent and the form is emptied at once: they are never kept in React state,
  * never logged, never stored by the app (the server keeps the bcrypt hash; the till receives it with its next refresh).
  */
-export function PosPinSettings({ companyId }: { companyId: string }) {
+export function PosPinSettings({ companyId, back = null }: { companyId: string; /** a validated `return` (nav round N2: «نقطة البيع» sent the member here) */ back?: string | null }) {
   const t = useTranslations("settings.posPin");
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [pending, setPending] = useState(false);
@@ -80,7 +80,11 @@ export function PosPinSettings({ companyId }: { companyId: string }) {
     <Card>
       <Form onSubmit={send}>
         <Text>{t("description")}</Text>
-        {msg ? <Alert tone={msg.ok ? "success" : "error"}>{msg.text}</Alert> : null}
+        {msg ? (
+          <Alert tone={msg.ok ? "success" : "error"} action={msg.ok && back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>
+            {msg.text}
+          </Alert>
+        ) : null}
         <TextInput name="current" label={t("current")} hint={t("currentHint")} {...secret} />
         <TextInput name="pin" label={t("pin")} {...secret} />
         <TextInput name="again" label={t("confirm")} {...secret} />

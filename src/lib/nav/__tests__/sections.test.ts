@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShellPermissions } from "@/types/platform";
-import { activeNav, canOpenSettingsHub, inventorySections, navAreas, navTrail, settingsSections } from "../sections";
+import { activeNav, canApproveAnything, canOpenSettingsHub, inventorySections, navAreas, navTrail, posEntry, settingsSections } from "../sections";
 
 const shell = (on: Partial<ShellPermissions>) => ({ company: { id: "c" } as never, can: new Proxy(on, { get: (o, k) => (o as Record<string, boolean>)[k as string] ?? false }) as ShellPermissions });
 const can = (on: Partial<ShellPermissions>) => shell(on).can;
@@ -141,7 +141,8 @@ describe("the POS review board (fix wave 6)", () => {
     const sales = areas({ posSyncResolve: true }).find((a) => a.id === "sales");
     expect(sales?.sections.map((s) => s.href)).toEqual(["/c/sales/pos-review"]);
     expect(areas({ salesCreate: true, salesPost: true }).find((a) => a.id === "sales")!.sections.map((s) => s.key)).not.toContain("posReview");
-    expect(areas({ discountApprove: true }).map((a) => a.id)).toEqual(["home"]);
+    // no POS review for an approver; since nav round N2 an approver gets their own approval-PIN entry (and nothing else)
+    expect(areas({ discountApprove: true }).map((a) => a.id)).toEqual(["home", "approvalPin"]);
   });
   it("marks itself and trails an issue as its details", () => {
     const a = areas({ posSyncResolve: true });
@@ -149,5 +150,27 @@ describe("the POS review board (fix wave 6)", () => {
     expect(navTrail(a, "/c/sales/pos-review/x1").map((c) => `${c.label}@${c.href}`)).toEqual([
       "nav.home@/c", "nav.sales@/c/sales", "sales.hub.posReview@/c/sales/pos-review", "shell.crumbDetails@/c/sales/pos-review/x1",
     ]);
+  });
+});
+
+describe("the way into the till and the approval PIN (nav round N2)", () => {
+  it("gives every POS member «نقطة البيع» as an area of its own, never a Sales section", () => {
+    const cashier = navAreas(shell({ posUse: true }));
+    expect(cashier.map((a) => a.id)).toEqual(["home", "pos", "posPin"]);
+    expect(cashier.find((a) => a.id === "pos")!.href).toBe("/c/pos");
+    expect(navTrail(cashier, "/c/pos").map((c) => `${c.label}@${c.href}`)).toEqual(["nav.home@/c", "nav.pos@/c/pos"]);
+    expect(activeNav(cashier, "/c/pos")).toEqual({ area: "pos", section: null });
+    expect(posEntry("c", can({}))).toBeNull();
+    expect(navAreas(shell({ salesCreate: true, salesPost: true })).map((a) => a.id)).not.toContain("pos");
+  });
+  it("offers the approval-PIN page to whoever approves anything: in the Settings hub, or as its own entry", () => {
+    for (const k of ["discountApprove", "creditOverride", "priceOverride", "stockAdjust"] as const) expect(canApproveAnything(can({ [k]: true }))).toBe(true);
+    expect(canApproveAnything(can({ posUse: true, salesCreate: true }))).toBe(false);
+    expect(settingsSections("c", can({ settings: true, discountApprove: true })).map((s) => s.href)).toContain("/c/settings/approval-pin");
+    const manager = navAreas(shell({ terminals: true, discountApprove: true }));
+    expect(manager.map((a) => a.id)).not.toContain("approvalPin");
+    expect(navTrail(manager, "/c/settings/approval-pin").map((c) => c.href)).toEqual(["/c", "/c/settings", "/c/settings/approval-pin"]);
+    const adjuster = navAreas(shell({ inventory: true, stockAdjust: true }));
+    expect(adjuster.filter((a) => a.id === "approvalPin").map((a) => a.href)).toEqual(["/c/settings/approval-pin"]);
   });
 });

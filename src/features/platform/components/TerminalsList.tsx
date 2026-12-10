@@ -6,19 +6,24 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { List, ListItem } from "@/components/ui/List";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { TerminalRow } from "@/types/platform";
 import { approveTerminalAction, revokeTerminalAction } from "../actions";
 import { useState } from "react";
+import { terminalErrorKey, tillPath } from "./terminal-model";
 
 export function TerminalsList({
   companyId,
   terminals,
   branchNames,
+  canUse = false,
 }: {
   companyId: string;
   terminals: TerminalRow[];
   branchNames: Record<string, string>;
+  /** pos.use: this member can register the device he is on from «نقطة البيع» (a hint; terminal_register decides) */
+  canUse?: boolean;
 }) {
   const t = useTranslations("settings.terminals");
   const s = useTranslations("status.terminal");
@@ -27,13 +32,40 @@ export function TerminalsList({
   const approve = useActionForm(approveTerminalAction);
   const revoke = useActionForm(revokeTerminalAction);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const te = useTranslations("settings.terminals.errors");
+  const [copied, setCopied] = useState<string | null>(null);
+  // every refusal of approve / revoke as its own sentence (max terminals, revoked, branch scope…), never the generic one
+  const refusal = (r: typeof approve.result) => (r && !r.ok ? te(terminalErrorKey(r) ?? "other") : null);
+  const error = approve.requestFailed ? approve.error : revoke.requestFailed ? revoke.error : refusal(approve.result) ?? refusal(revoke.result);
+  async function copyLink(id: string) {
+    const url = `${window.location.origin}${tillPath(companyId, id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(t("linkCopied"));
+    } catch {
+      setCopied(t("linkCopyFailed", { url }));
+    }
+  }
   const tone = (st: TerminalRow["status"]) => (st === "active" ? "posted" : st === "pending" ? "draft" : "cancelled");
 
   return (
     <Card>
-      {approve.error ?? revoke.error ? <Banner tone="error">{approve.error ?? revoke.error}</Banner> : null}
+      {error ? <Banner tone="error">{error}</Banner> : null}
+      {copied ? <Banner tone="success">{copied}</Banner> : null}
       {terminals.length === 0 ? (
-        <p className="mz-body">{t("empty")}</p>
+        // what the list is for and the two steps that fill it (nav round N2): the cashier registers the device, a manager approves it
+        <div className="mz-stack">
+          <p className="mz-body">{t("empty")}</p>
+          <List>
+            <ListItem>{t("step1")}</ListItem>
+            <ListItem>{t("step2")}</ListItem>
+          </List>
+          {canUse ? (
+            <div>
+              <Button variant="primary" icon="terminal" href={`/${companyId}/pos`}>{t("registerHere")}</Button>
+            </div>
+          ) : null}
+        </div>
       ) : (
         <div className="mz-table-wrap">
           <table className="mz-table">
@@ -61,6 +93,13 @@ export function TerminalsList({
                   </td>
                   <td>
                     <div className="mz-row">
+                      {term.status === "active" ? (
+                        <>
+                          {/* a full load: the till is a page of its own; opening it here makes this device that terminal */}
+                          <Button icon="terminal" onClick={() => window.location.assign(tillPath(companyId, term.id))}>{t("openHere")}</Button>
+                          <Button variant="ghost" onClick={() => void copyLink(term.id)}>{t("copyLink")}</Button>
+                        </>
+                      ) : null}
                       {term.status === "pending" ? (
                         <Button
                           disabled={approve.pending}

@@ -18,7 +18,7 @@ import { day, money } from "./format";
 export async function OwnerDashboard({ companyId, companyName, data, can }: {
   companyId: string; companyName: string; data: Data | null;
   /** the quick actions this member can use (a «new sale» for a member who cannot post leads to «no permission», review m-7) */
-  can?: { sell: boolean; collect: boolean; posReview?: boolean };
+  can?: { sell: boolean; collect: boolean; posReview?: boolean; /** nav round N2: the same flags as the side menu */ expense?: boolean; inventory?: boolean; pos?: boolean };
 }) {
   const t = await getTranslations("dashboard");
   const base = `/${companyId}`;
@@ -69,8 +69,11 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
         <Actions>
           {can?.sell ?? true ? <Button variant="primary" icon="plus" href={`${base}/sales/new`}>{t("quickSale")}</Button> : null}
           {can?.collect ?? true ? <Button icon="cash" href={`${base}/sales/collect`}>{t("quickCollect")}</Button> : null}
-          <Button icon="wallet" href={`${base}/expense`}>{t("quickExpense")}</Button>
-          <Button icon="box" href={`${base}/inventory`}>{t("quickStock")}</Button>
+          {/* the way into the till of this device (nav round N2) */}
+          {can?.pos ? <Button icon="terminal" href={`${base}/pos`}>{t("quickPos")}</Button> : null}
+          {/* shown only to a member who may open them, as the side menu does (audit B4: a cashier was led to «no permission») */}
+          {can?.expense ?? true ? <Button icon="wallet" href={`${base}/expense`}>{t("quickExpense")}</Button> : null}
+          {can?.inventory ?? true ? <Button icon="box" href={`${base}/inventory`}>{t("quickStock")}</Button> : null}
         </Actions>
       </Stack>
 

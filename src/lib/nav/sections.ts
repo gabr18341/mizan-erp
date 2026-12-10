@@ -7,7 +7,7 @@ import type { ShellData, ShellPermissions } from "@/types/platform";
  * Labels are full message keys (the hub pages and the menu translate them the same way); `desc` is the hub card's line.
  */
 export type NavSection = { key: string; href: string; icon: IconName; label: string; desc: string; /** false: on the hub only, not in the side menu (it lives in another area of the menu) */ menu?: false };
-export type NavArea = { id: "home" | "expense" | "sales" | "inventory" | "accounting" | "settings" | "posPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
+export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
 
 type StockArea = "transfers" | "writeOffs" | "counts" | "vouchers" | "opening";
 
@@ -18,6 +18,23 @@ export function canOpenStock(c: ShellPermissions, area: StockArea): boolean {
   // manual vouchers (side task SV): the RPCs read for any of the three (voucher, voucher.post, cost.view); preparing needs inventory.voucher
   if (area === "vouchers") return c.stockVoucher || c.stockVoucherPost || c.costView;
   return c.stockOpening && c.costView;
+}
+
+/**
+ * Who approves anything on the back office with an approval PIN (member_set_pin): a discount or a credit over the limit (sales), a
+ * price override, a write-off or a transfer shortage (inventory.adjust). The approval-PIN page is offered to them (nav round N2).
+ */
+export function canApproveAnything(c: ShellPermissions): boolean {
+  return !!(c.discountApprove || c.creditOverride || c.priceOverride || c.stockAdjust);
+}
+
+/**
+ * The way into the till (nav round N2): «نقطة البيع» for every holder of pos.use. Its page shows this device's state (register it,
+ * waiting for approval, open the till, revoked). A menu area of its own and a card on the Sales hub, never a Sales section (a
+ * cashier has pos.use alone and no Sales area).
+ */
+export function posEntry(companyId: string, c: ShellPermissions): NavSection | null {
+  return c.posUse ? { key: "pos", href: `/${companyId}/pos`, icon: "terminal", label: "nav.pos", desc: "sales.hub.posDesc" } : null;
 }
 
 export function salesSections(companyId: string, c: ShellPermissions): NavSection[] {
@@ -87,6 +104,8 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
     ...s("terminals", "terminal", c.terminals),
     // every POS member's OWN offline POS PIN (never set on the shared till: fix wave 3 round 1, I-3)
     ...s("posPin", "lock", !!c.posUse, { href: `/${companyId}/settings/pos-pin` }),
+    // every approver's OWN approval PIN (nav round N2): the secret of the back-office approval dialogs, apart from the POS PIN
+    ...s("approvalPin", "shield", canApproveAnything(c), { href: `/${companyId}/settings/approval-pin` }),
     // T003 9c: permissions per role, negative stock; read by inventory members, changed by the owner
     ...s("inventory", "box", c.settings),
     // the warehouses screen lives in the inventory area; this is the owner's way to it from the settings hub
@@ -110,6 +129,9 @@ export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   const areas: NavArea[] = [{ id: "home", href: `/${id}`, icon: "home", label: "nav.home", sections: [] }];
   // The merchant's «دفعت مصروف» needs no accounting vocabulary.
   if (c.expense) areas.push({ id: "expense", href: `/${id}/expense`, icon: "wallet", label: "nav.expense", sections: [] });
+  // the till: its page registers this device or opens it (nav round N2)
+  const pos = posEntry(id, c);
+  if (pos) areas.push({ id: "pos", href: pos.href, icon: pos.icon, label: pos.label, sections: [] });
   // Sales: who sells, collects or follows debts (the till alone is the POS, not this area).
   // the area exists when it has a section to show; the Sales hub page uses the same rule (E5-M3)
   if (salesSections(id, c).length > 0) {
@@ -124,6 +146,10 @@ export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   } else if (c.posUse) {
     // a POS member with no company setting (a cashier): only their own PIN, never the Settings hub; its back link leads Home
     areas.push({ id: "posPin", href: `/${id}/settings/pos-pin`, icon: "lock", label: "settings.posPin.title", sections: [] });
+  }
+  if (!canOpenSettingsHub(c) && canApproveAnything(c)) {
+    // an approver with no company setting: their own approval PIN as an entry of its own (the hub holds it for the others)
+    areas.push({ id: "approvalPin", href: `/${id}/settings/approval-pin`, icon: "shield", label: "settings.approvalPin.title", sections: [] });
   }
   return areas.map((a) => ({ ...a, sections: a.sections.filter((s) => s.menu !== false) }));
 }

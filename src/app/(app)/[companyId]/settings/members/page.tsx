@@ -32,6 +32,7 @@ async function Members({ params }: { params: Promise<{ companyId: string }> }) {
         currentUserId={shell.userId}
         members={members}
         branches={shell.branches}
+        callerIsOwner={shell.role === "owner"}
       />
     </div>
   );

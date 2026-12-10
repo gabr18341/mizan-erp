@@ -14,6 +14,7 @@ import { Select, TextInput } from "@/components/ui/inputs";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader, Text } from "@/components/ui/text";
 import { createPinGuard } from "@/pos/pin";
+import { terminalCompanyKey } from "@/pos/device-terminals";
 import { getMeta } from "@/pos/local-repository";
 import { markAutoReload, mayAutoReload } from "@/pos/reload-guard";
 import { isTillPage } from "@/pos/sw-cache-rule";
@@ -25,7 +26,8 @@ import { useMemberLabel } from "./member-label";
 import { PosTill } from "./PosTill";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const companyKey = (terminalId: string) => `mizan-pos-company:${terminalId}`;
+// the device's memory of its terminal, shared with the «نقطة البيع» page that registers the device (one mechanism)
+const companyKey = terminalCompanyKey;
 const cashierKey = (terminalId: string) => `mizan-pos-cashier:${terminalId}`;
 
 /** The company of a terminal: from the link (?company=) the first time, then remembered on the device (an offline reload). */
@@ -110,7 +112,13 @@ export function PosApp({ terminalId }: { terminalId: string }) {
 
   let body;
   if (companyId === null || !terminal) {
-    body = <Centered title={t("unknownTerminal")}><Alert tone="error">{t("unknownTerminalHint")}</Alert></Centered>;
+    // the device is not known (no link opened here yet): the way in is «نقطة البيع» in the app, which registers or opens the device
+    body = (
+      <Centered title={t("unknownTerminal")}>
+        <Alert tone="error">{t("unknownTerminalHint")}</Alert>
+        <Link tap href="/">{t("backToApp")}</Link>
+      </Centered>
+    );
   } else if (!status || status.phase === "loading") {
     body = <Centered title={t("loading")} />;
   } else if (status.phase === "needs_online") {
@@ -119,6 +127,8 @@ export function PosApp({ terminalId }: { terminalId: string }) {
     body = (
       <Centered title={t("cannotOpen")}>
         <Alert tone="error">{t.has(`openErrors.${status.error}`) ? t(`openErrors.${status.error}`) : t("openErrors.other")}</Alert>
+        {/* not approved yet, or revoked: the app's «نقطة البيع» page shows this device's state, who approves it, and the approve button for them */}
+        {status.error === "TERMINAL_NOT_ACTIVE" ? <Link tap href={`/${companyId}/pos`}>{t("openDevicePage")}</Link> : null}
       </Centered>
     );
   } else if (!cashier) {

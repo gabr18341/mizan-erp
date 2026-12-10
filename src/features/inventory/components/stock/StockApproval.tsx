@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { ApprovalPinLink } from "@/components/ApprovalPinLink";
 import { ApprovalDialog } from "@/components/ui/ApprovalDialog";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ApproverOption } from "@/types/stock";
@@ -58,6 +59,8 @@ export function StockApproval({ open, title, companyId, approvers, context, onTo
     <ApprovalDialog open={open} title={title} pinLabel={ta("pin")} requiredMessage={ta("required")} submitLabel={ta("submit")} cancelLabel={ta("cancel")}
       onApprove={approve} onClose={() => { setError(null); setPinError(undefined); onClose(); }} pending={pending} error={error} fieldError={pinError}
       stall={{ message: ui.stalled }}
+      // a refused PIN may be an approver who never set one: the way to set it, and back here (nav round N2)
+      pinHelp={pinError === ta("wrongPin") ? <ApprovalPinLink companyId={companyId} label={ta("setPin")} /> : undefined}
       approver={{
         label: ta("approver"), value: approver, onChange: setApprover, emptyMessage: ta("none"),
         options: approvers.map((a) => ({ value: a.memberId, label: ta("approverLabel", { who: a.email ?? roles(a.role), role: roles(a.role) }) })),

@@ -97,6 +97,16 @@ export const approveTerminalSchema = z.object({
 });
 export type ApproveTerminalInput = z.infer<typeof approveTerminalSchema>;
 
+// terminal_register: the device (a random fingerprint made once per attempt in the browser, never stored), its branch and an optional
+// name (the RPC names it by its code when empty). The RPC checks pos.use at that branch.
+export const registerTerminalSchema = z.object({
+  companyId: z.uuid(),
+  branchId: z.uuid(),
+  fingerprint: text(200),
+  name: z.string().trim().max(80).default(""),
+});
+export type RegisterTerminalInput = z.infer<typeof registerTerminalSchema>;
+
 export const loginSchema = z.object({
   email: z.email().max(254),
   password: z.string().min(1).max(200),

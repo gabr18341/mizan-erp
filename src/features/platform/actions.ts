@@ -16,6 +16,7 @@ import {
   approveTerminalSchema,
   createCompanySchema,
   inviteMemberSchema,
+  registerTerminalSchema,
   revokeTerminalSchema,
   setPinSchema,
   clearPosPinSchema,
@@ -112,4 +113,9 @@ export async function adminSuspendAction(input: z.input<typeof adminSuspendSchem
 
 export async function revokeTerminalAction(input: z.input<typeof revokeTerminalSchema>) {
   return run(revokeTerminalSchema, input, platformService.revokeTerminal);
+}
+
+/** This device asks to become a POS terminal (terminal_register: pos.use at the branch; it starts pending until approved). */
+export async function registerTerminalAction(input: z.input<typeof registerTerminalSchema>) {
+  return run(registerTerminalSchema, input, platformService.registerTerminal);
 }
