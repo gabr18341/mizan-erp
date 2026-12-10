@@ -18,7 +18,9 @@ import { day, money } from "./format";
 export async function OwnerDashboard({ companyId, companyName, data, can }: {
   companyId: string; companyName: string; data: Data | null;
   /** the quick actions this member can use (a «new sale» for a member who cannot post leads to «no permission», review m-7) */
-  can?: { sell: boolean; collect: boolean; posReview?: boolean; /** nav round N2: the same flags as the side menu */ expense?: boolean; inventory?: boolean; pos?: boolean };
+  can?: { sell: boolean; collect: boolean; posReview?: boolean; /** nav round N2: the same flags as the side menu */ expense?: boolean; inventory?: boolean; pos?: boolean;
+    /** round 1, minor 6: the KPI cards link only where the member may open the page (sales reports; inventory reports) */
+    salesReports?: boolean };
 }) {
   const t = await getTranslations("dashboard");
   const base = `/${companyId}`;
@@ -39,7 +41,7 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
 
       <KpiGrid label={t("kpiLabel")}>
         {data.sales_today !== undefined ? (
-          <KpiCard label={t("salesToday")} value={money(data.sales_today)} icon="trend" testId="kpi-sales-today" href={`${base}/sales/reports`}
+          <KpiCard label={t("salesToday")} value={money(data.sales_today)} icon="trend" testId="kpi-sales-today" href={can?.salesReports ?? true ? `${base}/sales/reports` : undefined}
             hint={t("salesTodayHint", { count: data.invoices_today ?? 0 })} />
         ) : null}
         {data.receivables !== undefined ? (
@@ -47,7 +49,7 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
             tone={(sdg?.overdue ?? 0) > 0 ? "warn" : undefined}
             hint={<>{t("debtsHint", { count: sdg?.customers ?? 0, overdue: money(sdg?.overdue ?? 0) })}{usd ? ` · ${t("debtsUsd", { amount: money(usd.balance, "USD") })}` : ""}</>} />
         ) : null}
-        <KpiCard label={t("lowStock")} value={String(data.low_stock_count)} icon="alert" testId="kpi-low-stock" href={`${base}/inventory/reports/low-stock`}
+        <KpiCard label={t("lowStock")} value={String(data.low_stock_count)} icon="alert" testId="kpi-low-stock" href={can?.inventory ?? true ? `${base}/inventory/reports/low-stock` : undefined}
           tone={data.low_stock_count > 0 ? "warn" : undefined} hint={data.low_stock_count > 0 ? t("lowStockHint") : t("lowStockNone")} />
       </KpiGrid>
 
@@ -84,7 +86,7 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
         ) : null}
         {data.cash_balances !== undefined ? <KpiCard label={t("cash")} value={money(data.cash_balances.total)} icon="cash" testId="kpi-cash" /> : null}
         {data.payables !== undefined ? <KpiCard label={t("payables")} value={money(data.payables)} icon="bank" testId="kpi-payables" /> : null}
-        <KpiCard label={t("expiring")} value={String(data.expiring_count)} icon="clock" href={`${base}/inventory/reports/expiry`}
+        <KpiCard label={t("expiring")} value={String(data.expiring_count)} icon="clock" href={can?.inventory ?? true ? `${base}/inventory/reports/expiry` : undefined}
           tone={data.expiring_count > 0 ? "warn" : undefined} hint={t("expiringHint", { count: data.expiring_count })} />
       </KpiGrid>
 

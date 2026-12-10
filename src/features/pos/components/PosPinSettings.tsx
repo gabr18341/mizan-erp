@@ -91,6 +91,7 @@ export function PosPinSettings({ companyId, back = null }: { companyId: string; 
         <Row>
           <Button type="submit" variant="primary" value="save" pending={pending}>{t("submit")}</Button>
           <Button type="submit" variant="danger" value="clear" disabled={pending}>{t("clear")}</Button>
+          {back ? <Button variant="ghost" href={back}>{t("cancelBack")}</Button> : null}
         </Row>
       </Form>
     </Card>

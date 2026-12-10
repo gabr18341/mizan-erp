@@ -391,6 +391,19 @@ export const platformRepo = {
     }));
   },
 
+  /**
+   * The terminal registered with this device fingerprint (nav N2 round 1, I-1: a registration whose answer was lost), or null. One row
+   * at most (unique per company); read under RLS like the list, so only a terminal of the member's branches is found. The fingerprint
+   * is never returned.
+   */
+  async terminalByFingerprint(companyId: string, fingerprint: string): Promise<TerminalRow | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("pos_terminals")
+      .select("id,code,name,status,branch_id,last_seen_at").eq("company_id", companyId).eq("device_fingerprint", fingerprint).maybeSingle();
+    if (error) readFailed("terminal", error);
+    return data ? { id: data.id, code: data.code, name: data.name, status: data.status as TerminalStatus, branchId: data.branch_id, lastSeenAt: data.last_seen_at } : null;
+  },
+
   async listPlans(): Promise<PlanRow[]> {
     const db = await createServerClient();
     const { data, error } = await db.from("plans").select("code,name,max_branches,max_terminals,max_users").eq("is_active", true).order("code");

@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -16,10 +16,13 @@ import { Heading, Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { withReturn } from "@/lib/nav/return-path";
-import { rememberTerminal, terminalsOnDevice } from "@/pos/device-terminals";
+import {
+  endRegistration, readTillLeftovers, registrationInFlight, rememberTerminal, startRegistration, terminalsOnDevice,
+} from "@/pos/device-terminals";
+import type { TillLeftovers } from "@/pos/device-terminals";
 import type { TerminalRow } from "@/types/platform";
-import { approveTerminalAction, registerTerminalAction } from "../actions";
-import { deviceState, terminalErrorKey, tillPath } from "./terminal-model";
+import { approveTerminalAction, findTerminalAction, registerTerminalAction } from "../actions";
+import { deviceState, registerBlockedBy, registeredRow, terminalErrorKey, tillPath, withKnown } from "./terminal-model";
 
 // The device's memory (local storage) read as one string: a stable snapshot for useSyncExternalStore; null while rendering on the server.
 const subscribe = (onChange: () => void) => {
@@ -31,7 +34,12 @@ const subscribe = (onChange: () => void) => {
  * «نقطة البيع» (nav round N2): THIS device's state and its one next step. Not registered → register it (terminal_register, pending);
  * waiting → who approves, and the approve button for a member who may (terminal_approve; the RPC decides); active → open the till;
  * revoked → say so (the server never reinstates a revoked terminal: the device is registered again as a new one). The terminals are
- * read under the member's session (RLS: his branches); which of them is this device comes from local storage only.
+ * read under the member's session (RLS: his branches); which of them is this device comes from the device only (local storage, and
+ * the till's own database).
+ *
+ * Round 1: a registration whose answer is lost is found again by its fingerprint and adopted, never registered twice (I-1); the
+ * answer itself shows the waiting state at once (I-2); a device whose till still holds documents of an earlier terminal that never
+ * reached the server is not registered again, since the till would upload them under the new terminal (I-3).
  */
 export function PosEntry({ companyId, terminals, branches, canApprove }: {
   companyId: string; terminals: TerminalRow[];
@@ -45,45 +53,87 @@ export function PosEntry({ companyId, terminals, branches, canApprove }: {
   const st = useTranslations("status.terminal");
   const router = useRouter();
   const stored = useSyncExternalStore(subscribe, () => terminalsOnDevice(window.localStorage, companyId).join(","), () => null);
-  const [added, setAdded] = useState<string[]>([]);
+  // rows learnt from an answer before the page's refresh brings them (just registered, or adopted after a lost answer)
+  const [known, setKnown] = useState<TerminalRow[]>([]);
+  const [leftovers, setLeftovers] = useState<TillLeftovers | null | undefined>(undefined);
+  const [lookedUp, setLookedUp] = useState(false);
   const [again, setAgain] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  // one random fingerprint per registration attempt, kept until the server answers it (a double press is a DUPLICATE, not two rows)
-  const fingerprint = useRef<string | null>(null);
 
-  if (stored === null) return <Card><Text>{t("reading")}</Text></Card>;
-  const ids = [...stored.split(",").filter(Boolean), ...added];
-  const state = deviceState(ids, terminals);
+  const adopt = (row: TerminalRow) => {
+    rememberTerminal(window.localStorage, row.id, companyId);
+    endRegistration(window.localStorage, companyId);
+    setKnown((k) => [...k.filter((x) => x.id !== row.id), row]);
+    setAgain(false);
+    setMsg(null);
+    router.refresh();
+  };
+
+  // once, in the browser: what the till's database still holds, and a registration left without an answer (adopted if it arrived)
+  useEffect(() => {
+    let live = true;
+    void readTillLeftovers(window.indexedDB, companyId).catch(() => null).then((l) => { if (live) setLeftovers(l); });
+    const fp = registrationInFlight(window.localStorage, companyId);
+    void (fp ? findTerminalAction({ companyId, fingerprint: fp }).catch(() => undefined) : Promise.resolve(undefined)).then((r) => {
+      if (!live) return;
+      if (r?.ok && r.data) adopt(r.data);
+      setLookedUp(true);
+    });
+    return () => { live = false; };
+    // adopt only touches storage, state and the router: once per company
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyId]);
+
+  const all = withKnown(terminals, known);
+  const ids = [...(stored ?? "").split(",").filter(Boolean), ...known.map((k) => k.id),
+    // the till's own database names the terminal it last opened: this device, even if its local-storage key was lost
+    ...(leftovers?.terminalId ? [leftovers.terminalId] : [])];
+  const state = deviceState(ids, all);
+
+  // waiting for approval: look again whenever the cashier comes back to this screen (round 1, minor 1)
+  const waiting = state.kind === "pending";
+  useEffect(() => {
+    if (!waiting) return;
+    const onVisible = () => { if (document.visibilityState === "visible") router.refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [waiting, router]);
+
+  if (stored === null || leftovers === undefined || !lookedUp) return <Card><Text>{t("reading")}</Text></Card>;
+
   const branchName = (id: string) => branches.find((b) => b.id === id)?.name ?? "";
   const open = branches.filter((b) => b.active);
   const errorText = (r: ActionResult<unknown> | undefined, err?: unknown) =>
     r ? te(terminalErrorKey(r) ?? "other") : isStaleActionError(err) ? te("stale") : te("network");
+  const blocked = registerBlockedBy(leftovers, all);
 
   async function register(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (pending) return;
     const data = new FormData(e.currentTarget);
     const branchId = String(data.get("branch") ?? "");
+    const name = String(data.get("name") ?? "");
     if (!branchId) return setMsg(te("branchRequired"));
-    fingerprint.current ??= crypto.randomUUID();
+    // stored BEFORE the request leaves: a lost answer or a reload sends the same fingerprint next time (never a second terminal)
+    const fingerprint = startRegistration(window.localStorage, companyId, () => crypto.randomUUID());
     setPending(true); setMsg(null);
     try {
-      const r = await registerTerminalAction({ companyId, branchId, fingerprint: fingerprint.current, name: String(data.get("name") ?? "") });
-      if (r.ok) {
-        fingerprint.current = null;
-        const id = String((r.data as { id: string }).id);
-        rememberTerminal(window.localStorage, id, companyId);
-        setAdded((a) => [...a, id]);
-        setAgain(false);
-        router.refresh();
-        return;
+      const r = await registerTerminalAction({ companyId, branchId, fingerprint, name });
+      const row = r.ok ? registeredRow(r.data, branchId, name) : null;
+      if (row) return adopt(row); // the button stays busy: the waiting state replaces the form at once
+      if (!r.ok && r.code === "DUPLICATE" && (r.detail as { field?: string } | undefined)?.field === "fingerprint") {
+        // the earlier attempt did arrive: take its terminal
+        const found = await findTerminalAction({ companyId, fingerprint });
+        if (found.ok && found.data) return adopt(found.data);
       }
-      // the earlier attempt reached the server but its answer was lost: a new attempt needs a new fingerprint
-      if (r.code === "DUPLICATE") fingerprint.current = null;
+      // the server answered: this attempt is over
+      endRegistration(window.localStorage, companyId);
       setMsg(errorText(r));
+      setPending(false);
     } catch (err) {
-      setMsg(errorText(undefined, err));
-    } finally {
+      // no answer: the attempt stays, the next press is safe (the same fingerprint)
+      setMsg(isStaleActionError(err) ? te("stale") : te("networkRegister"));
       setPending(false);
     }
   }
@@ -112,6 +162,15 @@ export function PosEntry({ companyId, terminals, branches, canApprove }: {
     </Card>
   );
 
+  // the till still holds documents of an earlier terminal: registering now would send them under the new one
+  const blockedNotice = blocked ? (
+    <Alert tone="warning">
+      {blocked.terminal
+        ? t("blocked.named", { count: blocked.unsent, code: blocked.terminal.code })
+        : t("blocked.unnamed", { count: blocked.unsent })}
+    </Alert>
+  ) : null;
+
   if (state.kind === "none" || again) {
     return (
       <Stack gap="lg">
@@ -120,7 +179,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove }: {
             <Heading>{t("register.title")}</Heading>
             <Text>{t("register.intro")}</Text>
             {msg ? <Alert tone="error">{msg}</Alert> : null}
-            {open.length === 0 ? <Alert tone="warning">{t("register.noBranch")}</Alert> : (
+            {blockedNotice ?? (open.length === 0 ? <Alert tone="warning">{t("register.noBranch")}</Alert> : (
               <>
                 <Select name="branch" label={t("register.branch")} defaultValue={open.length === 1 ? open[0].id : ""}
                   options={[...(open.length === 1 ? [] : [{ value: "", label: t("register.pickBranch") }]), ...open.map((b) => ({ value: b.id, label: b.name }))]} />
@@ -130,7 +189,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove }: {
                   {again ? <Button variant="ghost" onClick={() => { setAgain(false); setMsg(null); }}>{t("cancel")}</Button> : null}
                 </Actions>
               </>
-            )}
+            ))}
           </Form>
         </Card>
         {pinHint}
@@ -177,9 +236,11 @@ export function PosEntry({ companyId, terminals, branches, canApprove }: {
           {state.kind === "revoked" ? (
             <>
               <Text>{t("revoked.intro")}</Text>
-              <Actions>
-                <Button variant="primary" onClick={() => { setMsg(null); setAgain(true); }}>{t("revoked.registerAgain")}</Button>
-              </Actions>
+              {blockedNotice ?? (
+                <Actions>
+                  <Button variant="primary" onClick={() => { setMsg(null); setAgain(true); }}>{t("revoked.registerAgain")}</Button>
+                </Actions>
+              )}
             </>
           ) : null}
         </Stack>

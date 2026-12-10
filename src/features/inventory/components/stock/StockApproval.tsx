@@ -3,8 +3,8 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { ApprovalPinLink } from "@/components/ApprovalPinLink";
 import { ApprovalDialog } from "@/components/ui/ApprovalDialog";
+import { Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ApproverOption } from "@/types/stock";
 import { requestApprovalAction } from "../../actions";
@@ -36,6 +36,11 @@ export function StockApproval({ open, title, companyId, approvers, context, onTo
   const [error, setError] = useState<string | null>(null);
   const [pinError, setPinError] = useState<string | undefined>(undefined);
 
+  const approverName = (id: string) => {
+    const a = approvers.find((x) => x.memberId === id);
+    return a ? a.email ?? roles(a.role) : "";
+  };
+
   async function approve(pin: string) {
     setPending(true); setError(null); setPinError(undefined);
     try {
@@ -59,8 +64,9 @@ export function StockApproval({ open, title, companyId, approvers, context, onTo
     <ApprovalDialog open={open} title={title} pinLabel={ta("pin")} requiredMessage={ta("required")} submitLabel={ta("submit")} cancelLabel={ta("cancel")}
       onApprove={approve} onClose={() => { setError(null); setPinError(undefined); onClose(); }} pending={pending} error={error} fieldError={pinError}
       stall={{ message: ui.stalled }}
-      // a refused PIN may be an approver who never set one: the way to set it, and back here (nav round N2)
-      pinHelp={pinError === ta("wrongPin") ? <ApprovalPinLink companyId={companyId} label={ta("setPin")} /> : undefined}
+      // a refused PIN may be an approver who never set one: HE sets it from his own account (nav N2 round 1, I-4: never a link here,
+      // which would open the signed-in requester's own PIN page)
+      pinHelp={pinError === ta("wrongPin") ? <Text variant="meta">{ta("approverSetsPin", { who: approverName(approver) })}</Text> : undefined}
       approver={{
         label: ta("approver"), value: approver, onChange: setApprover, emptyMessage: ta("none"),
         options: approvers.map((a) => ({ value: a.memberId, label: ta("approverLabel", { who: a.email ?? roles(a.role), role: roles(a.role) }) })),

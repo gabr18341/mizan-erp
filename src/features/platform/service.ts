@@ -2,7 +2,8 @@ import "server-only";
 import type { Json } from "@/types/database";
 import type { OtpType } from "@/lib/actions/auth-confirm";
 import type { ActionResult } from "@/lib/actions/result";
-import type { ShellData } from "@/types/platform";
+import type { ShellData, TerminalRow } from "@/types/platform";
+import { ok } from "@/lib/actions/result";
 import { platformRepo } from "./repository";
 import type { PlatformRepo } from "./repository";
 import type {
@@ -13,6 +14,7 @@ import type {
   ApproveTerminalInput,
   CreateCompanyInput,
   InviteMemberInput,
+  FindTerminalInput,
   RegisterTerminalInput,
   RevokeTerminalInput,
   SetPinInput,
@@ -120,6 +122,9 @@ export function makePlatformService(repo: PlatformRepo) {
     setPin: (i: SetPinInput): Res => repo.memberSetPin(i.companyId, i.pin),
 
     clearPosPin: (i: ClearPosPinInput): Res => repo.memberClearPosPin(i.companyId, i.memberId),
+
+    /** A registration whose answer was lost: the terminal it created, if the member can read it (never the fingerprint back). */
+    findTerminal: async (i: FindTerminalInput): Promise<ActionResult<TerminalRow | null>> => ok(await repo.terminalByFingerprint(i.companyId, i.fingerprint)),
 
     registerTerminal: (i: RegisterTerminalInput): Res =>
       repo.terminalRegister(i.companyId, i.branchId, i.fingerprint, i.name),

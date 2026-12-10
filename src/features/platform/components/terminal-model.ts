@@ -21,6 +21,32 @@ export function deviceState(localIds: readonly string[], terminals: readonly Ter
   return first ? { kind: first.status, terminal: first } : { kind: "none" };
 }
 
+/**
+ * The terminals the page knows of: the server's list (RLS) plus the rows learnt from an answer before the page's refresh lands (the
+ * terminal just registered, or one adopted after a lost answer: round 1, I-2), so the device never falls back to the form meanwhile.
+ */
+export function withKnown(terminals: readonly TerminalRow[], known: readonly TerminalRow[]): TerminalRow[] {
+  return [...terminals, ...known.filter((k) => !terminals.some((t) => t.id === k.id))];
+}
+
+/** The pending row described by terminal_register's answer {id, code, status} (name: what was typed, else the code, as the RPC does). */
+export function registeredRow(data: unknown, branchId: string, name: string): TerminalRow | null {
+  const d = data as { id?: unknown; code?: unknown } | null;
+  if (typeof d?.id !== "string" || typeof d.code !== "string") return null;
+  return { id: d.id, code: d.code, name: name.trim() || d.code, status: "pending", branchId, lastSeenAt: null };
+}
+
+/**
+ * Whether registering this device (again) must wait: the till's database still holds documents of an earlier terminal that never
+ * reached the server, and the till would upload them under the NEW terminal's id (one database per company, outbox not keyed by
+ * terminal; round 1, I-3). Returns that earlier terminal (when the member can read it) and the count, or null when registering is safe.
+ */
+export function registerBlockedBy(leftovers: { terminalId: string | null; unsent: number } | null, terminals: readonly TerminalRow[]):
+  { terminal: TerminalRow | null; unsent: number } | null {
+  if (!leftovers || leftovers.unsent <= 0) return null;
+  return { terminal: terminals.find((t) => t.id === leftovers.terminalId) ?? null, unsent: leftovers.unsent };
+}
+
 /** The till of a terminal: the path the till reads (`/pos/<id>`) with the company on the first visit (PosApp resolveCompany). */
 export function tillPath(companyId: string, terminalId: string): string {
   return `/pos/${encodeURIComponent(terminalId)}?company=${encodeURIComponent(companyId)}`;
@@ -43,7 +69,8 @@ export function terminalErrorKey(r: ActionResult<unknown>): string | null {
     if (e?.field === "name") return "nameTooLong";
     return "other";
   }
-  if (r.code === "DUPLICATE") return "duplicate";
+  // the fingerprint clash is handled by adopting the terminal (round 1, I-1); this sentence is for one that could not be read
+  if (r.code === "DUPLICATE") return d?.field === "code" ? "duplicateCode" : "duplicate";
   const known = ["BRANCH_OUT_OF_SCOPE", "INSUFFICIENT_PERMISSION", "NOT_FOUND", "RATE_LIMITED", "SUBSCRIPTION_READ_ONLY", "NOT_A_MEMBER", "NOT_AUTHENTICATED"];
   return known.includes(r.code) ? r.code : "other";
 }

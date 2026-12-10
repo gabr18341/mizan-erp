@@ -68,7 +68,8 @@ test.describe("the way into the till (nav round N2)", () => {
 
     const { context, page: till } = await cashier(page, browser, companyId);
     // the cashier's home offers the till; the side menu has its own entry
-    await expect(till.getByRole("link", { name: "نقطة البيع" }).first()).toBeVisible();
+    // exact: «رمز نقطة البيع الخاص بي» also contains the words
+    await expect(till.getByRole("link", { name: "نقطة البيع", exact: true }).first()).toBeVisible();
     await till.goto(`/${companyId}/pos`);
     await expect(till.getByRole("heading", { name: "سجّل هذا الجهاز" })).toBeVisible({ timeout: 20_000 });
     // the PIN hint leads to the POS PIN page and back here
@@ -83,7 +84,9 @@ test.describe("the way into the till (nav round N2)", () => {
     // one branch: it is chosen already; the name is optional
     await till.getByLabel("اسم الجهاز (اختياري)").fill("الكاشير 1");
     await till.getByRole("button", { name: "سجّل هذا الجهاز" }).click();
+    // the answer itself shows the waiting state (round 1, I-2): the form is gone, so it cannot be sent twice
     await expect(till.getByRole("heading", { name: "بانتظار اعتماد الجهاز" })).toBeVisible({ timeout: 15_000 });
+    await expect(till.getByRole("button", { name: "سجّل هذا الجهاز" })).toHaveCount(0);
     // a cashier cannot approve: no approve button, only refresh
     await expect(till.getByRole("button", { name: "اعتمد الجهاز" })).toHaveCount(0);
 
@@ -93,8 +96,10 @@ test.describe("the way into the till (nav round N2)", () => {
     await expect(row.getByText("ينتظر الاعتماد")).toBeVisible();
     await row.getByRole("button", { name: "اعتمد" }).click();
     await expect(row.getByText("معتمد", { exact: true })).toBeVisible({ timeout: 15_000 });
-    await expect(row.getByRole("button", { name: "افتح على هذا الجهاز" })).toBeVisible();
-    await expect(row.getByRole("button", { name: "انسخ الرابط" })).toBeVisible();
+    // a terminal belongs to one device: the owner's browser is not it, so it is not offered here, and there is no link to copy
+    await expect(row.getByRole("button", { name: "افتح على هذا الجهاز" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "انسخ الرابط" })).toHaveCount(0);
+    await expect(row.getByText(/يعمل على جهازه «الكاشير 1»/)).toBeVisible();
 
     // the cashier refreshes and opens the till: the till knows this device (no «unknown device»)
     await till.getByRole("button", { name: "حدّث" }).click();

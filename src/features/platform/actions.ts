@@ -7,6 +7,7 @@ import { RECOVERY_COOKIE, RECOVERY_COOKIE_PATH } from "@/lib/actions/auth-recove
 import { fail, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
+import type { TerminalRow } from "@/types/platform";
 import { platformService } from "./service";
 import {
   acceptInviteSchema,
@@ -15,6 +16,7 @@ import {
   adminSuspendSchema,
   approveTerminalSchema,
   createCompanySchema,
+  findTerminalSchema,
   inviteMemberSchema,
   registerTerminalSchema,
   revokeTerminalSchema,
@@ -118,4 +120,12 @@ export async function revokeTerminalAction(input: z.input<typeof revokeTerminalS
 /** This device asks to become a POS terminal (terminal_register: pos.use at the branch; it starts pending until approved). */
 export async function registerTerminalAction(input: z.input<typeof registerTerminalSchema>) {
   return run(registerTerminalSchema, input, platformService.registerTerminal);
+}
+
+/** The terminal a lost registration answer created (looked up by the attempt's fingerprint under RLS), or null. */
+export async function findTerminalAction(input: z.input<typeof findTerminalSchema>): Promise<ActionResult<TerminalRow | null>> {
+  const parsed = findTerminalSchema.safeParse(input);
+  if (!parsed.success) return validationFailed(parsed.error);
+  if (!(await platformService.currentUserId())) return fail("NOT_AUTHENTICATED");
+  return platformService.findTerminal(parsed.data);
 }

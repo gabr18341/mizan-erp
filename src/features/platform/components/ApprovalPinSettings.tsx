@@ -12,11 +12,11 @@ import { Row } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import { setPinAction } from "../actions";
-import { APPROVAL_PIN, approvalPinMessage, asciiDigits } from "./approval-pin-model";
+import { APPROVAL_PIN, ASK_CURRENT_APPROVAL_PIN, approvalPinMessage, asciiDigits } from "./approval-pin-model";
 
 /**
  * The signed-in member's OWN approval PIN (member_set_pin; nav round N2), copied from the POS PIN page. The RPC asks for no current
- * PIN (a new one replaces the old) and refuses the member's POS PIN. The PINs are read from the form when it is sent and the form is
+ * PIN yet (a new one replaces the old; ASK_CURRENT_APPROVAL_PIN prepares the change, round 1 I-5) and refuses the member's POS PIN. The PINs are read from the form when it is sent and the form is
  * emptied at once: never kept in React state, never logged (the server keeps only the bcrypt hash). `back`: a validated `return`
  * (an approval dialog that sent the member here), offered once the PIN is saved.
  */
@@ -29,9 +29,11 @@ export function ApprovalPinSettings({ companyId, back }: { companyId: string; ba
     e.preventDefault();
     const form = e.currentTarget;
     const data = new FormData(form);
+    const current = ASK_CURRENT_APPROVAL_PIN ? asciiDigits(String(data.get("current") ?? "")) : "";
     const pin = asciiDigits(String(data.get("pin") ?? ""));
     const again = asciiDigits(String(data.get("again") ?? ""));
     form.reset();
+    if (current && !APPROVAL_PIN.test(current)) return setMsg({ text: t("errors.invalid"), ok: false });
     if (!APPROVAL_PIN.test(pin)) return setMsg({ text: t("errors.invalid"), ok: false });
     if (pin !== again) return setMsg({ text: t("mismatch"), ok: false });
     setPending(true);
@@ -53,11 +55,14 @@ export function ApprovalPinSettings({ companyId, back }: { companyId: string; ba
     <Card>
       <Form onSubmit={send}>
         <Text>{t("description")}</Text>
+        {/* until changing a PIN needs the current one (I-5), anyone at a signed-in keyboard could replace it: say so */}
+        {ASK_CURRENT_APPROVAL_PIN ? null : <Alert tone="warning">{t("ownDeviceOnly")}</Alert>}
         {msg ? (
           <Alert tone={msg.ok ? "success" : "error"} action={msg.ok && back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>
             {msg.text}
           </Alert>
         ) : null}
+        {ASK_CURRENT_APPROVAL_PIN ? <TextInput name="current" label={t("current")} hint={t("currentHint")} {...secret} /> : null}
         <TextInput name="pin" label={t("pin")} {...secret} />
         <TextInput name="again" label={t("confirm")} {...secret} />
         <Row>

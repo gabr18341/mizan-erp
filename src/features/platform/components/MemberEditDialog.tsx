@@ -19,14 +19,16 @@ import { INVITE_ROLES, editableRoles, mayHoldAllBranches, memberPatch, memberUpd
  */
 export function MemberEditDialog(props: {
   companyId: string; member: MemberRow | null; who: string; callerIsOwner: boolean;
+  /** the signed-in member: an owner who removes his own owner role is asked once more (round 1, minor 4) */
+  self: boolean;
   branches: Pick<BranchRow, "id" | "nameAr" | "nameEn">[];
   onClose: () => void; onSaved: () => void;
 }) {
   return props.member ? <EditForm key={props.member.id} {...props} member={props.member} /> : null;
 }
 
-function EditForm({ companyId, member, who, callerIsOwner, branches, onClose, onSaved }: {
-  companyId: string; member: MemberRow; who: string; callerIsOwner: boolean;
+function EditForm({ companyId, member, who, callerIsOwner, self, branches, onClose, onSaved }: {
+  companyId: string; member: MemberRow; who: string; callerIsOwner: boolean; self: boolean;
   branches: Pick<BranchRow, "id" | "nameAr" | "nameEn">[];
   onClose: () => void; onSaved: () => void;
 }) {
@@ -40,6 +42,9 @@ function EditForm({ companyId, member, who, callerIsOwner, branches, onClose, on
   const [ids, setIds] = useState<string[]>(member.branchIds);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  // giving up one's own owner role cannot be undone by oneself: the first press warns, the second saves
+  const selfDemotion = self && member.role === "owner" && role !== "owner";
   const roles = editableRoles(INVITE_ROLES, callerIsOwner, member.role);
   const allowed = mayHoldAllBranches(role);
 
@@ -47,6 +52,7 @@ function EditForm({ companyId, member, who, callerIsOwner, branches, onClose, on
     e.preventDefault();
     const patch = memberPatch(member, { role, allBranches: all, branchIds: ids });
     if ("problem" in patch) return setError(t(`errors.${patch.problem}`));
+    if (selfDemotion && !confirming) return setConfirming(true);
     setPending(true); setError(null);
     try {
       const res = await updateMemberAction({ companyId, memberId: member.id, ...patch });
@@ -61,8 +67,9 @@ function EditForm({ companyId, member, who, callerIsOwner, branches, onClose, on
 
   return (
     <FormDialog open title={t("title", { who })} onClose={onClose} onSubmit={save} pending={pending} error={error}
-      submitLabel={c("save")} cancelLabel={c("cancel")}>
-      <Select label={t("role")} value={role} onChange={(e) => setRole(e.target.value)}
+      submitLabel={selfDemotion && confirming ? t("selfDemoteConfirm") : c("save")} cancelLabel={c("cancel")}>
+      {selfDemotion && confirming ? <Alert tone="warning">{t("selfDemoteWarning")}</Alert> : null}
+      <Select label={t("role")} value={role} onChange={(e) => { setRole(e.target.value); setConfirming(false); }}
         options={roles.map((x) => ({ value: x, label: r.has(x) ? r(x) : x }))} />
       {member.role === "owner" && !callerIsOwner ? <Text variant="meta">{t("ownerOnlyHint")}</Text> : null}
       {allowed ? <Checkbox label={tm("allBranches")} checked={all} onChange={(e) => setAll(e.target.checked)} /> : null}

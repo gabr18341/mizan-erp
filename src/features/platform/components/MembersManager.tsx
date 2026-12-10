@@ -221,6 +221,7 @@ export function MembersManager({
       </Card>
 
       <MemberEditDialog companyId={companyId} member={editing} branches={branches} callerIsOwner={callerIsOwner}
+        self={!!editing && editing.userId === currentUserId}
         who={editing ? (editing.userId === currentUserId ? t("you") : editing.email ?? t("unknownUser")) : ""}
         onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setEdited(true); router.refresh(); }} />
 

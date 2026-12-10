@@ -817,7 +817,9 @@
           "stale": "A newer version is available. Reload the page and try again.",
           "network": "Could not reach the server. Try again.",
           "other": "Could not save the change. Try again."
-        }
+        },
+        "selfDemoteWarning": "You are giving up your own owner role. After saving you lose its rights at once and cannot undo it yourself; only another owner can give it back.",
+        "selfDemoteConfirm": "Yes, give up the owner role"
       }
     },
     "terminals": {
@@ -838,17 +840,14 @@
       "step2": "2. Here: the owner or the branch manager approves it, and the cashier starts selling on it.",
       "registerHere": "Register this device as a till",
       "openHere": "Open on this device",
-      "copyLink": "Copy link",
-      "linkCopied": "Point-of-sale link copied. Open it once on the shop's device while online.",
-      "linkCopyFailed": "Could not copy. Copy the link by hand: {url}",
       "errors": {
         "maxTerminals": "You reached your plan's limit of POS devices — revoke a device or contact Mizan to upgrade.",
         "revoked": "This device is revoked and cannot be approved again. The cashier registers it again as a new device, then you approve it.",
         "branchInactive": "This branch is stopped. Choose an active branch.",
         "branchRequired": "Choose this device's branch.",
         "nameTooLong": "The device name is longer than 80 characters. Shorten it.",
-        "duplicate": "An earlier registration from this device arrived but its answer was lost. Ask the owner or branch manager to revoke the pending request in «POS devices», then register the device again.",
-        "BRANCH_OUT_OF_SCOPE": "You do not work in this device's branch. Choose your branch, or ask the owner.",
+        "duplicate": "This device was registered already but you cannot see its request. Ask the owner or the branch manager to check «POS devices».",
+        "BRANCH_OUT_OF_SCOPE": "This branch is outside your account's scope. Ask the owner.",
         "INSUFFICIENT_PERMISSION": "You do not have this permission in this device's branch. Ask the owner or the branch manager.",
         "NOT_FOUND": "This device was not found. Refresh the page.",
         "RATE_LIMITED": "Many devices were registered in the last hour. Try again in an hour.",
@@ -857,8 +856,13 @@
         "NOT_AUTHENTICATED": "Your session has ended. Sign in and try again.",
         "stale": "A newer version is available. Reload the page and try again.",
         "network": "Could not reach the server. Check the internet and try again.",
-        "other": "Could not complete the request. Try again."
-      }
+        "other": "Could not complete the request. Try again.",
+        "networkRegister": "The server's answer did not arrive. Press «Register this device» again: the device will not be registered twice.",
+        "duplicateCode": "Could not give the device a code now. Try again in a moment."
+      },
+      "thisDevice": "This device",
+      "otherDevice": "Runs on its own device «{name}». To move it to another device: revoke it, then register the new device from «Point of sale».",
+      "otherDeviceSeen": "Runs on its own device «{name}» (last online {at}). To move it to another device: revoke it, then register the new device from «Point of sale»."
     },
     "warehouses": {
       "title": "Warehouses"
@@ -995,7 +999,8 @@
         "network": "The server could not be reached. Try again.",
         "other": "The PIN could not be saved. Try again."
       },
-      "returnBack": "Back to where you were"
+      "returnBack": "Back to where you were",
+      "cancelBack": "Go back without saving"
     },
     "approvalPinDesc": "Your PIN to approve discounts, credit, write-offs and transfer shortages",
     "approvalPin": {
@@ -1018,7 +1023,10 @@
         "stale": "A newer version is available. Reload the page and try again.",
         "network": "Could not reach the server. Try again.",
         "other": "Could not save the PIN. Try again."
-      }
+      },
+      "ownDeviceOnly": "Set your approval PIN only on your own device, and never leave your account signed in on a shared device: a new PIN replaces the old one without asking for the current one.",
+      "current": "Current PIN",
+      "currentHint": "Leave it empty if you have no PIN yet."
     }
   },
   "admin": {
@@ -1999,7 +2007,7 @@
           "notAllowed": "This approver may not approve this document because they took part in it — choose another approver",
           "expired": "The approval expired (two minutes) or was used — ask for it again"
         },
-        "setPin": "Set the approval PIN"
+        "approverSetsPin": "If {who} has not set an approval PIN yet or forgot it, they set it themselves from their account: Settings → My approval PIN."
       },
       "transfers": {
         "eyebrow": "Inventory",
@@ -3790,7 +3798,7 @@
     "title": "Point of sale",
     "intro": "Selling in the shop happens on a registered, approved device. This page shows this device's state and your next step.",
     "reading": "Reading this device's state…",
-    "pinHint": "Before you sell you need your own POS PIN. Each cashier sets theirs from their account.",
+    "pinHint": "If you have not set your POS PIN yet, set it before you sell. Each cashier sets theirs from their account.",
     "setPin": "Set your POS PIN",
     "cancel": "Cancel",
     "register": {
@@ -3824,6 +3832,10 @@
       "title": "This device was revoked",
       "intro": "A revoked device cannot sell and is never approved again. To sell on it, register it again as a new device; the owner or the branch manager then approves it.",
       "registerAgain": "Register this device again"
+    },
+    "blocked": {
+      "named": "This device holds {count, plural, one {# document} other {# documents}} of device {code} that have not reached the server yet. Do not register this device again now: they would be uploaded under the new device. Ask the owner or the branch manager to reinstate device {code} (coming soon), then open the point of sale so they are uploaded. Do not clear this browser's data.",
+      "unnamed": "This device holds {count, plural, one {# document} other {# documents}} of an earlier device that have not reached the server yet. Do not register this device again now: they would be uploaded under the new device. Ask the owner or the branch manager to look into it, and do not clear this browser's data."
     }
   }
 }

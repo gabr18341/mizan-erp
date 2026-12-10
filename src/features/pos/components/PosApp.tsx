@@ -139,19 +139,22 @@ export function PosApp({ terminalId }: { terminalId: string }) {
 
   return (
     <SerwistProvider swUrl="/serwist/sw.js" options={{ scope: "/pos/" }} reloadOnOnline={false} cacheOnNavigation={false}>
-      {status?.blocked ? <BlockedBanner code={status.blocked} /> : null}
+      {status?.blocked ? <BlockedBanner code={status.blocked} companyId={companyId} /> : null}
       {body}
     </SerwistProvider>
   );
 }
 
 /** Why selling stopped (the server's answer), and that nothing sold is lost. */
-function BlockedBanner({ code }: { code: string }) {
+function BlockedBanner({ code, companyId }: { code: string; companyId: string | null }) {
   const t = useTranslations("pos");
   const why = t.has(`openErrors.${code}`) ? t(`openErrors.${code}`) : t("openErrors.other");
+  const action = code === "NOT_AUTHENTICATED"
+    ? <Link href={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`}>{t("signInAgain")}</Link>
+    // the device is no longer approved: its page in the app says who approves it (round 1, minor 8)
+    : code === "TERMINAL_NOT_ACTIVE" && companyId ? <Link href={`/${companyId}/pos`}>{t("openDevicePage")}</Link> : undefined;
   return (
-    <Banner tone="error" action={code === "NOT_AUTHENTICATED"
-      ? <Link href={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`}>{t("signInAgain")}</Link> : undefined}>
+    <Banner tone="error" action={action}>
       {`${t("blocked.title")}: ${why} ${t("blocked.kept")}`}
     </Banner>
   );

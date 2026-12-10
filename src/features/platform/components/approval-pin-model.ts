@@ -5,6 +5,14 @@ import type { ActionResult } from "@/lib/actions/result";
 
 export const APPROVAL_PIN = /^[0-9]{4,6}$/;
 
+/**
+ * Round 1, I-5 (owner ruling): changing an EXISTING approval PIN will need the current one. A coming migration keeps member_set_pin for
+ * a first PIN only and adds member_change_pin(p_company_id, p_current_pin, p_new_pin), an owner's «امسح رمز الموافقات», and
+ * my_pin_status. None exists yet, so this stays off: the page asks no current PIN and warns to set the PIN only on one's own device.
+ * Wiring the change = turn this on, call the change action when my_pin_status says a PIN exists, map its INVALID_PIN / locked answer.
+ */
+export const ASK_CURRENT_APPROVAL_PIN = false;
+
 /** Arabic-Indic and Persian digits typed on a phone keypad, as ASCII digits (the RPC accepts [0-9] only). */
 export const asciiDigits = (s: string) => s.trim().replace(/[٠-٩۰-۹]/g, (d) => String((d.charCodeAt(0) & 0xf) % 10));
 

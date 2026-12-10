@@ -27,3 +27,76 @@ export function terminalsOnDevice(storage: Store, companyId: string): string[] {
   }
   return ids;
 }
+
+// ---------------------------------------------------------------- a registration in flight (nav N2 round 1, I-1)
+// The fingerprint of the attempt in progress is kept until the server's answer is known, so an answer lost on a bad line (or a reload
+// while waiting) never leads to a second terminal: the next try sends the SAME fingerprint (the server answers DUPLICATE) and the page
+// looks the terminal up by it and adopts it. This is not a record of which terminal the device is (that stays mizan-pos-company:<id>).
+const attemptKey = (companyId: string) => `mizan-pos-register:${companyId}`;
+
+/** The fingerprint of a registration whose answer was never received, or null. */
+export function registrationInFlight(storage: Pick<Storage, "getItem">, companyId: string): string | null {
+  const v = storage.getItem(attemptKey(companyId));
+  return v && v.length <= 200 ? v : null;
+}
+
+/** The fingerprint to send: the one of the attempt in flight, else a new one, stored BEFORE the request leaves. */
+export function startRegistration(storage: Pick<Storage, "getItem" | "setItem">, companyId: string, make: () => string): string {
+  const cur = registrationInFlight(storage, companyId);
+  if (cur) return cur;
+  const fp = make();
+  storage.setItem(attemptKey(companyId), fp);
+  return fp;
+}
+
+/** The answer is known (registered, adopted, or refused for good): the attempt is over. */
+export function endRegistration(storage: Pick<Storage, "removeItem">, companyId: string): void {
+  storage.removeItem(attemptKey(companyId));
+}
+
+// ---------------------------------------------------------------- what the till's database still holds (round 1, I-3)
+/**
+ * What the till's local database (IndexedDB "mizan-pos-<companyId>", ONE per company, the outbox not keyed by terminal) says about
+ * this device: the terminal it last opened and how many documents of it never reached the server (pending / sending). The till
+ * uploads its whole outbox under the terminal id of the page it is opened on, so a device opened as a NEW terminal would send the
+ * old terminal's queue under the new id. Read with the bare IndexedDB API (no Dexie on this page) and never creates the database:
+ * when it does not exist, the open is aborted in its upgrade. Null when nothing can be read.
+ */
+export type TillLeftovers = { terminalId: string | null; unsent: number };
+
+export function readTillLeftovers(idb: IDBFactory, companyId: string): Promise<TillLeftovers | null> {
+  return new Promise((resolve) => {
+    let req: IDBOpenDBRequest;
+    try {
+      req = idb.open(`mizan-pos-${companyId}`);
+    } catch {
+      return resolve(null);
+    }
+    req.onupgradeneeded = () => {
+      // no such database: do not create one
+      req.transaction?.abort();
+    };
+    req.onerror = (e) => { e.preventDefault(); resolve({ terminalId: null, unsent: 0 }); };
+    req.onblocked = () => resolve(null);
+    req.onsuccess = () => {
+      const db = req.result;
+      const done = (v: TillLeftovers | null) => { db.close(); resolve(v); };
+      if (!db.objectStoreNames.contains("meta") || !db.objectStoreNames.contains("outbox")) return done({ terminalId: null, unsent: 0 });
+      try {
+        const tx = db.transaction(["meta", "outbox"], "readonly");
+        const meta = tx.objectStore("meta").get("terminal");
+        const outbox = tx.objectStore("outbox");
+        const byStatus = outbox.indexNames.contains("status") ? outbox.index("status") : null;
+        const pending = byStatus ? byStatus.count("pending") : outbox.count();
+        const sending = byStatus ? byStatus.count("sending") : null;
+        tx.oncomplete = () => {
+          const term = (meta.result as { value?: { id?: unknown } } | undefined)?.value;
+          done({ terminalId: typeof term?.id === "string" ? term.id : null, unsent: (pending.result ?? 0) + (sending?.result ?? 0) });
+        };
+        tx.onerror = () => done(null);
+      } catch {
+        done(null);
+      }
+    };
+  });
+}

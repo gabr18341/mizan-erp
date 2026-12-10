@@ -155,6 +155,9 @@ describe("the POS review board (fix wave 6)", () => {
 
 describe("the way into the till and the approval PIN (nav round N2)", () => {
   it("gives every POS member «نقطة البيع» as an area of its own, never a Sales section", () => {
+    // the real cashier's shell also has inventory (derived from pos.use): home, pos, inventory, posPin
+    expect(navAreas(shell({ posUse: true, inventory: true })).map((a) => a.id)).toEqual(["home", "pos", "inventory", "posPin"]);
+    // navAreas alone, with pos.use only
     const cashier = navAreas(shell({ posUse: true }));
     expect(cashier.map((a) => a.id)).toEqual(["home", "pos", "posPin"]);
     expect(cashier.find((a) => a.id === "pos")!.href).toBe("/c/pos");

@@ -5,7 +5,7 @@ import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
 import { approvalPinMessage, asciiDigits } from "../components/approval-pin-model";
 import { INVITE_ROLES, editableRoles, mayHoldAllBranches, memberPatch, memberUpdateErrorKey } from "../components/member-edit-model";
-import { deviceState, terminalErrorKey, tillPath } from "../components/terminal-model";
+import { deviceState, registerBlockedBy, registeredRow, terminalErrorKey, tillPath, withKnown } from "../components/terminal-model";
 
 const fail = (code: string, detail?: unknown) => ({ ok: false, code, detail }) as ActionResult<unknown>;
 const ok = { ok: true, data: {}, warnings: [] } as ActionResult<unknown>;
@@ -38,6 +38,7 @@ describe("refusals of terminal_register / approve / revoke are sentences, never 
     [fail("VALIDATION_FAILED", { errors: [{ field: "name", code: "invalid" }] }), "nameTooLong"],
     [fail("VALIDATION_FAILED", { errors: [{ field: "fingerprint", code: "invalid" }] }), "other"],
     [fail("DUPLICATE", { field: "fingerprint" }), "duplicate"],
+    [fail("DUPLICATE", { field: "code" }), "duplicateCode"],
     [fail("BRANCH_OUT_OF_SCOPE"), "BRANCH_OUT_OF_SCOPE"],
     [fail("INSUFFICIENT_PERMISSION"), "INSUFFICIENT_PERMISSION"],
     [fail("RATE_LIMITED"), "RATE_LIMITED"],
@@ -102,5 +103,38 @@ describe("the approval PIN (member_set_pin)", () => {
   });
   it("reads Arabic-Indic digits typed on a phone as ASCII", () => {
     expect(asciiDigits(" ١٢٣٤ ")).toBe("1234");
+  });
+});
+
+describe("round 1: a registration is never lost nor doubled, and never takes another terminal's queue", () => {
+  it("I-2: the answer of terminal_register is the waiting state at once, before the page's refresh brings the row", () => {
+    const row = registeredRow({ id: "n1", code: "B1-3", status: "pending" }, "b", "  ");
+    expect(row).toEqual({ id: "n1", code: "B1-3", name: "B1-3", status: "pending", branchId: "b", lastSeenAt: null });
+    expect(registeredRow({ id: 1 }, "b", "x")).toBeNull();
+    // the server's list does not have it yet: the device is pending, not «not registered»
+    expect(deviceState(["n1"], withKnown([], [row!]))).toMatchObject({ kind: "pending", terminal: { id: "n1" } });
+    // once the refresh lands the server's row wins (no duplicate)
+    const server = { ...row!, status: "active" as const };
+    expect(withKnown([server], [row!])).toEqual([server]);
+  });
+  it("I-3: a till database still holding unsent documents blocks registering again, naming the old terminal when readable", () => {
+    const old = term("t1", "revoked");
+    expect(registerBlockedBy({ terminalId: "t1", unsent: 3 }, [old])).toEqual({ terminal: old, unsent: 3 });
+    expect(registerBlockedBy({ terminalId: "zz", unsent: 1 }, [old])).toEqual({ terminal: null, unsent: 1 });
+    expect(registerBlockedBy({ terminalId: "t1", unsent: 0 }, [old])).toBeNull();
+    expect(registerBlockedBy(null, [old])).toBeNull();
+  });
+  it("the sentences exist in both languages (plural count, the old terminal's code)", () => {
+    for (const k of ["posEntry.blocked.named", "posEntry.blocked.unnamed", "settings.terminals.errors.networkRegister", "settings.terminals.otherDevice",
+      "settings.terminals.otherDeviceSeen", "settings.terminals.thisDevice", "inventory.stock.approval.approverSetsPin", "settings.approvalPin.ownDeviceOnly"]) {
+      expect(has(ar, k)).toBe(true);
+      expect(has(en, k)).toBe(true);
+    }
+    expect(has(ar, "settings.terminals.copyLink")).toBe(false);
+  });
+  it("I-4: the wrong-PIN help names the approver and is a sentence, not a link to the requester's own PIN page", () => {
+    const text = (ar as { inventory: { stock: { approval: { approverSetsPin: string } } } }).inventory.stock.approval.approverSetsPin;
+    expect(text).toContain("{who}");
+    expect(text).toContain("من حسابه");
   });
 });
