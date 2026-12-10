@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { TransferDocView } from "@/features/inventory/components/stock/views-transfers";
+import { TransferDocView } from "@/features/inventory/components/stock/views-transfer-doc";
 import { stockService } from "@/features/inventory/service";
 import { isUuid, stockCtx } from "../../stock-ctx";
 import { RouteSkeleton } from "@/components/Loaders";

@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { WithReturn } from "@/components/ReturnBanner";
 import { NoPermission } from "@/components/NoPermission";
 import { CountNewView } from "@/features/inventory/components/stock/views-counts";
 import { inventoryService, stockService } from "@/features/inventory/service";
@@ -14,5 +15,5 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const loaded = await stockCtx(companyId, sp, "counts");
   if (!loaded || !loaded.shell.can.stockCount) return <NoPermission />;
   const [warehouses, categories] = await Promise.all([stockService.warehouses(companyId), inventoryService.listCategories(companyId)]);
-  return <CountNewView ctx={loaded.ctx} warehouses={warehouses} categories={categories} defaultWarehouseId={defaultWarehouse(warehouses, loaded.shell, loaded.ctx)} />;
+  return <WithReturn companyId={companyId} sp={sp}><CountNewView ctx={loaded.ctx} warehouses={warehouses} categories={categories} defaultWarehouseId={defaultWarehouse(warehouses, loaded.shell, loaded.ctx)} /></WithReturn>;
 }

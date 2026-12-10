@@ -7,7 +7,7 @@ import type { Json } from "@/types/database";
 import { attachmentProblem } from "./attachment";
 import { salesService } from "./service";
 import {
-  receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
+  customerDebtsSchema, customerIdSchema, customerOpeningSchema, customerOpeningUndoSchema, customerSchema, receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
   saleSchema, shareSchema,
 } from "./schemas";
 
@@ -62,7 +62,7 @@ export async function postReturnAction(input: z.input<typeof returnSchema>) {
         original_line_id: l.originalLineId, qty: Number(l.qty),
         ...(l.batches ? { batches: l.batches.map((b) => ({ batch_id: b.batchId, qty: Number(b.qty) })) } : {}),
       })),
-      payments: [{ method: d.refund.method, amount: Number(d.refund.amount), ...(d.refund.cashAccountId ? { cash_account_id: d.refund.cashAccountId } : {}) }],
+      payments: [{ method: d.refund.method, amount: Number(d.refund.amount), currency: d.refund.currency, ...(d.refund.cashAccountId ? { cash_account_id: d.refund.cashAccountId } : {}) }],
       ...(d.notes ? { notes: d.notes } : {}),
     } as Json));
 }
@@ -74,7 +74,8 @@ export async function postReceiptAction(input: z.input<typeof receiptSchema>) {
       customer_id: d.customerId,
       cash_account_id: d.cashAccountId,
       amount: Number(d.amount),
-      ...(d.onAccount ? { allocations: [] } : {}),
+      ...(d.allocations ? { allocations: d.allocations.map((a) => ("invoiceId" in a ? { invoice_id: a.invoiceId, amount: Number(a.amount) } : { debit_id: a.debitId, amount: Number(a.amount) })) }
+        : d.onAccount ? { allocations: [] } : {}),
       ...(d.reference ? { reference: d.reference } : {}),
       ...(d.notes ? { notes: d.notes } : {}),
     } as Json));
@@ -82,6 +83,11 @@ export async function postReceiptAction(input: z.input<typeof receiptSchema>) {
 
 export async function shareTokenAction(input: z.input<typeof shareSchema>) {
   return run(shareSchema, input, (d) => salesService.shareToken(d.companyId, d.docType, d.docId));
+}
+
+/** «ألغِ الرابط» (nav N4b item 9): share_link_revoke for a document the member can see (the RPC decides). */
+export async function revokeShareAction(input: z.input<typeof shareSchema>) {
+  return run(shareSchema, input, (d) => salesService.revokeShareLinks(d.companyId, d.docType, d.docId));
 }
 
 export async function debtReminderAction(input: z.input<typeof reminderSchema>) {
@@ -97,4 +103,32 @@ const uploadSchema = z.object({
 /** The Bankak receipt image of a bank payment (FormData: companyId, file). Returns the storage path the payment keeps. */
 export async function uploadPaymentAttachmentAction(form: FormData) {
   return run(uploadSchema, { companyId: form.get("companyId"), file: form.get("file") }, (d) => salesService.uploadPaymentAttachment(d.companyId, d.file));
+}
+
+/** «احفظ العميل» on the customers screen and the sale form's quick add (customer_upsert; sales.customers.manage is checked by the RPC). */
+export async function saveCustomerAction(input: z.input<typeof customerSchema>) {
+  return run(customerSchema, input, ({ companyId, ...rest }) => salesService.saveCustomer(companyId, rest));
+}
+
+/** «أوقف العميل» (customer_deactivate). */
+export async function deactivateCustomerAction(input: z.input<typeof customerIdSchema>) {
+  return run(customerIdSchema, input, (d) => salesService.deactivateCustomer(d.companyId, d.customerId));
+}
+
+/** «سجّل الرصيد الافتتاحي» on the customer page (customer_opening_set; accounting.opening is checked by the RPC). */
+export async function setCustomerOpeningAction(input: z.input<typeof customerOpeningSchema>) {
+  return run(customerOpeningSchema, input, ({ companyId, ...rest }) => salesService.setOpening(companyId, rest));
+}
+
+/** «تراجع عن الرصيد الافتتاحي» (customer_opening_undo; the owner only). */
+export async function undoCustomerOpeningAction(input: z.input<typeof customerOpeningUndoSchema>) {
+  return run(customerOpeningUndoSchema, input, (d) => salesService.undoOpening(d.companyId, d.openingId, d.reason));
+}
+
+/** The open debts of one customer for the collect screen (report_ar_aging {customer_id} items; sales.customers.view is the report's). */
+export async function customerDebtsAction(input: z.input<typeof customerDebtsSchema>) {
+  return run(customerDebtsSchema, input, async (d) => {
+    const a = await salesService.customerAging(d.companyId, d.customerId);
+    return a ? ok(a.row?.items ?? []) : fail("INSUFFICIENT_PERMISSION");
+  });
 }

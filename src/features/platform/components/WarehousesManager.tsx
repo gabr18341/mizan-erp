@@ -73,7 +73,7 @@ export function WarehousesManager({ companyId, branches, warehouses, canManage, 
   return (
     <Stack gap="lg">
       <LiveStatus>{notice}</LiveStatus>
-      <ErrorAlert error={rowError} />
+      <ErrorAlert error={rowError} refusal={row.offline ? null : row.refused} />
       {canAdd && defaultBranch && !emptyCompany ? <div><Button variant="primary" onClick={() => startAdd(defaultBranch)}>{t("add")}</Button></div> : null}
       {current ? <Text variant="meta">{t("currentBranchNote")}</Text> : null}
       {!canManage ? <Text variant="meta">{t("readOnly")}</Text> : null}

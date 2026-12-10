@@ -7,7 +7,7 @@ import type { ShellData, ShellPermissions } from "@/types/platform";
  * Labels are full message keys (the hub pages and the menu translate them the same way); `desc` is the hub card's line.
  */
 export type NavSection = { key: string; href: string; icon: IconName; label: string; desc: string; /** false: on the hub only, not in the side menu (it lives in another area of the menu) */ menu?: false };
-export type NavArea = { id: "home" | "expense" | "sales" | "inventory" | "accounting" | "settings" | "posPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
+export type NavArea = { id: "home" | "expense" | "pos" | "sales" | "inventory" | "accounting" | "settings" | "posPin" | "approvalPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
 
 type StockArea = "transfers" | "writeOffs" | "counts" | "vouchers" | "opening";
 
@@ -20,6 +20,36 @@ export function canOpenStock(c: ShellPermissions, area: StockArea): boolean {
   return c.stockOpening && c.costView;
 }
 
+/**
+ * Who approves anything on the back office with an approval PIN (member_set_pin): a discount or a credit over the limit (sales), a
+ * price override, a write-off or a transfer shortage (inventory.adjust). The approval-PIN page is offered to them (nav round N2).
+ */
+export function canApproveAnything(c: ShellPermissions): boolean {
+  return !!(c.discountApprove || c.creditOverride || c.priceOverride || c.stockAdjust);
+}
+
+/**
+ * The way into the till (nav round N2): «نقطة البيع» for every holder of pos.use. Its page shows this device's state (register it,
+ * waiting for approval, open the till, revoked). A menu area of its own and a card on the Sales hub, never a Sales section (a
+ * cashier has pos.use alone and no Sales area).
+ */
+export function posEntry(companyId: string, c: ShellPermissions): NavSection | null {
+  return c.posUse ? { key: "pos", href: `/${companyId}/pos`, icon: "terminal", label: "nav.pos", desc: "sales.hub.posDesc" } : null;
+}
+
+/** Who reads the returns (sales_returns_select: a sales permission in the branch); nav round N4 item 3. */
+export function canReadReturns(c: ShellPermissions): boolean {
+  return !!(c.returnPost || c.salesCreate || c.salesPost || c.salesCancel || c.receiptPost);
+}
+
+/**
+ * Who reads the customers' receipts: vouchers_select needs cash.vouchers.post, cash.expense.post or reports.profit.view (every default
+ * holder of sales.receipt.post has one of them); a collector without one would see an empty list, so it is not offered to him.
+ */
+export function canReadReceipts(c: ShellPermissions): boolean {
+  return (c.receiptPost || c.vouchers || c.reports) && (c.vouchers || c.expense || c.reports);
+}
+
 export function salesSections(companyId: string, c: ShellPermissions): NavSection[] {
   const base = `/${companyId}/sales`;
   const s = (key: string, href: string, icon: IconName, allowed: boolean): NavSection[] =>
@@ -28,11 +58,19 @@ export function salesSections(companyId: string, c: ShellPermissions): NavSectio
     // the sale form saves AND posts: create without post would be refused on every press (E4-I4)
     ...s("newSale", "new", "plus", c.salesCreate && c.salesPost),
     ...s("invoices", "invoices", "receipt", c.salesCreate || c.salesPost),
+    // the customers list (nav round N1): every member who reads or manages customers; adding and editing need sales.customers.manage
+    ...s("customers", "customers", "users", c.customersView || !!c.customersManage),
     ...s("debts", "debts", "wallet", c.customersView),
     ...s("collect", "collect", "cash", c.receiptPost),
+    // the documents (nav round N4 item 3): returns and receipts, each list opening its document
+    ...s("returns", "returns", "swap", canReadReturns(c)),
+    ...s("receipts", "receipts", "fileIn", canReadReceipts(c)),
     ...s("reports", "reports", "chart", c.salesPost || c.reports),
     // the POS sync issues (fix wave 6): rejected device documents and posted sales waiting for a manager (sync_issue_resolve)
     ...s("posReview", "pos-review", "shield", !!c.posSyncResolve),
+    // the POS shifts and their Z / X reports (nav N4b, item 8): pos_shifts is read with pos.use or pos.sync.resolve; in the menu for the
+    // supervisors and for sellers who also post or read reports (a cashier's shell stays the till alone; the till links the page itself)
+    ...s("posShifts", "pos-shifts", "clock", !!c.posSyncResolve || (!!c.posUse && (c.salesPost || c.reports))),
   ];
 }
 
@@ -71,6 +109,8 @@ export function accountingSections(companyId: string, c: ShellPermissions): NavS
     ...s("cash", "bank", c.accounts),
     ...s("periods", "calendar", c.periods),
     ...s("taxes", "percent", c.accountingSettings),
+    // which account each automatic operation posts to (nav round N4 item 2): accounting.accounts.manage, owner-only keys said on the page
+    ...s("mappings", "swap", c.accounts),
     ...s("opening", "layers", c.opening),
     ...s("reports", "chart", c.reports),
   ];
@@ -81,12 +121,18 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
     allowed ? [{ key, href: `/${companyId}/settings/${key}`, icon, label: `settings.${key}.title`, desc: `settings.${key}Desc`, ...extra }] : [];
   return [
     ...s("branches", "store", c.settings),
+    // WhatsApp texts, scale labels, the receipt (nav round N4 item 5): changed by the owner (company_update_settings)
+    ...s("company", "building", c.settings),
     ...s("members", "users", c.members),
     ...s("terminals", "terminal", c.terminals),
     // every POS member's OWN offline POS PIN (never set on the shared till: fix wave 3 round 1, I-3)
     ...s("posPin", "lock", !!c.posUse, { href: `/${companyId}/settings/pos-pin` }),
+    // every approver's OWN approval PIN (nav round N2): the secret of the back-office approval dialogs, apart from the POS PIN
+    ...s("approvalPin", "shield", canApproveAnything(c), { href: `/${companyId}/settings/approval-pin` }),
     // T003 9c: permissions per role, negative stock; read by inventory members, changed by the owner
     ...s("inventory", "box", c.settings),
+    // the audit log (nav N4b item 10): audit_log_list, audit.view (owner, accountant, external accountant by default)
+    ...s("audit", "eye", !!c.auditView),
     // the warehouses screen lives in the inventory area; this is the owner's way to it from the settings hub
     ...s("warehouses", "warehouse", c.settings, { href: `/${companyId}/inventory/warehouses`, menu: false }),
   ];
@@ -94,11 +140,11 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
 
 /**
  * Who may open the company's Settings hub: a member with a company setting to manage (branches and company data, members
- * and roles, the POS terminals). The member's own POS PIN alone does not open it (CI run on d30e4de: a cashier was shown
+ * and roles, the POS terminals), or the audit log to read (nav N4b). The member's own POS PIN alone does not open it (CI run on d30e4de: a cashier was shown
  * «الإعدادات» and a hub page): such a member gets the PIN page as its own entry of the menu instead.
  */
 export function canOpenSettingsHub(c: ShellPermissions): boolean {
-  return !!(c.settings || c.members || c.terminals);
+  return !!(c.settings || c.members || c.terminals || c.auditView);
 }
 
 /** The side menu: the areas this member may open, in order; an area without a section it may open is left out. */
@@ -108,6 +154,9 @@ export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   const areas: NavArea[] = [{ id: "home", href: `/${id}`, icon: "home", label: "nav.home", sections: [] }];
   // The merchant's «دفعت مصروف» needs no accounting vocabulary.
   if (c.expense) areas.push({ id: "expense", href: `/${id}/expense`, icon: "wallet", label: "nav.expense", sections: [] });
+  // the till: its page registers this device or opens it (nav round N2)
+  const pos = posEntry(id, c);
+  if (pos) areas.push({ id: "pos", href: pos.href, icon: pos.icon, label: pos.label, sections: [] });
   // Sales: who sells, collects or follows debts (the till alone is the POS, not this area).
   // the area exists when it has a section to show; the Sales hub page uses the same rule (E5-M3)
   if (salesSections(id, c).length > 0) {
@@ -122,6 +171,10 @@ export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   } else if (c.posUse) {
     // a POS member with no company setting (a cashier): only their own PIN, never the Settings hub; its back link leads Home
     areas.push({ id: "posPin", href: `/${id}/settings/pos-pin`, icon: "lock", label: "settings.posPin.title", sections: [] });
+  }
+  if (!canOpenSettingsHub(c) && canApproveAnything(c)) {
+    // an approver with no company setting: their own approval PIN as an entry of its own (the hub holds it for the others)
+    areas.push({ id: "approvalPin", href: `/${id}/settings/approval-pin`, icon: "shield", label: "settings.approvalPin.title", sections: [] });
   }
   return areas.map((a) => ({ ...a, sections: a.sections.filter((s) => s.menu !== false) }));
 }
@@ -152,7 +205,7 @@ const EXTRA_CRUMB: Record<string, string> = { new: "shell.crumbNew", return: "sh
 /**
  * The trail shown above every page: Home, then the area and the section of the menu the path lies under, then what lies
  * deeper (a record's details, a new document, a report). A deeper step gets a link only when a page stands there (a
- * record right under its section); folders without a page of their own (sales/customers/…) are skipped. Labels are
+ * record right under its section); folders without a page of their own are skipped. Labels are
  * message keys. The step before the last is where the back button leads.
  */
 export function navTrail(areas: NavArea[], pathname: string): Crumb[] {

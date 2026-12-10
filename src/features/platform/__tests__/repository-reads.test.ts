@@ -76,18 +76,19 @@ describe("platformRepo.shellData", () => {
   it("derives can.* from the role's permissions and maps branches", async () => {
     const cashier = await platformRepo.shellData(C);
     expect(cashier?.can).toEqual({
-      settings: false, members: false, terminals: false, posUse: true, posSyncResolve: false, discountApprove: false, creditOverride: false, priceOverride: false, accounts: false, journal: false, periods: false,
+      settings: false, members: false, terminals: false, posUse: true, posSyncResolve: false, auditView: false, discountApprove: false, creditOverride: false, priceOverride: false, accounts: false, journal: false, periods: false,
       accountingSettings: false, opening: false, vouchers: false, expense: false, rates: false, reports: false,
       inventory: true, itemsManage: false, pricesManage: false, costView: false, // the cashier (pos.use) may open the catalog, without cost
       stockTransfer: false, stockCount: false, stockCountPost: false, stockAdjust: false, stockOpening: false, stockVoucher: false, stockVoucherPost: false,
-      salesCreate: false, salesPost: false, receiptPost: false, returnPost: false, customersView: false, salesCancel: false,
+      salesCreate: false, salesPost: false, receiptPost: false, returnPost: false, customersView: false, customersManage: false, salesCancel: false,
     });
     expect(cashier?.branches).toEqual([{ id: "b1", code: "MAIN", nameAr: "الرئيسي", nameEn: null, isActive: true }]);
     expect(cashier?.allBranches).toBe(false);
 
     seed({ company_members: ok([{ role: "owner", all_branches: true }]) });
-    perms("settings.manage", "members.manage", "terminals.manage", "cash.expense.post", "rates.manage", "reports.profit.view");
+    perms("settings.manage", "members.manage", "terminals.manage", "cash.expense.post", "rates.manage", "reports.profit.view", "sales.customers.manage");
     expect((await platformRepo.shellData(C))?.can).toMatchObject({
+      customersManage: true, customersView: false,
       settings: true, members: true, terminals: true, expense: true, rates: true, reports: true, journal: false,
       inventory: false, itemsManage: false, pricesManage: false, costView: false,
     });
@@ -169,11 +170,14 @@ describe("list reads", () => {
 
   it("listBranches and listTerminals map columns to view models", async () => {
     seed({
-      branches: ok([{ id: "b1", code: "KH", name_ar: "ا", name_en: "K", address: "x", phone: "1", is_active: false }]),
+      branches: ok([{ id: "b1", code: "KH", name_ar: "ا", name_en: "K", address: "x", phone: "1", is_active: false, settings: { max_discount_pct: 7.5 } },
+        { id: "b2", code: "OM", name_ar: "ب", name_en: null, address: null, phone: null, is_active: true, settings: { max_discount_pct: "bad" } }]),
       pos_terminals: ok([{ id: "t1", code: "KH1", name: "جهاز", status: "pending", branch_id: "b1", last_seen_at: null }]),
     });
     expect(await platformRepo.listBranches(C)).toEqual([
-      { id: "b1", code: "KH", nameAr: "ا", nameEn: "K", address: "x", phone: "1", isActive: false },
+      { id: "b1", code: "KH", nameAr: "ا", nameEn: "K", address: "x", phone: "1", isActive: false, maxDiscountPct: "7.5" },
+      // nav round N4 item 4: a value the readers would ignore shows as no limit
+      { id: "b2", code: "OM", nameAr: "ب", nameEn: null, address: null, phone: null, isActive: true, maxDiscountPct: null },
     ]);
     expect(await platformRepo.listTerminals(C)).toEqual([
       { id: "t1", code: "KH1", name: "جهاز", status: "pending", branchId: "b1", lastSeenAt: null },

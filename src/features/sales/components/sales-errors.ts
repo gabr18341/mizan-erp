@@ -7,13 +7,16 @@ import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Currency } from "@/types/sales";
 import { money, qty } from "./format";
+import { creditRefusal } from "./sale-model";
 
-export type SalesErrors = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; payments: Record<number, string> };
+export type SalesErrors = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; payments: Record<number, string>;
+  /** the server's refusal these sentences say: its fix action travels with it (nav N3, FixLink `refusal`) */
+  refusal?: ActionResult<unknown> | null };
 export const NO_SALES_ERRORS: SalesErrors = { form: null, fields: {}, lines: {}, payments: {} };
 
 type FieldErr = { field: string; code: string; line?: number } & Record<string, unknown>;
 
-const MONEY = new Set(["total", "paid", "max", "expected", "list_price", "limit", "balance", "new_amount"]);
+const MONEY = new Set(["total", "paid", "max", "expected", "list_price", "limit", "balance", "new_amount", "open"]);
 const QTY = new Set(["available", "requested", "sold", "returned", "returnable"]);
 
 /** The extra keys of an error as message values: money formatted in the document's currency, quantities grouped, dates as they are. */
@@ -51,7 +54,12 @@ function codeMessage(ts: ErrorsTranslator, te: ErrorsTranslator, result: Exclude
   switch (result.code) {
     case "CREDIT_LIMIT_EXCEEDED":
       if (d.overdue === true) return ts("code.creditOverdue", salesValues(d, cur));
-      if (d.limit !== null && d.limit !== undefined) return ts("code.creditLimit", salesValues(d, cur));
+      if (d.limit !== null && d.limit !== undefined) {
+        // he owes nothing: this sale alone is above the limit; «collect first» would be a dead end (nav round N1, review I1)
+        const r = creditRefusal(d as { limit: number; balance?: number; overdue?: boolean });
+        if (r.alone) return ts("code.creditAlone", { ...salesValues(d, cur), room: money(r.room ?? "0", cur) });
+        return ts("code.creditLimit", salesValues(d, cur));
+      }
       break;
     case "INSUFFICIENT_STOCK": {
       const name = typeof d.item_id === "string" ? opts.itemName?.(d.item_id) : undefined;
@@ -82,8 +90,8 @@ function codeMessage(ts: ErrorsTranslator, te: ErrorsTranslator, result: Exclude
 export function salesErrorsOf(ts: ErrorsTranslator, te: ErrorsTranslator, result: ActionResult<unknown> | undefined | null, opts: SalesErrorOpts = {}): SalesErrors {
   if (!result || result.ok) return NO_SALES_ERRORS;
   const errors = ((result.detail as { errors?: FieldErr[] } | undefined)?.errors ?? []).filter((e) => e && typeof e.field === "string" && typeof e.code === "string");
-  if (result.code !== "VALIDATION_FAILED" || errors.length === 0) return { ...NO_SALES_ERRORS, form: codeMessage(ts, te, result, opts) };
-  const out: SalesErrors = { form: null, fields: {}, lines: {}, payments: {} };
+  if (result.code !== "VALIDATION_FAILED" || errors.length === 0) return { ...NO_SALES_ERRORS, form: codeMessage(ts, te, result, opts), refusal: result };
+  const out: SalesErrors = { form: null, fields: {}, lines: {}, payments: {}, refusal: result };
   const banner: string[] = [];
   const add = (rec: Record<string | number, string>, k: string | number, text: string) => { rec[k] = rec[k] ? `${rec[k]} · ${text}` : text; };
   for (const e of errors) {

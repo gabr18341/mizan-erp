@@ -26,18 +26,46 @@ export function salePayload(i: SaleInput): Json {
     ...(i.draftId ? { id: i.draftId } : {}),
     warehouse_id: i.warehouseId,
     ...(i.customerId ? { customer_id: i.customerId } : {}),
+    // the currency the form priced in (the customer's): a customer whose currency changed meanwhile is refused (currency/mismatch)
+    ...(i.currency ? { currency: i.currency } : {}),
     ...(i.notes ? { notes: i.notes } : {}),
     ...(i.discount && Number(i.discount) > 0 ? { discount: i.discount } : {}),
     lines: i.lines.map((l) => ({ item_id: l.itemId, item_unit_id: l.itemUnitId, qty: Number(l.qty), unit_price: Number(l.unitPrice) })),
     payments: i.payments.map((p) => ({
       method: p.method,
       amount: Number(p.amount),
-      currency: p.method === "cash_usd" ? "USD" : "SDG", // required on every payment (invoices of this form are SDG)
+      // required on every payment: dollars handed over on a pound invoice, else the invoice's currency (a dollar customer's, nav round N1)
+      currency: p.method === "cash_usd" ? "USD" : i.currency ?? "SDG",
       ...(p.cashAccountId ? { cash_account_id: p.cashAccountId } : {}),
       ...(p.reference ? { reference: p.reference } : {}),
       ...(p.attachmentPath ? { attachment_path: p.attachmentPath } : {}),
     })).map((p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Json),
   };
+}
+
+/** What the customers screen sends (schemas.customerSchema after parsing): absent = unchanged, null = cleared. */
+export type CustomerInput = {
+  id?: string; name?: string; code?: string | null; phone?: string | null; address?: string | null; notes?: string | null;
+  currency?: "SDG" | "USD"; creditLimit?: string | null; paymentTermsDays?: number | null; priceListId?: string | null; branchIds?: string[]; isActive?: boolean;
+};
+
+/** The p_customer of customer_upsert (migration 20270112000001): only the keys the input carries; the limit as a JSON number. */
+export function customerPayload(i: CustomerInput): Json {
+  const out: Record<string, Json> = {};
+  const put = (k: string, v: Json | undefined) => { if (v !== undefined) out[k] = v; };
+  put("id", i.id);
+  put("name", i.name);
+  put("code", i.code);
+  put("phone", i.phone);
+  put("address", i.address);
+  put("notes", i.notes);
+  put("currency", i.currency);
+  put("credit_limit", i.creditLimit === undefined ? undefined : i.creditLimit === null ? null : Number(i.creditLimit));
+  put("payment_terms_days", i.paymentTermsDays);
+  put("price_list_id", i.priceListId);
+  put("branch_ids", i.branchIds);
+  put("is_active", i.isActive);
+  return out;
 }
 
 type SavedDraft = {
@@ -140,10 +168,34 @@ export function makeSalesService(repo: SalesRepo) {
     itemProfitability: (companyId: string, range: ReportRange) =>
       repo.itemProfitability(companyId, filters(range)) as Res<unknown> as Res<ItemProfitability>,
     arAging: (companyId: string) => data<ArAging>(repo.arAging(companyId)),
+    /** One customer's aging row (report_ar_aging {customer_id}; review M3: never cut by the 1,000-debtor limit); null = not readable. */
+    customerAging: async (companyId: string, customerId: string): Promise<{ row: ArAging["rows"][number] | null; balance: number } | null> => {
+      const a = await data<ArAging>(repo.arAging(companyId, { customer_id: customerId }));
+      if (!a) return null;
+      const row = a.rows.find((r) => r.customer_id === customerId) ?? null;
+      return { row, balance: row?.balance ?? 0 };
+    },
     statement: (companyId: string, customerId: string, from: string | null, to: string | null) =>
       repo.statement(companyId, customerId, from, to) as Res<unknown> as Res<CustomerStatement>,
 
     customers: repo.customers,
+    customerList: repo.customerList,
+    customerDetail: repo.customerDetail,
+    priceListOptions: repo.priceListOptions,
+
+    /** customer_upsert from the customers screen or the sale form's quick add (nav round N1): {id, code, created}. */
+    saveCustomer: (companyId: string, input: CustomerInput) =>
+      repo.upsertCustomer(companyId, customerPayload(input)) as Res<unknown> as Res<{ id: string; code: string; created: boolean }>,
+    /** «أوقف العميل» (customer_deactivate); reactivating is saveCustomer {id, isActive: true}. */
+    deactivateCustomer: (companyId: string, customerId: string) => repo.deactivateCustomer(companyId, customerId),
+    customerOpening: repo.customerOpening,
+    /** customer_opening_set (nav round N4 item 1): the payload of the contract; amounts as JSON numbers in the customer's currency. */
+    setOpening: (companyId: string, i: { requestId: string; customerId: string; branchId?: string; lines: { amount: string; dueDate?: string; reference?: string }[] }) =>
+      repo.openingSet(companyId, {
+        request_id: i.requestId, customer_id: i.customerId, ...(i.branchId ? { branch_id: i.branchId } : {}),
+        lines: i.lines.map((l) => ({ amount: Number(l.amount), ...(l.dueDate ? { due_date: l.dueDate } : {}), ...(l.reference ? { reference: l.reference } : {}) })),
+      }),
+    undoOpening: (companyId: string, openingId: string, reason: string) => repo.openingUndo(companyId, openingId, reason),
     taxes: repo.taxes,
     usdRate: repo.usdRate,
     priceStep: repo.priceStep,
@@ -153,6 +205,11 @@ export function makeSalesService(repo: SalesRepo) {
     warehouses: repo.warehouses,
     cashBoxes: repo.cashBoxes,
     invoices: repo.invoices,
+    whatsappTemplates: repo.whatsappTemplates,
+    returns: repo.returns,
+    returnDoc: repo.returnDoc,
+    receipts: repo.receipts,
+    receipt: repo.receipt,
     invoice: repo.invoice,
 
     /**
@@ -182,7 +239,7 @@ export function makeSalesService(repo: SalesRepo) {
       const mismatch = draftMismatch(i, doc);
       if (mismatch) return fail("VALIDATION_FAILED", { ...mismatch, draftId: doc.id });
       return postDraft(i.companyId, doc.id, null, saved.warnings, doc,
-        i.payments.map((p) => ({ method: p.method, amount: p.amount, currency: p.method === "cash_usd" ? "USD" : "SDG" })));
+        i.payments.map((p) => ({ method: p.method, amount: p.amount, currency: p.method === "cash_usd" ? "USD" : i.currency ?? "SDG" })));
     },
 
     /** The draft posted again with the approvals its refusal asked for (no save in between: the tokens are bound to the draft's version). */
@@ -232,6 +289,13 @@ export function makeSalesService(repo: SalesRepo) {
       const res = await repo.shareLink(companyId, docType, docId);
       if (!res.ok) return res;
       return ok({ token: String(res.data) });
+    },
+
+    /** «ألغِ الرابط»: the document's live links stop working; revoked = how many were live (0 = none was) */
+    async revokeShareLinks(companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string): Res<{ revoked: number }> {
+      const res = await repo.revokeShareLinks(companyId, docType, docId);
+      if (!res.ok) return res;
+      return ok({ revoked: Number((res.data as { revoked?: unknown } | null)?.revoked ?? 0) });
     },
 
     /** What a debt reminder links to: the customer's oldest invoice with something still owed, and its share token. */

@@ -59,6 +59,8 @@ export function resolveMessage(tr: ErrorsTranslator, te: ErrorsTranslator, tc: E
   if (result.code === "VALIDATION_FAILED" && typeof d?.doc_code === "string") return codeText(tc, d.doc_code, false);
   const errors = fieldErrors(result.detail);
   if (result.code === "VALIDATION_FAILED" && errors.length > 0) return fieldSentences(tr, te, errors).join(" · ");
+  // accepting a device sale below zero stock also needs inventory.adjust at the branch (NEGATIVE_STOCK_SOLD, nav N5 contract)
+  if (result.code === "INSUFFICIENT_PERMISSION" && (result.detail as { permission?: unknown } | undefined)?.permission === "inventory.adjust") return tr("errors.acceptNeedsAdjust");
   return errorMessage(te, result) ?? te("UNKNOWN");
 }
 
@@ -76,29 +78,32 @@ export function personText(people: Record<string, IssuePerson>, id: string | nul
 }
 
 /** The shell's permission hints as the permission keys sync_issue_resolve checks. */
-export function heldPermissions(can: { posSyncResolve?: boolean; discountApprove?: boolean; creditOverride?: boolean; priceOverride?: boolean }): string[] {
+export function heldPermissions(can: { posSyncResolve?: boolean; discountApprove?: boolean; creditOverride?: boolean; priceOverride?: boolean; stockAdjust?: boolean }): string[] {
   return [
     ...(can.posSyncResolve ? ["pos.sync.resolve"] : []),
     ...(can.discountApprove ? ["sales.discount.approve"] : []),
     ...(can.creditOverride ? ["sales.credit.override"] : []),
     ...(can.priceOverride ? ["pos.price.override"] : []),
+    ...(can.stockAdjust ? ["inventory.adjust"] : []),
   ];
 }
 
 /** The message key (sales.posReview.perm.<key>) of a permission. */
 export const PERMISSION_KEY: Record<string, string> = {
   "pos.sync.resolve": "posSyncResolve", "sales.discount.approve": "discountApprove", "sales.credit.override": "creditOverride", "pos.price.override": "priceOverride",
+  "inventory.adjust": "stockAdjust",
 };
 
 /** How an issue ended, as a message key of sales.posReview: its resolution when known, else its status. */
 export function outcomeKey(r: { resolution: string | null; status: string }): string {
-  return r.resolution && ["retry", "discard", "reviewed", "attached"].includes(r.resolution) ? `resolution.${r.resolution}` : `status.${r.status}`;
+  return r.resolution && ["retry", "discard", "reviewed", "attached", "superseded"].includes(r.resolution) ? `resolution.${r.resolution}` : `status.${r.status}`;
 }
 
 /** The badge tone of an issue: open = draft; a discarded rejected document = cancelled; anything resolved (retried, approved, attached) = posted. */
 export function outcomeTone(r: { resolution: string | null; status: string }): "draft" | "posted" | "cancelled" {
   if (r.status === "open") return "draft";
-  return r.status === "discarded" || r.resolution === "discard" ? "cancelled" : "posted";
+  // replaced by the cashier's own close (N6 rule F): never posted, so never shown as posted
+  return r.status === "discarded" || r.resolution === "discard" || r.resolution === "superseded" ? "cancelled" : "posted";
 }
 
 /**

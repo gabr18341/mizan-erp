@@ -1,4 +1,5 @@
 import { getLocale, getTranslations } from "next-intl/server";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -169,7 +170,11 @@ export async function IssueView({ companyId, issue, names, people, branchName, a
       ) : null}
       <Stack>
         <Heading>{t("detail.objection")}</Heading>
-        <Alert tone={issue.kind === "rejected" ? "error" : "warning"}>{objections.join(" ")}</Alert>
+        <Alert tone={issue.kind === "rejected" ? "error" : "warning"}
+          // a device sale took stock below zero (NEGATIVE_STOCK_SOLD): the stock is put right with a receipt or a count (nav N3)
+          action={issue.codes.includes("NEGATIVE_STOCK_SOLD") ? <><FixLink fix={{ id: "stockIn" }} /><FixLink fix={{ id: "stockCount" }} /></> : undefined}>
+          {objections.join(" ")}
+        </Alert>
       </Stack>
       <Stack>
         <Heading>{t("detail.asSent")}</Heading>

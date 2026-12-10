@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
@@ -41,10 +42,13 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("sale.title")} />
-      {found && !draft ? <Alert tone="warning">{t("sale.notOwnDraft")}</Alert> : null}
+      {found && !draft ? <Alert tone="warning" action={<FixLink fix={{ id: "drafts" }} />}>{t("sale.notOwnDraft")}</Alert> : null}
       <SaleForm key={draft?.id ?? "new"} companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
         usd={rate === null ? null : { rate, step }} draft={draft}
-        initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel} />
+        initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel}
+        canManageCustomers={!!shell.can.customersManage} canCollect={shell.can.receiptPost} canRates={shell.can.rates} canAccounts={shell.can.accounts}
+        stashScope={me ? { userId: me, branch: currentBranchId(sp, shell.branches) ?? "all" } : null}
+        initialCustomerId={typeof sp.customer === "string" && /^[0-9a-f-]{36}$/i.test(sp.customer) ? sp.customer : null} />
     </Stack>
   );
 }

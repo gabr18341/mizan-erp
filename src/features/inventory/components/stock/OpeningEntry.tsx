@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
@@ -64,7 +65,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
   const [check, setCheck] = useState<Check | null>(preview?.check ?? null);
   const [client, setClient] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError, refusal] = useRefusalError();
   const [confirm, setConfirm] = useState(false);
   const [done, setDone] = useState<{ id: string; rows: number; value: string; data?: unknown; warnings?: Warning[] } | null>(
     preview?.applied ? { ...preview.applied, data: preview.applied.replayed ? { replayed: true, warnings: null } : {} } : null,
@@ -84,7 +85,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
     setPending(true);
     try {
       const res = await validateOpeningAction({ companyId, rows: payload }).catch(() => undefined);
-      if (!res || !res.ok) { setError(docErrors(res, !res).form); setCheck(null); return; }
+      if (!res || !res.ok) { setError(docErrors(res, !res).form, res); setCheck(null); return; }
       const d = res.data as { valid: boolean; errors: ({ row: number; field: string; code: string } & Record<string, unknown>)[]; rows: number; items: number; entry_date: string | null; truncated: boolean };
       const byRow: Record<number, Record<string, string>> = {};
       for (const e of d.errors ?? []) {
@@ -111,7 +112,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
         const e = docErrors(res);
         const byRow: Record<number, Record<string, string>> = e.rows;
         if (Object.keys(byRow).length) setCheck({ signature, valid: false, rows: rows.length, items: 0, entryDate: null, truncated: false, errors: byRow, count: Object.keys(byRow).length });
-        setError(e.form); return;
+        setError(e.form, res); return;
       }
       const d = res.data as { id: string; rows: number; value: number | string };
       setConfirm(false);
@@ -255,7 +256,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
           {check?.signature === signature && !check.valid && check.count > 0 ? <Alert tone="error">{t("invalid", { count: check.count })}</Alert> : null}
           {check?.truncated ? <Text variant="meta">{t("truncated")}</Text> : null}
           {!checked ? <Text variant="meta">{t("validateFirst")}</Text> : null}
-          <ErrorAlert error={confirm ? null : error} />
+          <ErrorAlert error={confirm ? null : error} refusal={refusal} />
         </Stack>
       </Card>
       <StickyBar>
@@ -265,7 +266,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
         </Row>
       </StickyBar>
       <ConfirmDialog open={confirm} title={t("applyTitle")} onClose={() => setConfirm(false)} onConfirm={() => void apply()} confirmLabel={t("apply")} cancelLabel={tc("back")}
-        pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}>
+        pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}>
         <Text>{t("applyConfirm", { rows: rows.length })}</Text>
         <Text>{t("dateNote")}</Text>
         <Text variant="meta">{tc("retrySafe")}</Text>

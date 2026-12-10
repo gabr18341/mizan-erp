@@ -10,7 +10,7 @@ const NOW = () => new Date("2026-12-06T09:00:00Z");
 const barcode = (i: { units: { barcodes: string[] }[] }) => i.units[0].barcodes[0];
 const CASH = (amount: string) => [{ method: "cash" as const, amount, currency: "SDG" as const }];
 
-/** a till: the cashier signed in by POS PIN, `me` the account signed in on the device (the uploader), a shift open */
+/** a till: `me` the account signed in on the device (O41: the cashier and the uploader), the till opened for `cashier`, a shift open */
 async function client(over: Partial<PosBootstrap> = {}, opts: { me?: string | null; cashier?: string; shift?: boolean } = {}) {
   const db = await freshDb(over, opts.me === undefined ? "u1" : opts.me);
   const print = vi.fn();
@@ -136,7 +136,7 @@ describe("E3-I4: the unit-fraction rule (R54) on the device, as private.qty_frac
   });
 });
 
-describe("discounts: the server's measure and the minimum of cashier and uploader", () => {
+describe("discounts: the server's measure and the rights of the signed-in cashier (O41)", () => {
   it("a discount above the branch limit needs an approver who holds the right AND a POS PIN; it is reviewed", async () => {
     const { pos } = await client();
     const a = await pos.addByBarcode(barcode(ITEMS.a));
@@ -165,23 +165,21 @@ describe("discounts: the server's measure and the minimum of cashier and uploade
     expect(await pos.applyDiscount(null, "10")).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" });
   });
 
-  it("ruling A: clean when cashier and uploader hold the right; reviewed (no other PIN) when only the cashier does", async () => {
-    // the manager sells on a device signed in as the cashier's account: the minimum lacks the right
-    const onCashierAccount = await client({}, { cashier: IDS.manager, me: "u1" });
-    const a = await onCashierAccount.pos.addByBarcode(barcode(ITEMS.a));
-    expect(await onCashierAccount.pos.applyDiscount(a!.id, "20")).toEqual({ ok: true, review: true });
-    const inv = await onCashierAccount.pos.checkout(CASH("4000"));
-    expect(inv.approver_member_id).toBeUndefined(); // approved by the cashier: the server reviews it as device_pin
-    expect(inv.cashier_member_id).toBe(IDS.manager);
-    // on the manager's own account: clean
+  // O41 replaces ruling A (nav N6): this test asserted the minimum of a PIN-switched cashier and the uploader; there is no such pair any more
+  it("O41: the cashier is the signed-in account; its own right is clean, a till opened for another member writes nothing", async () => {
+    // the manager on the manager's own account: clean
     const own = await client({}, { cashier: IDS.manager, me: "u2" });
     const b = await own.pos.addByBarcode(barcode(ITEMS.a));
     expect(await own.pos.applyDiscount(b!.id, "20")).toEqual({ ok: true, review: false });
     expect(own.pos.reviewFlags()).toEqual([]);
-    // the cashier on the manager's account: the cashier lacks it, so a supervisor's PIN is still needed
-    const mixed = await client({}, { cashier: IDS.cashier, me: "u2" });
-    const c = await mixed.pos.addByBarcode(barcode(ITEMS.a));
-    expect(await mixed.pos.applyDiscount(c!.id, "20")).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" });
+    expect((await own.pos.checkout(CASH("4000"))).cashier_member_id).toBe(IDS.manager);
+    // the cashier on the cashier's account lacks it: a supervisor's PIN is needed
+    const mine = await client({}, { cashier: IDS.cashier, me: "u1" });
+    const c = await mine.pos.addByBarcode(barcode(ITEMS.a));
+    expect(await mine.pos.applyDiscount(c!.id, "20")).toEqual({ ok: false, reason: "APPROVAL_REQUIRED" });
+    // a till opened for the manager on the cashier's account (the released PIN switch): no shift, no sale under the manager's name
+    const switched = await client({}, { cashier: IDS.manager, me: "u1", shift: false });
+    await expect(switched.pos.openShift("0")).rejects.toMatchObject({ code: "NOT_SIGNED_IN" });
   });
 
   it("E3-M16: an approval is not sent once the discount it approved is gone", async () => {
@@ -198,17 +196,13 @@ describe("discounts: the server's measure and the minimum of cashier and uploade
 describe("prices", () => {
   const noPrice = { items: [{ ...ITEMS.a, units: [{ ...ITEMS.a.units[0], prices: [] }] }] };
 
-  it("E3-M6: typing a price needs pos.price.override; reviewed when the uploader lacks it", async () => {
+  it("E3-M6: typing a price needs pos.price.override (O41: the signed-in cashier's own right, then clean)", async () => {
     const cashier = await client(noPrice);
     const l = await cashier.pos.addByBarcode(barcode(ITEMS.a));
     expect(l).toMatchObject({ needs_price: true, list_price: null });
     await expect(cashier.pos.setPrice(l!.id, "4000")).rejects.toMatchObject({ code: "PRICE_NOT_ALLOWED" });
     await expect(cashier.pos.checkout(CASH("4000"))).rejects.toMatchObject({ code: "INVALID_AMOUNT" });
 
-    const manager = await client(noPrice, { cashier: IDS.manager, me: "u1" });
-    const m = await manager.pos.addByBarcode(barcode(ITEMS.a));
-    await manager.pos.setPrice(m!.id, "4000");
-    expect(manager.pos.reviewFlags()).toEqual(["price"]);
     const own = await client(noPrice, { cashier: IDS.manager, me: "u2" });
     const o = await own.pos.addByBarcode(barcode(ITEMS.a));
     await own.pos.setPrice(o!.id, "4000");

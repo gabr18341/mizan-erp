@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { VoucherDocPage } from "../../voucher-pages";
+import { VoucherDocPage } from "../../voucher-page-doc";
 import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/issue-vouchers/[id]">) {

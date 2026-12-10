@@ -1,12 +1,14 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { carryReturn } from "@/lib/nav/carry-return";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { hasEdits } from "@/components/ui/leave-guard-model";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -24,7 +26,7 @@ import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, previewSaved, useIntentKey } from "./doc-client";
 import { docDatePayload, withoutDateError } from "./doc-date";
-import { useDateRefusal, useOwnSave, useReportDraft } from "./DraftScope";
+import { useDateRefusal, useOwnSave, useReportDraft } from "./draft-scope-ctx";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 import { useVoucherErrors } from "./voucher-client";
@@ -103,13 +105,14 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, wh?.branchId ?? null))); }
+      else { setCreated(true); startReread(() => router.push(carryReturn(hrefWithBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, wh?.branchId ?? null), window.location.search))); }
     } finally {
       setPending(false);
     }
   }
 
-  if (warehouses.length === 0) return <Text>{tc("noWarehouse")}</Text>;
+  // C11 (nav N3): the warehouses page, or who adds one
+  if (warehouses.length === 0) return <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{tc("noWarehouse")}</Alert>;
   const unusable = reason && reason.isActive && !reason.usable;
   return (
     <Form onSubmit={submit}>
@@ -127,8 +130,8 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
               ))}
             </Select>
           </Columns>
-          {reasons.filter((r) => r.isActive).length === 0 ? <Alert tone="warning">{t("noReasons")}</Alert> : null}
-          {unusable ? <Alert tone="warning">{t("reasonUnusableHint")}</Alert> : null}
+          {reasons.filter((r) => r.isActive).length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "reasons" }} />}>{t("noReasons")}</Alert> : null}
+          {unusable ? <Alert tone="warning" action={<FixLink fix={{ id: "reasons" }} />}>{t("reasonUnusableHint")}</Alert> : null}
           <DocDateField label={t("docDate")} value={v.docDate} today={today} onChange={(docDate) => { trackDay(v.docDate, docDate); setV((cur) => ({ ...cur, docDate })); setErrors(withoutDateError); refusal.clear(); }} disabled={!canSave || busy} error={errors.fields.doc_date ?? refusal.text} />
           <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave || busy} error={errors.fields.note}
             onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />
@@ -144,7 +147,7 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
             disabled={!canSave || busy} label={tc("lines")} pickerRef={pickerRef} />
         </Stack>
       </Card>
-      <ErrorAlert error={errors.form} />
+      <ErrorAlert error={errors.form} refusal={errors.refusal} />
       {errors.quiet ? <Alert tone="info">{t("changedMeanwhile")}</Alert> : null}
       {rereadStalled ? <Alert tone="warning" action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</Alert> : null}
       {canSave ? (

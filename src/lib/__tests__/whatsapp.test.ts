@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeSudanPhone, renderTemplate, whatsappLink } from "../whatsapp";
+import { normalizePhone, normalizeSudanPhone, phoneState, renderTemplate, whatsappLink } from "../whatsapp";
 
 describe("normalizeSudanPhone: a Sudanese mobile number in the international form wa.me needs (249 + 9 digits)", () => {
   it.each([
@@ -74,5 +74,71 @@ describe("phoneState (E4-I8: decide before creating a link)", () => {
     expect(phoneState("  ")).toBe("missing");
     expect(phoneState("12345")).toBe("invalid");
     expect(phoneState("0912345678")).toBe("ok");
+  });
+});
+
+describe("normalizePhone (nav round N1, review I2): every number wa.me can open", () => {
+  it.each([
+    ["0912345678", "249912345678"],
+    ["+249 0912345678", "249912345678"], // the trunk 0 kept after the country code
+    ["00249 091 234 5678", "249912345678"],
+    ["+249912345678", "249912345678"],
+    ["+971 50 123 4567", "971501234567"],
+    ["00966501234567", "966501234567"],
+    ["+1 415 555 0100", "14155550100"],
+    ["+20 10 1234 5678", "201012345678"],
+  ])("%s -> %s", (input, out) => {
+    expect(normalizePhone(input)).toBe(out);
+    expect(phoneState(input)).toBe("ok");
+    expect(whatsappLink(input, "hi")).toBe(`https://wa.me/${out}?text=hi`);
+  });
+  it.each([
+    "971501234567", // no + or 00: no country
+    "+249 0583123456", // a Sudanese code that is not a mobile is never passed on as international
+    "+2491234",
+    "+0583123456", // a country code never starts with 0 (and +0 9… stays the old Sudanese leniency)
+    "+1234567", // 7 digits: too short
+    "+1234567890123456", // 16 digits: too long
+    "12345",
+  ])("%j -> null", (input) => {
+    expect(normalizePhone(input)).toBeNull();
+    expect(phoneState(input)).toBe("invalid");
+    expect(whatsappLink(input, "hi")).toBeNull();
+  });
+  it("a trunk zero in brackets after the country code is dropped (nav N1 re-review N2); a bracketed area code is kept", () => {
+    expect(normalizePhone("+44 (0) 20 1234 5678")).toBe("442012345678");
+    expect(normalizePhone("0044 (0)20 1234 5678")).toBe("442012345678");
+    expect(normalizePhone("+44(0)7911 123456")).toBe("447911123456");
+    expect(normalizePhone("+1 (212) 555 0100")).toBe("12125550100");
+    expect(normalizePhone("+249 (0) 91 234 5678")).toBe("249912345678");
+  });
+
+  it("normalizeSudanPhone takes +249 0… but not the bare 13-digit 2490… (no prefix, no country)", () => {
+    expect(normalizeSudanPhone("+2490912345678")).toBe("249912345678");
+    expect(normalizeSudanPhone("2490912345678")).toBeNull();
+  });
+});
+
+// nav N4a round 1 (review I1, M7): a document's message always carries its link; every {date} is filled in the same pass.
+import { renderTemplate as fill, withLinkPlaceholder } from "../whatsapp";
+import { describe as d2, expect as e2, it as i2 } from "vitest";
+d2("document links and the statement's date", () => {
+  i2("a company text without {link} gets it on a line of its own; one with it is kept", () => {
+    e2(withLinkPlaceholder("شكراً لتعاملكم  ")).toBe("شكراً لتعاملكم\n{link}");
+    e2(withLinkPlaceholder("فاتورتك: {link} شكراً")).toBe("فاتورتك: {link} شكراً");
+    e2(fill(withLinkPlaceholder("شكراً {customer_name}"), { customer_name: "سعاد", link: "https://x/share/t" })).toBe("شكراً سعاد\nhttps://x/share/t");
+  });
+  i2("fills every {date}, never one that came from a name", () => {
+    e2(fill("{date} … {date}", { date: "2027-01-31" })).toBe("2027-01-31 … 2027-01-31");
+    e2(fill("{customer_name} {date}", { customer_name: "{date}", date: "D" })).toBe("{date} D");
+  });
+});
+
+// N4a re-review N3: a statement's message always carries its balance
+import { withTotalPlaceholder } from "../whatsapp";
+d2("the statement's balance", () => {
+  i2("a stored statement text without {total} gets it on a line of its own; one with it is kept", () => {
+    e2(withTotalPlaceholder("مرحباً {customer_name} ")).toBe("مرحباً {customer_name}\n{total}");
+    e2(withTotalPlaceholder("رصيدك {total}")).toBe("رصيدك {total}");
   });
 });

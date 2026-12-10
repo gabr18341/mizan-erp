@@ -72,7 +72,7 @@ describe("terminal: a blocked device (E3-I10, round 1 I-1)", () => {
     const pos = createPosClient({ db: t.db, cashierMemberId: IDS.cashier, now: NOW });
     await expect(pos.openShift("0")).rejects.toMatchObject({ code: "BLOCKED" });
     // a positive answer (the delta ok: pos.use at the branch again) lifts it
-    deltaAnswer = ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z" });
+    deltaAnswer = ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" });
     await t.refresh();
     expect(t.status().blocked).toBeUndefined();
     t.stop();
@@ -81,7 +81,7 @@ describe("terminal: a blocked device (E3-I10, round 1 I-1)", () => {
   it("a read-only subscription is lifted only by a write the server accepted, never by a read", async () => {
     let readOnly = true;
     const send = vi.fn(async (b: SyncBatch): Promise<ActionResult<SyncResponse>> => (readOnly ? { ok: false, code: "SUBSCRIPTION_READ_ONLY" } : posted(b)));
-    const delta = () => ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z" });
+    const delta = () => ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" });
     const t = terminal(send, routes(delta));
     await saveBootstrap(t.db, bootstrap(), NOW().toISOString());
     await t.start();
@@ -125,7 +125,7 @@ describe("terminal: blocks after the wave-3 re-review (fix wave 6 round 1, new m
     expect(await t.db.customers.count()).toBe(0);
     expect(await t.db.users.count()).toBe(0);
     // reinstated: the delta answers ok but carries no unchanged customer
-    deltaAnswer = ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z" });
+    deltaAnswer = ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" });
     const before = fetchJson.mock.calls.filter((c) => c[0].startsWith("/api/pos/bootstrap")).length;
     await t.refresh();
     expect(t.status().blocked).toBeUndefined();
@@ -143,7 +143,11 @@ describe("terminal: blocks after the wave-3 re-review (fix wave 6 round 1, new m
         if (bootstrapFails) throw new Error("network down");
         return ok({ ...bootstrap(), me: "u1" });
       }
-      return url.startsWith("/api/pos/delta") ? { ok: false, code: "TERMINAL_NOT_ACTIVE" } : ok({ signed_in: true });
+      // the delta answers as the server does: refused while the terminal is revoked, ok (naming `me`) once it is reinstated
+      if (url.startsWith("/api/pos/delta")) {
+        return reinstated ? ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" }) : { ok: false, code: "TERMINAL_NOT_ACTIVE" };
+      }
+      return ok({ signed_in: true });
     };
     const send: Send = async () => (reinstated ? ok({ server_time: "2026-12-06T09:20:00Z", results: [] }) : { ok: false, code: "TERMINAL_NOT_ACTIVE" });
     const t = terminal(send, fetchJson);
@@ -171,7 +175,7 @@ describe("terminal: blocks after the wave-3 re-review (fix wave 6 round 1, new m
     await saveBootstrap(t.db, bootstrap(), NOW().toISOString());
     await t.start();
     await vi.waitFor(() => expect(t.status().blocked).toBe("INSUFFICIENT_PERMISSION"));
-    deltaAnswer = ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z" });
+    deltaAnswer = ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" });
     await t.refresh();
     expect(t.status().blocked).toBeUndefined();
     expect(fetchJson.mock.calls.some((c) => c[0].startsWith("/api/pos/bootstrap"))).toBe(false);

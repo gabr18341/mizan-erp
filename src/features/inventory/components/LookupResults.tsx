@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { Amount } from "@/components/ui/Amount";
+import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { LookupResult } from "@/types/inventory";
@@ -23,7 +24,7 @@ export function LookupResults({ companyId, result, onPick }: { companyId: string
       {result.scale ? (
         <Banner tone="info">{t(result.scale.kind === "weight" ? "scaleWeight" : "scalePrice", { value: fmtNum(result.scale.value) })}</Banner>
       ) : null}
-      {warn("RATE_MISSING") ? <Banner tone="warn">{t("rateMissing")}</Banner> : null}
+      {warn("RATE_MISSING") ? <Banner tone="warn" action={<FixLink fix={{ id: "rate" }} />}>{t("rateMissing")}</Banner> : null}
       {warn("RATE_STALE") ? <Banner tone="warn">{t("rateStale")}</Banner> : null}
       {result.items.length === 0 && !result.scaleRejected ? (
         <div className="mz-stack">

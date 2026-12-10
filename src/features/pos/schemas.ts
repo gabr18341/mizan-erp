@@ -16,7 +16,10 @@ export const posBatchSchema = z
   .refine((b) => b.docs.every((d, i) => i === 0 || d.seq > b.docs[i - 1].seq), { message: "not_ordered" });
 // The byte cap (SYNC_MAX_BYTES of src/pos/protocol.ts) is checked by the action (actions.ts): schemas may not import the device code.
 
-export const syncPosBatchSchema = z.object({ companyId: z.uuid(), terminalId: z.uuid(), batch: posBatchSchema });
+// uploaderUserId (O41, nav N4b round 1 C1): the account the device means to upload as, REQUIRED for any document (only the empty probe may
+// omit it); the action refuses the request under another session
+export const syncPosBatchSchema = z.object({ companyId: z.uuid(), terminalId: z.uuid(), batch: posBatchSchema, uploaderUserId: z.uuid().optional() })
+  .refine((i) => i.batch.docs.length === 0 || i.uploaderUserId !== undefined, { path: ["uploaderUserId"], message: "required" });
 
 /**
  * The member's own offline POS PIN (pos_pin_set): pin = 4-6 digits, or null to clear it; currentPin = the PIN in force, needed to change

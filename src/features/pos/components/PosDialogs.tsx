@@ -52,7 +52,11 @@ function useSubmit(errorText: ErrorText) {
   return { pending, error, setError, run };
 }
 
-export function OpenShiftDialog({ open, onOpen, errorText }: { open: boolean; onOpen: (cash: string) => Promise<void>; errorText: ErrorText }) {
+/**
+ * onHandOver (N4b round 2): a cashier who closed the shift from the drawer panel is not forced to open another one: the dialog's second
+ * button is «سلّم الوردية / خروج», which opens the hand-over (upload, sign out).
+ */
+export function OpenShiftDialog({ open, onOpen, errorText, onHandOver }: { open: boolean; onOpen: (cash: string) => Promise<void>; errorText: ErrorText; onHandOver?: () => void }) {
   const t = useTranslations("pos");
   const [cash, setCash] = useState("");
   const s = useSubmit(errorText);
@@ -63,8 +67,10 @@ export function OpenShiftDialog({ open, onOpen, errorText }: { open: boolean; on
     void s.run(async () => { await onOpen(v === "" ? "0" : v); setCash(""); });
   }
   return (
-    <FormDialog open={open} title={t("shift.openTitle")} onClose={() => {}} onSubmit={submit} pending={s.pending} error={s.error}
-      submitLabel={t("shift.open")} cancelLabel={t("cancel")}>
+    // the native dialog also reports a close when the till closed it (the shift is open: open=false): only a close the cashier asked for,
+    // while the dialog is shown, is the hand-over (otherwise every opened shift went straight into the hand-over)
+    <FormDialog open={open} title={t("shift.openTitle")} onClose={() => { if (open) onHandOver?.(); }} onSubmit={submit} pending={s.pending} error={s.error}
+      submitLabel={t("shift.open")} cancelLabel={onHandOver ? t("handOver.action") : t("cancel")}>
       <TextInput label={t("shift.opening")} inputMode="decimal" dir="ltr" value={cash} onChange={(e) => setCash(e.target.value)} />
     </FormDialog>
   );
@@ -218,8 +224,10 @@ export function CustomerDialog({ open, db, onClose, onPick }: { open: boolean; d
 }
 
 /** Cash in or out of the drawer, always against a counter account of the bootstrap's list (an expense, another cash box: E2-I3). */
-export function CashDialog({ open, counters, onClose, onSave, errorText }: {
+export function CashDialog({ open, counters, onClose, onSave, errorText, onRefresh }: {
   open: boolean; counters: CashCounter[]; onClose: () => void;
+  /** the device asks the server again (C8, nav N3): the accountant set the counter accounts meanwhile */
+  onRefresh?: () => void;
   onSave: (kind: "in" | "out", amount: string, counterAccountId: string, reason?: string) => Promise<void>; errorText: ErrorText;
 }) {
   const t = useTranslations("pos");
@@ -239,7 +247,7 @@ export function CashDialog({ open, counters, onClose, onSave, errorText }: {
   return (
     <FormDialog open={open} title={t("cash.title")} onClose={onClose} onSubmit={submit} pending={s.pending} error={s.error}
       submitLabel={t("cash.submit")} cancelLabel={t("cancel")} submitDisabled={counters.length === 0}>
-      {counters.length === 0 ? <Alert tone="warning">{t("cash.counterNone")}</Alert> : null}
+      {counters.length === 0 ? <Alert tone="warning" action={onRefresh ? <Button type="button" variant="ghost" onClick={onRefresh}>{t("cash.refresh")}</Button> : undefined}>{t("cash.counterNone")}</Alert> : null}
       <RadioGroup legend={t("cash.kind")} name="pos-cash-kind" value={kind} onChange={(v) => setKind(v as "in" | "out")}
         options={[{ value: "out", label: t("cash.out") }, { value: "in", label: t("cash.in") }]} />
       <Select label={t("cash.counter")} value={counter} onChange={(e) => setCounter(e.target.value)}
@@ -314,12 +322,14 @@ export function SyncIssuesDialog({ open, db, onClose }: { open: boolean; db: Pos
   const [rows, setRows] = useState<OutboxRow[]>([]);
   useEffect(() => {
     if (!open) return;
-    void db.outbox.filter((r) => r.status === "rejected" || (r.status === "synced" && ((r.reviewCodes?.length ?? 0) > 0 || !!r.reviewOutcome))).toArray().then(setRows);
+    void db.outbox.filter((r) => r.status === "rejected" || !!r.superseded || (r.status === "synced" && ((r.reviewCodes?.length ?? 0) > 0 || !!r.reviewOutcome))).toArray().then(setRows);
   }, [open, db]);
   const rejected = rows.filter((r) => r.status === "rejected");
   const review = rows.filter((r) => r.status === "synced" && (r.reviewCodes?.length ?? 0) > 0);
   // reviews the manager closed (fix wave 6 round 1): accepted, or closed when their shift arrived
   const reviewed = rows.filter((r) => r.status === "synced" && (r.reviewCodes?.length ?? 0) === 0 && !!r.reviewOutcome);
+  // a refused close the cashier's own close of that shift replaced (N6 rule F): not posted, nothing left to do
+  const superseded = rows.filter((r) => r.superseded);
   const title = (r: OutboxRow) => {
     const n = r.kind === "invoice" ? ` ${(r.doc as PosInvoice).number}` : "";
     return `${t(`sync.kinds.${r.kind}`)}${n}`;
@@ -346,6 +356,9 @@ export function SyncIssuesDialog({ open, db, onClose }: { open: boolean; db: Pos
             <Text>{t("sync.reviewed")}</Text>
             <List>{reviewed.map((r) => <ListItem key={r.key}>{`${title(r)}: ${t(`sync.outcome.${r.reviewOutcome}`)}`}</ListItem>)}</List>
           </>
+        ) : null}
+        {superseded.length > 0 ? (
+          <List>{superseded.map((r) => <ListItem key={r.key}>{`${title(r)}: ${t("sync.outcome.superseded")}`}</ListItem>)}</List>
         ) : null}
         {rows.length > 0 ? <Text variant="meta">{t("sync.handled")}</Text> : null}
       </Stack>

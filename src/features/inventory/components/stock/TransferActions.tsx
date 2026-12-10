@@ -1,8 +1,9 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useRouter } from "next/navigation";
-import { Suspense, lazy, useState } from "react";
+import { Suspense, lazy, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -24,7 +25,7 @@ import { DocDateField } from "./DocDateField";
 import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
 import { docDatePayload, receiveMin, rowAtPosition } from "./doc-date";
 import { approvalRefusal, baseQtyIssue, receivePlan, shortageContext, shortagePath } from "./stock-model";
-import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./DraftScope";
+import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./draft-scope-ctx";
 import { isolated, unbroken } from "./stock-format";
 import type { ReactNode } from "react";
 import type { ReceiveProblem } from "./stock-model";
@@ -83,7 +84,9 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
   const [dialog, setDialog] = useState<"send" | "cancel" | null>(null);
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError, refusal] = useRefusalError();
+  /** the server's refusal behind the sentence receive() returns (its fix action, nav N3) */
+  const lastRefusal = useRef<ActionResult<unknown> | null>(null);
   const [done, setDone] = useState<{ text: string; data?: unknown; warnings?: Warning[] } | null>(null);
   const [entries, setEntries] = useState<Record<string, { text: string; note: string }>>(preview?.entries ?? {});
   const [tried, setTried] = useState(preview?.tried ?? false);
@@ -110,7 +113,7 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
         // a send is judged on the draft's date: its refusals name the date, which the open editor marks too
         const e = docErrors(res, false, kind === "send" ? { dateEditable: true, lineItem, today, warehouse } : undefined);
         if (kind === "send") reportDateRefusal(e.fields.doc_date ?? null);
-        setError(e.form); return;
+        setError(e.form, res); return;
       }
       const d = res.data as { alreadyDone?: boolean; auto_received?: boolean };
       setDialog(null);
@@ -139,6 +142,7 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
         const e = docErrors(res, false, { dateEditable: true, lineItem: (n) => rowAt(n)?.item ?? "", today });
         setDateError(e.fields.doc_date ?? null);
         setLineErrors(Object.fromEntries(Object.entries(e.lines).flatMap(([n, m]) => { const r = rowAt(Number(n)); return r ? [[r.lineNo, m]] : []; })));
+        lastRefusal.current = res;
         return e.form;
       }
       intent.reset();
@@ -158,7 +162,9 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
     // an empty or unfinished date is refused by the field itself (it shows its problem when the form is submitted)
     if (!plan.ok || pending || receiveDate === "") return;
     if (plan.short.length > 0 && path === "approval") { setApproval(true); return; }
-    setError(await receive());
+    lastRefusal.current = null;
+    const said = await receive();
+    setError(said, lastRefusal.current);
   }
 
   const problemText = (lineId: string): string | undefined => {
@@ -217,21 +223,21 @@ export function TransferActions({ companyId, today, transfer, me, canSend, canRe
               hint={transfer.sendDate ? t("receiveDateHint", { sent: isoToDisplay(transfer.sendDate) }) : undefined} />
             <Text variant="meta">{tc("retrySafe")}</Text>
             {/* the date's own refusal is under the date field; the banner would only say it twice */}
-            <ErrorAlert error={error && error !== dateError ? error : null} />
+            <ErrorAlert error={error && error !== dateError ? error : null} refusal={refusal} />
             <Row><Button variant="primary" type="submit" pending={pending} pendingLabel={t("receiving")}>{t("receive")}</Button></Row>
           </Form>
         </Card>
       ) : null}
 
-      {!(transfer.status === "sent" && canReceive) ? <ErrorAlert error={dialog ? null : error} /> : null}
+      {!(transfer.status === "sent" && canReceive) ? <ErrorAlert error={dialog ? null : error} refusal={refusal} /> : null}
 
       <ConfirmDialog open={dialog === "send"} title={t("sendTitle")} onClose={() => setDialog(null)} onConfirm={() => void act("send")} confirmLabel={t("send")}
-        cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}>
+        cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}>
         <Text>{t("sendConfirm", { lines: names.lines, from: transfer.from, to: transfer.to })}</Text>
         {summary}
       </ConfirmDialog>
       <ConfirmDialog open={dialog === "cancel"} title={t("cancelTitle")} onClose={() => { setDialog(null); setReason(""); }} onConfirm={() => void act("cancel")}
-        confirmLabel={t("cancel")} cancelLabel={tc("back")} tone="danger" pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}
+        confirmLabel={t("cancel")} cancelLabel={tc("back")} tone="danger" pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}
         reason={{ label: t("cancelReason"), value: reason, onChange: setReason }}>
         <Text>{transfer.status === "sent" ? t("cancelSent", { from: transfer.from }) : t("cancelDraft")}</Text>
       </ConfirmDialog>

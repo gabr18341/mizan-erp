@@ -16,7 +16,7 @@ import type { LookupItem } from "@/types/inventory";
 import type { BatchOption } from "@/types/stock";
 import { ADJUSTMENT_REASONS } from "@/types/stock";
 import { fetchItemCost, fetchItemStock, useItemSearch } from "./doc-client";
-import { baseQtyIssue, qtyDecimalsFor } from "./stock-model";
+import { baseQtyIssue, qtyDecimalsFor } from "./stock-qty";
 import type { LineDraft, LineProblem } from "./stock-model";
 import { COST_DECIMALS, costColumnShown, entryCost } from "./voucher-cost";
 import type { VoucherCostLabels, VoucherLineExtras } from "./voucher-cost";

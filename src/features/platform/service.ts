@@ -2,7 +2,8 @@ import "server-only";
 import type { Json } from "@/types/database";
 import type { OtpType } from "@/lib/actions/auth-confirm";
 import type { ActionResult } from "@/lib/actions/result";
-import type { ShellData } from "@/types/platform";
+import type { ShellData, TerminalRow } from "@/types/platform";
+import { ok } from "@/lib/actions/result";
 import { platformRepo } from "./repository";
 import type { PlatformRepo } from "./repository";
 import type {
@@ -13,11 +14,17 @@ import type {
   ApproveTerminalInput,
   CreateCompanyInput,
   InviteMemberInput,
+  FindTerminalInput,
+  RegisterTerminalInput,
   RevokeTerminalInput,
   SetPinInput,
   ClearPosPinInput,
   SuspendMemberInput,
   UpdateMemberInput,
+  ChangePinInput,
+  CompanySettingsInput,
+  MemberRefInput,
+  QuickButtonsInput,
   UpsertBranchInput,
   UpsertWarehouseInput,
 } from "./schemas";
@@ -58,6 +65,11 @@ export function makePlatformService(repo: PlatformRepo) {
     /** The document behind a public share link (TRD 08 §4): pass-through, the token alone decides (no session is used). */
     publicDocument: (token: string) => repo.publicDocumentView(token),
     listBranches: (companyId: string) => repo.listBranches(companyId),
+    companySettings: (companyId: string) => repo.companySettings(companyId),
+    quickButtons: (companyId: string) => repo.quickButtons(companyId),
+    setQuickButtons: (i: QuickButtonsInput): Res => repo.quickButtonsSet(i.companyId, i.branchId,
+      i.buttons.map((b) => ({ item_id: b.itemId, ...(b.itemUnitId ? { item_unit_id: b.itemUnitId } : {}), ...(b.label ? { label: b.label } : {}) }))),
+    updateCompanySettings: (i: CompanySettingsInput): Res => repo.companyUpdateSettings(i.companyId, i.settings as Json),
     listWarehouses: (companyId: string) => repo.listWarehouses(companyId),
     listMembers: (companyId: string) => repo.listMembers(companyId),
     listTerminals: (companyId: string) => repo.listTerminals(companyId),
@@ -94,6 +106,7 @@ export function makePlatformService(repo: PlatformRepo) {
         address: i.address,
         phone: i.phone,
         is_active: i.isActive,
+        max_discount_pct: i.maxDiscountPct === undefined ? undefined : i.maxDiscountPct === null ? null : Number(i.maxDiscountPct),
       }),
 
     upsertWarehouse: (i: UpsertWarehouseInput): Res =>
@@ -119,6 +132,33 @@ export function makePlatformService(repo: PlatformRepo) {
     setPin: (i: SetPinInput): Res => repo.memberSetPin(i.companyId, i.pin),
 
     clearPosPin: (i: ClearPosPinInput): Res => repo.memberClearPosPin(i.companyId, i.memberId),
+    // nav round N4 item 7
+    changePin: (i: ChangePinInput): Res => repo.memberChangePin(i.companyId, i.currentPin, i.newPin),
+    clearPin: (i: MemberRefInput): Res => repo.memberClearPin(i.companyId, i.memberId),
+    reissueInvite: (i: MemberRefInput): Res => repo.memberInviteReissue(i.companyId, i.memberId),
+    cancelInvite: (i: MemberRefInput): Res => repo.memberInviteCancel(i.companyId, i.memberId),
+    reactivateMember: (i: MemberRefInput): Res => repo.memberReactivate(i.companyId, i.memberId),
+    reinstateTerminal: (i: RevokeTerminalInput): Res => repo.terminalReinstate(i.companyId, i.terminalId),
+    /** my_pin_status: the signed-in member's own PINs; null when it cannot be read (the hints then stay as they were). */
+    async myPinStatus(companyId: string): Promise<{ hasPosPin: boolean; hasApprovalPin: boolean; lockedUntil: string | null } | null> {
+      const r = await repo.myPinStatus(companyId);
+      if (!r.ok || !r.data || typeof r.data !== "object") return null;
+      const d = r.data as { has_pos_pin?: unknown; has_approval_pin?: unknown; approval_pin_locked_until?: unknown };
+      return { hasPosPin: d.has_pos_pin === true, hasApprovalPin: d.has_approval_pin === true,
+        lockedUntil: typeof d.approval_pin_locked_until === "string" ? d.approval_pin_locked_until : null };
+    },
+    /** member_invites: each open invite's expiry by member id (members.manage); empty when not readable. */
+    async inviteExpiries(companyId: string): Promise<Record<string, { expiresAt: string | null; expired: boolean }>> {
+      const r = await repo.memberInvites(companyId);
+      const list = r.ok ? (r.data as { invites?: { member_id: string; expires_at: string | null; expired: boolean }[] } | null)?.invites ?? [] : [];
+      return Object.fromEntries(list.map((x) => [x.member_id, { expiresAt: x.expires_at, expired: x.expired === true }]));
+    },
+
+    /** A registration whose answer was lost: the terminal it created, if the member can read it (never the fingerprint back). */
+    findTerminal: async (i: FindTerminalInput): Promise<ActionResult<TerminalRow | null>> => ok(await repo.terminalByFingerprint(i.companyId, i.fingerprint)),
+
+    registerTerminal: (i: RegisterTerminalInput): Res =>
+      repo.terminalRegister(i.companyId, i.branchId, i.fingerprint, i.name),
 
     revokeTerminal: (i: RevokeTerminalInput): Res => repo.terminalRevoke(i.companyId, i.terminalId),
 

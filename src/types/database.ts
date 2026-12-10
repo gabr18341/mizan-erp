@@ -277,6 +277,76 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     }
                   ]
+                },"customer_opening_lines": {
+                  Row: {
+                    "amount": number,"company_id": string,"due_date": string | null,"line_no": number,"opening_id": string,"reference": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"company_id": string,"due_date"?: string | null,"line_no": number,"opening_id": string,"reference"?: string | null
+                  }
+                  Update: {
+                    "amount"?: number,"company_id"?: string,"due_date"?: string | null,"line_no"?: number,"opening_id"?: string,"reference"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "customer_opening_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_opening_lines_company_id_opening_id_fkey"
+      columns: ["company_id","opening_id"]
+isOneToOne: false
+      referencedRelation: "customer_openings"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"customer_openings": {
+                  Row: {
+                    "amount": number,"amount_base": number,"branch_id": string,"client_request_id": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"customer_id": string,"entry_date": string,"exchange_rate": number,"id": string,"journal_entry_id": string,"line_count": number,"request_hash": string,"status": string,"undo_entry_id": string | null,"undone_at": string | null,"undone_by": string | null,"undone_reason": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"amount_base": number,"branch_id": string,"client_request_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency": string,"customer_id": string,"entry_date": string,"exchange_rate": number,"id"?: string,"journal_entry_id": string,"line_count": number,"request_hash": string,"status"?: string,"undo_entry_id"?: string | null,"undone_at"?: string | null,"undone_by"?: string | null,"undone_reason"?: string | null
+                  }
+                  Update: {
+                    "amount"?: number,"amount_base"?: number,"branch_id"?: string,"client_request_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"customer_id"?: string,"entry_date"?: string,"exchange_rate"?: number,"id"?: string,"journal_entry_id"?: string,"line_count"?: number,"request_hash"?: string,"status"?: string,"undo_entry_id"?: string | null,"undone_at"?: string | null,"undone_by"?: string | null,"undone_reason"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "customer_openings_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "customer_openings_company_id_customer_id_fkey"
+      columns: ["company_id","customer_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "customer_openings_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_openings_company_id_journal_entry_id_fkey"
+      columns: ["company_id","journal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "customer_openings_company_id_undo_entry_id_fkey"
+      columns: ["company_id","undo_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"customers": {
                   Row: {
                     "address": string | null,"all_branches": boolean,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"credit_limit": number | null,"currency": string,"id": string,"is_active": boolean,"is_cash_customer": boolean,"name": string,"notes": string | null,"payment_terms_days": number | null,"phone": string | null,"price_list_id": string | null,"updated_at": string,"updated_by": string | null
@@ -2601,6 +2671,12 @@ isOneToOne: false
 "customer_deactivate":
 { Args: { "p_company_id": string,"p_customer_id": string }; Returns: Json
                            },
+"customer_opening_set":
+{ Args: { "p_company_id": string,"p_opening": Json }; Returns: Json
+                           },
+"customer_opening_undo":
+{ Args: { "p_company_id": string,"p_opening_id": string,"p_reason": string }; Returns: Json
+                           },
 "customer_receipt_post":
 { Args: { "p_company_id": string,"p_receipt": Json }; Returns: Json
                            },
@@ -2652,11 +2728,29 @@ isOneToOne: false
 "member_accept_invite":
 { Args: { "p_token": string }; Returns: Json
                            },
+"member_change_pin":
+{ Args: { "p_company_id": string,"p_current_pin": string,"p_new_pin": string }; Returns: Json
+                           },
+"member_clear_pin":
+{ Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
+                           },
 "member_clear_pos_pin":
 { Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
                            },
 "member_invite":
 { Args: { "p_branch_ids": (string)[],"p_company_id": string,"p_email": string,"p_role": string }; Returns: Json
+                           },
+"member_invite_cancel":
+{ Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
+                           },
+"member_invite_reissue":
+{ Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
+                           },
+"member_invites":
+{ Args: { "p_company_id": string }; Returns: Json
+                           },
+"member_reactivate":
+{ Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
                            },
 "member_set_pin":
 { Args: { "p_company_id": string,"p_pin": string }; Returns: Json
@@ -2668,6 +2762,9 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_member_id": string,"p_patch": Json }; Returns: Json
                            },
 "my_effective_permissions":
+{ Args: { "p_company_id": string }; Returns: Json
+                           },
+"my_pin_status":
 { Args: { "p_company_id": string }; Returns: Json
                            },
 "onboarding_create_company":
@@ -2699,6 +2796,9 @@ isOneToOne: false
                            },
 "pos_pin_set":
 { Args: { "p_company_id": string,"p_current_pin"?: string,"p_pin": string }; Returns: Json
+                           },
+"pos_quick_buttons_set":
+{ Args: { "p_branch_id": string,"p_buttons": Json,"p_company_id": string }; Returns: Json
                            },
 "pos_shift_close":
 { Args: { "p_company_id": string,"p_counted_cash": number,"p_shift_id": string }; Returns: Json
@@ -2888,6 +2988,9 @@ isOneToOne: false
                            },
 "terminal_register":
 { Args: { "p_branch_id": string,"p_company_id": string,"p_fingerprint": string,"p_name": string }; Returns: Json
+                           },
+"terminal_reinstate":
+{ Args: { "p_company_id": string,"p_terminal_id": string }; Returns: Json
                            },
 "terminal_revoke":
 { Args: { "p_company_id": string,"p_terminal_id": string }; Returns: Json

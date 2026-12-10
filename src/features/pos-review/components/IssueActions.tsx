@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
@@ -70,7 +71,7 @@ export function IssueActions(props: {
   const [editing, setEditing] = useState<number | null>(null);
   const [batches, setBatches] = useState<Record<number, Batches>>({});
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError, refusal] = useRefusalError();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [dialog, setDialog] = useState<"discard" | "close" | null>(null);
   const [reason, setReason] = useState("");
@@ -153,7 +154,8 @@ export function IssueActions(props: {
       closeDialog();
       return;
     }
-    setError(resolveMessage(t, te, tc, res));
+    // its fix travels with it (a closed period, stock short on a retry); a missing right is already said with who can (nav N3)
+    setError(resolveMessage(t, te, tc, res), res && !res.ok && res.code !== "INSUFFICIENT_PERMISSION" ? res : null);
     // someone else resolved it meanwhile: read the page again (the decision is then shown as closed)
     if (isNotOpen(res)) { closeDialog(); router.refresh(); }
   }
@@ -196,7 +198,7 @@ export function IssueActions(props: {
       <Stack>
         <Heading>{t("act.title")}</Heading>
         <LeaveGuard when={dirty && !pending} messages={ui.leave} />
-        <ErrorAlert error={error} />
+        <ErrorAlert error={error} refusal={refusal} />
         {kind === "rejected" ? (
           <>
             {props.conflict ? <Alert tone="info">{t("act.conflictOnly")}</Alert> : null}
@@ -260,12 +262,12 @@ export function IssueActions(props: {
         )}
       </Stack>
       <ConfirmDialog open={dialog === "discard"} title={t("act.discardTitle")} tone="danger" onClose={closeDialog} onConfirm={() => void send("discard")}
-        confirmLabel={t("act.discard")} cancelLabel={t("act.cancel")} pending={pending} notices={<ErrorAlert error={error} />} stall={{ message: ui.stalled }}
+        confirmLabel={t("act.discard")} cancelLabel={t("act.cancel")} pending={pending} notices={<ErrorAlert error={error} refusal={refusal} />} stall={{ message: ui.stalled }}
         reason={{ label: t("act.discardReason"), hint: t("act.discardReasonHint"), value: reason, onChange: setReason, required: allowed.reasonRequired }}>
         <Text>{docType === "invoice" ? t("act.discardInvoiceBody") : docType === "shift" || docType === "shift_close" ? t("act.discardShiftBody") : t("act.discardBody")}</Text>
       </ConfirmDialog>
       <ConfirmDialog open={dialog === "close"} title={t("act.closeTitle")} onClose={closeDialog} onConfirm={() => void send("accept")}
-        confirmLabel={t("act.close")} cancelLabel={t("act.cancel")} pending={pending} notices={<ErrorAlert error={error} />} stall={{ message: ui.stalled }}
+        confirmLabel={t("act.close")} cancelLabel={t("act.cancel")} pending={pending} notices={<ErrorAlert error={error} refusal={refusal} />} stall={{ message: ui.stalled }}
         reason={{ label: t("act.closeNote"), hint: t("act.discardReasonHint"), value: note, onChange: setNote }}>
         <Text>{t("act.closeBody", { codes: props.codesText })}</Text>
       </ConfirmDialog>

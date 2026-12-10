@@ -14,6 +14,7 @@ import {
   deactivateAccountSchema,
   expenseSchema,
   journalSchema,
+  mappingSchema,
   openingSchema,
   openingStateSchema,
   renameAccountSchema,
@@ -112,4 +113,9 @@ export async function undoOpeningAction(input: z.input<typeof undoOpeningSchema>
 
 export async function openingStateAction(input: z.input<typeof openingStateSchema>) {
   return run(openingStateSchema, input, accountingService.openingState);
+}
+
+/** «غيّر الحساب» on the account mappings screen (account_mapping_set; nav round N4 item 2). */
+export async function setMappingAction(input: z.input<typeof mappingSchema>) {
+  return run(mappingSchema, input, accountingService.setMapping);
 }

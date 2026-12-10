@@ -3,6 +3,7 @@ import { mapAuthError } from "@/lib/actions/auth-errors";
 import { recoveryRedirectUrl, signupRedirectUrl } from "@/lib/actions/auth-confirm";
 import { ok } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
+import { forgetTillSession } from "@/lib/pos/till-session";
 import { getBrowserClient } from "@/lib/supabase/browser";
 
 // Browser-side auth calls (client-only module, enforced by the `client-only` import). Components reach Supabase Auth only through this file.
@@ -23,7 +24,10 @@ export function createBrowserAuth(
   return {
     async signIn({ email, password }: Credentials, captchaToken?: string): Promise<ActionResult<null>> {
       const { error } = await getAuth().signInWithPassword({ email, password, options: captcha(captchaToken) });
-      return error ? mapAuthError(error) : ok(null);
+      if (error) return mapAuthError(error);
+      // a new session in this browser: the till no longer trusts its cached account offline (nav N4b round 1, D3)
+      if (typeof window !== "undefined") forgetTillSession(window.localStorage);
+      return ok(null);
     },
 
     /** signedIn=true when the project returned a session (confirmation off); false when a link was emailed. */
@@ -36,7 +40,9 @@ export function createBrowserAuth(
         password,
         options: { emailRedirectTo: signupRedirectUrl(getOrigin(), opts.next), ...captcha(opts.captchaToken) },
       });
-      return error ? mapAuthError(error) : ok({ signedIn: data.session !== null });
+      if (error) return mapAuthError(error);
+      if (data.session !== null && typeof window !== "undefined") forgetTillSession(window.localStorage);
+      return ok({ signedIn: data.session !== null });
     },
 
     async resendSignup(

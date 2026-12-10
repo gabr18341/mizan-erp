@@ -55,12 +55,15 @@ for (const [lang, m] of [["ar", ar], ["en", en]] as const) {
       for (const c of ["CASHIER_NOT_ALLOWED", "TOTAL_MISMATCH", "TAX_UNEXPLAINED", "CLIENT_UUID_CONFLICT", "DUPLICATE_NUMBER"]) {
         expect(resolveMessage(t, te, tc, fail("VALIDATION_FAILED", { doc_code: c }))).toBe(tc(c));
       }
+      // NEGATIVE_STOCK_SOLD (nav N3, the N5 contract): accepting also needs inventory.adjust; said with who can
+      expect(resolveMessage(t, te, tc, fail("INSUFFICIENT_PERMISSION", { permission: "inventory.adjust" }))).toBe(t("errors.acceptNeedsAdjust"));
+      expect(t("perm.stockAdjust")).not.toBe("perm.stockAdjust");
       expect(resolveMessage(t, te, tc, undefined)).toBe(te("network"));
       expect(resolveMessage(t, te, tc, ok({}))).toBeNull();
     });
 
     it("every resolution has its own label (round 1, I-1)", () => {
-      for (const r of ["retry", "discard", "reviewed", "attached"]) expect(t(outcomeKey({ resolution: r, status: "resolved" }))).toBe(t(`resolution.${r}`));
+      for (const r of ["retry", "discard", "reviewed", "attached", "superseded"]) expect(t(outcomeKey({ resolution: r, status: "resolved" }))).toBe(t(`resolution.${r}`));
       expect(t(outcomeKey({ resolution: null, status: "open" }))).toBe(t("status.open"));
     });
 
@@ -77,6 +80,8 @@ describe("helpers", () => {
     expect(outcomeTone({ resolution: "attached", status: "resolved" })).toBe("posted");
     expect(outcomeTone({ resolution: "retry", status: "resolved" })).toBe("posted");
     expect(outcomeTone({ resolution: "discard", status: "discarded" })).toBe("cancelled");
+    // replaced by the cashier's own close (N6 rule F): never shown as posted
+    expect(outcomeTone({ resolution: "superseded", status: "resolved" })).toBe("cancelled");
     expect(outcomeTone({ resolution: null, status: "open" })).toBe("draft");
   });
   it("a device amount that is not a clean number is kept raw, never 0, never rounded (round 1, I-2)", () => {
@@ -100,6 +105,7 @@ describe("helpers", () => {
   it("turns the shell's hints into the RPC's permission keys", () => {
     expect(heldPermissions({ posSyncResolve: true, discountApprove: true })).toEqual(["pos.sync.resolve", "sales.discount.approve"]);
     expect(heldPermissions({})).toEqual([]);
+    expect(heldPermissions({ posSyncResolve: true, stockAdjust: true })).toEqual(["pos.sync.resolve", "inventory.adjust"]);
   });
 });
 

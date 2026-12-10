@@ -53,6 +53,10 @@ export type SharedReceipt = Common & {
   document: { number: string; date: string; status: SharedStatus; currency: Currency; amount: number; method: "cash" | "bank"; reference: string | null };
   lines: [];
   allocations: { number: string; currency: Currency; amount: number }[];
+  /** the earlier debts it settled by name (migration 20270113000015): an opening balance or another earlier debt; absent from an older server */
+  debit_allocations?: { kind: "opening_balance" | "earlier_debt"; date: string; reference: string | null; currency: Currency; amount: number }[];
+  /** the part left on the customer's account, in the receipt's currency */
+  on_account?: number | null;
 };
 
 export type SharedDocument = SharedInvoice | SharedReturn | SharedReceipt;

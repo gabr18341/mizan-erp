@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -69,7 +70,7 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
     const body = {
       companyId, invoiceId: inv.id,
       lines: picked,
-      refund: { method, amount: total, ...(method !== "credit" && box ? { cashAccountId: box } : {}) },
+      refund: { method, amount: total, currency: inv.currency, ...(method !== "credit" && box ? { cashAccountId: box } : {}) },
     };
     busy.current = true;
     const res = await form.submit({ ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
@@ -78,11 +79,14 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
     if (res?.ok) {
       requestIds.reset();
       setSent(true); // the edits are saved: leaving to the invoice is not a loss
-      router.push(`/${companyId}/sales/invoices/${inv.id}`);
+      // the return's own document (nav round N4 item 3, B6): print it and send it on WhatsApp
+      const rid = (res.data as { id?: unknown } | null)?.id;
+      router.push(typeof rid === "string" ? `/${companyId}/sales/returns/${rid}?saved=1` : `/${companyId}/sales/invoices/${inv.id}`);
       return;
     }
     if (isRequestConflict(res)) requestIds.reset();
-    setErrors(res ? salesErrorsOf(ts, te, res, { currency: inv.currency, shown: ["payments"] }) : NO_SALES_ERRORS); // a failed request: form.error says why
+    const mapped = res ? salesErrorsOf(ts, te, res, { currency: inv.currency, shown: ["payments"] }) : NO_SALES_ERRORS; // a failed request: form.error says why
+    setErrors(mapped);
   }
 
   // a line error names the n-th line SENT; the refund is the one payment
@@ -97,7 +101,7 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
       <Text>{t("intro")}</Text>
       {problem ? <Alert tone="error">{problem}</Alert> : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
-      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
+      {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
       <DataTable label={t("title", { number: inv.number ?? "" })} rows={inv.lines} rowKey={(l) => l.id} editable gridFrom="md"
         rowError={(l) => lineError(l.id)} errorSummary={ui.tableErrors} columns={[
         { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
@@ -128,6 +132,8 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
               options={[...(method === "" ? [{ value: "", label: t("chooseMethod") }] : []), ...(["credit", "cash", "bank"] as Method[]).map((m) => ({ value: m, label: t(`methods.${m}`) }))]} />
             {method && method !== "credit" ? <Select label={t("box")} value={box} onChange={(e) => setBox(e.target.value)} options={options.map((b) => ({ value: b.id, label: b.name }))} /> : null}
           </Row>
+          {/* E5 (nav N3): no box of the invoice's currency in its branch for this refund method: the boxes page, or who adds one */}
+          {method && method !== "credit" && options.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noRefundBox")}</Alert> : null}
           {inv.openAmount === null ? <Text variant="meta">{t("openUnknown")}</Text> : null}
           <Text>{t("total")}: <bdi dir="ltr">{money(total, inv.currency)}</bdi></Text>
         </Stack>

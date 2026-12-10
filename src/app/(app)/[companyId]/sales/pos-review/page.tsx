@@ -1,7 +1,9 @@
 import { getLocale, getTranslations } from "next-intl/server";
+import { ReturnBanner } from "@/components/ReturnBanner";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { RouteSkeleton } from "@/components/Loaders";
+import { Button } from "@/components/ui/Button";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { Tabs } from "@/components/ui/Tabs";
@@ -46,7 +48,9 @@ async function Board({ params, searchParams }: { params: Promise<{ companyId: st
   const branchNames = Object.fromEntries(shell.branches.map((b) => [b.id, locale === "en" && b.nameEn ? b.nameEn : b.nameAr]));
   return (
     <Stack gap="lg">
-      <PageHeader eyebrow={ts("eyebrow")} title={t("title")} intro={t("intro")} />
+      <PageHeader eyebrow={ts("eyebrow")} title={t("title")} intro={t("intro")}
+        actions={<Button icon="clock" href={hrefWithBranch(`/${companyId}/sales/pos-shifts`, branchId)}>{t("shifts")}</Button>} />
+      <ReturnBanner companyId={companyId} searchParams={sp} />
       <Tabs label={t("tabsLabel")} active={tab} items={[
         { id: "rejected", label: t("tab.rejected"), href: href("rejected"), count: counts.rejected },
         { id: "review", label: t("tab.review"), href: href("review"), count: counts.review },

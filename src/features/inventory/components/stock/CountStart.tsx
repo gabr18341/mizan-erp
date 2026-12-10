@@ -1,9 +1,11 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { carryReturn } from "@/lib/nav/carry-return";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -61,13 +63,14 @@ export function CountStart({ companyId, warehouses, branchNames, categories, def
         setErrors(docErrors(res)); return;
       }
       intent.reset();
-      router.push(hrefWithBranch(`/${companyId}/inventory/counts/${(res.data as { id: string }).id}`, wh?.branchId ?? null));
+      router.push(carryReturn(hrefWithBranch(`/${companyId}/inventory/counts/${(res.data as { id: string }).id}`, wh?.branchId ?? null), window.location.search));
     } finally {
       setPending(false);
     }
   }
 
-  if (warehouses.length === 0) return <Text>{tc("noWarehouse")}</Text>;
+  // C11 (nav N3): the warehouses page, or who adds one
+  if (warehouses.length === 0) return <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{tc("noWarehouse")}</Alert>;
   const scopeError = errors.fields.scope ?? errors.fields.item_ids ?? errors.fields.category_id;
   return (
     <Card>
@@ -98,7 +101,7 @@ export function CountStart({ companyId, warehouses, branchNames, categories, def
         ) : null}
         <Textarea label={tc("docNote")} value={note} maxLength={400} rows={2} onChange={(e) => setNote(e.target.value)} />
         <Alert tone="info">{t("capHint")} {t("openHint")}</Alert>
-        <ErrorAlert error={errors.form} />
+        <ErrorAlert error={errors.form} refusal={errors.refusal} />
         <Row>
           <Button variant="primary" type="submit" pending={pending} pendingLabel={t("starting")}
             disabled={(scope === "category" && !categoryId) || (scope === "items" && items.length === 0)}>{t("start")}</Button>

@@ -29,6 +29,15 @@ describe("who may close a review (sync_issue_resolve round 2, R-3)", () => {
     expect(missingPermissions(closePermissions(["DISCOUNT_UNAPPROVED"]), [RESOLVE])).toEqual(["sales.discount.approve"]);
   });
 
+  it("a device sale below zero stock (NEGATIVE_STOCK_SOLD, nav N3) also needs inventory.adjust; with a discount, both", () => {
+    expect(closePermissions(["NEGATIVE_STOCK_SOLD"])).toEqual([RESOLVE, "inventory.adjust"]);
+    expect(closePermissions(["DISCOUNT_UNAPPROVED", "NEGATIVE_STOCK_SOLD"])).toEqual([RESOLVE, "sales.discount.approve", "inventory.adjust"]);
+    const review = { kind: "review" as const, status: "open" as const, docType: "invoice" as const, errorCode: "NEGATIVE_STOCK_SOLD", codes: ["NEGATIVE_STOCK_SOLD"] };
+    // the accountant (pos.sync.resolve only) is shown what is missing; the branch manager accepts
+    expect(issueActions(review, [RESOLVE])).toMatchObject({ close: false, missing: ["inventory.adjust"] });
+    expect(issueActions(review, [RESOLVE, "inventory.adjust"])).toMatchObject({ close: true, missing: [] });
+  });
+
   it("a discount review: the branch manager closes it, the accountant (pos.sync.resolve only) is shown what is missing", () => {
     const review = { kind: "review" as const, status: "open" as const, docType: "invoice" as const, errorCode: "DISCOUNT_UNAPPROVED", codes: ["DISCOUNT_UNAPPROVED"] };
     // a review is accepted, never discarded (round 1, I-1: sync_issue_resolve 'accept')
@@ -46,6 +55,8 @@ describe("who may close a review (sync_issue_resolve round 2, R-3)", () => {
     const rejected = { kind: "rejected" as const, status: "open" as const, docType: "invoice" as const, errorCode: "INSUFFICIENT_STOCK", codes: ["INSUFFICIENT_STOCK"] };
     expect(issueActions(rejected, [RESOLVE])).toEqual({ retry: true, edit: true, discard: true, close: false, missing: [], reasonRequired: true });
     expect(issueActions({ ...rejected, errorCode: "CLIENT_UUID_CONFLICT" }, [RESOLVE])).toMatchObject({ retry: false, edit: false, discard: true });
+    // O41 (nav N6 contract): a document under another member's name is never retried (action/not_retryable); discard needs a reason
+    expect(issueActions({ ...rejected, errorCode: "CASHIER_NOT_UPLOADER" }, [RESOLVE])).toMatchObject({ retry: false, edit: false, discard: true, reasonRequired: true });
     // round 1 m6: every discard asks for a reason on the board (a shift or a drawer movement moves the drawer too)
     expect(issueActions({ ...rejected, docType: "shift" }, [RESOLVE])).toMatchObject({ retry: true, edit: false, discard: true, reasonRequired: true });
     expect(issueActions({ ...rejected, docType: "cash_movement" }, [RESOLVE])).toMatchObject({ discard: true, reasonRequired: true });

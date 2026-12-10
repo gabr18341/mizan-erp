@@ -65,7 +65,8 @@ begin
   return next is(co.max_branches, 3, 'max_branches 3');
   return next is(co.activity_type, 'supermarket', 'activity_type');
   return next ok(co.trial_ends_at between now() + interval '13 days 23 hours' and now() + interval '14 days 1 hour', 'trial 14 days');
-  return next is(co.settings, jsonb_build_object('tax_enabled', true, 'onboarding_usd_rate', 2500.5), 'settings');
+  return next is(co.settings, jsonb_build_object('tax_enabled', true, 'onboarding_usd_rate', 2500.5, 'allow_negative_stock', false),
+                 'settings (N5, O37: negative stock not allowed by default)');
   return next is((select count(*)::int from public.branches where company_id = v_c), 1, '1 branch');
   return next is((select code from public.branches where id = v_b), 'MAIN', 'branch code MAIN');
   return next is((select name_ar from public.branches where id = v_b), 'الفرع الرئيسي', 'branch name');
@@ -77,7 +78,7 @@ begin
   -- defaults: no usd_rate, no tax flag
   r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'ب', 'branch_name', 'ف'));
   return next is((select settings from public.companies where id = (r ->> 'company_id')::uuid),
-                 jsonb_build_object('tax_enabled', false), 'defaults: tax false, no usd rate');
+                 jsonb_build_object('tax_enabled', false, 'allow_negative_stock', false), 'defaults: tax false, no usd rate, negative stock not allowed (O37)');
   return next is((select activity_type from public.companies where id = (r ->> 'company_id')::uuid), 'other', 'default activity other');
 end $$;
 

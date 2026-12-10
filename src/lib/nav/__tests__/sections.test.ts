@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShellPermissions } from "@/types/platform";
-import { activeNav, canOpenSettingsHub, inventorySections, navAreas, navTrail, settingsSections } from "../sections";
+import { activeNav, canApproveAnything, canOpenSettingsHub, inventorySections, navAreas, navTrail, posEntry, settingsSections } from "../sections";
 
 const shell = (on: Partial<ShellPermissions>) => ({ company: { id: "c" } as never, can: new Proxy(on, { get: (o, k) => (o as Record<string, boolean>)[k as string] ?? false }) as ShellPermissions });
 const can = (on: Partial<ShellPermissions>) => shell(on).can;
@@ -13,7 +13,7 @@ describe("the side menu's areas", () => {
   it("lists the areas a member may open, in order, each with only its allowed sections", () => {
     const areas = navAreas(shell({ expense: true, salesCreate: true, salesPost: true, inventory: true, stockTransfer: true, reports: true, settings: true }));
     expect(areas.map((a) => a.id)).toEqual(["home", "expense", "sales", "inventory", "accounting", "settings"]);
-    expect(areas.find((a) => a.id === "sales")!.sections.map((s) => s.key)).toEqual(["newSale", "invoices", "reports"]);
+    expect(areas.find((a) => a.id === "sales")!.sections.map((s) => s.key)).toEqual(["newSale", "invoices", "returns", "receipts", "reports"]);
     expect(areas.find((a) => a.id === "accounting")!.sections.map((s) => s.key)).toEqual(["reports"]);
     const inv = areas.find((a) => a.id === "inventory")!.sections.map((s) => s.key);
     expect(inv).toContain("transfers");
@@ -66,9 +66,12 @@ describe("the page trail", () => {
     expect(trail("/c/accounting/reports/trial-balance").at(-1)).toBe("shell.crumbReport@/c/accounting/reports/trial-balance");
   });
 
-  it("links a record on the way to its return, and skips folders without a page", () => {
+  it("links a record on the way to its return or its statement (the customers list and the customer's page exist: nav round N1)", () => {
     expect(trail("/c/sales/invoices/i1/return").slice(-2)).toEqual(["shell.crumbDetails@/c/sales/invoices/i1", "shell.crumbReturn@/c/sales/invoices/i1/return"]);
-    expect(trail("/c/sales/customers/k1/statement")).toEqual(["nav.home@/c", "nav.sales@/c/sales", "shell.crumbStatement@/c/sales/customers/k1/statement"]);
+    expect(trail("/c/sales/customers/k1/statement")).toEqual(["nav.home@/c", "nav.sales@/c/sales", "sales.hub.customers@/c/sales/customers",
+      "shell.crumbDetails@/c/sales/customers/k1", "shell.crumbStatement@/c/sales/customers/k1/statement"]);
+    expect(trail("/c/sales/customers/new").at(-1)).toBe("shell.crumbNew@/c/sales/customers/new");
+    expect(trail("/c/sales/customers/k1").slice(-2)).toEqual(["sales.hub.customers@/c/sales/customers", "shell.crumbDetails@/c/sales/customers/k1"]);
   });
 });
 
@@ -77,15 +80,16 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
   const keys = (on: Partial<ShellPermissions>, area: string) => navAreas(shell(on)).find((a) => a.id === area)?.sections.map((s) => s.key) ?? null;
 
   it("a member who only collects receipts, and one who only reads reports, get the Sales area with exactly the sections they can use", () => {
-    expect(keys({ receiptPost: true }, "sales")).toEqual(["collect"]);
-    expect(keys({ reports: true }, "sales")).toEqual(["reports"]);
+    // nav round N4: the returns list too (sales_returns_select reads for receipt.post); no receipts list without a voucher-reading permission
+    expect(keys({ receiptPost: true }, "sales")).toEqual(["collect", "returns"]);
+    expect(keys({ reports: true }, "sales")).toEqual(["receipts", "reports"]);
   });
   it("a cashier (sells, no stock, no books) sees Home, Sales and nothing of Inventory, Accounting or Settings", () => {
     expect(ids({ salesCreate: true, salesPost: true, customersView: true })).toEqual(["home", "sales"]);
-    expect(keys({ salesCreate: true, salesPost: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "debts", "reports"]);
+    expect(keys({ salesCreate: true, salesPost: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "customers", "debts", "returns", "reports"]);
   });
   it("a member who may prepare but not post an invoice gets no «new sale» (the form posts; E4-I4)", () => {
-    expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["invoices", "debts"]);
+    expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["invoices", "customers", "debts", "returns"]);
   });
   it("a storekeeper (stock, no sales, no books) sees Home and Inventory only", () => {
     expect(ids({ inventory: true, stockTransfer: true })).toEqual(["home", "inventory"]);
@@ -93,7 +97,12 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
   it("an accountant sees Accounting and sales reports but no sale entry or collection", () => {
     const on = { accounts: true, journal: true, reports: true, salesPost: false };
     expect(ids(on)).toEqual(["home", "sales", "accounting"]);
-    expect(keys(on, "sales")).toEqual(["reports"]);
+    expect(keys(on, "sales")).toEqual(["receipts", "reports"]);
+  });
+  it("the customers list is offered to whoever reads or manages customers, and to no one else (nav round N1)", () => {
+    expect(keys({ customersManage: true }, "sales")).toEqual(["customers"]);
+    expect(keys({ customersView: true }, "sales")).toEqual(["customers", "debts"]);
+    expect(keys({ salesCreate: true, salesPost: true }, "sales")).toEqual(["newSale", "invoices", "returns", "reports"]);
   });
   it("a member with no permission at all gets Home alone", () => {
     expect(ids({})).toEqual(["home"]);
@@ -131,9 +140,21 @@ describe("the POS review board (fix wave 6)", () => {
   const areas = (on: Partial<ShellPermissions>) => navAreas(shell(on));
   it("is a Sales section for holders of pos.sync.resolve only, even with no other sales right", () => {
     const sales = areas({ posSyncResolve: true }).find((a) => a.id === "sales");
-    expect(sales?.sections.map((s) => s.href)).toEqual(["/c/sales/pos-review"]);
+    // nav N4b: and the POS shifts with their Z reports (pos_shifts is read with pos.sync.resolve)
+    expect(sales?.sections.map((s) => s.href)).toEqual(["/c/sales/pos-review", "/c/sales/pos-shifts"]);
     expect(areas({ salesCreate: true, salesPost: true }).find((a) => a.id === "sales")!.sections.map((s) => s.key)).not.toContain("posReview");
-    expect(areas({ discountApprove: true }).map((a) => a.id)).toEqual(["home"]);
+    // no POS review for an approver; since nav round N2 an approver gets their own approval-PIN entry (and nothing else)
+    expect(areas({ discountApprove: true }).map((a) => a.id)).toEqual(["home", "approvalPin"]);
+  });
+  it("nav N4b: the POS shifts for supervisors and for sellers who post or read reports, never in a cashier's shell", () => {
+    const keys = (on: Partial<ShellPermissions>) => areas(on).find((a) => a.id === "sales")?.sections.map((s) => s.key) ?? [];
+    expect(keys({ posUse: true, salesCreate: true, salesPost: true })).toContain("posShifts");
+    expect(keys({ posUse: true, reports: true })).toContain("posShifts");
+    expect(keys({ posUse: true })).not.toContain("posShifts");
+    expect(keys({ salesCreate: true, salesPost: true })).not.toContain("posShifts");
+    expect(navTrail(areas({ posSyncResolve: true }), "/c/sales/pos-shifts/s1").map((c) => c.label)).toEqual([
+      "nav.home", "nav.sales", "sales.hub.posShifts", "shell.crumbDetails",
+    ]);
   });
   it("marks itself and trails an issue as its details", () => {
     const a = areas({ posSyncResolve: true });
@@ -141,5 +162,40 @@ describe("the POS review board (fix wave 6)", () => {
     expect(navTrail(a, "/c/sales/pos-review/x1").map((c) => `${c.label}@${c.href}`)).toEqual([
       "nav.home@/c", "nav.sales@/c/sales", "sales.hub.posReview@/c/sales/pos-review", "shell.crumbDetails@/c/sales/pos-review/x1",
     ]);
+  });
+});
+
+describe("the way into the till and the approval PIN (nav round N2)", () => {
+  it("gives every POS member «نقطة البيع» as an area of its own, never a Sales section", () => {
+    // the real cashier's shell also has inventory (derived from pos.use): home, pos, inventory, posPin
+    expect(navAreas(shell({ posUse: true, inventory: true })).map((a) => a.id)).toEqual(["home", "pos", "inventory", "posPin"]);
+    // navAreas alone, with pos.use only
+    const cashier = navAreas(shell({ posUse: true }));
+    expect(cashier.map((a) => a.id)).toEqual(["home", "pos", "posPin"]);
+    expect(cashier.find((a) => a.id === "pos")!.href).toBe("/c/pos");
+    expect(navTrail(cashier, "/c/pos").map((c) => `${c.label}@${c.href}`)).toEqual(["nav.home@/c", "nav.pos@/c/pos"]);
+    expect(activeNav(cashier, "/c/pos")).toEqual({ area: "pos", section: null });
+    expect(posEntry("c", can({}))).toBeNull();
+    expect(navAreas(shell({ salesCreate: true, salesPost: true })).map((a) => a.id)).not.toContain("pos");
+  });
+  it("offers the approval-PIN page to whoever approves anything: in the Settings hub, or as its own entry", () => {
+    for (const k of ["discountApprove", "creditOverride", "priceOverride", "stockAdjust"] as const) expect(canApproveAnything(can({ [k]: true }))).toBe(true);
+    expect(canApproveAnything(can({ posUse: true, salesCreate: true }))).toBe(false);
+    expect(settingsSections("c", can({ settings: true, discountApprove: true })).map((s) => s.href)).toContain("/c/settings/approval-pin");
+    const manager = navAreas(shell({ terminals: true, discountApprove: true }));
+    expect(manager.map((a) => a.id)).not.toContain("approvalPin");
+    expect(navTrail(manager, "/c/settings/approval-pin").map((c) => c.href)).toEqual(["/c", "/c/settings", "/c/settings/approval-pin"]);
+    const adjuster = navAreas(shell({ inventory: true, stockAdjust: true }));
+    expect(adjuster.filter((a) => a.id === "approvalPin").map((a) => a.href)).toEqual(["/c/settings/approval-pin"]);
+  });
+});
+
+describe("the audit log (nav N4b item 10)", () => {
+  it("is a Settings section for audit.view holders, and opens the hub for an accountant who has nothing else there", () => {
+    const settings = (on: Partial<ShellPermissions>) => navAreas(shell(on)).find((a) => a.id === "settings");
+    expect(settings({ auditView: true, accounts: true })?.sections.map((s) => s.href)).toEqual(["/c/settings/audit"]);
+    expect(settings({ settings: true, auditView: true })?.sections.map((s) => s.key)).toContain("audit");
+    expect(settings({ settings: true })?.sections.map((s) => s.key)).not.toContain("audit");
+    expect(settings({ posUse: true })).toBeUndefined();
   });
 });

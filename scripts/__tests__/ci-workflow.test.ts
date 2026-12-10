@@ -55,6 +55,8 @@ describe(".github/workflows/ci.yml", () => {
     expect(runs).toMatch(/20261215000008_acc_backfill_existing_companies\.sql/);
     expect(runs).toMatch(/BEGIN BACKFILL T003-1/);
     expect(runs).toMatch(/20261218000001_inv_catalog\.sql/);
+    // N5 (O37): the allow_negative_stock backfill is run a second time and must update no row
+    expect(runs).toMatch(/BEGIN BACKFILL N5-1[\s\S]*20270113000001_inv_negative_stock_default\.sql[\s\S]*= "UPDATE 0"/);
     expect(runs).toMatch(/ON_ERROR_STOP=1/);
   });
 

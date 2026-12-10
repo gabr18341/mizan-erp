@@ -391,7 +391,10 @@ begin
   return next is((select pin_failed_count::text || (pin_locked_until is null)::text from public.company_members
                    where company_id = v_c and user_id = v_o), '0true', 'failure counter and lock reset');
   perform tests.set_claims(v_o);
-  perform public.member_set_pin(v_c, '654321');
+  -- N5 (20270113000007): an existing approval PIN is replaced only with the current one (member_change_pin); member_set_pin is the first set
+  return next throws_ok(format($q$select public.member_set_pin(%L, '654321')$q$, v_c), 'P0001', 'VALIDATION_FAILED',
+                        'member_set_pin refuses to replace an existing PIN (pin/already_set)');
+  return next is(public.member_change_pin(v_c, '1234', '654321'), '{"ok": true, "has_pin": true}'::jsonb, 'member_change_pin with the current PIN');
   return next ok(extensions.crypt('654321', (select pin_hash from public.company_members where company_id = v_c and user_id = v_o))
                  = (select pin_hash from public.company_members where company_id = v_c and user_id = v_o), '6 digits ok and replaces the pin');
   return next is((select string_agg(p.proname || ':' || p.provolatile::text, ',' order by p.proname collate "C") from pg_proc p

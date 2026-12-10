@@ -3,17 +3,21 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { logoutAction } from "@/features/platform/actions";
 import { AudienceProvider } from "@/lib/hooks/useAudience";
 import { useActionMutation } from "@/lib/hooks/useActionMutation";
+import { RATE_DIALOG_EVENT } from "@/lib/nav/rate-dialog";
 import type { ShellData } from "@/types/platform";
 import type { RateInfo } from "@/types/accounting";
+import { dropSales } from "@/features/sales/components/sale-stash-drop";
+import { checkTillSession, forgetTillSession } from "@/lib/pos/till-session";
 import { RateWidget } from "@/features/accounting/components/RateWidget";
 import { fmtRate } from "@/features/accounting/components/format-lite";
 import { LocaleToggle } from "./LocaleToggle";
 import { Banner } from "./ui/Banner";
+import { FixScope } from "@/lib/nav/fix-scope";
 import { Icon } from "./ui/Icon";
 import { PageTrail } from "./ui/PageTrail";
 import { SideMenu } from "./ui/SideMenu";
@@ -43,6 +47,14 @@ export function AppShell({
   const router = useRouter();
   const logout = useActionMutation(logoutAction);
   const [rateOpen, setRateOpen] = useState(false);
+  // a screen's «أدخل سعر الدولار اليوم» (nav round N1) opens the shell's own rate dialog
+  const canRates = data.can.rates;
+  useEffect(() => {
+    if (!canRates) return;
+    const open = () => setRateOpen(true);
+    window.addEventListener(RATE_DIALOG_EVENT, open);
+    return () => window.removeEventListener(RATE_DIALOG_EVENT, open);
+  }, [canRates]);
   // The current branch (R42) lives in ?branch= so server pages can read it; no parameter = the same default as before.
   const pathname = usePathname();
   const search = useSearchParams();
@@ -54,6 +66,13 @@ export function AppShell({
     router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
   };
   const { company } = data;
+  // the sales kept for a round trip belong to the company open in this tab: another company's are forgotten (review N3 I-1)
+  useEffect(() => dropSales(window.sessionStorage, company.id), [company.id]);
+  // the till's offline trust (nav N4b round 1, D3): a marker of another account than the one signed in here is stale
+  const userId = data.userId;
+  useEffect(() => checkTillSession(window.localStorage, userId), [userId]);
+  // the fix actions of the pages' messages (nav round N3) read the company and the member's flags from here
+  const fixScope = useMemo(() => ({ companyId: company.id, can: data.can, owner: data.role === "owner" }), [company.id, data.can, data.role]);
 
   // Phone drawer: Escape closes it and gives the focus back to the menu button; opening it puts the focus on its close button.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -181,6 +200,9 @@ export function AppShell({
                 // Leave only once signOut succeeded; otherwise stay and say so.
                 const res = await logout.mutateAsync(undefined).catch(() => null);
                 if (res?.ok) {
+                  // a sale kept for the round trip belongs to this member (review N3 I-1): the next one on this tab never sees it
+                  dropSales(window.sessionStorage);
+                  forgetTillSession(window.localStorage);
                   router.replace("/login");
                   router.refresh();
                 }
@@ -221,8 +243,18 @@ export function AppShell({
               >
                 {t("rate.stale")}
               </TimedBanner>
+            ) : rate === null && data.can.rates ? (
+              // no rate was ever entered (C18, nav round N3): every dollar price, payment and report waits for the first one
+              <TimedBanner
+                tone="warn"
+                dismissKey={`rate-missing:${company.id}`}
+                closeLabel={t("common.dismiss")}
+                action={<button type="button" className="mz-btn" onClick={() => setRateOpen(true)}>{t("rate.enterNow")}</button>}
+              >
+                {t("rate.missing")}
+              </TimedBanner>
             ) : null}
-            {children}
+            <FixScope.Provider value={fixScope}>{children}</FixScope.Provider>
           </div>
         </main>
       </div>

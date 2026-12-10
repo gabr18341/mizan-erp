@@ -43,9 +43,22 @@ export type ArAging = {
   as_of: string;
   branch_scoped: boolean;
   /** Buckets by days PAST DUE (wave 1): not_due (not yet due), d0_30 = 1–30, d31_60, d61_90, d90_plus = 91+; overdue = the four past-due buckets. */
-  rows: { customer_id: string; code: string; name: string; currency: Currency; balance: number; not_due: number; d0_30: number; d31_60: number; d61_90: number; d90_plus: number; overdue: number; credit: number }[];
+  rows: { customer_id: string; code: string; name: string; currency: Currency; balance: number; not_due: number; d0_30: number; d31_60: number; d61_90: number; d90_plus: number; overdue: number; credit: number;
+    /** only with the customer_id filter: his open debts, oldest due first (N6 contract) */
+    items?: ArAgingItem[] }[];
   totals: { currency: Currency; customers: number; balance: number; not_due: number; overdue: number }[];
   truncated: boolean;
+};
+
+/**
+ * One open debt of a customer (report_ar_aging {customer_id} items, migration 20270113000014): an invoice (invoice_id) or another debit
+ * (debit_id = its journal line, the key a receipt allocation names). `open` = the most a receipt may allocate to it now; `owed` = what is
+ * still owed after the credits on account. Amounts in the customer's currency.
+ */
+export type ArAgingItem = {
+  kind: "invoice" | "debit"; invoice_id: string | null; debit_id: string | null; number: string | null; source_type: string | null;
+  entry_number: string | null; reference: string | null; doc_date: string; due_date: string | null; days_past_due: number;
+  currency: Currency; original: number; open: number; owed: number; amount: number;
 };
 
 /** customer_statement (migration 20270112000001). */
@@ -77,6 +90,12 @@ export type SalePriceList = { id: string; isDefault: boolean; isActive: boolean 
 export type SaleApprover = { memberId: string; email: string | null; role: string };
 
 export type CustomerRow = { id: string; code: string; name: string; phone: string | null; currency: Currency; isCash: boolean; priceListId: string | null };
+
+/** A row of the customers screen (nav round N1). `branchIds` are the restriction rows the reader can see (RLS); allBranches = open to every branch. */
+export type CustomerListRow = CustomerRow & { isActive: boolean; creditLimit: string | null; allBranches: boolean; branchIds: string[] };
+
+/** One customer as the edit form needs it (customers row read under RLS). */
+export type CustomerDetail = CustomerListRow & { address: string | null; paymentTermsDays: number | null; notes: string | null };
 export type WarehouseRef = { id: string; code: string; name: string; branchId: string; isDefaultSales?: boolean };
 export type CashBoxRef = { id: string; name: string; kind: "cash" | "bank"; currency: Currency; branchId: string };
 
@@ -96,7 +115,7 @@ export type InvoiceLineBatch = { batchId: string; baseQty: string; batchNo: stri
 
 /** paidAmount and balanceDue are the FROZEN figures of the sale (paid at the sale / sold on credit); allocated = collected later (null = not readable). */
 export type InvoiceDetail = InvoiceListRow & {
-  branchId: string; warehouseId: string; customerPhone: string | null; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
+  branchId: string; warehouseId: string; customerPhone: string | null; customerIsCash: boolean; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
   lines: { id: string; lineNo: number; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[] }[];
   payments: { method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
 };
@@ -109,6 +128,8 @@ export type SaleInput = {
   draftId?: string;
   warehouseId: string;
   customerId?: string;
+  /** the invoice's currency = the customer's (a dollar customer's invoice is USD, nav round N1); absent = SDG. The server checks it. */
+  currency?: Currency;
   notes?: string;
   /** the invoice discount (an amount, up to 2 decimals) */
   discount?: string;
@@ -118,4 +139,37 @@ export type SaleInput = {
   usdRate?: string;
   lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
   payments: { method: PaymentMethod; amount: string; cashAccountId?: string; reference?: string; attachmentPath?: string }[];
+};
+
+/** A customer's live opening balance (customer_openings, status 'posted'; nav round N4 item 1). Amounts in the customer's currency. */
+export type CustomerOpening = {
+  id: string; branchId: string; entryDate: string; currency: Currency; amount: string;
+  lines: { lineNo: number; amount: string; dueDate: string | null; reference: string | null }[];
+};
+
+/** A posted (or cancelled) sales return in the returns list (nav round N4 item 3). */
+export type ReturnListRow = {
+  id: string; number: string; date: string; status: "posted" | "cancelled"; customerId: string; customerName: string; currency: Currency; total: string;
+  invoiceId: string | null; invoiceNumber: string | null;
+};
+/** One sales return's document page: header, lines, refund rows. cashRefund / balanceCredit are the frozen split of its total. */
+export type ReturnDetail = ReturnListRow & {
+  customerPhone: string | null; customerIsCash: boolean; subtotal: string; discountTotal: string; taxTotal: string; cashRefund: string; balanceCredit: string; notes: string | null;
+  lines: { lineNo: number; itemName: string; qty: string; unitPrice: string; lineTotal: string }[];
+  refunds: { method: PaymentMethod; currency: Currency; amount: string }[];
+};
+
+/** A customer receipt (a T002 receipt voucher with a customer party) in the receipts list. */
+export type ReceiptListRow = {
+  id: string; number: string | null; date: string; status: "posted" | "cancelled"; customerId: string; customerName: string; currency: Currency; amount: string; boxName: string;
+};
+/**
+ * One receipt's document page. `invoices` and `debits` are its named settlements (voucher_allocations, in the debt's currency; a debit is a
+ * non-invoice debt such as an opening line, N6); the rest of its amount is on account and pays the oldest debt (O39). `debits` details
+ * (source, date, entry number) are null where the reader may not read the journal.
+ */
+export type ReceiptDetail = ReceiptListRow & {
+  customerPhone: string | null; reference: string | null; notes: string | null; exchangeRate: string | null; cancelReason: string | null;
+  invoices: { invoiceId: string; number: string | null; currency: Currency; amount: string; ratePay: string }[];
+  debits: { debitId: string; sourceType: string | null; date: string | null; entryNumber: string | null; reference: string | null; currency: Currency; amount: string; ratePay: string }[];
 };

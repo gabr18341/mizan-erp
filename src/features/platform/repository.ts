@@ -20,6 +20,7 @@ import type {
   TerminalRow,
   TerminalStatus,
   WarehouseRow,
+  QuickButton,
 } from "@/types/platform";
 import type { SharedDocument } from "@/types/share";
 
@@ -82,6 +83,34 @@ export const platformRepo = {
       db.rpc("company_update_settings", { p_company_id: companyId, p_settings: settings }),
     ),
 
+  /** The settings the company settings page edits (companies.settings; nav round N4 item 5), as stored. */
+  async companySettings(companyId: string): Promise<{ whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown }> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("settings").eq("id", companyId).maybeSingle();
+    if (error) readFailed("company settings", error);
+    const st = (data?.settings ?? {}) as Record<string, unknown>;
+    return { whatsappTemplate: st.whatsapp_template ?? null, scaleBarcode: st.scale_barcode ?? null, receipt: st.receipt ?? null };
+  },
+
+  /** The quick buttons of every branch the reader covers, in order (RLS: pos.use at the branch). */
+  async quickButtons(companyId: string): Promise<Record<string, QuickButton[]>> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("pos_quick_buttons")
+      .select("branch_id,item_id,item_unit_id,label,position,items(code,name_ar,is_active,item_units(id,units(name_ar)))")
+      .eq("company_id", companyId).not("branch_id", "is", null).order("position");
+    if (error) readFailed("quick buttons", error);
+    const out: Record<string, QuickButton[]> = {};
+    for (const q of data ?? []) {
+      const item = q.items as { code: string; name_ar: string; is_active: boolean; item_units: { id: string; units: { name_ar: string } | null }[] | null } | null;
+      (out[q.branch_id as string] ??= []).push({ itemId: q.item_id, itemUnitId: q.item_unit_id, label: q.label, code: item?.code ?? "", name: item?.name_ar ?? "",
+        itemActive: item?.is_active ?? false, units: (item?.item_units ?? []).map((u) => ({ id: u.id, name: u.units?.name_ar ?? "" })) });
+    }
+    return out;
+  },
+  /** pos_quick_buttons_set: replaces the branch's list (position = index; max 30). */
+  quickButtonsSet: (companyId: string, branchId: string, buttons: Json) =>
+    call((db) => db.rpc("pos_quick_buttons_set", { p_company_id: companyId, p_branch_id: branchId, p_buttons: buttons })),
+
   branchUpsert: (companyId: string, branch: Json) =>
     call((db) => db.rpc("branch_upsert", { p_company_id: companyId, p_branch: branch })),
 
@@ -118,6 +147,23 @@ export const platformRepo = {
         p_patch: patch,
       }),
     ),
+
+  // nav round N4 item 7: the PIN change rule, the owner's clear, my PIN status, invites and reactivation (N5 contracts)
+  // p_new_pin null clears the PIN (the generated type has no null for a plpgsql argument; JSON null reaches it as SQL null)
+  memberChangePin: (companyId: string, currentPin: string, newPin: string | null) =>
+    call((db) => db.rpc("member_change_pin", { p_company_id: companyId, p_current_pin: currentPin, p_new_pin: newPin as string })),
+  memberClearPin: (companyId: string, memberId: string) =>
+    call((db) => db.rpc("member_clear_pin", { p_company_id: companyId, p_member_id: memberId })),
+  myPinStatus: (companyId: string) => call((db) => db.rpc("my_pin_status", { p_company_id: companyId })),
+  memberInvites: (companyId: string) => call((db) => db.rpc("member_invites", { p_company_id: companyId })),
+  memberInviteReissue: (companyId: string, memberId: string) =>
+    call((db) => db.rpc("member_invite_reissue", { p_company_id: companyId, p_member_id: memberId })),
+  memberInviteCancel: (companyId: string, memberId: string) =>
+    call((db) => db.rpc("member_invite_cancel", { p_company_id: companyId, p_member_id: memberId })),
+  memberReactivate: (companyId: string, memberId: string) =>
+    call((db) => db.rpc("member_reactivate", { p_company_id: companyId, p_member_id: memberId })),
+  terminalReinstate: (companyId: string, terminalId: string) =>
+    call((db) => db.rpc("terminal_reinstate", { p_company_id: companyId, p_terminal_id: terminalId })),
 
   memberSuspend: (companyId: string, memberId: string) =>
     call((db) => db.rpc("member_suspend", { p_company_id: companyId, p_member_id: memberId })),
@@ -298,6 +344,7 @@ export const platformRepo = {
         terminals: has.has("terminals.manage"),
         posUse: has.has("pos.use"),
         posSyncResolve: has.has("pos.sync.resolve"),
+        auditView: has.has("audit.view"),
         discountApprove: has.has("sales.discount.approve"),
         creditOverride: has.has("sales.credit.override"),
         priceOverride: has.has("pos.price.override"),
@@ -326,6 +373,7 @@ export const platformRepo = {
         receiptPost: has.has("sales.receipt.post"),
         returnPost: has.has("sales.return.post"),
         customersView: has.has("sales.customers.view"),
+        customersManage: has.has("sales.customers.manage"),
         salesCancel: has.has("sales.invoice.cancel"),
       },
       ...(perms.error ? { permissionsUnavailable: true as const } : {}),
@@ -335,12 +383,13 @@ export const platformRepo = {
   async listBranches(companyId: string): Promise<BranchRow[]> {
     const db = await createServerClient();
     const { data, error } = await db.from("branches")
-      .select("id,code,name_ar,name_en,address,phone,is_active").eq("company_id", companyId).order("code");
+      .select("id,code,name_ar,name_en,address,phone,is_active,settings").eq("company_id", companyId).order("code");
     if (error) readFailed("branches", error);
-    return (data ?? []).map((b) => ({
-      id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en,
-      address: b.address, phone: b.phone, isActive: b.is_active,
-    }));
+    return (data ?? []).map((b) => {
+      const pct = (b.settings as { max_discount_pct?: unknown } | null)?.max_discount_pct;
+      return { id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, address: b.address, phone: b.phone, isActive: b.is_active,
+        maxDiscountPct: typeof pct === "number" || (typeof pct === "string" && /^\d{1,3}(\.\d{1,4})?$/.test(pct)) ? String(pct) : null };
+    });
   },
 
   /**
@@ -388,6 +437,19 @@ export const platformRepo = {
       id: t.id, code: t.code, name: t.name, status: t.status as TerminalStatus,
       branchId: t.branch_id, lastSeenAt: t.last_seen_at,
     }));
+  },
+
+  /**
+   * The terminal registered with this device fingerprint (nav N2 round 1, I-1: a registration whose answer was lost), or null. One row
+   * at most (unique per company); read under RLS like the list, so only a terminal of the member's branches is found. The fingerprint
+   * is never returned.
+   */
+  async terminalByFingerprint(companyId: string, fingerprint: string): Promise<TerminalRow | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("pos_terminals")
+      .select("id,code,name,status,branch_id,last_seen_at").eq("company_id", companyId).eq("device_fingerprint", fingerprint).maybeSingle();
+    if (error) readFailed("terminal", error);
+    return data ? { id: data.id, code: data.code, name: data.name, status: data.status as TerminalStatus, branchId: data.branch_id, lastSeenAt: data.last_seen_at } : null;
   },
 
   async listPlans(): Promise<PlanRow[]> {

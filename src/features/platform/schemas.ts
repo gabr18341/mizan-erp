@@ -35,6 +35,8 @@ export const upsertBranchSchema = z.object({
   address: optionalText(300).nullable(),
   phone: optionalText(40).nullable(),
   isActive: z.boolean().optional(),
+  // nav round N4 item 4: the branch discount limit, 0..100 with at most 2 decimals; null removes it (limit 0), absent = unchanged
+  maxDiscountPct: z.string().trim().regex(/^\d{1,3}(\.\d{1,2})?$/).refine((v) => Number(v) <= 100, { message: "invalid" }).nullable().optional(),
 });
 export type UpsertBranchInput = z.infer<typeof upsertBranchSchema>;
 
@@ -97,6 +99,19 @@ export const approveTerminalSchema = z.object({
 });
 export type ApproveTerminalInput = z.infer<typeof approveTerminalSchema>;
 
+// terminal_register: the device (a random fingerprint made per attempt in the browser, kept only until the answer is known), its branch and an optional
+// name (the RPC names it by its code when empty). The RPC checks pos.use at that branch.
+export const registerTerminalSchema = z.object({
+  companyId: z.uuid(),
+  branchId: z.uuid(),
+  fingerprint: text(200),
+  name: z.string().trim().max(80).default(""),
+});
+export type RegisterTerminalInput = z.infer<typeof registerTerminalSchema>;
+
+export const findTerminalSchema = z.object({ companyId: z.uuid(), fingerprint: text(200) });
+export type FindTerminalInput = z.infer<typeof findTerminalSchema>;
+
 export const loginSchema = z.object({
   email: z.email().max(254),
   password: z.string().min(1).max(200),
@@ -137,3 +152,42 @@ export type AdminSuspendInput = z.infer<typeof adminSuspendSchema>;
 
 export const revokeTerminalSchema = approveTerminalSchema;
 export type RevokeTerminalInput = ApproveTerminalInput;
+
+/**
+ * company_update_settings for the company settings page (nav round N4 item 5): one section's key at a time, each REPLACING the stored value
+ * whole (null removes it: back to the defaults). The server validates every rule (lengths, placeholders, scale bounds); these are shapes.
+ */
+export const companySettingsSchema = z.object({
+  companyId: z.uuid(),
+  settings: z.object({
+    whatsapp_template: z.partialRecord(z.enum(["invoice", "sales_return", "customer_receipt", "statement", "reminder"]), z.string().max(1200)).nullable().optional(),
+    scale_barcode: z.object({
+      prefixes: z.array(z.string().max(4)).max(20).optional(),
+      item_code_length: z.number().int().optional(),
+      value_kind: z.enum(["weight", "price"]).optional(),
+      decimals: z.number().int().optional(),
+    }).strict().nullable().optional(),
+    receipt: z.object({ width: z.union([z.literal(58), z.literal(80)]).optional(), footer: z.string().max(400).optional() }).strict().nullable().optional(),
+  }).strict().refine((v) => Object.keys(v).length === 1, { message: "invalid" }),
+});
+export type CompanySettingsInput = z.infer<typeof companySettingsSchema>;
+
+/** pos_quick_buttons_set (nav round N4 item 6): a branch's whole ordered list; the server checks items, units, labels and the maximum. */
+export const quickButtonsSchema = z.object({
+  companyId: z.uuid(),
+  branchId: z.uuid(),
+  buttons: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid().optional(), label: z.string().trim().min(1).max(60).optional() })).max(40),
+});
+export type QuickButtonsInput = z.infer<typeof quickButtonsSchema>;
+
+// ------------------------------------------------------------------ nav round N4 item 7 (migrations 20270113000007-10, 13)
+/** member_change_pin: the current approval PIN and a new one (null = clear the PIN). */
+export const changePinSchema = z.object({
+  companyId: z.uuid(),
+  currentPin: z.string().regex(/^[0-9]{4,6}$/),
+  newPin: z.string().regex(/^[0-9]{4,6}$/).nullable(),
+});
+export type ChangePinInput = z.infer<typeof changePinSchema>;
+/** member_clear_pin / member_invite_reissue / member_invite_cancel / member_reactivate: one member. */
+export const memberRefSchema = z.object({ companyId: z.uuid(), memberId: z.uuid() });
+export type MemberRefInput = z.infer<typeof memberRefSchema>;

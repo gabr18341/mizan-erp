@@ -4,12 +4,14 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import type { ActionResult } from "@/lib/actions/result";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { applyOpeningAction, openingStateAction, undoOpeningAction, validateOpeningAction } from "../actions";
 import { keyOfSent, sentKeys } from "./line-index";
@@ -54,13 +56,15 @@ export type OpeningPhase =
  * batch, in order, showing «الدفعة 2 من 5». An interrupted import resumes («تابع الاستيراد») with the same import id, so
  * nothing is posted twice. The owner can undo the whole opening of the year («تراجع عن الأرصدة الافتتاحية»).
  */
-export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [], isOwner = false, hasOpening = false, previousIncomplete = null,
+export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [], controlFeeds = {}, isOwner = false, hasOpening = false, previousIncomplete = null,
   batchSize, preview }: {
   companyId: string;
   /** Codes the RPC refuses as opening rows (3213, 3214, 1155): flagged before sending; the RPC still decides. */
   blockedCodes?: string[];
   /** Control accounts (accounts.is_control): refused as a row with their own message; the server stays the authority. */
   controlCodes?: string[];
+  /** Which screen feeds each control account by code (review M9): its fix link is the only one offered. */
+  controlFeeds?: Record<string, "stock" | "customers" | "suppliers">;
   isOwner?: boolean;
   /** The current year already has posted opening entries (the undo is offered to the owner). */
   hasOpening?: boolean;
@@ -217,6 +221,15 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
     if (out.applied > from - 1) router.refresh();
   }
 
+  // the control accounts the refused rows name, and the screens that feed them (the sent rows, 1-based as the errors)
+  const sentNow = rows.filter(isSent);
+  const controlKinds = [...new Set(rowErrors.filter((e) => e.code === "control_account")
+    .map((e): "stock" | "customers" | "suppliers" | "unknown" => controlFeeds[sentNow[e.row - 1]?.accountCode.trim() ?? ""] ?? "unknown"))];
+  // a liability control account (suppliers or another payable): its opening has no screen in this release (T005 adds the suppliers'),
+  // so it gets a sentence that says so instead of a dead link (N4a re-review N4)
+  const suppliersControl = controlKinds.includes("suppliers");
+  const controlFixes = controlKinds
+    .flatMap((k) => (k === "stock" ? ["stockOpening" as const] : k === "customers" ? ["customers" as const] : k === "unknown" ? ["stockOpening" as const, "customers" as const] : []));
   const errText = (e: RowError) => (e.code === "control_account" ? t("controlAccount") : tf.has(e.code) ? tf(e.code) : tf("invalid"));
   const update = (key: number, patch: Partial<Row>) => { edited(); setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r))); };
   const uiRow = (sentRow: number) => {
@@ -241,11 +254,14 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
     : cause ? t(`stoppedBecause.${cause}`)
     : phase.kind === "stopped" ? failText(phase.failure) : failText(failure)
     ?? (failure && !failure.ok && failure.code === "NETWORK" ? message({ ok: false, code: "UNKNOWN" }) : null);
+  // the refusal that sentence says, for its fix (a closed January: the owner reopens it; nav N3)
+  const shown = cause ? undefined : phase.kind === "stopped" ? phase.failure : failure;
+  const serverRefusal = shown && !shown.ok && shown.code !== "NETWORK" ? (shown as ActionResult<unknown>) : null;
 
   return (
     <div className="mz-stack mz-stack--lg">
       <p className="mz-body">{t("intro")}</p>
-      {serverError ? <Banner tone="error">{serverError}</Banner> : null}
+      {serverError ? <Banner tone="error" action={<FixLink refusal={serverRefusal} />}>{serverError}</Banner> : null}
       {prevBlock ? (
         <Banner tone="error" action={isOwner ? (
           <Button variant="danger" disabled={busy} onClick={() => void openUndo()}>{t("undo")}</Button>
@@ -305,12 +321,14 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
       ) : null}
       {locked ? <Banner tone="info"><span data-testid="opening-locked">{t(phase.kind === "stopped" && phase.nextBatch === 1 ? "lockedHintFirst" : "lockedHint")}</span></Banner> : null}
       {rowErrors.length ? (
-        <Banner tone="error">
+        // C36 (nav N3, N4): a stock control account's balance comes from the opening stock screen, the customers' from each customer's page
+        <Banner tone="error" action={controlFixes.length > 0 ? <>{controlFixes.map((id) => <FixLink key={id} fix={{ id }} />)}</> : undefined}>
           <ul className="mz-list" style={{ gap: 0 }}>
             {rowErrors.map((e, i) => (
               <li key={i} style={{ padding: 0, border: 0 }}>{t("rowError", { n: uiRow(e.row), message: errText(e) })}</li>
             ))}
           </ul>
+          {suppliersControl ? <p className="mz-body">{t("controlSuppliers")}</p> : null}
         </Banner>
       ) : null}
 
@@ -440,12 +458,12 @@ function UndoDialog({ companyId, open, previousYear, onClose, onDone }: {
       {open ? (
         <form onSubmit={onSubmit} className="mz-stack">
           {refusal ? (
-            <Banner tone="error">
+            <Banner tone="error" action={refusal.kind === "yearClosed" ? undefined : <FixLink fix={{ id: "reopen" }} />}>
               <span data-testid="opening-undo-refused">
                 {refusal.kind === "yearClosed" ? t("undoYearClosed", { year: refusal.year }) : t("undoPeriodClosed", { year: refusal.year })}
               </span>
             </Banner>
-          ) : undo.error ? <Banner tone="error">{undo.error}</Banner> : null}
+          ) : undo.error ? <Banner tone="error" action={<FixLink refusal={undo.refusal} />}>{undo.error}</Banner> : null}
           <Banner tone="warn">{previousYear ? t("undoWarningPrevious", { year: previousYear }) : t("undoWarning")}</Banner>
           <Field as="textarea" label={t("undoReason")} name="reason" required maxLength={500} hint={t("undoHint")}
             error={undo.fields.reason} />

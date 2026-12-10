@@ -1,5 +1,6 @@
 "use client";
 
+import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -42,7 +43,7 @@ export function CategoriesManager({ companyId, categories, canManage, preview }:
       {toggle.error || preview?.error ? <Banner tone="error">{toggle.error ?? preview?.error}</Banner> : null}
       {canManage ? <div><Button variant="primary" onClick={() => { setNotice(null); setEditing({ mode: "add", parentId: null }); }}>{t("add")}</Button></div> : null}
       <Card>
-        {rows.length === 0 ? <p className="mz-body">{t("empty")}</p> : (
+        {rows.length === 0 ? <>{/* D9 (nav N3): who adds them, for a member who reads only */}<p className="mz-body">{t("empty")}</p>{canManage ? null : <Text variant="meta">{t("whoAdds")}</Text>}</> : (
           <div>
             {rows.map(({ cat, depth }) => (
               <div key={cat.id} className={`mz-tree-row${cat.isActive ? "" : " is-inactive"}`}>

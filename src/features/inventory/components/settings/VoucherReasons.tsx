@@ -70,7 +70,7 @@ export function VoucherReasons({ companyId, reasons, accounts, canManage, previe
           <Text>{t("intro")}</Text>
           {!canManage ? <Text variant="meta">{t("readOnly")}</Text> : null}
           <LiveStatus>{status}</LiveStatus>
-          <ErrorAlert error={rowError} />
+          <ErrorAlert error={rowError} refusal={row.offline ? null : row.refused} />
         </Stack>
       </Card>
       {(["issue", "receipt"] as const).map((dir) => {
@@ -156,7 +156,7 @@ function ReasonDialog({ companyId, editing, accounts, onClose, onSaved, preview 
   }
 
   return (
-    <FormDialog open={editing !== null} title={row ? t("editTitle") : t(editing?.kind === "new" && editing.direction === "receipt" ? "addTitleReceipt" : "addTitleIssue")} onClose={onClose} onSubmit={onSubmit} pending={form.pending} error={error} submitLabel={c("save")} cancelLabel={c("cancel")}>
+    <FormDialog open={editing !== null} title={row ? t("editTitle") : t(editing?.kind === "new" && editing.direction === "receipt" ? "addTitleReceipt" : "addTitleIssue")} onClose={onClose} onSubmit={onSubmit} pending={form.pending} error={error} refusal={result ?? form.refusal} submitLabel={c("save")} cancelLabel={c("cancel")}>
       {row ? <Text variant="meta">{t("directionFixed")}</Text> : null}
       <TextInput label={t("nameAr")} value={nameAr} onChange={(ev) => setNameAr(ev.target.value)} maxLength={80} required error={fields.nameAr} />
       <CodeInput label={t("nameEn")} value={nameEn} onChange={(ev) => setNameEn(ev.target.value)} maxLength={80} error={fields.nameEn} />

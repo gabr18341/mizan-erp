@@ -182,6 +182,15 @@ export const taxSchema = z.object({
 });
 export type TaxInput = z.infer<typeof taxSchema>;
 
+/** account_mapping_set (nav round N4 item 2): a system key, its account, and a branch (null = the company default). */
+export const mappingSchema = z.object({
+  companyId: z.uuid(),
+  key: z.string().regex(/^[a-z_]{1,40}$/),
+  accountId: z.uuid(),
+  branchId: z.uuid().nullable(),
+});
+export type MappingInput = z.infer<typeof mappingSchema>;
+
 // ------------------------------------------------------------------ opening balances
 
 export const openingRowSchema = z.object({

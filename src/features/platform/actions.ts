@@ -7,6 +7,7 @@ import { RECOVERY_COOKIE, RECOVERY_COOKIE_PATH } from "@/lib/actions/auth-recove
 import { fail, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
+import type { TerminalRow } from "@/types/platform";
 import { platformService } from "./service";
 import {
   acceptInviteSchema,
@@ -15,12 +16,18 @@ import {
   adminSuspendSchema,
   approveTerminalSchema,
   createCompanySchema,
+  findTerminalSchema,
   inviteMemberSchema,
+  registerTerminalSchema,
   revokeTerminalSchema,
   setPinSchema,
   clearPosPinSchema,
   suspendMemberSchema,
   updateMemberSchema,
+  changePinSchema,
+  companySettingsSchema,
+  memberRefSchema,
+  quickButtonsSchema,
   upsertBranchSchema,
   upsertWarehouseSchema,
 } from "./schemas";
@@ -112,4 +119,53 @@ export async function adminSuspendAction(input: z.input<typeof adminSuspendSchem
 
 export async function revokeTerminalAction(input: z.input<typeof revokeTerminalSchema>) {
   return run(revokeTerminalSchema, input, platformService.revokeTerminal);
+}
+
+/** This device asks to become a POS terminal (terminal_register: pos.use at the branch; it starts pending until approved). */
+export async function registerTerminalAction(input: z.input<typeof registerTerminalSchema>) {
+  return run(registerTerminalSchema, input, platformService.registerTerminal);
+}
+
+/** The terminal a lost registration answer created (looked up by the attempt's fingerprint under RLS), or null. */
+export async function findTerminalAction(input: z.input<typeof findTerminalSchema>): Promise<ActionResult<TerminalRow | null>> {
+  const parsed = findTerminalSchema.safeParse(input);
+  if (!parsed.success) return validationFailed(parsed.error);
+  if (!(await platformService.currentUserId())) return fail("NOT_AUTHENTICATED");
+  return platformService.findTerminal(parsed.data);
+}
+
+/** A section of the company settings page (company_update_settings; the owner: settings.manage is checked by the RPC). */
+export async function updateCompanySettingsAction(input: z.input<typeof companySettingsSchema>) {
+  return run(companySettingsSchema, input, platformService.updateCompanySettings);
+}
+
+/** «احفظ الأزرار» of a branch's POS quick buttons (pos_quick_buttons_set; terminals.manage at the branch is checked by the RPC). */
+export async function setQuickButtonsAction(input: z.input<typeof quickButtonsSchema>) {
+  return run(quickButtonsSchema, input, platformService.setQuickButtons);
+}
+
+// ------------------------------------------------------------------ nav round N4 item 7 (the N5 contracts)
+/** Change one's own approval PIN with the current one (member_change_pin); newPin null clears it. A wrong current PIN is an ok answer {ok:false}. */
+export async function changePinAction(input: z.input<typeof changePinSchema>) {
+  return run(changePinSchema, input, platformService.changePin);
+}
+/** «امسح رمز الموافقات» of another member (member_clear_pin, members.manage). */
+export async function clearPinAction(input: z.input<typeof memberRefSchema>) {
+  return run(memberRefSchema, input, platformService.clearPin);
+}
+/** «أعد إصدار الدعوة»: a new 7-day link; the old one stops working (member_invite_reissue). */
+export async function reissueInviteAction(input: z.input<typeof memberRefSchema>) {
+  return run(memberRefSchema, input, platformService.reissueInvite);
+}
+/** «ألغِ الدعوة» (member_invite_cancel). */
+export async function cancelInviteAction(input: z.input<typeof memberRefSchema>) {
+  return run(memberRefSchema, input, platformService.cancelInvite);
+}
+/** «أعد تفعيل العضو» (member_reactivate). */
+export async function reactivateMemberAction(input: z.input<typeof memberRefSchema>) {
+  return run(memberRefSchema, input, platformService.reactivateMember);
+}
+/** «أعد تفعيل الجهاز»: a revoked terminal back to active (terminal_reinstate, terminals.manage). */
+export async function reinstateTerminalAction(input: z.input<typeof revokeTerminalSchema>) {
+  return run(revokeTerminalSchema, input, platformService.reinstateTerminal);
 }

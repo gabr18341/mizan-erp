@@ -36,7 +36,24 @@ export type ReceiptData = {
   printedAt: string;
   labels: ReceiptLabels;
   lang: "ar" | "en";
+  /** the company's receipt footer (settings `receipt.footer`, already cleaned by receiptFooter): printed in place of the default thanks line */
+  footer?: string | null;
 };
+
+/** The longest footer the server keeps (company_update_settings: receipt.footer 1..300 characters). */
+export const RECEIPT_FOOTER_MAX = 300;
+
+/**
+ * The footer text of the setting `receipt` ({width?, footer?}) as plain text for the print: line breaks kept, control characters and
+ * bidi overrides dropped (the server refuses them; a cached value is not trusted), trimmed, capped at the server's 300 characters.
+ * null when there is none (the default thanks line prints).
+ */
+export function receiptFooter(setting: unknown): string | null {
+  const raw = setting && typeof setting === "object" ? (setting as { footer?: unknown }).footer : null;
+  if (typeof raw !== "string") return null;
+  const text = Array.from(raw.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g, "").trim()).slice(0, RECEIPT_FOOTER_MAX).join("").trim();
+  return text === "" ? null : text;
+}
 
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -94,13 +111,13 @@ tr.item td { padding-top: 1.2mm; font-weight: 600; }
 tr.grand td { font-size: ${font + 3}px; font-weight: 700; padding-top: 1mm; }
 .qr { margin: 3mm auto 0; width: ${widthMm === 58 ? 28 : 34}mm; text-align: center; }
 .qr svg { width: 100%; height: auto; display: block; }
-.end { margin-top: 2mm; }
+.end { margin-top: 2mm; white-space: pre-line; }
 </style></head><body>
 <h1>${e(d.company)}</h1><p>${e(d.branch.name)}</p>${branch}
 <table class="meta">${row(e(L.invoice), e(inv.number))}${row(e(L.date), e(d.printedAt))}${row(e(L.cashier), e(d.cashier))}${d.customer ? row(e(L.customer), e(d.customer)) : ""}</table>
 <div class="sep"></div><table>${lines}</table>
 <div class="sep"></div><table>${totals}</table>
 <div class="sep"></div><table>${pays}</table>
-${qr}<p class="end">${e(L.thanks)}</p>
+${qr}<p class="end">${e(d.footer?.trim() || L.thanks)}</p>
 </body></html>`;
 }

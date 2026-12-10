@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { WithReturn } from "@/components/ReturnBanner";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { CountDocView } from "@/features/inventory/components/stock/views-counts";
@@ -23,5 +24,5 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     // R46: the differences the post will make, read again every time the review opens
     doc.status === "submitted" ? stockService.countPreview(companyId, doc.id) : Promise.resolve(undefined),
   ]);
-  return <CountDocView ctx={loaded.ctx} doc={doc} names={names} categories={categories} expectation={expectation} />;
+  return <WithReturn companyId={companyId} sp={sp}><CountDocView ctx={loaded.ctx} doc={doc} names={names} categories={categories} expectation={expectation} /></WithReturn>;
 }

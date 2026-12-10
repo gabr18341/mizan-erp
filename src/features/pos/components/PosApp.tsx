@@ -10,11 +10,13 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Form } from "@/components/ui/Form";
 import { Link } from "@/components/ui/Link";
-import { Select, TextInput } from "@/components/ui/inputs";
+import { TextInput } from "@/components/ui/inputs";
+import { Row } from "@/components/ui/layout";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader, Text } from "@/components/ui/text";
 import { createPinGuard } from "@/pos/pin";
-import { getMeta } from "@/pos/local-repository";
+import { terminalCompanyKey } from "@/pos/device-terminals";
+import { cashierKey } from "@/pos/hand-over";
 import { markAutoReload, mayAutoReload } from "@/pos/reload-guard";
 import { isTillPage } from "@/pos/sw-cache-rule";
 import { createTerminal } from "@/pos/terminal";
@@ -23,10 +25,16 @@ import type { LocalUser } from "@/pos/types";
 import { syncPosBatchAction } from "../actions";
 import { useMemberLabel } from "./member-label";
 import { PosTill } from "./PosTill";
+import { signOutOfTill } from "./till-sign-out";
+import { tillSend } from "./till-transport";
+import { ParkedMovements } from "./PosParked";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const companyKey = (terminalId: string) => `mizan-pos-company:${terminalId}`;
-const cashierKey = (terminalId: string) => `mizan-pos-cashier:${terminalId}`;
+// the device's memory of its terminal, shared with the «نقطة البيع» page that registers the device (one mechanism)
+const companyKey = terminalCompanyKey;
+
+/** The till of another terminal of the company (a full load: its own page, state and service worker scope). */
+const oldTill = (terminalId: string, companyId: string) => `/pos/${encodeURIComponent(terminalId)}?company=${encodeURIComponent(companyId)}`;
 
 /** The company of a terminal: from the link (?company=) the first time, then remembered on the device (an offline reload). */
 function resolveCompany(terminalId: string): string | null {
@@ -63,13 +71,23 @@ export function PosApp({ terminalId }: { terminalId: string }) {
   const [setup] = useState(() => {
     const companyId = UUID.test(terminalId) ? resolveCompany(terminalId) : null;
     const terminal = companyId
-      ? createTerminal({ companyId, terminalId, send: (batch) => syncPosBatchAction({ companyId, terminalId, batch }) })
+      ? createTerminal({ companyId, terminalId, send: tillSend(companyId, terminalId, syncPosBatchAction) })
       : null;
     return { companyId, terminal };
   });
   const { companyId, terminal } = setup;
   const [status, setStatus] = useState<TerminalStatus | null>(() => terminal?.status() ?? null);
-  const [cashier, setCashier] = useState<string | null>(() => window.sessionStorage.getItem(cashierKey(terminalId)));
+  const [unlocked, setUnlocked] = useState<string | null>(() => window.sessionStorage.getItem(cashierKey(terminalId)));
+  // O41: the till sells only as the member signed in on the device (status.me). A till unlocked for anyone else (a cashier signed in by PIN
+  // on a build before O41, or an account that changed since) is locked again: the lock screen re-unlocks only the signed-in member
+  const me = status?.me;
+  const stale = unlocked !== null && me !== undefined && unlocked !== me;
+  if (stale) setUnlocked(null); // adjusted while rendering: never unlocked again without the PIN, even if `me` comes back to them
+  const cashier = !stale && me !== undefined ? unlocked : null;
+  useEffect(() => {
+    const kept = window.sessionStorage.getItem(cashierKey(terminalId));
+    if (kept !== null && me !== undefined && kept !== me) window.sessionStorage.removeItem(cashierKey(terminalId));
+  }, [me, terminalId]);
 
   // a member removed or deactivated since they signed in on the till (the refreshed member list no longer has them): back to the lock
   const version = status?.dataVersion ?? 0;
@@ -78,7 +96,7 @@ export function PosApp({ terminalId }: { terminalId: string }) {
     void terminal.db.users.get(cashier).then((u) => {
       if (!u?.pos_pin_hash) {
         window.sessionStorage.removeItem(cashierKey(terminalId));
-        setCashier(null);
+        setUnlocked(null);
       }
     });
   }, [terminal, cashier, version, terminalId]);
@@ -102,16 +120,25 @@ export function PosApp({ terminalId }: { terminalId: string }) {
     };
   }, [terminal]);
 
-  const signIn = (memberId: string | null) => {
-    if (memberId) window.sessionStorage.setItem(cashierKey(terminalId), memberId);
-    else window.sessionStorage.removeItem(cashierKey(terminalId));
-    setCashier(memberId);
+  /** the lock's «اخرج لتدخل بحساب آخر» opens the till on the hand-over itself, after the cashier's own PIN (round 1, D1) */
+  const [handOverFirst, setHandOverFirst] = useState(false);
+  const unlock = (memberId: string, handOver = false) => {
+    window.sessionStorage.setItem(cashierKey(terminalId), memberId);
+    setHandOverFirst(handOver);
+    setUnlocked(memberId);
   };
+  const signOut = () => (terminal ? signOutOfTill(terminalId, terminal.db) : Promise.resolve(false));
 
   let body;
   if (companyId === null || !terminal) {
-    body = <Centered title={t("unknownTerminal")}><Alert tone="error">{t("unknownTerminalHint")}</Alert></Centered>;
-  } else if (!status || status.phase === "loading") {
+    // the device is not known (no link opened here yet): the way in is «نقطة البيع» in the app, which registers or opens the device
+    body = (
+      <Centered title={t("unknownTerminal")}>
+        <Alert tone="error">{t("unknownTerminalHint")}</Alert>
+        <Link tap href="/">{t("backToApp")}</Link>
+      </Centered>
+    );
+  } else if (!status || status.phase === "loading" || (status.phase === "ready" && status.me === undefined)) {
     body = <Centered title={t("loading")} />;
   } else if (status.phase === "needs_online") {
     body = <Centered title={t("needsOnline")}><Alert tone="warning">{t("needsOnlineHint")}</Alert></Centered>;
@@ -119,29 +146,73 @@ export function PosApp({ terminalId }: { terminalId: string }) {
     body = (
       <Centered title={t("cannotOpen")}>
         <Alert tone="error">{t.has(`openErrors.${status.error}`) ? t(`openErrors.${status.error}`) : t("openErrors.other")}</Alert>
+        {/* not approved yet, or revoked: the app's «نقطة البيع» page shows this device's state, who approves it, and the approve button
+            for them (the till cannot know the member's permissions before its first load); «حدّث» once it is approved (C5, nav N3) */}
+        {status.error === "TERMINAL_NOT_ACTIVE" ? (
+          <>
+            <Link tap href={`/${companyId}/pos`}>{t("openDevicePage")}</Link>
+            <Button onClick={() => window.location.reload()}>{t("refreshNow")}</Button>
+          </>
+        ) : null}
+        {/* the device's database still holds another terminal's unsent documents (nav N3): which, how many, and its address */}
+        {status.switchRefused ? (
+          <>
+            <Text>{status.switchRefused.terminal.code
+              ? t("switch.named", { count: status.switchRefused.unsent, name: status.switchRefused.terminal.name ?? "", code: status.switchRefused.terminal.code })
+              : t("switch.unnamed", { count: status.switchRefused.unsent })}</Text>
+            {/* a full load: the till of that terminal is its own page (its own state, service worker scope) */}
+            <Button variant="primary" onClick={() => window.location.assign(oldTill(status.switchRefused!.terminal.id, companyId))}>
+              {t("switch.openOld")}
+            </Button>
+          </>
+        ) : null}
+        {status.error === "TERMINAL_SWITCHED" ? <Button onClick={() => window.location.reload()}>{t("refreshNow")}</Button> : null}
       </Centered>
     );
+  } else if (status.identity === "unconfirmed") {
+    // round 1, D3: no name, no unlock, no sale until the server has named the account signed in (or, offline, the browser's marker vouches
+    // that the cached account's session is still this browser's)
+    body = (
+      <Centered title={status.online ? t("identity.checking") : t("identity.offlineTitle")}>
+        <Alert tone={status.online ? "info" : "warning"}>{status.online ? t("identity.checkingHint") : t("identity.offlineHint")}</Alert>
+        {status.online ? <Button onClick={() => void terminal.refresh()}>{t("identity.retry")}</Button> : null}
+      </Centered>
+    );
+  } else if (status.foreign) {
+    body = <ForeignQueue terminal={terminal} status={status} companyId={companyId} onSignOut={signOut} />;
+  } else if (status.foreignShift) {
+    body = <ForeignShift terminal={terminal} status={status} companyId={companyId} onSignOut={signOut} />;
   } else if (!cashier) {
-    body = <CashierLock terminal={terminal} companyId={companyId} version={status.dataVersion} onSignIn={signIn} />;
+    body = <CashierLock terminal={terminal} status={status} companyId={companyId} me={status.me ?? null} version={status.dataVersion} onUnlock={unlock} onSignOut={signOut} />;
   } else {
-    body = <PosTill terminal={terminal} status={status} cashierMemberId={cashier} onSignOut={() => signIn(null)} />;
+    body = <PosTill terminal={terminal} status={status} cashierMemberId={cashier} onSignOut={signOut} startWithHandOver={handOverFirst} />;
   }
 
   return (
     <SerwistProvider swUrl="/serwist/sw.js" options={{ scope: "/pos/" }} reloadOnOnline={false} cacheOnNavigation={false}>
-      {status?.blocked ? <BlockedBanner code={status.blocked} /> : null}
+      {status?.blocked ? <BlockedBanner code={status.blocked} companyId={companyId} /> : null}
+      {/* the device was another terminal before (review N3 m-7): what that terminal left behind */}
+      {status?.switched && (status.switched.heldCleared > 0 || status.switched.shiftOpen) ? (
+        <Banner tone="info">
+          {[status.switched.shiftOpen ? t("switch.shiftOpen", { code: status.switched.from.code ?? "—" }) : null,
+            status.switched.heldCleared > 0 ? t("switch.heldCleared", { count: status.switched.heldCleared }) : null].filter(Boolean).join(" ")}
+        </Banner>
+      ) : null}
       {body}
     </SerwistProvider>
   );
 }
 
 /** Why selling stopped (the server's answer), and that nothing sold is lost. */
-function BlockedBanner({ code }: { code: string }) {
+function BlockedBanner({ code, companyId }: { code: string; companyId: string | null }) {
   const t = useTranslations("pos");
   const why = t.has(`openErrors.${code}`) ? t(`openErrors.${code}`) : t("openErrors.other");
+  const action = code === "NOT_AUTHENTICATED"
+    ? <Link href={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`}>{t("signInAgain")}</Link>
+    // the device is no longer approved: its page in the app says who approves it (round 1, minor 8)
+    : code === "TERMINAL_NOT_ACTIVE" && companyId ? <Link href={`/${companyId}/pos`}>{t("openDevicePage")}</Link> : undefined;
   return (
-    <Banner tone="error" action={code === "NOT_AUTHENTICATED"
-      ? <Link href={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`}>{t("signInAgain")}</Link> : undefined}>
+    <Banner tone="error" action={action}>
       {`${t("blocked.title")}: ${why} ${t("blocked.kept")}`}
     </Banner>
   );
@@ -161,38 +232,39 @@ function Centered({ title, children }: { title: string; children?: ReactNode }) 
 }
 
 /**
- * Who sells on this device: a member of the cached list with a POS PIN, checked offline (5 wrong PINs lock that member 5 minutes).
- * The POS PIN is set by each member in their own settings in the app (round 1, I-3: never here, on a screen shared by everyone at
- * the till); this screen only says where, and picks a new PIN up with the next refresh.
+ * Opens the till for the member signed in on the device, and only them (owner decision O41): their POS PIN, checked offline (5 wrong PINs
+ * lock 5 minutes). There is no choice of another cashier: another cashier = the hand-over (close the shift, upload, sign out) and a
+ * sign-in with their own account. The POS PIN is set by each member in their own settings in the app (round 1, I-3: never here, on a
+ * screen shared by everyone at the till); this screen only says where, and picks a new PIN up with the next refresh.
  */
-function CashierLock({ terminal, companyId, version, onSignIn }: { terminal: Terminal; companyId: string; version: number; onSignIn: (memberId: string) => void }) {
+function CashierLock({ terminal, status, companyId, me, version, onUnlock, onSignOut }: {
+  terminal: Terminal; status: TerminalStatus; companyId: string; me: string | null; version: number;
+  onUnlock: (memberId: string, handOver?: boolean) => void; onSignOut: () => Promise<boolean>;
+}) {
   const t = useTranslations("pos");
-  const [users, setUsers] = useState<LocalUser[]>([]);
-  const [member, setMember] = useState("");
+  const [user, setUser] = useState<LocalUser | null>(null);
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  /** «اخرج لتدخل بحساب آخر»: the same PIN, then the till opens on the hand-over (close the shift, upload, sign out: D1) */
+  const [leaving, setLeaving] = useState(false);
   const guard = useMemo(() => createPinGuard({ db: terminal.db }), [terminal]);
   const label = useMemberLabel();
 
   useEffect(() => {
-    void (async () => {
-      const all = (await terminal.db.users.toArray()).filter((u) => u.pos_pin_hash && u.permissions.includes("pos.use"));
-      const me = await getMeta<string | null>(terminal.db, "me");
-      setUsers(all);
-      setMember((m) => (all.some((u) => u.member_id === m) ? m : (all.find((u) => u.user_id === me) ?? all[0])?.member_id ?? ""));
-    })();
-  }, [terminal, version]);
+    void (async () => setUser(me ? ((await terminal.db.users.get(me)) ?? null) : null))();
+  }, [terminal, me, version]);
+  const canUnlock = !!user?.pos_pin_hash && !!user.permissions.includes("pos.use");
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!member || !pin) return setError(t("lock.required"));
+    if (!user || !pin) return setError(t("lock.required"));
     setPending(true);
     try {
-      const locked = await guard.lockedUntil(member);
+      const locked = await guard.lockedUntil(user.member_id);
       if (locked) return setError(t("lock.locked", { minutes: Math.max(1, Math.ceil((locked - Date.now()) / 60_000)) }));
-      if (await guard.verify(member, pin)) onSignIn(member);
-      else setError((await guard.lockedUntil(member)) ? t("lock.locked", { minutes: 5 }) : t("lock.wrong"));
+      if (await guard.verify(user.member_id, pin)) onUnlock(user.member_id, leaving);
+      else setError((await guard.lockedUntil(user.member_id)) ? t("lock.locked", { minutes: 5 }) : t("lock.wrong"));
     } finally {
       setPin("");
       setPending(false);
@@ -201,21 +273,159 @@ function CashierLock({ terminal, companyId, version, onSignIn }: { terminal: Ter
 
   return (
     <Centered title={t("lock.title")}>
-      {users.length === 0 ? (
-        <Alert tone="warning">{t("lock.noUsers")}</Alert>
+      {!user ? (
+        <Alert tone="warning">{t("lock.unknownMe")}</Alert>
+      ) : !user.pos_pin_hash || !user.permissions.includes("pos.use") ? (
+        <Alert tone="warning">{t("lock.noPin", { name: label(user) })}</Alert>
       ) : (
         <Form onSubmit={submit}>
-          <Select label={t("lock.cashier")} value={member} onChange={(e) => setMember(e.target.value)}
-            options={users.map((u) => ({ value: u.member_id, label: label(u) }))} />
+          <Text>{leaving ? t("lock.leaveHint", { name: label(user) }) : t("lock.signedInAs", { name: label(user) })}</Text>
           <TextInput label={t("lock.pin")} type="password" inputMode="numeric" autoComplete="off" dir="ltr" value={pin}
             onChange={(e) => setPin(e.target.value)} error={error ?? undefined}
             data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" />
-          <Button type="submit" variant="primary" pending={pending}>{t("lock.start")}</Button>
+          <Button type="submit" variant="primary" pending={pending}>{leaving ? t("lock.leaveStart") : t("lock.start")}</Button>
         </Form>
       )}
       <Text variant="meta">{t("lock.whereToSet")}</Text>
       <Link href={`/${companyId}/settings/pos-pin`}>{t("lock.openSettings")}</Link>
       <Button variant="ghost" onClick={() => void terminal.refresh()}>{t("lock.refresh")}</Button>
+      <Text variant="meta">{t("lock.otherAccount")}</Text>
+      {canUnlock ? (
+        // D1: no exit that skips the hand-over: the cashier's own PIN, then close the shift, upload, sign out
+        leaving ? <Button variant="ghost" onClick={() => setLeaving(false)}>{t("lock.leaveCancel")}</Button>
+          : <Button onClick={() => { setError(null); setLeaving(true); }}>{t("lock.signOut")}</Button>
+      ) : (
+        // a member who cannot open the till has nothing of their own on it; still, never past a shift or an unsent document
+        <SignOutButton label={t("lock.signOut")} unsent={status.unsent} shiftOpen={status.shiftOpen} onSignOut={onSignOut} />
+      )}
+    </Centered>
+  );
+}
+
+/**
+ * Sign out from a screen where this member sells nothing (the lock, a foreign queue or shift): only when none of THIS member's documents
+ * waits (O41: signing out with unsent documents is not possible from the till; another member's are said by their own screen).
+ */
+function SignOutButton({ label, unsent, shiftOpen = false, onSignOut }: { label: string; unsent: number; shiftOpen?: boolean; onSignOut: () => Promise<boolean> }) {
+  const t = useTranslations("pos");
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (unsent > 0) return <Text variant="meta">{t("foreign.ownUnsent")}</Text>;
+  if (shiftOpen) return <Text variant="meta">{t("lock.shiftOpenNoExit")}</Text>;
+  return (
+    <>
+      {failed ? <Alert tone="error">{t("handOver.signOutFailed")}</Alert> : null}
+      <Button pending={pending} onClick={() => {
+        setPending(true);
+        void onSignOut().then((ok) => setFailed(!ok)).finally(() => setPending(false));
+      }}>{label}</Button>
+    </>
+  );
+}
+
+/** The display name of a member the device knows (else the generic "unknown cashier" text). */
+function useOwnerName(terminal: Terminal, memberId: string | null, version: number): string {
+  const t = useTranslations("pos");
+  const label = useMemberLabel();
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    void (async () => {
+      const u = memberId ? await terminal.db.users.get(memberId) : undefined;
+      setName(u ? label(u) : null);
+    })();
+  }, [terminal, memberId, version, label]);
+  return name ?? t("foreign.unknownOwner");
+}
+
+/**
+ * O41: the device holds unsent documents of another member than the one signed in (an expired session, then another account's sign-in;
+ * or a queue from before O41, written under PIN-switched cashiers). Only their owner's session uploads them, so nothing is sold here
+ * until then. A supervisor (pos.sync.resolve) may upload them for review instead: the server refuses them (CASHIER_NOT_UPLOADER), and
+ * they are discarded on the review board with a reason, the money entered as a back-office sale.
+ */
+function ForeignQueue({ terminal, status, companyId, onSignOut }: { terminal: Terminal; status: TerminalStatus; companyId: string; onSignOut: () => Promise<boolean> }) {
+  const t = useTranslations("pos");
+  const f = status.foreign!;
+  const name = useOwnerName(terminal, f.owner, status.dataVersion);
+  const [supervisor, setSupervisor] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  /** what the last «ارفعها للمراجعة» really did (round 1, I1 / D5): never "sent" unless the server answered for them */
+  const [result, setResult] = useState<string | null>(null);
+  useEffect(() => {
+    void (async () => {
+      const u = status.me ? await terminal.db.users.get(status.me) : undefined;
+      setSupervisor(!!u?.permissions.includes("pos.sync.resolve"));
+    })();
+  }, [terminal, status.me, status.dataVersion]);
+  async function upload() {
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await terminal.uploadForeign();
+      const lines: string[] = [];
+      if ("offline" in r && r.offline) lines.push(t("foreign.result.offline"));
+      else if ("notConfirmed" in r) lines.push(t("foreign.result.notConfirmed"));
+      else {
+        const run = r as { foreignSent?: number; foreignSkipped?: number; stale?: boolean; busy?: boolean; stopped?: string; stuck?: string };
+        lines.push(t("foreign.result.sent", { count: run.foreignSent ?? 0 }));
+        if ((run.foreignSkipped ?? 0) > 0) lines.push(t("foreign.result.skipped", { count: run.foreignSkipped ?? 0, name }));
+        if (run.stale) lines.push(t("foreign.result.stale"));
+        else if (run.busy) lines.push(t("foreign.result.busy"));
+        else if (run.stopped || run.stuck) lines.push(t("foreign.result.stopped"));
+      }
+      setResult(lines.join(" "));
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  }
+  return (
+    <Centered title={t("foreign.title")}>
+      <Alert tone="warning">{f.owner ? t("foreign.body", { count: f.count, name }) : t("foreign.bodyUnknown", { count: f.count })}</Alert>
+      <ParkedMovements terminal={terminal} status={status} />
+      {supervisor ? (
+        <>
+          <Text>{t("foreign.supervisor")}</Text>
+          {confirming ? (
+            <>
+              <Text>{t("foreign.confirm", { name })}</Text>
+              <Row>
+                <Button variant="primary" pending={busy || status.syncing} onClick={() => void upload()}>{t("foreign.uploadForReview")}</Button>
+                <Button onClick={() => setConfirming(false)} disabled={busy}>{t("cancel")}</Button>
+              </Row>
+            </>
+          ) : (
+            <Button disabled={busy || status.syncing} onClick={() => setConfirming(true)}>{t("foreign.uploadForReview")}</Button>
+          )}
+          {result ? <Alert tone="info">{result}</Alert> : null}
+          <Link href={`/${companyId}/sales/pos-review`} newTab>{t("openReview")}</Link>
+        </>
+      ) : <Text variant="meta">{t("foreign.whoCan")}</Text>}
+      <SignOutButton label={t("foreign.signOut")} unsent={status.unsent - f.count} onSignOut={onSignOut} />
+    </Centered>
+  );
+}
+
+/**
+ * O41: the shift open on the device is another member's (its cashier left it open and another account signed in). The signed-in member
+ * cannot sell in it nor close it on the device (the server refuses a close by anyone but its cashier there); its cashier closes it after
+ * signing in, or a branch supervisor closes it online from the shifts page, and the till learns that from the server.
+ */
+function ForeignShift({ terminal, status, companyId, onSignOut }: { terminal: Terminal; status: TerminalStatus; companyId: string; onSignOut: () => Promise<boolean> }) {
+  const t = useTranslations("pos");
+  const s = status.foreignShift!;
+  const name = useOwnerName(terminal, s.owner, status.dataVersion);
+  const time = new Date(s.openedAt).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" });
+  return (
+    <Centered title={t("foreignShift.title")}>
+      <Alert tone="warning">{t("foreignShift.body", { name, time })}</Alert>
+      <ParkedMovements terminal={terminal} status={status} />
+      <Row>
+        <Link href={`/${companyId}/sales/pos-shifts`} newTab>{t("foreignShift.openShifts")}</Link>
+        <Button onClick={() => void terminal.refresh()}>{t("foreignShift.refresh")}</Button>
+      </Row>
+      <SignOutButton label={t("foreign.signOut")} unsent={status.pending} onSignOut={onSignOut} />
     </Centered>
   );
 }

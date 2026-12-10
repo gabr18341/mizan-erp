@@ -1,5 +1,6 @@
 "use client";
 
+import type { ActionResult } from "@/lib/actions/result";
 import type { FormEvent, ReactNode } from "react";
 import { Alert, ErrorAlert } from "./Alert";
 import { Button } from "./Button";
@@ -21,8 +22,10 @@ export type DialogStall = { message: string; onStalled?: () => void; afterMs?: n
  * cannot be dismissed (header button, Cancel and Escape are off), so nobody walks away from a save in flight. With `stall`, a request
  * that has not answered after a minute is reported and the dialog can be closed (the submit stays busy).
  */
-export function FormDialog({ open, title, onClose, onSubmit, pending, error, submitLabel, cancelLabel, wide, stall, submitDisabled, children }: {
+export function FormDialog({ open, title, onClose, onSubmit, pending, error, refusal, submitLabel, cancelLabel, wide, stall, submitDisabled, children }: {
   open: boolean; title: string; onClose: () => void; onSubmit: (e: FormEvent<HTMLFormElement>) => void; pending?: boolean; error?: string | null;
+  /** the server's refusal the error says: its fix action (nav N3) */
+  refusal?: ActionResult<unknown> | null;
   submitLabel: string; cancelLabel: string; wide?: boolean; stall?: DialogStall;
   /** The form cannot be sent yet (nobody can approve): the submit button is off. */
   submitDisabled?: boolean; children: ReactNode;
@@ -33,7 +36,7 @@ export function FormDialog({ open, title, onClose, onSubmit, pending, error, sub
     <Dialog open={open} onClose={onClose} title={title} closeLabel={cancelLabel} wide={wide} dismissible={!locked}>
       <Form onSubmit={onSubmit}>
         {stalled && stall ? <Alert tone="warning">{stall.message}</Alert> : null}
-        <ErrorAlert error={error} />
+        <ErrorAlert error={error} refusal={refusal} />
         {children}
         <Row>
           <Button variant="primary" type="submit" pending={pending} disabled={submitDisabled}>{submitLabel}</Button>

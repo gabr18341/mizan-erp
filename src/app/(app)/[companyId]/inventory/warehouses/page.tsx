@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/text";
 import { WarehousesManager } from "@/features/platform/components/WarehousesManager";
 import { platformService } from "@/features/platform/service";
 import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
+import { ReturnBanner } from "@/components/ReturnBanner";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
@@ -28,6 +29,7 @@ async function Warehouses({ params, searchParams }: { params: Promise<{ companyI
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
+      <ReturnBanner companyId={companyId} searchParams={searchParams} />
       <WarehousesManager
         companyId={companyId} branches={shell.branches} warehouses={warehouses} canManage={shell.can.settings}
         current={current} defaultBranch={documentBranchId(current, shell.branches)}

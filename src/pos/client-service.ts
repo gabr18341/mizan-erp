@@ -2,25 +2,24 @@
 // and its number saved in one IndexedDB transaction, printed only after that), the offline credit check (Review Focus 3)
 // and the drawer (TRD 04 §6). No network here: every document goes to the outbox and the sync worker uploads it.
 //
-// Who may do what offline (fix wave 3, server ruling A): the server judges a device document with the MINIMUM of the rights of the
-// cashier (the member signed in by POS PIN, sent as cashier_member_id) and of the uploader (the account signed in to the app on this
-// device, bootstrap `me`). The device applies the same minimum from users[].permissions: both hold the right = clean; only the
-// cashier = allowed without another PIN, but the server reviews it; neither = a supervisor's POS PIN (a member who holds the right
-// and has a POS PIN), always reviewed. Every such sale is labelled "will be reviewed by the manager" (reviewFlags).
+// Who sells, and with whose rights (owner decision O41, nav N6 / N4b): the till sells only as the account signed in on the device (bootstrap
+// / delta `me`); every document carries that member as its cashier, and the server refuses a document whose cashier is not the member who
+// uploads it (CASHIER_NOT_UPLOADER). So the rights are that member's own: holds the right = clean; else a supervisor's POS PIN (a member
+// who holds the right and has a POS PIN), always reviewed ("will be reviewed by the manager", reviewFlags). Nothing is written while the
+// device still holds another member's unsent documents, or in another member's open shift.
 import Decimal from "decimal.js";
 import { roundMoney, roundToStep } from "@/lib/money";
 import { parseScaleBarcode, scaleConfigFromSettings } from "@/lib/pos/scale-barcode";
 import { ArithmeticError, computeInvoice, computeTax } from "./arithmetic";
 import type { ArithResult } from "./arithmetic";
 import { invoiceNumber, shareToken, uuidv7 } from "./ids";
-import { addOutbox, commitNumbered, getBlocked, getMeta, unreflectedCredit } from "./local-repository";
+import { addOutbox, commitNumbered, foreignQueue, getBlocked, getMeta, signedInMember, unreflectedCredit } from "./local-repository";
 import type { PosDb } from "./local-repository";
 import type {
   CashCounter,
   Dec,
   LocalItem,
   LocalShift,
-  LocalUser,
   PosCashMovementDoc,
   PosCommon,
   PosInvoice,
@@ -51,7 +50,13 @@ export type PosErrorCode =
   | "SHIFT_OPEN"
   | "NO_SHIFT"
   | "INVALID_AMOUNT"
-  | "NOT_FOUND";
+  | "NOT_FOUND"
+  /** the till's cashier is not the account signed in on the device (O41) */
+  | "NOT_SIGNED_IN"
+  /** the device still holds another member's unsent documents: only that member's session may upload them (O41) */
+  | "FOREIGN_QUEUE"
+  /** the shift open on the device is another member's (O41) */
+  | "SHIFT_FOREIGN";
 
 export class PosError extends Error {
   constructor(readonly code: PosErrorCode) {
@@ -86,7 +91,7 @@ export type CartLine = {
   scale_price: Dec | null;
   /** the device holds no price for this unit: the cashier must type one */
   needs_price: boolean;
-  /** a typed price the server will review (only the cashier, not the uploader, holds pos.price.override) */
+  /** a typed price the server will review (kept for held carts of an older build; O41: the cashier holds the right or may not type) */
   price_review: boolean;
   fraction: FractionRule;
 };
@@ -163,18 +168,22 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     return typeof step === "number" && Number.isFinite(step) ? step : null;
   }
 
-  async function uploader(): Promise<LocalUser | undefined> {
-    const me = await getMeta<string | null>(db, "me");
-    return me ? db.users.filter((u) => u.user_id === me).first() : undefined;
-  }
-
-  /** the rights of the cashier and of the uploader (the account signed in on this device); clean = both */
+  /** the cashier's own rights (O41: the cashier is the uploader, so there is no minimum of two members any more); clean = holds it */
   async function rights(perm: ServerPermission): Promise<{ cashier: boolean; clean: boolean }> {
     const c = await db.users.get(cashierMemberId);
-    const u = await uploader();
     const cashier = !!c && c.permissions.includes(perm);
-    const up = !!u && (u.member_id === cashierMemberId ? cashier : u.permissions.includes(perm));
-    return { cashier, clean: cashier && up };
+    return { cashier, clean: cashier };
+  }
+  // (clean === cashier: the branches that once reviewed "only the cashier holds it" were removed in N4b round 1)
+
+  /**
+   * O41: a document is written only as the member signed in on the device, and never behind another member's unsent documents (the
+   * upload of this session stops at them, so this member's documents would wait behind them for good).
+   */
+  async function assertSeller(): Promise<void> {
+    const me = await signedInMember(db);
+    if (me === null || me !== cashierMemberId) throw new PosError("NOT_SIGNED_IN");
+    if (await foreignQueue(db, me)) throw new PosError("FOREIGN_QUEUE");
   }
 
   /** a member who may approve on this device: not the cashier, holds the right and pos.use, and has an offline POS PIN */
@@ -382,8 +391,8 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     },
 
     /**
-     * The price of a line the device has no price for. It needs pos.price.override (S18, E3-M6): the cashier must hold it; when the
-     * uploader does not, the server reviews the line.
+     * The price of a line the device has no price for. It needs pos.price.override (S18, E3-M6): the cashier (O41: the uploader too)
+     * must hold it.
      */
     async setPrice(lineId: string, price: Dec): Promise<void> {
       const l = cart.lines.find((x) => x.id === lineId);
@@ -393,7 +402,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       if (!r.cashier) throw new PosError("PRICE_NOT_ALLOWED");
       l.unit_price = fix2(new Decimal(price));
       l.needs_price = false;
-      l.price_review = !r.clean;
+      l.price_review = false; // O41: the cashier who may type a price is the uploader (round 1, minor 3)
     },
 
     removeLine(lineId: string): void {
@@ -418,7 +427,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
 
     /**
      * A percentage off one line (lineId) or off the invoice (null). Judged as the server judges it (discountMeasure); above the branch
-     * limit it needs sales.discount.approve: clean when the cashier and the uploader hold it, reviewed when only the cashier does,
+     * limit it needs sales.discount.approve: clean when the cashier (O41: the uploader) holds it,
      * else an approver's POS PIN (the caller has checked it with pin.verify; reviewed).
      */
     async applyDiscount(lineId: string | null, pct: Dec, approval?: Approval): Promise<DiscountResult> {
@@ -453,10 +462,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
         delete cart.approvals.discount;
         return { ok: true, review: false };
       }
-      if (r.cashier) {
-        cart.approvals.discount = { by: cashierMemberId, pct: m.pct.toString(), review: true };
-        return { ok: true, review: true };
-      }
+      // O41 (round 1, minor 3): the cashier is the uploader, so "only the cashier holds it" no longer exists: holds it (clean) or a supervisor
       const had = cart.approvals.discount;
       if (!approval && had && had.by !== cashierMemberId && m.pct.lte(had.pct)) return { ok: true, review: true };
       if (!approval || !(await canApprove(approval.approverMemberId, "sales.discount.approve"))) return revert({ ok: false, reason: "APPROVAL_REQUIRED" });
@@ -487,7 +493,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     /** Parks the cart on the device (never uploaded) and starts an empty one. */
     async hold(): Promise<string> {
       const id = uuidv7(now().getTime());
-      await db.held.put({ id, saved_at: now().toISOString(), cart: structuredClone(cart) });
+      await db.held.put({ id, saved_at: now().toISOString(), cart: structuredClone(cart), member: cashierMemberId });
       cart = emptyCart();
       return id;
     },
@@ -496,6 +502,9 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       const h = await db.held.get(id);
       if (!h) throw new PosError("NOT_FOUND");
       cart = normalize(h.cart as Partial<Cart>);
+      // a cart parked by another member (or by an older build, which did not record who): its approvals were given to that member's sale
+      // and never carry over to this one (round 1, minor 2); checkout asks again
+      if (h.member !== cashierMemberId) cart.approvals = {};
       await db.held.delete(id);
     },
 
@@ -526,6 +535,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     async openShift(openingCash: Dec): Promise<PosShiftDoc> {
       if (!AMOUNT.test(openingCash)) throw new PosError("INVALID_AMOUNT");
       if (await getBlocked(db)) throw new PosError("BLOCKED");
+      await assertSeller();
       return db.transaction("rw", [db.shifts, db.outbox, db.meta], async () => {
         if (await openShift()) throw new PosError("SHIFT_OPEN");
         const at = now();
@@ -544,9 +554,11 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       if (!AMOUNT.test(amount) || new Decimal(amount).lte(0)) throw new PosError("INVALID_AMOUNT");
       const counters = (await getMeta<CashCounter[]>(db, "cashCounters")) ?? [];
       if (!counterAccountId || !counters.some((c) => c.account_id === counterAccountId)) throw new PosError("COUNTER_REQUIRED");
+      await assertSeller();
       return db.transaction("rw", [db.shifts, db.outbox, db.meta], async () => {
         const shift = await openShift();
         if (!shift) throw new PosError("NO_SHIFT");
+        if (shift.cashier_member_id !== cashierMemberId) throw new PosError("SHIFT_FOREIGN");
         const at = now();
         const doc: PosCashMovementDoc = {
           client_uuid: uuidv7(at.getTime()), shift_client_uuid: shift.client_uuid, kind, amount: fix2(new Decimal(amount)),
@@ -560,9 +572,11 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     /** The expected cash from the device's own documents (the server computes it again, TRD 04 §6), and the close. */
     async closeShift(counted: Dec): Promise<PosShiftCloseDoc & { difference: Dec }> {
       if (!AMOUNT.test(counted)) throw new PosError("INVALID_AMOUNT");
+      await assertSeller();
       return db.transaction("rw", [db.shifts, db.outbox, db.meta], async () => {
         const shift = await openShift();
         if (!shift) throw new PosError("NO_SHIFT");
+        if (shift.cashier_member_id !== cashierMemberId) throw new PosError("SHIFT_FOREIGN");
         let expected = new Decimal(shift.opening_cash);
         const rows = await db.outbox.toArray();
         for (const r of rows) {
@@ -591,6 +605,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     if (cart.lines.length === 0) throw new PosError("EMPTY_CART");
     const at = now();
     await assertCanSell(at);
+    await assertSeller();
     if (cart.lines.some((l) => l.needs_price)) throw new PosError("INVALID_AMOUNT");
     let t: ArithResult;
     try {
@@ -638,7 +653,6 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       const r = await rights("sales.discount.approve");
       const d = cart.approvals.discount;
       if (r.clean) delete cart.approvals.discount;
-      else if (r.cashier) cart.approvals.discount = { by: cashierMemberId, pct: dm.pct.toString(), review: true };
       else if (d && d.by !== cashierMemberId && dm.pct.lte(new Decimal(d.pct).plus("0.01")) && (await canApprove(d.by, "sales.discount.approve"))) approver = d.by;
       else throw new PosError("APPROVAL_REQUIRED");
     } else delete cart.approvals.discount;
@@ -651,7 +665,6 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
         const r = await rights("sales.credit.override");
         const a = cart.approvals.credit;
         if (r.clean) delete cart.approvals.credit;
-        else if (r.cashier) cart.approvals.credit = { by: cashierMemberId, customerId: cart.customerId, amount: fix2(credit), review: true };
         else if (a && a.customerId === cart.customerId && credit.lte(a.amount) && (approver === null || approver === a.by)
                  && (await canApprove(a.by, "sales.credit.override"))) approver = a.by;
         else {
@@ -665,6 +678,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     if (!terminal) throw new PosError("NOT_FOUND");
     const shift = await openShift();
     if (!shift) throw new PosError("NO_SHIFT");
+    if (shift.cashier_member_id !== cashierMemberId) throw new PosError("SHIFT_FOREIGN");
     const rateRow = rate ? await db.rates.get("USD") : undefined;
     const key = uuidv7(at.getTime());
     const snapshot = structuredClone(cart);

@@ -30,7 +30,7 @@ test.beforeAll(async () => {
   skipReason = dbSkipReason(await probeSupabase());
 });
 
-type World = { companyId: string; terminalId: string; owner: SupabaseClient; barcode: string; itemName: string };
+type World = { companyId: string; terminalId: string; owner: SupabaseClient; barcode: string; itemName: string; ownerEmail: string };
 
 const must = <T,>(r: { data: T; error: { message: string } | null }, what: string): T => {
   if (r.error) throw new Error(`${what}: ${r.error.message}`);
@@ -75,7 +75,7 @@ async function world(page: Page): Promise<World> {
   must(await owner.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: [{ warehouse_code: wh.code, item_code: code, unit: "حبة", qty: "100", unit_cost: "7350.25" }] }), "opening");
   const reg = must(await owner.rpc("terminal_register", { p_company_id: companyId, p_branch_id: wh.branch_id, p_name: "الكاشير 1", p_fingerprint: `fp-${stamp()}` }), "terminal_register") as { id: string };
   must(await owner.rpc("terminal_approve", { p_company_id: companyId, p_terminal_id: reg.id }), "terminal_approve");
-  return { companyId, terminalId: reg.id, owner, barcode, itemName };
+  return { companyId, terminalId: reg.id, owner, barcode, itemName, ownerEmail: email };
 }
 
 /** The owner invites a cashier of the main branch; the cashier signs up in a context of its own and sets their POS PIN in their settings. */
@@ -127,12 +127,14 @@ async function startSelling(page: Page, w: World) {
     bodies.push(readBody(r, page.context()));
   });
   await page.goto(`/pos/${w.terminalId}?company=${w.companyId}`);
-  await expect(page.getByRole("heading", { name: "من يبيع على هذا الجهاز؟" })).toBeVisible({ timeout: 30_000 });
+  // O41 (nav N4b): the till opens only for the account signed in on the device; there is no choice of another cashier
+  await expect(page.getByRole("heading", { name: "افتح شاشة البيع" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/الحساب المسجّل على هذا الجهاز:/)).toBeVisible();
+  await expect(page.getByLabel("الكاشير", { exact: true })).toHaveCount(0);
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15_000 }).toBe(true);
   // the lock screen only points to where a PIN is set; it sets none
   await expect(page.getByRole("button", { name: /اضبط رمز/ })).toHaveCount(0);
-  // the cashier list starts on the member signed in on this device (the cashier, not the owner)
   await page.getByLabel("رمز نقطة البيع (PIN)", { exact: true }).fill(CASHIER_PIN);
   await page.getByRole("button", { name: "ابدأ البيع" }).click();
   await page.getByLabel("النقدية الافتتاحية في الدرج").fill("10000");
@@ -214,6 +216,119 @@ test.describe("point of sale", () => {
     // no cost reached the cashier's device, on screen or in any response
     expect(await c.page.locator("body").innerText()).not.toMatch(COST_ON_SCREEN);
     expect(await responses()).not.toMatch(COST_DATA);
+  });
+
+  test("O41: hand over = close the shift, upload, sign out; offline it waits (nav N4b)", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    const c = await cashier(page, browser, w);
+    await startSelling(c.page, w);
+    // no «تبديل الكاشير» any more: the one way out is the hand-over
+    await expect(c.page.getByRole("button", { name: "تبديل الكاشير" })).toHaveCount(0);
+    await c.context.setOffline(true);
+    await sellOne(c.page, w);
+    await c.page.getByRole("button", { name: "سلّم الوردية / خروج" }).click();
+    const dlg = c.page.getByRole("dialog", { name: "تسليم الوردية والخروج" });
+    await expect(dlg.getByText(/التسليم يحتاج اتصالاً بالإنترنت/)).toBeVisible({ timeout: 15_000 });
+    await expect(dlg.getByRole("button", { name: "اخرج" })).toHaveCount(0);
+    await dlg.getByRole("button", { name: "ارجع إلى البيع" }).first().click();
+    await c.context.setOffline(false);
+    await c.page.getByRole("button", { name: "سلّم الوردية / خروج" }).click();
+    // first the shift: count the drawer, close, the Z report, then back to the hand-over
+    await dlg.getByRole("button", { name: "أقفل الوردية" }).click();
+    const close = c.page.getByRole("dialog", { name: "إقفال الوردية" });
+    await close.getByLabel("النقدية المعدودة في الدرج").fill("15000");
+    await close.getByRole("button", { name: "أقفل الوردية" }).click();
+    await c.page.getByRole("button", { name: "تم" }).first().click();
+    // then the upload, then «اخرج» once nothing is left
+    await expect(dlg.getByText("أُقفلت الوردية ورُفعت كل المبيعات. يمكنك الخروج الآن.")).toBeVisible({ timeout: 60_000 });
+    await dlg.getByRole("button", { name: "اخرج" }).click();
+    await expect(c.page).toHaveURL(new RegExp(`/login\\?next=${encodeURIComponent(`/pos/${w.terminalId}`)}`), { timeout: 20_000 });
+    const shifts = must(await w.owner.from("pos_shifts").select("status").eq("terminal_id", w.terminalId), "shifts") as { status: string }[];
+    expect(shifts.map((x) => x.status)).toEqual(["closed"]);
+    await c.context.close();
+  });
+
+  test("O41 round 1: A sells offline, hands over, B signs in on the same browser: A's sales post under A before B sells", async ({ page, browser }) => {
+    test.setTimeout(300_000);
+    const w = await world(page);
+    const c = await cashier(page, browser, w);
+    await startSelling(c.page, w);
+    await c.context.setOffline(true);
+    await sellOne(c.page, w);
+    await sellOne(c.page, w);
+    await c.context.setOffline(false);
+    // the hand-over (D1): close the shift, upload, sign out
+    await c.page.getByRole("button", { name: "سلّم الوردية / خروج" }).click();
+    const dlg = c.page.getByRole("dialog", { name: "تسليم الوردية والخروج" });
+    await dlg.getByRole("button", { name: "أقفل الوردية" }).click();
+    const close = c.page.getByRole("dialog", { name: "إقفال الوردية" });
+    await close.getByLabel("النقدية المعدودة في الدرج").fill("20000");
+    await close.getByRole("button", { name: "أقفل الوردية" }).click();
+    await c.page.getByRole("button", { name: "تم" }).first().click();
+    await expect(dlg.getByText("أُقفلت الوردية ورُفعت كل المبيعات. يمكنك الخروج الآن.")).toBeVisible({ timeout: 60_000 });
+    await dlg.getByRole("button", { name: "اخرج" }).click();
+    await expect(c.page).toHaveURL(/\/login\?next=/, { timeout: 20_000 });
+    // A's documents are on the server, under A, before B does anything
+    const cashierMember = must(await w.owner.from("company_members").select("id").eq("company_id", w.companyId).eq("role", "cashier").single(), "member") as { id: string };
+    const sold = must(await w.owner.from("sales_invoices").select("cashier_member_id").eq("company_id", w.companyId).eq("terminal_id", w.terminalId), "invoices") as { cashier_member_id: string }[];
+    expect(sold).toHaveLength(2);
+    expect(new Set(sold.map((x) => x.cashier_member_id))).toEqual(new Set([cashierMember.id]));
+    const issues = must(await w.owner.from("sync_issues").select("id").eq("company_id", w.companyId), "issues") as unknown[];
+    expect(issues).toHaveLength(0);
+    // B (the owner) signs in on the same browser and is sent back to the till: it waits for the server to name B, never shows A
+    await c.page.getByLabel("البريد الإلكتروني").fill(w.ownerEmail);
+    await c.page.getByLabel("كلمة المرور").fill(PASSWORD);
+    await c.page.getByRole("button", { name: "ادخل" }).click();
+    await expect(c.page.getByRole("heading", { name: "افتح شاشة البيع" })).toBeVisible({ timeout: 30_000 });
+    await expect(c.page.getByText(/الحساب المسجّل على هذا الجهاز:/)).toBeVisible();
+    await c.page.getByLabel("رمز نقطة البيع (PIN)", { exact: true }).fill(OWNER_PIN);
+    await c.page.getByRole("button", { name: "ابدأ البيع" }).click();
+    await c.page.getByLabel("النقدية الافتتاحية في الدرج").fill("0");
+    await c.page.getByRole("button", { name: "افتح الوردية" }).click();
+    await sellOne(c.page, w);
+    await expect(c.page.getByText("متصل", { exact: true })).toBeVisible({ timeout: 30_000 });
+    const after = must(await w.owner.from("sales_invoices").select("cashier_member_id").eq("company_id", w.companyId).eq("terminal_id", w.terminalId), "invoices") as { cashier_member_id: string }[];
+    expect(after).toHaveLength(3);
+    expect(after.filter((x) => x.cashier_member_id === cashierMember.id)).toHaveLength(2);
+    await c.context.close();
+  });
+
+  test("O41 round 2: a refused shift open holds the queue: the hand-over offers no exit and says who resolves it", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    const c = await cashier(page, browser, w);
+    await startSelling(c.page, w);
+    await expect(c.page.getByText("متصل", { exact: true })).toBeVisible({ timeout: 30_000 });
+    // CI round 2: a device close of a shift a supervisor already closed online is answered «duplicate» by pos_sync (pos_doc_sync finds the
+    // shift closed on this terminal), never refused, so it cannot hold the queue. What the server does refuse is an open on a terminal that
+    // has an open shift (pos_shift_apply: terminal_id/shift_open): offline, the cashier closes the shift and opens the next one on the device;
+    // meanwhile the owner (a supervisor) closes the first shift online and opens one of his own on this terminal
+    await c.context.setOffline(true);
+    await c.page.getByRole("button", { name: "إقفال الوردية" }).click();
+    const close = c.page.getByRole("dialog", { name: "إقفال الوردية" });
+    await close.getByLabel("النقدية المعدودة في الدرج").fill("10000");
+    await close.getByRole("button", { name: "أقفل الوردية" }).click();
+    await c.page.getByRole("dialog", { name: "تقرير إقفال الوردية (Z)" }).getByRole("button", { name: "تم" }).last().click();
+    // the Z report, then the open-shift dialog (the shift is closed); its second button is the hand-over (round 2)
+    const reopen = c.page.getByRole("dialog", { name: "فتح وردية" });
+    await expect(reopen).toBeVisible();
+    // the form's second button (FormDialog's header close carries the same label, as every FormDialog's does): the original test's .last()
+    await expect(reopen.getByRole("button", { name: "سلّم الوردية / خروج" }).last()).toBeVisible();
+    await reopen.getByLabel("النقدية الافتتاحية في الدرج").fill("0");
+    await reopen.getByRole("button", { name: "افتح الوردية" }).click();
+    await expect(c.page.getByLabel(SCAN)).toBeFocused();
+    const shift = must(await w.owner.from("pos_shifts").select("id").eq("terminal_id", w.terminalId).eq("status", "open").single(), "shift") as { id: string };
+    must(await w.owner.rpc("pos_shift_close", { p_company_id: w.companyId, p_shift_id: shift.id, p_counted_cash: 10000 }), "online close");
+    must(await w.owner.rpc("pos_shift_open", { p_company_id: w.companyId, p_terminal_id: w.terminalId, p_opening_cash: 0 }), "online open");
+    await c.context.setOffline(false);
+    await c.page.getByRole("button", { name: "سلّم الوردية / خروج" }).click();
+    const dlg = c.page.getByRole("dialog", { name: "تسليم الوردية والخروج" });
+    await expect(dlg.getByText(/رفض الخادم فتح ورديتك أو إقفالها/)).toBeVisible({ timeout: 60_000 });
+    await expect(dlg.getByText(/رمز المشرف على هذا الجهاز لا يحلّ ذلك/)).toBeVisible();
+    await expect(dlg.getByRole("button", { name: "اخرج" })).toHaveCount(0);
+    await expect(dlg.getByRole("button", { name: "تحقق الآن" })).toBeVisible();
+    await c.context.close();
   });
 
   test("a discount above the branch limit asks for a manager's PIN", async ({ page, browser }) => {

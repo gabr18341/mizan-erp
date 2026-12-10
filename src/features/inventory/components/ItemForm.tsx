@@ -6,10 +6,12 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Amount } from "@/components/ui/Amount";
+import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
+import { carryReturn } from "@/lib/nav/carry-return";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { flattenTree } from "@/lib/inventory/category-tree";
 import type { CategoryRow, CostLabels, Currency, ItemDetail, PriceListRow, TaxOption, UnitRow } from "@/types/inventory";
@@ -125,7 +127,7 @@ export function ItemForm({
     const res = await form.submit(buildItemInput(companyId, f, original));
     if (res?.ok) {
       const id = (res.data as { id?: string } | null)?.id;
-      if (!editing && id) router.push(`/${companyId}/inventory/items/${id}?saved=1`);
+      if (!editing && id) router.push(carryReturn(`/${companyId}/inventory/items/${id}?saved=1`, window.location.search));
       else { setSaved(true); setReseed(true); router.refresh(); }
     }
   }
@@ -333,7 +335,7 @@ export function ItemForm({
           <div className="mz-stack">
             <h2 className="mz-h-feature">{t("sdgTitle")}</h2>
             <p className="mz-body">{detail!.isActive ? t("sdgIntro") : t("sdgInactive")}</p>
-            {sdg?.warnings.some((w) => w.code === "RATE_MISSING") ? <Banner tone="warn">{t("rateMissing")}</Banner> : null}
+            {sdg?.warnings.some((w) => w.code === "RATE_MISSING") ? <Banner tone="warn" action={<FixLink fix={{ id: "rate" }} />}>{t("rateMissing")}</Banner> : null}
             {sdg?.warnings.some((w) => w.code === "RATE_STALE") ? <Banner tone="warn">{t("rateStale")}</Banner> : null}
             {detail!.isActive ? <div className="mz-table-wrap">
               <table className="mz-table mz-table--dense">

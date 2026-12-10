@@ -1,8 +1,9 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useRouter } from "next/navigation";
-import { Suspense, lazy, useState } from "react";
+import { Suspense, lazy, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -17,7 +18,7 @@ import type { ApproverOption, Me } from "@/types/stock";
 import { cancelAdjustmentAction, postAdjustmentAction, reverseAdjustmentAction } from "../../actions";
 import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
 import { approvalRefusal, postPath, reversePath, writeOffContext } from "./stock-model";
-import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./DraftScope";
+import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./draft-scope-ctx";
 import { isolated } from "./stock-format";
 
 // loaded on first need with React.lazy, not next/dynamic: next/dynamic adds its own loader (and the server's async-storage shims) to
@@ -62,7 +63,9 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
   const [approval, setApproval] = useState<"post" | "reverse" | null>(preview?.approval ?? null);
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError, refusal] = useRefusalError();
+  /** the server's refusal behind the sentence run() returns (its fix action, nav N3) */
+  const lastRefusal = useRef<ActionResult<unknown> | null>(null);
   const [notice, setNotice] = useState<string | null>(preview?.stale ? ta("stale") : null);
   const [done, setDone] = useState<{ text: ReactNode; data?: unknown; warnings?: Warning[] } | null>(
     preview?.replayed ? { text: t("posted"), data: { replayed: true, warnings: null }, warnings: [] } : null,
@@ -74,7 +77,7 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
 
   /** Runs the post or the reversal; returns an error sentence for the dialog, or null. */
   async function run(kind: "post" | "reverse", token?: string): Promise<string | null> {
-    setPending(true); setError(null);
+    setPending(true); setError(null); lastRefusal.current = null;
     if (kind === "post") reportDateRefusal(null);
     try {
       const res = await (kind === "post" && preview?.failPost ? Promise.resolve(preview.failPost) : kind === "post"
@@ -93,6 +96,7 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
         // the post is judged on the draft's date: its refusals name the date, which the open editor marks too
         const e = docErrors(res, false, kind === "post" ? { dateEditable: true, lineItem: (n) => lineItems[n - 1] ?? "", today } : undefined);
         if (kind === "post") reportDateRefusal(e.fields.doc_date ?? null);
+        lastRefusal.current = res;
         return e.form;
       }
       (kind === "post" ? postIntent : reverseIntent).reset();
@@ -112,7 +116,7 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
     setPending(true); setError(null);
     try {
       const res = await cancelAdjustmentAction({ companyId, adjustmentId: doc.id, reason }).catch(() => undefined);
-      if (!res || !res.ok) { setError(docErrors(res, !res).form); return; }
+      if (!res || !res.ok) { setError(docErrors(res, !res).form, res); return; }
       setDialog(null); setDone({ text: t("cancelled") }); router.refresh();
     } finally {
       setPending(false);
@@ -141,21 +145,21 @@ export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me,
       {!done && reversible && canDraft ? (
         <Row><Button variant="danger" onClick={() => { setError(null); setDialog("reverse"); }}>{t("reverse")}</Button></Row>
       ) : null}
-      <ErrorAlert error={dialog || approval ? null : error} />
+      <ErrorAlert error={dialog || approval ? null : error} refusal={refusal} />
 
-      <ConfirmDialog open={dialog === "post"} title={t("postTitle")} onClose={() => setDialog(null)} onConfirm={() => void run("post").then(setError)}
-        confirmLabel={t("post")} cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}>
+      <ConfirmDialog open={dialog === "post"} title={t("postTitle")} onClose={() => setDialog(null)} onConfirm={() => void run("post").then((x) => setError(x, lastRefusal.current))}
+        confirmLabel={t("post")} cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}>
         <Text>{t("postConfirm", { warehouse })}</Text>
         {summary}
       </ConfirmDialog>
       <ConfirmDialog open={dialog === "reverse"} title={t("reverseTitle")} onClose={() => { setDialog(null); setReason(""); }}
-        onConfirm={() => { if (rev === "approval") { setDialog(null); setApproval("reverse"); } else void run("reverse").then(setError); }}
+        onConfirm={() => { if (rev === "approval") { setDialog(null); setApproval("reverse"); } else void run("reverse").then((x) => setError(x, lastRefusal.current)); }}
         confirmLabel={rev === "approval" ? t("askReverseApproval") : t("reverse")} cancelLabel={tc("back")} tone="danger" pending={pending} stall={{ message: ui.stalled }}
-        notices={<ErrorAlert error={error} />} reason={{ label: t("reverseReason"), value: reason, onChange: setReason, required: true }}>
+        notices={<ErrorAlert error={error} refusal={refusal} />} reason={{ label: t("reverseReason"), value: reason, onChange: setReason, required: true }}>
         <Text>{t("reverseConfirm", { warehouse })}</Text>
       </ConfirmDialog>
       <ConfirmDialog open={dialog === "cancel"} title={t("cancelTitle")} onClose={() => { setDialog(null); setReason(""); }} onConfirm={() => void cancel()}
-        confirmLabel={t("cancel")} cancelLabel={tc("back")} tone="danger" pending={pending} notices={<ErrorAlert error={error} />}
+        confirmLabel={t("cancel")} cancelLabel={tc("back")} tone="danger" pending={pending} notices={<ErrorAlert error={error} refusal={refusal} />}
         reason={{ label: t("cancelReason"), value: reason, onChange: setReason }}>
         <Text>{t("cancelConfirm")}</Text>
       </ConfirmDialog>

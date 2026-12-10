@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseAmountInput } from "@/lib/money";
+import { checkCustomerPhone } from "./customer-model";
 
 // Light UX-level validation shared by the forms and the Actions; the RPCs are the authority (TRD 08 §2). Amounts are typed text
 // (Arabic digits and separators accepted) and travel as ASCII decimal strings.
@@ -27,6 +28,7 @@ export const saleSchema = z.object({
   draftId: z.uuid().optional(),
   warehouseId: z.uuid(),
   customerId: z.uuid().optional(),
+  currency: z.enum(["SDG", "USD"]).optional(),
   notes: z.string().trim().max(400).optional(),
   discount: decimalText(2, true).optional(),
   expectedTotal: z.string().regex(/^\d{1,13}(\.\d{1,4})?$/).optional(),
@@ -74,7 +76,8 @@ export const returnSchema = z.object({
     /** the split of a line sold from several batches (qty in the line's unit, M-2) */
     batches: z.array(z.object({ batchId: z.uuid(), qty: decimalText(6) })).min(1).max(50).optional(),
   })).min(1).max(500),
-  refund: z.object({ method: z.enum(["cash", "bank", "credit"]), cashAccountId: z.uuid().optional(), amount: decimalText(4) }),
+  // the refund is paid in the invoice's currency: sales_return_post refuses a payment without one (payments/currency_invalid)
+  refund: z.object({ method: z.enum(["cash", "bank", "credit"]), cashAccountId: z.uuid().optional(), amount: decimalText(4), currency: z.enum(["SDG", "USD"]) }),
   notes: z.string().trim().max(400).optional(),
 });
 
@@ -83,9 +86,15 @@ export const receiptSchema = z.object({
   requestId: z.uuid(),
   customerId: z.uuid(),
   cashAccountId: z.uuid(),
-  amount: decimalText(4),
+  // to the cent in SDG and USD (N6 ruling: amount/invalid beyond 2 decimals)
+  amount: decimalText(2),
   /** «على الحساب»: the whole amount stays on the customer's account (allocations: []); absent = oldest invoices first */
   onAccount: z.boolean().optional(),
+  /** the debts the user named (N6): an invoice or a non-invoice debit each, in the debt's currency; the rest stays on account */
+  allocations: z.array(z.union([
+    z.object({ invoiceId: z.uuid(), amount: decimalText(2) }).strict(),
+    z.object({ debitId: z.uuid(), amount: decimalText(2) }).strict(),
+  ])).min(1).max(500).optional(),
   reference: z.string().trim().max(120).optional(),
   notes: z.string().trim().max(400).optional(),
 });
@@ -101,3 +110,56 @@ export const reminderSchema = z.object({ companyId: z.uuid(), customerId: z.uuid
 export const reportRangeSchema = z.object({ from: date.optional(), to: date.optional() });
 
 export { ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES } from "./attachment";
+
+/**
+ * customer_upsert from the customers screen and the sale form's quick add (nav round N1). `id` absent = a new customer. On an edit, a key
+ * that is absent is left as it is and null clears it (the RPC's own rule). The phone is checked and normalised here as on the form
+ * (checkCustomerPhone); the limit and terms are typed text.
+ */
+const nullableText = (max: number) => z.string().trim().max(max).transform((s) => (s === "" ? null : s)).nullable().optional();
+export const customerSchema = z.object({
+  companyId: z.uuid(),
+  id: z.uuid().optional(),
+  name: z.string().trim().min(1).max(200).optional(),
+  code: z.string().trim().max(30).regex(/^\S*$/).transform((s) => (s === "" ? null : s)).nullable().optional(),
+  phone: z.string().max(40).nullable().optional().transform((s, ctx) => {
+    if (s === undefined) return undefined;
+    const p = checkCustomerPhone(s);
+    if (p.kind === "invalid") {
+      ctx.addIssue({ code: "custom", message: "invalid" });
+      return z.NEVER;
+    }
+    return p.value;
+  }),
+  address: nullableText(500),
+  notes: nullableText(1000),
+  currency: z.enum(["SDG", "USD"]).optional(),
+  // at most 11 integer digits: the limit travels as a JSON number, exact up to 15 significant digits (review M9)
+  creditLimit: z.string().regex(/^\d{1,11}(\.\d{1,4})?$/).nullable().optional(),
+  paymentTermsDays: z.number().int().min(0).max(3650).nullable().optional(),
+  priceListId: z.uuid().nullable().optional(),
+  branchIds: z.array(z.uuid()).max(500).optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const customerIdSchema = z.object({ companyId: z.uuid(), customerId: z.uuid() });
+
+/** A signed decimal as typed (the server refuses a negative opening with credit_not_supported, O40: it must reach it). */
+const signedText = z.string().trim().min(1).max(40).transform((s, ctx) => {
+  const v = parseAmountInput(s);
+  if (v === null) { ctx.addIssue({ code: "custom", message: "invalid" }); return z.NEVER; }
+  return v;
+});
+
+/** customer_opening_set (nav round N4 item 1): amounts in the customer's currency; the server checks the rest. */
+export const customerOpeningSchema = z.object({
+  companyId: z.uuid(),
+  requestId: z.uuid(),
+  customerId: z.uuid(),
+  branchId: z.uuid().optional(),
+  lines: z.array(z.object({ amount: signedText, dueDate: date.optional(), reference: z.string().trim().min(1).max(60).optional() })).min(1).max(200),
+});
+
+export const customerOpeningUndoSchema = z.object({ companyId: z.uuid(), openingId: z.uuid(), reason: z.string().trim().min(1).max(400) });
+
+export const customerDebtsSchema = z.object({ companyId: z.uuid(), customerId: z.uuid() });

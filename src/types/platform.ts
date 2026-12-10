@@ -13,6 +13,8 @@ export type BranchRow = {
   address: string | null;
   phone: string | null;
   isActive: boolean;
+  /** settings.max_discount_pct: the largest discount (percent of the invoice) a cashier gives without approval at this branch; null = 0 */
+  maxDiscountPct?: string | null;
 };
 
 /** A normal warehouse (the transit warehouse is not listed: only transfers manage it). */
@@ -90,6 +92,8 @@ export type ShellPermissions = {
   posUse?: boolean;
   /** pos.sync.resolve: the POS sync-issue board «مراجعة نقطة البيع» (fix wave 6) */
   posSyncResolve?: boolean;
+  /** audit.view: the audit log «سجل التدقيق» (audit_log_list; nav N4b item 10) */
+  auditView?: boolean;
   /** sales.discount.approve / sales.credit.override / pos.price.override: closing a POS review of a discount / credit / typed price */
   discountApprove?: boolean;
   creditOverride?: boolean;
@@ -143,6 +147,15 @@ export type ShellPermissions = {
   receiptPost: boolean;
   returnPost: boolean;
   customersView: boolean;
+  /** sales.customers.manage: adds and edits customers, stops and reactivates them (nav round N1) */
+  customersManage?: boolean;
   /** sales.invoice.cancel: cancels an invoice, and the draft a refused sale left */
   salesCancel: boolean;
+};
+
+/** One POS quick button of a branch (pos_quick_buttons; nav round N4 item 6), with what the editor shows of its item. */
+export type QuickButton = {
+  itemId: string; itemUnitId: string | null; label: string | null; code: string; name: string; itemActive: boolean;
+  /** the item's units (to change the button's unit); empty when not readable */
+  units: { id: string; name: string }[];
 };

@@ -36,7 +36,7 @@
     "VALIDATION_FAILED": "Check the marked fields and fix them",
     "NOT_FOUND": "We could not find it — refresh the page and try again",
     "DOCUMENT_NOT_DRAFT": "This document is no longer a draft — refresh the page",
-    "PERIOD_CLOSED": "The period is closed — pick a date in an open period",
+    "PERIOD_CLOSED": "The period is closed — change the date to an open period, or the owner reopens the period",
     "UNBALANCED_ENTRY": "The entry does not balance — check the amounts",
     "CREDIT_LIMIT_EXCEEDED": "The customer is over the credit limit — collect first or ask for approval",
     "BATCH_REQUIRED": "Choose the batch before continuing",
@@ -128,6 +128,9 @@
       "max_terminals": "You have reached the POS terminal limit of your plan — revoke a device or contact Mizan to upgrade"
     },
     "inUse": {
+      "customer_debit": {
+        "has_settlements": "This cannot be cancelled or reversed: a receipt settles this debt by name. Cancel the receipt first, then try again."
+      },
       "system": "This is a system account the engine uses, so it cannot be deactivated — you can only rename it",
       "has_entries": "This account has entries, so it cannot be deactivated",
       "mapped": "This account is mapped to an automatic posting — change the mapping first",
@@ -177,7 +180,7 @@
       },
       "entry_date": {
         "invalid": "Invalid date — choose a valid date",
-        "period_closed": "January's period (start of the fiscal year) is closed — reopen it, then apply"
+        "period_closed": "January's period (start of the fiscal year) is closed — the owner reopens it, then apply"
       },
       "fiscal_year": {
         "no_fiscal_period": "There is no current fiscal year — check the periods page"
@@ -331,7 +334,8 @@
       "lines": {
         "too_many_lines": "More than {max} lines — split the document",
         "nothing_counted": "Nothing counted yet — record at least one quantity before sending",
-        "incomplete": "Confirm every line of the transfer on receipt"
+        "incomplete": "Confirm every line of the transfer on receipt",
+        "too_many": "More than {max} lines. Split them."
       },
       "warehouse_id": {
         "transit": "\"In transit\" is not a warehouse to choose — choose a normal warehouse"
@@ -384,12 +388,39 @@
         "no_fiscal_period": "There is no fiscal year for this date — pick a later date",
         "before_count": "\"{item}\": it was counted {named, select, yes {in warehouse {warehouse}} other {in this warehouse}} by count {count} on {date}, so a document dated that day or earlier is not accepted — {today, select, yes {date the document today ({next})} other {pick {next} or later}}",
         "before_opening": "\"{item}\": its opening balance {named, select, yes {in warehouse {warehouse}} other {in this warehouse}} is dated {date}, so a document dated before it is not accepted — pick {date} or later"
+      },
+      "customer_id": {
+        "already_opened": "This customer already has an opening balance. The owner undoes it first, then it is entered again.",
+        "cash_customer": "The cash customer has no opening balance. Choose a named customer."
+      },
+      "opening_id": {
+        "not_reversible": "Part of this opening balance was collected: cancel the receipt first, then undo the balance, then post the receipt again."
+      },
+      "pin": {
+        "already_set": "You already have an approval PIN. Change it with your current PIN.",
+        "not_set": "You have no approval PIN yet. Set one first."
+      },
+      "member_id": {
+        "not_invited": "This member is not an open invite.",
+        "not_suspended": "This member is not suspended."
+      },
+      "status": {
+        "pending": "The device is waiting for approval. Approve it instead of reinstating it."
+      },
+      "max_discount_pct": {
+        "invalid": "The discount limit is a number from 0 to 100 with at most two decimals."
+      },
+      "buttons": {
+        "too_many": "At most {max} buttons."
+      },
+      "item_id": {
+        "duplicate": "This item and unit appear twice."
       }
     },
     "voucher": {
       "noPost": "You do not have permission to post stock vouchers — ask the owner to grant it to your role",
       "costEdit": "This draft holds a cost typed by someone with the cost permission, so nobody else can edit it — ask them to edit it, or cancel the draft and start another",
-      "periodClosed": "The period of {date} is closed, so the voucher cannot be posted with this date — ask the accountant to open it, or change the voucher date in the draft and post again",
+      "periodClosed": "The period of {date} is closed, so the voucher cannot be posted with this date — change the voucher date in the draft to an open period and post again, or the owner reopens the period",
       "insufficientStock": "Not enough stock: {available} available, {requested} requested (in the base unit) — reduce the quantity or receive stock first",
       "insufficientStockItem": "“{item}”: not enough stock — {available} available, {requested} requested (in the base unit)",
       "expiredBatch": "This batch expired on {date} — choose another batch",
@@ -479,8 +510,8 @@
         }
       }
     },
-    "periodClosedOn": "The accounting period of {date} is closed — ask the accountant to open it, or pick another date",
-    "periodClosedDate": "The accounting period of {date} is closed — ask the accountant to open it",
+    "periodClosedOn": "The accounting period of {date} is closed — change the date to an open period, or the owner reopens the period",
+    "periodClosedDate": "The accounting period of {date} is closed — the owner reopens it",
     "dateClock": "Today's date is before the document's date — check the clock or time zone, then try again",
     "staleVersion": "The app was updated after you opened this page — reload the page, then try again."
   },
@@ -641,7 +672,8 @@
     "accounting": "Accounting",
     "expense": "I paid an expense",
     "inventory": "Inventory",
-    "sales": "Sales"
+    "sales": "Sales",
+    "pos": "Point of sale"
   },
   "banner": {
     "trial": "Free trial — {days, plural, =0 {ends today} one {ends in # day} other {ends in # days}}",
@@ -700,7 +732,8 @@
     "recentNumber": "Number",
     "recentParty": "Party",
     "recentAmount": "Amount",
-    "openPosReview": "Open the POS review"
+    "openPosReview": "Open the POS review",
+    "quickPos": "Point of sale"
   },
   "noPermission": {
     "title": "No permission",
@@ -759,8 +792,11 @@
         "code": "Code",
         "name": "Name",
         "phone": "Phone",
-        "status": "Status"
-      }
+        "status": "Status",
+        "maxDiscount": "Discount limit"
+      },
+      "maxDiscount": "Discount allowed without approval (%)",
+      "maxDiscountHint": "The largest invoice discount a seller or cashier at this branch gives without a manager's approval PIN; more needs an approval. Leave it blank so every discount needs one."
     },
     "members": {
       "title": "Users",
@@ -789,11 +825,65 @@
       "clearPosPin": "Clear POS PIN",
       "clearPosPinConfirm": "This member's POS PIN is cleared: they cannot sell or approve offline until they set a new one in their account. Sure?",
       "clearPosPinDone": "The POS PIN is cleared. The member sets a new one in their account.",
-      "clearPosPinNone": "This member had no POS PIN."
+      "clearPosPinNone": "This member had no POS PIN.",
+      "invitedHint": "(The invite link is shown once, when it is created. If it is lost, invite the same email again after the seven days have passed.)",
+      "edit": {
+        "action": "Edit",
+        "title": "Edit the role and branches of {who}",
+        "role": "Role",
+        "ownerOnlyHint": "Only an owner changes the owner role.",
+        "branchesHint": "Choose at least one branch, except for a role that works in all branches (owner, accountant, HR).",
+        "suspendedHint": "This member is suspended. Editing does not reactivate them.",
+        "saved": "The member's role and branches were saved.",
+        "errors": {
+          "lastOwner": "This is the company's last active owner, so the role cannot change. Make another member an owner first.",
+          "roleInvalid": "Choose a role from the list.",
+          "branchesRequired": "Choose at least one branch for this role.",
+          "branchesConflict": "Choose «All branches» or specific branches, not both.",
+          "branchesInvalid": "One of the chosen branches does not exist. Refresh the page and choose again.",
+          "ownerOnly": "Only an owner grants or removes the owner role.",
+          "INSUFFICIENT_PERMISSION": "You cannot manage users. Ask the owner.",
+          "NOT_FOUND": "This member was not found. Refresh the page.",
+          "SUBSCRIPTION_READ_ONLY": "The company's subscription has ended, so roles cannot change until it is renewed.",
+          "NOT_A_MEMBER": "Your account is not a member of this company.",
+          "NOT_AUTHENTICATED": "Your session has ended. Sign in and try again.",
+          "RATE_LIMITED": "Too many attempts. Wait a little and try again.",
+          "stale": "A newer version is available. Reload the page and try again.",
+          "network": "Could not reach the server. Try again.",
+          "other": "Could not save the change. Try again."
+        },
+        "selfDemoteWarning": "You are giving up your own owner role. After saving you lose its rights at once and cannot undo it yourself; only another owner can give it back.",
+        "selfDemoteConfirm": "Yes, give up the owner role"
+      },
+      "act": {
+        "expires": "The invite expires on {date}.",
+        "expired": "The invite has expired — re-issue or cancel it.",
+        "reissue": "Re-issue the invite",
+        "reissued": "A new invite link, valid for seven days, was issued; the old link no longer works. Send the new one below.",
+        "cancel": "Cancel the invite",
+        "cancelConfirm": "The invite is cancelled and its link stops working. Sure?",
+        "cancelled": "The invite was cancelled.",
+        "reactivate": "Reactivate the member",
+        "reactivated": "The member was reactivated; they sign in with their account as before.",
+        "clearPin": "Clear the approval PIN",
+        "clearPinConfirm": "This member's approval PIN is cleared, so they approve nothing until they set a new one from their account. Sure?",
+        "pinCleared": "The approval PIN was cleared. The member sets a new one on «My approval PIN».",
+        "pinNone": "This member had no approval PIN.",
+        "errors": {
+          "notInvited": "This is no longer an open invite — refresh the page.",
+          "notSuspended": "This member is not suspended — refresh the page.",
+          "self": "Do not clear your own PIN here — change it on the approval PIN page with your current PIN.",
+          "ownerOnly": "Only an owner may do this to an owner.",
+          "noPermission": "Members are managed by whoever holds the members permission (the owner).",
+          "notFound": "We could not find this member — refresh the page.",
+          "other": "The request could not be completed. Try again."
+        },
+        "reissueConfirm": "A new link is issued and the old one stops working at once. Sure?"
+      }
     },
     "terminals": {
       "title": "POS devices",
-      "empty": "No devices registered — they appear here when a cashier first signs in on a device",
+      "empty": "POS devices are the devices cashiers sell on in the shop. None is registered yet; a device is added in two steps:",
       "approve": "Approve",
       "approved": "Device approved",
       "columns": {
@@ -804,7 +894,38 @@
       },
       "revoke": "Revoke",
       "revokeConfirm": "Revoke this device? It cannot sell until it is registered again.",
-      "revoked": "Device revoked"
+      "revoked": "Device revoked",
+      "step1": "1. On the shop's device: the cashier opens «Point of sale» from the menu and registers the device.",
+      "step2": "2. Here: the owner or the branch manager approves it, and the cashier starts selling on it.",
+      "registerHere": "Register this device as a till",
+      "openHere": "Point of sale on this device",
+      "errors": {
+        "maxTerminals": "You reached your plan's limit of POS devices — revoke a device or contact Mizan to upgrade.",
+        "revoked": "This device is revoked and cannot be approved again. The cashier registers it again as a new device, then you approve it.",
+        "branchInactive": "This branch is stopped. Choose an active branch.",
+        "branchRequired": "Choose this device's branch.",
+        "nameTooLong": "The device name is longer than 80 characters. Shorten it.",
+        "duplicate": "This device was registered already but you cannot see its request. Ask the owner or the branch manager to check «POS devices».",
+        "BRANCH_OUT_OF_SCOPE": "This branch is outside your account's scope. Ask the owner.",
+        "INSUFFICIENT_PERMISSION": "You do not have this permission in this device's branch. Ask the owner or the branch manager.",
+        "NOT_FOUND": "This device was not found. Refresh the page.",
+        "RATE_LIMITED": "Many devices were registered in the last hour. Try again in an hour.",
+        "SUBSCRIPTION_READ_ONLY": "The company's subscription has ended, so devices cannot be registered or approved until it is renewed.",
+        "NOT_A_MEMBER": "Your account is not a member of this company.",
+        "NOT_AUTHENTICATED": "Your session has ended. Sign in and try again.",
+        "stale": "A newer version is available. Reload the page and try again.",
+        "network": "Could not reach the server. Check the internet and try again.",
+        "other": "Could not complete the request. Try again.",
+        "networkRegister": "The server's answer did not arrive. Press «Register this device» again: the device will not be registered twice.",
+        "duplicateCode": "Could not give the device a code now. Try again in a moment.",
+        "statusPending": "This device is waiting for approval — approve it instead.",
+        "reinstateBranchInactive": "The device's branch is stopped; reactivate the branch first on the branches page."
+      },
+      "thisDevice": "This device",
+      "otherDevice": "Runs on its own device «{name}». To move it to another device: revoke it, then register the new device from «Point of sale».",
+      "otherDeviceSeen": "Runs on its own device «{name}» (last online {at}). To move it to another device: revoke it, then register the new device from «Point of sale».",
+      "reinstate": "Reinstate the device",
+      "shifts": "Device shifts and Z reports"
     },
     "warehouses": {
       "title": "Warehouses"
@@ -940,7 +1061,237 @@
         "stale": "A newer version of the app is out. Reload the page and try again.",
         "network": "The server could not be reached. Try again.",
         "other": "The PIN could not be saved. Try again."
+      },
+      "returnBack": "Back to where you were",
+      "cancelBack": "Go back without saving"
+    },
+    "approvalPinDesc": "Your PIN to approve discounts, credit, write-offs and transfer shortages",
+    "approvalPin": {
+      "title": "My approval PIN",
+      "description": "A 4 to 6 digit code of your own, typed when a colleague asks you to approve a discount, a credit sale over the limit, a write-off or a transfer shortage. It is not your POS PIN, and the code itself is stored nowhere.",
+      "pin": "New approval PIN",
+      "confirm": "Type the PIN again",
+      "submit": "Save PIN",
+      "mismatch": "The two PINs do not match.",
+      "saved": "Approval PIN saved. Type it in the approval window when you are asked.",
+      "returnBack": "Back to where you were",
+      "cancelBack": "Go back without saving",
+      "errors": {
+        "invalid": "Type 4 to 6 digits.",
+        "same_as_pos_pin": "Your approval PIN cannot be your POS PIN. Choose another one.",
+        "RATE_LIMITED": "Too many attempts. Try again in an hour.",
+        "SUBSCRIPTION_READ_ONLY": "The company's subscription has ended, so the PIN cannot change until it is renewed.",
+        "NOT_A_MEMBER": "Your account is not a member of this company.",
+        "NOT_AUTHENTICATED": "Your session has ended. Sign in and try again.",
+        "stale": "A newer version is available. Reload the page and try again.",
+        "network": "Could not reach the server. Try again.",
+        "other": "Could not save the PIN. Try again.",
+        "already_set": "You already have an approval PIN — type your current PIN, then the new one, to change it.",
+        "not_set": "You have no approval PIN yet — set a new one.",
+        "wrongCurrent": "The current PIN is wrong.",
+        "locked": "Too many wrong attempts: try after {until}. Until then your approvals are refused too.",
+        "currentInvalid": "Type your current PIN (4 to 6 digits)."
+      },
+      "ownDeviceOnly": "Set your approval PIN only on your own device, and never leave your account signed in on a shared device: a new PIN replaces the old one without asking for the current one.",
+      "current": "Current PIN",
+      "currentHint": "Leave it empty if you have no PIN yet.",
+      "stateSet": "You have an approval PIN. Type your current PIN to change or remove it.",
+      "stateNone": "You have not set an approval PIN yet.",
+      "pinHintChange": "To remove your PIN, type the current one and press «Remove my PIN».",
+      "submitChange": "Change the PIN",
+      "clear": "Remove my PIN",
+      "changed": "Your approval PIN was changed. Type the new one in the approval dialog.",
+      "cleared": "Your approval PIN was removed. You cannot approve until you set a new one.",
+      "clearConfirm": "Yes, remove my PIN",
+      "clearWarning": "Once your PIN is removed your approvals are refused until you set a new one. Type your current PIN and press «Yes, remove my PIN»."
+    },
+    "companyDesc": "WhatsApp texts, scale labels and the receipt",
+    "company": {
+      "title": "Company settings",
+      "intro": "What you send your customers on WhatsApp, how scale labels are read, and the POS receipt.",
+      "saved": "Saved.",
+      "sample": {
+        "customer": "Ahmed Mohamed",
+        "total": "SDG 15,000",
+        "date": "2027-01-31"
+      },
+      "errors": {
+        "tooLong": "The text is too long — shorten it.",
+        "control": "The text has a hidden control or direction character — remove it (it may come from pasting).",
+        "placeholder": "The placeholder {bad} is not allowed here — use only the ones listed.",
+        "invalid": "Not a valid value — check it.",
+        "noLink": "This document's text must contain '{link}': it is the document's own link, and without it the customer gets words and no document. Add it where you want it.",
+        "noTotal": "A statement's text must contain '{total}': it is the customer's balance itself; without it the customer gets a greeting and no balance. Put it where you want."
+      },
+      "templates": {
+        "title": "WhatsApp messages",
+        "intro": "The text ready to send when you share a document with a customer. Write your own, or leave it empty for Mizan's.",
+        "kinds": {
+          "invoice": "Invoice",
+          "sales_return": "Return",
+          "customer_receipt": "Receipt",
+          "statement": "Statement",
+          "reminder": "Debt reminder"
+        },
+        "placeholders": "Allowed placeholders: {list}",
+        "preview": "The customer reads: {text}",
+        "emptyMeans": "An empty text means Mizan's text shown in the box.",
+        "save": "Save the messages"
+      },
+      "scale": {
+        "title": "Scale labels",
+        "intro": "The scale prints a 13-digit barcode: a prefix, the item code, then the weight or the price. Set its format here so the till reads it.",
+        "defaults": "Not set yet: the defaults shown are used.",
+        "prefixes": "Prefixes",
+        "prefixesHint": "Two digits each, separated by spaces (such as 20 21), up to 10.",
+        "itemCodeLength": "Digits of the item code (1–9)",
+        "valueKind": "The label carries",
+        "weight": "The weight",
+        "price": "The price",
+        "decimals": "Decimals",
+        "decimalsHint": "Leave blank: 3 for weight (kilograms), 2 for price.",
+        "test": "Test a label",
+        "testHint": "Paste the digits of a printed label to see how this format reads it.",
+        "testFormat": "Fix the fields above first.",
+        "testNo": "This is not a scale label of this format (the prefix, check digit or length does not match).",
+        "testWeight": "Item code {code}, weight {value} kg.",
+        "testPrice": "Item code {code}, price {value}.",
+        "save": "Save the label format",
+        "errors": {
+          "prefixes": "Enter 1 to 10 prefixes of two digits each, without repeats.",
+          "itemCodeLength": "A number from 1 to 9 that leaves room for the decimals.",
+          "decimals": "A whole number no larger than the digits left for the value."
+        }
+      },
+      "receipt": {
+        "title": "POS receipt",
+        "intro": "The thermal paper width and a line printed at the end of the receipt. A4 invoices print the invoice footer.",
+        "width": "Paper width",
+        "w80": "80 mm",
+        "w58": "58 mm",
+        "footer": "End of receipt (optional)",
+        "footerHint": "Up to 300 characters, such as «Thank you for your visit».",
+        "save": "Save the receipt"
       }
+    },
+    "quick": {
+      "title": "POS quick buttons",
+      "intro": "Items added to the sale with one tap on the cashier's screen, a list per branch (at most 30). Devices get them at their next refresh.",
+      "branch": "Branch",
+      "empty": "No quick buttons for this branch yet. Pick an item in the search below to add the first one.",
+      "button": "Button {n}: {name}",
+      "inactive": "stopped item: not shown on the device",
+      "unit": "Unit of button {n}",
+      "label": "Name of button {n} (optional)",
+      "up": "Move button {n} up",
+      "down": "Move button {n} down",
+      "remove": "Remove button {n}",
+      "add": "Add a button — search for an item",
+      "addHint": "{count} of {max} buttons. Search by name or code, or scan the barcode.",
+      "searching": "Searching…",
+      "noItem": "No item by that name or code",
+      "full": "You have {max} buttons — remove one to add another.",
+      "save": "Save the buttons",
+      "saved": "The buttons were saved. They show on the branch's devices at their next refresh.",
+      "cannotRead": "You cannot see the branches' buttons because you do not have the POS permission — the owner or the branch manager sets them.",
+      "errors": {
+        "invalid": "A value of this button is not valid.",
+        "seeLines": "Check the marked buttons below.",
+        "noPermission": "Quick buttons are set by whoever manages the branch's devices (the owner or the branch manager).",
+        "buttons": {
+          "too_many": "At most {max} buttons.",
+          "invalid": "The list is not valid — refresh the page."
+        },
+        "branch_id": {
+          "required": "Choose the branch.",
+          "not_found": "The branch no longer exists — refresh the page."
+        },
+        "item_id": {
+          "required": "Choose an item.",
+          "invalid": "Choose an item.",
+          "not_found": "The item no longer exists — remove the button.",
+          "inactive": "The item is stopped — remove the button or reactivate the item.",
+          "duplicate": "The same item and unit twice — remove one."
+        },
+        "item_unit_id": {
+          "invalid": "Choose one of the item's units.",
+          "not_found": "Choose one of the item's units."
+        },
+        "label": {
+          "invalid": "Up to 40 characters, without control or direction characters."
+        }
+      },
+      "defaultUnit": "The item's default unit",
+      "branchStopped": "stopped"
+    },
+    "auditDesc": "Who did what and when in the company.",
+    "audit": {
+      "title": "Audit log",
+      "intro": "Every operation saved, posted or cancelled in the company: who did it, when and on which document, newest first. This log is never edited or deleted.",
+      "empty": "No operation matches this search. Change the filters or widen the dates.",
+      "emptyPage": "No more operations. Go back to the first page.",
+      "system": "The system",
+      "failed": "Could not read the log. Try again.",
+      "badFilter": "The search was refused. Clear the filters and try again.",
+      "pages": "Log pages",
+      "first": "Newest",
+      "next": "Older",
+      "filter": {
+        "table": "Record type",
+        "action": "Operation",
+        "user": "Member",
+        "from": "From",
+        "to": "To",
+        "all": "All",
+        "everyone": "All members",
+        "apply": "Show",
+        "badDate": "Type the date as day/month/year.",
+        "ignored": "A filter that was not valid was ignored; the results are without it."
+      },
+      "col": {
+        "when": "Time",
+        "who": "Who",
+        "action": "Operation",
+        "table": "Type",
+        "document": "Document",
+        "changed": "What changed"
+      },
+      "actions": {
+        "insert": "Added",
+        "update": "Edited",
+        "delete": "Deleted",
+        "post": "Posted",
+        "cancel": "Cancelled",
+        "reverse": "Reversed",
+        "approve": "Approved",
+        "login": "Signed in"
+      },
+      "tables": {
+        "sales_invoices": "Sales invoices",
+        "sales_returns": "Sales returns",
+        "sales_quotes": "Quotes",
+        "vouchers": "Vouchers",
+        "journal_entries": "Journal entries",
+        "accounts": "Accounts",
+        "fiscal_years": "Fiscal years",
+        "fiscal_periods": "Fiscal periods",
+        "customers": "Customers",
+        "customer_openings": "Customer opening balances",
+        "items": "Items",
+        "price_lists": "Price lists",
+        "stock_transfers": "Stock transfers",
+        "stock_adjustments": "Stock adjustments and write-offs",
+        "stock_counts": "Stock counts",
+        "stock_vouchers": "Issue and receipt vouchers",
+        "stock_openings": "Opening stock",
+        "company_members": "Members",
+        "pos_terminals": "POS devices",
+        "pos_shifts": "POS shifts",
+        "pos_quick_buttons": "POS quick buttons",
+        "sync_issues": "POS review",
+        "import_jobs": "Imports"
+      },
+      "someMember": "A member"
     }
   },
   "admin": {
@@ -996,7 +1347,8 @@
     "updatedAt": "Last updated {when}",
     "stale": "The dollar rate has not been updated for more than 24 hours — update it now",
     "missing": "You have not entered the dollar rate yet — enter it now",
-    "updateNow": "Update now"
+    "updateNow": "Update now",
+    "enterNow": "Enter the rate"
   },
   "expense": {
     "eyebrow": "Expenses",
@@ -1035,7 +1387,7 @@
       "USD": "USD"
     },
     "requestConflict": "This expense may have been recorded by your previous attempt — check «Latest activity» before recording it again",
-    "periodClosed": "This month is closed in the books, so no expense can be recorded now — ask your accountant to reopen it"
+    "periodClosed": "This month is closed in the books, so no expense can be recorded now — the owner reopens it"
   },
   "accounting": {
     "eyebrow": "Accounting",
@@ -1057,7 +1409,9 @@
       "opening": "Opening balances",
       "openingDesc": "Balances at the start of the year",
       "reports": "Reports",
-      "reportsDesc": "Trial balance and financial statements"
+      "reportsDesc": "Trial balance and financial statements",
+      "mappings": "Account mapping",
+      "mappingsDesc": "The account each automatic operation posts to"
     },
     "type": {
       "asset": "Assets",
@@ -1121,7 +1475,8 @@
         "nature": "Normal balance",
         "actions": "Actions"
       },
-      "empty": "No accounts"
+      "empty": "No accounts",
+      "whoAdds": "Whoever has the chart of accounts permission (the owner or the accountant) adds accounts."
     },
     "journals": {
       "title": "Journal entries",
@@ -1215,7 +1570,10 @@
       "saved": "Cash box saved",
       "deactivate": "Deactivate",
       "activate": "Activate",
-      "empty": "No cash boxes yet"
+      "empty": "No cash boxes yet",
+      "returnHint": "After adding the box, go back to finish what you were doing.",
+      "returnBack": "Go back to where you were",
+      "whoAdds": "Whoever has the chart of accounts permission (the owner or the accountant) adds cash boxes."
     },
     "periods": {
       "title": "Fiscal periods",
@@ -1235,7 +1593,7 @@
       "closeYearConfirm": "Close the fiscal year? The profit moves to retained earnings and this cannot be undone.",
       "yearClosed": "Fiscal year closed",
       "closeYearHint": "Close every period first",
-      "empty": "No fiscal years"
+      "empty": "No financial years yet. The financial year and its months are created on their own with the company and with the first document of a new year. Refresh the page in a moment."
     },
     "taxes": {
       "title": "Taxes",
@@ -1251,7 +1609,8 @@
       "saved": "Tax saved",
       "empty": "No taxes defined",
       "yes": "Yes",
-      "no": "No"
+      "no": "No",
+      "whoAdds": "Whoever has the accounting settings permission (the owner or the accountant) adds taxes."
     },
     "opening": {
       "title": "Opening balances",
@@ -1303,11 +1662,12 @@
       "undonePrevious": "The unfinished {year} import was undone ({count, plural, one {# entry} other {# entries}}). You can now import this year's opening balances.",
       "undoneSecondNeeded": "This year still has opening balances applied: if they are a duplicate, press «Undo the opening balances» once more for this year.",
       "previousIncompleteMember": "The opening-balance import of {year} stopped before it finished ({applied, plural, one {# batch} other {# batches}} of {count} applied), so new opening balances cannot be entered until the owner undoes it. Ask the owner to undo it.",
-      "undoPeriodClosed": "January {year} is closed, so its opening entries cannot be reversed on their date — reopen January {year} on the fiscal periods page, then undo.",
+      "undoPeriodClosed": "January {year} is closed, so its opening entries cannot be reversed on their date — the owner reopens January {year} on the fiscal periods page, then undo.",
       "undoYearClosed": "The {year} financial year is closed for good, so its import cannot be undone here — contact support.",
       "undonePreviousOnly": "The unfinished {year} import was undone ({count, plural, one {# entry} other {# entries}}).",
       "undoneDiffers": "Note: the state changed after the dialog opened, so the {year} opening balances were reversed.",
-      "undoneAnotherRemains": "Another unfinished import of {year} still blocks new opening balances: press «Undo the opening balances» once more to undo it."
+      "undoneAnotherRemains": "Another unfinished import of {year} still blocks new opening balances: press «Undo the opening balances» once more to undo it.",
+      "controlSuppliers": "The suppliers' account (or another controlled payable) does not take its opening balance here, and the suppliers' opening screen is not there yet (it comes with purchases). Remove its line now and enter the rest; its balance is entered on that screen once it is available."
     },
     "openingWarning": "The opening balances account (3214) is not zero: {amount} {side} — review the opening balances",
     "openingWarningLink": "Opening balances",
@@ -1419,7 +1779,67 @@
       }
     },
     "interbranchWarning": "The inter-branch account (1155) is not zero for the company: {amount} {side} — review the branch reconciliation",
-    "interbranchWarningLink": "Branch reconciliation"
+    "interbranchWarningLink": "Branch reconciliation",
+    "mappings": {
+      "title": "Account mapping",
+      "intro": "Every automatic operation (sales, collections, stock, exchange differences…) posts to an account of the chart. Here you see the account linked to each operation and change it for the whole company or for one branch.",
+      "key": "Operation",
+      "companyAccount": "Company account",
+      "branchAccounts": "Branch-specific accounts",
+      "sameForBranches": "All branches use the company account",
+      "otherBranch": "Another branch",
+      "change": "Change the account",
+      "none": "Not linked",
+      "hiddenAccount": "An account you cannot see",
+      "empty": "The chart has no system accounts yet.",
+      "hint": "A change applies to future operations only; what was already recorded stays on its account.",
+      "dialogTitle": "Account of «{key}»",
+      "scope": "For whom?",
+      "scopeCompany": "The whole company (default)",
+      "scopeBranch": "Branch {name} only",
+      "account": "Account",
+      "chooseAccount": "Choose an account",
+      "currentAccount": "Current: {account}",
+      "saved": "The account of «{key}» was linked.",
+      "ownerOnly": "Only the owner may link the customers, suppliers and stock accounts.",
+      "who": {
+        "owner": "Only the owner changes it",
+        "cost": "Changed by those who see costs (the owner or the accountant)",
+        "fixed": "A fixed account the system uses"
+      },
+      "rule": {
+        "party": "A control account of its kind (an asset for customers and stock, a liability for suppliers), or an empty account with no entries, which becomes a control account.",
+        "cost": "An expense account (an asset for goods in transit) that is not a cash box and serves no other operation.",
+        "other": "An active leaf account that is not a control account."
+      },
+      "keys": {
+        "cash": "Cash (default box)",
+        "bank_default": "Default bank",
+        "ar": "Customers (receivables)",
+        "inventory": "Inventory",
+        "goods_in_transit": "Goods in transit",
+        "employee_advances": "Employee advances",
+        "tax_input": "Purchase tax",
+        "interbranch": "Inter-branch current account",
+        "ap": "Suppliers (payables)",
+        "tax_output": "Sales tax",
+        "salaries_payable": "Salaries payable",
+        "opening_balance": "Opening balances",
+        "retained_earnings": "Retained earnings",
+        "current_year_earnings": "Current year earnings",
+        "sales": "Sales",
+        "sales_returns": "Sales returns",
+        "sales_discount": "Sales discount",
+        "fx_gain": "Exchange gains",
+        "rounding": "Rounding differences",
+        "cash_over_short": "Cash over and short",
+        "cogs": "Cost of goods sold",
+        "inventory_loss": "Inventory losses (write-offs and shortages)",
+        "inventory_adjust": "Inventory adjustments",
+        "fx_loss": "Exchange losses",
+        "salaries_expense": "Salaries expense"
+      }
+    }
   },
   "inventoryCost": {
     "avgColumn": "Average cost",
@@ -1647,7 +2067,8 @@
       "restart": "Reactivate",
       "stopped": "Category deactivated",
       "restarted": "Category reactivated",
-      "saved": "Category saved"
+      "saved": "Category saved",
+      "whoAdds": "Whoever has the items permission (the owner) adds categories."
     },
     "units": {
       "eyebrow": "Inventory",
@@ -1669,7 +2090,8 @@
       "restarted": "Unit reactivated",
       "saved": "Unit saved",
       "allowsFractions": "Takes fractions",
-      "allowsFractionsHint": "Such as 1.5 kg or 0.25 L. Turn it off for units you count (piece, carton): they take whole numbers only. Weighed items always take 3 decimals in their own unit."
+      "allowsFractionsHint": "Such as 1.5 kg or 0.25 L. Turn it off for units you count (piece, carton): they take whole numbers only. Weighed items always take 3 decimals in their own unit.",
+      "whoAdds": "Whoever has the items permission (the owner) adds units."
     },
     "warehouses": {
       "eyebrow": "Inventory",
@@ -1918,7 +2340,9 @@
         "refusal": {
           "notAllowed": "This approver may not approve this document because they took part in it — choose another approver",
           "expired": "The approval expired (two minutes) or was used — ask for it again"
-        }
+        },
+        "approverSetsPin": "If {who} has not set an approval PIN yet or forgot it, they set it themselves from their account: Settings → My approval PIN.",
+        "approverGeneric": "the owner or the branch manager"
       },
       "transfers": {
         "eyebrow": "Inventory",
@@ -2414,6 +2838,10 @@
       "stay": "Stay on this page",
       "leave": "Leave without saving",
       "close": "Close this window"
+    },
+    "lazy": {
+      "failed": "This part could not be loaded. Check the connection. What you typed is kept.",
+      "retry": "Try again"
     }
   },
   "inventoryReports": {
@@ -2664,7 +3092,7 @@
     },
     "allocationsLabel": "Invoices it settled",
     "invoice": "Invoice",
-    "onAccount": "Not applied to an invoice: a credit on the account",
+    "onAccount": "Earlier balance / on account",
     "print": "Print or save as PDF",
     "issuedBy": "Issued with Mizan — accounting and point of sale",
     "notFoundTitle": "This link is not valid",
@@ -2672,13 +3100,20 @@
     "rateLimited": "This link was opened too many times in a short while — try again in a minute.",
     "failed": "The document cannot be shown right now — try again shortly.",
     "loading": "Opening the document…",
-    "collected": "Collected since"
+    "collected": "Collected since",
+    "debtsLabel": "Earlier debts it settled",
+    "debt": "Debt",
+    "debtKind": {
+      "opening_balance": "Opening balance",
+      "earlier_debt": "Earlier debt"
+    },
+    "onAccountLeft": "Left on the customer's account (in their favour)"
   },
   "pos": {
     "title": "Point of sale",
     "loading": "Preparing the point of sale…",
     "unknownTerminal": "This device is not known",
-    "unknownTerminalHint": "Open the point of sale from its link in settings once while online; it then works offline.",
+    "unknownTerminalHint": "The point-of-sale link has not been opened on this device yet. Go back to Mizan and open «Point of sale» from the menu while online: register or open the device there; it then works offline.",
     "needsOnline": "A connection is needed the first time",
     "needsOnlineHint": "The device needs to be online once to load items and prices, then it sells offline.",
     "cannotOpen": "The point of sale could not open",
@@ -2691,22 +3126,30 @@
       "SUBSCRIPTION_READ_ONLY": "The subscription has ended, so invoices are not uploaded until it is renewed.",
       "RATE_LIMITED": "Too many requests in a short time. Try again in a few minutes.",
       "VALIDATION_FAILED": "The point of sale link is not valid.",
-      "other": "Something went wrong. Try again."
+      "other": "Something went wrong. Try again.",
+      "TERMINAL_SWITCH_PENDING": "This device holds documents of another terminal that were never uploaded, so it does not open as a new terminal until they are.",
+      "TERMINAL_SWITCHED": "This device was opened as another terminal in another window, so selling stopped here. Continue in that window or open the point of sale again."
     },
     "lock": {
-      "title": "Who is selling on this device?",
-      "cashier": "Cashier",
+      "title": "Open the till",
       "pin": "POS PIN",
       "start": "Start selling",
-      "required": "Choose the cashier and type the PIN.",
+      "required": "Type your POS PIN.",
       "wrong": "The PIN is not right.",
       "locked": "Locked on this device after wrong PINs. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
-      "noUsers": "No member on this device has a POS PIN.",
       "whereToSet": "Each member sets their own POS PIN in their account in the app: «My POS PIN» in the menu (under Settings for those who manage the company). Then refresh the device data here while online.",
       "openSettings": "Open «My POS PIN»",
-      "refresh": "Refresh the device data"
+      "refresh": "Refresh the device data",
+      "signedInAs": "The account signed in on this device: {name}. Only this account sells here; type your POS PIN to open the till.",
+      "noPin": "Your account ({name}) has no POS PIN yet, so the till cannot open.",
+      "unknownMe": "The device does not know yet which account is signed in on it. Go online, then refresh the device data.",
+      "otherAccount": "For another cashier to sell: the current cashier hands over the shift (closes it and uploads the sales) and signs out; the other signs in with their own account (needs a connection).",
+      "signOut": "Hand over and sign out",
+      "leaveHint": "Handing over {name}'s shift: type your PIN; your shift is then closed and your sales uploaded before you sign out.",
+      "leaveStart": "Continue to the hand-over",
+      "leaveCancel": "Back",
+      "shiftOpenNoExit": "A shift is open on the device; no sign-out before it is closed."
     },
-    "switchCashier": "Switch cashier",
     "scan": "Scan a barcode or search for an item (F1)",
     "quick": "Quick items",
     "notFound": "No item with the code “{code}”.",
@@ -2815,12 +3258,13 @@
       "reason": "Reason",
       "counter": "Counter account",
       "counterPick": "Choose an account",
-      "counterNone": "No account is allowed for drawer movements on this device. Ask the accountant to set them, then refresh.",
+      "counterNone": "No accounts are allowed for drawer movements on this device. The accountant or the owner sets them in the chart of accounts (expense and cash box accounts); then refresh the data.",
       "kinds": {
         "expense": "Expense",
         "cash": "Cash box",
         "bank": "Bank"
-      }
+      },
+      "refresh": "Refresh the data"
     },
     "shift": {
       "openTitle": "Open a shift",
@@ -2880,7 +3324,10 @@
       "CREDIT_APPROVAL_REQUIRED": "The credit sale is over the customer's limit and needs a supervisor.",
       "PRICE_NOT_ALLOWED": "You may not type a price for an item without one. Ask a supervisor who may override prices.",
       "FRACTION_NOT_ALLOWED": "This unit takes no fractions (a weighed item: at most 3 decimals).",
-      "COUNTER_REQUIRED": "Choose the counter account of the drawer movement."
+      "COUNTER_REQUIRED": "Choose the counter account of the drawer movement.",
+      "NOT_SIGNED_IN": "This sale is not under the account signed in on the device. Open the till again with your PIN.",
+      "FOREIGN_QUEUE": "The device holds another cashier's sales that are not uploaded yet, so nothing is saved under your name until they are.",
+      "SHIFT_FOREIGN": "The shift open on the device is another cashier's. They or a branch supervisor close it before you sell."
     },
     "signInAgain": "Sign in again",
     "review": {
@@ -2943,12 +3390,15 @@
         "ZERO_COST": "Stock rose for an item that has no cost yet",
         "other": "An unknown reason.",
         "TOTAL_MISMATCH_POSTED": "Posted at the device's figures; its total differs from the server's because of the tax.",
-        "EXPIRED_BATCH_POSTED": "Posted from an expired batch (allowed by the company's settings)."
+        "EXPIRED_BATCH_POSTED": "Posted from an expired batch (allowed by the company's settings).",
+        "NEGATIVE_STOCK_SOLD": "A sale on the device took an item's stock below zero, which the company does not allow. The sale is recorded and a manager will review it (a count or a stock receipt).",
+        "CASHIER_NOT_UPLOADER": "This document names a cashier other than the account that uploaded it, so it was refused and not recorded. A manager discards it with a reason; any money taken is entered as a normal back-office sale."
       },
       "reviewed": "Reviewed by the manager",
       "outcome": {
         "reviewed": "Review approved.",
-        "attached": "Joined its shift automatically."
+        "attached": "Joined its shift automatically.",
+        "superseded": "Replaced by the cashier's own close of the same shift — not posted, nothing to do."
       }
     },
     "stuck": {
@@ -2961,6 +3411,79 @@
       "TRANSPORT": "The upload could not reach the server after several tries. It retries by itself; if it goes on, reload the page or tell the manager. The documents are kept.",
       "UNKNOWN": "A server error keeps a document from uploading after several tries. It retries by itself; if it goes on, tell the manager. The documents are kept.",
       "NO_RESULT": "The server did not answer for a document after several tries. It retries by itself; if it goes on, tell the manager. The documents are kept."
+    },
+    "backToApp": "Back to Mizan",
+    "openDevicePage": "Open this device's point-of-sale page",
+    "switch": {
+      "named": "{count, plural, one {# document} other {# documents}} of terminal «{name}» ({code}) {count, plural, one {was} other {were}} never uploaded. Open the point of sale at that terminal's address so they upload, then open this one. If that terminal was stopped, ask the owner or the branch manager to reinstate it.",
+      "unnamed": "{count, plural, one {# document} other {# documents}} of an earlier terminal on this device {count, plural, one {was} other {were}} never uploaded. Open the point of sale at that terminal's address so they upload, then open this one. If that terminal was stopped, ask the owner or the branch manager to reinstate it.",
+      "openOld": "Open that terminal",
+      "shiftOpen": "This device was opened as a new terminal. The previous terminal's shift ({code}) is still open on the server — its cashier or a manager closes it by opening the point of sale at that terminal's address and closing the shift.",
+      "heldCleared": "{count, plural, one {# held sale} other {# held sales}} of the previous terminal {count, plural, one {was} other {were}} removed."
+    },
+    "refreshNow": "Refresh",
+    "openReview": "Open the point of sale review",
+    "handOver": {
+      "action": "Hand over / sign out",
+      "title": "Hand over the shift and sign out",
+      "intro": "For another cashier to sell on this device: your shift is closed, all your sales are uploaded, then you sign out and they sign in with their own account.",
+      "offline": "Handing over needs an internet connection to upload the sales and sign out, and the device is offline now. You may keep selling; hand over when the connection is back.",
+      "closeFirst": "First close your shift: count the cash in the drawer.",
+      "closeShift": "Close the shift",
+      "uploading": "Uploading the sales…",
+      "uploadFirst": "Upload the sales first: {count, plural, one {# document is} other {# documents are}} not uploaded yet. You cannot sign out before they are.",
+      "retry": "Upload now",
+      "ready": "The shift is closed and every sale is uploaded. You can sign out now.",
+      "signOut": "Sign out",
+      "signOutFailed": "Could not sign out. Check the connection and try again.",
+      "close": "Back to selling",
+      "held": "The server refused your shift's open or close, so nothing after it uploads, and the shift may still be open on the server. No sign-out before it is resolved, or the next cashier is stuck behind it.",
+      "heldWho": "A branch supervisor resolves it from their account in the app: retry or discard the document on «POS review», and if the shift stays open, close it from «POS shifts». A supervisor's PIN on this device cannot do this: the server does not take that from the device. After it is resolved, press «Check now».",
+      "recheck": "Check now",
+      "cartsCleared": "{count, plural, one {# parked cart is} other {# parked carts are}} cleared from the device at sign-out."
+    },
+    "foreign": {
+      "title": "This device holds another cashier's sales that are not uploaded",
+      "body": "{count, plural, one {# document} other {# documents}} under {name} {count, plural, one {is} other {are}} not uploaded yet. {name}'s account uploads them: sign out, then {name} signs in on this device while online. If they cannot come, a branch supervisor uploads them for review. No sale is saved under your name before that.",
+      "unknownOwner": "a cashier the device no longer knows",
+      "whoCan": "If they cannot come, a branch supervisor (who holds POS review) uploads them for review from this device with their own account.",
+      "supervisor": "If they cannot come: upload them for review. The server refuses them because they are not under your name and records them under nobody's; they show on «POS review», where they are discarded with a reason, and any money taken is entered as a normal back-office sale.",
+      "uploadForReview": "Upload them for review",
+      "confirm": "Upload {name}'s documents for review? They will be refused, not posted, and the supervisor discards them on «POS review».",
+      "signOut": "Sign out",
+      "ownUnsent": "You have documents on this device that are not uploaded yet; you cannot sign out before they are.",
+      "bodyUnknown": "{count, plural, one {# document} other {# documents}} under a cashier the device no longer knows {count, plural, one {is} other {are}} not uploaded yet. A branch supervisor uploads them for review from this device with their own account. No sale is saved under your name before that.",
+      "result": {
+        "sent": "{count, plural, =0 {Nothing} one {# document} other {# documents}} reached «POS review»; discard them there with a reason.",
+        "skipped": "{count, plural, one {# drawer movement was} other {# drawer movements were}} not sent: its shift never reached the server, so uploading it now would record it under your name. It stays on the device until {name} signs in.",
+        "offline": "Nothing was sent: the device is offline.",
+        "notConfirmed": "Nothing was sent: the server has not confirmed the account signed in yet. Try again.",
+        "stale": "The upload stopped: a newer version of the app is out. Reload the page, then try again.",
+        "busy": "Another upload is running in another tab; try again shortly.",
+        "stopped": "The upload stopped before it finished; what did not arrive is still on the device. Try again."
+      }
+    },
+    "foreignShift": {
+      "title": "The shift open on this device is another cashier's",
+      "body": "{name}'s shift has been open since {time}. {name} closes it after signing in on this device, or a branch supervisor closes it from the «POS shifts» page. Then you open your own shift.",
+      "openShifts": "Open POS shifts",
+      "refresh": "Check now"
+    },
+    "shiftClosedRemotely": "A branch supervisor closed your shift on the server (or it was cancelled there). Open a new shift to keep selling.",
+    "dismiss": "OK",
+    "identity": {
+      "checking": "Checking the account",
+      "checkingHint": "The device waits for the server to confirm the account signed in on it now before opening the till, so no sale is recorded under someone else's name.",
+      "offlineTitle": "Go online to open the till",
+      "offlineHint": "The sign-in on this browser changed since the last check, or the account signed in has not been checked yet. The till opens by itself once the device is online and the server confirms the account.",
+      "retry": "Check now"
+    },
+    "parked": {
+      "line": "Drawer movement parked under {name}: {kind} {amount}",
+      "in": "cash in",
+      "out": "cash out",
+      "unknown": "a cashier the device no longer knows",
+      "what": "Its shift never reached the server, so only its cashier's account uploads it, under their name, when they sign in on this device while online. It does not stop selling or your uploads. Do not clear this device's site data before then, or it is lost."
     }
   },
   "sales": {
@@ -2979,7 +3502,16 @@
       "collectDesc": "Record a customer's payment against the oldest invoices.",
       "reportsDesc": "Sales by day, branch and item, and item profit.",
       "posReview": "POS review",
-      "posReviewDesc": "Documents the server refused and sales waiting for a manager."
+      "posReviewDesc": "Documents the server refused and sales waiting for a manager.",
+      "customers": "Customers",
+      "customersDesc": "Who you sell to: phone, currency and credit limit.",
+      "posDesc": "Register this device as a till or start selling on it",
+      "returns": "Returns",
+      "returnsDesc": "Sales returns: open a return, print it or send it on WhatsApp.",
+      "receipts": "Receipts",
+      "receiptsDesc": "What you collected from customers: what each receipt settled, print and send.",
+      "posShifts": "POS shifts",
+      "posShiftsDesc": "The devices' shifts and a Z report for each: sales, drawer, over or short."
     },
     "status": {
       "draft": "Draft",
@@ -3029,7 +3561,7 @@
       "notes": "Notes (optional)",
       "submit": "Confirm the sale",
       "submitting": "Confirming the sale…",
-      "noWarehouse": "There is no active warehouse — add one in the inventory settings.",
+      "noWarehouse": "There is no active warehouse. Add one on the warehouses page.",
       "needLines": "Add at least one item.",
       "creditNeedsCustomer": "A credit sale needs a named customer (not the cash customer).",
       "sumMismatch": "The payments do not add up to the total.",
@@ -3044,7 +3576,8 @@
         "taxUnknown": "This item's tax is unknown — refresh the page",
         "taxInactive": "This item's tax is stopped — activate it or change the item's tax",
         "noPrice": "This item has no price in the price list",
-        "repriceFailed": "This item's price was not updated to the customer's list"
+        "repriceFailed": "This item's price was not updated to the customer's list",
+        "noRateUsdInvoice": "A pound-priced item on a dollar invoice and no dollar rate today — enter today's rate first"
       },
       "fixLines": "Correct the marked lines first — without them we cannot know the total the system will post.",
       "repricing": "Updating the prices to the customer's price list…",
@@ -3072,7 +3605,33 @@
       "usdShort": "The dollars at today's rate do not cover what is left: paid {paid} of {total} — add dollars or another payment.",
       "amountDecimals": "Amounts take at most two decimals.",
       "notOwnDraft": "This is another user's draft, so it is not continued here — ask them to finish it, or cancel it from the drafts list.",
-      "draftReopened": "The draft is open. The payments carry their saved amounts: if the total changes, adjust them before confirming."
+      "draftReopened": "The draft is open. The payments carry their saved amounts: if the total changes, adjust them before confirming.",
+      "addCustomer": "Add a customer",
+      "collectFrom": "Collect from the customer",
+      "editCreditLimit": "Edit the credit limit",
+      "usdInvoice": "A dollar invoice for a dollar customer: prices and amounts in dollars, paid in cash or Bankak into a dollar account, or on credit.",
+      "noBoxForMethod": "This branch has no box or account in this currency for this method — choose another method or credit.",
+      "payPartNow": "Pay the rest now",
+      "creditWhoCollect": "Members who may collect take his payment.",
+      "creditWhoLimit": "Members who manage customers (the owner, the accountant or a branch manager) raise his credit limit.",
+      "repriceNow": "Update the item prices",
+      "rateArrived": "A dollar rate is available now — update the marked item prices.",
+      "enterRate": "Enter today's dollar rate",
+      "usdCustomerNoRate": "This is a dollar customer and there is no dollar rate today — his invoice cannot be posted without it.",
+      "rateWho": "Members who manage exchange rates (the owner or the accountant) enter it.",
+      "addUsdBox": "Add a dollar box",
+      "usdCustomerNoBox": "This branch has no dollar box or bank account — selling to this customer in cash or Bankak needs one, or make the payment credit.",
+      "boxWho": "Members who manage the chart of accounts (the owner or the accountant) add it.",
+      "openCustomerBranches": "Open the customer's branches",
+      "branchesWho": "Members who manage customers add the branch to the customer.",
+      "linesNeedRate": "Some items are priced in dollars and there is no dollar rate today. Enter today's rate, then update the item prices.",
+      "lineNeedsPrice": "«{item}» has no price in this customer's price list. Add the price on the item's page or remove the line.",
+      "stash": {
+        "found": "You left a sale unfinished a moment ago ({count, plural, =0 {no items} one {# item} other {# items}}). Continue where you stopped?",
+        "resume": "Continue it",
+        "discard": "Start over"
+      },
+      "askApproval": "Ask a supervisor to approve"
     },
     "invoices": {
       "title": "Sales invoices",
@@ -3082,18 +3641,19 @@
       "total": "Total",
       "due": "Remaining",
       "status": "Status",
-      "empty": "No invoices yet.",
+      "empty": "No invoices yet. The sales invoices posted here and at the point of sale are listed here.",
       "pos": "POS",
       "openUnknown": "The «Remaining» column needs permission to see collections; «—» marks what you cannot see.",
       "tabsLabel": "Show invoices",
       "posted": "Posted",
       "drafts": "Drafts",
-      "noDrafts": "No drafts.",
+      "noDrafts": "No drafts. An invoice whose posting was refused or that was left before posting stays here, to continue or cancel.",
       "continueDraft": "Continue the invoice",
       "cancelDraft": "Cancel the draft",
       "draftGone": "This is no longer a draft (it was posted or cancelled) — we refreshed the list.",
       "creator": "Created by",
-      "othersDraft": "{who}'s draft"
+      "othersDraft": "{who}'s draft",
+      "new": "New invoice"
     },
     "invoice": {
       "title": "Invoice {number}",
@@ -3120,7 +3680,7 @@
       "print": "Print A4",
       "preparing": "Preparing the link…",
       "failed": "The link could not be prepared now — try again shortly.",
-      "badPhone": "The customer's phone is not a valid Sudanese number — fix it in the customer's details and try again.",
+      "badPhone": "The customer's phone number cannot be used for WhatsApp — write it as a Sudanese number or with its country code in the customer's details, then try again.",
       "invoiceText": "Hello {customer_name}, your invoice {number} for {total}. Details: {link}",
       "reminderText": "Hello {customer_name}, a reminder that {total} is due to us. Invoice {number}: {link}",
       "reminderNoLink": "Hello {customer_name}, a reminder that {total} is due to us. Thank you for your business.",
@@ -3129,7 +3689,25 @@
       "langAr": "Arabic",
       "langBoth": "Arabic and English",
       "noPhone": "This customer has no phone number — add it to the customer to send by WhatsApp.",
-      "openWhatsapp": "The browser blocked a new window — tap here to open WhatsApp"
+      "openWhatsapp": "The browser blocked a new window — tap here to open WhatsApp",
+      "addPhone": "Add the phone number",
+      "fixPhone": "Correct the phone number",
+      "phoneWho": "Members who manage customers (the owner, the accountant or a branch manager) add the number.",
+      "cashNoPhone": "This is a cash-customer sale, and a phone is saved only for a named customer — to send invoices by WhatsApp, choose a named customer when selling.",
+      "returnText": "Hello {customer_name}, your return {number} for {total}. Details: {link}",
+      "receiptText": "Hello {customer_name}, we received {total} from you — receipt {number}. Details: {link}",
+      "revoke": {
+        "hint": "Sent this document's link to someone who should not see it, or the document changed? Cancel the link.",
+        "button": "Cancel the link",
+        "confirm": "Every link sent for this document (WhatsApp, a printed QR code, the till's receipt) stops opening it at once, and this cannot be undone. Sending the document again makes a new link.",
+        "confirmButton": "Yes, cancel the link",
+        "cancel": "Keep it",
+        "done": "The link is cancelled: it no longer opens the document. The next send makes a new link.",
+        "none": "This document has no live link: it was not sent yet, or its link was cancelled before.",
+        "notFound": "The document was not found, or you cannot see it.",
+        "stale": "A newer version of the app is out. Reload the page, then try again.",
+        "failed": "Could not cancel the link. Try again."
+      }
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -3150,11 +3728,12 @@
       },
       "chooseMethod": "Choose how the money goes back",
       "batchQty": "Batch {batch} (expires {expiry}) — sold from it {sold}",
-      "openUnknown": "You cannot see collections, so we cannot tell whether the customer still owes on this invoice — choose the refund method yourself."
+      "openUnknown": "You cannot see collections, so we cannot tell whether the customer still owes on this invoice — choose the refund method yourself.",
+      "noRefundBox": "There is no cash box or bank account in the invoice's currency in its branch for this refund method. Add one or choose credit."
     },
     "collect": {
       "title": "Collect from a customer",
-      "intro": "The amount goes to the oldest invoices first, or stays on the customer's account.",
+      "intro": "The amount pays the customer's oldest debt first, or the debts you choose, or stays on his account.",
       "customer": "Customer",
       "box": "Cash box or bank",
       "amount": "Amount",
@@ -3162,12 +3741,46 @@
       "submit": "Record the payment",
       "done": "Payment {number} recorded.",
       "owes": "owes {amount}",
-      "noCustomers": "No customer owes anything.",
+      "noCustomers": "No customer owes anything now. A customer who bought on credit (or has an opening balance) shows here so you can collect from them.",
       "invoicesOnly": "A dollar customer paying in pounds: only an amount that settles his dollar invoices is accepted, nothing stays on his account.",
       "modeLabel": "What does the amount go to?",
-      "modeInvoices": "His invoices, oldest first",
-      "modeAccount": "On account (not set against an invoice)",
-      "useExpected": "Use the exact amount {amount}"
+      "modeInvoices": "Oldest debt first (invoices and earlier balance)",
+      "modeAccount": "On account (not set against a specific debt)",
+      "useExpected": "Use the exact amount {amount}",
+      "returnBack": "Go back to where you were",
+      "noBox": "There is no cash box or bank account in the customer's currency ({currency}). Add one, then come back to collect.",
+      "modePick": "I choose the debts it pays",
+      "debtsTitle": "Open debts",
+      "debtsNone": "No open debts now.",
+      "debtsUnknown": "We cannot show the debts here (it needs the permission to view customers) — the amount pays the oldest debt first.",
+      "debtsErrors": "{count, plural, one {One line has a problem} other {# lines have a problem}}",
+      "pickColumn": "Pay",
+      "pickDebt": "Pay {debt}",
+      "payDebt": "Amount for {debt}",
+      "debtColumn": "Debt",
+      "dateColumn": "Date",
+      "dueColumn": "Due",
+      "owedColumn": "Still owed",
+      "payColumn": "Paid now",
+      "noDue": "No date",
+      "debt": {
+        "invoice": "Invoice {number}",
+        "opening": "Opening balance",
+        "openingRef": "Opening balance — {reference}",
+        "voucher": "Voucher (entry {number})",
+        "other": "Earlier debt (entry {number})"
+      },
+      "lineInvalid": "Enter an amount above zero with at most 2 decimals.",
+      "lineExceeds": "More than is left on this debt ({open}).",
+      "reconcile": "You assigned {assigned}, and {rest} stays on account — total {amount}.",
+      "assignedOnly": "You assigned {assigned} — enter the amount collected.",
+      "overAssigned": "What you assigned ({assigned}) is more than the amount collected — raise the amount or assign less.",
+      "useAssigned": "Make the amount equal to what you assigned",
+      "pickSome": "Choose at least one debt, or choose «Oldest debt first».",
+      "restRule": "What is not set against a specific debt stays on the customer's account and pays his oldest debt first.",
+      "openReceipt": "Open the receipt",
+      "debtsLoading": "Reading the debts…",
+      "amountCents": "Enter the amount with at most 2 decimals."
     },
     "debts": {
       "title": "Debts",
@@ -3188,7 +3801,8 @@
       "empty": "Nobody owes you right now.",
       "total": "Total",
       "credit": "has a credit of {amount}",
-      "agingNote": "The columns count days past the due date."
+      "agingNote": "The columns count days past the due date.",
+      "truncated": "Only the first {count} debtors are shown — the rest are not in this list."
     },
     "statement": {
       "title": "Statement of {name}",
@@ -3209,7 +3823,8 @@
         "sales_return": "Return",
         "voucher": "Voucher",
         "opening": "Opening balance",
-        "other": "Entry"
+        "other": "Entry",
+        "customer_opening": "Opening balance"
       },
       "truncated": "Only the first 2,000 lines are shown — narrow the period."
     },
@@ -3242,7 +3857,8 @@
       "from": "From",
       "to": "To",
       "apply": "Show",
-      "failed": "The report could not be loaded."
+      "failed": "The report could not be loaded.",
+      "shifts": "Shift reports (Z)"
     },
     "errors": {
       "payments": {
@@ -3343,7 +3959,7 @@
       },
       "amount": {
         "not_fully_allocated": "A dollar customer paying in pounds pays his invoices only: the amount that settles them all is {expected} — enter exactly that or choose a dollar box",
-        "invalid": "The amount is not valid — a positive number",
+        "invalid": "The amount is not valid — a positive number with at most 2 decimals",
         "required": "Enter the amount"
       },
       "currency": {
@@ -3352,10 +3968,14 @@
       },
       "allocations": {
         "before_invoice": "One of the invoices is dated {invoice_date}, after the receipt date",
-        "currency_mismatch": "One of the invoices is in a currency other than the customer's",
-        "not_found": "We could not find one of the invoices — refresh the page",
-        "duplicate": "An invoice is repeated in the allocation",
-        "invalid": "The allocation is not valid"
+        "currency_mismatch": "This debt is in dollars: collect it into a dollar box",
+        "not_found": "We could not find this debt, or it is no longer open to your branches — refresh the page",
+        "duplicate": "A debt is repeated in the allocation",
+        "invalid": "The amount for this debt is not valid — a positive number with at most 2 decimals",
+        "before_debit": "One of the debts is dated {debit_date}, after the receipt date",
+        "exceeds_open": "More than is left on this debt ({open}) — enter {open} or less",
+        "exceeds_amount": "What you assigned is more than the amount collected",
+        "not_open": "This debt is no longer open (cancelled or settled) — refresh the page"
       },
       "cash_account_id": {
         "currency_mismatch": "The box currency does not fit the customer's currency — choose a box in his currency or in pounds",
@@ -3383,7 +4003,8 @@
         "notDraft": "The invoice's status changed — refresh the page",
         "postedByOther": "Posted by another user: this draft was posted by someone else as invoice {number} — check it; what is on this page was not recorded.",
         "postedChanged": "Another user changed this draft before it was posted, so invoice {number} was posted with their content — check it.",
-        "draftCancelled": "Another user cancelled this draft. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it."
+        "draftCancelled": "Another user cancelled this draft. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it.",
+        "creditAlone": "This invoice alone is above the customer's credit limit: the limit is {limit} and its credit part {new_amount} — put at most {room} on credit and pay the rest now, raise the limit, or ask for approval"
       },
       "warning": {
         "NEGATIVE_STOCK": "Some items' stock went below zero with this sale — check the stock",
@@ -3445,7 +4066,8 @@
         "retry": "Posted again",
         "discard": "Discarded",
         "reviewed": "Review approved",
-        "attached": "Joined its shift automatically"
+        "attached": "Joined its shift automatically",
+        "superseded": "Replaced by the cashier's close"
       },
       "detail": {
         "title": "{doc} {number}",
@@ -3562,7 +4184,8 @@
         "posSyncResolve": "resolve POS issues",
         "discountApprove": "approve discounts",
         "creditOverride": "exceed the credit limit",
-        "priceOverride": "change prices"
+        "priceOverride": "change prices",
+        "stockAdjust": "Stock adjustment"
       },
       "errors": {
         "action": {
@@ -3581,11 +4204,456 @@
         "payload": {
           "invalid": "The corrected document does not match the issue.",
           "edit_not_allowed": "Only the item, unit, batch, customer and number may change."
-        }
+        },
+        "acceptNeedsAdjust": "Accepting a sale that took stock below zero also needs the stock adjustment permission at this branch. The owner or the branch manager accepts it."
       },
       "cappedBranch": "Only the first {count} issues are shown.",
       "older": "Older",
-      "newest": "Newest"
+      "newest": "Newest",
+      "shifts": "POS shifts"
+    },
+    "customers": {
+      "title": "Customers",
+      "intro": "Who you sell to, their phone numbers for WhatsApp invoices, and their credit limits.",
+      "add": "Add a customer",
+      "empty": "No customers yet besides the cash customer. Add one to sell on credit or in dollars and send invoices by WhatsApp.",
+      "emptySearch": "No customer matches the search.",
+      "whoAdds": "Customers are added by members who manage customers (the owner, the accountant or a branch manager).",
+      "search": "Search by name, code or phone",
+      "status": "Status",
+      "statusActive": "Active",
+      "statusInactive": "Stopped",
+      "statusAll": "All",
+      "apply": "Show",
+      "name": "Customer name",
+      "code": "Code",
+      "phone": "Phone number",
+      "currency": "Currency",
+      "creditLimit": "Credit limit",
+      "balance": "Owes",
+      "state": "Status",
+      "noLimit": "No limit",
+      "cash": "Cash customer",
+      "active": "Active",
+      "inactive": "Stopped",
+      "more": "Only the first {count} customers are shown — narrow the search to see the rest.",
+      "newTitle": "New customer",
+      "codeHint": "Leave it empty to get the next code automatically.",
+      "phoneHint": "A Sudanese number such as 0912345678, or a number outside Sudan with its country code such as +971501234567 — WhatsApp reaches both.",
+      "phoneSaved": "It will be saved as {phone}.",
+      "address": "Address",
+      "currencySDG": "Sudanese pound (SDG)",
+      "currencyUSD": "Dollar (USD) — his invoices and debt are in dollars",
+      "currencyFixed": "A customer's currency cannot change once he has entries.",
+      "creditLimitHint": "In the customer's currency. Leave it empty for no limit.",
+      "terms": "Payment terms (days)",
+      "termsHint": "After this the debt is overdue. Leave it empty for no terms.",
+      "priceList": "Price list",
+      "priceListDefault": "The company's default list",
+      "branches": "Branches he can buy at",
+      "branchesAll": "All branches",
+      "branchesHint": "Keep «All branches» or choose some branches.",
+      "notes": "Notes",
+      "save": "Save the customer",
+      "saving": "Saving…",
+      "saved": "Customer saved.",
+      "creditScope": "The credit limit, terms, currency and price list of a customer open to all branches are changed by a member who covers all branches.",
+      "cashNote": "This is the cash customer, used for every sale without a named customer: only its name, address and notes change; it has no phone, no credit limit and cannot be stopped.",
+      "stop": "Stop the customer",
+      "reactivate": "Reactivate the customer",
+      "stopped": "The customer is stopped: no sales to him until he is reactivated; his statement stays.",
+      "reactivated": "The customer is active again.",
+      "inactiveBanner": "This customer is stopped: no sales to him.",
+      "statement": "Statement",
+      "collect": "Collect from the customer",
+      "readOnly": "You can only view this customer — members who manage customers (the owner, the accountant or a branch manager) edit it.",
+      "returnBack": "Go back to where you were",
+      "savedReturning": "Customer saved — taking you back…",
+      "errors": {
+        "duplicateCode": "This code belongs to another customer — choose another",
+        "cashCustomer": "The cash customer's code, currency, credit limit and branches cannot change, and it cannot be stopped",
+        "currencyHasEntries": "This customer has entries in his currency, so it cannot change",
+        "branchScope": "This change touches branches outside yours — a member who covers all the customer's branches can make it",
+        "notFound": "This customer was not found or is no longer open to your branches — refresh the page",
+        "field": {
+          "name": "Write the customer's name (up to 200 characters)",
+          "code": "The code has no spaces, up to 30 characters",
+          "phone": "Write a Sudanese number (such as 0912345678) or an international number with its country code, starting with + or 00",
+          "creditLimit": "Write a positive amount with at most 2 decimals (4 for dollars)",
+          "paymentTermsDays": "Write a whole number of days from 0 to 3650",
+          "priceListId": "The price list was not found — refresh and choose another",
+          "branchIds": "Choose valid branches — refresh the page"
+        }
+      },
+      "quick": {
+        "title": "New customer",
+        "hint": "Name, phone and currency now; credit limit and branches later on the customer's page.",
+        "added": "«{name}» was added and chosen for this invoice."
+      },
+      "branchesNone": "Choose at least one branch, or keep «All branches»",
+      "branchesMine": "All your branches",
+      "newSale": "New invoice for this customer",
+      "stopConfirm": "Yes, stop the customer",
+      "stopWarning": "Stopping the customer blocks sales to him until he is reactivated; his statement stays. Press «Yes, stop the customer» to confirm.",
+      "balancesCut": "Balances were read for the first {count} debtors only, so later ones show «—» here — open a customer's statement to see his balance.",
+      "emptyBranch": "No customers are open to this branch yet. Choose «All branches» at the top to see the others.",
+      "openingCredit": "A customer's opening balance is only what they owe (an amount above zero). What they paid in advance is recorded as a receipt on account.",
+      "opening": {
+        "title": "Opening balance",
+        "intro": "What the customer owed before you started with Mizan. Add a line for each old invoice with its due date, or one line with the total.",
+        "dateNote": "It is recorded on the first day of the current fiscal year.",
+        "dueTerms": "A line without a due date is due {days} days (the customer's payment terms) after that date.",
+        "dueNoTerms": "This customer has no payment terms, so a line without a due date is never overdue.",
+        "usdNote": "Amounts are in dollars, valued at that day's dollar rate.",
+        "creditNote": "Enter only what the customer owes. What they paid in advance before Mizan is recorded as a receipt on account.",
+        "branch": "Branch",
+        "amountN": "Amount {n} ({currency})",
+        "amount": "Amount",
+        "dueDate": "Due date (optional)",
+        "reference": "Old invoice number (optional)",
+        "addLine": "Add a line",
+        "removeLine": "Remove line",
+        "total": "Total: {amount}",
+        "submit": "Record the opening balance",
+        "noLines": "Enter an amount on at least one line.",
+        "saved": "The opening balance was recorded; it shows in the statement and the debts.",
+        "posted": "Opening balance recorded on {date}: {amount}.",
+        "linesLabel": "Opening balance lines",
+        "undo": "Undo the opening balance",
+        "undoTitle": "Undo the opening balance",
+        "undoWarning": "The opening entry is reversed on its date, so it leaves the customer's account, and you can enter it again. It is refused if anything was collected from it.",
+        "undoReason": "Reason for undoing",
+        "undoConfirm": "Yes, undo",
+        "undone": "The opening balance was undone. You can enter it again.",
+        "ownerUndoes": "To correct it, the owner undoes it and it is entered again.",
+        "who": "A customer's opening balance is entered by members with the opening-balances permission (the owner or the accountant).",
+        "cashCustomer": "The cash customer owes nothing, so it has no opening balance.",
+        "inactive": "This customer is stopped — reactivate them first to enter their opening balance.",
+        "errors": {
+          "line": {
+            "amount": {
+              "credit_not_supported": "An opening balance is only what the customer owes (an amount above zero). What they paid in advance is recorded as a receipt on account.",
+              "invalid": "Enter an amount above zero with at most 2 decimals (pounds and dollars).",
+              "required": "Enter the amount."
+            },
+            "dueDate": {
+              "invalid": "Enter a valid date within ten years of the opening date."
+            },
+            "reference": {
+              "invalid": "At most 60 characters."
+            }
+          },
+          "customer_id": {
+            "already_opened": "This customer already has an opening balance — refresh the page to see it. To correct it, the owner undoes it and it is entered again.",
+            "cash_customer": "The cash customer has no opening balance.",
+            "inactive": "This customer is stopped — reactivate them first.",
+            "branch_not_allowed": "The customer is not open to this branch — choose another branch or add it in the customer's details.",
+            "not_found": "We could not find this customer — refresh the page.",
+            "invalid": "We could not find this customer — refresh the page.",
+            "required": "We could not find this customer — refresh the page."
+          },
+          "branch_id": {
+            "required": "Choose the branch.",
+            "invalid": "Choose the branch.",
+            "not_found": "The branch no longer exists — refresh the page.",
+            "inactive": "This branch is stopped — choose another one."
+          },
+          "lines": {
+            "required": "Enter an amount on at least one line.",
+            "invalid": "Enter an amount on at least one line.",
+            "too_many": "At most {max} lines — combine some old invoices into one line.",
+            "too_large": "The total is larger than accepted — check the amounts."
+          },
+          "request_id": {
+            "conflict": "The lines changed after an earlier attempt — press «Record» again.",
+            "required": "Refresh the page and try again.",
+            "invalid": "Refresh the page and try again."
+          },
+          "opening_id": {
+            "not_reversible": "Part of this balance was collected: cancel the receipt first, then undo the balance, then post the receipt again.",
+            "invalid": "Refresh the page and try again."
+          },
+          "period": {
+            "year_closed": "The fiscal year of this balance is closed for good, so it cannot be undone."
+          },
+          "reasonRequired": "Write the reason (up to 400 characters).",
+          "duplicate": "Another user made this request — refresh the page.",
+          "ownerOnly": "Only the owner may undo an opening balance.",
+          "noPermission": "Opening balances are entered by members with the opening-balances permission (the owner or the accountant).",
+          "alreadyUndone": "This balance was already undone — refresh the page.",
+          "notFound": "We could not find this balance — refresh the page."
+        },
+        "returnBack": "Go back to where you were"
+      }
+    },
+    "returns": {
+      "title": "Returns",
+      "intro": "Every return of a posted invoice. A return starts from the invoice's page («Return»).",
+      "new": "New return — choose the invoice",
+      "empty": "No returns yet. A return is recorded from the page of the invoice the item was sold on, and shows here to print or send.",
+      "number": "Number",
+      "date": "Date",
+      "customer": "Customer",
+      "invoice": "Of invoice",
+      "total": "Return value",
+      "status": "Status",
+      "docTitle": "Sales return {number}",
+      "saved": "The return was recorded.",
+      "cashRefund": "Refunded",
+      "balanceCredit": "Taken off his account",
+      "linesLabel": "Returned items",
+      "refundsLabel": "Refund"
+    },
+    "receipts": {
+      "title": "Receipts",
+      "intro": "What you collected from customers. Open a receipt to see what it settled, and print it or send it on WhatsApp.",
+      "new": "Collect from a customer",
+      "empty": "No receipts yet. A receipt is recorded when you collect from a customer, and shows here to print or send.",
+      "number": "Number",
+      "date": "Date",
+      "customer": "Customer",
+      "box": "Cash box or bank",
+      "amount": "Amount",
+      "status": "Status",
+      "reference": "Transaction number",
+      "docTitle": "Receipt {number}",
+      "saved": "The payment was recorded.",
+      "cancelled": "This receipt was cancelled, so the debts it settled are open again.",
+      "cancelledWhy": "This receipt was cancelled ({reason}), so the debts it settled are open again.",
+      "settledLabel": "What this receipt settled",
+      "debtColumn": "Debt",
+      "dateColumn": "Date",
+      "onAccount": "Earlier balance / on account",
+      "onAccountRule": "What was not set against a specific debt stayed on the customer's account and pays his oldest debt first (an invoice or an earlier balance).",
+      "debt": {
+        "invoice": "Invoice {number}",
+        "opening": "Opening balance",
+        "openingRef": "Opening balance — {reference}",
+        "voucher": "Voucher (entry {number})",
+        "entry": "Earlier debt (entry {number})",
+        "other": "Earlier debt"
+      },
+      "hadSettledLabel": "What this receipt had settled before it was cancelled",
+      "settledNone": "This receipt was not set against a specific debt."
+    },
+    "posShifts": {
+      "title": "POS shifts",
+      "intro": "Every shift opened on the POS devices of your branches, newest first. Open a shift to see and print its Z report.",
+      "empty": "No shifts yet. A shift is opened on the till of a device, and shows here with its report.",
+      "openPos": "Open the POS",
+      "openReview": "POS review",
+      "col": {
+        "opened": "Opened",
+        "branch": "Branch",
+        "terminal": "Device",
+        "cashier": "Cashier",
+        "status": "Status",
+        "closed": "Closed",
+        "closedBy": "Closed by",
+        "overShort": "Over / short"
+      },
+      "status": {
+        "open": "Open",
+        "closed": "Closed"
+      },
+      "zTitle": "Shift Z report",
+      "xTitle": "X report (the shift is still open)",
+      "xIntro": "The shift's figures so far; final when it is closed.",
+      "print80": "Print 80 mm",
+      "printA4": "Print A4",
+      "lateHint": "Documents with {amount} in cash arrived after the close and were reversed out of over / short; «Over or short» counts them, «Difference at the close» does not.",
+      "z": {
+        "item": "Item",
+        "value": "Value",
+        "invoices": "Invoices",
+        "total": "Total sales",
+        "opening": "Opening cash",
+        "cashIn": "Cash in",
+        "cashOut": "Cash out",
+        "refundCash": "Cash refunded from the drawer",
+        "expected": "Expected cash",
+        "counted": "Counted cash",
+        "overShort": "Over or short",
+        "lateCash": "Cash after the close",
+        "cashierIs": "Cashier: {name}",
+        "closedByIs": "Closed by: {name}",
+        "figures": "The shift in figures",
+        "grossDifference": "Difference at the close (before late cash)"
+      },
+      "close": {
+        "title": "Close the shift from here",
+        "hint": "Use this only when the cashier left the shift open and cannot close it on their device. Count the cash in the drawer; the over or short stays on the shift, and you are recorded as the one who closed it. The device learns it at its next contact.",
+        "who": "A shift is closed by its cashier on their device, or by a branch supervisor (who holds POS review) here.",
+        "counted": "Cash counted in the drawer",
+        "button": "Close the shift",
+        "confirm": "This closes the shift under your name now; sales the device has not uploaded yet count after the close. Check the count, then press again.",
+        "confirmButton": "Yes, close the shift",
+        "errors": {
+          "notCashier": "Only the shift's cashier or a branch supervisor closes it.",
+          "noPermission": "You may not close this branch's shifts; a branch supervisor closes them.",
+          "notOpen": "This shift is already closed. Refresh the page.",
+          "counted": "Type the counted cash as a valid amount (2 decimals at most).",
+          "notFound": "The shift was not found.",
+          "periodClosed": "The close date falls in a closed period; the owner reopens it first.",
+          "readOnly": "The subscription is read-only; renew it to close the shift.",
+          "other": "Could not close the shift. Try again."
+        }
+      },
+      "pages": "Shift pages",
+      "newest": "Newest",
+      "older": "Older",
+      "lateShort": "of which cash after the close: {amount}",
+      "figuresFailed": "Could not read the figure",
+      "retry": "Try again"
+    }
+  },
+  "posEntry": {
+    "title": "Point of sale",
+    "intro": "Selling in the shop happens on a registered, approved device. This page shows this device's state and your next step.",
+    "reading": "Reading this device's state…",
+    "pinHint": "If you have not set your POS PIN yet, set it before you sell. Each cashier sets theirs from their account.",
+    "setPin": "Set your POS PIN",
+    "cancel": "Cancel",
+    "register": {
+      "title": "Register this device",
+      "intro": "Register this device once to make it a till of your branch; the owner or the branch manager then approves it.",
+      "noBranch": "There is no active branch you work in. Ask the owner to add you to a branch.",
+      "branch": "Branch",
+      "pickBranch": "Choose the branch",
+      "name": "Device name (optional)",
+      "nameHint": "For example «Till 1». It is named by its code if left empty.",
+      "submit": "Register this device"
+    },
+    "facts": {
+      "code": "Code",
+      "name": "Name",
+      "branch": "Branch"
+    },
+    "pending": {
+      "title": "Waiting for approval",
+      "youApprove": "This device is registered and waiting for approval. You can approve it now.",
+      "whoApproves": "This device is registered and waiting for the owner or the branch manager to approve it in «Settings → POS devices». After approval press «Refresh».",
+      "approve": "Approve the device",
+      "refresh": "Refresh"
+    },
+    "active": {
+      "title": "This device is ready to sell",
+      "intro": "Open the point of sale once while online; it then works offline.",
+      "open": "Open the point of sale"
+    },
+    "revoked": {
+      "title": "This device was revoked",
+      "intro": "A revoked device cannot sell and is never approved again. To sell on it, register it again as a new device; the owner or the branch manager then approves it.",
+      "registerAgain": "Register this device again"
+    },
+    "blocked": {
+      "named": "This device holds {count, plural, one {# document} other {# documents}} of device {code} that have not reached the server yet. Do not register this device again now: they would be uploaded under the new device. Ask the owner or the branch manager to reinstate device {code} (coming soon), then open the point of sale so they are uploaded. Do not clear this browser's data.",
+      "unnamed": "This device holds {count, plural, one {# document} other {# documents}} of an earlier device that have not reached the server yet. Do not register this device again now: they would be uploaded under the new device. Ask the owner or the branch manager to look into it, and do not clear this browser's data."
+    },
+    "unreadable": {
+      "text": "What the point of sale keeps on this device could not be read.",
+      "retry": "Try again"
+    },
+    "pinMissing": "You have not set your POS PIN yet — set it before you sell."
+  },
+  "fix": {
+    "rate": {
+      "label": "Enter the dollar rate",
+      "who": "Whoever has the exchange rates permission (the owner or the accountant) enters the dollar rate."
+    },
+    "periods": {
+      "label": "Financial periods",
+      "who": "Financial years and periods are managed on the periods page by whoever has the period closing permission (the owner or the accountant)."
+    },
+    "cash": {
+      "label": "Add a cash box",
+      "who": "Whoever has the chart of accounts permission (the owner or the accountant) adds cash boxes and bank accounts."
+    },
+    "accounts": {
+      "label": "Chart of accounts",
+      "who": "Whoever has the chart of accounts permission (the owner or the accountant) adds accounts."
+    },
+    "taxes": {
+      "label": "Taxes",
+      "who": "Whoever has the accounting settings permission (the owner or the accountant) turns taxes on."
+    },
+    "warehouses": {
+      "label": "Warehouses",
+      "who": "Whoever has the settings permission (the owner) adds and reactivates warehouses."
+    },
+    "reasons": {
+      "label": "Voucher reasons",
+      "who": "Whoever has the accounting settings permission (the owner or the accountant) adds reasons and links them to accounts."
+    },
+    "roles": {
+      "label": "Roles and permissions",
+      "who": "The owner changes what roles may do and the members' roles."
+    },
+    "priceLists": {
+      "label": "Create the price list",
+      "who": "Whoever has the prices permission (the owner by default) creates price lists."
+    },
+    "itemPrice": {
+      "label": "Add the price on the item's page",
+      "who": "Whoever has the prices permission (the owner by default) adds item prices."
+    },
+    "items": {
+      "label": "Add an item",
+      "who": "Items are added by whoever may manage items (the owner or the storekeeper)."
+    },
+    "receipts": {
+      "label": "Open the receipts",
+      "who": "Receipts are cancelled by whoever may collect from customers (the owner or the accountant)."
+    },
+    "stockIn": {
+      "label": "Receive stock",
+      "who": "The storekeeper, the branch manager or the owner enters stock with a receipt voucher."
+    },
+    "stockOpening": {
+      "label": "Opening stock",
+      "who": "Whoever has the opening balances permission (the owner or the accountant) enters opening stock."
+    },
+    "negativeStock": {
+      "label": "Show the items"
+    },
+    "posReview": {
+      "label": "Open the point of sale review",
+      "who": "The owner, the branch manager or the accountant reviews it in «Point of sale review»."
+    },
+    "terminals": {
+      "label": "Approve the device in Sales devices",
+      "who": "The owner or the branch manager approves sales devices."
+    },
+    "posPin": {
+      "label": "Set my PIN"
+    },
+    "drafts": {
+      "label": "Drafts list"
+    },
+    "mappings": {
+      "who": "The owner or the accountant links the accounts.",
+      "label": "Link the account"
+    },
+    "returnHint": "You came here to complete what your task needs. When you are done, go back to it.",
+    "returnBack": "Back to where you were",
+    "newSale": {
+      "label": "New invoice",
+      "who": "Whoever may both prepare and post invoices sells from this screen."
+    },
+    "stockCount": {
+      "label": "Start a count",
+      "who": "The storekeeper, the branch manager or the owner counts stock."
+    },
+    "customers": {
+      "label": "Customers (the opening balance is on each customer's page)",
+      "who": "A customer's opening balance is entered on the customer's page by members with the opening-balances permission who can see customers."
+    },
+    "reopen": {
+      "label": "Reopen the period"
+    },
+    "branches": {
+      "label": "Branches",
+      "who": "Branches are reactivated by whoever holds the settings permission (the owner)."
     }
   }
 }

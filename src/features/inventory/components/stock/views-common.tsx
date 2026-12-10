@@ -4,7 +4,7 @@ import type { TimelineStep } from "@/components/ui/DocumentHeader";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { DocNames, Me } from "@/types/stock";
 import type { EditorLine } from "./DocLinesEditor";
-import { qtyDecimalsFor } from "./stock-model";
+import { qtyDecimalsFor } from "./stock-qty";
 import { fmtWhen, itemLabel, personLabel, unitLabel } from "./stock-format";
 
 /** What every document page knows about the caller and the company. */

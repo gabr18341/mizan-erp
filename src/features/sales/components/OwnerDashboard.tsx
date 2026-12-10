@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -18,7 +19,9 @@ import { day, money } from "./format";
 export async function OwnerDashboard({ companyId, companyName, data, can }: {
   companyId: string; companyName: string; data: Data | null;
   /** the quick actions this member can use (a «new sale» for a member who cannot post leads to «no permission», review m-7) */
-  can?: { sell: boolean; collect: boolean; posReview?: boolean };
+  can?: { sell: boolean; collect: boolean; posReview?: boolean; /** nav round N2: the same flags as the side menu */ expense?: boolean; inventory?: boolean; pos?: boolean;
+    /** round 1, minor 6: the KPI cards link only where the member may open the page (sales reports; inventory reports) */
+    salesReports?: boolean };
 }) {
   const t = await getTranslations("dashboard");
   const base = `/${companyId}`;
@@ -39,7 +42,7 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
 
       <KpiGrid label={t("kpiLabel")}>
         {data.sales_today !== undefined ? (
-          <KpiCard label={t("salesToday")} value={money(data.sales_today)} icon="trend" testId="kpi-sales-today" href={`${base}/sales/reports`}
+          <KpiCard label={t("salesToday")} value={money(data.sales_today)} icon="trend" testId="kpi-sales-today" href={can?.salesReports ?? true ? `${base}/sales/reports` : undefined}
             hint={t("salesTodayHint", { count: data.invoices_today ?? 0 })} />
         ) : null}
         {data.receivables !== undefined ? (
@@ -47,7 +50,7 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
             tone={(sdg?.overdue ?? 0) > 0 ? "warn" : undefined}
             hint={<>{t("debtsHint", { count: sdg?.customers ?? 0, overdue: money(sdg?.overdue ?? 0) })}{usd ? ` · ${t("debtsUsd", { amount: money(usd.balance, "USD") })}` : ""}</>} />
         ) : null}
-        <KpiCard label={t("lowStock")} value={String(data.low_stock_count)} icon="alert" testId="kpi-low-stock" href={`${base}/inventory/reports/low-stock`}
+        <KpiCard label={t("lowStock")} value={String(data.low_stock_count)} icon="alert" testId="kpi-low-stock" href={can?.inventory ?? true ? `${base}/inventory/reports/low-stock` : undefined}
           tone={data.low_stock_count > 0 ? "warn" : undefined} hint={data.low_stock_count > 0 ? t("lowStockHint") : t("lowStockNone")} />
       </KpiGrid>
 
@@ -57,7 +60,9 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
           {data.alerts.map((a) => (
             // the POS issues lead to the board that resolves them, for a member who may (fix wave 6 round 1, m5)
             <Alert key={a.code} tone="warning"
-              action={a.code === "sync_issues" && can?.posReview ? <Button href={`${base}/sales/pos-review`}>{t("openPosReview")}</Button> : undefined}>
+              action={a.code === "sync_issues" && can?.posReview ? <Button href={`${base}/sales/pos-review`}>{t("openPosReview")}</Button>
+                // the stale rate opens the shell's rate dialog; the items below zero lead to their report (C17, C41: nav N3)
+                : a.code === "fx_stale" ? <FixLink fix={{ id: "rate" }} /> : a.code === "negative_stock" ? <FixLink fix={{ id: "negativeStock" }} /> : undefined}>
               {a.code === "subscription_ending" ? t("alert.subscription_ending", { date: day(a.ends_at) }) : t(`alert.${a.code}`, { count: a.count ?? 0 })}
             </Alert>
           ))}
@@ -69,8 +74,11 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
         <Actions>
           {can?.sell ?? true ? <Button variant="primary" icon="plus" href={`${base}/sales/new`}>{t("quickSale")}</Button> : null}
           {can?.collect ?? true ? <Button icon="cash" href={`${base}/sales/collect`}>{t("quickCollect")}</Button> : null}
-          <Button icon="wallet" href={`${base}/expense`}>{t("quickExpense")}</Button>
-          <Button icon="box" href={`${base}/inventory`}>{t("quickStock")}</Button>
+          {/* the way into the till of this device (nav round N2) */}
+          {can?.pos ? <Button icon="terminal" href={`${base}/pos`}>{t("quickPos")}</Button> : null}
+          {/* shown only to a member who may open them, as the side menu does (audit B4: a cashier was led to «no permission») */}
+          {can?.expense ?? true ? <Button icon="wallet" href={`${base}/expense`}>{t("quickExpense")}</Button> : null}
+          {can?.inventory ?? true ? <Button icon="box" href={`${base}/inventory`}>{t("quickStock")}</Button> : null}
         </Actions>
       </Stack>
 
@@ -81,7 +89,7 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
         ) : null}
         {data.cash_balances !== undefined ? <KpiCard label={t("cash")} value={money(data.cash_balances.total)} icon="cash" testId="kpi-cash" /> : null}
         {data.payables !== undefined ? <KpiCard label={t("payables")} value={money(data.payables)} icon="bank" testId="kpi-payables" /> : null}
-        <KpiCard label={t("expiring")} value={String(data.expiring_count)} icon="clock" href={`${base}/inventory/reports/expiry`}
+        <KpiCard label={t("expiring")} value={String(data.expiring_count)} icon="clock" href={can?.inventory ?? true ? `${base}/inventory/reports/expiry` : undefined}
           tone={data.expiring_count > 0 ? "warn" : undefined} hint={t("expiringHint", { count: data.expiring_count })} />
       </KpiGrid>
 

@@ -6,7 +6,7 @@ export type IssueKind = "rejected" | "review";
 export type IssueStatus = "open" | "resolved" | "discarded";
 export type IssueDocType = "invoice" | "shift" | "cash_movement" | "shift_close";
 /** retry: posted again; discard: a rejected document dropped; reviewed: a review accepted; attached: a SHIFT_UNKNOWN review closed when its shift arrived */
-export type IssueResolution = "retry" | "discard" | "reviewed" | "attached";
+export type IssueResolution = "retry" | "discard" | "reviewed" | "attached" | "superseded";
 /** The board's views: open rejected documents, open reviews, and everything closed. */
 export type IssueTab = "rejected" | "review" | "done";
 

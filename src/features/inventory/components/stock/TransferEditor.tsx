@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { usePendingStall } from "@/components/ui/use-pending-stall";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -25,7 +26,7 @@ import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from 
 import type { DocErrors } from "./doc-client";
 import { docDatePayload, withoutDateError } from "./doc-date";
 import { docSignature, linePayloads, transferHead } from "./stock-model";
-import { useDateRefusal, useOwnSave, useReportDraft } from "./DraftScope";
+import { useDateRefusal, useOwnSave, useReportDraft } from "./draft-scope-ctx";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 
@@ -121,7 +122,8 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
     }
   }
 
-  if (warehouses.length === 0) return <Text>{tc("noWarehouse")}</Text>;
+  // C11 (nav N3): the warehouses page, or who adds one
+  if (warehouses.length === 0) return <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{tc("noWarehouse")}</Alert>;
   return (
     <Form onSubmit={submit}>
       {/* a NEW document has no DraftScope: it warns by itself once anything differs from the blank form (the stored draft's scope does it for edited drafts) */}
@@ -155,7 +157,7 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
             onChange={(update) => setV((cur) => ({ ...cur, lines: update(cur.lines) }))} problems={problems} serverErrors={errors.lines} disabled={!canSave || busy} label={tc("lines")} pickerRef={pickerRef} />
         </Stack>
       </Card>
-      <ErrorAlert error={errors.form} />
+      <ErrorAlert error={errors.form} refusal={errors.refusal} />
       {rereadStalled ? <Alert tone="warning" action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</Alert> : null}
       {canSave ? (
         <StickyBar>

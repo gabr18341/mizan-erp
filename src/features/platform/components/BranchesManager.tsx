@@ -32,7 +32,10 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const data = new FormData(e.currentTarget);
+    // kept before the await: React clears the event's currentTarget once the handler has returned, and a null form here threw before
+    // router.refresh() (the list kept the old values after «حُفظ الفرع»)
+    const formEl = e.currentTarget;
+    const data = new FormData(formEl);
     setSaved(false);
     const res = await form.submit({
       companyId,
@@ -43,11 +46,13 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
       address: optional(data.get("address"), !!editing),
       phone: optional(data.get("phone"), !!editing),
       isActive: editing ? data.get("isActive") === "on" : undefined,
+      // nav round N4 item 4: blank = no limit (0: every discount needs an approval); on a new branch blank leaves it out
+      maxDiscountPct: optional(data.get("maxDiscountPct"), !!editing),
     });
     if (res?.ok) {
       setSaved(true);
       setEditing(null);
-      e.currentTarget.reset();
+      formEl.reset();
       router.refresh();
     }
   }
@@ -65,6 +70,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
                   <th scope="col">{t("columns.code")}</th>
                   <th scope="col">{t("columns.name")}</th>
                   <th scope="col">{t("columns.phone")}</th>
+                  <th scope="col">{t("columns.maxDiscount")}</th>
                   <th scope="col">{t("columns.status")}</th>
                   <th scope="col">
                     <span className="mz-sr">{c("edit")}</span>
@@ -79,6 +85,7 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
                     </td>
                     <td>{locale === "en" && b.nameEn ? b.nameEn : b.nameAr}</td>
                     <td>{b.phone ? <bdi dir="ltr">{b.phone}</bdi> : "—"}</td>
+                    <td><bdi dir="ltr">{b.maxDiscountPct ? `${b.maxDiscountPct}%` : "0%"}</bdi></td>
                     <td>
                       <StatusBadge tone={b.isActive ? "posted" : "neutral"}>{b.isActive ? s("active") : s("inactive")}</StatusBadge>
                     </td>
@@ -107,6 +114,8 @@ export function BranchesManager({ companyId, branches }: { companyId: string; br
             <Field label={f("phone")} name="phone" type="tel" maxLength={40} dir="ltr" defaultValue={editing?.phone ?? ""} error={form.fields.phone} />
           </div>
           <Field label={f("address")} name="address" maxLength={300} defaultValue={editing?.address ?? ""} error={form.fields.address} />
+          <Field label={t("maxDiscount")} name="maxDiscountPct" inputMode="decimal" dir="ltr" maxLength={6} hint={t("maxDiscountHint")}
+            defaultValue={editing?.maxDiscountPct ?? ""} error={form.fields.maxDiscountPct} />
           {editing ? (
             <label className="mz-check">
               <input type="checkbox" name="isActive" defaultChecked={editing.isActive} />

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Amount } from "@/components/ui/Amount";
+import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -53,7 +54,7 @@ export function VouchersManager({ companyId, vouchers, boxes, accounts, canPost,
       {canPost ? (
         <div className="mz-row">
           <Button variant="primary" onClick={() => { setNotice(null); setOpen(true); }} disabled={boxes.length === 0}>{t("new")}</Button>
-          {boxes.length === 0 ? <span className="mz-meta">{t("noBoxes")}</span> : null}
+          {boxes.length === 0 ? <><span className="mz-meta">{t("noBoxes")}</span><FixLink fix={{ id: "cash" }} /></> : null}
         </div>
       ) : null}
       <Card>
@@ -166,7 +167,7 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
   return (
     <Dialog open={open} onClose={onClose} title={t("new")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!draftId}>
           <legend className="mz-field__label">{t("type")}</legend>
           <div className="mz-seg">
@@ -234,7 +235,7 @@ function CancelDialog({ companyId, voucher, onClose, onDone }: {
   return (
     <Dialog open={!!voucher} onClose={onClose} title={`${t("cancel")} ${voucher?.number ?? ""}`} closeLabel={c("back")}>
       <form onSubmit={onSubmit} className="mz-stack">
-        {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+        {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
         <Field as="textarea" label={t("cancelReason")} name="reason" required maxLength={400} error={form.fields.reason} />
         <div className="mz-row">
           <Button variant="danger" type="submit" disabled={form.pending}>{t("cancel")}</Button>
