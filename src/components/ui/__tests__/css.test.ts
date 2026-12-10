@@ -31,8 +31,9 @@ describe("the styles of the finished screens are byte-for-byte those of main (m3
   it("globals.css (m4-6)", () => {
     expect(sha(readFileSync("src/app/globals.css", "utf8"))).toBe("9f8b4ad1a702ea67ec05da9c168f90841de537c95c4cd000de7abb28bfc18ac9");
   });
+  // re-pinned when --radius-sm/md/lg went to 0 (square edges, the product rule; src/styles/__tests__/radius.test.ts)
   it("tokens.css", () => {
-    expect(sha(readFileSync("src/styles/tokens.css", "utf8"))).toBe("59ca6235db40b4ef1e4cac145c84f15dc4d9294a2e5e8b099714510fa4339a6e");
+    expect(sha(readFileSync("src/styles/tokens.css", "utf8"))).toBe("a00e28fb6e818888948ae2406da92965ea97e659dc48199500f7742e37db46cc");
   });
 });
 
