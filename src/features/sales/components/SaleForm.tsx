@@ -11,6 +11,7 @@ import { FileInput } from "@/components/ui/FileInput";
 import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
+import { hasEdits } from "@/components/ui/leave-guard-model";
 import { ItemPicker } from "@/components/ui/ItemPicker";
 import { LineItemsGrid } from "@/components/ui/LineItemsGrid";
 import { KpiCard } from "@/components/ui/KpiCard";
@@ -159,6 +160,8 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const [repricing, setRepricing] = useState(false);
   const [repriceFailed, setRepriceFailed] = useState(false);
   const [draftId, setDraftId] = useState<string | null>(draft?.id ?? null);
+  const [savedSig, setSavedSig] = useState<string | null>(null);
+  const [markSaved, setMarkSaved] = useState(!!draft);
   /** the invoice another user posted from this draft (R1-I-1): linked, never shown as this user's sale */
   const [elsewhere, setElsewhere] = useState<string | null>(null);
   const [need, setNeed] = useState<SaleApprovalNeed | null>(null);
@@ -379,7 +382,10 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     }
     const d = (res.detail ?? {}) as { draftId?: string; context?: SaleApprovalNeed["context"]; errors?: Parameters<typeof applyListPrices>[1];
       status?: string; by?: string; id?: string };
-    if (typeof d.draftId === "string") setDraftId(d.draftId);
+    if (typeof d.draftId === "string") {
+      setDraftId(d.draftId);
+      if (res.code !== "DOCUMENT_NOT_DRAFT") setMarkSaved(true); // the refusal kept the sale as a draft: the screen as it stands is saved
+    }
     // R1-I-1: the draft was posted by another user (or changed by one before this post): never a success, show which invoice
     if (res.code === "DOCUMENT_NOT_DRAFT" && d.status === "posted" && typeof d.id === "string") setElsewhere(d.id);
     // cancelled elsewhere: the id goes, the form's content stays, the next press saves a new draft
@@ -534,6 +540,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     const res = await cancelSaleDraftAction({ companyId, invoiceId: draftId }).catch(() => undefined);
     if (res?.ok) {
       setDraftId(null);
+      setSavedSig(null);
       requestIds.reset();
       setNotice(t("draftDiscarded"));
     } else if (res && (res.code === "VALIDATION_FAILED" || res.code === "DOCUMENT_NOT_DRAFT")) {
@@ -544,6 +551,13 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   }
 
   const pending = form.pending || locked;
+  // the sale as its draft holds it (a refusal saved it, or it was reopened): leaving then loses nothing, so a fix link of the refusal
+  // («استلم مخزوناً»…) is not asked about (CI e2e fix-links:26); an edit after that is unsaved again
+  const screenSig = JSON.stringify([warehouseId, customerId, discount, notes, lines, payments]);
+  if (markSaved) {
+    setMarkSaved(false);
+    setSavedSig(screenSig);
+  }
   const paymentError = (key: string) => {
     const n = sentPayments.indexOf(key);
     return n >= 0 ? errors.payments[n + 1] : undefined;
@@ -575,7 +589,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     // every fix link of this form comes back to this sale: its saved draft once a refusal left one, so its lines return (review N3 I-3)
     <FixBack.Provider value={back}>
     <Form onSubmit={submit} gap="lg">
-      <LeaveGuard when={(lines.length > 0 || notes.trim() !== "") && !pending} messages={ui.leave} />
+      <LeaveGuard when={(lines.length > 0 || notes.trim() !== "") && hasEdits(screenSig, savedSig ?? "", pending)} messages={ui.leave} />
       {offer ? (
         <Alert tone="info" action={<>
           <Button type="button" variant="ghost" onClick={() => resume(offer)}>{t("stash.resume")}</Button>
