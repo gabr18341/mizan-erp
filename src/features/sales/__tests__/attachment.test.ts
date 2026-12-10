@@ -19,7 +19,10 @@ describe("payment receipt image size (final wave S1)", () => {
     expect(ATTACHMENT_BODY_LIMIT_BYTES).toBeLessThan(4.5 * MB);
   });
 
-  it("the POS sync upload cap is independent and stays under the default 1 MB", () => {
-    expect(SYNC_MAX_BYTES).toBeLessThan(1 * MB);
+  // The body limit was raised for the image and applies to every Server Action, the POS upload included: the transport no longer holds
+  // a sync batch to 1 MB. What protects the POS upload is its own cap, enforced by syncPosBatchAction (review M1, tested in
+  // features/pos/__tests__/pos.test.ts); here: a batch the device may send always fits the body limit, with room for the envelope.
+  it("a full POS sync batch (SYNC_MAX_BYTES) fits the Server Action body limit with room for its envelope", () => {
+    expect(SYNC_MAX_BYTES).toBeLessThan(ATTACHMENT_BODY_LIMIT_BYTES / 2);
   });
 });

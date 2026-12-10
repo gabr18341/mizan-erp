@@ -14,6 +14,7 @@ const doc = z.strictObject({
 export const posBatchSchema = z
   .strictObject({ docs: z.array(doc).max(POS_BATCH_MAX) })
   .refine((b) => b.docs.every((d, i) => i === 0 || d.seq > b.docs[i - 1].seq), { message: "not_ordered" });
+// The byte cap (SYNC_MAX_BYTES of src/pos/protocol.ts) is checked by the action (actions.ts): schemas may not import the device code.
 
 export const syncPosBatchSchema = z.object({ companyId: z.uuid(), terminalId: z.uuid(), batch: posBatchSchema });
 

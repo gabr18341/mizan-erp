@@ -4,6 +4,7 @@ import type { z } from "zod";
 import { fail, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
+import { SYNC_MAX_BYTES, syncBatchBytes } from "@/pos/protocol";
 import type { SyncResponse } from "@/pos/protocol";
 import { posService } from "./service";
 import { setPosPinSchema, syncPosBatchSchema } from "./schemas";
@@ -11,8 +12,13 @@ import type { PosPinResult } from "./schemas";
 
 // The upload of the device's outbox (the sync worker's transport). Order per TRD 08 §2: zod, then the session, then one
 // service call. pos_sync is idempotent by client_uuid, so the worker may send the same batch again.
+// The action's schema adds the byte cap the device cuts its requests to (SYNC_MAX_BYTES, measured by syncBatchBytes: one constant
+// and one measure for both sides). The Server Action body limit is ~4 MB for the receipt image, so without it a client could hand
+// pos_sync a batch eight times what the device ever sends (review M1).
+const syncInputSchema = syncPosBatchSchema.refine((i) => syncBatchBytes(i.batch.docs) <= SYNC_MAX_BYTES, { path: ["batch", "docs"], message: "too_large" });
+
 export async function syncPosBatchAction(input: z.input<typeof syncPosBatchSchema>): Promise<ActionResult<SyncResponse>> {
-  const parsed = syncPosBatchSchema.safeParse(input);
+  const parsed = syncInputSchema.safeParse(input);
   if (!parsed.success) return validationFailed(parsed.error);
   if (!(await posService.currentUserId())) return fail("NOT_AUTHENTICATED");
   const { companyId, terminalId, batch } = parsed.data;

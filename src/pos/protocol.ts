@@ -6,7 +6,12 @@ import type { OutboxKind, PosCashMovementDoc, PosInvoice, PosShiftCloseDoc, PosS
 
 /** pos_sync takes at most 50 documents (batch/too_large). */
 export const SYNC_MAX_DOCS = 50;
-/** The upload is a server action: Next's body limit is 1 MB (serverActions.bodySizeLimit is not raised). A batch stays at half. */
+/**
+ * The most bytes one upload's documents may take (syncBatchBytes): the device cuts its requests to it (takeBatch, and a single larger
+ * document stops the queue as TOO_LARGE) and the upload action refuses a batch above it (syncPosBatchAction). The server-action body limit
+ * (next.config.ts serverActions.bodySizeLimit) is NOT what holds a batch down: it was raised for the receipt image to about 4 MB and
+ * applies to every action. This cap keeps one pos_sync call small enough for its statement timeout and a slow link.
+ */
 export const SYNC_MAX_BYTES = 512 * 1024;
 
 // ---------------------------------------------------------------- the request
@@ -143,8 +148,18 @@ export function reviewCodesOf(r: Pick<SyncResult, "status" | "warnings">): strin
 export type OutboxDoc = { key: string; kind: SyncDocKind; seq: number; doc: SyncPayload };
 
 const utf8 = new TextEncoder();
-/** The size of a document in the request body (JSON, UTF-8: Arabic names count two bytes a letter). */
-export const docBytes = (r: OutboxDoc): number => utf8.encode(JSON.stringify({ kind: r.kind, seq: r.seq, payload: r.doc })).length;
+/** The size of one document of a request (its JSON {kind, seq, payload}, UTF-8: Arabic names count two bytes a letter). */
+export const syncDocBytes = (d: { kind: string; seq: number; payload: unknown }): number =>
+  utf8.encode(JSON.stringify({ kind: d.kind, seq: d.seq, payload: d.payload })).length;
+/** The size of an outbox row as a document of a request. */
+export const docBytes = (r: OutboxDoc): number => syncDocBytes({ kind: r.kind, seq: r.seq, payload: r.doc });
+/**
+ * The bytes of a request's documents, measured the way the device cuts its requests: every document plus a comma between two. What
+ * takeBatch returns is never above SYNC_MAX_BYTES by this measure (one document alone: the worker stops at a larger one), and the
+ * upload action refuses a batch above it, so the two sides agree on the same number.
+ */
+export const syncBatchBytes = (docs: readonly { kind: string; seq: number; payload: unknown }[]): number =>
+  docs.reduce((n, d) => n + syncDocBytes(d), 0) + Math.max(0, docs.length - 1);
 
 /** The head of the queue that fits one request: at most maxDocs documents and maxBytes, never fewer than one document. */
 export function takeBatch<T extends OutboxDoc>(rows: T[], maxDocs = SYNC_MAX_DOCS, maxBytes = SYNC_MAX_BYTES): T[] {

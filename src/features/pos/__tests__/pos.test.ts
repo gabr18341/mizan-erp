@@ -75,6 +75,47 @@ describe("the envelope's cap is the protocol's", () => {
     const { SYNC_MAX_DOCS } = await import("@/pos/protocol");
     expect(POS_BATCH_MAX).toBe(SYNC_MAX_DOCS);
   });
+
+  // review M1: the server-action body limit is ~4 MB (the receipt image), so the action itself holds a batch to the device's byte cap
+  it("the action refuses a batch above SYNC_MAX_BYTES and takes one at exactly the cap, before the session and the RPC", async () => {
+    const { SYNC_MAX_BYTES, syncBatchBytes } = await import("@/pos/protocol");
+    const sized = (bytes: number) => {
+      const d = (note: string) => ({ kind: "invoice", seq: 1, payload: { client_uuid: "x", note } });
+      const pad = bytes - syncBatchBytes([d("")]);
+      const batch = { docs: [d("a".repeat(pad))] };
+      expect(syncBatchBytes(batch.docs)).toBe(bytes);
+      return batch as never;
+    };
+    session.getClaims.mockResolvedValue({ data: null, error: null }); // a batch that passes the schema stops at the session
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: sized(SYNC_MAX_BYTES + 1) })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: sized(SYNC_MAX_BYTES) })).toMatchObject({ ok: false, code: "NOT_AUTHENTICATED" });
+    // two documents: the comma between them counts, as on the device
+    const two = { docs: [{ kind: "shift", seq: 1, payload: { a: "b".repeat(1000) } }, { kind: "invoice", seq: 2, payload: { a: "c".repeat(1000) } }] };
+    expect(syncBatchBytes(two.docs)).toBe(JSON.stringify(two.docs).length - 2);
+    expect(session.rpc).not.toHaveBeenCalled();
+  });
+
+  it("whatever the device cuts with takeBatch passes the action's cap (Arabic text counts its UTF-8 bytes)", async () => {
+    const { SYNC_MAX_BYTES, SYNC_MAX_DOCS, buildSyncBatch, syncBatchBytes, takeBatch } = await import("@/pos/protocol");
+    session.getClaims.mockResolvedValue({ data: null, error: null }); // past the schema = stopped at the session
+    const send = async (batch: unknown) => (await syncPosBatchAction({ companyId: C, terminalId: T, batch: batch as never })) as { code?: string };
+    const rows = Array.from({ length: SYNC_MAX_DOCS }, (_, i) => ({
+      key: `k${i}`, kind: "invoice" as const, seq: i + 1, doc: { client_uuid: `u${i}`, note: "أرز النيل ".repeat(1500 + 97 * i) } as never,
+    }));
+    const batch = buildSyncBatch(takeBatch(rows));
+    expect(batch.docs.length).toBeGreaterThan(1);
+    expect(batch.docs.length).toBeLessThan(rows.length); // the cap, not the count, cut it
+    expect(syncBatchBytes(batch.docs)).toBeLessThanOrEqual(SYNC_MAX_BYTES);
+    expect(await send(batch)).toMatchObject({ code: "NOT_AUTHENTICATED" });
+    // one more document than takeBatch chose is over the cap and refused
+    const over = buildSyncBatch(rows.slice(0, batch.docs.length + 1));
+    expect(syncBatchBytes(over.docs)).toBeGreaterThan(SYNC_MAX_BYTES);
+    expect(await send(over)).toMatchObject({ code: "VALIDATION_FAILED" });
+    // the transport would carry it (the body limit is ~4 MB): only the action's cap refuses it
+    const { ATTACHMENT_BODY_LIMIT_BYTES } = await import("@/features/sales/attachment");
+    expect(new TextEncoder().encode(JSON.stringify({ companyId: C, terminalId: T, batch: over })).length).toBeLessThan(ATTACHMENT_BODY_LIMIT_BYTES);
+    expect(session.rpc).not.toHaveBeenCalled();
+  });
 });
 
 describe("setPosPinAction: a change or a clear needs the current PIN (round 1, I-3)", () => {
