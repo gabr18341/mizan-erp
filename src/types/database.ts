@@ -823,14 +823,14 @@ isOneToOne: false
                   ]
                 },"pos_cash_movements": {
                   Row: {
-                    "amount": number,"branch_id": string,"client_created_at": string,"company_id": string,"counter_account_id": string,"created_at": string,"created_by": string | null,"id": string,"journal_entry_id": string,"kind": string,"member_id": string,"reason": string | null,"shift_client_uuid": string,"shift_id": string | null
+                    "amount": number,"branch_id": string,"client_created_at": string,"company_id": string,"counter_account_id": string,"created_at": string,"created_by": string | null,"id": string,"journal_entry_id": string,"kind": string,"member_id": string,"reason": string | null,"shift_client_uuid": string,"shift_id": string | null,"terminal_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"branch_id": string,"client_created_at": string,"company_id": string,"counter_account_id": string,"created_at"?: string,"created_by"?: string | null,"id": string,"journal_entry_id": string,"kind": string,"member_id": string,"reason"?: string | null,"shift_client_uuid": string,"shift_id"?: string | null
+                    "amount": number,"branch_id": string,"client_created_at": string,"company_id": string,"counter_account_id": string,"created_at"?: string,"created_by"?: string | null,"id": string,"journal_entry_id": string,"kind": string,"member_id": string,"reason"?: string | null,"shift_client_uuid": string,"shift_id"?: string | null,"terminal_id": string
                   }
                   Update: {
-                    "amount"?: number,"branch_id"?: string,"client_created_at"?: string,"company_id"?: string,"counter_account_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"journal_entry_id"?: string,"kind"?: string,"member_id"?: string,"reason"?: string | null,"shift_client_uuid"?: string,"shift_id"?: string | null
+                    "amount"?: number,"branch_id"?: string,"client_created_at"?: string,"company_id"?: string,"counter_account_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"journal_entry_id"?: string,"kind"?: string,"member_id"?: string,"reason"?: string | null,"shift_client_uuid"?: string,"shift_id"?: string | null,"terminal_id"?: string
                   }
                   Relationships: [
                     {
@@ -868,6 +868,12 @@ isOneToOne: false
       columns: ["company_id","shift_id"]
 isOneToOne: false
       referencedRelation: "pos_shifts"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_cash_movements_company_id_terminal_id_fkey"
+      columns: ["company_id","terminal_id"]
+isOneToOne: false
+      referencedRelation: "pos_terminals"
       referencedColumns: ["company_id","id"]
     }
                   ]
@@ -907,6 +913,50 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "item_units"
       referencedColumns: ["company_id","item_id","id"]
+    }
+                  ]
+                },"pos_shift_refund_claims": {
+                  Row: {
+                    "amount": number,"branch_id": string,"company_id": string,"created_at": string,"created_by": string | null,"payment_id": string,"return_id": string,"shift_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"branch_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"payment_id": string,"return_id": string,"shift_id": string
+                  }
+                  Update: {
+                    "amount"?: number,"branch_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"payment_id"?: string,"return_id"?: string,"shift_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pos_shift_refund_claims_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_shift_refund_claims_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pos_shift_refund_claims_company_id_return_id_fkey"
+      columns: ["company_id","return_id"]
+isOneToOne: false
+      referencedRelation: "sales_returns"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_shift_refund_claims_company_id_shift_id_fkey"
+      columns: ["company_id","shift_id"]
+isOneToOne: false
+      referencedRelation: "pos_shifts"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "pos_shift_refund_claims_payment_id_fkey"
+      columns: ["payment_id"]
+isOneToOne: false
+      referencedRelation: "document_payments"
+      referencedColumns: ["id"]
     }
                   ]
                 },"pos_shifts": {
@@ -2207,14 +2257,14 @@ isOneToOne: false
                   ]
                 },"sync_issues": {
                   Row: {
-                    "batch_id": string | null,"branch_id": string,"client_uuid": string,"company_id": string,"created_at": string,"device_payload": NonNullable<Json>,"doc_type": string,"error_code": string,"error_detail": Json | null,"id": string,"invoice_id": string | null,"kind": string,"payload": NonNullable<Json>,"resolution": string | null,"resolution_note": string | null,"resolved_at": string | null,"resolved_by_member_id": string | null,"status": string,"terminal_id": string,"uploader_member_id": string | null
+                    "batch_id": string | null,"branch_id": string,"client_uuid": string,"company_id": string,"created_at": string,"device_payload": NonNullable<Json>,"doc_type": string,"error_code": string,"error_detail": Json | null,"id": string,"invoice_id": string | null,"kind": string,"payload": NonNullable<Json>,"resolution": string | null,"resolution_note": string | null,"resolved_at": string | null,"resolved_by_member_id": string | null,"status": string,"terminal_id": string,"uploader_member_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "batch_id"?: string | null,"branch_id": string,"client_uuid": string,"company_id": string,"created_at"?: string,"device_payload": NonNullable<Json>,"doc_type": string,"error_code": string,"error_detail"?: Json | null,"id"?: string,"invoice_id"?: string | null,"kind": string,"payload": NonNullable<Json>,"resolution"?: string | null,"resolution_note"?: string | null,"resolved_at"?: string | null,"resolved_by_member_id"?: string | null,"status"?: string,"terminal_id": string,"uploader_member_id"?: string | null
+                    "batch_id"?: string | null,"branch_id": string,"client_uuid": string,"company_id": string,"created_at"?: string,"device_payload": NonNullable<Json>,"doc_type": string,"error_code": string,"error_detail"?: Json | null,"id"?: string,"invoice_id"?: string | null,"kind": string,"payload": NonNullable<Json>,"resolution"?: string | null,"resolution_note"?: string | null,"resolved_at"?: string | null,"resolved_by_member_id"?: string | null,"status"?: string,"terminal_id": string,"uploader_member_id": string
                   }
                   Update: {
-                    "batch_id"?: string | null,"branch_id"?: string,"client_uuid"?: string,"company_id"?: string,"created_at"?: string,"device_payload"?: NonNullable<Json>,"doc_type"?: string,"error_code"?: string,"error_detail"?: Json | null,"id"?: string,"invoice_id"?: string | null,"kind"?: string,"payload"?: NonNullable<Json>,"resolution"?: string | null,"resolution_note"?: string | null,"resolved_at"?: string | null,"resolved_by_member_id"?: string | null,"status"?: string,"terminal_id"?: string,"uploader_member_id"?: string | null
+                    "batch_id"?: string | null,"branch_id"?: string,"client_uuid"?: string,"company_id"?: string,"created_at"?: string,"device_payload"?: NonNullable<Json>,"doc_type"?: string,"error_code"?: string,"error_detail"?: Json | null,"id"?: string,"invoice_id"?: string | null,"kind"?: string,"payload"?: NonNullable<Json>,"resolution"?: string | null,"resolution_note"?: string | null,"resolved_at"?: string | null,"resolved_by_member_id"?: string | null,"status"?: string,"terminal_id"?: string,"uploader_member_id"?: string
                   }
                   Relationships: [
                     {
