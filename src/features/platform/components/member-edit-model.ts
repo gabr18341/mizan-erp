@@ -46,3 +46,21 @@ export function memberUpdateErrorKey(r: ActionResult<unknown>): string | null {
   if (r.code === "INSUFFICIENT_PERMISSION") return d?.permission === "owner" ? "ownerOnly" : "INSUFFICIENT_PERMISSION";
   return ["NOT_FOUND", "SUBSCRIPTION_READ_ONLY", "NOT_A_MEMBER", "NOT_AUTHENTICATED", "RATE_LIMITED"].includes(r.code) ? r.code : "other";
 }
+
+/**
+ * The refusals of member_clear_pin, member_invite_reissue, member_invite_cancel and member_reactivate (N5/N6 contracts) as a key of
+ * settings.members.act.errors; null = the shared sentence (errorMessage: a plan limit, RATE_LIMITED, a read-only subscription…).
+ */
+export function memberActError(r: { ok: boolean; code?: string; detail?: unknown } | undefined): string | null {
+  if (!r || r.ok) return null;
+  const d = r.detail as { errors?: { field?: string; code?: string }[]; permission?: string } | undefined;
+  const e = d?.errors?.[0];
+  if (r.code === "VALIDATION_FAILED" && e?.field === "member_id") {
+    if (e.code === "not_invited") return "notInvited";
+    if (e.code === "not_suspended") return "notSuspended";
+    if (e.code === "self") return "self";
+  }
+  if (r.code === "INSUFFICIENT_PERMISSION") return d?.permission === "owner" ? "ownerOnly" : "noPermission";
+  if (r.code === "NOT_FOUND") return "notFound";
+  return null;
+}

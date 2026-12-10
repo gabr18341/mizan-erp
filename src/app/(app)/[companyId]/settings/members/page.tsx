@@ -19,7 +19,7 @@ async function Members({ params }: { params: Promise<{ companyId: string }> }) {
   const { companyId } = await params;
   const shell = await getShell(companyId);
   if (!shell?.can.members) return <NoPermission />;
-  const [t, members] = await Promise.all([getTranslations("settings"), platformService.listMembers(companyId)]);
+  const [t, members, invites] = await Promise.all([getTranslations("settings"), platformService.listMembers(companyId), platformService.inviteExpiries(companyId)]);
   return (
     <div className="mz-stack mz-stack--lg">
       <div>
@@ -33,6 +33,7 @@ async function Members({ params }: { params: Promise<{ companyId: string }> }) {
         members={members}
         branches={shell.branches}
         callerIsOwner={shell.role === "owner"}
+        invites={invites}
       />
     </div>
   );

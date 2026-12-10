@@ -21,7 +21,9 @@ import type {
   ClearPosPinInput,
   SuspendMemberInput,
   UpdateMemberInput,
+  ChangePinInput,
   CompanySettingsInput,
+  MemberRefInput,
   QuickButtonsInput,
   UpsertBranchInput,
   UpsertWarehouseInput,
@@ -130,6 +132,27 @@ export function makePlatformService(repo: PlatformRepo) {
     setPin: (i: SetPinInput): Res => repo.memberSetPin(i.companyId, i.pin),
 
     clearPosPin: (i: ClearPosPinInput): Res => repo.memberClearPosPin(i.companyId, i.memberId),
+    // nav round N4 item 7
+    changePin: (i: ChangePinInput): Res => repo.memberChangePin(i.companyId, i.currentPin, i.newPin),
+    clearPin: (i: MemberRefInput): Res => repo.memberClearPin(i.companyId, i.memberId),
+    reissueInvite: (i: MemberRefInput): Res => repo.memberInviteReissue(i.companyId, i.memberId),
+    cancelInvite: (i: MemberRefInput): Res => repo.memberInviteCancel(i.companyId, i.memberId),
+    reactivateMember: (i: MemberRefInput): Res => repo.memberReactivate(i.companyId, i.memberId),
+    reinstateTerminal: (i: RevokeTerminalInput): Res => repo.terminalReinstate(i.companyId, i.terminalId),
+    /** my_pin_status: the signed-in member's own PINs; null when it cannot be read (the hints then stay as they were). */
+    async myPinStatus(companyId: string): Promise<{ hasPosPin: boolean; hasApprovalPin: boolean; lockedUntil: string | null } | null> {
+      const r = await repo.myPinStatus(companyId);
+      if (!r.ok || !r.data || typeof r.data !== "object") return null;
+      const d = r.data as { has_pos_pin?: unknown; has_approval_pin?: unknown; approval_pin_locked_until?: unknown };
+      return { hasPosPin: d.has_pos_pin === true, hasApprovalPin: d.has_approval_pin === true,
+        lockedUntil: typeof d.approval_pin_locked_until === "string" ? d.approval_pin_locked_until : null };
+    },
+    /** member_invites: each open invite's expiry by member id (members.manage); empty when not readable. */
+    async inviteExpiries(companyId: string): Promise<Record<string, { expiresAt: string | null; expired: boolean }>> {
+      const r = await repo.memberInvites(companyId);
+      const list = r.ok ? (r.data as { invites?: { member_id: string; expires_at: string | null; expired: boolean }[] } | null)?.invites ?? [] : [];
+      return Object.fromEntries(list.map((x) => [x.member_id, { expiresAt: x.expires_at, expired: x.expired === true }]));
+    },
 
     /** A registration whose answer was lost: the terminal it created, if the member can read it (never the fingerprint back). */
     findTerminal: async (i: FindTerminalInput): Promise<ActionResult<TerminalRow | null>> => ok(await repo.terminalByFingerprint(i.companyId, i.fingerprint)),

@@ -24,7 +24,9 @@ import {
   clearPosPinSchema,
   suspendMemberSchema,
   updateMemberSchema,
+  changePinSchema,
   companySettingsSchema,
+  memberRefSchema,
   quickButtonsSchema,
   upsertBranchSchema,
   upsertWarehouseSchema,
@@ -140,4 +142,30 @@ export async function updateCompanySettingsAction(input: z.input<typeof companyS
 /** «احفظ الأزرار» of a branch's POS quick buttons (pos_quick_buttons_set; terminals.manage at the branch is checked by the RPC). */
 export async function setQuickButtonsAction(input: z.input<typeof quickButtonsSchema>) {
   return run(quickButtonsSchema, input, platformService.setQuickButtons);
+}
+
+// ------------------------------------------------------------------ nav round N4 item 7 (the N5 contracts)
+/** Change one's own approval PIN with the current one (member_change_pin); newPin null clears it. A wrong current PIN is an ok answer {ok:false}. */
+export async function changePinAction(input: z.input<typeof changePinSchema>) {
+  return run(changePinSchema, input, platformService.changePin);
+}
+/** «امسح رمز الموافقات» of another member (member_clear_pin, members.manage). */
+export async function clearPinAction(input: z.input<typeof memberRefSchema>) {
+  return run(memberRefSchema, input, platformService.clearPin);
+}
+/** «أعد إصدار الدعوة»: a new 7-day link; the old one stops working (member_invite_reissue). */
+export async function reissueInviteAction(input: z.input<typeof memberRefSchema>) {
+  return run(memberRefSchema, input, platformService.reissueInvite);
+}
+/** «ألغِ الدعوة» (member_invite_cancel). */
+export async function cancelInviteAction(input: z.input<typeof memberRefSchema>) {
+  return run(memberRefSchema, input, platformService.cancelInvite);
+}
+/** «أعد تفعيل العضو» (member_reactivate). */
+export async function reactivateMemberAction(input: z.input<typeof memberRefSchema>) {
+  return run(memberRefSchema, input, platformService.reactivateMember);
+}
+/** «أعد تفعيل الجهاز»: a revoked terminal back to active (terminal_reinstate, terminals.manage). */
+export async function reinstateTerminalAction(input: z.input<typeof revokeTerminalSchema>) {
+  return run(revokeTerminalSchema, input, platformService.reinstateTerminal);
 }

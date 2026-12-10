@@ -9,7 +9,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { List, ListItem } from "@/components/ui/List";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { TerminalRow } from "@/types/platform";
-import { approveTerminalAction, revokeTerminalAction } from "../actions";
+import { approveTerminalAction, reinstateTerminalAction, revokeTerminalAction } from "../actions";
 import { useState, useSyncExternalStore } from "react";
 import { terminalsOnDevice } from "@/pos/device-terminals";
 import { terminalErrorKey, tillPath } from "./terminal-model";
@@ -37,6 +37,8 @@ export function TerminalsList({
   const router = useRouter();
   const approve = useActionForm(approveTerminalAction);
   const revoke = useActionForm(revokeTerminalAction);
+  // a revoked device back to active (terminal_reinstate, nav round N4 item 7): same branch scope and plan rule as an approval
+  const reinstate = useActionForm(reinstateTerminalAction);
   const [confirming, setConfirming] = useState<string | null>(null);
   const te = useTranslations("settings.terminals.errors");
   const locale = useLocale();
@@ -44,7 +46,10 @@ export function TerminalsList({
   const mine = useSyncExternalStore(subscribe, () => terminalsOnDevice(window.localStorage, companyId).join(","), () => "").split(",");
   // every refusal of approve / revoke as its own sentence (max terminals, revoked, branch scope…), never the generic one
   const refusal = (r: typeof approve.result) => (r && !r.ok ? te(terminalErrorKey(r) ?? "other") : null);
-  const error = approve.requestFailed ? approve.error : revoke.requestFailed ? revoke.error : refusal(approve.result) ?? refusal(revoke.result);
+  const reinstateRefusal = reinstate.result && !reinstate.result.ok
+    ? te(terminalErrorKey(reinstate.result) === "branchInactive" ? "reinstateBranchInactive" : terminalErrorKey(reinstate.result) ?? "other") : null;
+  const error = approve.requestFailed ? approve.error : revoke.requestFailed ? revoke.error : reinstate.requestFailed ? reinstate.error
+    : refusal(approve.result) ?? refusal(revoke.result) ?? reinstateRefusal;
   const seen = (at: string | null) =>
     at ? new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ar-SD-u-nu-latn", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Khartoum" }).format(new Date(at)) : null;
   const tone = (st: TerminalRow["status"]) => (st === "active" ? "posted" : st === "pending" ? "draft" : "cancelled");
@@ -122,6 +127,17 @@ export function TerminalsList({
                           }}
                         >
                           {t("approve")}
+                        </Button>
+                      ) : null}
+                      {term.status === "revoked" ? (
+                        <Button
+                          disabled={reinstate.pending}
+                          onClick={async () => {
+                            const res = await reinstate.submit({ companyId, terminalId: term.id });
+                            if (res?.ok) router.refresh();
+                          }}
+                        >
+                          {t("reinstate")}
                         </Button>
                       ) : null}
                       {term.status !== "revoked" ? (

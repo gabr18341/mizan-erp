@@ -179,3 +179,15 @@ export const quickButtonsSchema = z.object({
   buttons: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid().optional(), label: z.string().trim().min(1).max(60).optional() })).max(40),
 });
 export type QuickButtonsInput = z.infer<typeof quickButtonsSchema>;
+
+// ------------------------------------------------------------------ nav round N4 item 7 (migrations 20270113000007-10, 13)
+/** member_change_pin: the current approval PIN and a new one (null = clear the PIN). */
+export const changePinSchema = z.object({
+  companyId: z.uuid(),
+  currentPin: z.string().regex(/^[0-9]{4,6}$/),
+  newPin: z.string().regex(/^[0-9]{4,6}$/).nullable(),
+});
+export type ChangePinInput = z.infer<typeof changePinSchema>;
+/** member_clear_pin / member_invite_reissue / member_invite_cancel / member_reactivate: one member. */
+export const memberRefSchema = z.object({ companyId: z.uuid(), memberId: z.uuid() });
+export type MemberRefInput = z.infer<typeof memberRefSchema>;

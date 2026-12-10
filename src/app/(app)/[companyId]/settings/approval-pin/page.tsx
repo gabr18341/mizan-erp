@@ -4,6 +4,7 @@ import { NoPermission } from "@/components/NoPermission";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { ApprovalPinSettings } from "@/features/platform/components/ApprovalPinSettings";
+import { platformService } from "@/features/platform/service";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 import { canApproveAnything, canOpenSettingsHub } from "@/lib/nav/sections";
@@ -24,11 +25,12 @@ async function ApprovalPin({ params, searchParams }: { params: Promise<{ company
   const shell = await getShell(companyId);
   // a hint like the menu's: member_set_pin itself only needs an active membership
   if (!shell || !canApproveAnything(shell.can)) return <NoPermission />;
-  const t = await getTranslations("settings");
+  // which form: a first PIN, or a change with the current one (my_pin_status, nav round N4 item 7)
+  const [t, status] = await Promise.all([getTranslations("settings"), platformService.myPinStatus(companyId)]);
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={canOpenSettingsHub(shell.can) ? t("eyebrow") : undefined} title={t("approvalPin.title")} />
-      <ApprovalPinSettings companyId={companyId} back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
+      <ApprovalPinSettings companyId={companyId} status={status} back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );
 }

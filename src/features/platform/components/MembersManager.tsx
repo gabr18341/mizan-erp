@@ -11,9 +11,9 @@ import { Field } from "@/components/ui/Field";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { BranchRow, MemberRow } from "@/types/platform";
-import { clearPosPinAction, inviteMemberAction, suspendMemberAction } from "../actions";
+import { cancelInviteAction, clearPinAction, clearPosPinAction, inviteMemberAction, reactivateMemberAction, reissueInviteAction, suspendMemberAction } from "../actions";
 import { MemberEditDialog } from "./MemberEditDialog";
-import { INVITE_ROLES } from "./member-edit-model";
+import { INVITE_ROLES, memberActError } from "./member-edit-model";
 
 // Owner is never invitable; the RPC rejects it too. Names come from messages (roles.*). Shared with the edit dialog.
 
@@ -24,6 +24,7 @@ export function MembersManager({
   members,
   branches,
   callerIsOwner = false,
+  invites = {},
 }: {
   companyId: string;
   companyName: string;
@@ -32,6 +33,8 @@ export function MembersManager({
   branches: Pick<BranchRow, "id" | "nameAr" | "nameEn">[];
   /** only an owner grants or removes the owner role (member_update says so too) */
   callerIsOwner?: boolean;
+  /** member_invites: each open invite's expiry (nav round N4 item 7) */
+  invites?: Record<string, { expiresAt: string | null; expired: boolean }>;
 }) {
   const t = useTranslations("settings.members");
   const r = useTranslations("roles");
@@ -48,6 +51,34 @@ export function MembersManager({
   const clearPin = useActionForm(clearPosPinAction);
   const [clearing, setClearing] = useState<string | null>(null);
   const [cleared, setCleared] = useState<string | null>(null);
+  // nav round N4 item 7: the approval PIN cleared by the owner / manager, invites re-issued or cancelled, a suspended member back
+  const act = useActionForm(reissueInviteAction);
+  const cancelInv = useActionForm(cancelInviteAction);
+  const reactivate = useActionForm(reactivateMemberAction);
+  const clearAppPin = useActionForm(clearPinAction);
+  const [asking, setAsking] = useState<{ id: string; kind: "cancel" | "clearPin" } | null>(null);
+  const [actMsg, setActMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const actText = (res: Parameters<typeof memberActError>[0], fallback: string | null) => {
+    const k = memberActError(res);
+    return k ? t(`act.errors.${k}`) : fallback ?? t("act.errors.other");
+  };
+  async function memberAct(kind: "reissue" | "cancel" | "reactivate" | "clearPin", m: MemberRow) {
+    setActMsg(null);
+    setAsking(null);
+    const form = kind === "reissue" ? act : kind === "cancel" ? cancelInv : kind === "reactivate" ? reactivate : clearAppPin;
+    const res = await form.submit({ companyId, memberId: m.id });
+    if (!res?.ok) return setActMsg({ text: res ? actText(res, form.error) : t("act.errors.other"), ok: false });
+    if (kind === "reissue") {
+      const token = (res.data as { invite_token?: string }).invite_token;
+      if (token) setLink({ email: m.email ?? "", url: `${window.location.origin}/invite/${token}` });
+      setActMsg({ text: t("act.reissued"), ok: true });
+    } else if (kind === "clearPin") {
+      setActMsg({ text: (res.data as { had_pin?: boolean }).had_pin ? t("act.pinCleared") : t("act.pinNone"), ok: true });
+    } else setActMsg({ text: t(kind === "cancel" ? "act.cancelled" : "act.reactivated"), ok: true });
+    router.refresh();
+  }
+  const day = (iso: string) => new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ar-SD-u-nu-latn", { dateStyle: "medium" }).format(new Date(iso));
+
   // the member whose role and branches are being edited (member_update; nav round N2)
   const [editing, setEditing] = useState<MemberRow | null>(null);
   const [edited, setEdited] = useState(false);
@@ -86,6 +117,7 @@ export function MembersManager({
         {clearPin.error ? <Banner tone="error">{clearPin.error}</Banner> : null}
         {cleared ? <Banner tone="success">{cleared}</Banner> : null}
         {edited ? <Banner tone="success">{t("edit.saved")}</Banner> : null}
+        {actMsg ? <Banner tone={actMsg.ok ? "success" : "error"}>{actMsg.text}</Banner> : null}
         {members.length === 0 ? (
           <p className="mz-body">{t("empty")}</p>
         ) : (
@@ -125,7 +157,37 @@ export function MembersManager({
                     <td>
                       <StatusBadge tone={tone(m.status)}>{s(m.status)}</StatusBadge>
                       {/* the link of an invite is shown once and only its hash is kept: it cannot be shown again (B5, see the report) */}
-                      {m.status === "invited" ? <span className="mz-meta"> {t("invitedHint")}</span> : null}
+                      {m.status === "invited" ? (
+                        <span className="mz-meta"> {invites[m.id]?.expired ? t("act.expired")
+                          : invites[m.id]?.expiresAt ? t("act.expires", { date: day(invites[m.id]?.expiresAt as string) }) : t("invitedHint")}</span>
+                      ) : null}
+                      {m.status === "invited" ? (
+                        <div className="mz-row">
+                          <Button variant="ghost" disabled={act.pending} onClick={() => void memberAct("reissue", m)}>{t("act.reissue")}</Button>
+                          {asking?.id === m.id && asking.kind === "cancel" ? (
+                            <>
+                              <span className="mz-meta">{t("act.cancelConfirm")}</span>
+                              <Button variant="danger" disabled={cancelInv.pending} onClick={() => void memberAct("cancel", m)}>{c("confirm")}</Button>
+                              <Button onClick={() => setAsking(null)}>{c("cancel")}</Button>
+                            </>
+                          ) : <Button variant="ghost" onClick={() => setAsking({ id: m.id, kind: "cancel" })}>{t("act.cancel")}</Button>}
+                        </div>
+                      ) : null}
+                      {m.status === "suspended" ? (
+                        <div className="mz-row">
+                          <Button variant="ghost" disabled={reactivate.pending} onClick={() => void memberAct("reactivate", m)}>{t("act.reactivate")}</Button>
+                        </div>
+                      ) : null}
+                      {/* the approval PIN of ANOTHER active member (member_clear_pin); one's own is changed with the current PIN (N6: member_id/self) */}
+                      {m.status === "active" && m.userId !== currentUserId ? (
+                        asking?.id === m.id && asking.kind === "clearPin" ? (
+                          <div className="mz-row">
+                            <span className="mz-meta">{t("act.clearPinConfirm")}</span>
+                            <Button variant="danger" disabled={clearAppPin.pending} onClick={() => void memberAct("clearPin", m)}>{c("confirm")}</Button>
+                            <Button onClick={() => setAsking(null)}>{c("cancel")}</Button>
+                          </div>
+                        ) : <div className="mz-row"><Button variant="ghost" onClick={() => setAsking({ id: m.id, kind: "clearPin" })}>{t("act.clearPin")}</Button></div>
+                      ) : null}
                     </td>
                     <td>
                       <Button onClick={() => { setEdited(false); setEditing(m); }}>{t("edit.action")}</Button>

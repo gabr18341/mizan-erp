@@ -851,6 +851,30 @@
         },
         "selfDemoteWarning": "You are giving up your own owner role. After saving you lose its rights at once and cannot undo it yourself; only another owner can give it back.",
         "selfDemoteConfirm": "Yes, give up the owner role"
+      },
+      "act": {
+        "expires": "The invite expires on {date}.",
+        "expired": "The invite has expired — re-issue or cancel it.",
+        "reissue": "Re-issue the invite",
+        "reissued": "A new invite link, valid for seven days, was issued; the old link no longer works. Send the new one below.",
+        "cancel": "Cancel the invite",
+        "cancelConfirm": "The invite is cancelled and its link stops working. Sure?",
+        "cancelled": "The invite was cancelled.",
+        "reactivate": "Reactivate the member",
+        "reactivated": "The member was reactivated; they sign in with their account as before.",
+        "clearPin": "Clear the approval PIN",
+        "clearPinConfirm": "This member's approval PIN is cleared, so they approve nothing until they set a new one from their account. Sure?",
+        "pinCleared": "The approval PIN was cleared. The member sets a new one on «My approval PIN».",
+        "pinNone": "This member had no approval PIN.",
+        "errors": {
+          "notInvited": "This is no longer an open invite — refresh the page.",
+          "notSuspended": "This member is not suspended — refresh the page.",
+          "self": "Do not clear your own PIN here — change it on the approval PIN page with your current PIN.",
+          "ownerOnly": "Only an owner may do this to an owner.",
+          "noPermission": "Members are managed by whoever holds the members permission (the owner).",
+          "notFound": "We could not find this member — refresh the page.",
+          "other": "The request could not be completed. Try again."
+        }
       }
     },
     "terminals": {
@@ -889,11 +913,14 @@
         "network": "Could not reach the server. Check the internet and try again.",
         "other": "Could not complete the request. Try again.",
         "networkRegister": "The server's answer did not arrive. Press «Register this device» again: the device will not be registered twice.",
-        "duplicateCode": "Could not give the device a code now. Try again in a moment."
+        "duplicateCode": "Could not give the device a code now. Try again in a moment.",
+        "statusPending": "This device is waiting for approval — approve it instead.",
+        "reinstateBranchInactive": "The device's branch is stopped; reactivate the branch first on the branches page."
       },
       "thisDevice": "This device",
       "otherDevice": "Runs on its own device «{name}». To move it to another device: revoke it, then register the new device from «Point of sale».",
-      "otherDeviceSeen": "Runs on its own device «{name}» (last online {at}). To move it to another device: revoke it, then register the new device from «Point of sale»."
+      "otherDeviceSeen": "Runs on its own device «{name}» (last online {at}). To move it to another device: revoke it, then register the new device from «Point of sale».",
+      "reinstate": "Reinstate the device"
     },
     "warehouses": {
       "title": "Warehouses"
@@ -1036,7 +1063,7 @@
     "approvalPinDesc": "Your PIN to approve discounts, credit, write-offs and transfer shortages",
     "approvalPin": {
       "title": "My approval PIN",
-      "description": "A 4 to 6 digit PIN for your own account. You type it when a colleague asks you to approve a discount, a credit sale over the limit, a write-off or a transfer shortage. It is not your POS PIN, and a new one replaces the old one at once. The PIN itself is never stored.",
+      "description": "A 4 to 6 digit code of your own, typed when a colleague asks you to approve a discount, a credit sale over the limit, a write-off or a transfer shortage. It is not your POS PIN, and the code itself is stored nowhere.",
       "pin": "New approval PIN",
       "confirm": "Type the PIN again",
       "submit": "Save PIN",
@@ -1053,11 +1080,23 @@
         "NOT_AUTHENTICATED": "Your session has ended. Sign in and try again.",
         "stale": "A newer version is available. Reload the page and try again.",
         "network": "Could not reach the server. Try again.",
-        "other": "Could not save the PIN. Try again."
+        "other": "Could not save the PIN. Try again.",
+        "already_set": "You already have an approval PIN — type your current PIN, then the new one, to change it.",
+        "not_set": "You have no approval PIN yet — set a new one.",
+        "wrongCurrent": "The current PIN is wrong.",
+        "locked": "Too many wrong attempts: try after {until}. Until then your approvals are refused too.",
+        "currentInvalid": "Type your current PIN (4 to 6 digits)."
       },
       "ownDeviceOnly": "Set your approval PIN only on your own device, and never leave your account signed in on a shared device: a new PIN replaces the old one without asking for the current one.",
       "current": "Current PIN",
-      "currentHint": "Leave it empty if you have no PIN yet."
+      "currentHint": "Leave it empty if you have no PIN yet.",
+      "stateSet": "You have an approval PIN. Type your current PIN to change or remove it.",
+      "stateNone": "You have not set an approval PIN yet.",
+      "pinHintChange": "To remove your PIN, type the current one and press «Remove my PIN».",
+      "submitChange": "Change the PIN",
+      "clear": "Remove my PIN",
+      "changed": "Your approval PIN was changed. Type the new one in the approval dialog.",
+      "cleared": "Your approval PIN was removed. You cannot approve until you set a new one."
     },
     "companyDesc": "WhatsApp texts, scale labels and the receipt",
     "company": {
@@ -4260,7 +4299,8 @@
     "unreadable": {
       "text": "What the point of sale keeps on this device could not be read.",
       "retry": "Try again"
-    }
+    },
+    "pinMissing": "You have not set your POS PIN yet — set it before you sell."
   },
   "fix": {
     "rate": {

@@ -67,6 +67,8 @@ export function terminalErrorKey(r: ActionResult<unknown>): string | null {
     const e = d?.errors?.[0];
     if (e?.field === "max_terminals" && e.code === "limit") return "maxTerminals";
     if (e?.field === "status" && e.code === "revoked") return "revoked";
+    // terminal_reinstate (nav round N4 item 7): a pending device is approved, not reinstated
+    if (e?.field === "status" && e.code === "pending") return "statusPending";
     if (e?.field === "branch_id" && e.code === "inactive") return "branchInactive";
     if (e?.field === "name") return "nameTooLong";
     return "other";

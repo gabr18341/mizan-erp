@@ -148,6 +148,23 @@ export const platformRepo = {
       }),
     ),
 
+  // nav round N4 item 7: the PIN change rule, the owner's clear, my PIN status, invites and reactivation (N5 contracts)
+  // p_new_pin null clears the PIN (the generated type has no null for a plpgsql argument; JSON null reaches it as SQL null)
+  memberChangePin: (companyId: string, currentPin: string, newPin: string | null) =>
+    call((db) => db.rpc("member_change_pin", { p_company_id: companyId, p_current_pin: currentPin, p_new_pin: newPin as string })),
+  memberClearPin: (companyId: string, memberId: string) =>
+    call((db) => db.rpc("member_clear_pin", { p_company_id: companyId, p_member_id: memberId })),
+  myPinStatus: (companyId: string) => call((db) => db.rpc("my_pin_status", { p_company_id: companyId })),
+  memberInvites: (companyId: string) => call((db) => db.rpc("member_invites", { p_company_id: companyId })),
+  memberInviteReissue: (companyId: string, memberId: string) =>
+    call((db) => db.rpc("member_invite_reissue", { p_company_id: companyId, p_member_id: memberId })),
+  memberInviteCancel: (companyId: string, memberId: string) =>
+    call((db) => db.rpc("member_invite_cancel", { p_company_id: companyId, p_member_id: memberId })),
+  memberReactivate: (companyId: string, memberId: string) =>
+    call((db) => db.rpc("member_reactivate", { p_company_id: companyId, p_member_id: memberId })),
+  terminalReinstate: (companyId: string, terminalId: string) =>
+    call((db) => db.rpc("terminal_reinstate", { p_company_id: companyId, p_terminal_id: terminalId })),
+
   memberSuspend: (companyId: string, memberId: string) =>
     call((db) => db.rpc("member_suspend", { p_company_id: companyId, p_member_id: memberId })),
 

@@ -41,12 +41,14 @@ const subscribe = (onChange: () => void) => {
  * answer itself shows the waiting state at once (I-2); a device whose till still holds documents of an earlier terminal that never
  * reached the server is not registered again, since the till would upload them under the new terminal (I-3).
  */
-export function PosEntry({ companyId, terminals, branches, canApprove }: {
+export function PosEntry({ companyId, terminals, branches, canApprove, hasPosPin = null }: {
   companyId: string; terminals: TerminalRow[];
   /** the branches the member can see (names); a device registers at an active one, terminal_register checks pos.use there */
   branches: { id: string; name: string; active: boolean }[];
   /** terminals.manage (a hint: terminal_approve checks it at the terminal's branch) */
   canApprove: boolean;
+  /** my_pin_status.has_pos_pin (nav round N4 item 7): true hides the «set your POS PIN» hint; null = unknown, the hint stays */
+  hasPosPin?: boolean | null;
 }) {
   const t = useTranslations("posEntry");
   const te = useTranslations("settings.terminals.errors");
@@ -161,10 +163,10 @@ export function PosEntry({ companyId, terminals, branches, canApprove }: {
     }
   }
 
-  const pinHint = (
+  const pinHint = hasPosPin === true ? null : (
     <Card>
       <Stack>
-        <Text>{t("pinHint")}</Text>
+        <Text>{hasPosPin === false ? t("pinMissing") : t("pinHint")}</Text>
         <Actions>
           <Button icon="lock" href={withReturn(`/${companyId}/settings/pos-pin`, `/${companyId}/pos`)}>{t("setPin")}</Button>
         </Actions>
