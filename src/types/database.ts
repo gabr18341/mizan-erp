@@ -201,14 +201,14 @@ isOneToOne: false
                   ]
                 },"company_members": {
                   Row: {
-                    "all_branches": boolean,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"invite_expires_at": string | null,"invite_token_hash": string | null,"invited_email": string | null,"pin_failed_count": number,"pin_hash": string | null,"pin_locked_until": string | null,"pos_pin_hash": string | null,"role": string,"status": string,"updated_at": string,"updated_by": string | null,"user_id": string | null
+                    "all_branches": boolean,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"invite_expires_at": string | null,"invite_token_hash": string | null,"invited_email": string | null,"pin_failed_count": number,"pin_hash": string | null,"pin_locked_until": string | null,"pos_pin_failed_count": number,"pos_pin_hash": string | null,"pos_pin_locked_until": string | null,"role": string,"status": string,"updated_at": string,"updated_by": string | null,"user_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "all_branches"?: boolean,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"invite_expires_at"?: string | null,"invite_token_hash"?: string | null,"invited_email"?: string | null,"pin_failed_count"?: number,"pin_hash"?: string | null,"pin_locked_until"?: string | null,"pos_pin_hash"?: string | null,"role": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"user_id"?: string | null
+                    "all_branches"?: boolean,"company_id": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"invite_expires_at"?: string | null,"invite_token_hash"?: string | null,"invited_email"?: string | null,"pin_failed_count"?: number,"pin_hash"?: string | null,"pin_locked_until"?: string | null,"pos_pin_failed_count"?: number,"pos_pin_hash"?: string | null,"pos_pin_locked_until"?: string | null,"role": string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"user_id"?: string | null
                   }
                   Update: {
-                    "all_branches"?: boolean,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"invite_expires_at"?: string | null,"invite_token_hash"?: string | null,"invited_email"?: string | null,"pin_failed_count"?: number,"pin_hash"?: string | null,"pin_locked_until"?: string | null,"pos_pin_hash"?: string | null,"role"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"user_id"?: string | null
+                    "all_branches"?: boolean,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"invite_expires_at"?: string | null,"invite_token_hash"?: string | null,"invited_email"?: string | null,"pin_failed_count"?: number,"pin_hash"?: string | null,"pin_locked_until"?: string | null,"pos_pin_failed_count"?: number,"pos_pin_hash"?: string | null,"pos_pin_locked_until"?: string | null,"role"?: string,"status"?: string,"updated_at"?: string,"updated_by"?: string | null,"user_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -2652,6 +2652,9 @@ isOneToOne: false
 "member_accept_invite":
 { Args: { "p_token": string }; Returns: Json
                            },
+"member_clear_pos_pin":
+{ Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
+                           },
 "member_invite":
 { Args: { "p_branch_ids": (string)[],"p_company_id": string,"p_email": string,"p_role": string }; Returns: Json
                            },
@@ -2695,7 +2698,7 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_since": string,"p_terminal_id": string }; Returns: Json
                            },
 "pos_pin_set":
-{ Args: { "p_company_id": string,"p_pin": string }; Returns: Json
+{ Args: { "p_company_id": string,"p_current_pin"?: string,"p_pin": string }; Returns: Json
                            },
 "pos_shift_close":
 { Args: { "p_company_id": string,"p_counted_cash": number,"p_shift_id": string }; Returns: Json

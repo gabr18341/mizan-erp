@@ -175,7 +175,7 @@ begin
                  '... the approval PIN still works');
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   return next is(tests.inv_err(format($q$select public.pos_pin_set(%L, '1357')$q$, c)) ->> 'code', 'INSUFFICIENT_PERMISSION', 'pos.use is required');
-  o := tests.pos_pin(r, 'mgr_u', null);
+  o := tests.pos_pin(r, 'mgr_u', null, '2468');                                -- clearing needs the current POS PIN
   perform tests.as_postgres();
   return next is((select pos_pin_hash from public.company_members where id = tests.tr_k(r, 'mgr_m')), null, 'a null PIN clears it');
   return next ok(exists (select 1 from audit.log where action = 'pos_pin_cleared' and record_id = tests.tr_k(r, 'mgr_m')), '... audited');
@@ -802,4 +802,60 @@ begin
   return next is((select count(*)::int || ':' || min(shift_id::text) from public.pos_shift_refund_claims where company_id = c), '1:' || v_a::text,
                  'the refund is claimed once, by A');
   return next is((select count(*)::int from public.journal_entries where company_id = c and source_type = 'pos_shift'), 0, 'no over / short entry at all');
+end $$;
+
+-- ------------------------------------------------------------------ device review I-3: changing a POS PIN needs the current one; the admin clears a forgotten one
+create or replace function tests.test_pos_fx_20_pos_pin_change()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('pfx20@x.test'); c uuid := tests.tr_k(r, 'company'); r2 jsonb; o jsonb; v_h text; k int; e jsonb;
+begin
+  o := tests.pos_pin(r, 'cash_u', '1357');
+  return next is(o ->> 'ok', 'true', 'a first POS PIN needs only the session');
+  perform tests.as_postgres();
+  v_h := (select pos_pin_hash from public.company_members where id = tests.tr_k(r, 'cash_m'));
+  -- changing it: without, with a wrong, with the right current PIN
+  return next is(tests.pos_pin(r, 'cash_u', '2468'), '{"ok": false, "code": "INVALID_PIN"}'::jsonb, 'a change without the current PIN: INVALID_PIN');
+  return next is(tests.pos_pin(r, 'cash_u', '2468', '0000'), '{"ok": false, "code": "INVALID_PIN"}'::jsonb, '... with a wrong current PIN: INVALID_PIN');
+  return next is(tests.pos_pin(r, 'cash_u', null, '9999'), '{"ok": false, "code": "INVALID_PIN"}'::jsonb, '... nor can it be cleared without it');
+  perform tests.as_postgres();
+  return next is((select pos_pin_hash || ':' || pos_pin_failed_count from public.company_members where id = tests.tr_k(r, 'cash_m')), v_h || ':3',
+                 '... the PIN is unchanged and the three wrong attempts are counted');
+  return next ok((select count(*) = 3 and bool_and(new_data = '{"locked": false}'::jsonb) from audit.log where action = 'pos_pin_change_refused' and record_id = tests.tr_k(r, 'cash_m')),
+                 '... each refusal audited without any value');
+  return next is(tests.pos_pin(r, 'cash_u', '2468', '1357') ->> 'ok', 'true', 'with the right current PIN: changed');
+  perform tests.as_postgres();
+  return next ok((select pos_pin_hash <> v_h and pos_pin_failed_count = 0 from public.company_members where id = tests.tr_k(r, 'cash_m')), '... new hash, counter reset');
+  -- lockout: the 5th wrong current PIN locks the change for 5 minutes; then even the right one is refused
+  for k in 1 .. 4 loop perform tests.pos_pin(r, 'cash_u', '1111', '0000'); end loop;
+  o := tests.pos_pin(r, 'cash_u', '1111', '0000');
+  return next ok(o ->> 'code' = 'INVALID_PIN' and (o ->> 'locked_until')::timestamptz > now() + interval '4 minutes 50 seconds', 'the 5th wrong current PIN locks for 5 minutes');
+  o := tests.pos_pin(r, 'cash_u', '1111', '2468');
+  return next ok(o ->> 'code' = 'INVALID_PIN' and o ? 'locked_until', '... while locked the right current PIN is refused too');
+  perform tests.as_postgres();
+  update public.company_members set pos_pin_locked_until = now() - interval '1 second' where id = tests.tr_k(r, 'cash_m');
+  return next is(tests.pos_pin(r, 'cash_u', '1111', '2468') ->> 'ok', 'true', '... after the lock, the right current PIN works');
+  -- forgotten PIN: the owner (members.manage) clears it; the member sets a new one with the session only
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  e := tests.inv_err(format($q$select public.member_clear_pos_pin(%L, %L)$q$, c, tests.tr_k(r, 'cash_m')));
+  return next is(e ->> 'code', 'INSUFFICIENT_PERMISSION', 'a branch manager (no members.manage) cannot clear another member''s POS PIN');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  o := public.member_clear_pos_pin(c, tests.tr_k(r, 'cash_m'));
+  return next is(o ->> 'ok' || ':' || (o ->> 'had_pos_pin'), 'true:true', 'the owner clears it');
+  perform tests.as_postgres();
+  return next ok((select pos_pin_hash is null from public.company_members where id = tests.tr_k(r, 'cash_m'))
+                 and exists (select 1 from audit.log where action = 'pos_pin_cleared_by_admin' and record_id = tests.tr_k(r, 'cash_m')
+                               and new_data ->> 'by_member_id' = r ->> 'owner_m'), '... audited with who cleared it');
+  return next is(tests.pos_pin(r, 'cash_u', '8642') ->> 'ok', 'true', '... the member sets a new one with the session only');
+  -- cross-company: the owner of another company can neither clear it through that company nor through this one
+  perform tests.as_postgres();
+  r2 := tests.pos_new('pfx20b@x.test');
+  perform tests.as_user(tests.tr_k(r2, 'user'));
+  e := tests.inv_err(format($q$select public.member_clear_pos_pin(%L, %L)$q$, tests.tr_k(r2, 'company'), tests.tr_k(r, 'cash_m')));
+  return next is(e ->> 'code', 'NOT_FOUND', 'another company''s owner, through his company: NOT_FOUND');
+  perform tests.as_user(tests.tr_k(r2, 'user'));
+  e := tests.inv_err(format($q$select public.member_clear_pos_pin(%L, %L)$q$, c, tests.tr_k(r, 'cash_m')));
+  return next is(e ->> 'code', 'NOT_A_MEMBER', '... through this company: NOT_A_MEMBER');
+  perform tests.as_postgres();
+  return next ok((select pos_pin_hash is not null from public.company_members where id = tests.tr_k(r, 'cash_m')), '... the PIN is intact');
 end $$;

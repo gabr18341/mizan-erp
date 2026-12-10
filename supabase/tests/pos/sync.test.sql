@@ -25,11 +25,11 @@ begin
 end $$;
 
 -- a member sets their own offline POS PIN (E2-C3)
-create or replace function tests.pos_pin(r jsonb, p_user text, p_pin text)
+create or replace function tests.pos_pin(r jsonb, p_user text, p_pin text, p_current text default null)
 returns jsonb language plpgsql as $$
 begin
   perform tests.as_user(tests.tr_k(r, p_user));
-  return public.pos_pin_set(tests.tr_k(r, 'company'), p_pin);
+  return public.pos_pin_set(tests.tr_k(r, 'company'), p_pin, p_current);
 end $$;
 
 create or replace function tests.pos_l(p_item uuid, p_qty numeric, p_price numeric, p_extra jsonb default '{}'::jsonb)

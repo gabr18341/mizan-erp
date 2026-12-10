@@ -269,7 +269,10 @@ revoke execute on function private.sales_doc_guard() from public, anon, authenti
 -- A separate 4-6 digit secret for the device: its bcrypt hash is the only PIN material a device receives (pos_bootstrap / pos_delta users[]). The server
 -- never accepts it for an approval (approval_request* / check_approval read pin_hash only). The column is NOT in the column-level select grant of
 -- company_members (unreadable through the API), and audit_strip drops every *_hash key.
-alter table public.company_members add column pos_pin_hash text;
+alter table public.company_members
+  add column pos_pin_hash text,
+  add column pos_pin_failed_count int not null default 0 check (pos_pin_failed_count >= 0),   -- wrong CURRENT POS PINs (pos_pin_set), as pin_failed_count
+  add column pos_pin_locked_until timestamptz;
 
 -- ================================================================ RLS, grants, audit
 do $mzpos_rls$
@@ -2415,35 +2418,84 @@ revoke execute on function public.sync_issue_resolve(uuid, uuid, text, jsonb, te
 grant execute on function public.sync_issue_resolve(uuid, uuid, text, jsonb, text) to authenticated;
 
 -- ================================================================ the offline POS PIN (E2-C3, owner decision)
--- pos_pin_set: the signed-in member sets (4-6 digits) or clears (null) their OWN offline POS PIN; needs pos.use (a writing action). The POS PIN may not be the
--- member's approval PIN (pin/same_as_approval_pin): a hash a device can brute-force must never open server approvals. 5 per user per hour (rule
--- rpc:pos_pin_set, the request hook). Audit 'pos_pin_set' / 'pos_pin_cleared' without the PIN or its hash. Result {ok:true, has_pos_pin}.
-create or replace function public.pos_pin_set(p_company_id uuid, p_pin text)
+-- pos_pin_set(p_company_id, p_pin, p_current_pin default null): the signed-in member sets (4-6 digits) or clears (p_pin null) their OWN offline POS PIN; needs
+-- pos.use (a writing action). A FIRST POS PIN needs only the session. CHANGING or CLEARING an existing one needs the current POS PIN (p_current_pin): anyone at a
+-- shared till with the signed-in account must not be able to replace it. A wrong or missing current PIN is counted like the approval PIN (check_approval):
+-- the 5th wrong one locks the change for 5 minutes, and while locked every attempt is refused without counting. The refusal is NOT raised (so the count
+-- persists): {ok:false, code:'INVALID_PIN', locked_until?} - right / wrong only, never why; audit 'pos_pin_change_refused' {locked} without any value. The
+-- new POS PIN may not be the member's approval PIN (pin/same_as_approval_pin). 5 per user per hour (rule rpc:pos_pin_set, the request hook). Audit
+-- 'pos_pin_set' / 'pos_pin_cleared' without the PIN or its hash. Result {ok:true, has_pos_pin}.
+create or replace function public.pos_pin_set(p_company_id uuid, p_pin text, p_current_pin text default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
   v_member uuid;
-  v_ap text;
+  v_m public.company_members%rowtype;
+  v_lock timestamptz;
 begin
   v_member := private.authorize(p_company_id, 'pos.use', null, true);
   if p_pin is not null and p_pin !~ '^[0-9]{4,6}$' then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'pin', 'code', 'invalid')))::text;
   end if;
-  select m.pin_hash into v_ap from public.company_members m where m.company_id = p_company_id and m.id = v_member for update;
-  if p_pin is not null and v_ap is not null and extensions.crypt(p_pin, v_ap) = v_ap then
+  select * into v_m from public.company_members m where m.company_id = p_company_id and m.id = v_member for update;
+  if v_m.pos_pin_hash is not null then
+    if v_m.pos_pin_locked_until is not null and v_m.pos_pin_locked_until > now() then
+      perform private.audit_event(p_company_id, 'pos_pin_change_refused', 'company_members', v_member, null, jsonb_build_object('locked', true));
+      return jsonb_build_object('ok', false, 'code', 'INVALID_PIN', 'locked_until', v_m.pos_pin_locked_until);
+    end if;
+    if p_current_pin is null or extensions.crypt(p_current_pin, v_m.pos_pin_hash) <> v_m.pos_pin_hash then
+      if v_m.pos_pin_failed_count + 1 >= 5 then
+        v_lock := now() + interval '5 minutes';
+        update public.company_members m set pos_pin_failed_count = 0, pos_pin_locked_until = v_lock where m.id = v_member;
+      else
+        update public.company_members m set pos_pin_failed_count = v_m.pos_pin_failed_count + 1, pos_pin_locked_until = null where m.id = v_member;
+      end if;
+      perform private.audit_event(p_company_id, 'pos_pin_change_refused', 'company_members', v_member, null, jsonb_build_object('locked', v_lock is not null));
+      return jsonb_build_object('ok', false, 'code', 'INVALID_PIN') || case when v_lock is not null then jsonb_build_object('locked_until', v_lock) else '{}'::jsonb end;
+    end if;
+  end if;
+  if p_pin is not null and v_m.pin_hash is not null and extensions.crypt(p_pin, v_m.pin_hash) = v_m.pin_hash then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'pin', 'code', 'same_as_approval_pin')))::text;
   end if;
   update public.company_members m
-     set pos_pin_hash = case when p_pin is null then null else extensions.crypt(p_pin, extensions.gen_salt('bf', 10)) end, updated_at = now(), updated_by = auth.uid()
+     set pos_pin_hash = case when p_pin is null then null else extensions.crypt(p_pin, extensions.gen_salt('bf', 10)) end,
+         pos_pin_failed_count = 0, pos_pin_locked_until = null, updated_at = now(), updated_by = auth.uid()
    where m.company_id = p_company_id and m.id = v_member;
   perform private.audit_event(p_company_id, case when p_pin is null then 'pos_pin_cleared' else 'pos_pin_set' end, 'company_members', v_member, null, '{}'::jsonb);
   return jsonb_build_object('ok', true, 'has_pos_pin', p_pin is not null);
 end $$;
-revoke execute on function public.pos_pin_set(uuid, text) from public, anon;
-grant execute on function public.pos_pin_set(uuid, text) to authenticated;
+revoke execute on function public.pos_pin_set(uuid, text, text) from public, anon;
+grant execute on function public.pos_pin_set(uuid, text, text) to authenticated;
+
+-- member_clear_pos_pin(p_company_id, p_member_id): a forgotten POS PIN. A holder of members.manage (the permission of member_update / member_suspend; the owner)
+-- CLEARS another member's (or their own) POS PIN and its lock; it never sets or reads one. The member then sets a new one with pos_pin_set (a first set needs
+-- only their session). Audit 'pos_pin_cleared_by_admin' {member_id, had_pos_pin}. Result {ok:true, member_id, had_pos_pin}. Unknown member of the company =
+-- NOT_FOUND.
+create or replace function public.member_clear_pos_pin(p_company_id uuid, p_member_id uuid)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_caller uuid;
+  v_m public.company_members%rowtype;
+begin
+  v_caller := private.authorize(p_company_id, 'members.manage');
+  select * into v_m from public.company_members m where m.company_id = p_company_id and m.id = p_member_id for update;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  update public.company_members m
+     set pos_pin_hash = null, pos_pin_failed_count = 0, pos_pin_locked_until = null, updated_at = now(), updated_by = auth.uid()
+   where m.company_id = p_company_id and m.id = p_member_id;
+  perform private.audit_event(p_company_id, 'pos_pin_cleared_by_admin', 'company_members', p_member_id, null,
+    jsonb_build_object('member_id', p_member_id, 'had_pos_pin', v_m.pos_pin_hash is not null, 'by_member_id', v_caller));
+  return jsonb_build_object('ok', true, 'member_id', p_member_id, 'had_pos_pin', v_m.pos_pin_hash is not null);
+end $$;
+revoke execute on function public.member_clear_pos_pin(uuid, uuid) from public, anon;
+grant execute on function public.member_clear_pos_pin(uuid, uuid) to authenticated;
 
 insert into private.rate_limit_rules (scope, key_type, max_hits, window_seconds) values ('rpc:pos_pin_set', 'user', 5, 3600)
 on conflict (scope) do nothing;

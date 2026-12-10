@@ -198,6 +198,12 @@
     "security_definer": true
   },
   {
+    "name": "member_clear_pos_pin",
+    "args": "p_company_id uuid, p_member_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "member_invite",
     "args": "p_company_id uuid, p_email text, p_role text, p_branch_ids uuid[]",
     "returns": "jsonb",
@@ -283,7 +289,7 @@
   },
   {
     "name": "pos_pin_set",
-    "args": "p_company_id uuid, p_pin text",
+    "args": "p_company_id uuid, p_pin text, p_current_pin text",
     "returns": "jsonb",
     "security_definer": true
   },

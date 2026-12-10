@@ -168,7 +168,7 @@ begin
   v_c := tests.create_company_fixture(v_o);
   update public.company_members set pin_hash = 'secret' where company_id = v_c;
   perform tests.as_user(v_o);
-  foreach v_col in array array['pin_hash', 'pin_failed_count', 'pin_locked_until', 'pos_pin_hash', '*'] loop   -- pos_pin_hash: fix wave 2 (E2-C3)
+  foreach v_col in array array['pin_hash', 'pin_failed_count', 'pin_locked_until', 'pos_pin_hash', 'pos_pin_failed_count', 'pos_pin_locked_until', '*'] loop   -- pos_pin_hash: fix wave 2 (E2-C3)
     v_state := null;
     begin
       execute format('select %s from public.company_members', v_col);
