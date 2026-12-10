@@ -175,7 +175,7 @@ begin
                  '... the approval PIN still works');
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   return next is(tests.inv_err(format($q$select public.pos_pin_set(%L, '1357')$q$, c)) ->> 'code', 'INSUFFICIENT_PERMISSION', 'pos.use is required');
-  o := tests.pos_pin(r, 'mgr_u', null);
+  o := tests.pos_pin(r, 'mgr_u', null, '2468');                                -- clearing needs the current POS PIN
   perform tests.as_postgres();
   return next is((select pos_pin_hash from public.company_members where id = tests.tr_k(r, 'mgr_m')), null, 'a null PIN clears it');
   return next ok(exists (select 1 from audit.log where action = 'pos_pin_cleared' and record_id = tests.tr_k(r, 'mgr_m')), '... audited');
@@ -599,8 +599,8 @@ begin
   perform tests.as_postgres();
   return next is((select new_data ->> 'approved_via' from audit.log where action = 'sales_invoice_post' and record_id = (i ->> 'client_uuid')::uuid), 'device_pin',
                  '... never approved_via cashier: the resolver''s rights do not lift it');
-  return next is((select kind || ':' || error_code || ':' || status || ':' || resolved_by_member_id::text from public.sync_issues where id = v_rev),
-                 'review:DISCOUNT_DEVICE_APPROVED:resolved:' || (r ->> 'owner_m'), '... its review is recorded as resolved by the resolver');
+  return next is((select kind || ':' || error_code || ':' || status from public.sync_issues where id = v_rev),
+                 'review:DISCOUNT_DEVICE_APPROVED:open', '... its review stays open for an explicit decision (round 2, R-3)');
   return next ok(exists (select 1 from audit.log where action = 'sync_issue_resolve' and record_id = v_issue
                            and new_data ->> 'resolver_member_id' = r ->> 'owner_m' and new_data ->> 'uploader_member_id' = r ->> 'cash_m'),
                  '... the audit says who resolved and who uploaded');
@@ -617,23 +617,30 @@ end $$;
 create or replace function tests.test_pos_fx_15_reinstall_late_shift()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.pos_new('pfx15@x.test'); c uuid := tests.tr_k(r, 'company'); s1 jsonb; s2 jsonb; o jsonb; v_open uuid; v_close uuid; k int;
+  r jsonb := tests.pos_new('pfx15@x.test'); c uuid := tests.tr_k(r, 'company'); s1 jsonb; s2 jsonb; o jsonb; v_open uuid; v_close uuid; k int; m jsonb; b jsonb;
 begin
   -- S1 is open on the server; the reinstalled device opens S2 offline, sells 3 x 4,000 cash, takes 500 out, closes counting 50,000 + 12,000 - 500
   s1 := tests.pos_shift(r, 't1', 1000);
   perform tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('shift', s1));
   s2 := tests.pos_shift(r, 't1', 50000);
-  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('shift', s2,
+  m := tests.pos_move(s2, 'out', 500, tests.tr_k(r, 'exp'));
+  b := tests.pos_seq('shift', s2,
          'invoice', tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 4000)), 4000, null, jsonb_build_object('shift_client_uuid', s2 ->> 'client_uuid')),
          'invoice', tests.pos_inv(r, 't1', 2, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 4000)), 4000, null, jsonb_build_object('shift_client_uuid', s2 ->> 'client_uuid')),
          'invoice', tests.pos_inv(r, 't1', 3, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 4000)), 4000, null, jsonb_build_object('shift_client_uuid', s2 ->> 'client_uuid')),
-         'cash_movement', tests.pos_move(s2, 'out', 500, tests.tr_k(r, 'exp')),
-         'shift_close', tests.pos_close(s2, 61500)));
+         'cash_movement', m,
+         'shift_close', tests.pos_close(s2, 61500));
+  o := tests.pos_sync(r, 'cash_u', 't1', b);
   return next is(tests.pos_st(o), 'rejected posted posted posted posted rejected', 'S2 open and close rejected (S1 still open); its sales and movement post');
   v_open := (o -> 'results' -> 0 ->> 'issue_id')::uuid; v_close := (o -> 'results' -> 5 ->> 'issue_id')::uuid;
   perform tests.as_postgres();
   return next is((select count(*)::int from public.sales_invoices where pos_shift_client_uuid = (s2 ->> 'client_uuid')::uuid and shift_id is null), 3,
                  '... the sales keep the device shift');
+  -- round 2 (R-1): the response was lost and the device sends the same batch again while S2 is still unknown: the movement is a duplicate, no false issue
+  o := tests.pos_sync(r, 'cash_u', 't1', b);
+  return next is(tests.pos_st(o), 'rejected duplicate duplicate duplicate duplicate rejected', 'the same batch resent: the SHIFT_UNKNOWN movement is a duplicate');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.sync_issues where client_uuid = (m ->> 'client_uuid')::uuid and kind = 'rejected'), 0, '... and no rejected issue');
   -- the manager closes S1 online, then retries the S2 open and the S2 close
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   perform public.pos_shift_close(c, (s1 ->> 'client_uuid')::uuid, 1000);
@@ -642,6 +649,11 @@ begin
   perform tests.as_postgres();
   return next is((select count(*)::int from public.sales_invoices where shift_id = (s2 ->> 'client_uuid')::uuid), 3, 'the S2 open attaches its 3 sales');
   return next is((select count(*)::int from public.pos_cash_movements where shift_id = (s2 ->> 'client_uuid')::uuid), 1, '... and its movement');
+  return next is((select string_agg(distinct status || ':' || resolution, ',') from public.sync_issues
+                   where kind = 'review' and error_code = 'SHIFT_UNKNOWN' and error_detail ->> 'attached_to_shift' = s2 ->> 'client_uuid'), 'resolved:attached',
+                 '... their SHIFT_UNKNOWN reviews are closed as attached (no decision needed)');
+  return next is((select count(*)::int from public.sync_issues where kind = 'review' and error_code = 'SHIFT_UNKNOWN' and status = 'open' and terminal_id = tests.tr_k(r, 't1')), 0,
+                 '... none left open');
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
   o := public.sync_issue_resolve(c, v_close, 'retry');
   perform tests.as_postgres();
@@ -729,4 +741,121 @@ begin
   perform tests.as_user(tests.tr_k(r, 'user'));
   o := public.report_sales_summary(c, jsonb_build_object('from', d, 'to', d));
   return next is(trim_scale((o -> 'totals' ->> 'sales')::numeric) || ':' || trim_scale((o -> 'totals' ->> 'returns')::numeric), '200000:100000', 'report_sales_summary: sales 200,000, returns 100,000');
+end $$;
+
+-- ------------------------------------------------------------------ round 2 R-3: the reviewer's stopped-item example; who may close a discount review
+create or replace function tests.test_pos_fx_18_retry_keeps_review()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('pfx18@x.test'); c uuid := tests.tr_k(r, 'company'); i jsonb; o jsonb; v_issue uuid; v_rev uuid; v_acc uuid;
+begin
+  perform tests.as_postgres();
+  v_acc := tests.create_user('acc.pfx18@x.test');
+  perform tests.add_member(c, v_acc, 'accountant', null);                    -- pos.sync.resolve, not sales.discount.approve
+  update public.items set is_active = false where id = tests.tr_k(r, 'ci');
+  -- a cashier's own 50 % discount without the right, on an item stopped meanwhile: rejected
+  i := tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'ci'), 1, 1000, '{"discount": 500}'::jsonb)), 500);
+  v_issue := (tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i)) -> 'results' -> 0 ->> 'issue_id')::uuid;
+  perform tests.as_postgres();
+  update public.items set is_active = true where id = tests.tr_k(r, 'ci');
+  -- the accountant fixes the item by retry: the rejected issue is resolved, the discount review is OPEN
+  perform tests.as_user(v_acc);
+  o := public.sync_issue_resolve(c, v_issue, 'retry');
+  v_rev := (o ->> 'review_issue_id')::uuid;
+  perform tests.as_postgres();
+  return next is((select status from public.sync_issues where id = v_issue) || ':' || (select kind || ':' || error_code || ':' || status from public.sync_issues where id = v_rev),
+                 'resolved:review:DISCOUNT_UNAPPROVED:open', 'the retry resolves the rejection only: the discount review stays open');
+  perform tests.as_user(v_acc);
+  return next is(tests.inv_err(format($q$select public.sync_issue_resolve(%L, %L, 'discard', null, 'ok')$q$, c, v_rev)) ->> 'code', 'INSUFFICIENT_PERMISSION',
+                 'closing a discount review needs sales.discount.approve: the accountant cannot');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  return next is(public.sync_issue_resolve(c, v_rev, 'discard', null, 'الخصم مقبول') ->> 'status', 'discarded', 'the branch manager closes it');
+end $$;
+
+-- ------------------------------------------------------------------ round 2 R-2: a refund a closed shift claimed is never taken by a shift uploaded late
+create or replace function tests.test_pos_fx_19_refund_claimed_once()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('pfx19@x.test'); c uuid := tests.tr_k(r, 'company'); v_a uuid; sb jsonb; i jsonb; v_inv uuid; o jsonb;
+begin
+  -- A (MAIN1, online) opened 2 h ago; a sale of 5,000 cash in A; the owner refunds 2,500 cash from the branch box; A closes exact and claims it
+  perform tests.as_user(tests.tr_k(r, 'cash_u'));
+  v_a := (public.pos_shift_open(c, tests.tr_k(r, 't1'), 1000) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  update public.pos_shifts set opened_at = now() - interval '2 hours' where id = v_a;
+  i := tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 2, 2500)), 5000, null, jsonb_build_object('shift_client_uuid', v_a));
+  perform tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  v_inv := (i ->> 'client_uuid')::uuid;
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.sales_return_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v_inv,
+            'lines', jsonb_build_array(jsonb_build_object('original_line_id', (select id from public.sales_invoice_lines where invoice_id = v_inv), 'qty', 1)),
+            'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 2500, 'currency', 'SDG'))), null);
+  perform tests.as_user(tests.tr_k(r, 'cash_u'));
+  o := public.pos_shift_close(c, v_a, 3500);
+  return next is(o ->> 'refund_cash' || ':' || (o ->> 'difference'), '2500.00:0.00', 'A closes exact and claims the refund');
+  -- B (MAIN2, offline) opened 3 h ago, i.e. EARLIER than A, closed now, uploaded after A's close: it never paid the refund
+  sb := tests.pos_shift(r, 't2', 4000) || jsonb_build_object('opened_at', now() - interval '3 hours');
+  o := tests.pos_sync(r, 'cash_u', 't2', tests.pos_seq('shift', sb, 'shift_close', jsonb_build_object('shift_client_uuid', sb ->> 'client_uuid', 'closed_at', now(), 'counted_cash', 4000)));
+  return next is(tests.pos_st(o) || ':' || (o -> 'results' -> 1 ->> 'refund_cash') || ':' || (o -> 'results' -> 1 ->> 'difference'), 'posted posted:0:0.00',
+                 'B, uploaded late with an earlier opening, takes no refund: no fake overage');
+  perform tests.as_postgres();
+  return next is((select count(*)::int || ':' || min(shift_id::text) from public.pos_shift_refund_claims where company_id = c), '1:' || v_a::text,
+                 'the refund is claimed once, by A');
+  return next is((select count(*)::int from public.journal_entries where company_id = c and source_type = 'pos_shift'), 0, 'no over / short entry at all');
+end $$;
+
+-- ------------------------------------------------------------------ device review I-3: changing a POS PIN needs the current one; the admin clears a forgotten one
+create or replace function tests.test_pos_fx_20_pos_pin_change()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('pfx20@x.test'); c uuid := tests.tr_k(r, 'company'); r2 jsonb; o jsonb; v_h text; k int; e jsonb;
+begin
+  o := tests.pos_pin(r, 'cash_u', '1357');
+  return next is(o ->> 'ok', 'true', 'a first POS PIN needs only the session');
+  perform tests.as_postgres();
+  v_h := (select pos_pin_hash from public.company_members where id = tests.tr_k(r, 'cash_m'));
+  -- changing it: without, with a wrong, with the right current PIN
+  return next is(tests.pos_pin(r, 'cash_u', '2468'), '{"ok": false, "code": "INVALID_PIN"}'::jsonb, 'a change without the current PIN: INVALID_PIN');
+  return next is(tests.pos_pin(r, 'cash_u', '2468', '0000'), '{"ok": false, "code": "INVALID_PIN"}'::jsonb, '... with a wrong current PIN: INVALID_PIN');
+  return next is(tests.pos_pin(r, 'cash_u', null, '9999'), '{"ok": false, "code": "INVALID_PIN"}'::jsonb, '... nor can it be cleared without it');
+  perform tests.as_postgres();
+  return next is((select pos_pin_hash || ':' || pos_pin_failed_count from public.company_members where id = tests.tr_k(r, 'cash_m')), v_h || ':3',
+                 '... the PIN is unchanged and the three wrong attempts are counted');
+  return next ok((select count(*) = 3 and bool_and(new_data = '{"locked": false}'::jsonb) from audit.log where action = 'pos_pin_change_refused' and record_id = tests.tr_k(r, 'cash_m')),
+                 '... each refusal audited without any value');
+  return next is(tests.pos_pin(r, 'cash_u', '2468', '1357') ->> 'ok', 'true', 'with the right current PIN: changed');
+  perform tests.as_postgres();
+  return next ok((select pos_pin_hash <> v_h and pos_pin_failed_count = 0 from public.company_members where id = tests.tr_k(r, 'cash_m')), '... new hash, counter reset');
+  -- lockout: the 5th wrong current PIN locks the change for 5 minutes; then even the right one is refused
+  for k in 1 .. 4 loop perform tests.pos_pin(r, 'cash_u', '1111', '0000'); end loop;
+  o := tests.pos_pin(r, 'cash_u', '1111', '0000');
+  return next ok(o ->> 'code' = 'INVALID_PIN' and (o ->> 'locked_until')::timestamptz > now() + interval '4 minutes 50 seconds', 'the 5th wrong current PIN locks for 5 minutes');
+  o := tests.pos_pin(r, 'cash_u', '1111', '2468');
+  return next ok(o ->> 'code' = 'INVALID_PIN' and o ? 'locked_until', '... while locked the right current PIN is refused too');
+  perform tests.as_postgres();
+  update public.company_members set pos_pin_locked_until = now() - interval '1 second' where id = tests.tr_k(r, 'cash_m');
+  return next is(tests.pos_pin(r, 'cash_u', '1111', '2468') ->> 'ok', 'true', '... after the lock, the right current PIN works');
+  -- forgotten PIN: the owner (members.manage) clears it; the member sets a new one with the session only
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  e := tests.inv_err(format($q$select public.member_clear_pos_pin(%L, %L)$q$, c, tests.tr_k(r, 'cash_m')));
+  return next is(e ->> 'code', 'INSUFFICIENT_PERMISSION', 'a branch manager (no members.manage) cannot clear another member''s POS PIN');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  o := public.member_clear_pos_pin(c, tests.tr_k(r, 'cash_m'));
+  return next is(o ->> 'ok' || ':' || (o ->> 'had_pos_pin'), 'true:true', 'the owner clears it');
+  perform tests.as_postgres();
+  return next ok((select pos_pin_hash is null from public.company_members where id = tests.tr_k(r, 'cash_m'))
+                 and exists (select 1 from audit.log where action = 'pos_pin_cleared_by_admin' and record_id = tests.tr_k(r, 'cash_m')
+                               and new_data ->> 'by_member_id' = r ->> 'owner_m'), '... audited with who cleared it');
+  return next is(tests.pos_pin(r, 'cash_u', '8642') ->> 'ok', 'true', '... the member sets a new one with the session only');
+  -- cross-company: the owner of another company can neither clear it through that company nor through this one
+  perform tests.as_postgres();
+  r2 := tests.pos_new('pfx20b@x.test');
+  perform tests.as_user(tests.tr_k(r2, 'user'));
+  e := tests.inv_err(format($q$select public.member_clear_pos_pin(%L, %L)$q$, tests.tr_k(r2, 'company'), tests.tr_k(r, 'cash_m')));
+  return next is(e ->> 'code', 'NOT_FOUND', 'another company''s owner, through his company: NOT_FOUND');
+  perform tests.as_user(tests.tr_k(r2, 'user'));
+  e := tests.inv_err(format($q$select public.member_clear_pos_pin(%L, %L)$q$, c, tests.tr_k(r, 'cash_m')));
+  return next is(e ->> 'code', 'NOT_A_MEMBER', '... through this company: NOT_A_MEMBER');
+  perform tests.as_postgres();
+  return next ok((select pos_pin_hash is not null from public.company_members where id = tests.tr_k(r, 'cash_m')), '... the PIN is intact');
 end $$;

@@ -71,6 +71,7 @@ create table public.pos_cash_movements (
   id                uuid primary key,                                       -- the device client_uuid
   company_id        uuid not null references public.companies (id) on delete restrict,
   branch_id         uuid not null,
+  terminal_id       uuid not null,                                          -- the device (round 2: the duplicate check and the late attachment key)
   shift_id          uuid,                                                   -- null while the device's shift is unknown to the server (round 1, D)
   shift_client_uuid uuid not null,                                          -- the device's shift: attached when that shift is applied
   kind              text not null check (kind in ('in', 'out')),
@@ -84,17 +85,41 @@ create table public.pos_cash_movements (
   created_by        uuid,
   unique (company_id, id),
   foreign key (company_id, branch_id) references public.branches (company_id, id) on delete restrict,
+  foreign key (company_id, terminal_id) references public.pos_terminals (company_id, id) on delete restrict,
   foreign key (company_id, shift_id) references public.pos_shifts (company_id, id) on delete restrict,
   foreign key (company_id, member_id) references public.company_members (company_id, id) on delete restrict,
   foreign key (company_id, counter_account_id) references public.accounts (company_id, id) on delete restrict,
   foreign key (company_id, journal_entry_id) references public.journal_entries (company_id, id) on delete restrict
 );
 create index pos_cash_movements_shift_idx on public.pos_cash_movements (company_id, shift_id);
-create index pos_cash_movements_shift_client_idx on public.pos_cash_movements (company_id, shift_client_uuid) where shift_id is null;
+create index pos_cash_movements_shift_client_idx on public.pos_cash_movements (company_id, terminal_id, shift_client_uuid) where shift_id is null;
+create index pos_cash_movements_terminal_idx on public.pos_cash_movements (company_id, terminal_id);
 create index pos_cash_movements_counter_idx on public.pos_cash_movements (company_id, counter_account_id);
 create index pos_cash_movements_entry_idx on public.pos_cash_movements (company_id, journal_entry_id);
 create index pos_cash_movements_branch_idx on public.pos_cash_movements (company_id, branch_id);
 create index pos_cash_movements_member_idx on public.pos_cash_movements (company_id, member_id);
+
+-- ================================================================ the cash refunds a shift's close counted (round 2, R-2)
+-- A cash refund (a sales_return_post payment row, method cash, SDG) paid from a drawer box is counted by exactly ONE shift close, for ever: the close that
+-- claims it first writes it here (the primary key makes a second claim impossible), and no later shift (one uploaded late with an earlier opening) can take
+-- it again. Written only inside the close (private.pos_shift_close_apply); read like the drawer.
+create table public.pos_shift_refund_claims (
+  payment_id  uuid primary key references public.document_payments (id) on delete restrict,
+  company_id  uuid not null references public.companies (id) on delete restrict,
+  branch_id   uuid not null,
+  shift_id    uuid not null,
+  return_id   uuid not null,
+  amount      numeric(20, 2) not null check (amount > 0),
+  created_at  timestamptz not null default now(),
+  created_by  uuid,
+  unique (company_id, payment_id),
+  foreign key (company_id, branch_id) references public.branches (company_id, id) on delete restrict,
+  foreign key (company_id, shift_id) references public.pos_shifts (company_id, id) on delete restrict,
+  foreign key (company_id, return_id) references public.sales_returns (company_id, id) on delete restrict
+);
+create index pos_shift_refund_claims_shift_idx on public.pos_shift_refund_claims (company_id, shift_id);
+create index pos_shift_refund_claims_return_idx on public.pos_shift_refund_claims (company_id, return_id);
+create index pos_shift_refund_claims_branch_idx on public.pos_shift_refund_claims (company_id, branch_id);
 
 -- ================================================================ quick buttons (the POS grid; a null branch = every branch)
 create table public.pos_quick_buttons (
@@ -154,12 +179,12 @@ create table public.sync_issues (
   error_detail          jsonb,
   payload               jsonb not null,
   device_payload        jsonb not null,
-  uploader_member_id    uuid,                                                   -- the member whose session uploaded the document (a retry judges as them)
+  uploader_member_id    uuid not null,                                          -- the member whose session uploaded the document (a retry judges as them)
   invoice_id            uuid,
   created_at            timestamptz not null default clock_timestamp(),
   resolved_at           timestamptz,
   resolved_by_member_id uuid,
-  resolution            text check (resolution in ('retry', 'discard')),
+  resolution            text check (resolution in ('retry', 'discard', 'attached')),   -- attached: a SHIFT_UNKNOWN review closed when its shift arrived
   resolution_note       text check (resolution_note is null or char_length(resolution_note) between 1 and 400),
   unique (company_id, id),
   unique (company_id, doc_type, client_uuid, kind),
@@ -244,13 +269,16 @@ revoke execute on function private.sales_doc_guard() from public, anon, authenti
 -- A separate 4-6 digit secret for the device: its bcrypt hash is the only PIN material a device receives (pos_bootstrap / pos_delta users[]). The server
 -- never accepts it for an approval (approval_request* / check_approval read pin_hash only). The column is NOT in the column-level select grant of
 -- company_members (unreadable through the API), and audit_strip drops every *_hash key.
-alter table public.company_members add column pos_pin_hash text;
+alter table public.company_members
+  add column pos_pin_hash text,
+  add column pos_pin_failed_count int not null default 0 check (pos_pin_failed_count >= 0),   -- wrong CURRENT POS PINs (pos_pin_set), as pin_failed_count
+  add column pos_pin_locked_until timestamptz;
 
 -- ================================================================ RLS, grants, audit
 do $mzpos_rls$
 declare t text;
 begin
-  foreach t in array array['pos_shifts', 'pos_cash_movements', 'pos_quick_buttons', 'sync_batches', 'sync_issues'] loop
+  foreach t in array array['pos_shifts', 'pos_cash_movements', 'pos_shift_refund_claims', 'pos_quick_buttons', 'sync_batches', 'sync_issues'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('alter table public.%I force row level security', t);
     execute format('revoke all on public.%I from public, anon, authenticated', t);
@@ -261,6 +289,9 @@ end $mzpos_rls$;
 
 -- the drawer is read by the POS users of the branch and by who reviews the uploads; the uploads and their issues by who reviews them
 create policy pos_shifts_select on public.pos_shifts for select to authenticated
+  using ((select private.can_access_branch(company_id, branch_id))
+         and ((select private.has_permission(company_id, 'pos.use')) or (select private.has_permission(company_id, 'pos.sync.resolve'))));
+create policy pos_shift_refund_claims_select on public.pos_shift_refund_claims for select to authenticated
   using ((select private.can_access_branch(company_id, branch_id))
          and ((select private.has_permission(company_id, 'pos.use')) or (select private.has_permission(company_id, 'pos.sync.resolve'))));
 create policy pos_cash_movements_select on public.pos_cash_movements for select to authenticated
@@ -1068,6 +1099,8 @@ declare
   v_box uuid;
   v_ni int;
   v_nm int;
+  v_nr int;
+  v_docs uuid[];
 begin
   for v_k in select k from jsonb_object_keys(p_doc) k loop
     if v_k not in ('client_uuid', 'cashier_member_id', 'opened_at', 'opening_cash') then
@@ -1097,15 +1130,31 @@ begin
   insert into public.pos_shifts (id, company_id, branch_id, terminal_id, cash_account_id, cashier_member_id, opened_at, opening_cash, created_by, updated_by)
   values (v_id, p_company, p_term.branch_id, p_term.id, v_box, v_cashier, v_at, v_open, auth.uid(), auth.uid());
   -- round 1 (D): the sales and drawer movements of this shift that arrived before it (posted with SHIFT_UNKNOWN) join it now, so its close counts them
-  update public.sales_invoices i set shift_id = v_id
-   where i.company_id = p_company and i.terminal_id = p_term.id and i.pos_shift_client_uuid = v_id and i.shift_id is null;
-  get diagnostics v_ni = row_count;
-  update public.pos_cash_movements m set shift_id = v_id
-   where m.company_id = p_company and m.branch_id = p_term.branch_id and m.shift_client_uuid = v_id and m.shift_id is null;
-  get diagnostics v_nm = row_count;
+  with u as (update public.sales_invoices i set shift_id = v_id
+               where i.company_id = p_company and i.terminal_id = p_term.id and i.pos_shift_client_uuid = v_id and i.shift_id is null returning i.id)
+  select count(*)::int, coalesce(array_agg(u.id), '{}') into v_ni, v_docs from u;
+  -- round 2 (r-m2): matched by THIS terminal; the movement becomes the shift cashier's
+  with u as (update public.pos_cash_movements m set shift_id = v_id, member_id = v_cashier
+               where m.company_id = p_company and m.terminal_id = p_term.id and m.shift_client_uuid = v_id and m.shift_id is null returning m.id)
+  select count(*)::int, v_docs || coalesce(array_agg(u.id), '{}') into v_nm, v_docs from u;
+  -- round 2: the SHIFT_UNKNOWN reviews of the attached documents need no decision any more: a review whose only code is SHIFT_UNKNOWN is closed
+  -- ('attached', by the uploader); a review with other codes stays open and records the attachment
+  update public.sync_issues i
+     set error_detail = coalesce(i.error_detail, '{}'::jsonb) || jsonb_build_object('attached_to_shift', v_id),
+         status = case when x.only_shift then 'resolved' else i.status end,
+         resolution = case when x.only_shift then 'attached' else i.resolution end,
+         resolved_at = case when x.only_shift then clock_timestamp() else i.resolved_at end,
+         resolved_by_member_id = case when x.only_shift then p_uploader else i.resolved_by_member_id end,
+         resolution_note = case when x.only_shift then 'attached to shift ' || v_id::text else i.resolution_note end
+    from (select j.id, not exists (select 1 from jsonb_array_elements(coalesce(j.error_detail -> 'warnings', '[]'::jsonb)) w where w ->> 'code' <> 'SHIFT_UNKNOWN') as only_shift
+            from public.sync_issues j
+           where j.company_id = p_company and j.terminal_id = p_term.id and j.kind = 'review' and j.status = 'open'
+             and j.doc_type in ('invoice', 'cash_movement') and j.client_uuid = any (v_docs)) x
+   where i.company_id = p_company and i.id = x.id;
+  get diagnostics v_nr = row_count;
   perform private.audit_event(p_company, 'pos_shift_open', 'pos_shifts', v_id, p_term.code,
     jsonb_build_object('cashier_member_id', v_cashier, 'uploader_member_id', p_uploader, 'resolver_member_id', p_resolver, 'opening_cash', v_open,
-                       'attached_invoices', v_ni, 'attached_movements', v_nm));
+                       'attached_invoices', v_ni, 'attached_movements', v_nm, 'attached_reviews', v_nr));
   return jsonb_build_object('client_uuid', v_id, 'status', 'posted', 'id', v_id, 'warnings', v_warn)
          || case when v_ni + v_nm > 0 then jsonb_build_object('attached_invoices', v_ni, 'attached_movements', v_nm) else '{}'::jsonb end;
 end $$;
@@ -1138,26 +1187,38 @@ begin
 end $$;
 revoke execute on function private.pos_late_cash(uuid, public.pos_shifts, uuid, numeric, text, date) from public, anon, authenticated;
 
--- round 1 (E): the SDG cash refunds (sales_return_post rows, method cash) paid from a shift's drawer box up to p_until that are attributed to THAT shift. Every
--- refund is attributed to exactly one shift, deterministically: among the shifts on its box open at the refund's time (opened_at <= time, not closed before
--- it), the one whose cashier made the return, else the earliest opened (then the lowest id). Used by the close and by report_shift_z.
+-- round 1 (E), round 2 (R-2): the SDG cash refunds (sales_return_post rows, method cash) paid from a shift's drawer box up to p_until that belong to THAT shift.
+-- Every refund belongs to exactly one shift, for ever: a refund a close already claimed (public.pos_shift_refund_claims) belongs to that shift; an unclaimed
+-- one goes to the shift, among those still OPEN on its box that were open at the refund's time, whose cashier made the return, else the earliest opened
+-- (then the lowest id). A closed shift never takes a new refund, so a shift uploaded late can never take one a closed shift counted. The close claims the
+-- rows it counts; report_shift_z reads the sum for an open shift.
+create or replace function private.pos_shift_refund_rows(p_company uuid, p_shift uuid, p_until timestamptz)
+returns table (payment_id uuid, return_id uuid, amount numeric)
+language sql stable security definer set search_path = ''
+as $$
+  select p.id, p.document_id, p.amount
+    from public.pos_shifts x
+    join public.document_payments p on p.company_id = x.company_id and p.cash_account_id = x.cash_account_id
+    left join public.pos_shift_refund_claims k on k.payment_id = p.id
+   where x.company_id = p_company and x.id = p_shift
+     and p.document_type = 'sales_return' and p.method = 'cash' and p.currency = 'SDG'
+     and p.created_at >= x.opened_at and p.created_at <= p_until
+     and (k.shift_id = x.id
+          or (k.payment_id is null and x.status = 'open'
+              and x.id = (select s.id from public.pos_shifts s
+                           where s.company_id = p.company_id and s.cash_account_id = p.cash_account_id and s.status = 'open' and s.opened_at <= p.created_at
+                           order by (s.cashier_member_id is not distinct from (select m.id from public.company_members m
+                                                                                where m.company_id = p.company_id and m.user_id = p.created_by)) desc,
+                                    s.opened_at, s.id
+                           limit 1)));
+$$;
+revoke execute on function private.pos_shift_refund_rows(uuid, uuid, timestamptz) from public, anon, authenticated;
+
 create or replace function private.pos_shift_refunds(p_company uuid, p_shift uuid, p_until timestamptz)
 returns numeric
 language sql stable security definer set search_path = ''
 as $$
-  select coalesce(sum(p.amount), 0)
-    from public.pos_shifts x
-    join public.document_payments p on p.company_id = x.company_id and p.cash_account_id = x.cash_account_id
-   where x.company_id = p_company and x.id = p_shift
-     and p.document_type = 'sales_return' and p.method = 'cash' and p.currency = 'SDG'
-     and p.created_at >= x.opened_at and p.created_at <= p_until
-     and x.id = (select s.id from public.pos_shifts s
-                  where s.company_id = p.company_id and s.cash_account_id = p.cash_account_id and s.opened_at <= p.created_at
-                    and (s.status = 'open' or s.closed_at >= p.created_at)
-                  order by (s.cashier_member_id is not distinct from (select m.id from public.company_members m
-                                                                       where m.company_id = p.company_id and m.user_id = p.created_by)) desc,
-                           s.opened_at, s.id
-                  limit 1);
+  select coalesce(sum(r.amount), 0) from private.pos_shift_refund_rows(p_company, p_shift, p_until) r;
 $$;
 revoke execute on function private.pos_shift_refunds(uuid, uuid, timestamptz) from public, anon, authenticated;
 
@@ -1264,9 +1325,9 @@ begin
                                 jsonb_build_object('account_id', v_ctr, 'credit', v_amt, 'branch_id', p_term.branch_id, 'memo', v_memo))
          else jsonb_build_array(jsonb_build_object('account_id', v_ctr, 'debit', v_amt, 'branch_id', p_term.branch_id, 'memo', v_memo),
                                 jsonb_build_object('account_id', v_box, 'credit', v_amt, 'branch_id', p_term.branch_id, 'memo', v_memo)) end);
-  insert into public.pos_cash_movements (id, company_id, branch_id, shift_id, shift_client_uuid, kind, amount, reason, member_id, counter_account_id,
+  insert into public.pos_cash_movements (id, company_id, branch_id, terminal_id, shift_id, shift_client_uuid, kind, amount, reason, member_id, counter_account_id,
                                          journal_entry_id, client_created_at, created_by)
-  values (v_id, p_company, p_term.branch_id, v_s.id, v_sid, p_doc ->> 'kind', v_amt, nullif(btrim(p_doc ->> 'reason'), ''), v_member, v_ctr, v_entry,
+  values (v_id, p_company, p_term.branch_id, p_term.id, v_s.id, v_sid, p_doc ->> 'kind', v_amt, nullif(btrim(p_doc ->> 'reason'), ''), v_member, v_ctr, v_entry,
           v_at, auth.uid());
   if v_s.status = 'closed' then
     v_late := private.pos_late_cash(p_company, v_s, v_id, case when p_doc ->> 'kind' = 'in' then v_amt else - v_amt end, v_desc, (v_dd ->> 'date')::date);
@@ -1286,8 +1347,9 @@ end $$;
 revoke execute on function private.pos_cash_move_apply(uuid, public.pos_terminals, jsonb, uuid, uuid, uuid) from public, anon, authenticated;
 
 -- closes a shift: expected cash from the server's own figures; counted - expected posts to cash_over_short (source 'pos_shift').
--- The cash refunds (E2-I3, round 1 E): sales_return_post (frozen) carries no shift; each SDG cash refund paid from the drawer box is attributed to exactly one
--- shift (private.pos_shift_refunds) and counts against that shift's drawer only. A refund paid from another box never counts.
+-- The cash refunds (E2-I3, round 1 E, round 2 R-2): sales_return_post (frozen) carries no shift; each SDG cash refund paid from the drawer box belongs to
+-- exactly one shift (private.pos_shift_refund_rows) and the close CLAIMS it (pos_shift_refund_claims), so no other shift ever counts it. A refund paid from
+-- another box never counts.
 create or replace function private.pos_shift_close_apply(p_company uuid, p_shift uuid, p_counted numeric, p_at timestamptz, p_member uuid, p_device_expected numeric)
 returns jsonb
 language plpgsql security definer set search_path = ''
@@ -1324,7 +1386,13 @@ begin
    where p.company_id = p_company and p.document_type = 'sales_invoice' and i.shift_id = v_s.id and i.status = 'posted';
   select coalesce(sum(case when m.kind = 'in' then m.amount else - m.amount end), 0) into v_moves
     from public.pos_cash_movements m where m.company_id = p_company and m.shift_id = v_s.id;
-  v_ref := private.pos_shift_refunds(p_company, v_s.id, p_at);
+  -- round 2 (R-2): the close CLAIMS the refunds it counts; a refund another close claimed first is never counted again
+  with ins as (insert into public.pos_shift_refund_claims (payment_id, company_id, branch_id, shift_id, return_id, amount, created_by)
+               select r.payment_id, p_company, v_s.branch_id, v_s.id, r.return_id, r.amount, auth.uid()
+                 from private.pos_shift_refund_rows(p_company, v_s.id, p_at) r
+               on conflict (payment_id) do nothing
+               returning amount)
+  select coalesce(sum(ins.amount), 0) into v_ref from ins;
   v_expected := v_s.opening_cash + v_sales + v_moves - v_ref;
   v_diff := p_counted - v_expected;
   if p_device_expected is not null and p_device_expected <> v_expected then
@@ -1826,9 +1894,8 @@ begin
     elsif p_type = 'shift' then
       select s.id, s.terminal_id = p_term.id into v_id, v_mine from public.pos_shifts s where s.company_id = p_company and s.id = v_cu;
     elsif p_type = 'cash_movement' then
-      select m.id, s.terminal_id = p_term.id into v_id, v_mine
-        from public.pos_cash_movements m join public.pos_shifts s on s.company_id = m.company_id and s.id = m.shift_id
-       where m.company_id = p_company and m.id = v_cu;
+      select m.id, m.terminal_id = p_term.id into v_id, v_mine                  -- round 2 (R-1): no join, a SHIFT_UNKNOWN movement has no shift yet
+        from public.pos_cash_movements m where m.company_id = p_company and m.id = v_cu;
     else
       select s.id, s.terminal_id = p_term.id into v_id, v_mine from public.pos_shifts s where s.company_id = p_company and s.id = v_cu and s.status = 'closed';
     end if;
@@ -1983,7 +2050,9 @@ as $$
     'rates', private.pos_rates(p_company),
     'taxes', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'name_ar', t.name_ar, 'rate', t.rate, 'is_inclusive', t.is_inclusive, 'is_active', t.is_active)
                                         order by t.name_ar), '[]'::jsonb) from public.taxes t where t.company_id = p_company),
-    'units', (select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'name_ar', u.name_ar, 'name_en', u.name_en, 'is_active', u.is_active) order by u.name_ar), '[]'::jsonb)
+    -- allows_fractions (O22 / R54): the device refuses a fraction of a whole-only unit before the sale (a quantity flag, not a cost)
+    'units', (select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'name_ar', u.name_ar, 'name_en', u.name_en, 'is_active', u.is_active,
+                                                           'allows_fractions', u.allows_fractions) order by u.name_ar), '[]'::jsonb)
                 from public.units u where u.company_id = p_company),
     'price_lists', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'name_ar', l.name_ar, 'name_en', l.name_en, 'is_default', l.is_default) order by l.name_ar), '[]'::jsonb)
                       from public.price_lists l where l.company_id = p_company and l.is_active),
@@ -2229,8 +2298,9 @@ grant execute on function public.pos_shift_close(uuid, uuid, numeric) to authent
 -- ================================================================ sync_issue_resolve
 -- Needs pos.sync.resolve at the issue's branch. 'retry' posts the stored payload again (or p_payload, the corrected document) as the original terminal and
 -- AS THE ORIGINAL UPLOADER (sync_issues.uploader_member_id; round 1 ruling B): the resolver's own rights never lift the document's privileges (minimum of the
--- named cashier and that uploader). A review the retried document opens is recorded at once as resolved by the resolver (it is the resolver who looked at it):
--- the review issue is 'resolved' / 'retry' with resolved_by = the resolver, and the audit event 'sync_issue_resolve' names who, when and what. A failure
+-- named cashier and that uploader). Round 2 (R-3): a retry resolves only the REJECTED issue; any review the posted document needs is its own open 'review'
+-- issue, closed later by an explicit 'discard' (acknowledge), and closing a review of a discount / credit / price override needs sales.discount.approve /
+-- sales.credit.override / pos.price.override at the branch as well. The audit event 'sync_issue_resolve' names who, when and what. A failure
 -- raises as the document's own error and the issue stays open. A CLIENT_UUID_CONFLICT issue cannot be retried (not_retryable): only discarded. E2-I7: a corrected payload may differ from what
 -- the DEVICE sent (device_payload, never changed) only in lines[*].item_id / item_unit_id / batch_id, customer_id and number, and only for an invoice
 -- (payload/edit_not_allowed): prices, discounts, payments, dates, cashier and approver stay the device's. 'discard' closes it without posting; discarding a
@@ -2310,25 +2380,31 @@ begin
     end if;
     perform pg_advisory_xact_lock(hashtextextended('pos:' || p_company_id::text || ':' || v_i.client_uuid::text, 0));   -- as pos_doc_sync (E2-I1)
     select * into v_t from public.pos_terminals t where t.company_id = p_company_id and t.id = v_i.terminal_id;
-    v_upl := coalesce(v_i.uploader_member_id, (select b.member_id from public.sync_batches b where b.company_id = p_company_id and b.id = v_i.batch_id));
+    v_upl := v_i.uploader_member_id;                                            -- not null (round 2, r-m3)
     v_r := private.pos_doc_apply(p_company_id, v_t, v_i.doc_type, v_doc, v_i.batch_id, v_upl, v_member);
     v_inv := case when v_i.doc_type = 'invoice' then (v_r ->> 'id')::uuid end;
     update public.sync_issues i
        set status = 'resolved', resolution = 'retry', resolved_at = clock_timestamp(), resolved_by_member_id = v_member, invoice_id = v_inv,
            payload = v_doc, resolution_note = v_reason
      where i.company_id = p_company_id and i.id = v_i.id;
-    if v_r ? 'issue_id' then                                                    -- the review of the retried document: seen by the resolver
-      update public.sync_issues i
-         set status = 'resolved', resolution = 'retry', resolved_at = clock_timestamp(), resolved_by_member_id = v_member,
-             resolution_note = coalesce(v_reason, 'reviewed at retry')
-       where i.company_id = p_company_id and i.id = (v_r ->> 'issue_id')::uuid and i.status = 'open';
-    end if;
     perform private.audit_event(p_company_id, 'sync_issue_resolve', 'sync_issues', v_i.id, null,
       jsonb_build_object('action', 'retry', 'client_uuid', v_i.client_uuid, 'doc_type', v_i.doc_type, 'uploader_member_id', v_upl,
                          'resolver_member_id', v_member, 'review_issue_id', v_r -> 'issue_id', 'review', v_r -> 'warnings', 'reason', v_reason));
     return jsonb_build_object('id', v_i.id, 'status', 'resolved', 'invoice_id', v_inv, 'invoice_number', v_r ->> 'number',
                               'warnings', coalesce(v_r -> 'warnings', '[]'::jsonb))
            || case when v_r ? 'issue_id' then jsonb_build_object('review_issue_id', v_r -> 'issue_id') else '{}'::jsonb end;
+  end if;
+  -- round 2 (R-3): closing a review of a discount / credit / price needs the matching approval right at the branch, besides pos.sync.resolve
+  if v_i.kind = 'review' then
+    if exists (select 1 from jsonb_array_elements(coalesce(v_i.error_detail -> 'warnings', '[]'::jsonb)) w where w ->> 'code' like 'DISCOUNT\_%') then
+      perform private.authorize(p_company_id, 'sales.discount.approve', v_i.branch_id);
+    end if;
+    if exists (select 1 from jsonb_array_elements(coalesce(v_i.error_detail -> 'warnings', '[]'::jsonb)) w where w ->> 'code' like 'CREDIT\_%') then
+      perform private.authorize(p_company_id, 'sales.credit.override', v_i.branch_id);
+    end if;
+    if exists (select 1 from jsonb_array_elements(coalesce(v_i.error_detail -> 'warnings', '[]'::jsonb)) w where w ->> 'code' = 'PRICE_OVERRIDE_UNAPPROVED') then
+      perform private.authorize(p_company_id, 'pos.price.override', v_i.branch_id);
+    end if;
   end if;
   update public.sync_issues i
      set status = 'discarded', resolution = 'discard', resolved_at = clock_timestamp(), resolved_by_member_id = v_member, resolution_note = v_reason
@@ -2342,35 +2418,84 @@ revoke execute on function public.sync_issue_resolve(uuid, uuid, text, jsonb, te
 grant execute on function public.sync_issue_resolve(uuid, uuid, text, jsonb, text) to authenticated;
 
 -- ================================================================ the offline POS PIN (E2-C3, owner decision)
--- pos_pin_set: the signed-in member sets (4-6 digits) or clears (null) their OWN offline POS PIN; needs pos.use (a writing action). The POS PIN may not be the
--- member's approval PIN (pin/same_as_approval_pin): a hash a device can brute-force must never open server approvals. 5 per user per hour (rule
--- rpc:pos_pin_set, the request hook). Audit 'pos_pin_set' / 'pos_pin_cleared' without the PIN or its hash. Result {ok:true, has_pos_pin}.
-create or replace function public.pos_pin_set(p_company_id uuid, p_pin text)
+-- pos_pin_set(p_company_id, p_pin, p_current_pin default null): the signed-in member sets (4-6 digits) or clears (p_pin null) their OWN offline POS PIN; needs
+-- pos.use (a writing action). A FIRST POS PIN needs only the session. CHANGING or CLEARING an existing one needs the current POS PIN (p_current_pin): anyone at a
+-- shared till with the signed-in account must not be able to replace it. A wrong or missing current PIN is counted like the approval PIN (check_approval):
+-- the 5th wrong one locks the change for 5 minutes, and while locked every attempt is refused without counting. The refusal is NOT raised (so the count
+-- persists): {ok:false, code:'INVALID_PIN', locked_until?} - right / wrong only, never why; audit 'pos_pin_change_refused' {locked} without any value. The
+-- new POS PIN may not be the member's approval PIN (pin/same_as_approval_pin). 5 per user per hour (rule rpc:pos_pin_set, the request hook). Audit
+-- 'pos_pin_set' / 'pos_pin_cleared' without the PIN or its hash. Result {ok:true, has_pos_pin}.
+create or replace function public.pos_pin_set(p_company_id uuid, p_pin text, p_current_pin text default null)
 returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
   v_member uuid;
-  v_ap text;
+  v_m public.company_members%rowtype;
+  v_lock timestamptz;
 begin
   v_member := private.authorize(p_company_id, 'pos.use', null, true);
   if p_pin is not null and p_pin !~ '^[0-9]{4,6}$' then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'pin', 'code', 'invalid')))::text;
   end if;
-  select m.pin_hash into v_ap from public.company_members m where m.company_id = p_company_id and m.id = v_member for update;
-  if p_pin is not null and v_ap is not null and extensions.crypt(p_pin, v_ap) = v_ap then
+  select * into v_m from public.company_members m where m.company_id = p_company_id and m.id = v_member for update;
+  if v_m.pos_pin_hash is not null then
+    if v_m.pos_pin_locked_until is not null and v_m.pos_pin_locked_until > now() then
+      perform private.audit_event(p_company_id, 'pos_pin_change_refused', 'company_members', v_member, null, jsonb_build_object('locked', true));
+      return jsonb_build_object('ok', false, 'code', 'INVALID_PIN', 'locked_until', v_m.pos_pin_locked_until);
+    end if;
+    if p_current_pin is null or extensions.crypt(p_current_pin, v_m.pos_pin_hash) <> v_m.pos_pin_hash then
+      if v_m.pos_pin_failed_count + 1 >= 5 then
+        v_lock := now() + interval '5 minutes';
+        update public.company_members m set pos_pin_failed_count = 0, pos_pin_locked_until = v_lock where m.id = v_member;
+      else
+        update public.company_members m set pos_pin_failed_count = v_m.pos_pin_failed_count + 1, pos_pin_locked_until = null where m.id = v_member;
+      end if;
+      perform private.audit_event(p_company_id, 'pos_pin_change_refused', 'company_members', v_member, null, jsonb_build_object('locked', v_lock is not null));
+      return jsonb_build_object('ok', false, 'code', 'INVALID_PIN') || case when v_lock is not null then jsonb_build_object('locked_until', v_lock) else '{}'::jsonb end;
+    end if;
+  end if;
+  if p_pin is not null and v_m.pin_hash is not null and extensions.crypt(p_pin, v_m.pin_hash) = v_m.pin_hash then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'pin', 'code', 'same_as_approval_pin')))::text;
   end if;
   update public.company_members m
-     set pos_pin_hash = case when p_pin is null then null else extensions.crypt(p_pin, extensions.gen_salt('bf', 10)) end, updated_at = now(), updated_by = auth.uid()
+     set pos_pin_hash = case when p_pin is null then null else extensions.crypt(p_pin, extensions.gen_salt('bf', 10)) end,
+         pos_pin_failed_count = 0, pos_pin_locked_until = null, updated_at = now(), updated_by = auth.uid()
    where m.company_id = p_company_id and m.id = v_member;
   perform private.audit_event(p_company_id, case when p_pin is null then 'pos_pin_cleared' else 'pos_pin_set' end, 'company_members', v_member, null, '{}'::jsonb);
   return jsonb_build_object('ok', true, 'has_pos_pin', p_pin is not null);
 end $$;
-revoke execute on function public.pos_pin_set(uuid, text) from public, anon;
-grant execute on function public.pos_pin_set(uuid, text) to authenticated;
+revoke execute on function public.pos_pin_set(uuid, text, text) from public, anon;
+grant execute on function public.pos_pin_set(uuid, text, text) to authenticated;
+
+-- member_clear_pos_pin(p_company_id, p_member_id): a forgotten POS PIN. A holder of members.manage (the permission of member_update / member_suspend; the owner)
+-- CLEARS another member's (or their own) POS PIN and its lock; it never sets or reads one. The member then sets a new one with pos_pin_set (a first set needs
+-- only their session). Audit 'pos_pin_cleared_by_admin' {member_id, had_pos_pin}. Result {ok:true, member_id, had_pos_pin}. Unknown member of the company =
+-- NOT_FOUND.
+create or replace function public.member_clear_pos_pin(p_company_id uuid, p_member_id uuid)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_caller uuid;
+  v_m public.company_members%rowtype;
+begin
+  v_caller := private.authorize(p_company_id, 'members.manage');
+  select * into v_m from public.company_members m where m.company_id = p_company_id and m.id = p_member_id for update;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  update public.company_members m
+     set pos_pin_hash = null, pos_pin_failed_count = 0, pos_pin_locked_until = null, updated_at = now(), updated_by = auth.uid()
+   where m.company_id = p_company_id and m.id = p_member_id;
+  perform private.audit_event(p_company_id, 'pos_pin_cleared_by_admin', 'company_members', p_member_id, null,
+    jsonb_build_object('member_id', p_member_id, 'had_pos_pin', v_m.pos_pin_hash is not null, 'by_member_id', v_caller));
+  return jsonb_build_object('ok', true, 'member_id', p_member_id, 'had_pos_pin', v_m.pos_pin_hash is not null);
+end $$;
+revoke execute on function public.member_clear_pos_pin(uuid, uuid) from public, anon;
+grant execute on function public.member_clear_pos_pin(uuid, uuid) to authenticated;
 
 insert into private.rate_limit_rules (scope, key_type, max_hits, window_seconds) values ('rpc:pos_pin_set', 'user', 5, 3600)
 on conflict (scope) do nothing;
