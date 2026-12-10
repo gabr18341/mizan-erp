@@ -7,8 +7,9 @@ import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
 // The point of sale against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 8:
 // a cashier sells offline after a reload, the queue is uploaded once the network is back (no duplicates), a scanned item shows in
 // under 100 ms, no cost reaches the device, a discount above the branch limit asks for a manager's PIN, and the receipt prints at 80 mm.
-// Fix wave 3: the till checks the members' OFFLINE POS PIN (pos_pin_set, a secret apart from the approval PIN); the cashier sets it
-// on the till's lock screen; the upload is one ordered docs list; a drawer movement names its counter account.
+// Fix wave 3: the till checks the members' OFFLINE POS PIN (pos_pin_set, a secret apart from the approval PIN); each member sets it in
+// their own settings (round 1: never on the shared till), the owner can clear a forgotten one; the upload is one ordered docs list; a
+// drawer movement names its counter account.
 const PASSWORD = "E2e-pass-" + Date.now();
 const OWNER_PIN = "4826";
 const CASHIER_PIN = "1357";
@@ -77,7 +78,7 @@ async function world(page: Page): Promise<World> {
   return { companyId, terminalId: reg.id, owner, barcode, itemName };
 }
 
-/** The owner invites a cashier of the main branch; the cashier signs up in a context of its own (the POS PIN is set on the till). */
+/** The owner invites a cashier of the main branch; the cashier signs up in a context of its own and sets their POS PIN in their settings. */
 async function cashier(ownerPage: Page, browser: Browser, w: World): Promise<{ context: BrowserContext; page: Page }> {
   const email = testEmail("pos-cashier");
   await ownerPage.goto(`/${w.companyId}/settings/members`);
@@ -102,10 +103,22 @@ async function cashier(ownerPage: Page, browser: Browser, w: World): Promise<{ c
   await page.getByRole("button", { name: "أنشئ الحساب" }).click();
   await page.getByRole("button", { name: "اقبل الدعوة" }).click();
   await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
+  // the cashier's own POS PIN, in the account's settings (a first PIN needs no current one)
+  await page.goto(`/${w.companyId}/settings/pos-pin`);
+  await page.getByLabel("الرمز الجديد").fill(CASHIER_PIN);
+  await page.getByLabel("أعد كتابة الرمز الجديد").fill(CASHIER_PIN);
+  await page.getByRole("button", { name: "احفظ الرمز" }).click();
+  await expect(page.getByText(/حُفظ رمز نقطة البيع/)).toBeVisible({ timeout: 15_000 });
+  // changing it needs the current one: a wrong current PIN is not accepted
+  await page.getByLabel("الرمز الحالي").fill("9999");
+  await page.getByLabel("الرمز الجديد").fill("2468");
+  await page.getByLabel("أعد كتابة الرمز الجديد").fill("2468");
+  await page.getByRole("button", { name: "احفظ الرمز" }).click();
+  await expect(page.getByText("لم يُقبل التغيير. تأكد من الرمز الحالي.")).toBeVisible();
   return { context, page };
 }
 
-/** Opens the POS, waits for the service worker, sets the cashier's own POS PIN on the lock screen, signs in with it and opens a shift. */
+/** Opens the POS, waits for the service worker, signs the cashier in with the POS PIN and opens a shift. */
 async function startSelling(page: Page, w: World) {
   const bodies: Promise<{ text: string; url: string; unreadable: boolean }>[] = [];
   page.on("response", (r) => {
@@ -116,13 +129,8 @@ async function startSelling(page: Page, w: World) {
   await expect(page.getByRole("heading", { name: "من يبيع على هذا الجهاز؟" })).toBeVisible({ timeout: 30_000 });
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15_000 }).toBe(true);
-  // no member of the device has a POS PIN yet but the owner; the cashier sets their own (fix wave 3 item 3)
-  await page.getByRole("button", { name: "اضبط رمز نقطة البيع الخاص بي" }).click();
-  const setup = page.getByRole("dialog", { name: "رمز نقطة البيع الخاص بي" });
-  await setup.getByLabel("الرمز الجديد").fill(CASHIER_PIN);
-  await setup.getByLabel("أعد كتابة الرمز").fill(CASHIER_PIN);
-  await setup.getByRole("button", { name: "احفظ الرمز" }).click();
-  await expect(page.getByText("حُفظ رمز نقطة البيع، وحُدّثت بيانات الجهاز.")).toBeVisible({ timeout: 15_000 });
+  // the lock screen only points to where a PIN is set; it sets none
+  await expect(page.getByRole("button", { name: /اضبط رمز/ })).toHaveCount(0);
   // the cashier list starts on the member signed in on this device (the cashier, not the owner)
   await page.getByLabel("رمز نقطة البيع (PIN)").fill(CASHIER_PIN);
   await page.getByRole("button", { name: "ابدأ البيع" }).click();
@@ -234,6 +242,12 @@ test.describe("point of sale", () => {
       const r = must(await w.owner.from("sync_issues").select("kind,error_code").eq("company_id", w.companyId).eq("terminal_id", w.terminalId), "issues") as { kind: string }[];
       return r.filter((x) => x.kind === "review").length;
     }, { timeout: 60_000 }).toBe(1);
+
+    // the cashier forgot the PIN: the owner clears it in the members screen, with a confirmation
+    await page.goto(`/${w.companyId}/settings/members`);
+    await page.getByRole("button", { name: "امسح رمز نقطة البيع" }).first().click();
+    await page.getByRole("button", { name: "أكّد" }).click();
+    await expect(page.getByText(/مُسح رمز نقطة البيع|لم يكن لهذا العضو رمز نقطة بيع/)).toBeVisible();
   });
 
   test("a drawer movement names its counter account and uploads in the shift's order", async ({ page, browser }) => {
