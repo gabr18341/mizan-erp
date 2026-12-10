@@ -77,6 +77,11 @@ export function withLinkPlaceholder(template: string): string {
   return template.includes("{link}") ? template : `${template.trimEnd()}\n{link}`;
 }
 
+/** A statement's text carries its balance (nav N4a re-review N3): a stored text without {total} gets it on a line of its own at the end. */
+export function withTotalPlaceholder(template: string): string {
+  return template.includes("{total}") ? template : `${template.trimEnd()}\n{total}`;
+}
+
 /**
  * Whether a document can be sent to this customer by WhatsApp, decided BEFORE anything is created (E4-I8): no phone, or a phone wa.me
  * cannot open (normalizePhone), disables the button with the reason (no share link is made for nothing).

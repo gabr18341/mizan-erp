@@ -65,7 +65,7 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
       {editing ? (
         <>
           {/* keyed on the stored version: a read at a new version starts the editor from it (I-A, the «version changed» path) */}
-          <WriteOffEditorLazy key={doc.version} today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave preview={editorPreview}
+          <WriteOffEditorLazy fallback={<Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>} key={doc.version} today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave preview={editorPreview}
             initial={{ id: doc.id, warehouseId: doc.warehouseId, reason: doc.reason, note: doc.note ?? "", docDate: initialDocDate(doc.docDate), lines: toEditorLines(doc.lines, names, locale, ctx.fractions, doc.reason) }} />
           {/* outside the key: my own save's confirmation outlasts the remount its re-read causes (R3-1) */}
           <DraftSavedNotice />

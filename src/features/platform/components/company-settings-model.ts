@@ -18,7 +18,7 @@ export const PLACEHOLDERS: Record<TemplateKind, readonly string[]> = {
 // control characters but tab / LF / CR, and bidi overrides and isolates (U+202A-202E, U+2066-2069): refused by the server (review m-5)
 const FORBIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F‪-‮⁦-⁩]/;
 
-export type TextProblem = { code: "tooLong" | "control" | "placeholder" | "noLink"; bad?: string };
+export type TextProblem = { code: "tooLong" | "control" | "placeholder" | "noLink" | "noTotal"; bad?: string };
 
 /**
  * The kinds whose message carries a document's link (nav N4a review I1): their text must contain {link}, or the customer would get a
@@ -34,7 +34,9 @@ export function templateProblem(text: string, kind: TemplateKind): TextProblem |
   if (FORBIDDEN.test(v)) return { code: "control" };
   const bad = [...v.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]).find((p) => !PLACEHOLDERS[kind].includes(p));
   if (bad !== undefined) return { code: "placeholder", bad: `{${bad}}` };
-  return LINK_KINDS.has(kind) && !v.includes("{link}") ? { code: "noLink" } : null;
+  if (LINK_KINDS.has(kind) && !v.includes("{link}")) return { code: "noLink" };
+  // the statement's whole content is its balance (nav N4a re-review N3): a text without {total} would send a greeting and no balance
+  return kind === "statement" && !v.includes("{total}") ? { code: "noTotal" } : null;
 }
 
 /** The whatsapp_template value: the texts the owner wrote (trimmed); null when none (every kind back to the app's text). */

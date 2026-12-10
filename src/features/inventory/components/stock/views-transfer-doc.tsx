@@ -62,7 +62,7 @@ export async function TransferDocView({ ctx, doc, names, warehouses, destination
       {editing ? (
         <>
           {/* keyed on the stored version: a read after a save here or elsewhere starts the editor from what the server holds (I-A) */}
-          <TransferEditorLazy key={doc.updatedAt} today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave
+          <TransferEditorLazy fallback={<Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>} key={doc.updatedAt} today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} destinations={destinations} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave
             preview={preview?.editor}
             initial={{ id: doc.id, sourceWarehouseId: doc.sourceWarehouseId, destWarehouseId: doc.destWarehouseId, staged: !doc.autoReceive, note: doc.note ?? "", docDate: initialDocDate(doc.docDate), lines: toEditorLines(doc.lines, names, locale, ctx.fractions) }} />
           {/* outside the key: my own save's confirmation outlasts the remount its re-read causes (R3-1) */}

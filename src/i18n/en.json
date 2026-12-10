@@ -1106,7 +1106,6 @@
     "company": {
       "title": "Company settings",
       "intro": "What you send your customers on WhatsApp, how scale labels are read, and the POS receipt.",
-      "ownerOnly": "You can view these settings — they are changed by whoever holds the company settings permission (the owner).",
       "saved": "Saved.",
       "sample": {
         "customer": "Ahmed Mohamed",
@@ -1118,7 +1117,8 @@
         "control": "The text has a hidden control or direction character — remove it (it may come from pasting).",
         "placeholder": "The placeholder {bad} is not allowed here — use only the ones listed.",
         "invalid": "Not a valid value — check it.",
-        "noLink": "This document's text must contain '{link}': it is the document's own link, and without it the customer gets words and no document. Add it where you want it."
+        "noLink": "This document's text must contain '{link}': it is the document's own link, and without it the customer gets words and no document. Add it where you want it.",
+        "noTotal": "A statement's text must contain '{total}': it is the customer's balance itself; without it the customer gets a greeting and no balance. Put it where you want."
       },
       "templates": {
         "title": "WhatsApp messages",
@@ -1662,7 +1662,8 @@
       "undoYearClosed": "The {year} financial year is closed for good, so its import cannot be undone here — contact support.",
       "undonePreviousOnly": "The unfinished {year} import was undone ({count, plural, one {# entry} other {# entries}}).",
       "undoneDiffers": "Note: the state changed after the dialog opened, so the {year} opening balances were reversed.",
-      "undoneAnotherRemains": "Another unfinished import of {year} still blocks new opening balances: press «Undo the opening balances» once more to undo it."
+      "undoneAnotherRemains": "Another unfinished import of {year} still blocks new opening balances: press «Undo the opening balances» once more to undo it.",
+      "controlSuppliers": "The suppliers' account (or another controlled payable) does not take its opening balance here, and the suppliers' opening screen is not there yet (it comes with purchases). Remove its line now and enter the rest; its balance is entered on that screen once it is available."
     },
     "openingWarning": "The opening balances account (3214) is not zero: {amount} {side} — review the opening balances",
     "openingWarningLink": "Opening balances",

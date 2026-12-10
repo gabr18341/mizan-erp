@@ -133,3 +133,12 @@ d2("document links and the statement's date", () => {
     e2(fill("{customer_name} {date}", { customer_name: "{date}", date: "D" })).toBe("{date} D");
   });
 });
+
+// N4a re-review N3: a statement's message always carries its balance
+import { withTotalPlaceholder } from "../whatsapp";
+d2("the statement's balance", () => {
+  i2("a stored statement text without {total} gets it on a line of its own; one with it is kept", () => {
+    e2(withTotalPlaceholder("مرحباً {customer_name} ")).toBe("مرحباً {customer_name}\n{total}");
+    e2(withTotalPlaceholder("رصيدك {total}")).toBe("رصيدك {total}");
+  });
+});

@@ -30,23 +30,21 @@ function serverFields(res: ActionResult<unknown> | undefined, key: string): Reco
 /**
  * «إعدادات الشركة» (nav round N4 item 5): the WhatsApp texts (with their placeholders and a live preview), the scale-label format (with a
  * label test read by the till's own reader) and the receipt (58 / 80 mm, footer). Each section is saved on its own through
- * company_update_settings, replacing that key whole; the owner changes them, other members read them.
+ * company_update_settings, replacing that key whole. Only settings.manage opens the page (N4a re-review N5: no read-only view).
  */
-export function CompanySettings({ companyId, stored, canEdit }: {
-  companyId: string; stored: { whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown }; canEdit: boolean;
+export function CompanySettings({ companyId, stored }: {
+  companyId: string; stored: { whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown };
 }) {
-  const t = useTranslations("settings.company");
   return (
     <Stack gap="lg">
-      {canEdit ? null : <Alert tone="info">{t("ownerOnly")}</Alert>}
-      <Templates companyId={companyId} stored={storedTemplates(stored.whatsappTemplate)} canEdit={canEdit} />
-      <Scale companyId={companyId} stored={storedScale(stored.scaleBarcode)} isSet={!!stored.scaleBarcode} canEdit={canEdit} />
-      <Receipt companyId={companyId} stored={storedReceipt(stored.receipt)} canEdit={canEdit} />
+      <Templates companyId={companyId} stored={storedTemplates(stored.whatsappTemplate)} />
+      <Scale companyId={companyId} stored={storedScale(stored.scaleBarcode)} isSet={!!stored.scaleBarcode} />
+      <Receipt companyId={companyId} stored={storedReceipt(stored.receipt)} />
     </Stack>
   );
 }
 
-function Templates({ companyId, stored, canEdit }: { companyId: string; stored: Partial<Record<TemplateKind, string>>; canEdit: boolean }) {
+function Templates({ companyId, stored }: { companyId: string; stored: Partial<Record<TemplateKind, string>> }) {
   const t = useTranslations("settings.company");
   const ts = useTranslations("sales.share");
   const router = useRouter();
@@ -80,7 +78,7 @@ function Templates({ companyId, stored, canEdit }: { companyId: string; stored: 
           const error = p ? t(`errors.${p.code}`, { bad: p.bad ?? "" }) : server[k] ? t(`errors.${server[k] === "placeholder" ? "placeholder" : "invalid"}`, { bad: "" }) : undefined;
           return (
             <Stack key={k}>
-              <Textarea label={t(`templates.kinds.${k}`)} rows={3} maxLength={1000} disabled={!canEdit} value={values[k] ?? ""} placeholder={appText[k]}
+              <Textarea label={t(`templates.kinds.${k}`)} rows={3} maxLength={1000} value={values[k] ?? ""} placeholder={appText[k]}
                 hint={t("templates.placeholders", { list: PLACEHOLDERS[k].map((x) => `{${x}}`).join(" ") })} error={error}
                 onChange={(e) => { setDone(false); setValues((v) => ({ ...v, [k]: e.target.value })); }} />
               <Text variant="meta" testId={`preview-${k}`}>{t("templates.preview", { text: templatePreview(text, sample) })}</Text>
@@ -88,13 +86,13 @@ function Templates({ companyId, stored, canEdit }: { companyId: string; stored: 
           );
         })}
         <Text variant="meta">{t("templates.emptyMeans")}</Text>
-        {canEdit ? <Actions><Button variant="primary" type="submit" pending={form.pending} disabled={blocked}>{t("templates.save")}</Button></Actions> : null}
+        <Actions><Button variant="primary" type="submit" pending={form.pending} disabled={blocked}>{t("templates.save")}</Button></Actions>
       </Form>
     </Card>
   );
 }
 
-function Scale({ companyId, stored, isSet, canEdit }: { companyId: string; stored: ScaleForm; isSet: boolean; canEdit: boolean }) {
+function Scale({ companyId, stored, isSet }: { companyId: string; stored: ScaleForm; isSet: boolean }) {
   const t = useTranslations("settings.company");
   const router = useRouter();
   const form = useActionForm(updateCompanySettingsAction);
@@ -124,25 +122,25 @@ function Scale({ companyId, stored, isSet, canEdit }: { companyId: string; store
         {isSet ? null : <Text variant="meta">{t("scale.defaults")}</Text>}
         {done ? <Alert tone="success">{t("saved")}</Alert> : null}
         {form.error && Object.keys(server).length === 0 ? <Alert tone="error">{form.error}</Alert> : null}
-        <TextInput label={t("scale.prefixes")} dir="ltr" disabled={!canEdit} value={f.prefixes} hint={t("scale.prefixesHint")}
+        <TextInput label={t("scale.prefixes")} dir="ltr" value={f.prefixes} hint={t("scale.prefixesHint")}
           error={fieldError("prefixes", "prefixes")} onChange={(e) => edit({ prefixes: e.target.value })} />
-        <TextInput label={t("scale.itemCodeLength")} dir="ltr" inputMode="numeric" disabled={!canEdit} value={f.itemCodeLength}
+        <TextInput label={t("scale.itemCodeLength")} dir="ltr" inputMode="numeric" value={f.itemCodeLength}
           error={fieldError("itemCodeLength", "item_code_length")} onChange={(e) => edit({ itemCodeLength: e.target.value })} />
-        <Select label={t("scale.valueKind")} disabled={!canEdit} value={f.valueKind} onChange={(e) => edit({ valueKind: e.target.value as ScaleForm["valueKind"] })}
+        <Select label={t("scale.valueKind")} value={f.valueKind} onChange={(e) => edit({ valueKind: e.target.value as ScaleForm["valueKind"] })}
           options={[{ value: "weight", label: t("scale.weight") }, { value: "price", label: t("scale.price") }]} />
-        <TextInput label={t("scale.decimals")} dir="ltr" inputMode="numeric" disabled={!canEdit} value={f.decimals} hint={t("scale.decimalsHint")}
+        <TextInput label={t("scale.decimals")} dir="ltr" inputMode="numeric" value={f.decimals} hint={t("scale.decimalsHint")}
           error={fieldError("decimals", "decimals")} onChange={(e) => edit({ decimals: e.target.value })} />
         <TextInput label={t("scale.test")} dir="ltr" inputMode="numeric" autoComplete="off" value={label} hint={t("scale.testHint")} onChange={(e) => setLabel(e.target.value)} />
         {test === null ? null : test === "format" ? <Alert tone="warning">{t("scale.testFormat")}</Alert>
           : test === "notScale" ? <Alert tone="warning">{t("scale.testNo")}</Alert>
           : <Alert tone="success">{t(test.kind === "weight" ? "scale.testWeight" : "scale.testPrice", { code: test.scaleCode, value: test.value })}</Alert>}
-        {canEdit ? <Actions><Button variant="primary" type="submit" pending={form.pending} disabled={!local.ok}>{t("scale.save")}</Button></Actions> : null}
+        <Actions><Button variant="primary" type="submit" pending={form.pending} disabled={!local.ok}>{t("scale.save")}</Button></Actions>
       </Form>
     </Card>
   );
 }
 
-function Receipt({ companyId, stored, canEdit }: { companyId: string; stored: ReceiptForm; canEdit: boolean }) {
+function Receipt({ companyId, stored }: { companyId: string; stored: ReceiptForm }) {
   const t = useTranslations("settings.company");
   const router = useRouter();
   const form = useActionForm(updateCompanySettingsAction);
@@ -166,12 +164,12 @@ function Receipt({ companyId, stored, canEdit }: { companyId: string; stored: Re
         <Text>{t("receipt.intro")}</Text>
         {done ? <Alert tone="success">{t("saved")}</Alert> : null}
         {form.error && Object.keys(server).length === 0 ? <Alert tone="error">{form.error}</Alert> : null}
-        <Select label={t("receipt.width")} disabled={!canEdit} value={f.width} onChange={(e) => { setDone(false); setF((x) => ({ ...x, width: e.target.value as ReceiptForm["width"] })); }}
+        <Select label={t("receipt.width")} value={f.width} onChange={(e) => { setDone(false); setF((x) => ({ ...x, width: e.target.value as ReceiptForm["width"] })); }}
           options={[{ value: "80", label: t("receipt.w80") }, { value: "58", label: t("receipt.w58") }]} error={server.width ? t("errors.invalid", { bad: "" }) : undefined} />
-        <Textarea label={t("receipt.footer")} rows={2} maxLength={300} disabled={!canEdit} value={f.footer} hint={t("receipt.footerHint")}
+        <Textarea label={t("receipt.footer")} rows={2} maxLength={300} value={f.footer} hint={t("receipt.footerHint")}
           error={!local.ok ? t(`errors.${local.code}`, { bad: "" }) : server.footer ? t("errors.invalid", { bad: "" }) : undefined}
           onChange={(e) => { setDone(false); setF((x) => ({ ...x, footer: e.target.value })); }} />
-        {canEdit ? <Actions><Button variant="primary" type="submit" pending={form.pending} disabled={!local.ok}>{t("receipt.save")}</Button></Actions> : null}
+        <Actions><Button variant="primary" type="submit" pending={form.pending} disabled={!local.ok}>{t("receipt.save")}</Button></Actions>
       </Form>
     </Card>
   );

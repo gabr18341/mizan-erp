@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { phoneState, renderTemplate, whatsappLink } from "@/lib/whatsapp";
+import { phoneState, renderTemplate, whatsappLink, withTotalPlaceholder } from "@/lib/whatsapp";
 import { PhoneHint } from "./PhoneHint";
 import type { PhoneFix } from "./customer-links";
 
@@ -16,7 +16,7 @@ export function StatementSend({ phone, name, total, date, phoneFix, template }: 
   const state = phoneState(phone);
   function send() {
     if (state !== "ok") return;
-    const wa = whatsappLink(phone, renderTemplate(template || t("statementText"), { customer_name: name, total, date }));
+    const wa = whatsappLink(phone, renderTemplate(withTotalPlaceholder(template || t("statementText")), { customer_name: name, total, date }));
     if (!wa) return setError(t("badPhone"));
     setError(null);
     window.open(wa, "_blank", "noopener");

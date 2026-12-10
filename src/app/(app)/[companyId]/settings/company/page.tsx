@@ -25,7 +25,7 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("company.title")} intro={t("company.intro")} />
-      <CompanySettings companyId={companyId} stored={stored} canEdit={shell.can.settings} />
+      <CompanySettings companyId={companyId} stored={stored} />
     </Stack>
   );
 }

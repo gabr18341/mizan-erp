@@ -78,7 +78,7 @@ export async function VoucherDocView({ ctx, doc, names, warehouses, reasons, ave
       {editing ? (
         <>
           {/* keyed on the stored update time: a read that brings another save starts the editor from it */}
-          <VoucherEditorLazy key={doc.updatedAt ?? doc.createdAt} today={ctx.today} companyId={ctx.companyId} direction={dir} warehouses={warehouses} reasons={reasons} fractions={ctx.fractions} branchNames={ctx.branchNames}
+          <VoucherEditorLazy fallback={<Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>} key={doc.updatedAt ?? doc.createdAt} today={ctx.today} companyId={ctx.companyId} direction={dir} warehouses={warehouses} reasons={reasons} fractions={ctx.fractions} branchNames={ctx.branchNames}
             canSave costVisible={doc.costVisible} costLabels={costLabels} preview={editorPreview}
             initial={{ id: doc.id, warehouseId: doc.warehouseId, reasonId: doc.reasonId, note: doc.note ?? "", docDate: initialDocDate(doc.docDate), lines: toVoucherEditorLines(doc, names, locale, ctx.fractions, averages) }} />
           <DraftSavedNotice />

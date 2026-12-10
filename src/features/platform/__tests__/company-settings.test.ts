@@ -15,11 +15,16 @@ describe("WhatsApp texts", () => {
     }
     expect(templateProblem("رصيدك {total} حتى {date}", "statement")).toBeNull();
   });
+  it("a statement's text must carry {total} (N4a re-review N3): without it the customer gets a greeting and no balance", () => {
+    expect(templateProblem("مرحباً {customer_name}", "statement")).toEqual({ code: "noTotal" });
+    expect(templateProblem("مرحباً {customer_name}، رصيدك {total}", "statement")).toBeNull();
+  });
   it("allows each kind's placeholders only (statement: {date}, no {link})", () => {
     expect(templateProblem("مرحباً {customer_name} {number} {total} {link}", "invoice")).toBeNull();
     expect(templateProblem("{date}", "invoice")).toEqual({ code: "placeholder", bad: "{date}" });
     expect(templateProblem("{customer_name} {total} {date}", "statement")).toBeNull();
     expect(templateProblem("{link}", "statement")).toEqual({ code: "placeholder", bad: "{link}" });
+    expect(templateProblem("{date}", "statement")).toEqual({ code: "noTotal" });
   });
   it("refuses control and bidi characters and texts over 1000 characters; empty means the app's text", () => {
     expect(templateProblem("a‮b", "invoice")?.code).toBe("control");

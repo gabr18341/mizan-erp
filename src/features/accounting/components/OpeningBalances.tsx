@@ -223,8 +223,12 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
 
   // the control accounts the refused rows name, and the screens that feed them (the sent rows, 1-based as the errors)
   const sentNow = rows.filter(isSent);
-  const controlFixes = [...new Set(rowErrors.filter((e) => e.code === "control_account")
-    .map((e): "stock" | "customers" | "suppliers" | "unknown" => controlFeeds[sentNow[e.row - 1]?.accountCode.trim() ?? ""] ?? "unknown"))]
+  const controlKinds = [...new Set(rowErrors.filter((e) => e.code === "control_account")
+    .map((e): "stock" | "customers" | "suppliers" | "unknown" => controlFeeds[sentNow[e.row - 1]?.accountCode.trim() ?? ""] ?? "unknown"))];
+  // a liability control account (suppliers or another payable): its opening has no screen in this release (T005 adds the suppliers'),
+  // so it gets a sentence that says so instead of a dead link (N4a re-review N4)
+  const suppliersControl = controlKinds.includes("suppliers");
+  const controlFixes = controlKinds
     .flatMap((k) => (k === "stock" ? ["stockOpening" as const] : k === "customers" ? ["customers" as const] : k === "unknown" ? ["stockOpening" as const, "customers" as const] : []));
   const errText = (e: RowError) => (e.code === "control_account" ? t("controlAccount") : tf.has(e.code) ? tf(e.code) : tf("invalid"));
   const update = (key: number, patch: Partial<Row>) => { edited(); setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r))); };
@@ -324,6 +328,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
               <li key={i} style={{ padding: 0, border: 0 }}>{t("rowError", { n: uiRow(e.row), message: errText(e) })}</li>
             ))}
           </ul>
+          {suppliersControl ? <p className="mz-body">{t("controlSuppliers")}</p> : null}
         </Banner>
       ) : null}
 

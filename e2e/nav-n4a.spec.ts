@@ -211,12 +211,21 @@ test.describe("nav round N4a screens", () => {
     await picker.press("Enter");
     await page.getByRole("button", { name: "اعتمد البيع" }).click();
     await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    // N4a re-review N1: never the live wa.me (it redirects to api.whatsapp.com and re-encodes the text; a runner may have no internet):
+    // the address the app produced is caught and answered here, and asserted as the app built it
+    let sent = "";
+    await page.context().route("https://wa.me/**", (r) => {
+      sent = r.request().url();
+      return r.fulfill({ body: "" });
+    });
     const popup = page.waitForEvent("popup");
     await page.getByRole("button", { name: "إرسال واتساب" }).click();
     const wa = await popup;
-    await wa.waitForURL(/wa\.me|whatsapp/, { timeout: 20_000 });
-    expect(decodeURIComponent(wa.url())).toContain("شكراً لتعاملكم معنا يا ليلى آدم: ");
-    expect(decodeURIComponent(wa.url())).toContain("/share/");
+    await wa.waitForURL(/^https:\/\/wa\.me\//, { timeout: 20_000 });
+    await expect.poll(() => sent).toMatch(/^https:\/\/wa\.me\/249912345678\?text=/);
+    const text = new URL(sent).searchParams.get("text") ?? "";
+    expect(text).toContain("شكراً لتعاملكم معنا يا ليلى آدم: ");
+    expect(text).toContain("/share/");
   });
 
   test("the quick buttons editor adds an item and saves the branch's list", async ({ page }) => {

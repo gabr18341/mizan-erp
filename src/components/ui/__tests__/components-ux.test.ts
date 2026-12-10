@@ -104,3 +104,17 @@ describe("the side menu", () => {
     expect(out.match(/mz-menu__toggle/g)).toHaveLength(1);
   });
 });
+
+// N4a re-review N2: a draft editor fetched apart shows the document's lines read-only until it is there (also in the server HTML), never
+// an empty area or the root error page
+import { lazyRetry } from "../lazy-retry";
+describe("lazyRetry's fallback", () => {
+  it("renders the fallback, not the part, before the part's code is loaded; the fallback never reaches the part", () => {
+    const load = () => new Promise<(p: { x: string }) => ReactElement>(() => {});
+    const Part = lazyRetry(load);
+    const out = html(h(Part, { x: "editor", fallback: h("table", { "data-testid": "lines" }, h("tbody")) }));
+    expect(out).toContain('data-testid="lines"');
+    expect(out).not.toContain("editor");
+    expect(html(h(Part, { x: "editor" }))).toBe("");
+  });
+});
