@@ -4,7 +4,7 @@ import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
 import { SHIFT_LIST_CAP } from "./model";
-import type { ShiftRow } from "./model";
+import type { ShiftCursor, ShiftRow } from "./model";
 
 // The POS shifts under RLS (pos_shifts_select: pos.use or pos.sync.resolve at the shift's branch) and the two RPCs of the shift pages:
 // report_shift_z (the Z / X report; it authorizes itself) and the online pos_shift_close (O41: the shift's cashier or a supervisor).
@@ -27,13 +27,14 @@ export const posShiftsRepo = {
    * One page of the shifts of the member's branches (one branch when chosen), newest first, older than `before` (opened_at), with their
    * terminal's code and name. The over / short is NOT computed here: the service takes it from report_shift_z (round 1, I5).
    */
-  async list(companyId: string, branchId: string | null, before: string | null = null): Promise<Omit<ShiftRow, "netDifference" | "lateCash">[]> {
+  async list(companyId: string, branchId: string | null, before: ShiftCursor | null = null): Promise<Omit<ShiftRow, "netDifference" | "lateCash">[]> {
     const db = await createServerClient();
     let q = db.from("pos_shifts")
       .select("id,branch_id,terminal_id,cashier_member_id,status,opened_at,closed_at,closed_by_member_id")
-      .eq("company_id", companyId).order("opened_at", { ascending: false }).limit(SHIFT_LIST_CAP);
+      .eq("company_id", companyId).order("opened_at", { ascending: false }).order("id", { ascending: false }).limit(SHIFT_LIST_CAP);
     if (branchId) q = q.eq("branch_id", branchId);
-    if (before) q = q.lt("opened_at", before);
+    // (opened_at, id) < (before): the values are quoted for PostgREST (a time carries ':' and '+'); both are validated by the page
+    if (before) q = q.or(`opened_at.lt."${before.openedAt}",and(opened_at.eq."${before.openedAt}",id.lt.${before.id})`);
     const { data, error } = await q;
     if (error) readFailed("pos_shifts", error);
     const ids = [...new Set((data ?? []).map((s) => s.terminal_id))];

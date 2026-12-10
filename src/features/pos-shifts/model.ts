@@ -1,6 +1,9 @@
 // «ورديات نقطة البيع» (nav round N4 item 8, N4b): the shapes of the shifts list and of the Z / X report (report_shift_z,
 // 20270112000007), and the pure pieces the pages and their tests share. No cost here: the report carries none.
 
+/** the keyset of the list's next page (round 2: the opening time AND the id, so a shift sharing the boundary's time is never skipped) */
+export type ShiftCursor = { openedAt: string; id: string };
+
 /** how many shifts one page of the list reads (the newest first; older pages by `before`) */
 export const SHIFT_LIST_CAP = 50;
 
@@ -11,6 +14,8 @@ export type ShiftRow = {
   netDifference: string | null;
   /** cash of documents that reached the shift after its close (report_shift_z late_cash) */
   lateCash: string;
+  /** report_shift_z failed for this closed shift (round 2): the list says so, with a retry, never a silent «—» */
+  figuresFailed?: boolean;
 };
 
 export type ShiftZ = {
@@ -71,12 +76,14 @@ export async function withServerFigures(
   z: (id: string) => Promise<{ ok: true; data: unknown } | { ok: false; code: string }>,
 ): Promise<ShiftRow[]> {
   const out: ShiftRow[] = [];
+  // a thrown call (a timeout the client did not map) is a failure too
+  const safe = (id: string) => z(id).catch(() => ({ ok: false as const, code: "UNKNOWN" }));
   for (let i = 0; i < rows.length; i += 10) {
     const part = rows.slice(i, i + 10);
     const figs = await Promise.all(part.map(async (r) => {
       if (r.status !== "closed") return { netDifference: null, lateCash: "0" };
-      const res = await z(r.id);
-      if (!res.ok) return { netDifference: null, lateCash: "0" };
+      const res = await safe(r.id);
+      if (!res.ok) return { netDifference: null, lateCash: "0", figuresFailed: true };
       const f = zOf(res.data as Record<string, unknown>);
       return { netDifference: f.netDifference, lateCash: f.lateCash };
     }));

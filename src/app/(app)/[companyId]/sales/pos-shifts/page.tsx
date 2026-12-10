@@ -26,14 +26,17 @@ async function Shifts({ params, searchParams }: { params: Promise<{ companyId: s
   const [t, ts, shell, locale] = await Promise.all([getTranslations("sales.posShifts"), getTranslations("sales"), getShell(companyId), getLocale()]);
   if (!shell || !(shell.can.posUse || shell.can.posSyncResolve)) return <NoPermission />;
   const branchId = currentBranchId(sp, shell.branches);
-  const rawBefore = Array.isArray(sp.before) ? sp.before[0] : sp.before;
-  const before = rawBefore && !Number.isNaN(Date.parse(rawBefore)) ? rawBefore : null;
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+  const [rawAt, rawId] = [one(sp.before), one(sp.before_id)];
+  // a well-formed time (no quote can reach the filter) and a uuid, or no cursor at all
+  const before = /^[0-9T:.+\-Z ]{10,40}$/.test(rawAt) && !Number.isNaN(Date.parse(rawAt)) && /^[0-9a-f-]{36}$/i.test(rawId) ? { openedAt: rawAt, id: rawId } : null;
   const [rows, people] = await Promise.all([posShiftsService.list(companyId, branchId, before), posShiftsService.people(companyId)]);
   const base = `/${companyId}/sales/pos-shifts`;
   const last = rows.at(-1);
   const paging = {
+    here: hrefWithBranch(before ? `${base}?before=${encodeURIComponent(before.openedAt)}&before_id=${before.id}` : base, branchId),
     firstHref: before ? hrefWithBranch(base, branchId) : null,
-    nextHref: rows.length >= SHIFT_LIST_CAP && last ? hrefWithBranch(`${base}?before=${encodeURIComponent(last.openedAt)}`, branchId) : null,
+    nextHref: rows.length >= SHIFT_LIST_CAP && last ? hrefWithBranch(`${base}?before=${encodeURIComponent(last.openedAt)}&before_id=${last.id}`, branchId) : null,
   };
   const branchNames = Object.fromEntries(shell.branches.map((b) => [b.id, locale === "en" && b.nameEn ? b.nameEn : b.nameAr]));
   const posHref = shell.can.posUse ? `/${companyId}/pos` : null;

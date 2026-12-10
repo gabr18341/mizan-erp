@@ -22,7 +22,7 @@ export async function ShiftList({ companyId, rows, people, branchId, branchNames
   /** «نقطة البيع» for a member who sells (shifts are opened on the till) */
   posHref: string | null;
   /** keyset paging by the opening time (round 1): back to the newest, on to older shifts */
-  paging: { firstHref: string | null; nextHref: string | null };
+  paging: { firstHref: string | null; nextHref: string | null; here: string };
 }) {
   const [t, roles] = await Promise.all([getTranslations("sales.posShifts"), getTranslations("roles")]);
   if (rows.length === 0 && !paging.firstHref) {
@@ -42,7 +42,10 @@ export async function ShiftList({ companyId, rows, people, branchId, branchNames
         { key: "closed", header: t("col.closed"), cell: (r) => (r.closedAt ? <bdi dir="ltr">{fmtWhen(r.closedAt)}</bdi> : "—") },
         { key: "closedBy", header: t("col.closedBy"), cell: (r) => (r.closedByMemberId ? <bdi dir="ltr">{who(r.closedByMemberId)}</bdi> : "—") },
         // the server's over / short (report_shift_z net_difference, late cash counted), with the late cash beside it (round 1, I5)
-        { key: "diff", header: t("col.overShort"), kind: "num", cell: (r) => (r.netDifference === null ? "—" : (
+        { key: "diff", header: t("col.overShort"), kind: "num", cell: (r) => (r.figuresFailed ? (
+          // round 2: a failed read says so, with a retry (the page is read again), never a silent «—»
+          <Stack><Text variant="meta" as="span">{t("figuresFailed")}</Text><Link href={paging.here}>{t("retry")}</Link></Stack>
+        ) : r.netDifference === null ? "—" : (
           <Stack>
             <bdi dir="ltr">{money(r.netDifference, "SDG")}</bdi>
             {Number(r.lateCash) !== 0 ? <Text variant="meta" as="span">{t("lateShort", { amount: money(r.lateCash, "SDG") })}</Text> : null}

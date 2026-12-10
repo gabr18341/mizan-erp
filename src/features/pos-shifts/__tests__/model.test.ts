@@ -21,6 +21,10 @@ describe("POS shifts (nav N4b item 8)", () => {
       : { ok: true as const, data: { status: "closed", difference: 5000, late_cash: 5000, net_difference: 0 } });
     const out = await withServerFigures([row("s1", "closed"), row("s2", "open"), row("gone", "closed")], z);
     expect(out.map((r) => [r.id, r.netDifference, r.lateCash])).toEqual([["s1", "0", "5000"], ["s2", null, "0"], ["gone", null, "0"]]);
+    // round 2: a failed read is marked (the list says so with a retry), an open shift is not; a thrown call counts as failed
+    expect(out.map((r) => !!r.figuresFailed)).toEqual([false, false, true]);
+    const thrown = await withServerFigures([row("s9", "closed")], async () => { throw new Error("timeout"); });
+    expect(thrown[0]).toMatchObject({ netDifference: null, figuresFailed: true });
     expect([diffTone("-1"), diffTone("1"), diffTone("0.00"), diffTone(null)]).toEqual(["bad", "warn", "good", undefined]);
   });
 
