@@ -51,6 +51,8 @@ export type TerminalStatus = {
    * that terminal and how many; nothing is uploaded or sold here until they are sent from that terminal's address (nav round N3)
    */
   switchRefused?: { terminal: { id: string; code: string | null; name: string | null }; unsent: number };
+  /** this page took the device over from another terminal with nothing left to upload (review N3 m-7): what that cleared */
+  switched?: { from: { id: string; code: string | null; name: string | null }; heldCleared: number; shiftOpen: boolean };
   /** a new version of the app is on the server (a stale server action): reload when the till is idle */
   updateReady?: boolean;
   /** navigator.storage.persist(): false = the browser may evict the device's data (the cashier is told) */
@@ -319,6 +321,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       owned = true;
       if (claim.reset) {
         ownerChannel?.postMessage({ terminalId });
+        set({ switched: { from: claim.from, heldCleared: claim.heldCleared, shiftOpen: claim.shiftOpen } });
         changed();
       }
       win.removeEventListener("online", onOnline);

@@ -316,12 +316,14 @@ export function SyncIssuesDialog({ open, db, onClose }: { open: boolean; db: Pos
   const [rows, setRows] = useState<OutboxRow[]>([]);
   useEffect(() => {
     if (!open) return;
-    void db.outbox.filter((r) => r.status === "rejected" || (r.status === "synced" && ((r.reviewCodes?.length ?? 0) > 0 || !!r.reviewOutcome))).toArray().then(setRows);
+    void db.outbox.filter((r) => r.status === "rejected" || !!r.superseded || (r.status === "synced" && ((r.reviewCodes?.length ?? 0) > 0 || !!r.reviewOutcome))).toArray().then(setRows);
   }, [open, db]);
   const rejected = rows.filter((r) => r.status === "rejected");
   const review = rows.filter((r) => r.status === "synced" && (r.reviewCodes?.length ?? 0) > 0);
   // reviews the manager closed (fix wave 6 round 1): accepted, or closed when their shift arrived
   const reviewed = rows.filter((r) => r.status === "synced" && (r.reviewCodes?.length ?? 0) === 0 && !!r.reviewOutcome);
+  // a refused close the cashier's own close of that shift replaced (N6 rule F): not posted, nothing left to do
+  const superseded = rows.filter((r) => r.superseded);
   const title = (r: OutboxRow) => {
     const n = r.kind === "invoice" ? ` ${(r.doc as PosInvoice).number}` : "";
     return `${t(`sync.kinds.${r.kind}`)}${n}`;
@@ -348,6 +350,9 @@ export function SyncIssuesDialog({ open, db, onClose }: { open: boolean; db: Pos
             <Text>{t("sync.reviewed")}</Text>
             <List>{reviewed.map((r) => <ListItem key={r.key}>{`${title(r)}: ${t(`sync.outcome.${r.reviewOutcome}`)}`}</ListItem>)}</List>
           </>
+        ) : null}
+        {superseded.length > 0 ? (
+          <List>{superseded.map((r) => <ListItem key={r.key}>{`${title(r)}: ${t("sync.outcome.superseded")}`}</ListItem>)}</List>
         ) : null}
         {rows.length > 0 ? <Text variant="meta">{t("sync.handled")}</Text> : null}
       </Stack>

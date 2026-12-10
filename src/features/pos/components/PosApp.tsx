@@ -162,6 +162,13 @@ export function PosApp({ terminalId }: { terminalId: string }) {
   return (
     <SerwistProvider swUrl="/serwist/sw.js" options={{ scope: "/pos/" }} reloadOnOnline={false} cacheOnNavigation={false}>
       {status?.blocked ? <BlockedBanner code={status.blocked} companyId={companyId} /> : null}
+      {/* the device was another terminal before (review N3 m-7): what that terminal left behind */}
+      {status?.switched && (status.switched.heldCleared > 0 || status.switched.shiftOpen) ? (
+        <Banner tone="info">
+          {[status.switched.shiftOpen ? t("switch.shiftOpen", { code: status.switched.from.code ?? "—" }) : null,
+            status.switched.heldCleared > 0 ? t("switch.heldCleared", { count: status.switched.heldCleared }) : null].filter(Boolean).join(" ")}
+        </Banner>
+      ) : null}
       {body}
     </SerwistProvider>
   );

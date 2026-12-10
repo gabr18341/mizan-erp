@@ -96,13 +96,14 @@ export const PERMISSION_KEY: Record<string, string> = {
 
 /** How an issue ended, as a message key of sales.posReview: its resolution when known, else its status. */
 export function outcomeKey(r: { resolution: string | null; status: string }): string {
-  return r.resolution && ["retry", "discard", "reviewed", "attached"].includes(r.resolution) ? `resolution.${r.resolution}` : `status.${r.status}`;
+  return r.resolution && ["retry", "discard", "reviewed", "attached", "superseded"].includes(r.resolution) ? `resolution.${r.resolution}` : `status.${r.status}`;
 }
 
 /** The badge tone of an issue: open = draft; a discarded rejected document = cancelled; anything resolved (retried, approved, attached) = posted. */
 export function outcomeTone(r: { resolution: string | null; status: string }): "draft" | "posted" | "cancelled" {
   if (r.status === "open") return "draft";
-  return r.status === "discarded" || r.resolution === "discard" ? "cancelled" : "posted";
+  // replaced by the cashier's own close (N6 rule F): never posted, so never shown as posted
+  return r.status === "discarded" || r.resolution === "discard" || r.resolution === "superseded" ? "cancelled" : "posted";
 }
 
 /**

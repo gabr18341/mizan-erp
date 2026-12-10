@@ -103,6 +103,8 @@ describe("terminal: the device database belongs to one terminal (nav round N3)",
     expect((await getMeta<{ id: string; code: string }>(t.db, "terminal"))).toMatchObject({ id: OTHER, code: "MAIN2" });
     expect(await getMeta(t.db, "numberCounter")).toBeUndefined(); // the new terminal numbers its own series
     expect(await t.db.held.count()).toBe(0);
+    // review N3 m-7: the page says what the switch cleared
+    expect(t.status().switched).toMatchObject({ from: { id: IDS.terminal, code: "MAIN1" }, heldCleared: 1, shiftOpen: false });
     expect(await t.db.outbox.count()).toBe(0);
     t.stop();
   });

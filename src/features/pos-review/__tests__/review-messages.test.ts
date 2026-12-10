@@ -63,7 +63,7 @@ for (const [lang, m] of [["ar", ar], ["en", en]] as const) {
     });
 
     it("every resolution has its own label (round 1, I-1)", () => {
-      for (const r of ["retry", "discard", "reviewed", "attached"]) expect(t(outcomeKey({ resolution: r, status: "resolved" }))).toBe(t(`resolution.${r}`));
+      for (const r of ["retry", "discard", "reviewed", "attached", "superseded"]) expect(t(outcomeKey({ resolution: r, status: "resolved" }))).toBe(t(`resolution.${r}`));
       expect(t(outcomeKey({ resolution: null, status: "open" }))).toBe(t("status.open"));
     });
 
@@ -80,6 +80,8 @@ describe("helpers", () => {
     expect(outcomeTone({ resolution: "attached", status: "resolved" })).toBe("posted");
     expect(outcomeTone({ resolution: "retry", status: "resolved" })).toBe("posted");
     expect(outcomeTone({ resolution: "discard", status: "discarded" })).toBe("cancelled");
+    // replaced by the cashier's own close (N6 rule F): never shown as posted
+    expect(outcomeTone({ resolution: "superseded", status: "resolved" })).toBe("cancelled");
     expect(outcomeTone({ resolution: null, status: "open" })).toBe("draft");
   });
   it("a device amount that is not a clean number is kept raw, never 0, never rounded (round 1, I-2)", () => {

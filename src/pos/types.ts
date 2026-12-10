@@ -96,7 +96,7 @@ export type PosIssueState = {
   invoice_number: string | null;
   /** how the back office closed it (fix wave 6 round 1; absent from an older server): retry, discard (a rejected document),
    *  reviewed (a review accepted), attached (a SHIFT_UNKNOWN review closed when its shift arrived) */
-  resolution?: "retry" | "discard" | "reviewed" | "attached" | null;
+  resolution?: "retry" | "discard" | "reviewed" | "attached" | "superseded" | null;
 };
 
 export type PosDelta = PosCommon & {
@@ -166,6 +166,8 @@ export type OutboxEntry = {
   reviewCodes?: string[];
   /** the review was closed on the server: accepted by the manager ('reviewed') or closed when its shift arrived ('attached') */
   reviewOutcome?: "reviewed" | "attached";
+  /** a refused shift close another close of the same shift replaced (resolution 'superseded'): never posted, nothing to do */
+  superseded?: boolean;
   serverId?: string;
   syncedAt?: string;
   /** for the credit check: the customer and the credit amount of an invoice */

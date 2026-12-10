@@ -88,6 +88,18 @@ describe("round 1 m6/m8: the issues a delta brings", () => {
     expect(await db.outbox.get(shift.client_uuid)).toMatchObject({ status: "synced" });
   });
 
+  it("a refused close the cashier's own close replaced (resolution 'superseded', N6 rule F) leaves the queue as not posted", async () => {
+    const db = await freshDb();
+    const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW });
+    const shift = await pos.openShift("0");
+    await pos.closeShift("0");
+    const closeKey = `close:${shift.client_uuid}`;
+    await db.outbox.update(shift.client_uuid, { status: "synced" });
+    await db.outbox.update(closeKey, { status: "rejected", issueId: "c2", lastError: "VALIDATION_FAILED" });
+    await saveDelta(db, delta({ issues: [{ issue_id: "c2", client_uuid: shift.client_uuid, doc_type: "shift_close", kind: "rejected", status: "resolved", resolution: "superseded", invoice_id: null, invoice_number: null }] }));
+    expect(await db.outbox.get(closeKey)).toMatchObject({ status: "discarded", superseded: true });
+  });
+
   it("a review closed on the server (resolved, or 'attached' when its shift arrived) leaves the till's follow-up list", async () => {
     const db = await freshDb();
     const pos = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW });

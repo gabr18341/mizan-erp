@@ -77,20 +77,43 @@ export async function SharedDocumentView({ doc, both = false }: { doc: SharedDoc
         <Stack>
           <Text variant="label">{t("amount")}</Text>
           <Amount value={money(doc.document.amount, cur)} currency={cur} large />
-          <Heading>{t("allocationsLabel")}</Heading>
           {doc.allocations.length > 0 ? (
-            <DataTable
-              label={t("allocationsLabel")}
-              rows={doc.allocations}
-              rowKey={(a) => a.number}
-              columns={[
-                { key: "number", header: t("invoice"), kind: "name", rowHeader: true, cell: (a) => <bdi dir="ltr">{a.number}</bdi> },
-                { key: "amount", header: t("amount"), kind: "num", cell: (a) => <Amount value={money(a.amount, a.currency)} currency={a.currency} /> },
-              ]}
-            />
-          ) : (
+            <>
+              <Heading>{t("allocationsLabel")}</Heading>
+              <DataTable
+                label={t("allocationsLabel")}
+                rows={doc.allocations}
+                rowKey={(a) => a.number}
+                columns={[
+                  { key: "number", header: t("invoice"), kind: "name", rowHeader: true, cell: (a) => <bdi dir="ltr">{a.number}</bdi> },
+                  { key: "amount", header: t("amount"), kind: "num", cell: (a) => <Amount value={money(a.amount, a.currency)} currency={a.currency} /> },
+                ]}
+              />
+            </>
+          ) : null}
+          {/* the earlier debts it settled by name (an opening balance, an older debt): never called a credit on the account (N6) */}
+          {(doc.debit_allocations?.length ?? 0) > 0 ? (
+            <>
+              <Heading>{t("debtsLabel")}</Heading>
+              <DataTable
+                label={t("debtsLabel")}
+                rows={(doc.debit_allocations ?? []).map((a, i) => ({ ...a, key: String(i) }))}
+                rowKey={(a) => a.key}
+                columns={[
+                  { key: "kind", header: t("debt"), kind: "name", rowHeader: true,
+                    cell: (a) => <>{t(`debtKind.${a.kind}`)}{a.reference ? <> · <bdi>{a.reference}</bdi></> : null}</> },
+                  { key: "date", header: t("date"), cell: (a) => <bdi dir="ltr">{date(a.date)}</bdi> },
+                  { key: "amount", header: t("amount"), kind: "num", cell: (a) => <Amount value={money(a.amount, a.currency)} currency={a.currency} /> },
+                ]}
+              />
+            </>
+          ) : null}
+          {onAccountOf(doc) !== null && Number(onAccountOf(doc)) > 0 ? (
+            <Text>{t("onAccountLeft")}: <Amount value={money(Number(onAccountOf(doc)), cur)} currency={cur} /></Text>
+          ) : doc.allocations.length === 0 && (doc.debit_allocations?.length ?? 0) === 0 && onAccountOf(doc) === null ? (
+            // an older server sends neither: what the receipt settled is not known here
             <Text variant="meta">{t("onAccount")}</Text>
-          )}
+          ) : null}
         </Stack>
       ) : (
         <Lines lines={doc.lines} currency={cur} en={en} both={both} t={t} />
@@ -143,6 +166,11 @@ function Lines({ lines, currency, en, both, t }: { lines: SharedLine[]; currency
     { key: "total", header: t("lineTotal"), kind: "num", cell: (l) => <Amount value={money(l.line_total, currency)} currency={currency} /> },
   ];
   return <DataTable label={t("linesLabel")} rows={lines} rowKey={(l) => String(l.line_no)} columns={columns} />;
+}
+
+/** The receipt's part left on the account; null when the server did not say (an older answer). */
+function onAccountOf(doc: Extract<SharedDocument, { type: "customer_receipt" }>): number | null {
+  return typeof doc.on_account === "number" ? doc.on_account : null;
 }
 
 function totals(doc: Exclude<SharedDocument, { type: "customer_receipt" }>, t: T) {

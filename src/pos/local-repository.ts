@@ -200,6 +200,11 @@ export async function saveDelta(db: PosDb, d: PosDelta): Promise<void> {
         continue;
       }
       if (row.status !== "rejected" && row.status !== "pending") continue;
+      // a refused close replaced by the cashier's own close of that shift (N6 rule F): it never posted and leaves the queue as such
+      if (i.resolution === "superseded") {
+        await db.outbox.update(key, { status: "discarded", superseded: true, issueId: undefined });
+        continue;
+      }
       // a retried document is on the server; a review its retry opened is followed up by the resolver, not by the till. The resolution
       // decides when the server sends it; without it, the status does (an older server)
       const retried = i.resolution === "retry" ? true : i.resolution === "discard" ? false : i.status === "resolved";
@@ -312,7 +317,9 @@ export async function unreflectedCredit(db: PosDb, customerId: string, snapshotA
  * add a document in between).
  */
 export type TerminalClaim =
-  | { ok: true; reset: boolean }
+  | { ok: true; reset: false }
+  /** a clean switch: what the old terminal left on the device that is gone now (held carts, a shift still open on the server) */
+  | { ok: true; reset: true; from: { id: string; code: string | null; name: string | null }; heldCleared: number; shiftOpen: boolean }
   | { ok: false; owner: { id: string; code: string | null; name: string | null }; unsent: number };
 
 export async function claimTerminal(db: PosDb, terminalId: string): Promise<TerminalClaim> {
@@ -329,9 +336,13 @@ export async function claimTerminal(db: PosDb, terminalId: string): Promise<Term
       const named = last?.id === current ? last : null;
       return { ok: false, owner: { id: current, code: named?.code ?? null, name: named?.name ?? null }, unsent } as const;
     }
+    const named = last?.id === current ? last : null;
+    const heldCleared = await db.held.count();
+    // the old terminal's shift the device still had open: it stays open on the server until a manager closes it there
+    const shiftOpen = (await db.shifts.where("status").equals("open").count()) > 0;
     await Promise.all(db.tables.map((tb) => tb.clear()));
     await setMeta(db, "owner", terminalId);
-    return { ok: true, reset: true } as const;
+    return { ok: true, reset: true, from: { id: current, code: named?.code ?? null, name: named?.name ?? null }, heldCleared, shiftOpen } as const;
   });
 }
 
