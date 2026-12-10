@@ -1393,7 +1393,7 @@
       "applied": "Opening balances applied in entry {number}",
       "alreadyApplied": "Opening balances were already applied for this year — if they are wrong, ask the owner to undo them, then import again",
       "rowError": "Row {n}: {message}",
-      "controlAccount": "Control account: its opening balance comes from each customer's page (customers' balances) or from the opening stock screen",
+      "controlAccount": "Control account: its opening balance comes in through the customers / suppliers / stock screens",
       "applyConfirm": "Apply the opening balances? One entry is posted and cannot be repeated for this year.",
       "applyConfirmBatches": "Apply the opening balances? There are many rows, so they go in {count, plural, one {# batch} other {# batches}}, one entry each, and cannot be repeated for this year.",
       "appliedMany": "Opening balances applied in {count, plural, one {# entry} other {# entries}}, the last one {number}",
@@ -2854,7 +2854,7 @@
     },
     "allocationsLabel": "Invoices it settled",
     "invoice": "Invoice",
-    "onAccount": "Not applied to an invoice: a credit on the account",
+    "onAccount": "Earlier balance / on account",
     "print": "Print or save as PDF",
     "issuedBy": "Issued with Mizan — accounting and point of sale",
     "notFoundTitle": "This link is not valid",
@@ -3185,7 +3185,11 @@
       "posReviewDesc": "Documents the server refused and sales waiting for a manager.",
       "customers": "Customers",
       "customersDesc": "Who you sell to: phone, currency and credit limit.",
-      "posDesc": "Register this device as a till or start selling on it"
+      "posDesc": "Register this device as a till or start selling on it",
+      "returns": "Returns",
+      "returnsDesc": "Sales returns: open a return, print it or send it on WhatsApp.",
+      "receipts": "Receipts",
+      "receiptsDesc": "What you collected from customers: what each receipt settled, print and send."
     },
     "status": {
       "draft": "Draft",
@@ -3367,7 +3371,9 @@
       "addPhone": "Add the phone number",
       "fixPhone": "Correct the phone number",
       "phoneWho": "Members who manage customers (the owner, the accountant or a branch manager) add the number.",
-      "cashNoPhone": "This is a cash-customer sale, and a phone is saved only for a named customer — to send invoices by WhatsApp, choose a named customer when selling."
+      "cashNoPhone": "This is a cash-customer sale, and a phone is saved only for a named customer — to send invoices by WhatsApp, choose a named customer when selling.",
+      "returnText": "Hello {customer_name}, your return {number} for {total}. Details: {link}",
+      "receiptText": "Hello {customer_name}, we received {total} from you — receipt {number}. Details: {link}"
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -3393,7 +3399,7 @@
     },
     "collect": {
       "title": "Collect from a customer",
-      "intro": "The amount goes to the oldest invoices first, or stays on the customer's account.",
+      "intro": "The amount pays the customer's oldest debt first, or the debts you choose, or stays on his account.",
       "customer": "Customer",
       "box": "Cash box or bank",
       "amount": "Amount",
@@ -3404,11 +3410,42 @@
       "noCustomers": "No customer owes anything now. A customer who bought on credit (or has an opening balance) shows here so you can collect from them.",
       "invoicesOnly": "A dollar customer paying in pounds: only an amount that settles his dollar invoices is accepted, nothing stays on his account.",
       "modeLabel": "What does the amount go to?",
-      "modeInvoices": "His invoices, oldest first",
-      "modeAccount": "On account (not set against an invoice)",
+      "modeInvoices": "Oldest debt first (invoices and earlier balance)",
+      "modeAccount": "On account (not set against a specific debt)",
       "useExpected": "Use the exact amount {amount}",
       "returnBack": "Go back to where you were",
-      "noBox": "There is no cash box or bank account in the customer's currency ({currency}). Add one, then come back to collect."
+      "noBox": "There is no cash box or bank account in the customer's currency ({currency}). Add one, then come back to collect.",
+      "modePick": "I choose the debts it pays",
+      "debtsTitle": "Open debts",
+      "debtsNone": "No open debts now.",
+      "debtsUnknown": "We cannot show the debts here (it needs the permission to view customers) — the amount pays the oldest debt first.",
+      "debtsErrors": "{count, plural, one {One line has a problem} other {# lines have a problem}}",
+      "pickColumn": "Pay",
+      "pickDebt": "Pay {debt}",
+      "payDebt": "Amount for {debt}",
+      "debtColumn": "Debt",
+      "dateColumn": "Date",
+      "dueColumn": "Due",
+      "owedColumn": "Still owed",
+      "payColumn": "Paid now",
+      "noDue": "No date",
+      "debt": {
+        "invoice": "Invoice {number}",
+        "opening": "Opening balance",
+        "openingRef": "Opening balance — {reference}",
+        "voucher": "Voucher {number}",
+        "other": "Earlier debt (entry {number})"
+      },
+      "lineInvalid": "Enter an amount above zero.",
+      "lineExceeds": "More than can be set against this debt ({open}).",
+      "reconcile": "You assigned {assigned}, and {rest} stays on account — total {amount}.",
+      "assignedOnly": "You assigned {assigned} — enter the amount collected.",
+      "overAssigned": "What you assigned ({assigned}) is more than the amount collected — raise the amount or assign less.",
+      "useAssigned": "Make the amount equal to what you assigned",
+      "pickSome": "Choose at least one debt, or choose «Oldest debt first».",
+      "restRule": "What is not set against a specific debt stays on the customer's account and pays his oldest debt first.",
+      "openReceipt": "Open the receipt",
+      "debtsLoading": "Reading the debts…"
     },
     "debts": {
       "title": "Debts",
@@ -3595,10 +3632,13 @@
       },
       "allocations": {
         "before_invoice": "One of the invoices is dated {invoice_date}, after the receipt date",
-        "currency_mismatch": "One of the invoices is in a currency other than the customer's",
-        "not_found": "We could not find one of the invoices — refresh the page",
-        "duplicate": "An invoice is repeated in the allocation",
-        "invalid": "The allocation is not valid"
+        "currency_mismatch": "This debt is in dollars: collect it into a dollar box",
+        "not_found": "We could not find this debt, or it is no longer open to your branches — refresh the page",
+        "duplicate": "A debt is repeated in the allocation",
+        "invalid": "The allocation is not valid — a positive amount for each debt",
+        "before_debit": "One of the debts is dated {debit_date}, after the receipt date",
+        "exceeds_open": "More than is left on this debt — refresh the page",
+        "exceeds_amount": "What you assigned is more than the amount collected"
       },
       "cash_account_id": {
         "currency_mismatch": "The box currency does not fit the customer's currency — choose a box in his currency or in pounds",
@@ -4004,6 +4044,54 @@
           "alreadyUndone": "This balance was already undone — refresh the page.",
           "notFound": "We could not find this balance — refresh the page."
         }
+      }
+    },
+    "returns": {
+      "title": "Returns",
+      "intro": "Every return of a posted invoice. A return starts from the invoice's page («Return»).",
+      "new": "New return — choose the invoice",
+      "empty": "No returns yet. A return is recorded from the page of the invoice the item was sold on, and shows here to print or send.",
+      "number": "Number",
+      "date": "Date",
+      "customer": "Customer",
+      "invoice": "Of invoice",
+      "total": "Return value",
+      "status": "Status",
+      "docTitle": "Sales return {number}",
+      "saved": "The return was recorded.",
+      "cashRefund": "Refunded",
+      "balanceCredit": "Taken off his account",
+      "linesLabel": "Returned items",
+      "refundsLabel": "Refund"
+    },
+    "receipts": {
+      "title": "Receipts",
+      "intro": "What you collected from customers. Open a receipt to see what it settled, and print it or send it on WhatsApp.",
+      "new": "Collect from a customer",
+      "empty": "No receipts yet. A receipt is recorded when you collect from a customer, and shows here to print or send.",
+      "number": "Number",
+      "date": "Date",
+      "customer": "Customer",
+      "box": "Cash box or bank",
+      "amount": "Amount",
+      "status": "Status",
+      "reference": "Transaction number",
+      "docTitle": "Receipt {number}",
+      "saved": "The payment was recorded.",
+      "cancelled": "This receipt was cancelled, so the debts it settled are open again.",
+      "cancelledWhy": "This receipt was cancelled ({reason}), so the debts it settled are open again.",
+      "settledLabel": "What this receipt settled",
+      "debtColumn": "Debt",
+      "dateColumn": "Date",
+      "onAccount": "Earlier balance / on account",
+      "onAccountRule": "What was not set against a specific debt stayed on the customer's account and pays his oldest debt first (an invoice or an earlier balance).",
+      "debt": {
+        "invoice": "Invoice {number}",
+        "opening": "Opening balance",
+        "openingRef": "Opening balance — {reference}",
+        "voucher": "Voucher {number}",
+        "entry": "Earlier debt (entry {number})",
+        "other": "Earlier debt"
       }
     }
   },

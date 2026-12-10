@@ -5,7 +5,7 @@ import { todayIso } from "@/lib/date/dates";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
-import type { CashBoxRef, CustomerDetail, CustomerOpening, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
+import type { CashBoxRef, CustomerDetail, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -75,6 +75,56 @@ async function lineBatches(db: Db, companyId: string, invoiceId: string): Promis
   }
   // the server's own order: earlier expiry first, then batch number
   for (const list of out.values()) list.sort((a, b) => (a.expiry ?? "\uffff").localeCompare(b.expiry ?? "\uffff") || (a.batchNo ?? "").localeCompare(b.batchNo ?? ""));
+  return out;
+}
+
+/** Invoice numbers by id (RLS: the invoices the reader may see). */
+async function invoiceNumbers(db: Db, companyId: string, ids: string[]): Promise<Map<string, string | null>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await db.from("sales_invoices").select("id,number").eq("company_id", companyId).in("id", ids.slice(0, 500));
+  if (error) readFailed("invoice numbers", error);
+  return new Map((data ?? []).map((i) => [i.id, i.number]));
+}
+
+/** Customers' names and phones by id. */
+async function customerNames(db: Db, companyId: string, ids: string[]): Promise<Map<string, { name: string; phone: string | null }>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await db.from("customers").select("id,name,phone").eq("company_id", companyId).in("id", ids.slice(0, 500));
+  if (error) readFailed("customer names", error);
+  return new Map((data ?? []).map((c) => [c.id, { name: c.name, phone: c.phone }]));
+}
+
+/** Cash box / bank names by id. */
+async function boxNames(db: Db, companyId: string, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await db.from("cash_accounts").select("id,name").eq("company_id", companyId).in("id", ids.slice(0, 500));
+  if (error) readFailed("cash box names", error);
+  return new Map((data ?? []).map((b) => [b.id, b.name]));
+}
+
+/**
+ * What a named non-invoice debit is (its journal line: the entry's source, date and number; an opening line's reference). Read under RLS:
+ * a reader without the journal (journal_lines_select) gets nothing, and the page then names it «دين سابق» only.
+ */
+async function debitDetails(db: Db, companyId: string, ids: string[]): Promise<Map<string, { sourceType: string; date: string; entryNumber: string | null; reference: string | null }>> {
+  const out = new Map<string, { sourceType: string; date: string; entryNumber: string | null; reference: string | null }>();
+  if (ids.length === 0) return out;
+  const { data, error } = await db.from("journal_lines").select("id,line_no,entry_date,journal_entries(number,source_type,source_id)").eq("company_id", companyId).in("id", ids.slice(0, 500));
+  if (error) return out; // not readable: the page names it generically
+  const openings: { id: string; opening: string; line: number }[] = [];
+  for (const l of data ?? []) {
+    const e = l.journal_entries as { number: string | null; source_type: string; source_id: string | null } | null;
+    out.set(l.id, { sourceType: e?.source_type ?? "", date: l.entry_date, entryNumber: e?.number ?? null, reference: null });
+    if (e?.source_type === "customer_opening" && e.source_id) openings.push({ id: l.id, opening: e.source_id, line: l.line_no });
+  }
+  if (openings.length > 0) {
+    const { data: ol } = await db.from("customer_opening_lines").select("opening_id,line_no,reference").eq("company_id", companyId).in("opening_id", [...new Set(openings.map((o) => o.opening))]);
+    for (const o of openings) {
+      const ref = (ol ?? []).find((x) => x.opening_id === o.opening && x.line_no === o.line)?.reference ?? null;
+      const cur = out.get(o.id);
+      if (cur) cur.reference = ref;
+    }
+  }
   return out;
 }
 
@@ -266,6 +316,16 @@ export const salesRepo = {
     return typeof v === "number" ? String(v) : null;
   },
 
+  /** The company's own WhatsApp texts (settings.whatsapp_template, migration 20270113000004); {} when none is set. */
+  async whatsappTemplates(companyId: string): Promise<Partial<Record<"invoice" | "sales_return" | "customer_receipt" | "statement" | "reminder", string>>> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("settings").eq("id", companyId).maybeSingle();
+    if (error) readFailed("company settings", error);
+    const v = (data?.settings as { whatsapp_template?: unknown } | null)?.whatsapp_template;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => typeof x === "string")) as Record<string, string>;
+  },
+
   /** Who posted an invoice and its status (a draft another user posted or cancelled meanwhile is not this user's success, R1-I-1). */
   async invoiceState(companyId: string, id: string): Promise<{ status: string; number: string | null; postedBy: string | null } | null> {
     const db = await createServerClient();
@@ -402,6 +462,91 @@ export const salesRepo = {
       payments: (pays.data ?? []).map((p) => ({ method: p.method as PaymentMethod, currency: p.currency as InvoiceDetail["currency"], amount: String(p.amount),
         reference: p.reference, hasAttachment: !!p.attachment_path })),
     };
+  },
+
+  // ------------------------------------------------------------ return and receipt documents (nav round N4 item 3)
+  /** Posted and cancelled returns, newest first (RLS: sales_returns_select). */
+  async returns(companyId: string, opts: { customerId?: string; limit?: number } = {}): Promise<ReturnListRow[]> {
+    const db = await createServerClient();
+    let q = db.from("sales_returns").select("id,number,return_date,status,customer_id,currency,total,original_invoice_id,customers(name)").eq("company_id", companyId);
+    if (opts.customerId) q = q.eq("customer_id", opts.customerId);
+    const { data, error } = await q.order("return_date", { ascending: false }).order("created_at", { ascending: false }).limit(opts.limit ?? 100);
+    if (error) readFailed("returns", error);
+    const invIds = [...new Set((data ?? []).map((r) => r.original_invoice_id).filter((x): x is string => !!x))];
+    const numbers = await invoiceNumbers(db, companyId, invIds);
+    return (data ?? []).map((r) => ({ id: r.id, number: r.number, date: r.return_date, status: r.status as ReturnListRow["status"], customerId: r.customer_id,
+      customerName: (r.customers as { name: string } | null)?.name ?? "", currency: r.currency as ReturnListRow["currency"], total: String(r.total),
+      invoiceId: r.original_invoice_id, invoiceNumber: r.original_invoice_id ? numbers.get(r.original_invoice_id) ?? null : null }));
+  },
+
+  async returnDoc(companyId: string, id: string): Promise<ReturnDetail | null> {
+    const db = await createServerClient();
+    const [ret, lines, pays] = await Promise.all([
+      db.from("sales_returns").select("id,number,return_date,status,customer_id,currency,total,subtotal,discount_total,tax_total,cash_refund,balance_credit,notes,original_invoice_id,customers(name,phone,is_cash_customer)")
+        .eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("sales_return_lines").select("line_no,qty,unit_price,line_total,items(name_ar)").eq("company_id", companyId).eq("return_id", id).order("line_no"),
+      db.from("document_payments").select("line_no,method,currency,amount").eq("company_id", companyId).eq("document_type", "sales_return").eq("document_id", id).order("line_no"),
+    ]);
+    if (ret.error) readFailed("return", ret.error);
+    if (lines.error) readFailed("return lines", lines.error);
+    if (pays.error) readFailed("return refunds", pays.error);
+    const r = ret.data;
+    if (!r) return null;
+    const numbers = await invoiceNumbers(db, companyId, r.original_invoice_id ? [r.original_invoice_id] : []);
+    const cust = r.customers as { name: string; phone: string | null; is_cash_customer: boolean } | null;
+    return { id: r.id, number: r.number, date: r.return_date, status: r.status as ReturnDetail["status"], customerId: r.customer_id, customerName: cust?.name ?? "",
+      customerPhone: cust?.phone ?? null, customerIsCash: cust?.is_cash_customer ?? false, currency: r.currency as ReturnDetail["currency"], total: String(r.total),
+      subtotal: String(r.subtotal), discountTotal: String(r.discount_total), taxTotal: String(r.tax_total), cashRefund: String(r.cash_refund), balanceCredit: String(r.balance_credit),
+      notes: r.notes, invoiceId: r.original_invoice_id, invoiceNumber: r.original_invoice_id ? numbers.get(r.original_invoice_id) ?? null : null,
+      lines: (lines.data ?? []).map((l) => ({ lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "", qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total) })),
+      refunds: (pays.data ?? []).map((p) => ({ method: p.method as PaymentMethod, currency: p.currency as ReturnDetail["currency"], amount: String(p.amount) })) };
+  },
+
+  /** Customer receipts (receipt vouchers with a customer party), newest first (RLS: vouchers_select). */
+  async receipts(companyId: string, opts: { customerId?: string; limit?: number } = {}): Promise<ReceiptListRow[]> {
+    const db = await createServerClient();
+    let q = db.from("vouchers").select("id,number,voucher_date,status,party_id,currency,amount,cash_account_id")
+      .eq("company_id", companyId).eq("type", "receipt").eq("party_type", "customer").in("status", ["posted", "cancelled"]);
+    if (opts.customerId) q = q.eq("party_id", opts.customerId);
+    const { data, error } = await q.order("voucher_date", { ascending: false }).order("posted_at", { ascending: false, nullsFirst: false }).limit(opts.limit ?? 100);
+    if (error) readFailed("receipts", error);
+    const rows = data ?? [];
+    const [names, boxes] = await Promise.all([
+      customerNames(db, companyId, [...new Set(rows.map((r) => r.party_id).filter((x): x is string => !!x))]),
+      boxNames(db, companyId, [...new Set(rows.map((r) => r.cash_account_id))]),
+    ]);
+    return rows.map((r) => ({ id: r.id, number: r.number, date: r.voucher_date, status: r.status as ReceiptListRow["status"], customerId: r.party_id ?? "",
+      customerName: names.get(r.party_id ?? "")?.name ?? "", currency: r.currency as ReceiptListRow["currency"], amount: String(r.amount), boxName: boxes.get(r.cash_account_id) ?? "" }));
+  },
+
+  async receipt(companyId: string, id: string): Promise<ReceiptDetail | null> {
+    const db = await createServerClient();
+    const [v, al] = await Promise.all([
+      db.from("vouchers").select("id,number,voucher_date,status,type,party_type,party_id,currency,amount,exchange_rate,cash_account_id,reference,notes,cancel_reason")
+        .eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("voucher_allocations").select("document_type,document_id,currency,amount,rate_pay").eq("company_id", companyId).eq("voucher_id", id),
+    ]);
+    if (v.error) readFailed("receipt", v.error);
+    if (al.error) readFailed("receipt allocations", al.error);
+    const r = v.data;
+    if (!r || r.type !== "receipt" || r.party_type !== "customer" || !r.party_id || (r.status !== "posted" && r.status !== "cancelled")) return null;
+    const allocs = al.data ?? [];
+    const invIds = allocs.filter((a) => a.document_type === "sales_invoice").map((a) => a.document_id);
+    const debitIds = allocs.filter((a) => a.document_type === "customer_debit").map((a) => a.document_id);
+    const [names, boxes, numbers, debits] = await Promise.all([
+      customerNames(db, companyId, [r.party_id]), boxNames(db, companyId, [r.cash_account_id]), invoiceNumbers(db, companyId, invIds), debitDetails(db, companyId, debitIds),
+    ]);
+    const cust = names.get(r.party_id);
+    return { id: r.id, number: r.number, date: r.voucher_date, status: r.status as ReceiptDetail["status"], customerId: r.party_id, customerName: cust?.name ?? "",
+      customerPhone: cust?.phone ?? null, currency: r.currency as ReceiptDetail["currency"], amount: String(r.amount), boxName: boxes.get(r.cash_account_id) ?? "",
+      reference: r.reference, notes: r.notes, exchangeRate: r.exchange_rate === null ? null : String(r.exchange_rate), cancelReason: r.cancel_reason,
+      invoices: allocs.filter((a) => a.document_type === "sales_invoice").map((a) => ({ invoiceId: a.document_id, number: numbers.get(a.document_id) ?? null,
+        currency: a.currency as ReceiptDetail["currency"], amount: String(a.amount), ratePay: String(a.rate_pay) })),
+      debits: allocs.filter((a) => a.document_type === "customer_debit").map((a) => {
+        const d = debits.get(a.document_id);
+        return { debitId: a.document_id, sourceType: d?.sourceType ?? null, date: d?.date ?? null, entryNumber: d?.entryNumber ?? null, reference: d?.reference ?? null,
+          currency: a.currency as ReceiptDetail["currency"], amount: String(a.amount), ratePay: String(a.rate_pay) };
+      }) };
   },
 
   /**

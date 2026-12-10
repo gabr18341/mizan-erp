@@ -43,9 +43,22 @@ export type ArAging = {
   as_of: string;
   branch_scoped: boolean;
   /** Buckets by days PAST DUE (wave 1): not_due (not yet due), d0_30 = 1–30, d31_60, d61_90, d90_plus = 91+; overdue = the four past-due buckets. */
-  rows: { customer_id: string; code: string; name: string; currency: Currency; balance: number; not_due: number; d0_30: number; d31_60: number; d61_90: number; d90_plus: number; overdue: number; credit: number }[];
+  rows: { customer_id: string; code: string; name: string; currency: Currency; balance: number; not_due: number; d0_30: number; d31_60: number; d61_90: number; d90_plus: number; overdue: number; credit: number;
+    /** only with the customer_id filter: his open debts, oldest due first (N6 contract) */
+    items?: ArAgingItem[] }[];
   totals: { currency: Currency; customers: number; balance: number; not_due: number; overdue: number }[];
   truncated: boolean;
+};
+
+/**
+ * One open debt of a customer (report_ar_aging {customer_id} items, migration 20270113000014): an invoice (invoice_id) or another debit
+ * (debit_id = its journal line, the key a receipt allocation names). `open` = the most a receipt may allocate to it now; `owed` = what is
+ * still owed after the credits on account. Amounts in the customer's currency.
+ */
+export type ArAgingItem = {
+  kind: "invoice" | "debit"; invoice_id: string | null; debit_id: string | null; number: string | null; source_type: string | null;
+  entry_number: string | null; reference: string | null; doc_date: string; due_date: string | null; days_past_due: number;
+  currency: Currency; original: number; open: number; owed: number; amount: number;
 };
 
 /** customer_statement (migration 20270112000001). */
@@ -132,4 +145,31 @@ export type SaleInput = {
 export type CustomerOpening = {
   id: string; branchId: string; entryDate: string; currency: Currency; amount: string;
   lines: { lineNo: number; amount: string; dueDate: string | null; reference: string | null }[];
+};
+
+/** A posted (or cancelled) sales return in the returns list (nav round N4 item 3). */
+export type ReturnListRow = {
+  id: string; number: string; date: string; status: "posted" | "cancelled"; customerId: string; customerName: string; currency: Currency; total: string;
+  invoiceId: string | null; invoiceNumber: string | null;
+};
+/** One sales return's document page: header, lines, refund rows. cashRefund / balanceCredit are the frozen split of its total. */
+export type ReturnDetail = ReturnListRow & {
+  customerPhone: string | null; customerIsCash: boolean; subtotal: string; discountTotal: string; taxTotal: string; cashRefund: string; balanceCredit: string; notes: string | null;
+  lines: { lineNo: number; itemName: string; qty: string; unitPrice: string; lineTotal: string }[];
+  refunds: { method: PaymentMethod; currency: Currency; amount: string }[];
+};
+
+/** A customer receipt (a T002 receipt voucher with a customer party) in the receipts list. */
+export type ReceiptListRow = {
+  id: string; number: string | null; date: string; status: "posted" | "cancelled"; customerId: string; customerName: string; currency: Currency; amount: string; boxName: string;
+};
+/**
+ * One receipt's document page. `invoices` and `debits` are its named settlements (voucher_allocations, in the debt's currency; a debit is a
+ * non-invoice debt such as an opening line, N6); the rest of its amount is on account and pays the oldest debt (O39). `debits` details
+ * (source, date, entry number) are null where the reader may not read the journal.
+ */
+export type ReceiptDetail = ReceiptListRow & {
+  customerPhone: string | null; reference: string | null; notes: string | null; exchangeRate: string | null; cancelReason: string | null;
+  invoices: { invoiceId: string; number: string | null; currency: Currency; amount: string; ratePay: string }[];
+  debits: { debitId: string; sourceType: string | null; date: string | null; entryNumber: string | null; reference: string | null; currency: Currency; amount: string; ratePay: string }[];
 };

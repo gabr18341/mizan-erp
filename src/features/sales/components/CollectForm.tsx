@@ -8,26 +8,37 @@ import { FixLink } from "@/components/ui/FixLink";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { DataTable } from "@/components/ui/DataTable";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { Form } from "@/components/ui/Form";
-import { RadioGroup, Select, TextInput } from "@/components/ui/inputs";
+import { CellCheckbox, CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
+import { Actions, Stack } from "@/components/ui/layout";
+import { Heading, Text } from "@/components/ui/text";
 import { noteResult } from "@/lib/nav/fix-note";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
-import type { CashBoxRef } from "@/types/sales";
-import { postReceiptAction } from "../actions";
-import { collectBoxes, expectedAmount } from "./collect-model";
+import type { ArAgingItem, CashBoxRef } from "@/types/sales";
+import { customerDebtsAction, postReceiptAction } from "../actions";
+import { allocationPlan, collectBoxes, debtKey, debtKind, expectedAmount, startAmount } from "./collect-model";
+import type { PickedDebt } from "./collect-model";
+import { day, money } from "./format";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import type { SalesErrors } from "./sales-errors";
 
+type Mode = "invoices" | "pick" | "account";
+
 /**
- * A payment from a customer (PRD 04 §7): oldest invoices first, or «على الحساب» (the whole amount stays on his account). A dollar
- * customer paying into a pound box pays his invoices only (S29): the form says so, offers no «on account», and after a refusal offers
- * the exact amount the server named. The box list follows the chosen customer (E4-I6).
+ * A payment from a customer (PRD 04 §7). The customer's open debts are listed (invoices, the opening balance, other earlier debts: report_ar_aging
+ * items, N6) with their date, due date and what is still owed. The amount pays the oldest debt first, or the debts the user ticks (each line's
+ * amount editable: named allocations, an invoice by its id and another debt by its debit_id; the rest stays «على الحساب» and goes to the oldest
+ * debt), or stays on account whole. Ticked amounts always reconcile with the receipt amount before posting. A dollar customer paying into a
+ * pound box pays his invoices only (S29): the form says so, offers neither choice, and after a refusal offers the exact amount the server named.
  */
-export function CollectForm({ companyId, debtors, boxes, initialCustomer, back }: {
+export function CollectForm({ companyId, debtors, boxes, initialCustomer, initialItems, back }: {
   companyId: string; debtors: { id: string; label: string; currency: "SDG" | "USD" }[]; boxes: CashBoxRef[]; initialCustomer?: string;
+  /** the open debts of the customer chosen first (null = not readable); others are read when chosen */
+  initialItems?: ArAgingItem[] | null;
   /** where the user came from to collect (a refused credit sale, the debts list): offered after the payment is recorded (nav round N1) */
   back?: string | null;
 }) {
@@ -39,21 +50,36 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, back }
   const requestIds = useRequestId();
   const busy = useRef(false);
   const ui = useUiMessages();
-  const [customerId, setCustomerId] = useState(debtors.some((d) => d.id === initialCustomer) ? (initialCustomer as string) : debtors[0]?.id ?? "");
+  const first = debtors.some((d) => d.id === initialCustomer) ? (initialCustomer as string) : debtors[0]?.id ?? "";
+  const [customerId, setCustomerId] = useState(first);
   const cur = debtors.find((d) => d.id === customerId)?.currency ?? "SDG";
   const usable = collectBoxes(boxes, cur);
   const [box, setBox] = useState(usable[0]?.id ?? "");
   const boxCur = usable.find((b) => b.id === box)?.currency ?? "SDG";
   const invoicesOnly = cur === "USD" && boxCur === "SDG"; // S29
-  const [mode, setMode] = useState<"invoices" | "account">("invoices");
+  const [mode, setMode] = useState<Mode>("invoices");
   const [amount, setAmount] = useState("");
   const [reference, setReference] = useState("");
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ text: string; id: string | null } | null>(null);
   const [errors, setErrors] = useState<SalesErrors>(NO_SALES_ERRORS);
   const [expected, setExpected] = useState<string | null>(null);
+  const [items, setItems] = useState<{ customer: string; list: ArAgingItem[] | null | "loading" }>({ customer: first, list: initialItems === undefined ? null : initialItems });
+  const [picked, setPicked] = useState<PickedDebt[]>([]);
+  const [sentKeys, setSentKeys] = useState<string[]>([]);
+
+  // the open debts of the chosen customer (read again after a payment)
+  async function loadDebts(id: string) {
+    const res = await customerDebtsAction({ companyId, customerId: id }).catch(() => null);
+    setItems((cur) => (cur.customer === id ? { customer: id, list: res?.ok ? res.data : null } : cur));
+  }
 
   // D6 (nav N3): a debt comes from a credit sale (or an opening balance); the way to make one
   if (debtors.length === 0) return <Alert tone="info" action={<FixLink fix={{ id: "newSale" }} />}>{t("noCustomers")}</Alert>;
+
+  const debts = items.customer === customerId && Array.isArray(items.list) ? items.list : [];
+  const picking = mode === "pick" && !invoicesOnly;
+  const plan = allocationPlan(debts, picking ? picked : [], amount);
+  const blocked = picking && (picked.length === 0 || plan.amount === "short" || Object.keys(plan.problems).length > 0);
 
   function edited() {
     setErrors(NO_SALES_ERRORS);
@@ -62,27 +88,41 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, back }
 
   function chooseCustomer(id: string) {
     edited();
+    setPicked([]);
     setCustomerId(id);
+    setItems({ customer: id, list: "loading" });
+    void loadDebts(id);
     const next = collectBoxes(boxes, debtors.find((d) => d.id === id)?.currency ?? "SDG");
     // the box chosen for the last customer may not fit this one (a dollar box for a pound customer: cash_account_id/currency_mismatch)
     if (!next.some((b) => b.id === box)) setBox(next[0]?.id ?? "");
   }
 
+  function tick(d: ArAgingItem, on: boolean) {
+    edited();
+    const key = debtKey(d);
+    setPicked((ps) => (on ? [...ps.filter((p) => p.key !== key), { key, amount: startAmount(d) }] : ps.filter((p) => p.key !== key)));
+  }
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy.current) return;
+    if (busy.current || blocked) return;
     setDone(null);
     edited();
     const onAccount = mode === "account" && !invoicesOnly;
-    const body = { companyId, customerId, cashAccountId: box, amount, reference: reference.trim() || undefined, ...(onAccount ? { onAccount: true } : {}) };
+    const body = { companyId, customerId, cashAccountId: box, amount, reference: reference.trim() || undefined,
+      ...(picking ? { allocations: plan.allocations } : onAccount ? { onAccount: true } : {}) };
     busy.current = true;
+    setSentKeys(picking ? plan.keys : []);
     const res = await form.submit({ ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
     busy.current = false;
     if (res?.ok) {
       requestIds.reset();
-      setDone(t("done", { number: String((res.data as { number?: string } | null)?.number ?? "") }));
+      const r = res.data as { id?: string; number?: string } | null;
+      setDone({ text: t("done", { number: String(r?.number ?? "") }), id: typeof r?.id === "string" ? r.id : null });
       setAmount("");
       setReference("");
+      setPicked([]);
+      void loadDebts(customerId);
       router.refresh();
       return;
     }
@@ -93,11 +133,31 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, back }
     setErrors(mapped);
   }
 
+  // a server error on allocation line n belongs to the n-th debt sent; the screen's own checks come first
+  const lineError = (d: ArAgingItem): string | undefined => {
+    const key = debtKey(d);
+    const own = picking ? plan.problems[key] : undefined;
+    if (own) return own === "exceeds" ? t("lineExceeds", { open: money(String(d.open), d.currency) }) : t("lineInvalid");
+    const n = sentKeys.indexOf(key);
+    return n >= 0 ? errors.lines[n + 1] : undefined;
+  };
+  const debtName = (d: ArAgingItem) => {
+    const k = debtKind(d);
+    if (k === "invoice") return t("debt.invoice", { number: d.number ?? "—" });
+    if (k === "opening") return d.reference ? t("debt.openingRef", { reference: d.reference }) : t("debt.opening");
+    return t(`debt.${k}`, { number: d.entry_number ?? "—" });
+  };
+
   return (
     <Card>
       <Form onSubmit={submit}>
-        <LeaveGuard when={(amount.trim() !== "" || reference.trim() !== "") && !form.pending} messages={ui.leave} />
-        {done ? <Alert tone="success" action={back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{done}</Alert> : null}
+        <LeaveGuard when={(amount.trim() !== "" || reference.trim() !== "" || picked.length > 0) && !form.pending} messages={ui.leave} />
+        {done ? (
+          <Alert tone="success" action={<>
+            {done.id ? <Button variant="ghost" href={`/${companyId}/sales/receipts/${done.id}`}>{t("openReceipt")}</Button> : null}
+            {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
+          </>}>{done.text}</Alert>
+        ) : null}
         {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
         {errors.form && errors.form !== te("VALIDATION_FAILED") ? <Alert tone="error" action={<FixLink message={errors.form} />}>{errors.form}</Alert> : null}
         <Select label={t("customer")} value={customerId} onChange={(e) => chooseCustomer(e.target.value)} error={errors.fields.customer_id}
@@ -106,15 +166,50 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, back }
           options={usable.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
         {/* D7 (nav N3): no box in the customer's currency: the boxes page, back here after */}
         {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox", { currency: cur })}</Alert> : null}
-        {invoicesOnly ? <Alert tone="info">{t("invoicesOnly")}</Alert> : (
-          <RadioGroup legend={t("modeLabel")} name="collect-mode" value={mode} onChange={(v) => { edited(); setMode(v as "invoices" | "account"); }}
-            options={[{ value: "invoices", label: t("modeInvoices") }, { value: "account", label: t("modeAccount") }]} />
-        )}
         <TextInput label={t("amount")} inputMode="decimal" dir="ltr" autoComplete="off" value={amount} onChange={(e) => { edited(); setAmount(e.target.value); }}
           error={errors.fields.amount ?? form.fields.amount} />
         {expected ? <Button type="button" onClick={() => { setAmount(expected); edited(); }}>{t("useExpected", { amount: expected })}</Button> : null}
+        {invoicesOnly ? <Alert tone="info">{t("invoicesOnly")}</Alert> : (
+          <RadioGroup legend={t("modeLabel")} name="collect-mode" value={mode} onChange={(v) => { edited(); setMode(v as Mode); }}
+            options={[{ value: "invoices", label: t("modeInvoices") }, { value: "pick", label: t("modePick") }, { value: "account", label: t("modeAccount") }]} />
+        )}
+        <Stack>
+          <Heading>{t("debtsTitle")}</Heading>
+          {items.list === "loading" ? <Text variant="meta">{t("debtsLoading")}</Text>
+            : items.list === null ? <Text variant="meta">{t("debtsUnknown")}</Text>
+            : debts.length === 0 ? <Text variant="meta">{t("debtsNone")}</Text> : (
+              <DataTable label={t("debtsTitle")} rows={debts} rowKey={debtKey} editable={picking} gridFrom="md"
+                rowError={(d) => lineError(d)} errorSummary={(n) => t("debtsErrors", { count: n })} columns={[
+                  { key: "pick", header: t("pickColumn"), kind: "actions", hidden: !picking,
+                    cell: (d) => <CellCheckbox label={t("pickDebt", { debt: debtName(d) })} checked={picked.some((p) => p.key === debtKey(d))} onChange={(on) => tick(d, on)} /> },
+                  { key: "debt", header: t("debtColumn"), kind: "name", cell: (d) => debtName(d) },
+                  { key: "date", header: t("dateColumn"), cell: (d) => <bdi dir="ltr">{day(d.doc_date)}</bdi> },
+                  { key: "due", header: t("dueColumn"), cell: (d) => (d.due_date ? <bdi dir="ltr">{day(d.due_date)}</bdi> : t("noDue")) },
+                  { key: "owed", header: t("owedColumn"), kind: "num", cell: (d) => <bdi dir="ltr">{money(String(d.owed), d.currency)}</bdi> },
+                  { key: "pay", header: t("payColumn"), kind: "num", hidden: !picking, size: "m", cell: (d) => {
+                    const p = picked.find((x) => x.key === debtKey(d));
+                    return p ? <CellInput label={t("payDebt", { debt: debtName(d) })} value={p.amount} invalid={!!lineError(d)}
+                      onChange={(e) => { edited(); setPicked((ps) => ps.map((x) => (x.key === p.key ? { ...x, amount: e.target.value } : x))); }} /> : "";
+                  } },
+                ]} />
+            )}
+          {picking ? (
+            <Stack>
+              <Text testId="collect-reconcile">{plan.rest === null
+                ? t("assignedOnly", { assigned: money(plan.assigned, cur) })
+                : t("reconcile", { assigned: money(plan.assigned, cur), rest: money(plan.rest, cur), amount: money(amount.trim() || "0", cur) })}</Text>
+              {plan.amount === "short" ? (
+                <Alert tone="warning" action={<Button type="button" variant="ghost" onClick={() => { edited(); setAmount(plan.assigned.replace(/\.?0+$/, "")); }}>{t("useAssigned")}</Button>}>
+                  {t("overAssigned", { assigned: money(plan.assigned, cur) })}
+                </Alert>
+              ) : null}
+              {picked.length === 0 ? <Text variant="meta">{t("pickSome")}</Text> : null}
+            </Stack>
+          ) : null}
+          {!invoicesOnly ? <Text variant="meta">{t("restRule")}</Text> : null}
+        </Stack>
         <TextInput label={t("reference")} dir="ltr" autoComplete="off" maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} />
-        <Button variant="primary" type="submit" block pending={form.pending}>{t("submit")}</Button>
+        <Actions><Button variant="primary" type="submit" block pending={form.pending} disabled={blocked}>{t("submit")}</Button></Actions>
       </Form>
     </Card>
   );

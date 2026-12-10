@@ -80,7 +80,9 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
     if (res?.ok) {
       requestIds.reset();
       setSent(true); // the edits are saved: leaving to the invoice is not a loss
-      router.push(`/${companyId}/sales/invoices/${inv.id}`);
+      // the return's own document (nav round N4 item 3, B6): print it and send it on WhatsApp
+      const rid = (res.data as { id?: unknown } | null)?.id;
+      router.push(typeof rid === "string" ? `/${companyId}/sales/returns/${rid}?saved=1` : `/${companyId}/sales/invoices/${inv.id}`);
       return;
     }
     if (isRequestConflict(res)) requestIds.reset();

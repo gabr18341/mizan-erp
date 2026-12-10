@@ -205,6 +205,11 @@ export function makeSalesService(repo: SalesRepo) {
     warehouses: repo.warehouses,
     cashBoxes: repo.cashBoxes,
     invoices: repo.invoices,
+    whatsappTemplates: repo.whatsappTemplates,
+    returns: repo.returns,
+    returnDoc: repo.returnDoc,
+    receipts: repo.receipts,
+    receipt: repo.receipt,
     invoice: repo.invoice,
 
     /**

@@ -88,6 +88,11 @@ export const receiptSchema = z.object({
   amount: decimalText(4),
   /** «على الحساب»: the whole amount stays on the customer's account (allocations: []); absent = oldest invoices first */
   onAccount: z.boolean().optional(),
+  /** the debts the user named (N6): an invoice or a non-invoice debit each, in the debt's currency; the rest stays on account */
+  allocations: z.array(z.union([
+    z.object({ invoiceId: z.uuid(), amount: decimalText(4) }).strict(),
+    z.object({ debitId: z.uuid(), amount: decimalText(4) }).strict(),
+  ])).min(1).max(500).optional(),
   reference: z.string().trim().max(120).optional(),
   notes: z.string().trim().max(400).optional(),
 });
@@ -154,3 +159,5 @@ export const customerOpeningSchema = z.object({
 });
 
 export const customerOpeningUndoSchema = z.object({ companyId: z.uuid(), openingId: z.uuid(), reason: z.string().trim().min(1).max(400) });
+
+export const customerDebtsSchema = z.object({ companyId: z.uuid(), customerId: z.uuid() });

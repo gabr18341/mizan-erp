@@ -14,14 +14,18 @@ import { openPending } from "./wa-window";
 import { PhoneHint } from "./PhoneHint";
 import type { PhoneFix } from "./customer-links";
 
+const TEXT = { sales_invoice: "invoiceText", sales_return: "returnText", customer_receipt: "receiptText" } as const;
+
 /**
  * «إرسال واتساب» for one document (PRD 04 §6): makes (or reuses) the document's public link, then opens wa.me with the customer's number
  * and a ready message that carries the link. Nothing is sent by itself: WhatsApp opens and the user presses send. «اطبع A4» opens the
  * same public page, printable, in one language or two. The window opens inside the click (before the link is fetched) and gets its address
  * after; «send» is disabled, with the reason, when the customer has no usable phone, so no link is made for nothing (E4-I8).
  */
-export function ShareActions({ companyId, docType, docId, phone, vars, phoneFix }: {
+export function ShareActions({ companyId, docType, docId, phone, vars, phoneFix, template }: {
   companyId: string;
+  /** the company's own WhatsApp text for this kind of document (settings whatsapp_template, nav round N4); absent = the app's text */
+  template?: string | null;
   /** how the user fixes a missing or wrong phone (nav round N1) */
   phoneFix?: PhoneFix;
   docType: "sales_invoice" | "sales_return" | "customer_receipt";
@@ -54,7 +58,7 @@ export function ShareActions({ companyId, docType, docId, phone, vars, phoneFix 
     try {
       const url = await link();
       if (!url) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
-      const target = kind === "print" ? url : whatsappLink(phone, renderTemplate(t("invoiceText"), { ...vars, link: url }));
+      const target = kind === "print" ? url : whatsappLink(phone, renderTemplate(template || t(TEXT[docType]), { ...vars, link: url }));
       if (!target) { win.close(); return setError(t("badPhone")); }
       if (!win.go(target)) setFallback(target);
     } finally {

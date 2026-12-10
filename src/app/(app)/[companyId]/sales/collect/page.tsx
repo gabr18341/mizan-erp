@@ -31,11 +31,14 @@ async function Collect({ params, searchParams }: { params: Promise<{ companyId: 
   const debtors = [...rows, ...(extra ? [extra] : [])].filter((r) => r.balance > 0).map((r) => ({
     id: r.customer_id, currency: r.currency, label: `${r.name} — ${t("owes", { amount: money(String(r.balance), r.currency) })}`,
   }));
+  // the first customer's open debts (N6 contract: report_ar_aging {customer_id} items); another one is read when chosen
+  const first = debtors.find((d) => d.id === wanted)?.id ?? debtors[0]?.id;
+  const firstItems = first ? (await salesService.customerAging(companyId, first))?.row?.items ?? null : undefined;
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
       {aging?.truncated ? <Alert tone="info">{td("truncated", { count: rows.length })}</Alert> : null}
-      <CollectForm companyId={companyId} debtors={debtors} boxes={boxes} initialCustomer={typeof sp.customer === "string" ? sp.customer : undefined}
+      <CollectForm companyId={companyId} debtors={debtors} boxes={boxes} initialItems={firstItems} initialCustomer={typeof sp.customer === "string" ? sp.customer : undefined}
         back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );

@@ -80,3 +80,54 @@ describe("every refusal of the contract is said, never as a code", () => {
     expect(openingErrorsOf(to, te, VF([{ field: "reason", code: "invalid" }])).reason).toBe(ar.sales.customers.opening.errors.reasonRequired);
   });
 });
+
+// ------------------------------------------------------------------ collect: naming debts (N6) and what a receipt settled
+import { allocationPlan, debtKey, debtKind, startAmount } from "../components/collect-model";
+import { onAccountPart } from "../components/receipt-model";
+import type { ArAgingItem } from "@/types/sales";
+
+const item = (over: Partial<ArAgingItem>): ArAgingItem => ({ kind: "invoice", invoice_id: "i1", debit_id: null, number: "INV-1", source_type: "sales_invoice",
+  entry_number: null, reference: null, doc_date: "2027-01-05", due_date: null, days_past_due: 0, currency: "SDG", original: 1000, open: 1000, owed: 1000, amount: 1000, ...over });
+
+describe("the collect screen's named allocations", () => {
+  const inv = item({});
+  const opening = item({ kind: "debit", invoice_id: null, debit_id: "l1", number: null, source_type: "customer_opening", open: 500, owed: 300, original: 500 });
+  it("an invoice by its id, another debt by its debit_id, each in the order sent; the rest is on account and reconciles", () => {
+    const p = allocationPlan([inv, opening], [{ key: debtKey(opening), amount: "300" }, { key: debtKey(inv), amount: "250.5" }], "1000");
+    expect(p.allocations).toEqual([{ debitId: "l1", amount: "300" }, { invoiceId: "i1", amount: "250.5" }]);
+    expect(p.keys).toEqual(["d:l1", "i:i1"]);
+    expect(p.assigned).toBe("550.5000");
+    expect(p.rest).toBe("449.5000");
+    expect(p.amount).toBeNull();
+  });
+  it("a line above what may be allocated, a bad line, and more assigned than the amount are caught before posting", () => {
+    const p = allocationPlan([inv, opening], [{ key: "d:l1", amount: "600" }, { key: "i:i1", amount: "0" }], "500");
+    expect(p.problems).toEqual({ "d:l1": "exceeds", "i:i1": "invalid" });
+    expect(p.amount).toBe("short");
+    expect(p.rest).toBeNull();
+    expect(allocationPlan([inv], [{ key: "i:i1", amount: "10" }], "").amount).toBe("missing");
+  });
+  it("a ticked debt starts at what is still owed, within what may be allocated", () => {
+    expect(startAmount(opening)).toBe("300");
+    expect(startAmount({ owed: 900, open: 400 })).toBe("400");
+  });
+  it("names the kind of debt", () => {
+    expect(debtKind(inv)).toBe("invoice");
+    expect(debtKind(opening)).toBe("opening");
+    expect(debtKind({ kind: "debit", source_type: "voucher" })).toBe("voucher");
+    expect(debtKind({ kind: "debit", source_type: "manual" })).toBe("other");
+  });
+});
+
+describe("what a receipt settled (its on-account part)", () => {
+  it("same currency: amount minus invoices and named debts", () => {
+    expect(onAccountPart({ amount: "1000", currency: "SDG", invoices: [{ invoiceId: "i", number: "1", currency: "SDG", amount: "400", ratePay: "1" }],
+      debits: [{ debitId: "d", sourceType: "customer_opening", date: null, entryNumber: null, reference: null, currency: "SDG", amount: "250.25", ratePay: "1" }] })).toBe("349.75");
+  });
+  it("a pound receipt of a dollar customer (S29): dollar invoices at the rate paid", () => {
+    expect(onAccountPart({ amount: "265000", currency: "SDG", invoices: [{ invoiceId: "i", number: "1", currency: "USD", amount: "100", ratePay: "2650" }], debits: [] })).toBe("0.00");
+  });
+  it("an automatic receipt with nothing named is all on account", () => {
+    expect(onAccountPart({ amount: "70", currency: "USD", invoices: [], debits: [] })).toBe("70.0000");
+  });
+});

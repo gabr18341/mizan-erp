@@ -13,7 +13,7 @@ describe("the side menu's areas", () => {
   it("lists the areas a member may open, in order, each with only its allowed sections", () => {
     const areas = navAreas(shell({ expense: true, salesCreate: true, salesPost: true, inventory: true, stockTransfer: true, reports: true, settings: true }));
     expect(areas.map((a) => a.id)).toEqual(["home", "expense", "sales", "inventory", "accounting", "settings"]);
-    expect(areas.find((a) => a.id === "sales")!.sections.map((s) => s.key)).toEqual(["newSale", "invoices", "reports"]);
+    expect(areas.find((a) => a.id === "sales")!.sections.map((s) => s.key)).toEqual(["newSale", "invoices", "returns", "receipts", "reports"]);
     expect(areas.find((a) => a.id === "accounting")!.sections.map((s) => s.key)).toEqual(["reports"]);
     const inv = areas.find((a) => a.id === "inventory")!.sections.map((s) => s.key);
     expect(inv).toContain("transfers");
@@ -80,15 +80,16 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
   const keys = (on: Partial<ShellPermissions>, area: string) => navAreas(shell(on)).find((a) => a.id === area)?.sections.map((s) => s.key) ?? null;
 
   it("a member who only collects receipts, and one who only reads reports, get the Sales area with exactly the sections they can use", () => {
-    expect(keys({ receiptPost: true }, "sales")).toEqual(["collect"]);
-    expect(keys({ reports: true }, "sales")).toEqual(["reports"]);
+    // nav round N4: the returns list too (sales_returns_select reads for receipt.post); no receipts list without a voucher-reading permission
+    expect(keys({ receiptPost: true }, "sales")).toEqual(["collect", "returns"]);
+    expect(keys({ reports: true }, "sales")).toEqual(["receipts", "reports"]);
   });
   it("a cashier (sells, no stock, no books) sees Home, Sales and nothing of Inventory, Accounting or Settings", () => {
     expect(ids({ salesCreate: true, salesPost: true, customersView: true })).toEqual(["home", "sales"]);
-    expect(keys({ salesCreate: true, salesPost: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "customers", "debts", "reports"]);
+    expect(keys({ salesCreate: true, salesPost: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "customers", "debts", "returns", "reports"]);
   });
   it("a member who may prepare but not post an invoice gets no «new sale» (the form posts; E4-I4)", () => {
-    expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["invoices", "customers", "debts"]);
+    expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["invoices", "customers", "debts", "returns"]);
   });
   it("a storekeeper (stock, no sales, no books) sees Home and Inventory only", () => {
     expect(ids({ inventory: true, stockTransfer: true })).toEqual(["home", "inventory"]);
@@ -96,12 +97,12 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
   it("an accountant sees Accounting and sales reports but no sale entry or collection", () => {
     const on = { accounts: true, journal: true, reports: true, salesPost: false };
     expect(ids(on)).toEqual(["home", "sales", "accounting"]);
-    expect(keys(on, "sales")).toEqual(["reports"]);
+    expect(keys(on, "sales")).toEqual(["receipts", "reports"]);
   });
   it("the customers list is offered to whoever reads or manages customers, and to no one else (nav round N1)", () => {
     expect(keys({ customersManage: true }, "sales")).toEqual(["customers"]);
     expect(keys({ customersView: true }, "sales")).toEqual(["customers", "debts"]);
-    expect(keys({ salesCreate: true, salesPost: true }, "sales")).toEqual(["newSale", "invoices", "reports"]);
+    expect(keys({ salesCreate: true, salesPost: true }, "sales")).toEqual(["newSale", "invoices", "returns", "reports"]);
   });
   it("a member with no permission at all gets Home alone", () => {
     expect(ids({})).toEqual(["home"]);

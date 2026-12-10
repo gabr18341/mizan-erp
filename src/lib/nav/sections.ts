@@ -37,6 +37,19 @@ export function posEntry(companyId: string, c: ShellPermissions): NavSection | n
   return c.posUse ? { key: "pos", href: `/${companyId}/pos`, icon: "terminal", label: "nav.pos", desc: "sales.hub.posDesc" } : null;
 }
 
+/** Who reads the returns (sales_returns_select: a sales permission in the branch); nav round N4 item 3. */
+export function canReadReturns(c: ShellPermissions): boolean {
+  return !!(c.returnPost || c.salesCreate || c.salesPost || c.salesCancel || c.receiptPost);
+}
+
+/**
+ * Who reads the customers' receipts: vouchers_select needs cash.vouchers.post, cash.expense.post or reports.profit.view (every default
+ * holder of sales.receipt.post has one of them); a collector without one would see an empty list, so it is not offered to him.
+ */
+export function canReadReceipts(c: ShellPermissions): boolean {
+  return (c.receiptPost || c.vouchers || c.reports) && (c.vouchers || c.expense || c.reports);
+}
+
 export function salesSections(companyId: string, c: ShellPermissions): NavSection[] {
   const base = `/${companyId}/sales`;
   const s = (key: string, href: string, icon: IconName, allowed: boolean): NavSection[] =>
@@ -49,6 +62,9 @@ export function salesSections(companyId: string, c: ShellPermissions): NavSectio
     ...s("customers", "customers", "users", c.customersView || !!c.customersManage),
     ...s("debts", "debts", "wallet", c.customersView),
     ...s("collect", "collect", "cash", c.receiptPost),
+    // the documents (nav round N4 item 3): returns and receipts, each list opening its document
+    ...s("returns", "returns", "swap", canReadReturns(c)),
+    ...s("receipts", "receipts", "fileIn", canReadReceipts(c)),
     ...s("reports", "reports", "chart", c.salesPost || c.reports),
     // the POS sync issues (fix wave 6): rejected device documents and posted sales waiting for a manager (sync_issue_resolve)
     ...s("posReview", "pos-review", "shield", !!c.posSyncResolve),
