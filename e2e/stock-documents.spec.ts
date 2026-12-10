@@ -143,7 +143,12 @@ test.describe("stock documents with the database", () => {
     // the owner: a transfer from the main warehouse to Khartoum, saved then sent
     await page.goto(`${w.url}/inventory/transfers/new?branch=${w.main.branch}`);
     await expect(page.getByLabel("من مخزن")).toHaveValue(w.main.warehouse); // the current branch is the default (R42)
-    await page.getByLabel("إلى مخزن").selectOption(w.kh.warehouse);
+    // CI round 2: a choice made on the server-rendered select before React hydrated it was put back to «—» by hydration (the controlled
+    // value), and «احفظ المسودة» stayed off: choose once React holds the field, and check the choice stuck
+    const to = page.getByLabel("إلى مخزن");
+    await hydrated(to);
+    await to.selectOption(w.kh.warehouse);
+    await expect(to).toHaveValue(w.kh.warehouse);
     await addLine(page, w.code, "10");
     await page.getByRole("button", { name: "احفظ المسودة" }).click();
     await expect(page).toHaveURL(/\/inventory\/transfers\/[0-9a-f-]{36}/, { timeout: 20_000 });
@@ -196,6 +201,7 @@ test.describe("stock documents with the database", () => {
     const store = await storekeeperOf(page, browser, w, "الفرع الرئيسي");
     const responses = capture(store);
     await store.goto(`${w.url}/inventory/write-offs/new`);
+    await hydrated(store.getByLabel("السبب")); // the same hydration race as the transfer's «إلى مخزن» (CI round 2)
     await store.getByLabel("السبب").selectOption("damaged");
     await addLine(store, w.code, "3");
     await store.getByRole("button", { name: "احفظ المسودة" }).click();
