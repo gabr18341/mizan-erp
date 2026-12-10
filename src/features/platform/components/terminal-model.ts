@@ -1,6 +1,8 @@
 // Pure rules of the till's way in (nav round N2): which state this device is in, where the till of a terminal opens, and the sentence
 // of every refusal of terminal_register / terminal_approve / terminal_revoke (message keys of settings.terminals.errors). The RPCs
 // decide; this only chooses what to show.
+import { errorMessage } from "@/lib/actions/error-message";
+import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
 import type { TerminalRow } from "@/types/platform";
 
@@ -73,4 +75,37 @@ export function terminalErrorKey(r: ActionResult<unknown>): string | null {
   if (r.code === "DUPLICATE") return d?.field === "code" ? "duplicateCode" : "duplicate";
   const known = ["BRANCH_OUT_OF_SCOPE", "INSUFFICIENT_PERMISSION", "NOT_FOUND", "RATE_LIMITED", "SUBSCRIPTION_READ_ONLY", "NOT_A_MEMBER", "NOT_AUTHENTICATED"];
   return known.includes(r.code) ? r.code : "other";
+}
+
+// ------------------------------------------------------------------ POS quick buttons (nav round N4 item 6)
+export const MAX_QUICK_BUTTONS = 30;
+
+/**
+ * pos_quick_buttons_set refusals (migration 20270113000006): a button's {line, field, code} under its row (1-based position), the rest on the
+ * banner. `tq` = "settings.quick.errors", `te` = "errors".
+ */
+export function quickErrorsOf(tq: ErrorsTranslator, te: ErrorsTranslator, res: ActionResult<unknown> | undefined): { form: string | null; lines: Record<number, string> } {
+  if (!res || res.ok) return { form: null, lines: {} };
+  const errors = (res.detail as { errors?: ({ field: string; code: string; line?: number } & Record<string, unknown>)[] } | undefined)?.errors ?? [];
+  const lines: Record<number, string> = {};
+  const banner: string[] = [];
+  for (const e of errors) {
+    const key = `${e.field}.${e.code}`;
+    const text = tq.has(key) ? tq(key, { max: Number(e.max ?? MAX_QUICK_BUTTONS) }) : tq("invalid");
+    if (typeof e.line === "number") lines[e.line] = lines[e.line] ? `${lines[e.line]} · ${text}` : text;
+    else banner.push(text);
+  }
+  if (banner.length > 0) return { form: [...new Set(banner)].join(" · "), lines };
+  if (res.code === "VALIDATION_FAILED" && Object.keys(lines).length > 0) return { form: tq("seeLines"), lines };
+  if (res.code === "INSUFFICIENT_PERMISSION") return { form: tq("noPermission"), lines };
+  return { form: errorMessage(te, res), lines };
+}
+
+/** Moves the button at `from` one place up (-1) or down (+1); the list is unchanged at an end. */
+export function moveButton<T>(list: T[], from: number, by: -1 | 1): T[] {
+  const to = from + by;
+  if (to < 0 || to >= list.length) return list;
+  const out = [...list];
+  [out[from], out[to]] = [out[to], out[from]];
+  return out;
 }

@@ -1126,6 +1126,54 @@
         "footerHint": "Up to 300 characters, such as «Thank you for your visit».",
         "save": "Save the receipt"
       }
+    },
+    "quick": {
+      "title": "POS quick buttons",
+      "intro": "Items added to the sale with one tap on the cashier's screen, a list per branch (at most 30). Devices get them at their next refresh.",
+      "branch": "Branch",
+      "empty": "No quick buttons for this branch yet. Pick an item in the search below to add the first one.",
+      "button": "Button {n}: {name}",
+      "inactive": "stopped item: not shown on the device",
+      "unit": "Unit of button {n}",
+      "label": "Name of button {n} (optional)",
+      "up": "Move button {n} up",
+      "down": "Move button {n} down",
+      "remove": "Remove button {n}",
+      "add": "Add a button — search for an item",
+      "addHint": "{count} of {max} buttons. Search by name or code, or scan the barcode.",
+      "searching": "Searching…",
+      "noItem": "No item by that name or code",
+      "full": "You have {max} buttons — remove one to add another.",
+      "save": "Save the buttons",
+      "saved": "The buttons were saved. They show on the branch's devices at their next refresh.",
+      "cannotRead": "You cannot see the branches' buttons because you do not have the POS permission — the owner or the branch manager sets them.",
+      "errors": {
+        "invalid": "A value of this button is not valid.",
+        "seeLines": "Check the marked buttons below.",
+        "noPermission": "Quick buttons are set by whoever manages the branch's devices (the owner or the branch manager).",
+        "buttons": {
+          "too_many": "At most {max} buttons.",
+          "invalid": "The list is not valid — refresh the page."
+        },
+        "branch_id": {
+          "required": "Choose the branch.",
+          "not_found": "The branch no longer exists — refresh the page."
+        },
+        "item_id": {
+          "required": "Choose an item.",
+          "invalid": "Choose an item.",
+          "not_found": "The item no longer exists — remove the button.",
+          "inactive": "The item is stopped — remove the button or reactivate the item.",
+          "duplicate": "The same item and unit twice — remove one."
+        },
+        "item_unit_id": {
+          "invalid": "Choose one of the item's units.",
+          "not_found": "Choose one of the item's units."
+        },
+        "label": {
+          "invalid": "Up to 40 characters, without control or direction characters."
+        }
+      }
     }
   },
   "admin": {

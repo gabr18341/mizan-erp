@@ -150,3 +150,10 @@ export type ShellPermissions = {
   /** sales.invoice.cancel: cancels an invoice, and the draft a refused sale left */
   salesCancel: boolean;
 };
+
+/** One POS quick button of a branch (pos_quick_buttons; nav round N4 item 6), with what the editor shows of its item. */
+export type QuickButton = {
+  itemId: string; itemUnitId: string | null; label: string | null; code: string; name: string; itemActive: boolean;
+  /** the item's units (to change the button's unit); empty when not readable */
+  units: { id: string; name: string }[];
+};

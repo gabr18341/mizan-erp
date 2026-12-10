@@ -25,6 +25,7 @@ import {
   suspendMemberSchema,
   updateMemberSchema,
   companySettingsSchema,
+  quickButtonsSchema,
   upsertBranchSchema,
   upsertWarehouseSchema,
 } from "./schemas";
@@ -134,4 +135,9 @@ export async function findTerminalAction(input: z.input<typeof findTerminalSchem
 /** A section of the company settings page (company_update_settings; the owner: settings.manage is checked by the RPC). */
 export async function updateCompanySettingsAction(input: z.input<typeof companySettingsSchema>) {
   return run(companySettingsSchema, input, platformService.updateCompanySettings);
+}
+
+/** «احفظ الأزرار» of a branch's POS quick buttons (pos_quick_buttons_set; terminals.manage at the branch is checked by the RPC). */
+export async function setQuickButtonsAction(input: z.input<typeof quickButtonsSchema>) {
+  return run(quickButtonsSchema, input, platformService.setQuickButtons);
 }

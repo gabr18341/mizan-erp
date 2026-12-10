@@ -171,3 +171,11 @@ export const companySettingsSchema = z.object({
   }).strict().refine((v) => Object.keys(v).length === 1, { message: "invalid" }),
 });
 export type CompanySettingsInput = z.infer<typeof companySettingsSchema>;
+
+/** pos_quick_buttons_set (nav round N4 item 6): a branch's whole ordered list; the server checks items, units, labels and the maximum. */
+export const quickButtonsSchema = z.object({
+  companyId: z.uuid(),
+  branchId: z.uuid(),
+  buttons: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid().optional(), label: z.string().trim().min(1).max(60).optional() })).max(40),
+});
+export type QuickButtonsInput = z.infer<typeof quickButtonsSchema>;

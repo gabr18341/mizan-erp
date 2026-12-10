@@ -22,6 +22,7 @@ import type {
   SuspendMemberInput,
   UpdateMemberInput,
   CompanySettingsInput,
+  QuickButtonsInput,
   UpsertBranchInput,
   UpsertWarehouseInput,
 } from "./schemas";
@@ -63,6 +64,9 @@ export function makePlatformService(repo: PlatformRepo) {
     publicDocument: (token: string) => repo.publicDocumentView(token),
     listBranches: (companyId: string) => repo.listBranches(companyId),
     companySettings: (companyId: string) => repo.companySettings(companyId),
+    quickButtons: (companyId: string) => repo.quickButtons(companyId),
+    setQuickButtons: (i: QuickButtonsInput): Res => repo.quickButtonsSet(i.companyId, i.branchId,
+      i.buttons.map((b) => ({ item_id: b.itemId, ...(b.itemUnitId ? { item_unit_id: b.itemUnitId } : {}), ...(b.label ? { label: b.label } : {}) }))),
     updateCompanySettings: (i: CompanySettingsInput): Res => repo.companyUpdateSettings(i.companyId, i.settings as Json),
     listWarehouses: (companyId: string) => repo.listWarehouses(companyId),
     listMembers: (companyId: string) => repo.listMembers(companyId),

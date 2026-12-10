@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
+import { QuickButtonsEditor } from "@/features/platform/components/QuickButtonsEditor";
 import { TerminalsList } from "@/features/platform/components/TerminalsList";
 import { platformService } from "@/features/platform/service";
 import { getShell } from "../../shell-data";
@@ -19,7 +20,9 @@ async function Terminals({ params }: { params: Promise<{ companyId: string }> })
   const { companyId } = await params;
   const shell = await getShell(companyId);
   if (!shell?.can.terminals) return <NoPermission />;
-  const [t, terminals] = await Promise.all([getTranslations("settings"), platformService.listTerminals(companyId)]);
+  // the quick buttons are read under pos.use (pos_quick_buttons_select): without it the editor is not offered (nav round N4 item 6)
+  const [t, terminals, buttons] = await Promise.all([getTranslations("settings"), platformService.listTerminals(companyId),
+    shell.can.posUse ? platformService.quickButtons(companyId) : Promise.resolve({})]);
   const branchNames = Object.fromEntries(shell.branches.map((b) => [b.id, b.nameAr]));
   return (
     <div className="mz-stack mz-stack--lg">
@@ -28,6 +31,8 @@ async function Terminals({ params }: { params: Promise<{ companyId: string }> })
         <h1 className="mz-h-page">{t("terminals.title")}</h1>
       </div>
       <TerminalsList companyId={companyId} terminals={terminals} branchNames={branchNames} canUse={shell.can.posUse} />
+      <QuickButtonsEditor companyId={companyId} buttons={buttons} canRead={!!shell.can.posUse}
+        branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))} />
     </div>
   );
 }

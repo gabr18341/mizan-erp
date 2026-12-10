@@ -20,6 +20,7 @@ import type {
   TerminalRow,
   TerminalStatus,
   WarehouseRow,
+  QuickButton,
 } from "@/types/platform";
 import type { SharedDocument } from "@/types/share";
 
@@ -90,6 +91,25 @@ export const platformRepo = {
     const st = (data?.settings ?? {}) as Record<string, unknown>;
     return { whatsappTemplate: st.whatsapp_template ?? null, scaleBarcode: st.scale_barcode ?? null, receipt: st.receipt ?? null };
   },
+
+  /** The quick buttons of every branch the reader covers, in order (RLS: pos.use at the branch). */
+  async quickButtons(companyId: string): Promise<Record<string, QuickButton[]>> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("pos_quick_buttons")
+      .select("branch_id,item_id,item_unit_id,label,position,items(code,name_ar,is_active,item_units(id,units(name_ar)))")
+      .eq("company_id", companyId).not("branch_id", "is", null).order("position");
+    if (error) readFailed("quick buttons", error);
+    const out: Record<string, QuickButton[]> = {};
+    for (const q of data ?? []) {
+      const item = q.items as { code: string; name_ar: string; is_active: boolean; item_units: { id: string; units: { name_ar: string } | null }[] | null } | null;
+      (out[q.branch_id as string] ??= []).push({ itemId: q.item_id, itemUnitId: q.item_unit_id, label: q.label, code: item?.code ?? "", name: item?.name_ar ?? "",
+        itemActive: item?.is_active ?? false, units: (item?.item_units ?? []).map((u) => ({ id: u.id, name: u.units?.name_ar ?? "" })) });
+    }
+    return out;
+  },
+  /** pos_quick_buttons_set: replaces the branch's list (position = index; max 30). */
+  quickButtonsSet: (companyId: string, branchId: string, buttons: Json) =>
+    call((db) => db.rpc("pos_quick_buttons_set", { p_company_id: companyId, p_branch_id: branchId, p_buttons: buttons })),
 
   branchUpsert: (companyId: string, branch: Json) =>
     call((db) => db.rpc("branch_upsert", { p_company_id: companyId, p_branch: branch })),
