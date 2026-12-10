@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { Link } from "@/components/ui/Link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -9,13 +10,21 @@ import { Stack } from "@/components/ui/layout";
 import { DraftActions } from "./DraftActions";
 import { day, money } from "./format";
 
-export async function InvoiceList({ companyId, rows, drafts }: {
+export async function InvoiceList({ companyId, rows, drafts, canSell = false }: {
   companyId: string; rows: InvoiceListRow[];
+  /** «فاتورة جديدة» in the empty state (nav N3, D5) */
+  canSell?: boolean;
   /** the drafts tab (review I-2): each draft can be continued or cancelled */
   drafts?: { canContinue: boolean; canCancel: boolean; me: string | null };
 }) {
   const [t, ts] = await Promise.all([getTranslations("sales.invoices"), getTranslations("sales.status")]);
-  if (rows.length === 0) return <EmptyState>{drafts ? t("noDrafts") : t("empty")}</EmptyState>;
+  if (rows.length === 0) {
+    return (
+      <EmptyState action={canSell ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/new`}>{t("new")}</Button> : undefined}>
+        {drafts ? t("noDrafts") : t("empty")}
+      </EmptyState>
+    );
+  }
   if (drafts) {
     return (
       <DataTable label={t("drafts")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `draft-${r.id}` })} columns={[

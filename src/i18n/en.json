@@ -331,7 +331,8 @@
       "lines": {
         "too_many_lines": "More than {max} lines — split the document",
         "nothing_counted": "Nothing counted yet — record at least one quantity before sending",
-        "incomplete": "Confirm every line of the transfer on receipt"
+        "incomplete": "Confirm every line of the transfer on receipt",
+        "too_many": "More than {max} lines. Split them."
       },
       "warehouse_id": {
         "transit": "\"In transit\" is not a warehouse to choose — choose a normal warehouse"
@@ -384,6 +385,33 @@
         "no_fiscal_period": "There is no fiscal year for this date — pick a later date",
         "before_count": "\"{item}\": it was counted {named, select, yes {in warehouse {warehouse}} other {in this warehouse}} by count {count} on {date}, so a document dated that day or earlier is not accepted — {today, select, yes {date the document today ({next})} other {pick {next} or later}}",
         "before_opening": "\"{item}\": its opening balance {named, select, yes {in warehouse {warehouse}} other {in this warehouse}} is dated {date}, so a document dated before it is not accepted — pick {date} or later"
+      },
+      "customer_id": {
+        "already_opened": "This customer already has an opening balance. The owner undoes it first, then it is entered again.",
+        "cash_customer": "The cash customer has no opening balance. Choose a named customer."
+      },
+      "opening_id": {
+        "not_reversible": "Part of this opening balance was collected, so it cannot be undone. Correct it with an entry or a voucher."
+      },
+      "pin": {
+        "already_set": "You already have an approval PIN. Change it with your current PIN.",
+        "not_set": "You have no approval PIN yet. Set one first."
+      },
+      "member_id": {
+        "not_invited": "This member is not an open invite.",
+        "not_suspended": "This member is not suspended."
+      },
+      "status": {
+        "pending": "The device is waiting for approval. Approve it instead of reinstating it."
+      },
+      "max_discount_pct": {
+        "invalid": "The discount limit is a number from 0 to 100 with at most two decimals."
+      },
+      "buttons": {
+        "too_many": "At most {max} buttons."
+      },
+      "item_id": {
+        "duplicate": "This item and unit appear twice."
       }
     },
     "voucher": {
@@ -1082,7 +1110,8 @@
     "updatedAt": "Last updated {when}",
     "stale": "The dollar rate has not been updated for more than 24 hours — update it now",
     "missing": "You have not entered the dollar rate yet — enter it now",
-    "updateNow": "Update now"
+    "updateNow": "Update now",
+    "enterNow": "Enter the rate"
   },
   "expense": {
     "eyebrow": "Expenses",
@@ -1207,7 +1236,8 @@
         "nature": "Normal balance",
         "actions": "Actions"
       },
-      "empty": "No accounts"
+      "empty": "No accounts",
+      "whoAdds": "Whoever has the chart of accounts permission (the owner or the accountant) adds accounts."
     },
     "journals": {
       "title": "Journal entries",
@@ -1303,7 +1333,8 @@
       "activate": "Activate",
       "empty": "No cash boxes yet",
       "returnHint": "After adding the box, go back to finish what you were doing.",
-      "returnBack": "Go back to where you were"
+      "returnBack": "Go back to where you were",
+      "whoAdds": "Whoever has the chart of accounts permission (the owner or the accountant) adds cash boxes."
     },
     "periods": {
       "title": "Fiscal periods",
@@ -1323,7 +1354,7 @@
       "closeYearConfirm": "Close the fiscal year? The profit moves to retained earnings and this cannot be undone.",
       "yearClosed": "Fiscal year closed",
       "closeYearHint": "Close every period first",
-      "empty": "No fiscal years"
+      "empty": "No financial years yet. The financial year and its months are created on their own with the company and with the first document of a new year. Refresh the page in a moment."
     },
     "taxes": {
       "title": "Taxes",
@@ -1339,7 +1370,8 @@
       "saved": "Tax saved",
       "empty": "No taxes defined",
       "yes": "Yes",
-      "no": "No"
+      "no": "No",
+      "whoAdds": "Whoever has the accounting settings permission (the owner or the accountant) adds taxes."
     },
     "opening": {
       "title": "Opening balances",
@@ -1735,7 +1767,8 @@
       "restart": "Reactivate",
       "stopped": "Category deactivated",
       "restarted": "Category reactivated",
-      "saved": "Category saved"
+      "saved": "Category saved",
+      "whoAdds": "Whoever has the items permission (the owner) adds categories."
     },
     "units": {
       "eyebrow": "Inventory",
@@ -1757,7 +1790,8 @@
       "restarted": "Unit reactivated",
       "saved": "Unit saved",
       "allowsFractions": "Takes fractions",
-      "allowsFractionsHint": "Such as 1.5 kg or 0.25 L. Turn it off for units you count (piece, carton): they take whole numbers only. Weighed items always take 3 decimals in their own unit."
+      "allowsFractionsHint": "Such as 1.5 kg or 0.25 L. Turn it off for units you count (piece, carton): they take whole numbers only. Weighed items always take 3 decimals in their own unit.",
+      "whoAdds": "Whoever has the items permission (the owner) adds units."
     },
     "warehouses": {
       "eyebrow": "Inventory",
@@ -2504,6 +2538,10 @@
       "stay": "Stay on this page",
       "leave": "Leave without saving",
       "close": "Close this window"
+    },
+    "lazy": {
+      "failed": "This part could not be loaded. Check the connection. What you typed is kept.",
+      "retry": "Try again"
     }
   },
   "inventoryReports": {
@@ -2907,12 +2945,13 @@
       "reason": "Reason",
       "counter": "Counter account",
       "counterPick": "Choose an account",
-      "counterNone": "No account is allowed for drawer movements on this device. Ask the accountant to set them, then refresh.",
+      "counterNone": "No accounts are allowed for drawer movements on this device. The accountant or the owner sets them in the chart of accounts (expense and cash box accounts); then refresh the data.",
       "kinds": {
         "expense": "Expense",
         "cash": "Cash box",
         "bank": "Bank"
-      }
+      },
+      "refresh": "Refresh the data"
     },
     "shift": {
       "openTitle": "Open a shift",
@@ -3035,7 +3074,8 @@
         "ZERO_COST": "Stock rose for an item that has no cost yet",
         "other": "An unknown reason.",
         "TOTAL_MISMATCH_POSTED": "Posted at the device's figures; its total differs from the server's because of the tax.",
-        "EXPIRED_BATCH_POSTED": "Posted from an expired batch (allowed by the company's settings)."
+        "EXPIRED_BATCH_POSTED": "Posted from an expired batch (allowed by the company's settings).",
+        "NEGATIVE_STOCK_SOLD": "A sale on the device took an item's stock below zero, which the company does not allow. The sale is recorded and a manager will review it (a count or a stock receipt)."
       },
       "reviewed": "Reviewed by the manager",
       "outcome": {
@@ -3061,7 +3101,8 @@
       "unnamed": "{count, plural, one {# document} other {# documents}} of an earlier terminal on this device {count, plural, one {was} other {were}} never uploaded. Open the point of sale at that terminal's address so they upload, then open this one. If that terminal was stopped, ask the owner or the branch manager to reinstate it.",
       "openOld": "Open that terminal"
     },
-    "refreshNow": "Refresh"
+    "refreshNow": "Refresh",
+    "openReview": "Open the point of sale review"
   },
   "sales": {
     "eyebrow": "Sales",
@@ -3132,7 +3173,7 @@
       "notes": "Notes (optional)",
       "submit": "Confirm the sale",
       "submitting": "Confirming the sale…",
-      "noWarehouse": "There is no active warehouse — add one in the inventory settings.",
+      "noWarehouse": "There is no active warehouse. Add one on the warehouses page.",
       "needLines": "Add at least one item.",
       "creditNeedsCustomer": "A credit sale needs a named customer (not the cash customer).",
       "sumMismatch": "The payments do not add up to the total.",
@@ -3194,7 +3235,15 @@
       "usdCustomerNoBox": "This branch has no dollar box or bank account — selling to this customer in cash or Bankak needs one, or make the payment credit.",
       "boxWho": "Members who manage the chart of accounts (the owner or the accountant) add it.",
       "openCustomerBranches": "Open the customer's branches",
-      "branchesWho": "Members who manage customers add the branch to the customer."
+      "branchesWho": "Members who manage customers add the branch to the customer.",
+      "linesNeedRate": "Some items are priced in dollars and there is no dollar rate today. Enter today's rate, then update the item prices.",
+      "lineNeedsPrice": "«{item}» has no price in this customer's price list. Add the price on the item's page or remove the line.",
+      "stash": {
+        "found": "You left a sale unfinished a moment ago ({count, plural, =0 {no items} one {# item} other {# items}}). Continue where you stopped?",
+        "resume": "Continue it",
+        "discard": "Start over"
+      },
+      "askApproval": "Ask a supervisor to approve"
     },
     "invoices": {
       "title": "Sales invoices",
@@ -3204,18 +3253,19 @@
       "total": "Total",
       "due": "Remaining",
       "status": "Status",
-      "empty": "No invoices yet.",
+      "empty": "No invoices yet. The sales invoices posted here and at the point of sale are listed here.",
       "pos": "POS",
       "openUnknown": "The «Remaining» column needs permission to see collections; «—» marks what you cannot see.",
       "tabsLabel": "Show invoices",
       "posted": "Posted",
       "drafts": "Drafts",
-      "noDrafts": "No drafts.",
+      "noDrafts": "No drafts. An invoice whose posting was refused or that was left before posting stays here, to continue or cancel.",
       "continueDraft": "Continue the invoice",
       "cancelDraft": "Cancel the draft",
       "draftGone": "This is no longer a draft (it was posted or cancelled) — we refreshed the list.",
       "creator": "Created by",
-      "othersDraft": "{who}'s draft"
+      "othersDraft": "{who}'s draft",
+      "new": "New invoice"
     },
     "invoice": {
       "title": "Invoice {number}",
@@ -3276,7 +3326,8 @@
       },
       "chooseMethod": "Choose how the money goes back",
       "batchQty": "Batch {batch} (expires {expiry}) — sold from it {sold}",
-      "openUnknown": "You cannot see collections, so we cannot tell whether the customer still owes on this invoice — choose the refund method yourself."
+      "openUnknown": "You cannot see collections, so we cannot tell whether the customer still owes on this invoice — choose the refund method yourself.",
+      "noRefundBox": "There is no cash box or bank account in the invoice's currency in its branch for this refund method. Add one or choose credit."
     },
     "collect": {
       "title": "Collect from a customer",
@@ -3288,13 +3339,14 @@
       "submit": "Record the payment",
       "done": "Payment {number} recorded.",
       "owes": "owes {amount}",
-      "noCustomers": "No customer owes anything.",
+      "noCustomers": "No customer owes anything now. A customer who bought on credit (or has an opening balance) shows here so you can collect from them.",
       "invoicesOnly": "A dollar customer paying in pounds: only an amount that settles his dollar invoices is accepted, nothing stays on his account.",
       "modeLabel": "What does the amount go to?",
       "modeInvoices": "His invoices, oldest first",
       "modeAccount": "On account (not set against an invoice)",
       "useExpected": "Use the exact amount {amount}",
-      "returnBack": "Go back to where you were"
+      "returnBack": "Go back to where you were",
+      "noBox": "There is no cash box or bank account in the customer's currency ({currency}). Add one, then come back to collect."
     },
     "debts": {
       "title": "Debts",
@@ -3691,7 +3743,8 @@
         "posSyncResolve": "resolve POS issues",
         "discountApprove": "approve discounts",
         "creditOverride": "exceed the credit limit",
-        "priceOverride": "change prices"
+        "priceOverride": "change prices",
+        "stockAdjust": "Stock adjustment"
       },
       "errors": {
         "action": {
@@ -3710,7 +3763,8 @@
         "payload": {
           "invalid": "The corrected document does not match the issue.",
           "edit_not_allowed": "Only the item, unit, batch, customer and number may change."
-        }
+        },
+        "acceptNeedsAdjust": "Accepting a sale that took stock below zero also needs the stock adjustment permission at this branch. The owner or the branch manager accepts it."
       },
       "cappedBranch": "Only the first {count} issues are shown.",
       "older": "Older",
@@ -3800,7 +3854,8 @@
       "stopConfirm": "Yes, stop the customer",
       "stopWarning": "Stopping the customer blocks sales to him until he is reactivated; his statement stays. Press «Yes, stop the customer» to confirm.",
       "balancesCut": "Balances were read for the first {count} debtors only, so later ones show «—» here — open a customer's statement to see his balance.",
-      "emptyBranch": "No customers are open to this branch yet. Choose «All branches» at the top to see the others."
+      "emptyBranch": "No customers are open to this branch yet. Choose «All branches» at the top to see the others.",
+      "openingCredit": "A customer's opening balance is only what they owe (an amount above zero). What they paid in advance is recorded as a receipt on account."
     }
   },
   "posEntry": {
@@ -3849,6 +3904,85 @@
     "unreadable": {
       "text": "What the point of sale keeps on this device could not be read.",
       "retry": "Try again"
+    }
+  },
+  "fix": {
+    "rate": {
+      "label": "Enter the dollar rate",
+      "who": "Whoever has the exchange rates permission (the owner or the accountant) enters the dollar rate."
+    },
+    "periods": {
+      "label": "Financial periods",
+      "who": "Whoever has the period closing permission (the owner or the accountant) opens financial periods."
+    },
+    "cash": {
+      "label": "Add a cash box",
+      "who": "Whoever has the chart of accounts permission (the owner or the accountant) adds cash boxes and bank accounts."
+    },
+    "accounts": {
+      "label": "Chart of accounts",
+      "who": "Whoever has the chart of accounts permission (the owner or the accountant) adds accounts."
+    },
+    "taxes": {
+      "label": "Taxes",
+      "who": "Whoever has the accounting settings permission (the owner or the accountant) turns taxes on."
+    },
+    "warehouses": {
+      "label": "Warehouses",
+      "who": "Whoever has the settings permission (the owner) adds and reactivates warehouses."
+    },
+    "reasons": {
+      "label": "Voucher reasons",
+      "who": "Whoever has the accounting settings permission (the owner or the accountant) adds reasons and links them to accounts."
+    },
+    "roles": {
+      "label": "Roles and permissions",
+      "who": "The owner changes what roles may do and the members' roles."
+    },
+    "priceLists": {
+      "label": "Create the price list",
+      "who": "Whoever has the prices permission (the owner) creates price lists."
+    },
+    "itemPrice": {
+      "label": "Add the price on the item's page",
+      "who": "Whoever has the prices permission (the owner) adds item prices."
+    },
+    "stockIn": {
+      "label": "Receive stock",
+      "who": "The storekeeper, the branch manager or the owner enters stock with a receipt voucher."
+    },
+    "stockOpening": {
+      "label": "Opening stock",
+      "who": "Whoever has the opening balances permission (the owner or the accountant) enters opening stock."
+    },
+    "negativeStock": {
+      "label": "Show the items"
+    },
+    "posReview": {
+      "label": "Open the point of sale review",
+      "who": "The owner, the branch manager or the accountant reviews it in «Point of sale review»."
+    },
+    "terminals": {
+      "label": "Approve the device in Sales devices",
+      "who": "The owner or the branch manager approves sales devices."
+    },
+    "posPin": {
+      "label": "Set my PIN"
+    },
+    "drafts": {
+      "label": "Drafts list"
+    },
+    "mappings": {
+      "who": "The owner or the accountant links the accounts."
+    },
+    "returnHint": "You came here to complete what your task needs. When you are done, go back to it.",
+    "returnBack": "Back to where you were",
+    "newSale": {
+      "label": "New invoice"
+    },
+    "stockCount": {
+      "label": "Start a count",
+      "who": "The storekeeper, the branch manager or the owner counts stock."
     }
   }
 }

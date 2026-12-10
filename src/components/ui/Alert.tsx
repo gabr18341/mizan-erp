@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Banner } from "./Banner";
+import { FixLink } from "./FixLink";
 
 const TONE = { info: "info", success: "success", warning: "warn", error: "error" } as const;
 
@@ -11,7 +12,10 @@ export function Alert({ tone = "info", action, children }: { tone?: keyof typeof
   return <Banner tone={TONE[tone]} action={action}>{children}</Banner>;
 }
 
-/** The form-level error line: shows nothing when there is no error (pass `useActionForm().error`). */
+/**
+ * The form-level error line: shows nothing when there is no error (pass `useActionForm().error`). A refusal that sends the user
+ * elsewhere (a closed period, no dollar rate, no box…) carries its action (FixAction, nav round N3) with no code in the form.
+ */
 export function ErrorAlert({ error }: { error?: string | null }) {
-  return error ? <Alert tone="error">{error}</Alert> : null;
+  return error ? <Alert tone="error" action={<FixLink message={error} />}>{error}</Alert> : null;
 }

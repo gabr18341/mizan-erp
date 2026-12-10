@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -245,7 +246,7 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
   return (
     <div className="mz-stack mz-stack--lg">
       <p className="mz-body">{t("intro")}</p>
-      {serverError ? <Banner tone="error">{serverError}</Banner> : null}
+      {serverError ? <Banner tone="error" action={<FixLink message={serverError} />}>{serverError}</Banner> : null}
       {prevBlock ? (
         <Banner tone="error" action={isOwner ? (
           <Button variant="danger" disabled={busy} onClick={() => void openUndo()}>{t("undo")}</Button>
@@ -305,7 +306,8 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
       ) : null}
       {locked ? <Banner tone="info"><span data-testid="opening-locked">{t(phase.kind === "stopped" && phase.nextBatch === 1 ? "lockedHintFirst" : "lockedHint")}</span></Banner> : null}
       {rowErrors.length ? (
-        <Banner tone="error">
+        // C36 (nav N3): a stock control account's balance comes from the opening stock screen (the customers' from the customer pages)
+        <Banner tone="error" action={rowErrors.some((e) => e.code === "control_account") ? <FixLink fix={{ id: "stockOpening" }} /> : undefined}>
           <ul className="mz-list" style={{ gap: 0 }}>
             {rowErrors.map((e, i) => (
               <li key={i} style={{ padding: 0, border: 0 }}>{t("rowError", { n: uiRow(e.row), message: errText(e) })}</li>
@@ -440,12 +442,12 @@ function UndoDialog({ companyId, open, previousYear, onClose, onDone }: {
       {open ? (
         <form onSubmit={onSubmit} className="mz-stack">
           {refusal ? (
-            <Banner tone="error">
+            <Banner tone="error" action={refusal.kind === "yearClosed" ? undefined : <FixLink fix={{ id: "periods" }} />}>
               <span data-testid="opening-undo-refused">
                 {refusal.kind === "yearClosed" ? t("undoYearClosed", { year: refusal.year }) : t("undoPeriodClosed", { year: refusal.year })}
               </span>
             </Banner>
-          ) : undo.error ? <Banner tone="error">{undo.error}</Banner> : null}
+          ) : undo.error ? <Banner tone="error" action={<FixLink message={undo.error} />}>{undo.error}</Banner> : null}
           <Banner tone="warn">{previousYear ? t("undoWarningPrevious", { year: previousYear }) : t("undoWarning")}</Banner>
           <Field as="textarea" label={t("undoReason")} name="reason" required maxLength={500} hint={t("undoHint")}
             error={undo.fields.reason} />

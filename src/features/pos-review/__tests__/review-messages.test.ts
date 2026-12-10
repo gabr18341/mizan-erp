@@ -55,6 +55,9 @@ for (const [lang, m] of [["ar", ar], ["en", en]] as const) {
       for (const c of ["CASHIER_NOT_ALLOWED", "TOTAL_MISMATCH", "TAX_UNEXPLAINED", "CLIENT_UUID_CONFLICT", "DUPLICATE_NUMBER"]) {
         expect(resolveMessage(t, te, tc, fail("VALIDATION_FAILED", { doc_code: c }))).toBe(tc(c));
       }
+      // NEGATIVE_STOCK_SOLD (nav N3, the N5 contract): accepting also needs inventory.adjust; said with who can
+      expect(resolveMessage(t, te, tc, fail("INSUFFICIENT_PERMISSION", { permission: "inventory.adjust" }))).toBe(t("errors.acceptNeedsAdjust"));
+      expect(t("perm.stockAdjust")).not.toBe("perm.stockAdjust");
       expect(resolveMessage(t, te, tc, undefined)).toBe(te("network"));
       expect(resolveMessage(t, te, tc, ok({}))).toBeNull();
     });
@@ -100,6 +103,7 @@ describe("helpers", () => {
   it("turns the shell's hints into the RPC's permission keys", () => {
     expect(heldPermissions({ posSyncResolve: true, discountApprove: true })).toEqual(["pos.sync.resolve", "sales.discount.approve"]);
     expect(heldPermissions({})).toEqual([]);
+    expect(heldPermissions({ posSyncResolve: true, stockAdjust: true })).toEqual(["pos.sync.resolve", "inventory.adjust"]);
   });
 });
 

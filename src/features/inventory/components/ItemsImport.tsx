@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState, useSyncExternalStore } from "react";
 import type { ChangeEvent } from "react";
 import { useRequestId } from "@/lib/hooks/useRequestId";
+import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -197,7 +198,10 @@ export function ItemsImport({ companyId, canManage, preview }: { companyId: stri
             {clean ? (
               <Banner tone="info">{t("clean", { rows: validation.rows, items: validation.items })}</Banner>
             ) : (
-              <Banner tone="error">{t("hasErrors", { count: badCount })}</Banner>
+              // C40 (nav N3): a price column with no list of that kind: «أنشئ قائمة الأسعار» for the holders
+              <Banner tone="error" action={(validation?.errors ?? []).some((er) => er.code === "no_price_list") ? <FixLink fix={{ id: "priceLists" }} /> : undefined}>
+                {t("hasErrors", { count: badCount })}
+              </Banner>
             )}
             {validation.truncated ? <Banner tone="info">{t("truncated")}</Banner> : null}
             <div className="mz-table-wrap">

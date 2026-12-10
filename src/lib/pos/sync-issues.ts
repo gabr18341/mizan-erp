@@ -8,7 +8,7 @@
 //    (reason/required; at most 400 characters, reason/invalid), and the board asks one for every discard (money or the drawer moved);
 //  - 'accept' closes an open REVIEW only (a rejected issue: action/not_applicable): status resolved, resolution 'reviewed', optional
 //    note; its codes DISCOUNT_* / CREDIT_* / PRICE_OVERRIDE_UNAPPROVED also need sales.discount.approve / sales.credit.override /
-//    pos.price.override at the branch.
+//    pos.price.override at the branch, and NEGATIVE_STOCK_SOLD (a device sale below zero in a strict company) inventory.adjust.
 // These are hints for the screen: the RPC decides every call.
 import { fail, toActionError } from "@/lib/actions/result";
 import type { ActionResult, ErrorLike } from "@/lib/actions/result";
@@ -23,7 +23,7 @@ export const REASON_MAX = 400;
 export const RESOLVE_PERMISSION = "pos.sync.resolve";
 /** The actions of sync_issue_resolve. */
 export type ResolveAction = "retry" | "discard" | "accept";
-export type ClosePermission = "pos.sync.resolve" | "sales.discount.approve" | "sales.credit.override" | "pos.price.override";
+export type ClosePermission = "pos.sync.resolve" | "sales.discount.approve" | "sales.credit.override" | "pos.price.override" | "inventory.adjust";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const text = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : null);
@@ -46,6 +46,7 @@ export function closePermissions(codes: readonly string[]): ClosePermission[] {
   if (codes.some((c) => c.startsWith("DISCOUNT_"))) out.push("sales.discount.approve");
   if (codes.some((c) => c.startsWith("CREDIT_"))) out.push("sales.credit.override");
   if (codes.includes("PRICE_OVERRIDE_UNAPPROVED")) out.push("pos.price.override");
+  if (codes.includes("NEGATIVE_STOCK_SOLD")) out.push("inventory.adjust");
   return out;
 }
 

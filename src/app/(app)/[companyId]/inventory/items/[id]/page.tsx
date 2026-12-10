@@ -7,6 +7,7 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { ItemForm } from "@/features/inventory/components/ItemForm";
 import { nameOf } from "@/features/inventory/components/format";
 import { inventoryService } from "@/features/inventory/service";
+import { ReturnBanner } from "@/components/ReturnBanner";
 import { getShell } from "../../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
@@ -44,6 +45,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         <Eyebrow>{t("eyebrow")}</Eyebrow>
         <h1 className="mz-h-page">{nameOf(item, locale)}</h1>
       </div>
+      <ReturnBanner companyId={companyId} searchParams={searchParams} />
       <ItemForm companyId={companyId} detail={item} categories={categories} units={units} priceLists={priceLists} taxes={taxes}
         branches={shell.branches.filter((b) => b.isActive)} canManage={shell.can.itemsManage} canPrices={shell.can.pricesManage} costVisible={costVisible}
         costLabels={costT ? { avgColumn: costT("avgColumn"), lastColumn: costT("lastColumn"), title: costT("title"), avg: costT("avg"), last: costT("last"), none: costT("none") } : undefined}

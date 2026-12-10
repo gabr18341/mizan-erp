@@ -4,12 +4,14 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { Form } from "@/components/ui/Form";
 import { RadioGroup, Select, TextInput } from "@/components/ui/inputs";
+import { noteResult } from "@/lib/nav/fix-note";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
@@ -50,7 +52,8 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, back }
   const [errors, setErrors] = useState<SalesErrors>(NO_SALES_ERRORS);
   const [expected, setExpected] = useState<string | null>(null);
 
-  if (debtors.length === 0) return <Alert tone="info">{t("noCustomers")}</Alert>;
+  // D6 (nav N3): a debt comes from a credit sale (or an opening balance); the way to make one
+  if (debtors.length === 0) return <Alert tone="info" action={<FixLink fix={{ id: "newSale" }} />}>{t("noCustomers")}</Alert>;
 
   function edited() {
     setErrors(NO_SALES_ERRORS);
@@ -85,7 +88,9 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, back }
     }
     if (isRequestConflict(res)) requestIds.reset();
     setExpected(expectedAmount(res));
-    setErrors(res ? salesErrorsOf(ts, te, res, { currency: boxCur, shown: ["amount", "cash_account_id", "customer_id"] }) : NO_SALES_ERRORS); // a failed request: form.error says why
+    const mapped = res ? salesErrorsOf(ts, te, res, { currency: boxCur, shown: ["amount", "cash_account_id", "customer_id"] }) : NO_SALES_ERRORS; // a failed request: form.error says why
+    noteResult(mapped.form, res); // its fix (a closed period…: nav N3)
+    setErrors(mapped);
   }
 
   return (
@@ -94,11 +99,13 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, back }
         <LeaveGuard when={(amount.trim() !== "" || reference.trim() !== "") && !form.pending} messages={ui.leave} />
         {done ? <Alert tone="success" action={back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{done}</Alert> : null}
         {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
-        {errors.form && errors.form !== te("VALIDATION_FAILED") ? <Alert tone="error">{errors.form}</Alert> : null}
+        {errors.form && errors.form !== te("VALIDATION_FAILED") ? <Alert tone="error" action={<FixLink message={errors.form} />}>{errors.form}</Alert> : null}
         <Select label={t("customer")} value={customerId} onChange={(e) => chooseCustomer(e.target.value)} error={errors.fields.customer_id}
           options={debtors.map((d) => ({ value: d.id, label: d.label }))} />
         <Select label={t("box")} value={box} onChange={(e) => { edited(); setBox(e.target.value); }} error={errors.fields.cash_account_id}
           options={usable.map((b) => ({ value: b.id, label: `${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}` }))} />
+        {/* D7 (nav N3): no box in the customer's currency: the boxes page, back here after */}
+        {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox", { currency: cur })}</Alert> : null}
         {invoicesOnly ? <Alert tone="info">{t("invoicesOnly")}</Alert> : (
           <RadioGroup legend={t("modeLabel")} name="collect-mode" value={mode} onChange={(v) => { edited(); setMode(v as "invoices" | "account"); }}
             options={[{ value: "invoices", label: t("modeInvoices") }, { value: "account", label: t("modeAccount") }]} />

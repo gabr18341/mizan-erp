@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
@@ -41,7 +42,7 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("sale.title")} />
-      {found && !draft ? <Alert tone="warning">{t("sale.notOwnDraft")}</Alert> : null}
+      {found && !draft ? <Alert tone="warning" action={<FixLink fix={{ id: "drafts" }} />}>{t("sale.notOwnDraft")}</Alert> : null}
       <SaleForm key={draft?.id ?? "new"} companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
         usd={rate === null ? null : { rate, step }} draft={draft}
         initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel}

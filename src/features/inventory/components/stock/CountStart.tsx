@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -67,7 +68,8 @@ export function CountStart({ companyId, warehouses, branchNames, categories, def
     }
   }
 
-  if (warehouses.length === 0) return <Text>{tc("noWarehouse")}</Text>;
+  // C11 (nav N3): the warehouses page, or who adds one
+  if (warehouses.length === 0) return <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{tc("noWarehouse")}</Alert>;
   const scopeError = errors.fields.scope ?? errors.fields.item_ids ?? errors.fields.category_id;
   return (
     <Card>

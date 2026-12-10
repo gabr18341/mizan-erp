@@ -264,6 +264,8 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
   const subscriptionOver = info.subscriptionEndsAt ? Date.now() > new Date(info.subscriptionEndsAt).getTime() + GRACE : false;
   const rateStale = info.rateAt ? Date.now() - new Date(info.rateAt).getTime() > DAY : false;
   const cashier = info.users.find((u) => u.member_id === cashierMemberId);
+  // the back office's POS review board, for a cashier who resolves the device's documents there (pos.sync.resolve; the page decides)
+  const reviewHref = cashier?.permissions.includes("pos.sync.resolve") && info.company ? `/${info.company.id}/sales/pos-review` : null;
   // who may approve on this device: another member with the right, pos.use and a POS PIN; those without a POS PIN are named
   const approvalPerm: ServerPermission = approval?.kind === "credit" ? "sales.credit.override" : "sales.discount.approve";
   const holders = info.users.filter((u) => u.member_id !== cashierMemberId && u.permissions.includes("pos.use") && u.permissions.includes(approvalPerm));
@@ -283,6 +285,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
       {status.review > 0 ? ` · ${t("conn.review", { count: status.review })}` : ""}
       {status.stopped === "NOT_AUTHENTICATED" ? <> · <Link href={`/login${typeof window === "undefined" ? "" : `?next=${encodeURIComponent(window.location.pathname)}`}`}>{t("signInAgain")}</Link></> : null}
       {status.rejected > 0 || status.review > 0 ? <> · <Button variant="ghost" onClick={() => setOpen("issues")}>{t("conn.details")}</Button></> : null}
+      {(status.rejected > 0 || status.review > 0) && reviewHref ? <> · <Link href={reviewHref}>{t("openReview")}</Link></> : null}
     </ConnectionBar>
   );
 
@@ -293,7 +296,11 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
       {status.updateReady ? <Banner tone="info" action={<Button onClick={() => window.location.reload()}>{t("update.now")}</Button>}>{t("update.ready")}</Banner> : null}
       {status.persisted === false ? <Banner tone="warn">{t("storageNotPersisted")}</Banner> : null}
       {status.stuck ? (
-        <Banner tone="warn" action={<Button onClick={() => void terminal.retry()}>{t("stuck.retry")}</Button>}>
+        <Banner tone="warn" action={<>
+          <Button onClick={() => void terminal.retry()}>{t("stuck.retry")}</Button>
+          {/* the shift the server holds is resolved on the review board: open it for a cashier who may (C9, nav N3) */}
+          {status.stuck.code === "SHIFT_HELD" && reviewHref ? <Link href={reviewHref}>{t("openReview")}</Link> : null}
+        </>}>
           {`${status.stuck.number ? t("stuck.which", { number: status.stuck.number }) : ""}${t(`stuck.${status.stuck.code}`)}`}
         </Banner>
       ) : null}
@@ -464,6 +471,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
       ) : null}
       {open === "cash" ? (
         <CashDialog open={open === "cash"} counters={info.counters} onClose={() => { setOpen(null); focusScan(); }} errorText={errorText}
+          onRefresh={() => void terminal.refresh()}
           onSave={async (kind, amount, counter, reason) => { await pos.cashMovement(kind, amount, counter, reason); terminal.afterSave(); setOpen(null); setMessage(t("cashSaved")); focusScan(); }} />
       ) : null}
       {open === "close" ? (

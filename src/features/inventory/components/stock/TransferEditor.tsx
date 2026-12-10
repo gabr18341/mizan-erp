@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { usePendingStall } from "@/components/ui/use-pending-stall";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -121,7 +122,8 @@ export function TransferEditor({ companyId, today, warehouses, destinations, fra
     }
   }
 
-  if (warehouses.length === 0) return <Text>{tc("noWarehouse")}</Text>;
+  // C11 (nav N3): the warehouses page, or who adds one
+  if (warehouses.length === 0) return <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{tc("noWarehouse")}</Alert>;
   return (
     <Form onSubmit={submit}>
       {/* a NEW document has no DraftScope: it warns by itself once anything differs from the blank form (the stored draft's scope does it for edited drafts) */}

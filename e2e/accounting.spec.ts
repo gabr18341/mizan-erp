@@ -386,6 +386,13 @@ test.describe("accounting flows (need the database)", () => {
     await expect(page.getByRole("button", { name: "افحص" })).toBeEnabled();
     expect(await page.evaluate((key) => localStorage.getItem(key), `mizan:opening-import:${companyId}`)).toBeNull();
     await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(0);
+
+    // nav N3: the refusal carries its action, to the periods page and back here (principles 1 and 2)
+    const fix = page.getByRole("alert").getByRole("link", { name: "الفترات المالية", exact: true });
+    await expect(fix).toHaveAttribute("href", `/${companyId}/accounting/periods?return=${encodeURIComponent(`/${companyId}/accounting/opening`)}`);
+    await fix.click();
+    await page.getByRole("link", { name: "ارجع إلى حيث كنت" }).click();
+    await expect(page).toHaveURL(new RegExp(`/${companyId}/accounting/opening$`));
   });
 
   test("batch 1 saved but its answer lost: rows locked at batch 1, «تابع الاستيراد» replays it and finishes (F1/F3)", async ({ page }) => {

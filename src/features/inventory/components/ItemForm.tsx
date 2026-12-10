@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Amount } from "@/components/ui/Amount";
+import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -333,7 +334,7 @@ export function ItemForm({
           <div className="mz-stack">
             <h2 className="mz-h-feature">{t("sdgTitle")}</h2>
             <p className="mz-body">{detail!.isActive ? t("sdgIntro") : t("sdgInactive")}</p>
-            {sdg?.warnings.some((w) => w.code === "RATE_MISSING") ? <Banner tone="warn">{t("rateMissing")}</Banner> : null}
+            {sdg?.warnings.some((w) => w.code === "RATE_MISSING") ? <Banner tone="warn" action={<FixLink fix={{ id: "rate" }} />}>{t("rateMissing")}</Banner> : null}
             {sdg?.warnings.some((w) => w.code === "RATE_STALE") ? <Banner tone="warn">{t("rateStale")}</Banner> : null}
             {detail!.isActive ? <div className="mz-table-wrap">
               <table className="mz-table mz-table--dense">

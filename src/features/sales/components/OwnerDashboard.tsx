@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
@@ -59,7 +60,9 @@ export async function OwnerDashboard({ companyId, companyName, data, can }: {
           {data.alerts.map((a) => (
             // the POS issues lead to the board that resolves them, for a member who may (fix wave 6 round 1, m5)
             <Alert key={a.code} tone="warning"
-              action={a.code === "sync_issues" && can?.posReview ? <Button href={`${base}/sales/pos-review`}>{t("openPosReview")}</Button> : undefined}>
+              action={a.code === "sync_issues" && can?.posReview ? <Button href={`${base}/sales/pos-review`}>{t("openPosReview")}</Button>
+                // the stale rate opens the shell's rate dialog; the items below zero lead to their report (C17, C41: nav N3)
+                : a.code === "fx_stale" ? <FixLink fix={{ id: "rate" }} /> : a.code === "negative_stock" ? <FixLink fix={{ id: "negativeStock" }} /> : undefined}>
               {a.code === "subscription_ending" ? t("alert.subscription_ending", { date: day(a.ends_at) }) : t(`alert.${a.code}`, { count: a.count ?? 0 })}
             </Alert>
           ))}

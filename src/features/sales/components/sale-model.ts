@@ -318,6 +318,15 @@ export function creditRefusal(d: { limit?: number | string | null; balance?: num
 }
 
 /**
+ * «ادفع الباقي الآن» is offered when cutting the credit to what the limit leaves would pass: this sale alone is over the limit, or he owes
+ * but room remains (nav N1 re-review N3); never for an overdue refusal (no credit passes until he pays the overdue invoices).
+ */
+export function payPartHelps(r: ReturnType<typeof creditRefusal>, overdue: boolean): boolean {
+  if (overdue || r.room === null) return false;
+  return r.alone || (parseUnits(r.room, 2) ?? ZERO) > ZERO;
+}
+
+/**
  * «ادفع الباقي الآن»: the credit payment is cut to `room` (removed when the limit leaves nothing) and a pound or invoice-currency cash
  * payment takes the rest (the existing automatic payment, else a new one from `makeCash`). The user checks the amounts and confirms.
  */

@@ -1,0 +1,40 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+import type { ComponentType } from "react";
+import { Alert } from "./Alert";
+import { Button } from "./Button";
+
+/**
+ * A part of a page fetched when it is first needed (bundle budget), that never takes the page down (nav N1 review N1): on Sudan's
+ * unstable lines the fetch can fail; then the part shows «تعذّر تحميل هذا الجزء» with «أعد المحاولة» in its place and the page keeps its
+ * state (a form's typed lines). `preload()` fetches it in the background once the page is ready, so it is usually there before it is
+ * needed. A failed fetch is forgotten, so the next try (or the retry button) fetches again.
+ */
+export function lazyRetry<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> & { preload: () => void } {
+  let loaded: ComponentType<P> | null = null;
+  let loading: Promise<ComponentType<P>> | null = null;
+  const get = () => (loading ??= load().then((C) => (loaded = C), (e: unknown) => {
+    loading = null; // forgotten: the next try fetches again
+    throw e;
+  }));
+  function Loaded(props: P) {
+    const [Part, setPart] = useState<ComponentType<P> | null>(() => loaded);
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+      if (Part || failed) return;
+      let live = true;
+      get().then((C) => { if (live) setPart(() => C); }, () => { if (live) setFailed(true); });
+      return () => { live = false; };
+    }, [Part, failed]);
+    if (Part) return <Part {...props} />;
+    return failed ? <LoadFailed onRetry={() => setFailed(false)} /> : null;
+  }
+  return Object.assign(Loaded, { preload: () => void get().catch(() => {}) });
+}
+
+function LoadFailed({ onRetry }: { onRetry: () => void }) {
+  const t = useTranslations("ui.lazy");
+  return <Alert tone="warning" action={<Button type="button" variant="ghost" onClick={onRetry}>{t("retry")}</Button>}>{t("failed")}</Alert>;
+}

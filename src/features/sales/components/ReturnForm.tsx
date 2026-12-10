@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -13,6 +14,7 @@ import { Form } from "@/components/ui/Form";
 import { CellInput, Select } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
+import { noteResult } from "@/lib/nav/fix-note";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
@@ -82,7 +84,9 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
       return;
     }
     if (isRequestConflict(res)) requestIds.reset();
-    setErrors(res ? salesErrorsOf(ts, te, res, { currency: inv.currency, shown: ["payments"] }) : NO_SALES_ERRORS); // a failed request: form.error says why
+    const mapped = res ? salesErrorsOf(ts, te, res, { currency: inv.currency, shown: ["payments"] }) : NO_SALES_ERRORS; // a failed request: form.error says why
+    noteResult(mapped.form, res); // its fix (a closed period, no refund box…: nav N3)
+    setErrors(mapped);
   }
 
   // a line error names the n-th line SENT; the refund is the one payment
@@ -97,7 +101,7 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
       <Text>{t("intro")}</Text>
       {problem ? <Alert tone="error">{problem}</Alert> : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
-      {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
+      {errors.form ? <Alert tone="error" action={<FixLink message={errors.form} />}>{errors.form}</Alert> : null}
       <DataTable label={t("title", { number: inv.number ?? "" })} rows={inv.lines} rowKey={(l) => l.id} editable gridFrom="md"
         rowError={(l) => lineError(l.id)} errorSummary={ui.tableErrors} columns={[
         { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
@@ -128,6 +132,8 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
               options={[...(method === "" ? [{ value: "", label: t("chooseMethod") }] : []), ...(["credit", "cash", "bank"] as Method[]).map((m) => ({ value: m, label: t(`methods.${m}`) }))]} />
             {method && method !== "credit" ? <Select label={t("box")} value={box} onChange={(e) => setBox(e.target.value)} options={options.map((b) => ({ value: b.id, label: b.name }))} /> : null}
           </Row>
+          {/* E5 (nav N3): no box of the invoice's currency in its branch for this refund method: the boxes page, or who adds one */}
+          {method && method !== "credit" && options.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noRefundBox")}</Alert> : null}
           {inv.openAmount === null ? <Text variant="meta">{t("openUnknown")}</Text> : null}
           <Text>{t("total")}: <bdi dir="ltr">{money(total, inv.currency)}</bdi></Text>
         </Stack>

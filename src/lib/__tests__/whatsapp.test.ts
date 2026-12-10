@@ -105,6 +105,14 @@ describe("normalizePhone (nav round N1, review I2): every number wa.me can open"
     expect(phoneState(input)).toBe("invalid");
     expect(whatsappLink(input, "hi")).toBeNull();
   });
+  it("a trunk zero in brackets after the country code is dropped (nav N1 re-review N2); a bracketed area code is kept", () => {
+    expect(normalizePhone("+44 (0) 20 1234 5678")).toBe("442012345678");
+    expect(normalizePhone("0044 (0)20 1234 5678")).toBe("442012345678");
+    expect(normalizePhone("+44(0)7911 123456")).toBe("447911123456");
+    expect(normalizePhone("+1 (212) 555 0100")).toBe("12125550100");
+    expect(normalizePhone("+249 (0) 91 234 5678")).toBe("249912345678");
+  });
+
   it("normalizeSudanPhone takes +249 0… but not the bare 13-digit 2490… (no prefix, no country)", () => {
     expect(normalizeSudanPhone("+2490912345678")).toBe("249912345678");
     expect(normalizeSudanPhone("2490912345678")).toBeNull();

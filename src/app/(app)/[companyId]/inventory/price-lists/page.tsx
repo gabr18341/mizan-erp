@@ -4,18 +4,19 @@ import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
 import { PriceListsManager } from "@/features/inventory/components/PriceListsManager";
 import { inventoryService } from "@/features/inventory/service";
+import { ReturnBanner } from "@/components/ReturnBanner";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
-export default function Page({ params }: PageProps<"/[companyId]/inventory/price-lists">) {
+export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/price-lists">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="list" />}>
-      <Body params={params} />
+      <Body params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Body({ params }: { params: Promise<{ companyId: string }> }) {
+async function Body({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { companyId } = await params;
   const shell = await getShell(companyId);
   if (!shell?.can.inventory) return <NoPermission />;
@@ -27,6 +28,7 @@ async function Body({ params }: { params: Promise<{ companyId: string }> }) {
         <Eyebrow>{t("eyebrow")}</Eyebrow>
         <h1 className="mz-h-page">{t("title")}</h1>
       </div>
+      <ReturnBanner companyId={companyId} searchParams={searchParams} />
       <PriceListsManager companyId={companyId} lists={lists} categories={categories} canManage={shell.can.pricesManage} />
     </div>
   );

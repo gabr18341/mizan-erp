@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -39,8 +40,9 @@ export function ExpenseForm({
   // the amount is in the chosen box's currency: the label says which (a USD box takes dollars)
   const currency = (boxes.find((b) => b.id === boxId) ?? boxes[0])?.currency ?? "SDG";
 
-  if (boxes.length === 0) return <Banner tone="warn">{t("noBox")}</Banner>;
-  if (kinds.length === 0) return <Banner tone="warn">{t("noKinds")}</Banner>;
+  // C29/C30 (nav N3): the page that adds them for the accountant, who does it for the others
+  if (boxes.length === 0) return <Banner tone="warn" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Banner>;
+  if (kinds.length === 0) return <Banner tone="warn" action={<FixLink fix={{ id: "accounts" }} />}>{t("noKinds")}</Banner>;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -76,7 +78,7 @@ export function ExpenseForm({
     <Card>
       <form key={formKey} onSubmit={onSubmit} className="mz-stack" noValidate>
         {form.error ? (
-          <Banner tone="error">
+          <Banner tone="error" action={<FixLink message={form.error} />}>
             {/* this form has no date: the generic PERIOD_CLOSED text ("choose a date") would send the merchant nowhere */}
             {form.result && !form.result.ok && form.result.code === "PERIOD_CLOSED"
               ? t("periodClosed")

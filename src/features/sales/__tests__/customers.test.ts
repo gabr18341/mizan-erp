@@ -5,7 +5,7 @@ import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import { phoneState, whatsappLink } from "@/lib/whatsapp";
 import { customerErrorsOf } from "../components/customer-errors";
 import { collectHref, customerHref, phoneFix } from "../components/customer-links";
-import { boxesFor, creditRefusal, payPartNow, unitPrice } from "../components/sale-model";
+import { boxesFor, creditRefusal, payPartHelps, payPartNow, unitPrice } from "../components/sale-model";
 import type { SalePayment } from "../components/sale-model";
 import { salesErrorsOf } from "../components/sales-errors";
 import { checkCustomerPhone, customerChanges, parseCreditLimit, parseTermsDays } from "../customer-model";
@@ -246,5 +246,15 @@ describe("a credit refusal offers only what can help (review I1)", () => {
       .toEqual([["cash", ""], ["credit", "40000.00"]]);
     // nothing left on the limit: the credit payment goes
     expect(payPartNow([pay("credit", "", true)], "0.00", cash).map((p) => p.method)).toEqual(["cash"]);
+  });
+});
+
+describe("«ادفع الباقي الآن» (nav N1 re-review N3)", () => {
+  it("is offered when the sale alone is over, or when he owes but room remains; never when overdue or no room", () => {
+    expect(payPartHelps(creditRefusal({ limit: 1000, balance: 0 }), false)).toBe(true);
+    expect(payPartHelps(creditRefusal({ limit: 1000, balance: 400 }), false)).toBe(true); // 600 still fits
+    expect(payPartHelps(creditRefusal({ limit: 1000, balance: 1000 }), false)).toBe(false);
+    expect(payPartHelps(creditRefusal({ limit: 1000, balance: 400, overdue: true }), true)).toBe(false);
+    expect(payPartHelps(creditRefusal({ limit: null, balance: 400 }), false)).toBe(false);
   });
 });

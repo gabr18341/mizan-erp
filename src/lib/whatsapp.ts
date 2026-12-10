@@ -11,6 +11,8 @@ export function normalizeSudanPhone(input: string): string | null {
   const latin = input
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+    // a national trunk zero written in brackets after the country code («+44 (0) 20 …») is not dialled from abroad (nav N1 re-review N2)
+    .replace(/^(\s*(?:\+|00)\s*\d{1,3})\s*\(\s*0\s*\)/, "$1")
     .replace(SEPARATORS, "");
   const digits = latin.startsWith("+") ? latin.slice(1) : latin.startsWith("00") ? latin.slice(2) : latin;
   if (!/^\d+$/.test(digits)) return null;
@@ -35,6 +37,8 @@ export function normalizePhone(input: string): string | null {
   const latin = input
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+    // a national trunk zero written in brackets after the country code («+44 (0) 20 …») is not dialled from abroad (nav N1 re-review N2)
+    .replace(/^(\s*(?:\+|00)\s*\d{1,3})\s*\(\s*0\s*\)/, "$1")
     .replace(SEPARATORS, "");
   const digits = latin.startsWith("+") ? latin.slice(1) : latin.startsWith("00") ? latin.slice(2) : null;
   // a Sudanese country code that normalizeSudanPhone refused is not a mobile: never passed on as "international"

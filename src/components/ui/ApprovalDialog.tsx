@@ -16,7 +16,9 @@ import { Text } from "./text";
  * LastPass and Bitwarden opt-out attributes, `autocomplete="off"`, and no `name` attribute.
  */
 /** Who approves: one of the members who may (the server checks again). With no option, `emptyMessage` is shown and approving is off. */
-export type ApproverChoice = { label: string; options: { value: string; label: string }[]; value: string; onChange: (value: string) => void; error?: string; emptyMessage?: string };
+export type ApproverChoice = { label: string; options: { value: string; label: string }[]; value: string; onChange: (value: string) => void; error?: string; emptyMessage?: string;
+  /** what fixes "no one may approve" (nav N3, C26): the owner's roles page, or who can */
+  emptyAction?: ReactNode };
 
 export function ApprovalDialog({ open, title, description, pinLabel, requiredMessage, submitLabel, cancelLabel, onApprove, onClose, pending, error, fieldError, stall, approver, pinHelp, children }: {
   open: boolean; title: string; description?: string; pinLabel: string; /** Shown when the PIN is empty. */ requiredMessage?: string; submitLabel: string; cancelLabel: string;
@@ -47,7 +49,7 @@ export function ApprovalDialog({ open, title, description, pinLabel, requiredMes
       wide={children !== undefined} submitDisabled={approver !== undefined && approver.options.length === 0}>
       {description ? <Text>{description}</Text> : null}
       {children}
-      {approver && approver.options.length === 0 && approver.emptyMessage ? <Alert tone="warning">{approver.emptyMessage}</Alert> : null}
+      {approver && approver.options.length === 0 && approver.emptyMessage ? <Alert tone="warning" action={approver.emptyAction}>{approver.emptyMessage}</Alert> : null}
       {approver && approver.options.length > 0 ? (
         <Field as="select" label={approver.label} value={approver.value} onChange={(e) => approver.onChange(e.target.value)} error={approver.error}>
           {approver.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

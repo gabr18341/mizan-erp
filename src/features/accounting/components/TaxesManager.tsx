@@ -1,5 +1,6 @@
 "use client";
 
+import { Text } from "@/components/ui/text";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -66,7 +67,7 @@ export function TaxesManager({ companyId, taxes, accounts, canManage }: {
       ) : null}
       <Card>
         {taxes.length === 0 ? (
-          <p className="mz-body">{t("empty")}</p>
+          <>{/* D9 (nav N3): who adds them, for a member who reads only */}<p className="mz-body">{t("empty")}</p>{canManage ? null : <Text variant="meta">{t("whoAdds")}</Text>}</>
         ) : (
           <div className="mz-table-wrap">
             <table className="mz-table">

@@ -218,8 +218,10 @@ export function CustomerDialog({ open, db, onClose, onPick }: { open: boolean; d
 }
 
 /** Cash in or out of the drawer, always against a counter account of the bootstrap's list (an expense, another cash box: E2-I3). */
-export function CashDialog({ open, counters, onClose, onSave, errorText }: {
+export function CashDialog({ open, counters, onClose, onSave, errorText, onRefresh }: {
   open: boolean; counters: CashCounter[]; onClose: () => void;
+  /** the device asks the server again (C8, nav N3): the accountant set the counter accounts meanwhile */
+  onRefresh?: () => void;
   onSave: (kind: "in" | "out", amount: string, counterAccountId: string, reason?: string) => Promise<void>; errorText: ErrorText;
 }) {
   const t = useTranslations("pos");
@@ -239,7 +241,7 @@ export function CashDialog({ open, counters, onClose, onSave, errorText }: {
   return (
     <FormDialog open={open} title={t("cash.title")} onClose={onClose} onSubmit={submit} pending={s.pending} error={s.error}
       submitLabel={t("cash.submit")} cancelLabel={t("cancel")} submitDisabled={counters.length === 0}>
-      {counters.length === 0 ? <Alert tone="warning">{t("cash.counterNone")}</Alert> : null}
+      {counters.length === 0 ? <Alert tone="warning" action={onRefresh ? <Button type="button" variant="ghost" onClick={onRefresh}>{t("cash.refresh")}</Button> : undefined}>{t("cash.counterNone")}</Alert> : null}
       <RadioGroup legend={t("cash.kind")} name="pos-cash-kind" value={kind} onChange={(v) => setKind(v as "in" | "out")}
         options={[{ value: "out", label: t("cash.out") }, { value: "in", label: t("cash.in") }]} />
       <Select label={t("cash.counter")} value={counter} onChange={(e) => setCounter(e.target.value)}

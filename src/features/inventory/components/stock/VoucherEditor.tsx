@@ -7,6 +7,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import type { FormEvent } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -109,7 +110,8 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
     }
   }
 
-  if (warehouses.length === 0) return <Text>{tc("noWarehouse")}</Text>;
+  // C11 (nav N3): the warehouses page, or who adds one
+  if (warehouses.length === 0) return <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{tc("noWarehouse")}</Alert>;
   const unusable = reason && reason.isActive && !reason.usable;
   return (
     <Form onSubmit={submit}>
@@ -127,8 +129,8 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
               ))}
             </Select>
           </Columns>
-          {reasons.filter((r) => r.isActive).length === 0 ? <Alert tone="warning">{t("noReasons")}</Alert> : null}
-          {unusable ? <Alert tone="warning">{t("reasonUnusableHint")}</Alert> : null}
+          {reasons.filter((r) => r.isActive).length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "reasons" }} />}>{t("noReasons")}</Alert> : null}
+          {unusable ? <Alert tone="warning" action={<FixLink fix={{ id: "reasons" }} />}>{t("reasonUnusableHint")}</Alert> : null}
           <DocDateField label={t("docDate")} value={v.docDate} today={today} onChange={(docDate) => { trackDay(v.docDate, docDate); setV((cur) => ({ ...cur, docDate })); setErrors(withoutDateError); refusal.clear(); }} disabled={!canSave || busy} error={errors.fields.doc_date ?? refusal.text} />
           <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave || busy} error={errors.fields.note}
             onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />

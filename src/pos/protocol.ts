@@ -75,6 +75,8 @@ export const REVIEW_CODES = [
   "RATE_OUT_OF_RANGE",
   "TOTAL_MISMATCH",
   "STOCK_DATE_MOVED",
+  // a device sale posted below zero stock in a company that forbids negative stock (nav N5 contract): reviewed by a stock holder
+  "NEGATIVE_STOCK_SOLD",
 ] as const;
 
 /** Warnings only (nothing for anyone to do). */

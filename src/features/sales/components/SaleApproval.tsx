@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { FixLink } from "@/components/ui/FixLink";
 import { ApprovalDialog } from "@/components/ui/ApprovalDialog";
 import { Text } from "@/components/ui/text";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -80,7 +81,7 @@ export function SaleApproval({ need, companyId, branchId, onToken, onClose }: {
       // which would open the signed-in requester's own PIN page)
       pinHelp={pinError === ta("wrongPin") ? <Text variant="meta">{ta("approverSetsPin", { who: approverName(approver) || ta("approverGeneric") })}</Text> : undefined}
       approver={{
-        label: ta("approver"), value: approver, onChange: setApprover, emptyMessage: t("none"),
+        label: ta("approver"), value: approver, onChange: setApprover, emptyMessage: t("none"), emptyAction: <FixLink fix={{ id: "roles" }} />,
         options: approvers.map((a) => ({ value: a.memberId, label: ta("approverLabel", { who: a.email ?? roles(a.role), role: roles(a.role) }) })),
       }} />
   );

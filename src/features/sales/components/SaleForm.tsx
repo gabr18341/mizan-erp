@@ -2,12 +2,13 @@
 
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { FileInput } from "@/components/ui/FileInput";
+import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { ItemPicker } from "@/components/ui/ItemPicker";
@@ -23,6 +24,7 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import { noteResult } from "@/lib/nav/fix-note";
 import type { LookupItem } from "@/types/inventory";
 import type { CashBoxRef, CustomerRow, PaymentMethod, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
 import { cancelSaleDraftAction, confirmSaleAction, postSaleDraftAction, saleRefsAction, uploadPaymentAttachmentAction } from "../actions";
@@ -31,27 +33,31 @@ import { money } from "./format";
 import { parseUnits } from "@/lib/money/decimal-text";
 import type { SaleApprovalNeed } from "./SaleApproval";
 import {
-  addLine, applyListPrices, boxesFor, creditRefusal, customerListId, isZeroAmount, payPartNow, paymentPlan, rebox, saleFigures, unitPrice,
+  addLine, applyListPrices, boxesFor, creditRefusal, customerListId, isZeroAmount, payPartHelps, payPartNow, paymentPlan, rebox, saleFigures, unitPrice,
 } from "./sale-model";
 import type { SaleLine, SalePayment, TaxRef, UsdTender } from "./sale-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
-import dynamic from "next/dynamic";
+import { dropSale, keepSale, parseSale, stashKey } from "./sale-stash";
+import type { SaleStash } from "./sale-stash";
+import { lazyRetry } from "@/components/ui/lazy-retry";
 
 import type { SalesErrors } from "./sales-errors";
 
 const METHODS: PaymentMethod[] = ["cash", "bank", "credit", "cash_usd"];
 // «أضف عميلاً» opens rarely: its dialog is loaded on the first click, not with the form (review M12, bundle margin)
-const CustomerQuickAdd = dynamic(() => import("./CustomerQuickAdd").then((m) => m.CustomerQuickAdd), { ssr: false });
+const CustomerQuickAdd = lazyRetry(() => import("./CustomerQuickAdd").then((m) => m.CustomerQuickAdd));
 // the "fix it there" links of a refusal or a missing prerequisite: loaded only when one is shown (same reason)
 // the manager's PIN dialog opens only on a refusal that needs an approval: mounted (and loaded) only then
-const SaleApproval = dynamic(() => import("./SaleApproval").then((m) => m.SaleApproval), { ssr: false });
-const CreditFix = dynamic(() => import("./SaleFixLinks").then((m) => m.CreditFix), { ssr: false });
-const CustomerSetupFix = dynamic(() => import("./SaleFixLinks").then((m) => m.CustomerSetupFix), { ssr: false });
+// a part that fails to download says so in its place with «أعد المحاولة»; the form keeps its lines (nav N1 review N1, lazyRetry)
+const SaleApproval = lazyRetry(() => import("./SaleApproval").then((m) => m.SaleApproval));
+const CreditFix = lazyRetry(() => import("./SaleFixLinks").then((m) => m.CreditFix));
+const CustomerSetupFix = lazyRetry(() => import("./SaleFixLinks").then((m) => m.CustomerSetupFix));
 const sameAmount = (a: string, b: string) => parseUnits(a, 4) === parseUnits(b, 4);
 /** The fields this form marks itself; any other refusal is said in the banner. */
 const SHOWN = ["discount", "customer_id", "warehouse_id", "payments"] as const;
 let seq = 0;
 const nextKey = () => `k${++seq}`;
+const noSubscribe = () => () => {};
 type Tokens = { discount_token?: string; credit_token?: string };
 type Saved = { id: string; number: string | null };
 
@@ -107,7 +113,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
    * a credit refusal: what the banner offers (nav round N1, review I1): «حصّل من العميل» only when he owes or is overdue (creditRefusal),
    * «عدّل حد الائتمان» for holders, «ادفع الباقي الآن» when this sale alone is above the limit
    */
-  const [credit, setCredit] = useState<ReturnType<typeof creditRefusal> | null>(null);
+  const [credit, setCredit] = useState<(ReturnType<typeof creditRefusal> & { payPart: boolean }) | null>(null);
   /** the server's customer_id/branch_not_allowed: «افتح فروع العميل» for holders */
   const [branchFix, setBranchFix] = useState(false);
   /** the quick-add's «أُضيف العميل…»: its own line, so a repricing notice does not replace it (review M5) */
@@ -153,17 +159,53 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   /** the invoice another user posted from this draft (R1-I-1): linked, never shown as this user's sale */
   const [elsewhere, setElsewhere] = useState<string | null>(null);
   const [need, setNeed] = useState<SaleApprovalNeed | null>(null);
+  /** a credit refusal's approval: the PIN dialog opens only when the user asks for it, so the banner's other ways stay reachable (N5) */
+  const [creditNeed, setCreditNeed] = useState<SaleApprovalNeed | null>(null);
   const tokens = useRef<Tokens>({});
   const [uploading, setUploading] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const search = useItemSearch(companyId, branchId, listId);
+  // the round trip (nav N1 review N6, nav N3): what is on screen is kept when the user leaves the form (a fix link, the menu) and offered
+  // back when he returns to a blank form; a posted sale keeps nothing
+  const posted = useRef(false);
+  const onScreen = useRef<Omit<SaleStash, "at"> | null>(null);
+  // fetched in the background once the form is ready, so a refusal's dialog and links are there when needed (N1)
+  useEffect(() => {
+    const warm = () => { SaleApproval.preload(); CreditFix.preload(); CustomerSetupFix.preload(); };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(warm);
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(warm, 2000);
+    return () => window.clearTimeout(id);
+  }, []);
+  useEffect(() => {
+    onScreen.current = { warehouseId, customerId, draftId, discount, notes, lines, payments };
+  });
+  useEffect(() => {
+    const keep = () => {
+      if (posted.current) dropSale(window.sessionStorage, companyId);
+      else if (onScreen.current) keepSale(window.sessionStorage, companyId, onScreen.current, Date.now());
+    };
+    window.addEventListener("pagehide", keep);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      keep();
+    };
+  }, [companyId]);
+  const kept = useSyncExternalStore(noSubscribe, () => window.sessionStorage.getItem(stashKey(companyId)), () => null);
+  const [openedAt] = useState(() => Date.now());
+  const [stashSeen, setStashSeen] = useState(false);
+  const offer = !draft && !stashSeen && lines.length === 0 ? parseSale(kept, openedAt) : null;
   const taxMap = useMemo(() => Object.fromEntries(taxList.map((x) => [x.id, { rate: x.rate, inclusive: x.inclusive, active: x.active } satisfies TaxRef])), [taxList]);
 
   function newPayment(method: PaymentMethod, auto = false, cur: "SDG" | "USD" = currency): SalePayment {
     return { key: nextKey(), method, amount: "", auto, cashAccountId: boxesFor(method, boxes, branchId, cur)[0]?.id ?? "", reference: "", attachmentPath: null };
   }
 
-  if (warehouses.length === 0) return <Alert tone="warning">{t("noWarehouse")}</Alert>;
+  // C10 (nav N3): the warehouses live in the inventory area; «المخازن» for the owner, who can for the others
+  if (warehouses.length === 0) return <Alert tone="warning" action={<FixLink fix={{ id: "warehouses" }} />}>{t("noWarehouse")}</Alert>;
 
   const figures = saleFigures(lines, { discount, taxes: taxMap });
   const total = serverTotal ?? figures.total;
@@ -173,6 +215,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const left = plan.left;
   const hasUsd = payments.some((p) => p.method === "cash_usd");
   const itemName = (id: string) => lines.find((l) => l.itemId === id)?.name;
+  const noPriceLine = lines.find((_, i) => figures.problems.line[i + 1] === "noPrice");
 
   /** Any edit makes the server's last answer stale: its marks go (the draft stays, to be saved again). An edit of the lines also drops the
    *  server's total: the form computes again from what is on screen (a payment edit keeps it). */
@@ -180,6 +223,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     setErrors(NO_SALES_ERRORS);
     setProblem(null);
     setCredit(null);
+    setCreditNeed(null);
     setBranchFix(false);
     setNeedCustomer(false);
     if (linesToo) setServerTotal(null);
@@ -207,6 +251,20 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     if (nextCur !== currency) setPayments([newPayment("cash", true, nextCur)]);
     if ((next === listId && nextCur === currency) || lines.length === 0) return;
     void reprice(next, nextCur);
+  }
+
+  /** «أكمل ما كتبت»: the sale kept when the user left (N6): its warehouse and customer when they still exist, its lines and payments. */
+  function resume(k: SaleStash) {
+    dropSale(window.sessionStorage, companyId);
+    setStashSeen(true);
+    edited();
+    if (warehouses.some((w) => w.id === k.warehouseId)) setWarehouseId(k.warehouseId);
+    if (allCustomers.some((c) => c.id === k.customerId)) setCustomerId(k.customerId);
+    setLines(k.lines.map((l) => ({ ...l, key: nextKey() })));
+    if (k.payments.length > 0) setPayments(k.payments.map((p) => ({ ...p, key: nextKey() })));
+    setDiscount(k.discount);
+    setNotes(k.notes);
+    if (k.draftId) setDraftId(k.draftId);
   }
 
   /** «أضف عميلاً» (quick add): the new customer joins the list and is chosen for this invoice. */
@@ -302,6 +360,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     if (res?.ok) {
       requestIds.reset();
       tokens.current = {};
+      posted.current = true;
       const codes = [...new Set(res.warnings.map((w) => w.code).filter((c) => /^[A-Z_]{3,40}$/.test(c)))];
       router.push(`/${companyId}/sales/invoices/${res.data.id}?saved=1${codes.length ? `&warn=${codes.join(".")}` : ""}`);
       return true;
@@ -326,15 +385,21 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       return false;
     }
     const mapped = salesErrorsOf(ts, te, res, { shown: SHOWN, itemName, currency });
+    // the banner's and the payments' sentences carry their fix (a closed period, a missing box, an inactive tax…: nav N3)
+    noteResult(mapped.form, res);
+    noteResult(mapped.fields.payments, res);
     setSentPayments(sent);
-    if (res.code === "CREDIT_LIMIT_EXCEEDED") setCredit(creditRefusal(d as Parameters<typeof creditRefusal>[0]));
+    if (res.code === "CREDIT_LIMIT_EXCEEDED") {
+      const r = creditRefusal(d as Parameters<typeof creditRefusal>[0]);
+      setCredit({ ...r, payPart: payPartHelps(r, (d as { overdue?: unknown }).overdue === true) });
+    }
     const fieldErrs = (d.errors ?? []) as { field?: string; code?: string }[];
     if (fieldErrs.some((x) => x.field === "customer_id" && x.code === "branch_not_allowed")) setBranchFix(true);
     // the server's «credit needs a named customer» (payments/credit_cash_customer): the same «أضف عميلاً» as the form's own check (M11)
     if (fieldErrs.some((x) => x.field === "payments" && x.code === "credit_cash_customer")) setNeedCustomer(true);
-    if ((res.code === "APPROVAL_REQUIRED" || res.code === "CREDIT_LIMIT_EXCEEDED") && d.context?.type === "sales_invoice") {
-      setNeed({ kind: res.code === "CREDIT_LIMIT_EXCEEDED" ? "credit" : "discount", context: d.context, why: mapped.form ?? "" });
-    }
+    if (res.code === "APPROVAL_REQUIRED" && d.context?.type === "sales_invoice") setNeed({ kind: "discount", context: d.context, why: mapped.form ?? "" });
+    // a credit refusal: collect, raise the limit, pay part now, or «اطلب موافقة مشرف» (the dialog then opens: nav N1 re-review N5)
+    if (res.code === "CREDIT_LIMIT_EXCEEDED" && d.context?.type === "sales_invoice") setCreditNeed({ kind: "credit", context: d.context, why: mapped.form ?? "" });
     // a price the list no longer has (the dollar rate moved, the list changed): take the server's list price and let the user look again
     const repriced = applyListPrices(lines, d.errors ?? []);
     if (repriced.changed > 0) {
@@ -381,6 +446,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     setProblem(null);
     setNeedCustomer(false);
     setCredit(null);
+    setCreditNeed(null);
     setBranchFix(false);
     setNotice(null);
     setElsewhere(null);
@@ -487,6 +553,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const back = draftId ? `/${companyId}/sales/new?draft=${draftId}` : customer && !customer.isCash ? `/${companyId}/sales/new?customer=${customer.id}` : `/${companyId}/sales/new`;
   const creditActions = credit && customer && !customer.isCash ? (
     <CreditFix companyId={companyId} customerId={customer.id} back={back} credit={credit} canCollect={canCollect} canManageCustomers={canManageCustomers}
+      onApproval={creditNeed && branchId ? () => setNeed(creditNeed) : undefined}
       onPayPart={credit.room !== null && payments.some((p) => p.method === "credit") ? () => {
         const room = credit.room as string;
         edited(false);
@@ -502,12 +569,19 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     <>
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={(lines.length > 0 || notes.trim() !== "") && !pending} messages={ui.leave} />
+      {offer ? (
+        <Alert tone="info" action={<>
+          <Button type="button" variant="ghost" onClick={() => resume(offer)}>{t("stash.resume")}</Button>
+          <Button type="button" variant="ghost" onClick={() => { dropSale(window.sessionStorage, companyId); setStashSeen(true); }}>{t("stash.discard")}</Button>
+        </>}>{t("stash.found", { count: offer.lines.length })}</Alert>
+      ) : null}
       {problem ? (
-        <Alert tone="error" action={needCustomer && canManageCustomers ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{t("addCustomer")}</Button> : undefined}>{problem}</Alert>
+        <Alert tone="error" action={needCustomer && canManageCustomers ? <Button type="button" variant="ghost" icon="plus" onClick={() => setQuickAdd(true)}>{t("addCustomer")}</Button>
+          : plan.problem === "noRate" && problem === t("usdProblem.noRate") ? <FixLink fix={{ id: "rate" }} /> : undefined}>{problem}</Alert>
       ) : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
       {errors.form ? (
-        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={`/${companyId}/sales/invoices/${elsewhere}`}>{t("openPosted")}</Button> : creditActions}>
+        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={`/${companyId}/sales/invoices/${elsewhere}`}>{t("openPosted")}</Button> : creditActions ?? <FixLink message={errors.form} />}>
           {errors.form}
         </Alert>
       ) : null}
@@ -548,6 +622,16 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
             </Stack>
           ) : null}
           {repricing ? <Text variant="meta">{t("repricing")}</Text> : null}
+          {/* what the marked lines need, with the page that gives it (C12, C19, C20: nav N3) */}
+          {!usd && lines.some((l) => l.priceIssue === "noRate") ? (
+            <Alert tone="warning" action={<FixLink fix={{ id: "rate" }} />}>{t("linesNeedRate")}</Alert>
+          ) : null}
+          {noPriceLine ? (
+            <Alert tone="warning" action={<FixLink fix={{ id: "itemPrice", recordId: noPriceLine.itemId }} />}>{t("lineNeedsPrice", { item: noPriceLine.name })}</Alert>
+          ) : null}
+          {Object.values(figures.problems.line).includes("taxInactive") ? (
+            <Alert tone="warning" action={<FixLink fix={{ id: "taxes" }} />}>{t("lineProblem.taxInactive")}</Alert>
+          ) : null}
           <ItemPicker label={t("addItem")} hint={t("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
             onPick={(o) => pick(search.byId(o.id))} onEnter={(code) => search.enter(code, pick)} loading={search.loading}
             loadingLabel={t("loading")} emptyLabel={t("noItem")} countLabel={ui.pickerCount} inputRef={pickerInput} />
@@ -601,8 +685,8 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
         <Stack>
           <Heading>{t("paymentsTitle")}</Heading>
           {uploadError ? <Alert tone="error">{uploadError}</Alert> : null}
-          {errors.fields.payments ? <Alert tone="error">{errors.fields.payments}</Alert> : null}
-          {!usd && currency === "SDG" ? <Text variant="meta">{t("usdNoRate")}</Text> : null}
+          {errors.fields.payments ? <Alert tone="error" action={<FixLink message={errors.fields.payments} />}>{errors.fields.payments}</Alert> : null}
+          {!usd && currency === "SDG" ? <Row><Text variant="meta">{t("usdNoRate")}</Text><FixLink fix={{ id: "rate" }} /></Row> : null}
           {payments.map((p, i) => {
             const options = boxesFor(p.method, boxes, branchId, currency);
             // dollars handed over: a pound invoice only, with a rate, and one dollar row per invoice (the server's rules)
@@ -620,6 +704,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
                       options={options.map((b) => ({ value: b.id, label: b.name }))} hint={options.length === 0 ? t("noBoxForMethod") : undefined} />
                   ) : null}
                 </Row>
+                {p.method !== "credit" && options.length === 0 ? <FixLink fix={{ id: "cash" }} /> : null}
                 {p.method === "bank" ? (
                   <Row>
                     <TextInput label={t("reference")} dir="ltr" autoComplete="off" maxLength={120} value={p.reference}
@@ -642,7 +727,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
           <Button type="button" onClick={() => { edited(); setPayments((ps) => [...ps, newPayment("bank")]); }}>{t("addPayment")}</Button>
           <Text testId="sale-remaining">{isZeroAmount(left) ? t("paidAll") : t("remaining", { amount: fmt(left) })}</Text>
           {!isZeroAmount(plan.change) ? <Text testId="sale-change">{t("changeDue", { amount: money(plan.change) })}</Text> : null}
-          {plan.problem ? <Alert tone="warning">{t(`usdProblem.${plan.problem}`)}</Alert> : null}
+          {plan.problem ? <Alert tone="warning" action={plan.problem === "noRate" ? <FixLink fix={{ id: "rate" }} /> : undefined}>{t(`usdProblem.${plan.problem}`)}</Alert> : null}
           <TextInput label={t("notes")} maxLength={400} value={notes} onChange={(e) => { edited(); setNotes(e.target.value); }} />
         </Stack>
       </Card>

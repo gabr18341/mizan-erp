@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
+import { noteResult } from "@/lib/nav/fix-note";
 
 const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 
@@ -14,7 +15,12 @@ export function useErrorMessages() {
   const t = useTranslations("errors");
 
   /** Banner text for a failed result; null when the result is ok (see errorMessage). */
-  const message = (result: ActionResult<unknown> | undefined): string | null => errorMessage(t, result);
+  // a refusal whose fix lies on another page (nav round N3): ErrorAlert shows its action from what is noted under the sentence
+  const message = (result: ActionResult<unknown> | undefined): string | null => {
+    const text = errorMessage(t, result);
+    noteResult(text, result);
+    return text;
+  };
 
   /**
    * Per-field messages from VALIDATION_FAILED / DUPLICATE details, keyed by the camelCase form field. Errors of one line
