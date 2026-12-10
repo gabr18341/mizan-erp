@@ -53,48 +53,59 @@ begin
   return next is(tests.pos_st(o), 'duplicate duplicate duplicate duplicate duplicate duplicate duplicate duplicate', 'the same batch again: all duplicates');
 end $$;
 
--- ------------------------------------------------------------------ C2 / round 1 ruling A: a named cashier other than the uploader posts; privileges = minimum
+-- ------------------------------------------------------------------ C2 / N6 (owner O41, replaces round 1 ruling A): the cashier is the uploader
+-- Changed by N6: this test asserted ruling A (a named cashier other than the uploader posted under that member with the minimum of both privileges).
+-- O41 forbids it: every such document is now rejected CASHIER_NOT_UPLOADER (the per-kind cases and the retry are in nav_pos/n6_cashier.test.sql).
 create or replace function tests.test_pos_fx_02_cashier_and_approver()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.pos_new('pfx02@x.test'); c uuid := tests.tr_k(r, 'company'); i jsonb; o jsonb; e jsonb; s jsonb;
+  r jsonb := tests.pos_new('pfx02@x.test'); c uuid := tests.tr_k(r, 'company'); i jsonb; o jsonb; e jsonb; s jsonb; m jsonb;
 begin
-  -- a cashier's session uploads an invoice the manager sold on the same device (PIN switch), 50 % off: it posts under the manager, but the discount is
-  -- reviewed (the uploader has no discount right: minimum of both)
+  -- a cashier's session uploads an invoice naming the manager as its cashier (the old PIN switch), 50 % off: rejected, nothing posted
   i := tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, '{"discount": 500}'::jsonb)), 500, null,
                      jsonb_build_object('cashier_member_id', r ->> 'mgr_m'));
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
-  return next is(tests.pos_st(o) || ':' || tests.pos_rv(i), 'posted:DISCOUNT_DEVICE_APPROVED', 'another cashier on the device: posted, the discount reviewed (minimum of both)');
+  return next is(tests.pos_st(o) || ':' || (o -> 'results' -> 0 ->> 'error_code'), 'rejected:CASHIER_NOT_UPLOADER',
+                 'another member named as the cashier: rejected CASHIER_NOT_UPLOADER (O41)');
+  return next is(o -> 'results' -> 0 -> 'error_detail',
+                 jsonb_build_object('field', 'cashier_member_id', 'member_id', r ->> 'mgr_m', 'uploader_member_id', r ->> 'cash_m'),
+                 '... its detail names the cashier and the uploader');
   perform tests.as_postgres();
-  return next is((select cashier_member_id::text || ':' || approved_by::text from public.sales_invoices where id = (i ->> 'client_uuid')::uuid),
-                 (r ->> 'mgr_m') || ':' || (r ->> 'mgr_m'), '... under the named cashier');
-  return next is((select (new_data ->> 'uploader_member_id') || ':' || (new_data ->> 'approved_via') from audit.log
-                   where action = 'sales_invoice_post' and record_id = (i ->> 'client_uuid')::uuid), (r ->> 'cash_m') || ':device_pin',
-                 '... the audit names the uploader, approved_via device_pin (never cashier)');
-  return next is((select uploader_member_id from public.sync_issues where client_uuid = (i ->> 'client_uuid')::uuid), tests.tr_k(r, 'cash_m'),
-                 '... and the review issue stores the uploader');
-  -- a shift and a movement of another cashier: accepted on membership; the audit names the uploader
+  return next is((select count(*)::int from public.sales_invoices where id = (i ->> 'client_uuid')::uuid), 0, '... never posted under the named member');
+  return next is((select kind || ':' || uploader_member_id::text from public.sync_issues where client_uuid = (i ->> 'client_uuid')::uuid),
+                 'rejected:' || (r ->> 'cash_m'), '... a rejected issue that stores the uploader');
+  -- a shift naming another cashier: rejected; a drawer movement of that (now unknown) shift stays the uploader's, reviewed SHIFT_UNKNOWN (released rule)
   s := tests.pos_shift(r, 't1', 0, jsonb_build_object('cashier_member_id', r ->> 'mgr_m'));
-  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('shift', s, 'cash_movement', tests.pos_move(s, 'in', 100, tests.tr_k(r, 'bank_acc'))));
-  return next is(tests.pos_st(o), 'posted posted', 'a shift opened by another cashier on the device: posted');
+  m := tests.pos_move(s, 'in', 100, tests.tr_k(r, 'bank_acc'));
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('shift', s, 'cash_movement', m));
+  return next is(tests.pos_st(o) || ':' || (o -> 'results' -> 0 ->> 'error_code'), 'rejected posted:CASHIER_NOT_UPLOADER',
+                 'a shift naming another cashier: rejected; its movement posts on the uploader');
   perform tests.as_postgres();
-  return next is((select new_data ->> 'uploader_member_id' from audit.log where action = 'pos_shift_open' and record_id = (s ->> 'client_uuid')::uuid),
-                 r ->> 'cash_m', '... its audit event names the uploader');
-  -- the supervisor has no bypass: the owner uploading the cashier's discount gets the minimum too
+  return next is((select member_id from public.pos_cash_movements where id = (m ->> 'client_uuid')::uuid), tests.tr_k(r, 'cash_m'), '... the movement is the uploader''s');
+  -- the supervisor has no bypass: the owner uploading a cashier's document is refused too
   i := tests.pos_inv(r, 't1', 2, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, '{"discount": 500}'::jsonb)), 500);
   o := tests.pos_sync(r, 'user', 't1', tests.pos_seq('invoice', i));
-  return next is(tests.pos_st(o) || ':' || tests.pos_rv(i), 'posted:DISCOUNT_UNAPPROVED', 'the owner uploads a cashier''s 50 % discount: still unapproved (no bypass)');
-  -- both hold the right: clean (the owner uploads the manager's discount)
+  return next is(tests.pos_st(o) || ':' || (o -> 'results' -> 0 ->> 'error_code'), 'rejected:CASHIER_NOT_UPLOADER', 'the owner uploads a cashier''s sale: rejected (no bypass)');
+  -- the honest case: the cashier's own 50 % sale posts, the discount reviewed (he has no discount right); the manager's own posts clean
+  i := tests.pos_inv(r, 't1', 7, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, '{"discount": 500}'::jsonb)), 500);
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
+  return next is(tests.pos_st(o) || ':' || tests.pos_rv(i), 'posted:DISCOUNT_UNAPPROVED', 'the cashier uploads his own 50 % sale: posted, the discount reviewed');
   i := tests.pos_inv(r, 't1', 3, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, '{"discount": 500}'::jsonb)), 500, null,
                      jsonb_build_object('cashier_member_id', r ->> 'mgr_m'));
-  o := tests.pos_sync(r, 'user', 't1', tests.pos_seq('invoice', i));
-  return next is(tests.pos_st(o) || ':' || tests.pos_rv(i), 'posted:', 'cashier and uploader both hold the right: clean');
-  -- price override: the cashier role holds it (fixture), the uploader must too
+  o := tests.pos_sync(r, 'mgr_u', 't1', tests.pos_seq('invoice', i));
+  return next is(tests.pos_st(o) || ':' || tests.pos_rv(i), 'posted:', 'the manager uploads his own 50 % sale: clean');
+  perform tests.as_postgres();
+  return next is((select cashier_member_id::text || ':' || approved_by::text from public.sales_invoices where id = (i ->> 'client_uuid')::uuid),
+                 (r ->> 'mgr_m') || ':' || (r ->> 'mgr_m'), '... under the manager, approved by him');
+  return next is((select (new_data ->> 'uploader_member_id') || ':' || (new_data ->> 'approved_via') from audit.log
+                   where action = 'sales_invoice_post' and record_id = (i ->> 'client_uuid')::uuid), (r ->> 'mgr_m') || ':cashier',
+                 '... the audit names the uploader, approved_via cashier');
+  -- price override: the cashier role holds it (fixture); without it the cashier's own price is reviewed
   perform tests.as_postgres();
   update public.company_role_overrides set granted = false where company_id = c and role_code = 'cashier' and permission = 'pos.price.override';
-  i := tests.pos_inv(r, 't1', 4, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 7)), 7, null, jsonb_build_object('cashier_member_id', r ->> 'mgr_m'));
+  i := tests.pos_inv(r, 't1', 4, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 7)), 7);
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
-  return next is(tests.pos_rv(i), 'PRICE_OVERRIDE_UNAPPROVED', 'the manager''s price uploaded by a cashier without pos.price.override: reviewed');
+  return next is(tests.pos_rv(i), 'PRICE_OVERRIDE_UNAPPROVED', 'a price off the list by a cashier without pos.price.override: reviewed');
   update public.company_role_overrides set granted = true where company_id = c and role_code = 'cashier' and permission = 'pos.price.override';
   -- the cashier names itself as approver without the right: unapproved, never self-approved
   i := tests.pos_inv(r, 't1', 5, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000, '{"discount": 500}'::jsonb)), 500, null,
@@ -107,10 +118,11 @@ begin
                      jsonb_build_object('approver_member_id', r ->> 'bm_m'));
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
   return next is(tests.pos_rv(i), 'DISCOUNT_UNAPPROVED', 'a device approver of another branch (no pos.use here): not taken');
-  -- a supervisor cannot make a member without pos.use at the branch the cashier (cross-branch storekeeper)
+  -- a supervisor cannot name a member without pos.use at the branch the cashier (cross-branch storekeeper): before N6 CASHIER_NOT_ALLOWED, now he
+  -- cannot name anyone else at all
   i := tests.pos_inv(r, 't1', 14, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1000, null, jsonb_build_object('cashier_member_id', r ->> 'kb_m'));
   o := tests.pos_sync(r, 'user', 't1', jsonb_build_object('invoices', jsonb_build_array(i)));
-  return next is(o -> 'results' -> 0 ->> 'error_code', 'CASHIER_NOT_ALLOWED', 'a cashier without pos.use at the branch: CASHIER_NOT_ALLOWED');
+  return next is(o -> 'results' -> 0 ->> 'error_code', 'CASHIER_NOT_UPLOADER', 'a member of another branch named as the cashier: CASHIER_NOT_UPLOADER');
   -- a branch-B manager cannot upload for a MAIN terminal
   e := tests.pos_serr(r, 'bm_u', 't1', jsonb_build_object('invoices', jsonb_build_array(i)));
   return next is(e ->> 'code', 'BRANCH_OUT_OF_SCOPE', 'a manager of another branch cannot sync this terminal');
@@ -437,8 +449,8 @@ begin
   perform tests.as_postgres();
   return next ok((select device_payload = i and payload -> 'lines' -> 0 ->> 'item_id' = r ->> 'a' from public.sync_issues where id = v_issue),
                  '... the device payload is kept as sent, the posted one beside it');
-  -- a shift issue cannot be edited
-  s := tests.pos_shift(r, 't2', 0, jsonb_build_object('cashier_member_id', r ->> 'km_m'));
+  -- a shift issue cannot be edited (N6: a malformed shift of the uploader; naming another member is CASHIER_NOT_UPLOADER, whose discard needs a reason)
+  s := tests.pos_shift(r, 't2', 0, jsonb_build_object('cashier_member_id', r ->> 'owner_m', 'note', 'x'));
   v_issue := (tests.pos_sync(r, 'user', 't2', tests.pos_seq('shift', s)) -> 'results' -> 0 ->> 'issue_id')::uuid;
   perform tests.as_user(tests.tr_k(r, 'user'));
   return next is(tests.inv_err(format($q$select public.sync_issue_resolve(%L, %L, 'retry', %L::jsonb)$q$, c, v_issue,
@@ -582,16 +594,19 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.pos_new('pfx14@x.test'); c uuid := tests.tr_k(r, 'company'); i jsonb; o jsonb; v_issue uuid; v_rev uuid;
 begin
-  -- a cashier's session uploads the manager's 50 % sale of an item stopped meanwhile: rejected, the issue keeps the cashier as uploader
+  -- a cashier sells 50 % off with the manager's device PIN, an item stopped meanwhile: rejected, the issue keeps the cashier as uploader
+  -- (N6: before, the manager was the named cashier; O41 makes the cashier the uploader, so the manager approves by PIN instead)
+  perform tests.pos_pin(r, 'mgr_u', '2468');
   perform tests.as_postgres();
   update public.items set is_active = false where id = tests.tr_k(r, 'ci');
   i := tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'ci'), 1, 1000, '{"discount": 500}'::jsonb)), 500, null,
-                     jsonb_build_object('cashier_member_id', r ->> 'mgr_m'));
+                     jsonb_build_object('approver_member_id', r ->> 'mgr_m'));
   v_issue := (tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i)) -> 'results' -> 0 ->> 'issue_id')::uuid;
   perform tests.as_postgres();
   return next is((select uploader_member_id from public.sync_issues where id = v_issue), tests.tr_k(r, 'cash_m'), 'the rejected issue stores the uploader');
   update public.items set is_active = true where id = tests.tr_k(r, 'ci');
-  -- the owner (every right) retries: still judged as the cashier who uploaded it, so the discount is reviewed; the review is recorded as seen by the owner
+  -- the owner (every right) retries: still judged as the cashier who uploaded it (judged as the owner it would be CASHIER_NOT_UPLOADER), so the
+  -- discount stays device-approved and reviewed
   perform tests.as_user(tests.tr_k(r, 'user'));
   o := public.sync_issue_resolve(c, v_issue, 'retry');
   v_rev := (o ->> 'review_issue_id')::uuid;

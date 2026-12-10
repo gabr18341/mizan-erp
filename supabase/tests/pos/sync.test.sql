@@ -261,10 +261,11 @@ begin
   perform tests.as_postgres();
   return next is((select resolution_note from public.sync_issues where client_uuid = (i2 ->> 'client_uuid')::uuid), 'الصنف أُعيد للمخزن والنقد رُدّ للزبون', '... and keeps the reason');
 
-  -- the cashier member of the invoice must hold pos.use on the branch
+  -- the cashier member of the invoice must be the uploader (N6, owner O41; before: CASHIER_NOT_ALLOWED for a named member without pos.use, whom the
+  -- uploader can no longer name at all). CASHIER_NOT_ALLOWED stays for an uploader who lost pos.use before a retry: nav_pos/n6_cashier.test.sql.
   i3 := tests.pos_inv(r, 't1', 5, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1000, null, jsonb_build_object('cashier_member_id', r ->> 'km_m'));
   o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(i3)));
-  return next is(o -> 'results' -> 0 ->> 'error_code', 'CASHIER_NOT_ALLOWED', 'an invoice whose cashier has no pos.use is rejected');
+  return next is(o -> 'results' -> 0 ->> 'error_code', 'CASHIER_NOT_UPLOADER', 'an invoice naming another member (without pos.use) as cashier is rejected');
   -- the device total must be the server's arithmetic
   i3 := tests.pos_inv(r, 't1', 6, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 1000)), 1100);
   o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(i3)));
