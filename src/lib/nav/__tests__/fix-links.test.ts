@@ -138,6 +138,7 @@ describe("the link: the page under the company, with the way back", () => {
     stockIn: ["inventory/voucher-page-new.tsx", "inventory/voucher-page-doc.tsx"], stockCount: ["inventory/counts/new/page.tsx", "inventory/counts/[id]/page.tsx"],
     stockOpening: ["inventory/opening/page.tsx"], negativeStock: ["inventory/reports/[report]/page.tsx"], posReview: ["sales/pos-review/page.tsx"],
     terminals: ["settings/terminals/page.tsx"], posPin: ["settings/pos-pin/page.tsx"], drafts: ["sales/invoices/page.tsx"],
+    items: ["inventory/items/new/page.tsx"], receipts: ["sales/receipts/page.tsx"],
     mappings: ["accounting/mappings/page.tsx"], branches: ["settings/branches/page.tsx"], customers: ["sales/customers/page.tsx"],
   };
   for (const id of Object.keys(FIXES) as FixId[]) {
@@ -169,6 +170,44 @@ describe("who may follow the link (the shell's flags; the page and the RPC decid
   it("«فاتورة جديدة» needs both create and post, as the sale form (review N3 m-8)", () => {
     expect(canFix({ can: { salesPost: true } }, "newSale")).toBe(false);
     expect(canFix({ can: { salesPost: true, salesCreate: true } }, "newSale")).toBe(true);
+  });
+});
+
+describe("the empty catalogue of the sale form (final review S4)", () => {
+  it("«أضف صنفاً» goes to the new-item page with the way back; only for those who manage items, the rest are told who", () => {
+    expect(fixHref("c1", { id: "items" }, "/c1/sales/new")).toBe("/c1/inventory/items/new?return=%2Fc1%2Fsales%2Fnew");
+    expect(canFix({ can: { itemsManage: true } }, "items")).toBe(true);
+    expect(canFix({ can: { inventory: true, salesCreate: true } }, "items")).toBe(false);
+    for (const cat of [ar, en]) expect(has(cat, "fix.items.who")).toBe(true);
+  });
+  it("the saved item's page keeps the return, so the sale form comes back with its lines", async () => {
+    const { carryReturn } = await import("../carry-return");
+    expect(carryReturn("/c1/inventory/items/i1?saved=1", "?return=%2Fc1%2Fsales%2Fnew"))
+      .toBe("/c1/inventory/items/i1?saved=1&return=%2Fc1%2Fsales%2Fnew");
+  });
+});
+
+describe("a receipt settles the debt (final review S2): IN_USE has_settlements for a customer debit", () => {
+  const refusal = fail("IN_USE", { reason: "has_settlements", document_type: "customer_debit" });
+  it("the refusal has its own fix and sentence in both languages; the invoices' own has_settlements is not taken for it", async () => {
+    const { errorMessage } = await import("@/lib/actions/error-message");
+    expect(fixOf(refusal)?.id).toBe("receipts");
+    expect(fixOf(fail("IN_USE", { reason: "has_settlements" }))).toBeNull();
+    for (const cat of [ar, en]) {
+      const tr = Object.assign((k: string) => k.split(".").reduce<unknown>((o, x) => (o as Record<string, unknown> | undefined)?.[x], cat.errors) as string,
+        { has: (k: string) => has(cat.errors, k) });
+      expect(errorMessage(tr, refusal)).toBe(cat.errors.inUse.customer_debit.has_settlements);
+      expect(errorMessage(tr, fail("IN_USE", { reason: "has_settlements" }))).toBe(cat.errors.IN_USE);
+    }
+    expect(ar.errors.inUse.customer_debit.has_settlements).toContain("الإيصال");
+  });
+  it("the receipts list is for members who may collect; the others are told who", () => {
+    expect(fixHref("c1", { id: "receipts" }, "/c1/accounting/journals/j1")).toBe("/c1/sales/receipts?return=%2Fc1%2Faccounting%2Fjournals%2Fj1");
+    expect(canFix({ can: { receiptPost: true } }, "receipts")).toBe(true);
+    expect(canFix({ can: {} }, "receipts")).toBe(false);
+  });
+  it("the server raises exactly this detail (migration 20270113000014)", () => {
+    expect(SQL).toContain("'reason', 'has_settlements', 'document_type', 'customer_debit'");
   });
 });
 

@@ -128,6 +128,9 @@
       "max_terminals": "You have reached the POS terminal limit of your plan — revoke a device or contact Mizan to upgrade"
     },
     "inUse": {
+      "customer_debit": {
+        "has_settlements": "This cannot be cancelled or reversed: a receipt settles this debt by name. Cancel the receipt first, then try again."
+      },
       "system": "This is a system account the engine uses, so it cannot be deactivated — you can only rename it",
       "has_entries": "This account has entries, so it cannot be deactivated",
       "mapped": "This account is mapped to an automatic posting — change the mapping first",
@@ -4593,6 +4596,14 @@
     "itemPrice": {
       "label": "Add the price on the item's page",
       "who": "Whoever has the prices permission (the owner by default) adds item prices."
+    },
+    "items": {
+      "label": "Add an item",
+      "who": "Items are added by whoever may manage items (the owner or the storekeeper)."
+    },
+    "receipts": {
+      "label": "Open the receipts",
+      "who": "Receipts are cancelled by whoever may collect from customers (the owner or the accountant)."
     },
     "stockIn": {
       "label": "Receive stock",

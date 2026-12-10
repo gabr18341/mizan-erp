@@ -642,6 +642,10 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
           <ItemPicker label={t("addItem")} hint={t("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
             onPick={(o) => pick(search.byId(o.id))} onEnter={(code) => search.enter(code, pick)} loading={search.loading}
             loadingLabel={t("loading")} emptyLabel={t("noItem")} countLabel={ui.pickerCount} inputRef={pickerInput} />
+          {search.query.trim() && !search.loading && search.options.length === 0 ? (
+            // an empty catalogue is a dead end without this (final review S4): «أضف صنفاً» (or who can), and back here with the lines kept
+            <Alert tone="info" action={<FixLink fix={{ id: "items" }} />}>{t("noItem")}</Alert>
+          ) : null}
           <LineItemsGrid
             label={t("linesLabel")}
             rows={lines}

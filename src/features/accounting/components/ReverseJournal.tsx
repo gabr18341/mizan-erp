@@ -7,6 +7,7 @@ import type { FormEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
+import { FixLink } from "@/components/ui/FixLink";
 import { Field } from "@/components/ui/Field";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { reverseJournalAction } from "../actions";
@@ -33,7 +34,7 @@ export function ReverseJournal({ companyId, entryId }: { companyId: string; entr
       <Button variant="danger" onClick={() => setOpen(true)}>{t("reverse")}</Button>
       <Dialog open={open} onClose={() => setOpen(false)} title={t("reverse")} closeLabel={c("cancel")}>
         <form onSubmit={onSubmit} className="mz-stack">
-          {form.error ? <Banner tone="error">{form.error}</Banner> : null}
+          {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
           <Field as="textarea" label={t("reverseReason")} name="reason" required maxLength={400} error={form.fields.reason} />
           <div className="mz-row">
             <Button variant="danger" type="submit" disabled={form.pending}>{t("reverse")}</Button>

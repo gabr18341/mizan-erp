@@ -113,7 +113,11 @@ describe("the till's real upload path (N4b round 1, C1)", () => {
       fetchJson: (url) => server(me, 0)(url), now: NOW, locks: null, storage: null, session: null });
     // the cashier's session: confirmed, the queue goes; then the session becomes the manager's (another tab) while the till stays open
     await term.start();
-    await new Promise((r) => setTimeout(r, 30));
+    // wait for the real conditions, not a fixed delay: the delta confirmed the account and the first queue has gone
+    await vi.waitFor(async () => {
+      expect(term.status().identity).toBe("confirmed");
+      expect(await pendingOutbox(term.db, 50)).toHaveLength(0);
+    }, { timeout: 5000, interval: 10 });
     session.rpc.mockClear();
     const pos = createPosClient({ db: term.db, cashierMemberId: IDS.cashier, now: NOW });
     await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);

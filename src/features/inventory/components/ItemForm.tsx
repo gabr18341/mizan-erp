@@ -11,6 +11,7 @@ import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
+import { carryReturn } from "@/lib/nav/carry-return";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { flattenTree } from "@/lib/inventory/category-tree";
 import type { CategoryRow, CostLabels, Currency, ItemDetail, PriceListRow, TaxOption, UnitRow } from "@/types/inventory";
@@ -126,7 +127,7 @@ export function ItemForm({
     const res = await form.submit(buildItemInput(companyId, f, original));
     if (res?.ok) {
       const id = (res.data as { id?: string } | null)?.id;
-      if (!editing && id) router.push(`/${companyId}/inventory/items/${id}?saved=1`);
+      if (!editing && id) router.push(carryReturn(`/${companyId}/inventory/items/${id}?saved=1`, window.location.search));
       else { setSaved(true); setReseed(true); router.refresh(); }
     }
   }

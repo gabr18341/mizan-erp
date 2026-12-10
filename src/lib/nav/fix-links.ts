@@ -28,6 +28,8 @@ export const FIXES = {
   roles: { to: "settings/inventory", can: "settings" },
   priceLists: { to: "inventory/price-lists", can: "pricesManage" },
   itemPrice: { to: "inventory/items/{id}", can: "pricesManage" },
+  // the sale form's empty catalogue (final review S4): the new-item page honours `?return=` and carries it after saving
+  items: { to: "inventory/items/new", can: "itemsManage" },
   stockIn: { to: "inventory/receipt-vouchers/new", can: "stockVoucher" },
   stockCount: { to: "inventory/counts/new", can: "stockCount" },
   stockOpening: { to: "inventory/opening", can: ["stockOpening", "costView"] },
@@ -41,6 +43,8 @@ export const FIXES = {
   mappings: { to: "accounting/mappings", can: "accounts" },
   // a customer's opening balance is entered on his page (nav round N4 item 1): the customers list leads there
   customers: { to: "sales/customers", can: "customersView" },
+  // a refund voucher or an entry that a posted receipt settles is not cancelled/reversed until the receipt is (final review S2)
+  receipts: { to: "sales/receipts", can: "receiptPost" },
 } satisfies Record<string, Fix>;
 
 export type FixId = keyof typeof FIXES;
@@ -97,9 +101,19 @@ export const BY_CODE: Record<string, FixId> = {
 /** The fix of one field error {field, code}, or undefined. */
 export const fieldFix = (field: unknown, code: unknown): FixId | undefined => BY_FIELD[`${String(field).replace(/\[\d+\]/g, "")}/${String(code)}`];
 
+/**
+ * IN_USE {reason:'has_settlements', document_type:'customer_debit'} (migration 20270113000014): a posted receipt names a debit line of the
+ * entry. The detail names no customer or receipt, so the fix is the receipts list.
+ */
+function isDebitSettled(result: { code: string; detail?: unknown }): boolean {
+  const d = result.detail as { reason?: unknown; document_type?: unknown } | undefined;
+  return result.code === "IN_USE" && d?.reason === "has_settlements" && d?.document_type === "customer_debit";
+}
+
 /** The fix a failed result asks for (`error`: the field error that asks for it), or null. */
 export function fixOf(result: ActionResult<unknown> | null | undefined): (FixRef & { error?: { field: string; code: string } }) | null {
   if (!result || result.ok) return null;
+  if (isDebitSettled(result)) return { id: "receipts" };
   const errors = (result.detail as { errors?: { field: string; code: string }[] } | undefined)?.errors;
   for (const e of Array.isArray(errors) ? errors : []) {
     const id = fieldFix(e?.field, e?.code);

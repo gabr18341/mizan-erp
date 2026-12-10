@@ -36,6 +36,10 @@ export function errorMessage(t: ErrorsTranslator, result: ActionResult<unknown> 
   if (result.code === "IN_USE" && detail?.field && detail?.reason && t.has(`inUse.${detail.field}.${detail.reason}`)) {
     return t(`inUse.${detail.field}.${detail.reason}`, valuesOf(detail));
   }
+  // the same reason on another kind of document (a receipt settles a debt's entry, not an invoice): `inUse.<document_type>.<reason>`
+  if (result.code === "IN_USE" && typeof detail?.document_type === "string" && detail?.reason && t.has(`inUse.${detail.document_type}.${detail.reason}`)) {
+    return t(`inUse.${detail.document_type}.${detail.reason}`);
+  }
   if (result.code === "IN_USE" && detail?.reason && t.has(`inUse.${detail.reason}`)) return t(`inUse.${detail.reason}`);
   // DUPLICATE names what clashed (code, scale code, barcode, name) when the field has a sentence.
   if (result.code === "DUPLICATE" && detail?.field && t.has(`duplicate.${detail.field}`)) return t(`duplicate.${detail.field}`, valuesOf(detail));

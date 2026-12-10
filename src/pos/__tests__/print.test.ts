@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { createPosClient } from "../client-service";
 import { a4 } from "../print/a4";
-import { escapeHtml, money, qty } from "../print/receipt-core";
+import { escapeHtml, money, qty, receiptFooter, RECEIPT_FOOTER_MAX } from "../print/receipt-core";
 import type { ReceiptData } from "../print/receipt-core";
 import { receipt58 } from "../print/receipt58";
 import { receipt80 } from "../print/receipt80";
@@ -53,5 +53,35 @@ describe("receipts", () => {
     expect(receipt58(d)).toContain("@page { size: 58mm auto");
     expect(a4(d)).toContain("@page { size: A4");
     expect(receipt80({ ...d, shareUrl: null })).not.toContain("<svg");
+  });
+});
+
+describe("the receipt footer (final review S1)", () => {
+  it("prints the company's footer in place of the default thanks line, on 58 and 80 mm", async () => {
+    const d = { ...(await data()), footer: "شكراً لزيارتكم – بقالة النيل" };
+    for (const html of [receipt80(d), receipt58(d)]) {
+      expect(html).toContain('<p class="end">شكراً لزيارتكم – بقالة النيل</p>');
+      expect(html).not.toContain(">شكراً لزيارتكم</p>");
+    }
+  });
+  it("with no footer the default line prints, as before", async () => {
+    const d = await data();
+    expect(receipt80(d)).toContain('<p class="end">شكراً لزيارتكم</p>');
+    expect(receipt80({ ...d, footer: null })).toContain('<p class="end">شكراً لزيارتكم</p>');
+    expect(receipt80({ ...d, footer: "  " })).toContain('<p class="end">شكراً لزيارتكم</p>');
+  });
+  it("is plain text: markup is escaped and line breaks are kept", async () => {
+    const d = { ...(await data()), footer: "<b>x</b> & \"y\"\nسطر ثانٍ" };
+    const html = receipt80(d);
+    expect(html).toContain('<p class="end">&lt;b&gt;x&lt;/b&gt; &amp; &quot;y&quot;\nسطر ثانٍ</p>');
+    expect(html).toContain("white-space: pre-line");
+    expect(html).not.toContain("<b>x</b>");
+  });
+  it("receiptFooter reads the `receipt` setting the bootstrap delivers: trimmed, CRLF folded, controls and bidi overrides dropped, capped at 300", () => {
+    expect(receiptFooter({ width: 58, footer: "  شكراً\r\nمع السلامة  " })).toBe("شكراً\nمع السلامة");
+    expect(receiptFooter({ footer: "a\u0007b\u202Ec\u2066d\tz" })).toBe("abcdz");
+    expect(receiptFooter({ footer: "x".repeat(RECEIPT_FOOTER_MAX + 50) })).toHaveLength(RECEIPT_FOOTER_MAX);
+    expect(receiptFooter({ footer: "😀".repeat(RECEIPT_FOOTER_MAX + 1) })).toBe("😀".repeat(RECEIPT_FOOTER_MAX));
+    for (const none of [undefined, null, "58", 58, {}, { width: 80 }, { footer: "" }, { footer: " \n " }, { footer: 5 }]) expect(receiptFooter(none)).toBeNull();
   });
 });

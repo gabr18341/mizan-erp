@@ -90,4 +90,40 @@ test.describe("fix links and the way back (nav round N3)", () => {
     await clickHydrated(page.getByRole("button", { name: "اعتمد البيع" }));
     await expect(page).toHaveURL(new RegExp(`/${companyId}/sales/invoices/[0-9a-f-]{36}`), { timeout: 30_000 });
   });
+  // Final review S4: the first sale of a company with no items is not a dead end. Not run here (no Supabase stack).
+  test("empty catalogue: the sale form offers «أضف صنفاً» → new item → back on the sale with its form kept", async ({ page }) => {
+    test.setTimeout(180_000);
+    const email = testEmail("fix-items");
+    await page.goto("/signup");
+    await page.getByLabel("البريد الإلكتروني").fill(email);
+    await page.getByLabel("كلمة المرور").fill(PASSWORD);
+    await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+    await page.waitForURL("**/onboarding", { timeout: 20_000 });
+    await page.getByLabel("اسم الشركة").fill("بقالة النيل");
+    await page.getByLabel("اسم الفرع").fill("الفرع الرئيسي");
+    await page.getByRole("button", { name: "التالي" }).click();
+    await page.getByRole("button", { name: "أنشئ الشركة" }).click();
+    await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+    const companyId = page.url().split("/").pop()!;
+
+    await page.goto(`/${companyId}/sales/new`);
+    const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
+    await expect(picker).toBeEnabled();
+    await picker.fill("سكر");
+    const fix = page.getByRole("alert").getByRole("link", { name: "أضف صنفاً", exact: true });
+    await expect(fix).toBeVisible({ timeout: 20_000 });
+    await expect(fix).toHaveAttribute("href", `/${companyId}/inventory/items/new?return=${encodeURIComponent(`/${companyId}/sales/new`)}`);
+
+    await fix.click();
+    await expect(page.getByRole("heading", { level: 1, name: "صنف جديد" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("link", { name: "ارجع إلى حيث كنت" })).toBeVisible();
+    await page.getByLabel("الرمز", { exact: true }).fill(`SGR${stamp().slice(-6)}`);
+    await page.getByLabel("الاسم بالعربية").fill("سكر النيل");
+    await page.getByLabel("الوحدة الأساسية").selectOption({ label: "حبة" });
+    await clickHydrated(page.getByRole("button", { name: "احفظ الصنف" }));
+    // the saved item's page keeps the way back
+    await expect(page).toHaveURL(/\/inventory\/items\/[0-9a-f-]{36}\?.*return=/, { timeout: 20_000 });
+    await page.getByRole("link", { name: "ارجع إلى حيث كنت" }).click();
+    await expect(page).toHaveURL(new RegExp(`/${companyId}/sales/new`), { timeout: 20_000 });
+  });
 });

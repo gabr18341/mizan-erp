@@ -18,7 +18,7 @@ import { createPosClient, normalizeDigits, PosError } from "@/pos/client-service
 import type { CartLine, ReviewFlag } from "@/pos/client-service";
 import { getMeta } from "@/pos/local-repository";
 import { printHtml } from "@/pos/print/print-frame";
-import { money, qty as fmtQty } from "@/pos/print/receipt-core";
+import { money, qty as fmtQty, receiptFooter } from "@/pos/print/receipt-core";
 import type { ReceiptData, ReceiptLabels } from "@/pos/print/receipt-core";
 import { receipt58 } from "@/pos/print/receipt58";
 import { receipt80 } from "@/pos/print/receipt80";
@@ -29,6 +29,7 @@ import { zReport } from "@/pos/z-report";
 import type { ZReport } from "@/pos/z-report";
 import { useMemberLabel } from "./member-label";
 import { ParkedMovements } from "./PosParked";
+import { connectionState } from "./connection-state";
 import { receiptWidth } from "./receipt-width";
 import { ApproveDiscount, CashDialog, CloseShiftDialog, CustomerDialog, DiscountDialog, OpenShiftDialog, PayDialog, SyncIssuesDialog, ZDialog } from "./PosDialogs";
 
@@ -93,7 +94,8 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     const data = await receiptOf(invoice);
     const [receipt, branch, legacy] = await Promise.all([db.settings.get("receipt"), db.settings.get("branch"), db.settings.get("receipt_width")]);
     const width = receiptWidth({ receipt: receipt?.value, branch: branch?.value, receipt_width: legacy?.value });
-    await printHtml(width === 58 ? receipt58(data) : receipt80(data));
+    const printed = { ...data, footer: receiptFooter(receipt?.value) };
+    await printHtml(width === 58 ? receipt58(printed) : receipt80(printed));
   }, [db, receiptOf]);
 
   const pos = useMemo(() => createPosClient({ db, cashierMemberId, print: printInvoice }), [db, cashierMemberId, printInvoice]);
@@ -281,9 +283,9 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   const approvers = holders.filter((u) => u.pos_pin_hash);
   const withoutPin = holders.filter((u) => !u.pos_pin_hash);
   const cartReview = reviewNote(pos.reviewFlags());
-  const tone = status.rejected > 0 || status.stopped ? "problem" : !status.online ? "offline" : status.pending > 0 ? "syncing" : "online";
-  const connText = !status.online ? t("conn.offline", { count: status.pending })
-    : status.pending > 0 ? t("conn.syncing", { count: status.pending }) : t("conn.online");
+  const { waiting, tone } = connectionState(status);
+  const connText = !status.online ? t("conn.offline", { count: waiting })
+    : waiting > 0 ? t("conn.syncing", { count: waiting }) : t("conn.online");
 
   const bar = (
     <ConnectionBar tone={tone} title={`${info.terminal?.name ?? ""} · ${memberLabel(cashier)}`}
