@@ -4,12 +4,21 @@
 // opens the sign-in page that brings the next account back to this till.
 import { logoutAction } from "@/features/platform/actions";
 import { dropSales } from "@/features/sales/components/sale-stash-drop";
+import { forgetTillSession } from "@/lib/pos/till-session";
 import { cashierKey } from "@/pos/hand-over";
+import { forgetSignedIn } from "@/pos/local-repository";
+import type { PosDb } from "@/pos/local-repository";
 
-/** false = the sign-out failed (offline, server away): nothing was forgotten, the till stays as it is */
-export async function signOutOfTill(terminalId: string): Promise<boolean> {
+/**
+ * false = the sign-out failed (offline, server away): nothing was forgotten, the till stays as it is. After a sign-out the device also
+ * forgets whose session it held and its parked carts (round 1, I4 / D4), and the browser's offline-trust marker, so the next page load
+ * waits for the server to name the next account.
+ */
+export async function signOutOfTill(terminalId: string, db: PosDb): Promise<boolean> {
   const res = await logoutAction().catch(() => null);
   if (!res?.ok) return false;
+  await forgetSignedIn(db).catch(() => 0);
+  forgetTillSession(window.localStorage);
   dropSales(window.sessionStorage);
   window.sessionStorage.removeItem(cashierKey(terminalId));
   // a full load on purpose: the session cookies are gone, and the till keeps no client state across accounts

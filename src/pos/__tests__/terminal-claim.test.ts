@@ -30,7 +30,7 @@ const fetchFor = (fetched: string[]) => async (url: string): Promise<ActionResul
   if (url.startsWith("/api/pos/bootstrap")) {
     return ok({ ...b, terminal: { ...b.terminal, id: terminal, code: terminal === IDS.terminal ? "MAIN1" : "MAIN2" }, me: "u1" });
   }
-  if (url.startsWith("/api/pos/delta")) return ok({ ...b, items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z" });
+  if (url.startsWith("/api/pos/delta")) return ok({ ...b, items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" });
   return ok({ signed_in: true });
 };
 

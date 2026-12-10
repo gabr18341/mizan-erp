@@ -8,7 +8,9 @@ import {
   adoptServerShift,
   claimTerminal,
   clearBlocked,
+  docOwner,
   foreignQueue,
+  heldBehind,
   getBlocked,
   getMeta,
   openPosDb,
@@ -23,6 +25,7 @@ import {
 import type { PosDb } from "./local-repository";
 import { BLOCK_CODES, STUCK_AFTER_ATTEMPTS, WIPE_CODES } from "./protocol";
 import type { StuckCode, SyncBatch, SyncResponse } from "./protocol";
+import { rememberTillSession, tillSessionIs } from "@/lib/pos/till-session";
 import { createSyncLock } from "./sync-lock";
 import type { SyncLock } from "./sync-lock";
 import { createSyncWorker } from "./sync-worker";
@@ -62,6 +65,20 @@ export type TerminalStatus = {
   persisted?: boolean | null;
   /** O41: the member signed in on the device (the only one who may sell here); null = not known yet */
   me?: string | null;
+  /**
+   * Whether `me` may be trusted (nav N4b round 1, ruling D3): confirmed = the server named the account in this page load (bootstrap / delta);
+   * cached = offline, and the browser's marker says the cached account's session is still the one here (lib/pos/till-session); unconfirmed
+   * = neither: nothing is unlocked, sold or uploaded until the server confirms (online).
+   */
+  identity: "confirmed" | "cached" | "unconfirmed";
+  /** documents still to upload: pending / sending, plus a refused shift open or close that holds the queue (it is not on the server) */
+  unsent: number;
+  /** a refused shift open or close holds the queue (nothing newer uploads until the back office resolves it): the hand-over cannot end */
+  held?: { kind: "shift" | "shift_close"; owner: string | null };
+  /** carts parked on the device (cleared at the hand-over: ruling D4) */
+  heldCarts: number;
+  /** a shift is open on the device (whoever's) */
+  shiftOpen: boolean;
   /** O41: unsent documents of another member (owner null = unknown): nothing is sold or uploaded by this session until they go */
   foreign?: { owner: string | null; count: number };
   /** O41: the shift open on the device is another member's: only they close it here, or a supervisor online */
@@ -85,6 +102,8 @@ export type TerminalDeps = {
   /** navigator.locks (null = the IndexedDB lease) */
   locks?: Parameters<typeof createSyncLock>[0]["locks"];
   storage?: StorageLike | null;
+  /** the browser's localStorage, holding the offline-trust marker (lib/pos/till-session); null = none (tests) */
+  session?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
 };
 
 async function defaultFetch(url: string): Promise<ActionResult<unknown>> {
@@ -92,9 +111,12 @@ async function defaultFetch(url: string): Promise<ActionResult<unknown>> {
   return (await r.json()) as ActionResult<unknown>;
 }
 
-export function createTerminal({ companyId, terminalId, send, win = window, fetchJson = defaultFetch, now = () => new Date(), locks, storage }: TerminalDeps) {
+export function createTerminal({ companyId, terminalId, send, win = window, fetchJson = defaultFetch, now = () => new Date(), locks, storage, session }: TerminalDeps) {
+  const marker = session === undefined ? (() => { try { return win.localStorage ?? null; } catch { return null; } })() : session;
   const db: PosDb = openPosDb(companyId);
-  let status: TerminalStatus = { phase: "loading", online: win.navigator.onLine, syncing: false, pending: 0, rejected: 0, review: 0, dataVersion: 0 };
+  let status: TerminalStatus = {
+    phase: "loading", online: win.navigator.onLine, syncing: false, pending: 0, rejected: 0, review: 0, dataVersion: 0, identity: "unconfirmed", unsent: 0, heldCarts: 0, shiftOpen: false,
+  };
   const listeners = new Set<(s: TerminalStatus) => void>();
   const set = (patch: Partial<TerminalStatus>) => {
     status = { ...status, ...patch };
@@ -159,11 +181,29 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       db.shifts.where("status").equals("open").first(),
     ]);
     const f = await foreignQueue(db, me);
+    const heldRow = await heldBehind(db);
+    const heldRows = await db.outbox.where("status").equals("rejected").filter((r) => r.kind === "shift" || r.kind === "shift_close").count();
+    const heldCarts = await db.held.count();
     set({
-      pending, rejected, review, me,
+      pending, rejected, review, me, unsent: pending + heldRows, heldCarts, shiftOpen: !!open,
+      held: heldRow ? { kind: heldRow.kind as "shift" | "shift_close", owner: await docOwner(db, heldRow) } : undefined,
       foreign: f ? { owner: f.owner, count: f.count } : undefined,
       foreignShift: open && open.cashier_member_id !== me ? { owner: open.cashier_member_id, openedAt: open.opened_at } : undefined,
     });
+  }
+
+  /** the server named the account signed in (this page load): it is trusted, and remembered for an offline reload (D3) */
+  function confirm(userId: string | null) {
+    if (!userId) return;
+    rememberTillSession(marker, userId);
+    set({ identity: "confirmed" });
+  }
+
+  /** offline start: the cached account is trusted only while the browser's marker says its session is the one here (D3) */
+  async function trustCache() {
+    if (status.identity === "confirmed") return;
+    const userId = await getMeta<string | null>(db, "me");
+    set({ identity: tillSessionIs(marker, userId) ? "cached" : "unconfirmed" });
   }
 
   /** the server's open shift against the device's (O41 item 3): a shift closed online is closed here too, and the till says so */
@@ -227,6 +267,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     const data = r.data as PosBootstrap & { me?: string };
     await saveBootstrap(db, data, now().toISOString());
     await setSignedIn(db, data.me ?? null);
+    confirm(data.me ?? null);
     await learnShift(data.open_shift, data.server_time);
     await unblock("bootstrap");
     changed();
@@ -244,14 +285,18 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
         await saveDelta(db, d);
         // the account signed in on the device may have changed since the bootstrap (round 1, m4)
         if (d.me) await setSignedIn(db, d.me);
+        confirm(d.me ?? null);
         await learnShift(d.open_shift, d.server_time);
         await unblock("read");
         changed();
       } else if (BLOCK_CODES.has(r.code)) {
         await block(r.code);
+      } else {
+        await trustCache(); // no answer about the account (the server failed): as offline (D3)
       }
     } catch {
-      // offline or the server is away: the next event tries again
+      // offline or the server is away: the next event tries again; meanwhile the cache is trusted only as offline (D3)
+      await trustCache();
     }
     await counts();
   }
@@ -261,15 +306,22 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     if (await syncRun(opts)) await syncRun(opts);
   }
 
+  /** the last upload run's summary (a supervisor's upload for review reports it as it was: D5) */
+  let lastRun: Awaited<ReturnType<typeof worker.run>> | null = null;
+
   /** one upload run; true = the device learned who is signed in now (UPLOADER_CHANGED) and should upload again */
   async function syncRun(opts: { allowForeign?: boolean }): Promise<boolean | void> {
     if (!win.navigator.onLine) return;
+    // D3 / C1: never a request under an account the server has not confirmed in this page load: ask first (the delta names it)
+    if (status.identity !== "confirmed") await delta();
+    if (status.identity !== "confirmed") return;
     set({ syncing: true });
     let again = false;
     try {
       let out: Awaited<ReturnType<typeof worker.run>>;
       try {
         out = await worker.run(opts);
+        lastRun = out;
       } catch (e) {
         if (e === SWITCHED) return; // said by stillOwned; nothing was read or sent
         throw e;
@@ -278,6 +330,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       // O41: this browser's session is another account than the device knew: learn who is signed in (delta `me`), then upload what is
       // that member's. Once per streak: a second refusal waits for the next event
       if (out.identityChanged) {
+        set({ identity: "unconfirmed" });
         if (!identityRetried) {
           identityRetried = true;
           await delta();
@@ -348,9 +401,12 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
   const triggers = createRefreshTriggers({ win, doc: win.document });
   const onOnline = () => {
     set({ online: true });
-    void sync();
+    void sync(); // asks the server who is signed in first when it has not confirmed it yet (syncRun)
   };
-  const onOffline = () => set({ online: false });
+  const onOffline = () => {
+    set({ online: false });
+    void trustCache(); // an account the server had not confirmed yet is trusted offline only through the marker (D3)
+  };
   let offTriggers: (() => void) | null = null;
 
   return {
@@ -397,6 +453,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
           }
           if (res !== true) {
             if (!cached) return set(res === "OFFLINE" ? { phase: "needs_online" } : { phase: "failed", error: res });
+            if (!BLOCK_CODES.has(res)) await trustCache(); // the server did not answer about the account: as offline (D3)
             set({ phase: "ready" });
           }
         }
@@ -407,8 +464,12 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       offTriggers = triggers.onRefreshTrigger(() => {
         void delta().then(() => sync());
       });
-      if (!stale) void delta();
-      void sync();
+      if (!win.navigator.onLine) await trustCache();
+      // the first upload only after the start-up contact confirmed the account (C1: never `delta` and `sync` racing on the cached `me`)
+      void (async () => {
+        if (!stale) await delta();
+        await sync();
+      })();
     },
 
     /** after a sale or a drawer document: try to upload it now */
@@ -428,7 +489,12 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
      * refuses them (CASHIER_NOT_UPLOADER) and they land on «مراجعة نقطة البيع», where they are discarded with a reason and any money
      * taken is entered as a back-office sale. Nothing is posted under the other member's name.
      */
-    uploadForeign: () => sync({ allowForeign: true }),
+    uploadForeign: async () => {
+      lastRun = null;
+      if (!win.navigator.onLine) return { offline: true } as const;
+      await sync({ allowForeign: true });
+      return lastRun ?? ({ notConfirmed: true } as const);
+    },
     /** the till has shown that the server closed its shift */
     dismissShiftClosed: () => set({ shiftClosedRemotely: undefined }),
 

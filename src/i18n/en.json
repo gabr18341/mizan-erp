@@ -3139,8 +3139,12 @@
       "signedInAs": "The account signed in on this device: {name}. Only this account sells here; type your POS PIN to open the till.",
       "noPin": "Your account ({name}) has no POS PIN yet, so the till cannot open.",
       "unknownMe": "The device does not know yet which account is signed in on it. Go online, then refresh the device data.",
-      "otherAccount": "For another cashier to sell: the current cashier hands over the shift and signs out, then the other signs in with their own account (needs a connection).",
-      "signOut": "Sign out to use another account"
+      "otherAccount": "For another cashier to sell: the current cashier hands over the shift (closes it and uploads the sales) and signs out; the other signs in with their own account (needs a connection).",
+      "signOut": "Hand over and sign out",
+      "leaveHint": "Handing over {name}'s shift: type your PIN; your shift is then closed and your sales uploaded before you sign out.",
+      "leaveStart": "Continue to the hand-over",
+      "leaveCancel": "Back",
+      "shiftOpenNoExit": "A shift is open on the device; no sign-out before it is closed."
     },
     "scan": "Scan a barcode or search for an item (F1)",
     "quick": "Quick items",
@@ -3428,19 +3432,32 @@
       "ready": "The shift is closed and every sale is uploaded. You can sign out now.",
       "signOut": "Sign out",
       "signOutFailed": "Could not sign out. Check the connection and try again.",
-      "close": "Back to selling"
+      "close": "Back to selling",
+      "held": "The server refused your shift's open or close, so nothing after it uploads, and the shift may still be open on the server. No sign-out before it is resolved, or the next cashier is stuck behind it.",
+      "heldWho": "A branch supervisor resolves it from their account in the app: retry or discard the document on «POS review», and if the shift stays open, close it from «POS shifts». A supervisor's PIN on this device cannot do this: the server does not take that from the device. After it is resolved, press «Check now».",
+      "recheck": "Check now",
+      "cartsCleared": "{count, plural, one {# parked cart is} other {# parked carts are}} cleared from the device at sign-out."
     },
     "foreign": {
       "title": "This device holds another cashier's sales that are not uploaded",
-      "body": "{count, plural, one {# document} other {# documents}} under {name} {count, plural, one {is} other {are}} not uploaded yet, and only {name}'s account uploads them. Sign out, then {name} signs in on this device while online and they upload by themselves. No sale is saved under your name before that.",
+      "body": "{count, plural, one {# document} other {# documents}} under {name} {count, plural, one {is} other {are}} not uploaded yet. {name}'s account uploads them: sign out, then {name} signs in on this device while online. If they cannot come, a branch supervisor uploads them for review. No sale is saved under your name before that.",
       "unknownOwner": "a cashier the device no longer knows",
       "whoCan": "If they cannot come, a branch supervisor (who holds POS review) uploads them for review from this device with their own account.",
       "supervisor": "If they cannot come: upload them for review. The server refuses them because they are not under your name and records them under nobody's; they show on «POS review», where they are discarded with a reason, and any money taken is entered as a normal back-office sale.",
       "uploadForReview": "Upload them for review",
       "confirm": "Upload {name}'s documents for review? They will be refused, not posted, and the supervisor discards them on «POS review».",
-      "sent": "Uploaded for review. Open «POS review» to discard them with a reason.",
       "signOut": "Sign out",
-      "ownUnsent": "You have documents on this device that are not uploaded yet; you cannot sign out before they are."
+      "ownUnsent": "You have documents on this device that are not uploaded yet; you cannot sign out before they are.",
+      "bodyUnknown": "{count, plural, one {# document} other {# documents}} under a cashier the device no longer knows {count, plural, one {is} other {are}} not uploaded yet. A branch supervisor uploads them for review from this device with their own account. No sale is saved under your name before that.",
+      "result": {
+        "sent": "{count, plural, =0 {Nothing} one {# document} other {# documents}} reached «POS review»; discard them there with a reason.",
+        "skipped": "{count, plural, one {# drawer movement was} other {# drawer movements were}} not sent: its shift never reached the server, so uploading it now would record it under your name. It stays on the device until {name} signs in.",
+        "offline": "Nothing was sent: the device is offline.",
+        "notConfirmed": "Nothing was sent: the server has not confirmed the account signed in yet. Try again.",
+        "stale": "The upload stopped: a newer version of the app is out. Reload the page, then try again.",
+        "busy": "Another upload is running in another tab; try again shortly.",
+        "stopped": "The upload stopped before it finished; what did not arrive is still on the device. Try again."
+      }
     },
     "foreignShift": {
       "title": "The shift open on this device is another cashier's",
@@ -3449,7 +3466,14 @@
       "refresh": "Check now"
     },
     "shiftClosedRemotely": "A branch supervisor closed your shift on the server (or it was cancelled there). Open a new shift to keep selling.",
-    "dismiss": "OK"
+    "dismiss": "OK",
+    "identity": {
+      "checking": "Checking the account",
+      "checkingHint": "The device waits for the server to confirm the account signed in on it now before opening the till, so no sale is recorded under someone else's name.",
+      "offlineTitle": "Go online to open the till",
+      "offlineHint": "The sign-in on this browser changed since the last check, or the account signed in has not been checked yet. Go online so the server confirms the account; then the till opens.",
+      "retry": "Check now"
+    }
   },
   "sales": {
     "eyebrow": "Sales",

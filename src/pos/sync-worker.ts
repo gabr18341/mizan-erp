@@ -14,7 +14,7 @@
 // The transport is injected (the POS page passes syncPosBatchAction), so this module never imports server code.
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { applySyncResults, heldBehind, ownPrefix, pendingOutbox } from "./local-repository";
+import { applySyncResults, docOwner, heldBehind, ownPrefix, pendingOutbox } from "./local-repository";
 import type { OutboxRow, PosDb } from "./local-repository";
 import { buildSyncBatch, docBytes, isSynced, isUploaderChanged, matchResults, reviewCodesOf, STOP_CODES, SYNC_MAX_BYTES, SYNC_MAX_DOCS, takeBatch } from "./protocol";
 import type { StuckCode, SyncBatch, SyncResponse } from "./protocol";
@@ -56,6 +56,13 @@ export type SyncSummary = {
   foreign?: boolean;
   /** O41: the session of this browser is not the account the device knows (UPLOADER_CHANGED): learn who is signed in, then try again */
   identityChanged?: boolean;
+  /** a supervisor's upload of other members' documents (run({ allowForeign })): how many the server answered (refused: on the board) */
+  foreignSent?: number;
+  /**
+   * …and how many were NOT sent: a drawer movement whose shift never reached the server would post on the uploader (SHIFT_UNKNOWN), so it is
+   * kept on the device for its own cashier's session
+   */
+  foreignSkipped?: number;
 };
 
 /** The account signed in on the device: its user id (named in the request) and its member id (whose documents it uploads). */
@@ -136,6 +143,36 @@ export function createSyncWorker({
     }
   }
 
+  /**
+   * Ruling D5: a supervisor's upload of other members' documents sends ALL of them (every one is refused CASHIER_NOT_UPLOADER and lands on the
+   * review board), from the head of the queue up to the first document of the signed-in member, past a held shift open or close (their
+   * order no longer matters: none of them posts). Except a drawer movement whose shift the server does not know: it would post on the
+   * uploader as SHIFT_UNKNOWN, so it stays on the device for its own cashier.
+   */
+  async function foreignPlan(me: string | null): Promise<{ rows: OutboxRow[]; skipped: number }> {
+    const pending = await db.outbox.orderBy("seq").filter((r) => r.status === "pending" || r.status === "sending").toArray();
+    const rows: OutboxRow[] = [];
+    let skipped = 0;
+    for (const r of pending) {
+      const owner = await docOwner(db, r);
+      if (owner !== null && owner === me) break;
+      if (r.kind === "cash_movement" && !(await shiftKnown((r.doc as { shift_client_uuid?: string }).shift_client_uuid))) {
+        skipped += 1;
+        continue;
+      }
+      rows.push(r);
+    }
+    return { rows, skipped };
+  }
+
+  /** the server holds this shift: its open was answered posted, or the device took it from the server (no open row) */
+  async function shiftKnown(shiftId: string | undefined): Promise<boolean> {
+    if (!shiftId) return false;
+    const open = await db.outbox.get(shiftId);
+    if (open) return open.status === "synced";
+    return !!(await db.shifts.get(shiftId));
+  }
+
   async function runOnce(renew: () => Promise<void>, allowForeign: boolean): Promise<SyncSummary> {
     const out: SyncSummary = { posted: 0, rejected: 0, review: 0 };
     /** within a run, a request never grows back to a size the server could not take */
@@ -146,6 +183,40 @@ export function createSyncWorker({
     };
     for (;;) {
       await renew();
+      if (allowForeign) {
+        const who = uploader ? await uploader() : null;
+        if (!who) return { ...out, foreign: true };
+        const plan = await foreignPlan(who.memberId);
+        out.foreignSkipped = plan.skipped;
+        if (plan.rows.length === 0) return out;
+        const rows = takeBatch(plan.rows, limit, maxBytes);
+        if (docBytes(rows[0]) > maxBytes) return stuck("TOO_LARGE", rows[0]);
+        const sent = await sendOnce(rows, renew, who.userId);
+        if (sent.kind === "identity") return { ...out, identityChanged: true };
+        if (sent.kind === "stale") return { ...out, stale: true };
+        if (sent.kind === "offline") return { ...out, offline: true };
+        if (sent.kind === "stop") return { ...out, stopped: sent.code };
+        if (sent.kind === "envelope") return stuck("ENVELOPE", rows[0]);
+        if (sent.kind === "shrink") {
+          if (rows.length > 1) {
+            limit = Math.max(1, Math.floor(rows.length / 2));
+            continue;
+          }
+          return stuck(sent.code, rows[0], sent.attempts);
+        }
+        out.contacted = true;
+        const matched = matchResults(rows, sent.res);
+        await applySyncResults(db, matched, sent.res.server_time || now().toISOString());
+        out.foreignSent = (out.foreignSent ?? 0) + matched.length;
+        for (const { result } of matched) {
+          if (isSynced(result.status)) out.posted += 1;
+          else out.rejected += 1;
+        }
+        const answered = new Set(matched.map((m) => m.row.key));
+        const missing = rows.find((r) => !answered.has(r.key));
+        if (missing) return stuck("NO_RESULT", missing, 1);
+        continue;
+      }
       const pending = await pendingOutbox(db, SYNC_MAX_DOCS);
       if (pending.length === 0) return out;
       // a shift open / close the server refused holds every newer document until the back office resolves it

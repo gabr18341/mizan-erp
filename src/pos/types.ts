@@ -183,4 +183,5 @@ export type LocalUser = ServerUser;
 export type LocalShift = { client_uuid: string; cashier_member_id: string; opened_at: string; opening_cash: Dec; status: "open" | "closed"; closed_at?: string;
   /** closed on the server (a supervisor's online close) or its open discarded there: the till learned it from bootstrap / delta (O41) */
   closed_remotely?: boolean };
-export type HeldCart = { id: string; saved_at: string; cart: unknown };
+/** member: who parked it (round 1, minor 2): another member's cart is resumed without its approvals; absent on carts of an older build */
+export type HeldCart = { id: string; saved_at: string; cart: unknown; member?: string };

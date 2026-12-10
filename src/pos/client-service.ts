@@ -174,6 +174,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     const cashier = !!c && c.permissions.includes(perm);
     return { cashier, clean: cashier };
   }
+  // (clean === cashier: the branches that once reviewed "only the cashier holds it" were removed in N4b round 1)
 
   /**
    * O41: a document is written only as the member signed in on the device, and never behind another member's unsent documents (the
@@ -401,7 +402,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       if (!r.cashier) throw new PosError("PRICE_NOT_ALLOWED");
       l.unit_price = fix2(new Decimal(price));
       l.needs_price = false;
-      l.price_review = !r.clean;
+      l.price_review = false; // O41: the cashier who may type a price is the uploader (round 1, minor 3)
     },
 
     removeLine(lineId: string): void {
@@ -461,10 +462,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
         delete cart.approvals.discount;
         return { ok: true, review: false };
       }
-      if (r.cashier) {
-        cart.approvals.discount = { by: cashierMemberId, pct: m.pct.toString(), review: true };
-        return { ok: true, review: true };
-      }
+      // O41 (round 1, minor 3): the cashier is the uploader, so "only the cashier holds it" no longer exists: holds it (clean) or a supervisor
       const had = cart.approvals.discount;
       if (!approval && had && had.by !== cashierMemberId && m.pct.lte(had.pct)) return { ok: true, review: true };
       if (!approval || !(await canApprove(approval.approverMemberId, "sales.discount.approve"))) return revert({ ok: false, reason: "APPROVAL_REQUIRED" });
@@ -495,7 +493,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     /** Parks the cart on the device (never uploaded) and starts an empty one. */
     async hold(): Promise<string> {
       const id = uuidv7(now().getTime());
-      await db.held.put({ id, saved_at: now().toISOString(), cart: structuredClone(cart) });
+      await db.held.put({ id, saved_at: now().toISOString(), cart: structuredClone(cart), member: cashierMemberId });
       cart = emptyCart();
       return id;
     },
@@ -504,6 +502,9 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       const h = await db.held.get(id);
       if (!h) throw new PosError("NOT_FOUND");
       cart = normalize(h.cart as Partial<Cart>);
+      // a cart parked by another member (or by an older build, which did not record who): its approvals were given to that member's sale
+      // and never carry over to this one (round 1, minor 2); checkout asks again
+      if (h.member !== cashierMemberId) cart.approvals = {};
       await db.held.delete(id);
     },
 
@@ -652,7 +653,6 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       const r = await rights("sales.discount.approve");
       const d = cart.approvals.discount;
       if (r.clean) delete cart.approvals.discount;
-      else if (r.cashier) cart.approvals.discount = { by: cashierMemberId, pct: dm.pct.toString(), review: true };
       else if (d && d.by !== cashierMemberId && dm.pct.lte(new Decimal(d.pct).plus("0.01")) && (await canApprove(d.by, "sales.discount.approve"))) approver = d.by;
       else throw new PosError("APPROVAL_REQUIRED");
     } else delete cart.approvals.discount;
@@ -665,7 +665,6 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
         const r = await rights("sales.credit.override");
         const a = cart.approvals.credit;
         if (r.clean) delete cart.approvals.credit;
-        else if (r.cashier) cart.approvals.credit = { by: cashierMemberId, customerId: cart.customerId, amount: fix2(credit), review: true };
         else if (a && a.customerId === cart.customerId && credit.lte(a.amount) && (approver === null || approver === a.by)
                  && (await canApprove(a.by, "sales.credit.override"))) approver = a.by;
         else {

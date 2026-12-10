@@ -38,9 +38,11 @@ type Pending = { kind: "discount"; lineId: string | null; pct: string } | { kind
 const DAY = 86_400_000;
 const GRACE = 3 * DAY;
 
-export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
+export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWithHandOver = false }: {
   /** O41: the till's cashier is the account signed in on the device; onSignOut signs that account out (false = it failed) */
   terminal: Terminal; status: TerminalStatus; cashierMemberId: string; onSignOut: () => Promise<boolean>;
+  /** opened from the lock's «اخرج لتدخل بحساب آخر» (round 1, D1): the hand-over at once */
+  startWithHandOver?: boolean;
 }) {
   const t = useTranslations("pos");
   const db = terminal.db;
@@ -50,7 +52,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
   const [, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
   const [message, setMessage] = useState("");
-  const [open, setOpen] = useState<Open>(null);
+  const [open, setOpen] = useState<Open>(startWithHandOver ? "handover" : null);
   const [approval, setApproval] = useState<Pending | null>(null);
   const [shift, setShift] = useState<LocalShift | null | undefined>(undefined);
   const [z, setZ] = useState<ZReport | null>(null);
@@ -60,7 +62,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
   const [lastInvoice, setLastInvoice] = useState<PosInvoice | null>(null);
   const [lastSaleAt, setLastSaleAt] = useState<number | null>(null);
   /** the shift was closed as the hand-over's first step: the hand-over comes back once the Z report is closed */
-  const [handingOver, setHandingOver] = useState(false);
+  const [handingOver, setHandingOver] = useState(startWithHandOver);
   const [info, setInfo] = useState<{ users: LocalUser[]; counters: CashCounter[]; terminal?: PosCommon["terminal"]; company?: PosCommon["company"]; branch?: PosCommon["branch"];
     subscriptionEndsAt?: string | null; rateAt?: string; quick: { id: string; item_id: string; item_unit_id: string | null; label: string | null }[]; customerName: string | null }>({ users: [], counters: [], quick: [], customerName: null });
 
@@ -501,9 +503,12 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut }: {
         if (handingOver) setOpen("handover");
       }} />
       {open === "handover" ? (
-        <HandOverDialog online={status.online} shiftOpen={!!shift} unsent={status.pending} syncing={status.syncing} reviewHref={reviewHref}
+        <HandOverDialog online={status.online} shiftOpen={!!shift} unsent={status.unsent} syncing={status.syncing} reviewHref={reviewHref}
+          held={!!status.held} stuck={status.stuck?.code ?? null} heldCarts={status.heldCarts}
+          shiftsHref={info.company ? `/${info.company.id}/sales/pos-shifts` : null}
           onCloseShift={() => { setHandingOver(true); setOpen("close"); }}
           onUpload={() => terminal.retry()}
+          onRecheck={() => terminal.refresh()}
           onSignOut={onSignOut}
           onClose={() => { setHandingOver(false); setOpen(null); focusScan(); }} />
       ) : null}

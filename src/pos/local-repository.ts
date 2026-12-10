@@ -361,6 +361,20 @@ export async function setSignedIn(db: PosDb, userId: string | null): Promise<voi
   });
 }
 
+/**
+ * The till's sign-out (round 1, I4 / D4): the device forgets whose session it held (so the next page load waits for the server to name the
+ * next account) and the carts parked on it (they are not carried over to another cashier). Returns how many carts were cleared.
+ */
+export async function forgetSignedIn(db: PosDb): Promise<number> {
+  return db.transaction("rw", [db.meta, db.held], async () => {
+    await setMeta(db, "me", null);
+    await db.meta.delete("meMember");
+    const carts = await db.held.count();
+    await db.held.clear();
+    return carts;
+  });
+}
+
 /** The member signed in on the device (the cashier and the uploader), or null when the device does not know it. */
 export async function signedInMember(db: PosDb): Promise<string | null> {
   const me = await getMeta<string | null>(db, "me");

@@ -12,6 +12,7 @@ import { RATE_DIALOG_EVENT } from "@/lib/nav/rate-dialog";
 import type { ShellData } from "@/types/platform";
 import type { RateInfo } from "@/types/accounting";
 import { dropSales } from "@/features/sales/components/sale-stash-drop";
+import { checkTillSession, forgetTillSession } from "@/lib/pos/till-session";
 import { RateWidget } from "@/features/accounting/components/RateWidget";
 import { fmtRate } from "@/features/accounting/components/format-lite";
 import { LocaleToggle } from "./LocaleToggle";
@@ -67,6 +68,9 @@ export function AppShell({
   const { company } = data;
   // the sales kept for a round trip belong to the company open in this tab: another company's are forgotten (review N3 I-1)
   useEffect(() => dropSales(window.sessionStorage, company.id), [company.id]);
+  // the till's offline trust (nav N4b round 1, D3): a marker of another account than the one signed in here is stale
+  const userId = data.userId;
+  useEffect(() => checkTillSession(window.localStorage, userId), [userId]);
   // the fix actions of the pages' messages (nav round N3) read the company and the member's flags from here
   const fixScope = useMemo(() => ({ companyId: company.id, can: data.can, owner: data.role === "owner" }), [company.id, data.can, data.role]);
 
@@ -198,6 +202,7 @@ export function AppShell({
                 if (res?.ok) {
                   // a sale kept for the round trip belongs to this member (review N3 I-1): the next one on this tab never sees it
                   dropSales(window.sessionStorage);
+                  forgetTillSession(window.localStorage);
                   router.replace("/login");
                   router.refresh();
                 }

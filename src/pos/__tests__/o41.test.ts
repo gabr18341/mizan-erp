@@ -132,8 +132,11 @@ describe("O41: a member never uploads or sells on another member's queue", () =>
     const send = vi.fn(async (b: SyncBatch) => ok({ server_time: "2026-12-06T09:00:30Z", results: b.docs.map((d) => ({
       kind: d.kind, seq: d.seq, client_uuid: "x", status: "rejected" as const, issue_id: `i${d.seq}`, error_code: "CASHIER_NOT_UPLOADER" })) }));
     const worker = createSyncWorker({ db, send, uploader: uploaderOf(db), sleep: async () => {} });
-    expect(await worker.run({ allowForeign: true })).toMatchObject({ rejected: 1 }); // the shift open ends its request
-    expect((await db.outbox.toArray()).find((r) => r.kind === "shift")).toMatchObject({ status: "rejected", lastError: "CASHIER_NOT_UPLOADER" });
+    // ruling D5 (round 1): ALL of the other member's documents go, past its refused (held) shift open: every one lands on the board
+    expect(await worker.run({ allowForeign: true })).toMatchObject({ rejected: 2, foreignSent: 2, foreignSkipped: 0 });
+    expect((await db.outbox.orderBy("seq").toArray()).map((r) => [r.kind, r.status, r.lastError])).toEqual([
+      ["shift", "rejected", "CASHIER_NOT_UPLOADER"], ["invoice", "rejected", "CASHIER_NOT_UPLOADER"],
+    ]);
   });
 });
 
@@ -200,3 +203,171 @@ describe("O41: the server closed the device's shift (a supervisor's online close
   });
 });
 
+
+// ---------------------------------------------------------------- N4b round 1
+import { forgetSignedIn, heldBehind } from "../local-repository";
+import { forgetTillSession, rememberTillSession, TILL_SESSION_KEY } from "@/lib/pos/till-session";
+
+function memStore() {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), m };
+}
+function win(online: boolean) {
+  const w = new EventTarget() as EventTarget & { navigator: { onLine: boolean }; document: EventTarget & { visibilityState: string } };
+  w.navigator = { onLine: online };
+  w.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  return w as unknown as Window;
+}
+
+describe("N4b round 1: the supervisor's upload for review (I1, ruling D5)", () => {
+  it("probe I: every other-member document goes past the held shift open; a movement of a shift the server never had stays; nothing is wiped", async () => {
+    const db = await freshDb({}, "u1");
+    const { pos } = await sellAs(db, IDS.cashier, "u1");
+    await pos.cashMovement("out", "100", IDS.expense);
+    await pos.closeShift("4900");
+    await setSignedIn(db, "u2");
+    const calls: string[][] = [];
+    const send = vi.fn(async (b: SyncBatch) => {
+      calls.push(b.docs.map((d) => d.kind));
+      return ok({ server_time: "2026-12-06T09:00:30Z", results: b.docs.map((d) => ({
+        kind: d.kind, seq: d.seq, client_uuid: "x", status: "rejected" as const, issue_id: `i${d.seq}`, error_code: "CASHIER_NOT_UPLOADER" })) });
+    });
+    const worker = createSyncWorker({ db, send, uploader: uploaderOf(db), sleep: async () => {} });
+    const out = await worker.run({ allowForeign: true });
+    expect(out).toMatchObject({ foreignSent: 3, foreignSkipped: 1, rejected: 3 });
+    expect(calls.flat()).toEqual(["shift", "invoice", "shift_close"]);
+    // the drawer movement of a shift the server never had would post on the supervisor (SHIFT_UNKNOWN): it stays for its own cashier
+    const left = await pendingOutbox(db, 50);
+    expect(left.map((r) => r.kind)).toEqual(["cash_movement"]);
+    expect(await db.outbox.count()).toBe(4); // refused documents stay on the device with their answer
+    // a second press sends nothing more and says so
+    expect(await worker.run({ allowForeign: true })).toMatchObject({ foreignSkipped: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("N4b round 1: the hand-over never ends past a held shift document (I2)", () => {
+  it("a refused shift close holds the queue: the step is 'held', never 'sign_out'", async () => {
+    expect(handOverStep({ online: true, shiftOpen: false, unsent: 0, held: true })).toBe("held");
+    expect(handOverStep({ online: false, shiftOpen: false, unsent: 0, held: true })).toBe("offline");
+    const db = await freshDb({}, "u1");
+    const { pos } = await sellAs(db, IDS.cashier, "u1");
+    await pos.closeShift("5000");
+    const close = (await pendingOutbox(db, 50)).find((r) => r.kind === "shift_close")!;
+    await db.outbox.update(close.key, { status: "rejected", lastError: "VALIDATION_FAILED" });
+    expect(await heldBehind(db)).toMatchObject({ kind: "shift_close" });
+  });
+
+  it("the terminal counts a held close as unsent and reports it", async () => {
+    const company = `${IDS.company}-held-${Math.random()}`;
+    const db = openPosDb(company);
+    await saveBootstrap(db, bootstrap(), NOW().toISOString());
+    const { pos } = await sellAs(db, IDS.cashier, "u1");
+    await pos.closeShift("5000");
+    const rows = await pendingOutbox(db, 50);
+    for (const r of rows) await db.outbox.update(r.key, r.kind === "shift_close" ? { status: "rejected" } : { status: "synced", syncedAt: "2026-12-06T09:00:10Z" });
+    db.close();
+    const b = bootstrap();
+    const term = createTerminal({ companyId: company, terminalId: IDS.terminal, send: async (x: SyncBatch) => posted(x), win: win(true),
+      fetchJson: async (url) => ok(url.startsWith("/api/pos/delta") ? { ...b, items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" } : { ...b, me: "u1" }),
+      now: NOW, locks: null, storage: null, session: null });
+    await term.start();
+    await term.retry();
+    expect(term.status()).toMatchObject({ pending: 0, unsent: 1, held: { kind: "shift_close", owner: IDS.cashier } });
+    term.stop();
+  });
+});
+
+describe("N4b round 1: whose account the till trusts (I4, ruling D3)", () => {
+  async function device(company: string) {
+    const db = openPosDb(company);
+    await saveBootstrap(db, bootstrap(), NOW().toISOString());
+    await setSignedIn(db, "u1");
+    db.close();
+  }
+  const open = (company: string, online: boolean, store: ReturnType<typeof memStore>, fetchJson: (u: string) => Promise<ActionResult<unknown>>) =>
+    createTerminal({ companyId: company, terminalId: IDS.terminal, send: async (x: SyncBatch) => posted(x), win: win(online), fetchJson, now: NOW, locks: null, storage: null, session: store });
+  const never = async (): Promise<ActionResult<unknown>> => { throw new TypeError("offline"); };
+
+  it("offline: the cached account only while the marker says its session is still the browser's; else locked", async () => {
+    const c1 = `${IDS.company}-trust1-${Math.random()}`;
+    await device(c1);
+    const store = memStore();
+    rememberTillSession(store, "u1");
+    const t1 = open(c1, false, store, never);
+    await t1.start();
+    expect(t1.status()).toMatchObject({ identity: "cached", me: IDS.cashier });
+    t1.stop();
+    // a sign-in or sign-out happened in the browser since: the marker is gone, the cached account cannot unlock
+    forgetTillSession(store);
+    const t2 = open(c1, false, store, never);
+    await t2.start();
+    expect(t2.status().identity).toBe("unconfirmed");
+    t2.stop();
+    // another account's marker: the same
+    store.setItem(TILL_SESSION_KEY, "u2");
+    const t3 = open(c1, false, store, never);
+    await t3.start();
+    expect(t3.status().identity).toBe("unconfirmed");
+    t3.stop();
+  });
+
+  it("online: unconfirmed until the server names the account; then confirmed and remembered for an offline reload", async () => {
+    const c = `${IDS.company}-trust2-${Math.random()}`;
+    await device(c);
+    const store = memStore();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const b = bootstrap();
+    const t = open(c, true, store, async (url) => {
+      await gate;
+      return ok(url.startsWith("/api/pos/delta") ? { ...b, items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u2" } : { ...b, me: "u2" });
+    });
+    await t.start();
+    expect(t.status().identity).toBe("unconfirmed");
+    release();
+    await vi.waitFor(() => expect(t.status().identity).toBe("confirmed"));
+    expect(t.status().me).toBe(IDS.manager);
+    expect(store.getItem(TILL_SESSION_KEY)).toBe("u2");
+    t.stop();
+  });
+
+  it("online but the server does not answer: the cache is trusted only as offline (the marker)", async () => {
+    const c = `${IDS.company}-trust3-${Math.random()}`;
+    await device(c);
+    const t = open(c, true, memStore(), never);
+    await t.start();
+    await vi.waitFor(() => expect(t.status().identity).toBe("unconfirmed"));
+    t.stop();
+  });
+
+  it("the till's sign-out forgets the account and the parked carts (D4)", async () => {
+    const db = await freshDb({}, "u1");
+    const { pos } = await sellAs(db, IDS.cashier, "u1");
+    await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);
+    await pos.hold();
+    expect(await forgetSignedIn(db)).toBe(1);
+    expect(await signedInMember(db)).toBeNull();
+    expect(await getMeta(db, "meMember")).toBeUndefined();
+    expect(await db.held.count()).toBe(0);
+  });
+});
+
+describe("N4b round 1: a parked cart of another member keeps no approvals (minor 2)", () => {
+  it("the manager's approved discount does not ride into the cashier's sale", async () => {
+    const db = await freshDb({}, "u2");
+    const mgr = createPosClient({ db, cashierMemberId: IDS.manager, now: NOW });
+    await mgr.openShift("0");
+    const l = await mgr.addByBarcode(ITEMS.a.units[0].barcodes[0]);
+    await mgr.applyDiscount(l!.id, "20", { approverMemberId: IDS.owner }); // the manager holds the right: clean, no approval stored
+    await mgr.hold();
+    const h = (await db.held.toArray())[0];
+    expect(h.member).toBe(IDS.manager);
+    // an older build's cart with an approval by the manager, resumed by the cashier: the approval is dropped
+    await db.held.put({ ...h, member: undefined, cart: { ...(h.cart as object), approvals: { discount: { by: IDS.manager, pct: "20", review: true } } } });
+    await setSignedIn(db, "u1");
+    const csh = createPosClient({ db, cashierMemberId: IDS.cashier, now: NOW });
+    await csh.resume(h.id);
+    expect(csh.reviewFlags()).toEqual([]);
+  });
+});

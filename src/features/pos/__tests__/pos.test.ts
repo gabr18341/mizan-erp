@@ -64,7 +64,10 @@ describe("syncPosBatchAction: the ordered docs envelope (E3-C1)", () => {
     expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: { docs: [] } })).toMatchObject({ ok: false, code: "NOT_AUTHENTICATED" });
     session.rpc.mockResolvedValue({ data: { results: [], server_time: "t" }, error: null, status: 200 });
     const batch = { docs: [doc(1, "shift"), doc(2), doc(5, "shift_close")] };
-    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch })).toEqual({ ok: true, data: { results: [], server_time: "t" }, warnings: [] });
+    // N4b round 1 (C1): documents travel only with the user they are meant for, the session's
+    const U = "00000000-0000-4000-8000-0000000000e9";
+    session.getClaims.mockResolvedValue({ data: { claims: { sub: U } }, error: null });
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch, uploaderUserId: U })).toEqual({ ok: true, data: { results: [], server_time: "t" }, warnings: [] });
     expect(session.rpc).toHaveBeenCalledWith("pos_sync", { p_company_id: C, p_terminal_id: T, p_batch: batch });
   });
 });
@@ -79,6 +82,18 @@ describe("syncPosBatchAction: the uploader named by the device (O41, nav N4b)", 
     expect(session.rpc).not.toHaveBeenCalled();
     session.rpc.mockResolvedValue({ data: { results: [], server_time: "t" }, error: null, status: 200 });
     expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: { docs: [] }, uploaderUserId: U2 })).toMatchObject({ ok: true });
+  });
+});
+
+describe("syncPosBatchAction: a batch with documents names its uploader (N4b round 1, C1)", () => {
+  it("refuses documents without uploaderUserId before the session and the RPC; the empty probe may omit it", async () => {
+    session.getClaims.mockResolvedValue({ data: { claims: { sub: "00000000-0000-4000-8000-0000000000e1" } }, error: null });
+    const r = await syncPosBatchAction({ companyId: C, terminalId: T, batch: { docs: [{ kind: "invoice", seq: 1, payload: { client_uuid: "x" } }] } as never });
+    expect(r).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(JSON.stringify(r)).toContain("uploaderUserId");
+    expect(session.rpc).not.toHaveBeenCalled();
+    session.rpc.mockResolvedValue({ data: { results: [], server_time: "t" }, error: null, status: 200 });
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: { docs: [] } })).toMatchObject({ ok: true });
   });
 });
 
@@ -100,8 +115,10 @@ describe("the envelope's cap is the protocol's", () => {
       return batch as never;
     };
     session.getClaims.mockResolvedValue({ data: null, error: null }); // a batch that passes the schema stops at the session
-    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: sized(SYNC_MAX_BYTES + 1) })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
-    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: sized(SYNC_MAX_BYTES) })).toMatchObject({ ok: false, code: "NOT_AUTHENTICATED" });
+    // a batch with documents names its uploader (N4b round 1, C1)
+    const U = "00000000-0000-4000-8000-0000000000e9";
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: sized(SYNC_MAX_BYTES + 1), uploaderUserId: U })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(await syncPosBatchAction({ companyId: C, terminalId: T, batch: sized(SYNC_MAX_BYTES), uploaderUserId: U })).toMatchObject({ ok: false, code: "NOT_AUTHENTICATED" });
     // two documents: the comma between them counts, as on the device
     const two = { docs: [{ kind: "shift", seq: 1, payload: { a: "b".repeat(1000) } }, { kind: "invoice", seq: 2, payload: { a: "c".repeat(1000) } }] };
     expect(syncBatchBytes(two.docs)).toBe(JSON.stringify(two.docs).length - 2);
@@ -111,7 +128,7 @@ describe("the envelope's cap is the protocol's", () => {
   it("whatever the device cuts with takeBatch passes the action's cap (Arabic text counts its UTF-8 bytes)", async () => {
     const { SYNC_MAX_BYTES, SYNC_MAX_DOCS, buildSyncBatch, syncBatchBytes, takeBatch } = await import("@/pos/protocol");
     session.getClaims.mockResolvedValue({ data: null, error: null }); // past the schema = stopped at the session
-    const send = async (batch: unknown) => (await syncPosBatchAction({ companyId: C, terminalId: T, batch: batch as never })) as { code?: string };
+    const send = async (batch: unknown) => (await syncPosBatchAction({ companyId: C, terminalId: T, batch: batch as never, uploaderUserId: "00000000-0000-4000-8000-0000000000e9" })) as { code?: string };
     const rows = Array.from({ length: SYNC_MAX_DOCS }, (_, i) => ({
       key: `k${i}`, kind: "invoice" as const, seq: i + 1, doc: { client_uuid: `u${i}`, note: "أرز النيل ".repeat(1500 + 97 * i) } as never,
     }));
