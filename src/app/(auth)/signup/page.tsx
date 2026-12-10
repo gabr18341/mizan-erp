@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { AuthLoader } from "@/components/Loaders";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -12,7 +13,7 @@ import { safeNext } from "@/lib/actions/safe-next";
 
 export default function SignupPage({ searchParams }: PageProps<"/signup">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AuthLoader />}>
       <Signup searchParams={searchParams} />
     </Suspense>
   );
@@ -26,7 +27,10 @@ async function Signup({ searchParams }: { searchParams: Promise<Record<string, s
   return (
     <Card>
       <div className="mz-stack">
-        <h1 className="mz-h-page">{t("title")}</h1>
+        <div className="mz-auth__title">
+          <h1 className="mz-h-page">{t("title")}</h1>
+          <p className="mz-meta">{t("lead")}</p>
+        </div>
         {signupOpen ? (
           <SignupForm next={next} />
         ) : (
@@ -37,9 +41,9 @@ async function Signup({ searchParams }: { searchParams: Promise<Record<string, s
             </Button>
           </>
         )}
-        <p className="mz-meta">
+        <p className="mz-auth__switch">
           {t("hasAccount")}{" "}
-          <Link className="mz-link" href={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`}>
+          <Link className="mz-link mz-link--tap" href={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`}>
             {t("toLogin")}
           </Link>
         </p>

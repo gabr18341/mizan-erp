@@ -1,5 +1,6 @@
 "use client";
 
+import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
@@ -195,6 +196,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
 
   return (
     <Stack>
+      <LeaveGuard when={unsaved > 0 && !pending && !done} messages={ui.leave} />
       {done ? <Alert tone="success">{done.text}</Alert> : null}
       {done ? <DocWarnings data={done.data} warnings={done.warnings} /> : null}
       {savedNote && !done ? <Alert tone="success">{savedNote}</Alert> : null}

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import vectors from "../scale-vectors.json";
-import { DEFAULT_SCALE_CONFIG, parseScaleBarcode, type ScaleConfig } from "../scale-barcode";
+import { DEFAULT_SCALE_CONFIG, parseScaleBarcode, scaleConfigFromSettings, type ScaleConfig } from "../scale-barcode";
 
 type Case = {
   name: string;
@@ -38,5 +38,31 @@ describe("scale barcode shared vectors", () => {
     const m = sql.match(/\$vec\$\s*([\s\S]*?)\s*\$vec\$/);
     expect(m).not.toBeNull();
     expect(JSON.parse(m![1])).toEqual(vectors);
+  });
+});
+
+// E3-I3: the device reads the STORED setting (snake_case, TRD 03) as scale_barcode_parse does; every vector, its config written as
+// the company stores it, gives the same answer through scaleConfigFromSettings.
+describe("scale barcode vectors through the stored snake_case setting", () => {
+  const stored = (c: ScaleConfig) => ({ prefixes: c.prefixes, item_code_length: c.itemCodeLength, value_kind: c.valueKind, decimals: c.decimals });
+  for (const c of cases) {
+    it(`stored: ${c.name}`, () => {
+      const cfg = scaleConfigFromSettings(c.config ? stored(c.config) : undefined);
+      expect(cfg === null ? null : parseScaleBarcode(c.barcode, cfg)).toEqual(c.expected);
+    });
+  }
+
+  it("defaults and refusals of scale_barcode_parse", () => {
+    expect(scaleConfigFromSettings(null)).toEqual(DEFAULT_SCALE_CONFIG);
+    expect(scaleConfigFromSettings({ value_kind: "price" })).toEqual({ ...DEFAULT_SCALE_CONFIG, valueKind: "price", decimals: 2 });
+    expect(scaleConfigFromSettings({ item_code_length: 6 })).toEqual({ ...DEFAULT_SCALE_CONFIG, itemCodeLength: 6 });
+    // the camelCase keys of the device type are not the stored setting: ignored, as the server ignores them
+    expect(scaleConfigFromSettings({ itemCodeLength: 6, valueKind: "price" })).toEqual(DEFAULT_SCALE_CONFIG);
+    expect(scaleConfigFromSettings({ item_code_length: "5" })).toBeNull();
+    expect(scaleConfigFromSettings({ item_code_length: 5.5 })).toBeNull();
+    expect(scaleConfigFromSettings({ decimals: null })).toBeNull();
+    expect(scaleConfigFromSettings({ prefixes: [] })).toBeNull();
+    expect(scaleConfigFromSettings({ value_kind: "volume" })).toBeNull();
+    expect(scaleConfigFromSettings({ decimals: 6 })).toBeNull();
   });
 });

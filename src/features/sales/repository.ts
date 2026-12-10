@@ -1,0 +1,335 @@
+import "server-only";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { createServerClient } from "@/lib/supabase/server";
+import { todayIso } from "@/lib/date/dates";
+import { fail, ok, toActionError } from "@/lib/actions/result";
+import type { ActionResult, Warning } from "@/lib/actions/result";
+import type { Database, Json } from "@/types/database";
+import type { CashBoxRef, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
+
+type Db = SupabaseClient<Database>;
+type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
+
+/** One sales RPC with the user's session client (RLS and the RPC's own authorization apply). Payload warnings become ActionResult warnings. */
+async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Json>> {
+  const db = await createServerClient();
+  const { data, error, status } = await run(db);
+  if (error) {
+    const mapped = toActionError({ ...error, status });
+    // Never log arguments or details: they hold amounts, customers and phone numbers.
+    if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
+    return fail(mapped.code, mapped.detail);
+  }
+  const raw = (data as { warnings?: unknown } | null)?.warnings;
+  const warnings: Warning[] = Array.isArray(raw)
+    ? raw.filter((w): w is { code: string } => !!w && typeof (w as { code?: unknown }).code === "string").map((w) => ({ code: w.code, detail: w }))
+    : [];
+  return ok(data ?? null, warnings);
+}
+
+function readFailed(what: string, error: { code?: string }): never {
+  console.error("read failed", { what, code: error.code });
+  throw new Error(`read failed: ${what}`);
+}
+
+const PAYMENT_BUCKET = "payment-attachments";
+
+/**
+ * What is still owed on each invoice, from public.sales_invoice_open (the client read path of the open amount, E4-C2): balance_due minus the
+ * posted receipts' allocations. allocated / open are null when the reader may not read the allocations: the screen then shows no figure.
+ */
+async function openAmounts(db: Db, companyId: string, ids: string[]): Promise<Map<string, { open: string | null; allocated: string | null }>> {
+  const out = new Map<string, { open: string | null; allocated: string | null }>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await db.from("sales_invoice_open").select("invoice_id,open_amount,allocated").eq("company_id", companyId).in("invoice_id", ids.slice(i, i + 200));
+    if (error) readFailed("open amounts", error);
+    for (const r of data ?? []) out.set(r.invoice_id, { open: r.open_amount === null ? null : String(r.open_amount), allocated: r.allocated === null ? null : String(r.allocated) });
+  }
+  return out;
+}
+
+/** The company's time zone (its calendar day for dates without one). */
+async function companyZone(db: Db, companyId: string): Promise<string> {
+  const { data } = await db.from("companies").select("timezone").eq("id", companyId).maybeSingle();
+  return data?.timezone ?? "Africa/Khartoum";
+}
+
+/** Members by user id, shown by e-mail (the role is not needed here): who made a draft. */
+async function memberNames(db: Db, companyId: string): Promise<Map<string, string>> {
+  const { data, error } = await db.from("company_members").select("user_id,invited_email").eq("company_id", companyId);
+  if (error) readFailed("company_members", error);
+  return new Map((data ?? []).filter((m) => m.user_id).map((m) => [m.user_id as string, m.invited_email ?? ""]));
+}
+
+/** The batches each line of a posted invoice left from (a return of a line sold from several batches asks which, M-2). Quantities only. */
+async function lineBatches(db: Db, companyId: string, invoiceId: string): Promise<Map<string, InvoiceLineBatch[]>> {
+  const { data, error } = await db.from("sales_invoice_line_batches").select("line_id,batch_id,base_qty,batches(batch_no,expiry_date)")
+    .eq("company_id", companyId).eq("invoice_id", invoiceId);
+  if (error) readFailed("invoice batches", error);
+  const out = new Map<string, InvoiceLineBatch[]>();
+  for (const r of data ?? []) {
+    const b = r.batches as { batch_no: string | null; expiry_date: string | null } | null;
+    const list = out.get(r.line_id) ?? [];
+    list.push({ batchId: r.batch_id, baseQty: String(r.base_qty), batchNo: b?.batch_no ?? null, expiry: b?.expiry_date ?? null });
+    out.set(r.line_id, list);
+  }
+  // the server's own order: earlier expiry first, then batch number
+  for (const list of out.values()) list.sort((a, b) => (a.expiry ?? "\uffff").localeCompare(b.expiry ?? "\uffff") || (a.batchNo ?? "").localeCompare(b.batchNo ?? ""));
+  return out;
+}
+
+export const salesRepo = {
+  async currentUserId(): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.auth.getClaims();
+    return error || !data?.claims.sub ? null : data.claims.sub;
+  },
+
+  // ------------------------------------------------------------ reports
+  dashboard: (companyId: string, filters: Json = {}) =>
+    call((db) => db.rpc("report_owner_dashboard", { p_company_id: companyId, p_filters: filters })),
+  salesSummary: (companyId: string, filters: Json) =>
+    call((db) => db.rpc("report_sales_summary", { p_company_id: companyId, p_filters: filters })),
+  itemProfitability: (companyId: string, filters: Json) =>
+    call((db) => db.rpc("report_item_profitability", { p_company_id: companyId, p_filters: filters })),
+  arAging: (companyId: string, filters: Json = {}) =>
+    call((db) => db.rpc("report_ar_aging", { p_company_id: companyId, p_filters: filters })),
+  statement: (companyId: string, customerId: string, from: string | null, to: string | null) =>
+    call((db) => db.rpc("customer_statement", { p_company_id: companyId, p_customer_id: customerId, p_from: from ?? undefined, p_to: to ?? undefined })),
+
+  // ------------------------------------------------------------ documents
+  saveInvoiceDraft: (companyId: string, payload: Json) =>
+    call((db) => db.rpc("sales_invoice_save_draft", { p_company_id: companyId, p_invoice: payload })),
+  postInvoice: (companyId: string, invoiceId: string, approval: Json | null) =>
+    call((db) => db.rpc("sales_invoice_post", { p_company_id: companyId, p_invoice_id: invoiceId, p_approval: approval ?? undefined })),
+  postReturn: (companyId: string, payload: Json) =>
+    call((db) => db.rpc("sales_return_post", { p_company_id: companyId, p_return: payload })),
+  postReceipt: (companyId: string, payload: Json) =>
+    call((db) => db.rpc("customer_receipt_post", { p_company_id: companyId, p_receipt: payload })),
+  cancelInvoice: (companyId: string, invoiceId: string) =>
+    call((db) => db.rpc("sales_invoice_cancel", { p_company_id: companyId, p_invoice_id: invoiceId, p_reason: "" })),
+  /** A token bound to one sales invoice (TRD 03 §2.3). A wrong PIN is an ok answer {ok:false, code:'INVALID_APPROVER', locked_until?}. */
+  approvalRequest: (companyId: string, approverMemberId: string, pin: string, permission: string, context: Json) =>
+    call((db) => db.rpc("approval_request_v2", { p_company_id: companyId, p_approver_member_id: approverMemberId, p_pin: pin, p_permission: permission, p_context: context })),
+  shareLink: (companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string) =>
+    call((db) => db.rpc("share_link_create", { p_company_id: companyId, p_doc_type: docType, p_doc_id: docId })),
+
+  /** Stores a Bankak receipt image under the company's folder; the storage policy checks the permission. Returns the path. */
+  async uploadPaymentAttachment(companyId: string, file: File): Promise<ActionResult<{ path: string }>> {
+    const db = await createServerClient();
+    const ext = file.type === "application/pdf" ? "pdf" : file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+    const path = `${companyId}/${crypto.randomUUID()}.${ext}`;
+    const { error } = await db.storage.from(PAYMENT_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+    if (error) {
+      console.error("upload failed", { what: "payment attachment" });
+      return fail("INSUFFICIENT_PERMISSION");
+    }
+    return ok({ path });
+  },
+
+  // ------------------------------------------------------------ reads (RLS decides what is visible)
+  async customers(companyId: string): Promise<CustomerRow[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("customers")
+      .select("id,code,name,phone,currency,is_cash_customer,price_list_id")
+      .eq("company_id", companyId).eq("is_active", true).order("is_cash_customer", { ascending: false }).order("name").limit(2000);
+    if (error) readFailed("customers", error);
+    return (data ?? []).map((c) => ({ id: c.id, code: c.code, name: c.name, phone: c.phone, currency: c.currency as CustomerRow["currency"],
+      isCash: c.is_cash_customer, priceListId: c.price_list_id }));
+  },
+
+  async customer(companyId: string, id: string): Promise<CustomerRow | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("customers")
+      .select("id,code,name,phone,currency,is_cash_customer,price_list_id").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("customer", error);
+    return data ? { id: data.id, code: data.code, name: data.name, phone: data.phone, currency: data.currency as CustomerRow["currency"],
+      isCash: data.is_cash_customer, priceListId: data.price_list_id } : null;
+  },
+
+  async warehouses(companyId: string): Promise<WarehouseRef[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("warehouses").select("id,code,name_ar,branch_id,is_active,kind,is_default_sales")
+      .eq("company_id", companyId).eq("is_active", true).order("code");
+    if (error) readFailed("warehouses", error);
+    return (data ?? []).filter((w) => w.kind !== "transit" && w.branch_id)
+      .map((w) => ({ id: w.id, code: w.code, name: w.name_ar, branchId: w.branch_id as string, ...(w.is_default_sales ? { isDefaultSales: true } : {}) }));
+  },
+
+  /**
+   * The USD rate a sale of TODAY is posted at (private.current_rate at the post instant: the latest rate in force now, the same order as the
+   * server), or null when the company has none. Readable by every member (RLS).
+   */
+  async usdRate(companyId: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("exchange_rates").select("rate")
+      .eq("company_id", companyId).eq("currency", "USD").lte("effective_at", new Date().toISOString())
+      .order("effective_at", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+    if (error) readFailed("exchange rate", error);
+    return data ? String(data.rate) : null;
+  },
+
+  /** companies.settings.price_rounding_step when it is a JSON number (the server ignores any other shape); null = to the cent. */
+  async priceStep(companyId: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("settings").eq("id", companyId).maybeSingle();
+    if (error) readFailed("company settings", error);
+    const v = (data?.settings as { price_rounding_step?: unknown } | null)?.price_rounding_step;
+    return typeof v === "number" ? String(v) : null;
+  },
+
+  /** Who posted an invoice and its status (a draft another user posted or cancelled meanwhile is not this user's success, R1-I-1). */
+  async invoiceState(companyId: string, id: string): Promise<{ status: string; number: string | null; postedBy: string | null } | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("sales_invoices").select("status,number,posted_by").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("invoice state", error);
+    return data ? { status: data.status, number: data.number, postedBy: data.posted_by } : null;
+  },
+
+  /** A draft invoice to continue in the form (I-2): its header, lines (with what the form shows of each item) and its draft payments. */
+  async draft(companyId: string, id: string): Promise<SaleDraft | null> {
+    const db = await createServerClient();
+    const [inv, lines] = await Promise.all([
+      db.from("sales_invoices").select("id,status,warehouse_id,customer_id,invoice_discount,notes,draft_payments,created_by")
+        .eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("sales_invoice_lines").select("line_no,item_id,item_unit_id,qty,unit_price,tax_id,items(code,name_ar),item_units(units(name_ar))")
+        .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+    ]);
+    if (inv.error) readFailed("draft", inv.error);
+    if (lines.error) readFailed("draft lines", lines.error);
+    const d = inv.data;
+    if (!d || d.status !== "draft") return null;
+    const pays = Array.isArray(d.draft_payments) ? (d.draft_payments as Record<string, unknown>[]) : [];
+    return {
+      id: d.id, createdBy: d.created_by, warehouseId: d.warehouse_id, customerId: d.customer_id, discount: String(d.invoice_discount ?? 0), notes: d.notes ?? "",
+      lines: (lines.data ?? []).map((l) => {
+        const item = l.items as { code: string; name_ar: string } | null;
+        const unit = (l.item_units as { units: { name_ar: string } | null } | null)?.units;
+        return { itemId: l.item_id, itemUnitId: l.item_unit_id, qty: String(l.qty), price: String(l.unit_price), taxId: l.tax_id,
+          code: item?.code ?? "", name: item?.name_ar ?? "", unitName: unit?.name_ar ?? "" };
+      }),
+      payments: pays.filter((p) => typeof p.method === "string").map((p) => ({
+        method: p.method as PaymentMethod, amount: String(p.amount ?? ""), cashAccountId: typeof p.cash_account_id === "string" ? p.cash_account_id : "",
+        reference: typeof p.reference === "string" ? p.reference : "", attachmentPath: typeof p.attachment_path === "string" ? p.attachment_path : null,
+      })),
+    };
+  },
+
+  /** The company's taxes as the sale form computes them (the line's tax is the item's, S22). Readable by every member. */
+  async taxes(companyId: string): Promise<SaleTax[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("taxes").select("id,rate,is_inclusive,is_active").eq("company_id", companyId);
+    if (error) readFailed("taxes", error);
+    return (data ?? []).map((t) => ({ id: t.id, rate: String(t.rate), inclusive: t.is_inclusive, active: t.is_active }));
+  },
+
+  /** The price lists, to know which one prices a customer (S21: his own while active, else the default). */
+  async priceLists(companyId: string): Promise<SalePriceList[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("price_lists").select("id,is_default,is_active").eq("company_id", companyId);
+    if (error) readFailed("price lists", error);
+    return (data ?? []).map((l) => ({ id: l.id, isDefault: l.is_default, isActive: l.is_active }));
+  },
+
+  /**
+   * Who may be asked to approve on `branchId`: active members other than the caller whose role grants `permission` by default and who
+   * cover the branch. A hint (company overrides are not readable by every member): the RPC decides.
+   */
+  async approvers(companyId: string, branchId: string, permission: string): Promise<SaleApprover[]> {
+    const db = await createServerClient();
+    const me = await salesRepo.currentUserId();
+    const roles = await db.from("role_permissions").select("role_code").eq("permission", permission);
+    if (roles.error) readFailed("role_permissions", roles.error);
+    const codes = (roles.data ?? []).map((r) => r.role_code);
+    if (codes.length === 0) return [];
+    const [members, links] = await Promise.all([
+      db.from("company_members").select("id,user_id,invited_email,role,all_branches").eq("company_id", companyId).eq("status", "active").in("role", codes),
+      db.from("member_branches").select("member_id,branch_id").eq("company_id", companyId).eq("branch_id", branchId),
+    ]);
+    if (members.error) readFailed("company_members", members.error);
+    if (links.error) readFailed("member_branches", links.error);
+    const covered = new Set((links.data ?? []).map((l) => l.member_id));
+    return (members.data ?? []).filter((m) => m.user_id && m.user_id !== me && (m.all_branches || covered.has(m.id)))
+      .map((m) => ({ memberId: m.id, email: m.invited_email, role: m.role }));
+  },
+
+  async cashBoxes(companyId: string): Promise<CashBoxRef[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("cash_accounts").select("id,name,kind,currency,branch_id")
+      .eq("company_id", companyId).eq("is_active", true).order("name");
+    if (error) readFailed("cash boxes", error);
+    return (data ?? []).map((b) => ({ id: b.id, name: b.name, kind: b.kind as CashBoxRef["kind"], currency: b.currency as CashBoxRef["currency"], branchId: b.branch_id }));
+  },
+
+  async invoices(companyId: string, opts: { status?: string; customerId?: string; limit?: number } = {}): Promise<InvoiceListRow[]> {
+    const db = await createServerClient();
+    let q = db.from("sales_invoices")
+      .select("id,number,invoice_date,status,customer_id,currency,total,origin,posted_at,created_at,created_by,customers(name)")
+      .eq("company_id", companyId);
+    // drafts only on their own tab (I-2: a draft a refused sale left is listed there, to continue or cancel), newest first (R1-m-4)
+    const drafts = opts.status === "draft";
+    q = opts.status ? q.eq("status", opts.status) : q.neq("status", "draft");
+    q = drafts ? q.order("created_at", { ascending: false }) : q.order("posted_at", { ascending: false, nullsFirst: false });
+    if (opts.customerId) q = q.eq("customer_id", opts.customerId);
+    const { data, error } = await q.limit(opts.limit ?? 100);
+    if (error) readFailed("invoices", error);
+    // a draft has no invoice date: its creation day in the COMPANY's zone (R1-m-5), and who made it (R1-I-1)
+    const [zone, people] = drafts ? await Promise.all([companyZone(db, companyId), memberNames(db, companyId)]) : ["Africa/Khartoum", new Map<string, string>()];
+    const open = await openAmounts(db, companyId, (data ?? []).map((i) => i.id));
+    return (data ?? []).map((i) => ({
+      id: i.id, number: i.number, date: i.invoice_date ?? (i.status === "draft" ? todayIso(zone, new Date(i.created_at)) : null),
+      ...(drafts ? { createdBy: i.created_by, creatorName: i.created_by ? people.get(i.created_by) ?? null : null } : {}), status: i.status as InvoiceListRow["status"], customerId: i.customer_id,
+      customerName: (i.customers as { name: string } | null)?.name ?? "", currency: i.currency as InvoiceListRow["currency"],
+      total: String(i.total), openAmount: open.get(i.id)?.open ?? null, origin: i.origin as InvoiceListRow["origin"],
+    }));
+  },
+
+  async invoice(companyId: string, id: string): Promise<InvoiceDetail | null> {
+    const db = await createServerClient();
+    const [inv, lines, pays] = await Promise.all([
+      db.from("sales_invoices")
+        .select("id,number,invoice_date,due_date,status,branch_id,warehouse_id,customer_id,currency,total,paid_amount,balance_due,origin,notes,customers(name,phone)")
+        .eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("sales_invoice_lines").select("id,line_no,qty,factor,unit_price,line_total,item_id,items(name_ar,track_batches)")
+        .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      db.from("document_payments").select("line_no,method,currency,amount,reference,attachment_path")
+        .eq("company_id", companyId).eq("document_type", "sales_invoice").eq("document_id", id).order("line_no"),
+    ]);
+    if (inv.error) readFailed("invoice", inv.error);
+    if (lines.error) readFailed("invoice lines", lines.error);
+    if (pays.error) readFailed("invoice payments", pays.error);
+    const i = inv.data;
+    if (!i) return null;
+    const [open, batches] = await Promise.all([openAmounts(db, companyId, [i.id]), lineBatches(db, companyId, i.id)]);
+    const o = open.get(i.id);
+    const cust = i.customers as { name: string; phone: string | null } | null;
+    return {
+      id: i.id, number: i.number, date: i.invoice_date, dueDate: i.due_date, status: i.status as InvoiceDetail["status"], branchId: i.branch_id,
+      customerId: i.customer_id, customerName: cust?.name ?? "", customerPhone: cust?.phone ?? null, currency: i.currency as InvoiceDetail["currency"],
+      warehouseId: i.warehouse_id, total: String(i.total), paidAmount: String(i.paid_amount), balanceDue: String(i.balance_due),
+      allocated: o?.allocated ?? null, openAmount: o?.open ?? null, origin: i.origin as InvoiceDetail["origin"], notes: i.notes,
+      lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
+        qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total), factor: String(l.factor),
+        batches: batches.get(l.id) ?? [] })),
+      payments: (pays.data ?? []).map((p) => ({ method: p.method as PaymentMethod, currency: p.currency as InvoiceDetail["currency"], amount: String(p.amount),
+        reference: p.reference, hasAttachment: !!p.attachment_path })),
+    };
+  },
+
+  /**
+   * The oldest posted invoice of the customer with something still owed on it (a reminder links to it). The open amount is the one client
+   * read path, public.sales_invoice_open (balance_due minus the posted receipts' allocations), never the frozen balance_due. A reader who
+   * cannot read the allocations gets null open amounts there: no invoice is linked rather than a settled one.
+   */
+  async oldestOpenInvoice(companyId: string, customerId: string): Promise<{ id: string; number: string } | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("sales_invoice_open").select("invoice_id,number")
+      .eq("company_id", companyId).eq("customer_id", customerId).eq("status", "posted").gt("open_amount", 0)
+      .order("invoice_date").order("number").limit(1);
+    if (error) readFailed("open invoice", error);
+    const row = data?.[0];
+    return row?.number ? { id: row.invoice_id, number: row.number } : null;
+  },
+};
+
+export type SalesRepo = typeof salesRepo;

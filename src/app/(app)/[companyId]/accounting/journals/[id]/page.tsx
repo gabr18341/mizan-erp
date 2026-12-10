@@ -12,10 +12,11 @@ import { fmtDate } from "@/features/accounting/components/format-lite";
 import { ReverseJournal } from "@/features/accounting/components/ReverseJournal";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function JournalPage({ params, searchParams }: PageProps<"/[companyId]/accounting/journals/[id]">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="detail" />}>
       <Journal params={params} searchParams={searchParams} />
     </Suspense>
   );

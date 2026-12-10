@@ -1,0 +1,172 @@
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+
+// Sales against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 9:
+// the owner's phone shows the three numbers first; a credit invoice lands in «الديون» and its WhatsApp reminder carries the link;
+// that link opened without a session shows the invoice and nothing else; a double click on «اعتمد البيع» makes one invoice.
+const PASSWORD = "E2e-pass-" + Date.now();
+const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+const E2E_EMAIL = process.env.E2E_EMAIL ?? "e2e@mizan.test";
+const testEmail = (tag: string) => {
+  const [local, domain] = E2E_EMAIL.split("@");
+  return `${local}+e2e-${tag}${stamp()}@${domain}`;
+};
+
+let skipReason: string | null = "BLOCKER: Supabase was not probed";
+test.beforeAll(async () => {
+  skipReason = dbSkipReason(await probeSupabase());
+});
+
+const must = <T,>(r: { data: T; error: { message: string } | null }, what: string): T => {
+  if (r.error) throw new Error(`${what}: ${r.error.message}`);
+  return r.data;
+};
+
+type World = { companyId: string; owner: SupabaseClient; itemCode: string; customer: { id: string; code: string; name: string } };
+
+/** An owner with a company, an item sold at 5,000 with 100 in stock, and a credit customer with a Sudanese phone. */
+async function world(page: Page): Promise<World> {
+  const email = testEmail("sales-owner");
+  await page.goto("/signup");
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("كلمة المرور").fill(PASSWORD);
+  await page.getByRole("button", { name: "أنشئ الحساب" }).click();
+  await page.waitForURL("**/onboarding", { timeout: 20_000 });
+  await page.getByLabel("اسم الشركة").fill("بقالة النيل");
+  await page.getByLabel("اسم الفرع").fill("الفرع الرئيسي");
+  await page.getByRole("button", { name: "التالي" }).click();
+  await page.getByRole("button", { name: "أنشئ الشركة" }).click();
+  await expect(page).toHaveURL(/\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  const companyId = page.url().split("/").pop()!;
+  const owner = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "", { auth: { persistSession: false } });
+  const signed = await owner.auth.signInWithPassword({ email, password: PASSWORD });
+  if (signed.error) throw new Error(`fixture sign-in: ${signed.error.message}`);
+  const wh = must(await owner.from("warehouses").select("code").eq("company_id", companyId).eq("kind", "normal").single(), "warehouse") as { code: string };
+  const unit = must(await owner.from("units").select("id").eq("company_id", companyId).eq("name_ar", "حبة").single(), "unit") as { id: string };
+  const list = must(await owner.from("price_lists").select("id").eq("company_id", companyId).eq("is_default", true).single(), "price list") as { id: string };
+  const itemCode = `RIC${stamp().slice(-6)}`;
+  must(await owner.rpc("item_upsert", { p_company_id: companyId, p_item: {
+    code: itemCode, name_ar: "أرز النيل 1 كيلو", kind: "stock", base_unit_id: unit.id, price_currency: "SDG", track_batches: false, is_weighed: false,
+    units: [{ unit_id: unit.id, factor: 1 }], prices: [{ price_list_id: list.id, unit_id: unit.id, price: 5000 }],
+  } }), "item_upsert");
+  must(await owner.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: [{ warehouse_code: wh.code, item_code: itemCode, unit: "حبة", qty: "100", unit_cost: "3000" }] }), "opening");
+  const upserted = must(await owner.rpc("customer_upsert", { p_company_id: companyId, p_customer: {
+    name: "محمد أحمد", phone: "0912345678", currency: "SDG", credit_limit: 1000000, payment_terms_days: 30,
+  } }), "customer_upsert") as { id: string };
+  const customer = must(await owner.from("customers").select("id,code,name").eq("id", upserted.id).single(), "customer") as { id: string; code: string; name: string };
+  return { companyId, owner, itemCode, customer };
+}
+
+/** Fills a sale of 2 of the item to the customer, all on credit, up to (not including) «اعتمد البيع». */
+async function fillCreditSale(page: Page, w: World) {
+  await page.goto(`/${w.companyId}/sales/new`);
+  await page.getByRole("combobox", { name: "العميل" }).selectOption(w.customer.id);
+  const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
+  await expect(picker).toBeEnabled();
+  await picker.fill(w.itemCode);
+  await picker.press("Enter");
+  const qty = page.getByLabel("الكمية أرز النيل 1 كيلو", { exact: true });
+  await expect(qty).toHaveCount(1);
+  await qty.fill("2");
+  await expect(page.getByTestId("sale-total")).toContainText("10,000");
+  await page.getByRole("combobox", { name: "طريقة الدفع" }).selectOption("credit");
+  await expect(page.getByTestId("sale-remaining")).toHaveText("المدفوع يساوي الإجمالي");
+}
+
+test.describe("sales", () => {
+  test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
+
+  test("the owner's phone shows the three numbers first", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const w = await world(page);
+    await page.goto(`/${w.companyId}`);
+    const kpis = page.locator("output[data-testid^='kpi-']");
+    await expect(kpis.first()).toBeVisible();
+    const ids = await kpis.evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
+    expect(ids.slice(0, 3)).toEqual(["kpi-sales-today", "kpi-debts", "kpi-low-stock"]);
+    for (const id of ids.slice(0, 3)) await expect(page.getByTestId(id!)).toBeInViewport();
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(width).toBeLessThanOrEqual(390);
+  });
+
+  test("a taxed item sold to a customer with his own price list posts at the server's total (E4-C1)", async ({ page }) => {
+    const w = await world(page);
+    const unit = must(await w.owner.from("units").select("id").eq("company_id", w.companyId).eq("name_ar", "حبة").single(), "unit") as { id: string };
+    const list = must(await w.owner.from("price_lists").select("id").eq("company_id", w.companyId).eq("is_default", true).single(), "price list") as { id: string };
+    const wh = must(await w.owner.from("warehouses").select("code").eq("company_id", w.companyId).eq("kind", "normal").single(), "warehouse") as { code: string };
+    const tax = must(await w.owner.rpc("tax_upsert", { p_company_id: w.companyId, p_tax: { name_ar: "ضريبة 15", rate: 15, is_inclusive: false } }), "tax_upsert") as { id: string };
+    // a list of this customer's own: onboarding already gives every company «جملة», and a list's name is unique in its company
+    // (price_lists unique (company_id, name_ar) → DUPLICATE), so the fixture's list carries a stamp of its own
+    const wholesale = must(await w.owner.rpc("price_list_upsert", { p_company_id: w.companyId, p_price_list: { name_ar: `جملة العميل ${stamp().slice(-6)}` } }), "price_list_upsert") as { id: string };
+    const code = `TAX${stamp().slice(-6)}`;
+    must(await w.owner.rpc("item_upsert", { p_company_id: w.companyId, p_item: {
+      code, name_ar: "زيت السمسم", kind: "stock", base_unit_id: unit.id, price_currency: "SDG", track_batches: false, is_weighed: false, tax_id: tax.id,
+      units: [{ unit_id: unit.id, factor: 1 }],
+      prices: [{ price_list_id: list.id, unit_id: unit.id, price: 5000 }, { price_list_id: wholesale.id, unit_id: unit.id, price: 4000 }],
+    } }), "item_upsert");
+    must(await w.owner.rpc("opening_stock_apply", { p_company_id: w.companyId, p_rows: [{ warehouse_code: wh.code, item_code: code, unit: "حبة", qty: "10", unit_cost: "2000" }] }), "opening");
+    must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { id: w.customer.id, price_list_id: wholesale.id } }), "customer list");
+
+    await page.goto(`/${w.companyId}/sales/new`);
+    const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
+    await expect(picker).toBeEnabled();
+    await picker.fill(code);
+    await picker.press("Enter");
+    // the cash customer: the default list (5,000) + 15% = 5,750
+    await expect(page.getByTestId("sale-total")).toContainText("5,750");
+    // the customer's own list is read again when he is chosen: 4,000 + 600 tax = 4,600, and the form says the price changed
+    await page.getByRole("combobox", { name: "العميل" }).selectOption(w.customer.id);
+    await expect(page.getByTestId("sale-total")).toContainText("4,600");
+    await expect(page.getByText(/حسب قائمة أسعار هذا العميل/)).toBeVisible();
+    await page.getByRole("button", { name: "اعتمد البيع" }).click();
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1/, { timeout: 20_000 });
+    await expect(page.getByTestId("invoice-total")).toContainText("4,600");
+    // nothing left behind: one posted invoice, no draft
+    const docs = must(await w.owner.from("sales_invoices").select("status").eq("company_id", w.companyId), "invoices") as { status: string }[];
+    expect(docs.map((d) => d.status)).toEqual(["posted"]);
+  });
+
+  test("a double click on «اعتمد البيع» makes one invoice; it shows in «الديون» and the reminder carries a link that shows only it", async ({ page, browser }) => {
+    const w = await world(page);
+    await fillCreditSale(page, w);
+    await page.getByRole("button", { name: "اعتمد البيع" }).dblclick();
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await expect(page.getByTestId("invoice-total")).toContainText("10,000");
+    const invoices = must(await w.owner.from("sales_invoices").select("id,number,status").eq("company_id", w.companyId), "invoices") as { id: string; number: string; status: string }[];
+    expect(invoices).toHaveLength(1);
+    expect(invoices[0].status).toBe("posted");
+
+    // «الديون»: the customer owes the invoice; the WhatsApp reminder opens wa.me/2499… with a message that holds the share link
+    await page.goto(`/${w.companyId}/sales/debts`);
+    const row = page.getByTestId(`debt-${w.customer.code}`);
+    await expect(row).toContainText(w.customer.name);
+    await expect(row).toContainText("10,000");
+    await page.context().route("https://wa.me/**", (r) => r.fulfill({ body: "whatsapp" }));
+    const [popup] = await Promise.all([page.waitForEvent("popup"), row.getByRole("button", { name: "تذكير واتساب" }).click()]);
+    // the window opens inside the click (empty) and gets the wa.me address once the link is ready (E4-I8)
+    await popup.waitForURL(/^https:\/\/wa\.me\//, { timeout: 20_000 });
+    const wa = new URL(popup.url());
+    expect(wa.host).toBe("wa.me");
+    expect(wa.pathname).toMatch(/^\/2499\d{8}$/);
+    const text = wa.searchParams.get("text") ?? "";
+    expect(text).toContain(invoices[0].number);
+    const link = text.match(/https?:\/\/\S+\/share\/[A-Za-z0-9_-]+/)?.[0];
+    expect(link, text).toBeTruthy();
+
+    // the link without a session: the invoice, read-only, and nothing of the app
+    const anon = await browser.newContext();
+    const guest = await anon.newPage();
+    await guest.goto(link!);
+    await expect(guest.getByRole("heading", { level: 1 })).toContainText(invoices[0].number);
+    await expect(guest.getByText("محمد أحمد")).toBeVisible();
+    await expect(guest.getByRole("navigation")).toHaveCount(0);
+    await expect(guest.locator(`a[href*='${w.companyId}']`)).toHaveCount(0);
+    await expect(guest.getByText("3,000")).toHaveCount(0); // no cost
+    await guest.goto(`${link}?lang=both`);
+    await expect(guest.getByText("Customer", { exact: false }).first()).toBeVisible();
+    await anon.close();
+  });
+});

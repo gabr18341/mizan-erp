@@ -1,0 +1,108 @@
+import type { ReactNode } from "react";
+
+/**
+ * Placeholders that hold the shape of what is loading (no layout shift when it arrives) with a soft shimmer (still under
+ * prefers-reduced-motion). Decorative: the group is one polite status named by `label` (SkeletonGroup / PageSkeleton).
+ */
+type Width = "full" | "3/4" | "2/3" | "1/2" | "1/3" | "1/4";
+export function Skeleton({ width = "full", height = "text" }: { width?: Width; height?: "text" | "title" | "figure" | "field" | "block" | "icon" }) {
+  return <span className={`mz-skel mz-skel--h-${height} mz-skel--w-${width.replace("/", "-")}`} aria-hidden="true" />;
+}
+
+/** Lines of text: the last one shorter, as a paragraph ends. */
+export function SkeletonText({ lines = 2 }: { lines?: number }) {
+  return (
+    <span className="mz-skel-lines" aria-hidden="true">
+      {Array.from({ length: lines }, (_, i) => <Skeleton key={i} width={i === lines - 1 && lines > 1 ? "2/3" : "full"} />)}
+    </span>
+  );
+}
+
+/** A busy region: announced once by its label, its placeholders hidden from assistive technology. */
+export function SkeletonGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="mz-skel-group" role="status" aria-busy="true" aria-live="polite">
+      <span className="mz-sr">{label}</span>
+      <div aria-hidden="true" className="mz-skel-group__body">{children}</div>
+    </div>
+  );
+}
+
+/** The figures row of a dashboard (KpiGrid's shape). */
+export function SkeletonKpis({ count = 3 }: { count?: number }) {
+  return (
+    <div className="mz-kpis">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="mz-kpi mz-kpi--skel">
+          <span className="mz-kpi__head"><Skeleton width="1/2" /><Skeleton height="icon" width="1/4" /></span>
+          <Skeleton height="figure" width="2/3" />
+          <Skeleton width="3/4" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The cards of a hub page (NavCardGrid's shape). */
+export function SkeletonNavCards({ count = 6 }: { count?: number }) {
+  return (
+    <div className="mz-navcards">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="mz-navcard mz-navcard--skel">
+          <span className="mz-navcard__icon" />
+          <span className="mz-navcard__text"><Skeleton width="1/2" height="title" /><Skeleton width="3/4" /></span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A table: a header line and `rows` rows of `columns` cells (the first one wider: the name). */
+export function SkeletonTable({ rows = 6, columns = 4 }: { rows?: number; columns?: number }) {
+  const row = (head: boolean, k: number) => (
+    <div key={k} className={head ? "mz-skel-table__row mz-skel-table__row--head" : "mz-skel-table__row"}>
+      {Array.from({ length: columns }, (_, c) => <Skeleton key={c} width={c === 0 ? "3/4" : "1/2"} />)}
+    </div>
+  );
+  return <div className="mz-skel-table">{row(true, -1)}{Array.from({ length: rows }, (_, r) => row(false, r))}</div>;
+}
+
+/** A form: labelled fields and the submit button. */
+export function SkeletonForm({ fields = 4 }: { fields?: number }) {
+  return (
+    <div className="mz-skel-form">
+      {Array.from({ length: fields }, (_, i) => (
+        <span key={i} className="mz-skel-form__field"><Skeleton width="1/3" /><Skeleton height="field" /></span>
+      ))}
+      <Skeleton height="field" width="1/3" />
+    </div>
+  );
+}
+
+/** The page header (eyebrow, title, intro) every screen starts with. */
+export function SkeletonHeader() {
+  return (
+    <div className="mz-skel-header">
+      <Skeleton width="1/4" />
+      <Skeleton height="title" width="1/2" />
+      <Skeleton width="2/3" />
+    </div>
+  );
+}
+
+export type PageSkeletonVariant = "hub" | "list" | "detail" | "form" | "dashboard" | "report";
+
+/** A whole page while its data loads, in the shape of the page that is coming (Suspense fallback / loading.tsx). */
+export function PageSkeleton({ variant = "list", label }: { variant?: PageSkeletonVariant; label: string }) {
+  return (
+    <SkeletonGroup label={label}>
+      <SkeletonHeader />
+      {variant === "hub" ? <SkeletonNavCards /> : null}
+      {variant === "dashboard" ? <><SkeletonKpis /><SkeletonNavCards count={3} /></> : null}
+      {variant === "list" ? <div className="mz-card"><SkeletonTable /></div> : null}
+      {variant === "report" ? <><div className="mz-card"><SkeletonForm fields={2} /></div><div className="mz-card"><SkeletonTable rows={8} columns={5} /></div></> : null}
+      {variant === "detail" ? <><SkeletonKpis count={3} /><div className="mz-card"><SkeletonTable rows={4} /></div></> : null}
+      {variant === "form" ? <div className="mz-card"><SkeletonForm /></div> : null}
+    </SkeletonGroup>
+  );
+}

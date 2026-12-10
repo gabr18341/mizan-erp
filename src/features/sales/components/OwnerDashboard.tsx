@@ -1,0 +1,114 @@
+import { getTranslations } from "next-intl/server";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { DataTable } from "@/components/ui/DataTable";
+import { KpiCard, KpiGrid } from "@/components/ui/KpiCard";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { EmptyState } from "@/components/ui/states";
+import { Actions, Stack } from "@/components/ui/layout";
+import { Heading, PageHeader } from "@/components/ui/text";
+import type { OwnerDashboard as Data } from "@/types/sales";
+import { day, money } from "./format";
+
+/**
+ * The owner's dashboard, phone first (PRD 07 §3): the three numbers first (sales today, what customers owe, items running low), then
+ * the month's profit, cash, payables and expiry, quick actions, alerts, sales by branch and the latest operations. A block the RPC left
+ * out (the member may not read it) is not shown at all.
+ */
+export async function OwnerDashboard({ companyId, companyName, data, can }: {
+  companyId: string; companyName: string; data: Data | null;
+  /** the quick actions this member can use (a «new sale» for a member who cannot post leads to «no permission», review m-7) */
+  can?: { sell: boolean; collect: boolean; posReview?: boolean };
+}) {
+  const t = await getTranslations("dashboard");
+  const base = `/${companyId}`;
+  if (!data) {
+    return (
+      <Stack gap="lg">
+        <PageHeader eyebrow={t("eyebrow")} title={t("greeting")} intro={t("intro", { company: companyName })} />
+        <Alert tone="warning">{t("unavailable")}</Alert>
+      </Stack>
+    );
+  }
+  const sdg = data.receivables?.find((r) => r.currency === "SDG");
+  const usd = data.receivables?.find((r) => r.currency === "USD");
+
+  return (
+    <Stack gap="lg">
+      <PageHeader eyebrow={t("eyebrow")} title={t("greeting")} intro={<bdi>{companyName}</bdi>} />
+
+      <KpiGrid label={t("kpiLabel")}>
+        {data.sales_today !== undefined ? (
+          <KpiCard label={t("salesToday")} value={money(data.sales_today)} icon="trend" testId="kpi-sales-today" href={`${base}/sales/reports`}
+            hint={t("salesTodayHint", { count: data.invoices_today ?? 0 })} />
+        ) : null}
+        {data.receivables !== undefined ? (
+          <KpiCard label={t("debts")} value={money(sdg?.balance ?? 0)} icon="wallet" testId="kpi-debts" href={`${base}/sales/debts`}
+            tone={(sdg?.overdue ?? 0) > 0 ? "warn" : undefined}
+            hint={<>{t("debtsHint", { count: sdg?.customers ?? 0, overdue: money(sdg?.overdue ?? 0) })}{usd ? ` · ${t("debtsUsd", { amount: money(usd.balance, "USD") })}` : ""}</>} />
+        ) : null}
+        <KpiCard label={t("lowStock")} value={String(data.low_stock_count)} icon="alert" testId="kpi-low-stock" href={`${base}/inventory/reports/low-stock`}
+          tone={data.low_stock_count > 0 ? "warn" : undefined} hint={data.low_stock_count > 0 ? t("lowStockHint") : t("lowStockNone")} />
+      </KpiGrid>
+
+      {data.alerts.length > 0 ? (
+        <Stack>
+          <Heading>{t("alertsTitle")}</Heading>
+          {data.alerts.map((a) => (
+            // the POS issues lead to the board that resolves them, for a member who may (fix wave 6 round 1, m5)
+            <Alert key={a.code} tone="warning"
+              action={a.code === "sync_issues" && can?.posReview ? <Button href={`${base}/sales/pos-review`}>{t("openPosReview")}</Button> : undefined}>
+              {a.code === "subscription_ending" ? t("alert.subscription_ending", { date: day(a.ends_at) }) : t(`alert.${a.code}`, { count: a.count ?? 0 })}
+            </Alert>
+          ))}
+        </Stack>
+      ) : null}
+
+      <Stack>
+        <Heading>{t("quickTitle")}</Heading>
+        <Actions>
+          {can?.sell ?? true ? <Button variant="primary" icon="plus" href={`${base}/sales/new`}>{t("quickSale")}</Button> : null}
+          {can?.collect ?? true ? <Button icon="cash" href={`${base}/sales/collect`}>{t("quickCollect")}</Button> : null}
+          <Button icon="wallet" href={`${base}/expense`}>{t("quickExpense")}</Button>
+          <Button icon="box" href={`${base}/inventory`}>{t("quickStock")}</Button>
+        </Actions>
+      </Stack>
+
+      <KpiGrid label={t("more")}>
+        {data.net_profit_month !== undefined ? (
+          <KpiCard label={t("profitMonth")} value={money(data.net_profit_month)} icon="chart" testId="kpi-profit-month"
+            hint={data.profit_month ? t("profitDetail", { revenue: money(data.profit_month.revenue), expense: money(data.profit_month.expense) }) : undefined} />
+        ) : null}
+        {data.cash_balances !== undefined ? <KpiCard label={t("cash")} value={money(data.cash_balances.total)} icon="cash" testId="kpi-cash" /> : null}
+        {data.payables !== undefined ? <KpiCard label={t("payables")} value={money(data.payables)} icon="bank" testId="kpi-payables" /> : null}
+        <KpiCard label={t("expiring")} value={String(data.expiring_count)} icon="clock" href={`${base}/inventory/reports/expiry`}
+          tone={data.expiring_count > 0 ? "warn" : undefined} hint={t("expiringHint", { count: data.expiring_count })} />
+      </KpiGrid>
+
+      {data.branch_sales && data.branch_sales.length > 1 ? (
+        <Stack>
+          <Heading>{t("branchesTitle")}</Heading>
+          <DataTable label={t("branchesTitle")} rows={data.branch_sales} rowKey={(b) => b.branch_id} columns={[
+            { key: "name", header: t("branch"), kind: "name", cell: (b) => <bdi>{b.name}</bdi> },
+            { key: "today", header: t("today"), kind: "num", cell: (b) => <bdi dir="ltr">{money(b.today)}</bdi> },
+            { key: "month", header: t("month"), kind: "num", cell: (b) => <bdi dir="ltr">{money(b.month)}</bdi> },
+          ]} />
+        </Stack>
+      ) : null}
+
+      {data.recent !== undefined ? (
+        <Stack>
+          <Heading>{t("recentTitle")}</Heading>
+          {data.recent.length === 0 ? <EmptyState>{t("recentEmpty")}</EmptyState> : (
+            <DataTable label={t("recentTitle")} rows={data.recent} rowKey={(r) => `${r.kind}:${r.id}`} columns={[
+              { key: "kind", header: t("recentKind"), kind: "name", cell: (r) => <StatusBadge tone="neutral">{t(`kind.${r.kind}`)}</StatusBadge> },
+              { key: "number", header: t("recentNumber"), cell: (r) => <bdi dir="ltr">{r.number}</bdi> },
+              { key: "party", header: t("recentParty"), cell: (r) => <bdi>{r.party}</bdi> },
+              { key: "amount", header: t("recentAmount"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.amount, r.currency)}</bdi> },
+            ]} />
+          )}
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+}

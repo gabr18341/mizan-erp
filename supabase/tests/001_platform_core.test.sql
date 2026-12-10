@@ -22,7 +22,7 @@ create or replace function tests.test_platform_core_02_roles_seed()
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select string_agg(code, ',' order by code) from public.roles),
+    (select string_agg(code, ',' order by code collate "C") from public.roles),
     'accountant,branch_manager,cashier,external_accountant,hr,owner,storekeeper',
     'seven roles seeded');
   return next is(
@@ -30,7 +30,7 @@ begin
     (select count(distinct permission) from public.role_permissions),
     'owner holds every permission');
   return next is(
-    (select string_agg(role_code, ',' order by role_code) from public.role_permissions
+    (select string_agg(role_code, ',' order by role_code collate "C") from public.role_permissions
       where permission = 'terminals.manage'),
     'branch_manager,owner', 'terminals.manage: owner and branch_manager only');
   return next is(
@@ -47,7 +47,7 @@ begin
        ('settings.manage', 'members.manage')),
     0::bigint, 'settings.manage and members.manage are owner-only');
   return next is(
-    (select array_agg(distinct permission order by permission) from public.role_permissions),
+    (select array_agg(distinct permission collate "C" order by permission collate "C") from public.role_permissions),
     array[
       'accounting.accounts.manage', 'accounting.journal.post', 'accounting.opening',
       'accounting.period.close', 'accounting.settings.manage', 'audit.view',
@@ -56,17 +56,18 @@ begin
       'hr.payroll.prepare', 'hr.payroll.view', 'hr.view',
       'inventory.adjust', 'inventory.cost.view', 'inventory.count',
       'inventory.count.post', 'inventory.items.manage', 'inventory.opening',
-      'inventory.prices.manage', 'inventory.transfer', 'members.manage',
+      'inventory.prices.manage', 'inventory.transfer', 'inventory.voucher',
+      'inventory.voucher.post', 'members.manage',
       'pos.price.override', 'pos.sync.resolve', 'pos.use',
       'purchases.invoice.post', 'purchases.order.create', 'purchases.payment.post',
       'purchases.return.post', 'purchases.suppliers.manage', 'rates.manage',
       'reports.profit.view', 'sales.credit.override', 'sales.customers.manage',
       'sales.customers.view', 'sales.discount.approve', 'sales.invoice.cancel',
       'sales.invoice.create', 'sales.invoice.post', 'sales.receipt.post',
-      'sales.return.post', 'settings.manage', 'terminals.manage']::text[],
-    'exact permission catalogue (45 keys)');
+      'sales.return.approve', 'sales.return.post', 'settings.manage', 'terminals.manage']::text[],
+    'exact permission catalogue (48 keys)');
   return next is(
-    (select string_agg(role_code, ',' order by role_code) from public.role_permissions
+    (select string_agg(role_code, ',' order by role_code collate "C") from public.role_permissions
       where permission = 'accounting.settings.manage'),
     'accountant,external_accountant,owner', 'accounting.settings.manage: owner and accountants');
   return next is(
@@ -142,7 +143,7 @@ declare
 begin
   return next is((select count(*) from public.branches where company_id = v_company), 2::bigint, 'two branches');
   return next is(
-    (select string_agg(code, ',' order by code) from public.branches where company_id = v_company),
+    (select string_agg(code, ',' order by code collate "C") from public.branches where company_id = v_company),
     'B1,B2', 'branch codes B1,B2');
   return next is(
     (select count(*) from public.warehouses where company_id = v_company and kind = 'normal'),

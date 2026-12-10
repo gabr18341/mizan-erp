@@ -15,9 +15,11 @@ import type {
   InviteMemberInput,
   RevokeTerminalInput,
   SetPinInput,
+  ClearPosPinInput,
   SuspendMemberInput,
   UpdateMemberInput,
   UpsertBranchInput,
+  UpsertWarehouseInput,
 } from "./schemas";
 
 type Res = Promise<ActionResult<Json>>;
@@ -53,7 +55,10 @@ export function makePlatformService(repo: PlatformRepo) {
           : null;
       return { ...data, trialDaysLeft };
     },
+    /** The document behind a public share link (TRD 08 §4): pass-through, the token alone decides (no session is used). */
+    publicDocument: (token: string) => repo.publicDocumentView(token),
     listBranches: (companyId: string) => repo.listBranches(companyId),
+    listWarehouses: (companyId: string) => repo.listWarehouses(companyId),
     listMembers: (companyId: string) => repo.listMembers(companyId),
     listTerminals: (companyId: string) => repo.listTerminals(companyId),
     listPlans: () => repo.listPlans(),
@@ -91,6 +96,17 @@ export function makePlatformService(repo: PlatformRepo) {
         is_active: i.isActive,
       }),
 
+    upsertWarehouse: (i: UpsertWarehouseInput): Res =>
+      repo.warehouseUpsert(i.companyId, {
+        id: i.id,
+        branch_id: i.branchId,
+        code: i.code,
+        name_ar: i.nameAr,
+        name_en: i.nameEn,
+        is_default_sales: i.isDefaultSales,
+        is_active: i.isActive,
+      }),
+
     updateMember: (i: UpdateMemberInput): Res =>
       repo.memberUpdate(i.companyId, i.memberId, {
         role: i.role,
@@ -101,6 +117,8 @@ export function makePlatformService(repo: PlatformRepo) {
     suspendMember: (i: SuspendMemberInput): Res => repo.memberSuspend(i.companyId, i.memberId),
 
     setPin: (i: SetPinInput): Res => repo.memberSetPin(i.companyId, i.pin),
+
+    clearPosPin: (i: ClearPosPinInput): Res => repo.memberClearPosPin(i.companyId, i.memberId),
 
     revokeTerminal: (i: RevokeTerminalInput): Res => repo.terminalRevoke(i.companyId, i.terminalId),
 

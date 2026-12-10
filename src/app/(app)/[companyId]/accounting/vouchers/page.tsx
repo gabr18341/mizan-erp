@@ -5,10 +5,11 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { VouchersManager } from "@/features/accounting/components/VouchersManager";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function VouchersPage({ params }: PageProps<"/[companyId]/accounting/vouchers">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Vouchers params={params} />
     </Suspense>
   );

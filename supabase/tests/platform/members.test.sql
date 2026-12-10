@@ -84,8 +84,11 @@ begin
   return next is((select count(*)::int from public.warehouses where company_id = v_c and branch_id = v_b1 and is_default_sales), 1,
                  'exactly one default per branch');
 
-  perform public.warehouse_upsert(v_c, jsonb_build_object('id', v_w, 'branch_id', v_b1, 'name_ar', 'معدل', 'is_default_sales', false));
+  perform public.warehouse_upsert(v_c, jsonb_build_object('id', v_w, 'branch_id', v_b1, 'name_ar', 'معدل'));
   return next is((select name_ar from public.warehouses where id = v_w), 'معدل', 'update name');
+  -- O30: the current default cannot be un-ticked (the default moves only by ticking another warehouse of the branch, as below)
+  return next throws_ok(format($q$select public.warehouse_upsert(%L, jsonb_build_object('id', %L, 'branch_id', %L, 'is_default_sales', false))$q$, v_c, v_w, v_b1),
+    'P0001', 'VALIDATION_FAILED', 'un-ticking the default sales warehouse is refused (O30)');
   perform public.warehouse_upsert(v_c, jsonb_build_object('id', (select id from public.warehouses where company_id = v_c and code = 'W1'),
          'branch_id', v_b1, 'is_default_sales', true));
   return next is((select is_default_sales from public.warehouses where id = v_w), false, 'still not default');
@@ -391,7 +394,7 @@ begin
   perform public.member_set_pin(v_c, '654321');
   return next ok(extensions.crypt('654321', (select pin_hash from public.company_members where company_id = v_c and user_id = v_o))
                  = (select pin_hash from public.company_members where company_id = v_c and user_id = v_o), '6 digits ok and replaces the pin');
-  return next is((select string_agg(p.proname || ':' || p.provolatile::text, ',' order by p.proname) from pg_proc p
+  return next is((select string_agg(p.proname || ':' || p.provolatile::text, ',' order by p.proname collate "C") from pg_proc p
                    where p.pronamespace = 'public'::regnamespace and p.proname in ('member_set_pin', 'member_invite')),
                  'member_invite:v,member_set_pin:v', 'rate-limited RPCs are volatile');
 end $$;

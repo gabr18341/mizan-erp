@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { clickHydrated } from "./hydration";
 
 // T003 9a fix round 4: a request that never answers (m3-5, m3-6) and the labels re-pricing failure on the real path (m3-8).
 
@@ -16,7 +17,7 @@ test.describe("a request that never answers", () => {
   test("gallery: a pending dialog says there is no answer yet after a minute and can then be closed", async ({ page }) => {
     await page.clock.install();
     await page.goto("/design/components");
-    await page.getByRole("button", { name: "نافذة قيد الحفظ" }).click();
+    await clickHydrated(page.getByRole("button", { name: "نافذة قيد الحفظ" }));
     const dlg = page.getByRole("dialog");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
@@ -202,7 +203,7 @@ test("totals line (m4-7): dark even when the last line has an error row above it
 
 test("a dialog left open on a page that Next hides does not block the next page, and is back on return (I4-1 audit)", async ({ page }) => {
   await page.goto("/design/components");
-  await page.getByRole("button", { name: "نافذة قيد الحفظ" }).click();
+  await clickHydrated(page.getByRole("button", { name: "نافذة قيد الحفظ" }));
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.evaluate(() => (window as unknown as { next: { router: { push: (u: string) => void } } }).next.router.push("/design/trial-balance"));
   await expect(page).toHaveURL(/\/design\/trial-balance$/);

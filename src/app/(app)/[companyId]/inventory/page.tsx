@@ -1,16 +1,17 @@
 import { getTranslations } from "next-intl/server";
-import Link from "next/link";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { Card } from "@/components/ui/Card";
-import { Eyebrow } from "@/components/ui/Eyebrow";
+import { NavCard, NavCardGrid } from "@/components/ui/NavCard";
+import { Stack } from "@/components/ui/layout";
+import { PageHeader } from "@/components/ui/text";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { getShell } from "../shell-data";
-import { canOpen } from "./stock-ctx";
+import { inventorySections } from "@/lib/nav/sections";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function InventoryPage({ params, searchParams }: PageProps<"/[companyId]/inventory">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="hub" />}>
       <Inventory params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -18,41 +19,18 @@ export default function InventoryPage({ params, searchParams }: PageProps<"/[com
 
 async function Inventory({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
-  const [t, shell] = await Promise.all([getTranslations("inventory"), getShell(companyId)]);
+  const [t, tAll, shell] = await Promise.all([getTranslations("inventory"), getTranslations(), getShell(companyId)]);
   // Links only mirror what the RPCs allow; each page checks again and the database decides.
   if (!shell?.can.inventory) return <NoPermission />;
-  const sections = [
-    { key: "items", href: "items" },
-    { key: "categories", href: "categories" },
-    { key: "units", href: "units" },
-    { key: "priceLists", href: "price-lists" },
-    { key: "labels", href: "labels" },
-    ...(shell.can.itemsManage ? [{ key: "import", href: "items/import" }] : []),
-    // stock documents (T003 9b): the same permission hints as their pages (stock-ctx canOpen)
-    ...(canOpen(shell, "transfers") ? [{ key: "transfers", href: "transfers" }, { key: "writeOffs", href: "write-offs" }] : []),
-    ...(canOpen(shell, "counts") ? [{ key: "counts", href: "counts" }] : []),
-    ...(canOpen(shell, "opening") ? [{ key: "opening", href: "opening" }] : []),
-    // the inventory reports (T003 9c): quantities for every inventory member, the valuation only with inventory.cost.view (its page decides)
-    { key: "reports", href: "reports" },
-    { key: "settings", href: `/${companyId}/settings/inventory` },
-  ];
+  const sections = inventorySections(companyId, shell.can);
   return (
-    <div className="mz-stack mz-stack--lg">
-      <div>
-        <Eyebrow>{t("eyebrow")}</Eyebrow>
-        <h1 className="mz-h-page">{t("title")}</h1>
-        <p className="mz-body">{t("intro")}</p>
-      </div>
-      <div className="mz-grid-2">
-        {sections.map(({ key, href }) => (
-          <Card key={key}>
-            <h2 className="mz-h-feature">
-              <Link className="mz-link" href={hrefWithBranch(href.startsWith("/") ? href : `/${companyId}/inventory/${href}`, currentBranchId(sp, shell.branches))}>{t(`sections.${key}`)}</Link>
-            </h2>
-            <p className="mz-body">{t(`sections.${key}Desc`)}</p>
-          </Card>
+    <Stack gap="lg">
+      <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
+      <NavCardGrid label={t("title")}>
+        {sections.map((s) => (
+          <NavCard key={s.key} icon={s.icon} title={tAll(s.label)} description={tAll(s.desc)} href={hrefWithBranch(s.href, currentBranchId(sp, shell.branches))} />
         ))}
-      </div>
-    </div>
+      </NavCardGrid>
+    </Stack>
   );
 }

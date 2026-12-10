@@ -15,11 +15,11 @@ export function ListItem({ children, ...rest }: { children: ReactNode } & { "dat
 /** Term and value pairs (a cost block). */
 export function DescriptionList({ items }: { items: { term: ReactNode; value: ReactNode }[] }) {
   return (
-    <dl className="mz-stack">
+    <dl className="mz-dl">
       {items.map((it, i) => (
-        <div className="mz-row" key={i}>
-          <dt className="mz-field__label">{it.term}</dt>
-          <dd>{it.value}</dd>
+        <div className="mz-dl__row" key={i}>
+          <dt className="mz-dl__term">{it.term}</dt>
+          <dd className="mz-dl__value">{it.value}</dd>
         </div>
       ))}
     </dl>

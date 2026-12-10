@@ -90,6 +90,30 @@
     "security_definer": true
   },
   {
+    "name": "customer_deactivate",
+    "args": "p_company_id uuid, p_customer_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "customer_receipt_post",
+    "args": "p_company_id uuid, p_receipt jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "customer_statement",
+    "args": "p_company_id uuid, p_customer_id uuid, p_from date, p_to date",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "customer_upsert",
+    "args": "p_company_id uuid, p_customer jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "exchange_rate_set",
     "args": "p_company_id uuid, p_currency text, p_rate numeric",
     "returns": "jsonb",
@@ -174,6 +198,12 @@
     "security_definer": true
   },
   {
+    "name": "member_clear_pos_pin",
+    "args": "p_company_id uuid, p_member_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "member_invite",
     "args": "p_company_id uuid, p_email text, p_role text, p_branch_ids uuid[]",
     "returns": "jsonb",
@@ -246,8 +276,56 @@
     "security_definer": true
   },
   {
+    "name": "pos_bootstrap",
+    "args": "p_company_id uuid, p_terminal_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "pos_delta",
+    "args": "p_company_id uuid, p_terminal_id uuid, p_since timestamp with time zone",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "pos_pin_set",
+    "args": "p_company_id uuid, p_pin text, p_current_pin text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "pos_shift_close",
+    "args": "p_company_id uuid, p_shift_id uuid, p_counted_cash numeric",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "pos_shift_open",
+    "args": "p_company_id uuid, p_terminal_id uuid, p_opening_cash numeric",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "pos_sync",
+    "args": "p_company_id uuid, p_terminal_id uuid, p_batch jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "price_list_upsert",
     "args": "p_company_id uuid, p_price_list jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "public_document_view",
+    "args": "p_token text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_ar_aging",
+    "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -312,6 +390,12 @@
     "security_definer": true
   },
   {
+    "name": "report_item_profitability",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_low_stock",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -320,6 +404,24 @@
   {
     "name": "report_negative_stock",
     "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_owner_dashboard",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_sales_summary",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_shift_z",
+    "args": "p_company_id uuid, p_shift_id uuid",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -366,8 +468,56 @@
     "security_definer": true
   },
   {
+    "name": "sales_invoice_cancel",
+    "args": "p_company_id uuid, p_invoice_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_invoice_post",
+    "args": "p_company_id uuid, p_invoice_id uuid, p_approval jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_invoice_save_draft",
+    "args": "p_company_id uuid, p_invoice jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_quote_save",
+    "args": "p_company_id uuid, p_quote jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sales_quote_to_invoice",
+    "args": "p_company_id uuid, p_quote_id uuid",
+    "returns": "uuid",
+    "security_definer": true
+  },
+  {
+    "name": "sales_return_post",
+    "args": "p_company_id uuid, p_return jsonb, p_approval jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "scale_barcode_parse",
     "args": "p_company_id uuid, p_barcode text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "share_link_create",
+    "args": "p_company_id uuid, p_doc_type text, p_doc_id uuid",
+    "returns": "text",
+    "security_definer": true
+  },
+  {
+    "name": "share_link_revoke",
+    "args": "p_company_id uuid, p_doc_type text, p_doc_id uuid",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -452,6 +602,54 @@
   {
     "name": "stock_transfer_send",
     "args": "p_company_id uuid, p_transfer_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_cancel",
+    "args": "p_company_id uuid, p_voucher_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_get",
+    "args": "p_company_id uuid, p_voucher_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_list",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_post",
+    "args": "p_company_id uuid, p_voucher_id uuid, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_reason_list",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_reason_upsert",
+    "args": "p_company_id uuid, p_reason jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "stock_voucher_save_draft",
+    "args": "p_company_id uuid, p_voucher jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "sync_issue_resolve",
+    "args": "p_company_id uuid, p_issue_id uuid, p_action text, p_payload jsonb, p_reason text",
     "returns": "jsonb",
     "security_definer": true
   },

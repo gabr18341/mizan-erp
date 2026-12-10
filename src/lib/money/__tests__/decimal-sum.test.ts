@@ -29,3 +29,35 @@ describe("sumDecimal: exact decimal text sums without floats or decimal.js", () 
     expect(sumDecimal(["0.1", "0.2"])).toBe("0.3");
   });
 });
+
+describe("exact rounding and display without decimal.js (the sale form)", async () => {
+  const { formatMoney } = await import("../index");
+  const { formatMoneyText, mulUnits, parseUnits, unitsToFixed } = await import("../decimal-text");
+  const vectors = (await import("../vectors.json")).default as { in: string; scale: number; out: string }[];
+
+  it("rounds like roundMoney on the shared vectors", () => {
+    for (const v of vectors.filter((x) => x.scale === 2)) {
+      expect(unitsToFixed(parseUnits(v.in, 2)!, 2), v.in).toBe(v.out);
+    }
+  });
+
+  it("formats exactly like formatMoney for both audiences and currencies", () => {
+    const inputs = ["0", "-0", "0.004", "-0.005", "2650", "2650.00", "2650.5", "1180.555", "-1234567.891", "1e-7", "1.5e3", "999999.995", ...vectors.map((v) => v.in)];
+    for (const v of inputs) {
+      for (const currency of ["SDG", "USD"] as const) {
+        for (const audience of ["merchant", "accountant"] as const) {
+          expect(formatMoneyText(v, currency, { audience }), `${v} ${currency} ${audience}`).toBe(formatMoney(v, currency, { audience }));
+        }
+      }
+    }
+  });
+
+  it("multiplies exactly and rounds half-up away from zero", () => {
+    expect(unitsToFixed(mulUnits("3", "33.335")!, 2)).toBe("100.01");
+    expect(unitsToFixed(mulUnits("-0.5", "0.01")!, 2)).toBe("-0.01");
+    expect(mulUnits("x", "1")).toBeNull();
+    expect(parseUnits("1e999999999", 2)).toBeNull(); // E5-M9: BigInt would throw RangeError
+    expect(parseUnits("", 2)).toBeNull();
+    expect(parseUnits(".5", 2)).toBe(BigInt(50));
+  });
+});

@@ -1,0 +1,100 @@
+"use server";
+
+import { z } from "zod";
+import { fail, ok, validationFailed } from "@/lib/actions/result";
+import type { ActionResult } from "@/lib/actions/result";
+import type { Json } from "@/types/database";
+import { attachmentProblem } from "./attachment";
+import { salesService } from "./service";
+import {
+  receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
+  saleSchema, shareSchema,
+} from "./schemas";
+
+// Order per TRD 08 §2: zod first, then the session, then exactly one service call. Not exported (a "use server" module
+// may only export async functions).
+async function run<S extends z.ZodType, T>(schema: S, input: unknown, call: (data: z.output<S>) => Promise<ActionResult<T>>): Promise<ActionResult<T>> {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) return validationFailed(parsed.error);
+  if (!(await salesService.currentUserId())) return fail("NOT_AUTHENTICATED");
+  return call(parsed.data);
+}
+
+/** «اعتمد البيع»: one idempotent save-and-post (see salesService.confirmSale). */
+export async function confirmSaleAction(input: z.input<typeof saleSchema>) {
+  return run(saleSchema, input, (d) => salesService.confirmSale(d));
+}
+
+/** The refused draft posted again with the approvals it asked for (APPROVAL_REQUIRED / CREDIT_LIMIT_EXCEEDED). */
+export async function postSaleDraftAction(input: z.input<typeof salePostSchema>) {
+  return run(salePostSchema, input, (d) => salesService.postSaleDraft(d.companyId, d.invoiceId, d.approval, d.usdRate));
+}
+
+/** «ألغِ المسودة»: the draft a refused sale left, cancelled (sales.invoice.cancel). */
+export async function cancelSaleDraftAction(input: z.input<typeof saleDraftSchema>) {
+  return run(saleDraftSchema, input, (d) => salesService.cancelDraft(d.companyId, d.invoiceId));
+}
+
+/** The PIN is never logged: it travels only to approval_request_v2 (TRD 03 §2). */
+export async function requestSaleApprovalAction(input: z.input<typeof saleApprovalSchema>) {
+  return run(saleApprovalSchema, input, (d) => salesService.requestApproval(d.companyId, d.approverMemberId, d.pin, d.context));
+}
+
+/** What a sale is valued with NOW (review I-3, C-1): the taxes, the dollar rate in force and the rounding step, re-read after the server computed another total. */
+export async function saleRefsAction(input: z.input<typeof saleRefsSchema>) {
+  return run(saleRefsSchema, input, async (d) => {
+    const [taxes, rate, step] = await Promise.all([salesService.taxes(d.companyId), salesService.usdRate(d.companyId), salesService.priceStep(d.companyId)]);
+    return ok({ taxes, usd: rate === null ? null : { rate, step } });
+  });
+}
+
+/** Who may approve this kind of need at the invoice's branch (a hint list; the RPC decides). */
+export async function saleApproversAction(input: z.input<typeof saleApproversSchema>) {
+  return run(saleApproversSchema, input, async (d) => ok(await salesService.approvers(d.companyId, d.branchId, d.kind)));
+}
+
+export async function postReturnAction(input: z.input<typeof returnSchema>) {
+  return run(returnSchema, input, (d) =>
+    salesService.postReturn(d.companyId, {
+      request_id: d.requestId,
+      invoice_id: d.invoiceId,
+      lines: d.lines.map((l) => ({
+        original_line_id: l.originalLineId, qty: Number(l.qty),
+        ...(l.batches ? { batches: l.batches.map((b) => ({ batch_id: b.batchId, qty: Number(b.qty) })) } : {}),
+      })),
+      payments: [{ method: d.refund.method, amount: Number(d.refund.amount), ...(d.refund.cashAccountId ? { cash_account_id: d.refund.cashAccountId } : {}) }],
+      ...(d.notes ? { notes: d.notes } : {}),
+    } as Json));
+}
+
+export async function postReceiptAction(input: z.input<typeof receiptSchema>) {
+  return run(receiptSchema, input, (d) =>
+    salesService.postReceipt(d.companyId, {
+      request_id: d.requestId,
+      customer_id: d.customerId,
+      cash_account_id: d.cashAccountId,
+      amount: Number(d.amount),
+      ...(d.onAccount ? { allocations: [] } : {}),
+      ...(d.reference ? { reference: d.reference } : {}),
+      ...(d.notes ? { notes: d.notes } : {}),
+    } as Json));
+}
+
+export async function shareTokenAction(input: z.input<typeof shareSchema>) {
+  return run(shareSchema, input, (d) => salesService.shareToken(d.companyId, d.docType, d.docId));
+}
+
+export async function debtReminderAction(input: z.input<typeof reminderSchema>) {
+  return run(reminderSchema, input, (d) => salesService.reminder(d.companyId, d.customerId));
+}
+
+const uploadSchema = z.object({
+  companyId: z.uuid(),
+  file: z.instanceof(File).refine((f) => attachmentProblem(f) !== "size", { message: "size" })
+    .refine((f) => attachmentProblem(f) !== "type", { message: "type" }),
+});
+
+/** The Bankak receipt image of a bank payment (FormData: companyId, file). Returns the storage path the payment keeps. */
+export async function uploadPaymentAttachmentAction(form: FormData) {
+  return run(uploadSchema, { companyId: form.get("companyId"), file: form.get("file") }, (d) => salesService.uploadPaymentAttachment(d.companyId, d.file));
+}

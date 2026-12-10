@@ -1,0 +1,59 @@
+import { getTranslations } from "next-intl/server";
+import { Alert } from "@/components/ui/Alert";
+import { DataTable } from "@/components/ui/DataTable";
+import { Restricted } from "@/components/ui/Restricted";
+import { Tabs } from "@/components/ui/Tabs";
+import { EmptyState } from "@/components/ui/states";
+import { Stack } from "@/components/ui/layout";
+import type { ItemProfitability, SalesSummary, SummaryGroup } from "@/types/sales";
+import { money, qty } from "./format";
+
+export const REPORT_TABS: (SummaryGroup | "profit")[] = ["day", "branch", "cashier", "item", "category", "customer", "payment_method", "profit"];
+
+/** Sales by day / branch / cashier / item / category / customer / payment method, and item profitability (PRD 07 §4). */
+export async function SalesReports({ base, active, query, summary, profit, profitAllowed }: {
+  base: string; active: SummaryGroup | "profit"; query: string;
+  summary: SalesSummary | null; profit: ItemProfitability | null; profitAllowed: boolean;
+}) {
+  const [t, tm] = await Promise.all([getTranslations("sales.reports"), getTranslations("sales.methods")]);
+  const tabs = REPORT_TABS.filter((g) => g !== "profit" || profitAllowed).map((g) => ({ id: g, label: t(`group.${g}`), href: `${base}?group=${g}${query}` }));
+  let body;
+  if (active === "profit") {
+    if (!profitAllowed) body = <Restricted title={t("group.profit")}>{t("profitRestricted")}</Restricted>;
+    else if (!profit) body = <Alert tone="error">{t("failed")}</Alert>;
+    else if (profit.rows.length === 0) body = <EmptyState>{t("empty")}</EmptyState>;
+    else body = (
+      <DataTable label={t("group.profit")} rows={profit.rows} rowKey={(r) => r.key} columns={[
+        { key: "item", header: t("key"), kind: "name", cell: (r) => <bdi>{r.label} ({r.code})</bdi> },
+        { key: "qty", header: t("qty"), kind: "num", cell: (r) => <bdi dir="ltr">{qty(r.qty)}</bdi> },
+        { key: "sales", header: t("sales"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.sales)}</bdi> },
+        { key: "cost", header: t("cost"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.cost)}</bdi> },
+        { key: "margin", header: t("margin"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.margin)}</bdi> },
+        { key: "pct", header: t("marginPct"), kind: "num", cell: (r) => (r.margin_pct === null ? "—" : <bdi dir="ltr">{r.margin_pct}%</bdi>) },
+      ]} footer={{ item: t("total"), sales: <bdi dir="ltr">{money(profit.totals.sales)}</bdi>, cost: <bdi dir="ltr">{money(profit.totals.cost)}</bdi>,
+        margin: <bdi dir="ltr">{money(profit.totals.margin)}</bdi> }} />
+    );
+  } else if (!summary) body = <Alert tone="error">{t("failed")}</Alert>;
+  else if (summary.rows.length === 0) body = <EmptyState>{t("empty")}</EmptyState>;
+  else {
+    const label = (r: SalesSummary["rows"][number]) =>
+      active === "payment_method" ? tm(r.key) : active === "category" && r.key === "none" ? t("noCategory") : r.code ? `${r.label} (${r.code})` : r.label;
+    body = (
+      <DataTable label={t(`group.${active}`)} rows={summary.rows} rowKey={(r) => r.key} columns={[
+        { key: "key", header: t(`group.${active}`), kind: "name", cell: (r) => <bdi>{label(r)}</bdi> },
+        { key: "qty", header: t("qty"), kind: "num", hidden: active !== "item" && active !== "category", cell: (r) => <bdi dir="ltr">{qty(r.qty ?? 0)}</bdi> },
+        { key: "invoices", header: t("invoices"), kind: "num", cell: (r) => <bdi dir="ltr">{r.invoices}</bdi> },
+        { key: "sales", header: t("sales"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.sales)}</bdi> },
+        { key: "returns", header: t("returns"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.returns)}</bdi> },
+        { key: "net", header: t("net"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.net)}</bdi> },
+      ]} footer={{ key: t("total"), invoices: <bdi dir="ltr">{summary.totals.invoices}</bdi>, sales: <bdi dir="ltr">{money(summary.totals.sales)}</bdi>,
+        returns: <bdi dir="ltr">{money(summary.totals.returns)}</bdi>, net: <bdi dir="ltr" data-testid="report-net">{money(summary.totals.net)}</bdi> }} />
+    );
+  }
+  return (
+    <Stack>
+      <Tabs label={t("groupLabel")} items={tabs} active={active} />
+      {body}
+    </Stack>
+  );
+}

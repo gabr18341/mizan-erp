@@ -12,9 +12,11 @@ export type StockCtx = {
   companyId: string; me: Me | null; branch: string | null; branchNames: Record<string, string>; accessible: Set<string> | "all";
   /** The member works on every branch (otherwise other branches' warehouses and names are not readable). */
   allBranches: boolean;
-  can: { transfer: boolean; count: boolean; countPost: boolean; adjust: boolean; opening: boolean; costView: boolean };
+  can: { transfer: boolean; count: boolean; countPost: boolean; adjust: boolean; opening: boolean; costView: boolean; voucher: boolean; voucherPost: boolean };
   /** O22: unit id -> allows_fractions (the decimals of a quantity box in that unit). */
   fractions: Record<string, boolean>;
+  /** The company's time zone and its calendar day NOW (yyyy-mm-dd), both read and computed on the server for this render: the day of every date field and rule of a stock document (never the device's clock). */
+  timezone: string; today: string;
 };
 
 export const base = (ctx: StockCtx, path: string) => hrefWithBranch(`/${ctx.companyId}/inventory/${path}`, ctx.branch);

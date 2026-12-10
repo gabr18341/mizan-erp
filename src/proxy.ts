@@ -23,6 +23,8 @@ const PUBLIC = [
   /^\/invite\//,
   /^\/share\//,
   /^\/design(\/|$)/,
+  // the POS service worker script (no data; it must load for an expired session too)
+  /^\/serwist\//,
 ];
 
 export async function proxy(request: NextRequest) {

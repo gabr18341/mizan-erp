@@ -1,6 +1,9 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { LeaveGuard } from "@/components/ui/LeaveGuard";
+import { hasEdits } from "@/components/ui/leave-guard-model";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { usePendingStall } from "@/components/ui/use-pending-stall";
@@ -15,24 +18,29 @@ import { Heading, Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import type { WarehouseOption } from "@/types/stock";
 import { saveTransferAction } from "../../actions";
+import { DocDateField, useDefaultDay } from "./DocDateField";
 import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from "./doc-client";
 import type { DocErrors } from "./doc-client";
+import { docDatePayload, withoutDateError } from "./doc-date";
 import { docSignature, linePayloads, transferHead } from "./stock-model";
-import { useOwnSave, useReportDraft } from "./DraftScope";
+import { useDateRefusal, useOwnSave, useReportDraft } from "./DraftScope";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 
-export type TransferDraftValues = { id?: string; sourceWarehouseId: string; destWarehouseId: string; staged: boolean; note: string; lines: EditorLine[] };
+/** `docDate`: the stored SEND date, "" for a draft without one (the field then fills itself with today and nothing is sent for it) */
+export type TransferDraftValues = { id?: string; sourceWarehouseId: string; destWarehouseId: string; staged: boolean; note: string; docDate: string; lines: EditorLine[] };
 
 /**
- * A transfer draft: from which warehouse to which, the lines, a note. Only normal warehouses are offered (goods in transit is a
+ * A transfer draft: from which warehouse to which, the send date (today by default, a past day allowed, O32), the lines, a note. Only normal warehouses are offered (goods in transit is a
  * company-level state, not a warehouse). Saving creates or replaces the draft (stock_transfer_save_draft); nothing moves until it is
  * sent. The source defaults to a warehouse of the shell's current branch (R42).
  */
-export function TransferEditor({ companyId, warehouses, destinations, fractions, branchNames, initial, canSave, preview }: {
-  companyId: string; warehouses: WarehouseOption[];
+export function TransferEditor({ companyId, today, warehouses, destinations, fractions, branchNames, initial, canSave, preview }: {
+  companyId: string;
+  /** The company's day as the server computed it for this render (never the device's clock). */
+  today: string; warehouses: WarehouseOption[];
   /** Where it may go: every active normal warehouse of the company, names only (stockService.transferDestinations, O21). */
   destinations: WarehouseOption[];
   /** O22: unit id -> allows_fractions. */
@@ -44,14 +52,18 @@ export function TransferEditor({ companyId, warehouses, destinations, fractions,
 }) {
   const t = useTranslations("inventory.stock.transfers");
   const tc = useTranslations("inventory.stock.common");
+  const ui = useUiMessages();
   const locale = useLocale();
   const router = useRouter();
   const docErrors = useDocErrors();
   const intent = useIntentKey();
   const [v, setV] = useState(initial);
+  const trackDay = useDefaultDay(today, v.docDate, (docDate) => setV((cur) => ({ ...cur, docDate })));
   const [problems, setProblems] = useState<Record<string, LineProblem>>(preview?.problems ?? {});
   const [errors, setErrors] = useState<DocErrors>(preview?.errors ?? NO_ERRORS);
   const [pending, setPending] = useState(false);
+  // a NEW document that the server confirmed: it is saved even if the re-read that moves the page stalls, so leaving asks nothing (n1)
+  const [created, setCreated] = useState(false);
   // the re-read (or the move to the new document) that follows a save: until it is in, entry waits, so nothing typed meanwhile is
   // dropped by the remount it causes (round 3 minor 2)
   const [rereading, startReread] = useTransition();
@@ -67,7 +79,8 @@ export function TransferEditor({ companyId, warehouses, destinations, fractions,
   const dst = destinations.find((w) => w.id === v.destWarehouseId);
   // staged as the server stores it: between branches a draft always reads back staged (I4-1)
   const branchOf = (id: string) => (warehouses.find((w) => w.id === id) ?? destinations.find((w) => w.id === id))?.branchId;
-  const head = (x: TransferDraftValues) => transferHead(x, branchOf);
+  const refusal = useDateRefusal();
+  const head = (x: TransferDraftValues) => transferHead(x, branchOf, today);
   const savedSig = docSignature(head(initial), initial.lines);
   // a new document has nothing stored yet: nothing to compare
   useReportDraft(initial.id ? docSignature(head(v), v.lines) : savedSig, savedSig);
@@ -76,29 +89,33 @@ export function TransferEditor({ companyId, warehouses, destinations, fractions,
   const branchName = (w: WarehouseOption) => branchNames[w.branchId] ?? (locale === "en" && w.branchNameEn ? w.branchNameEn : w.branchName) ?? "";
   const whOption = (w: WarehouseOption) => ({ value: w.id, label: `${nameOf(w, locale)} — ${branchName(w)}` });
 
+  const lineItem = (n: number) => v.lines[n - 1]?.itemLabel ?? "";
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
     own.clear();
     const lines = linePayloads(v.lines);
+    // an empty or unfinished date is refused by the field itself (it shows its problem when the form is submitted)
+    if (v.docDate === "") return;
     if (!lines.ok) { setProblems(lines.problems); return; }
     setProblems({});
     setPending(true);
     try {
       const res = await (preview?.saveAs ? previewSaved({ id: v.id ?? "", number: preview.saveAs }) : saveTransferAction({
         companyId, id: v.id, requestId: v.id ? undefined : intent.get(), sourceWarehouseId: v.sourceWarehouseId, destWarehouseId: v.destWarehouseId,
-        note: v.note, staged: sameBranch ? v.staged : undefined, lines: lines.lines,
+        note: v.note, staged: sameBranch ? v.staged : undefined, docDate: docDatePayload(v.docDate, today), lines: lines.lines,
       })).catch(() => undefined);
       if (!res) { setErrors(docErrors(undefined, true)); return; }
       if (!res.ok) {
         if (isConflict(res)) { intent.reset(); setErrors({ ...NO_ERRORS, form: tc("requestConflict") }); return; }
-        setErrors(docErrors(res)); return;
+        setErrors(docErrors(res, false, { dateEditable: true, lineItem, today })); return;
       }
       setErrors(NO_ERRORS);
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/transfers/${d.id}`, src?.branchId ?? null)));
+      else { setCreated(true); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/transfers/${d.id}`, src?.branchId ?? null))); }
     } finally {
       setPending(false);
     }
@@ -107,6 +124,8 @@ export function TransferEditor({ companyId, warehouses, destinations, fractions,
   if (warehouses.length === 0) return <Text>{tc("noWarehouse")}</Text>;
   return (
     <Form onSubmit={submit}>
+      {/* a NEW document has no DraftScope: it warns by itself once anything differs from the blank form (the stored draft's scope does it for edited drafts) */}
+      <LeaveGuard when={!initial.id && !created && hasEdits(docSignature(head(v), v.lines), savedSig, busy)} messages={ui.leave} />
       <Card>
         <Stack>
           <Columns>
@@ -125,6 +144,7 @@ export function TransferEditor({ companyId, warehouses, destinations, fractions,
               <Checkbox label={t("staged")} checked={v.staged} disabled={!canSave || busy} onChange={(e) => setV((cur) => ({ ...cur, staged: e.target.checked }))} />
             </Stack>
           ) : null}
+          <DocDateField label={t("sendDate")} value={v.docDate} today={today} onChange={(docDate) => { trackDay(v.docDate, docDate); setV((cur) => ({ ...cur, docDate })); setErrors(withoutDateError); refusal.clear(); }} disabled={!canSave || busy} error={errors.fields.doc_date ?? refusal.text} />
           <Textarea label={tc("docNote")} value={v.note} maxLength={400} rows={2} disabled={!canSave || busy} error={errors.fields.note} onChange={(e) => setV((cur) => ({ ...cur, note: e.target.value }))} />
         </Stack>
       </Card>

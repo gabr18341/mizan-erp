@@ -1,0 +1,249 @@
+import "server-only";
+import { fail, ok } from "@/lib/actions/result";
+import type { ActionResult, Warning } from "@/lib/actions/result";
+import type { Json } from "@/types/database";
+import type { ArAging, CustomerStatement, ItemProfitability, OwnerDashboard, SaleInput, SalesSummary, SummaryGroup } from "@/types/sales";
+import { parseUnits } from "@/lib/money/decimal-text";
+import { salesRepo } from "./repository";
+import type { SalesRepo } from "./repository";
+
+type Res<T = Json> = Promise<ActionResult<T>>;
+export type ReportRange = { from?: string; to?: string; branchIds?: string[] };
+
+function filters(r: ReportRange, extra: Record<string, Json> = {}): Json {
+  const f: Record<string, Json> = { ...extra };
+  if (r.from) f.from = r.from;
+  if (r.to) f.to = r.to;
+  if (r.branchIds?.length) f.branch_ids = r.branchIds;
+  return f;
+}
+
+/** The invoice payload of sales_invoice_save_draft (decision B of migration 20270112000002) from the form. */
+export function salePayload(i: SaleInput): Json {
+  // no tax_id and no price_list_id: absent = the item's tax (S22) and the customer's list (S21), as the server fills them
+  return {
+    request_id: i.requestId,
+    ...(i.draftId ? { id: i.draftId } : {}),
+    warehouse_id: i.warehouseId,
+    ...(i.customerId ? { customer_id: i.customerId } : {}),
+    ...(i.notes ? { notes: i.notes } : {}),
+    ...(i.discount && Number(i.discount) > 0 ? { discount: i.discount } : {}),
+    lines: i.lines.map((l) => ({ item_id: l.itemId, item_unit_id: l.itemUnitId, qty: Number(l.qty), unit_price: Number(l.unitPrice) })),
+    payments: i.payments.map((p) => ({
+      method: p.method,
+      amount: Number(p.amount),
+      currency: p.method === "cash_usd" ? "USD" : "SDG", // required on every payment (invoices of this form are SDG)
+      ...(p.cashAccountId ? { cash_account_id: p.cashAccountId } : {}),
+      ...(p.reference ? { reference: p.reference } : {}),
+      ...(p.attachmentPath ? { attachment_path: p.attachmentPath } : {}),
+    })).map((p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Json),
+  };
+}
+
+type SavedDraft = {
+  id: string; number: string | null; status: string; total?: number | string;
+  lines?: { line_no: number; qty?: number | string; unit_price: number | string; list_price: number | string | null; tax_id: string | null }[];
+};
+
+/** Two decimal texts or JSON numbers equal as numbers ("2650.00000000" = 2650). */
+export function sameNumber(a: number | string, b: number | string): boolean {
+  const x = parseUnits(String(a), 8);
+  const y = parseUnits(String(b), 8);
+  return x !== null && x === y;
+}
+
+/**
+ * What the save computed that the form did not (review I-1, I-3): a line whose list price is not the price the form sent (the customer's
+ * list or the dollar rate moved, or the form's lookup was stale), then a total other than the form's (a tax changed while the form was
+ * open). The refusal has the shape the form already handles: unit_price/not_list_price {line, list_price}; total/changed {total} with the
+ * lines' taxes, so the form can refresh, show the server's total and let the user pay it on the same draft.
+ */
+export function draftMismatch(i: SaleInput, doc: SavedDraft): { errors: Record<string, unknown>[]; lines?: { line: number; tax_id: string | null }[] } | null {
+  const prices = (doc.lines ?? []).filter((l) => l.list_price === null || !sameNumber(l.list_price, l.unit_price))
+    .map((l) => ({ field: "unit_price", code: "not_list_price", line: l.line_no, list_price: l.list_price === null ? null : Number(l.list_price) }));
+  if (prices.length > 0) return { errors: prices };
+  if (i.expectedTotal !== undefined && doc.total !== undefined && !sameNumber(doc.total, i.expectedTotal)) {
+    return { errors: [{ field: "total", code: "changed", total: Number(doc.total) }], lines: (doc.lines ?? []).map((l) => ({ line: l.line_no, tax_id: l.tax_id })) };
+  }
+  return null;
+}
+
+type SentPayment = { method: string; amount: number | string; currency: string };
+type PostedInvoice = {
+  id: string; number: string | null; total?: number | string; lines?: { line_no: number; qty: number | string; unit_price: number | string }[];
+  payments?: { line_no?: number; method: string; amount: number | string; currency: string }[];
+};
+
+/** The posted invoice is the one this user saved: same total, same lines (quantity and price), else someone saved it in between. */
+export function sameContent(saved: SavedDraft, posted: PostedInvoice, sent?: SentPayment[]): boolean {
+  if (sent && posted.payments) {
+    // the payments this call sent (method, amount, currency, in the order sent) against the ones the post returned (final wave, W4 m-1)
+    const b = [...posted.payments].sort((x, y) => (x.line_no ?? 0) - (y.line_no ?? 0));
+    if (b.length !== sent.length || !sent.every((p, i) => b[i].method === p.method && b[i].currency === p.currency && sameNumber(b[i].amount, p.amount))) return false;
+  }
+  if (saved.total !== undefined && posted.total !== undefined && !sameNumber(saved.total, posted.total)) return false;
+  const a = saved.lines ?? [];
+  const b = posted.lines;
+  if (!b) return true;
+  if (a.length !== b.length) return false;
+  return a.every((l) => {
+    const p = b.find((x) => x.line_no === l.line_no) as { qty?: number | string; unit_price: number | string } | undefined;
+    const q = (l as { qty?: number | string }).qty;
+    return !!p && sameNumber(p.unit_price, l.unit_price) && (q === undefined || p.qty === undefined || sameNumber(p.qty, q));
+  });
+}
+
+export function makeSalesService(repo: SalesRepo) {
+  /**
+   * Posts a draft. A post of an invoice that is already posted is the same success (another press won the race). Any other refusal keeps
+   * the draft's id for the form (it saves that draft again on the next press: no second, hidden draft) and the context of an approval.
+   */
+  async function postDraft(companyId: string, id: string, approval: Json | null, saveWarnings: Warning[] = [], saved?: SavedDraft, sent?: SentPayment[]): Res<{ id: string; number: string | null }> {
+    const posted = await repo.postInvoice(companyId, id, approval);
+    if (posted.ok) {
+      const p = posted.data as PostedInvoice;
+      // another user saved this draft between our save and our post: it was posted with content this user did not see (R1-I-1)
+      if (saved && !sameContent(saved, p, sent)) return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id: p.id, number: p.number });
+      const seen = new Set(posted.warnings.map((w) => w.code));
+      return ok({ id: p.id, number: p.number }, [...posted.warnings, ...saveWarnings.filter((w) => !seen.has(w.code))]);
+    }
+    if (posted.code === "DOCUMENT_NOT_DRAFT") return notDraft(companyId, id, posted.detail);
+    return fail(posted.code, { ...(posted.detail as object | undefined), draftId: id });
+  }
+
+  /**
+   * The draft is no longer a draft (R1-I-1). Posted by THIS user (an earlier press whose answer was lost, or the other press of a double
+   * click): that sale is the success. Posted by someone else: never a success, the form names it and links to it. Cancelled: the draft id is
+   * dropped (no draftId in the answer), so the next press saves the form's content as a new draft.
+   */
+  async function notDraft(companyId: string, id: string, detail: unknown): Res<{ id: string; number: string | null }> {
+    const [state, me] = await Promise.all([repo.invoiceState(companyId, id), repo.currentUserId()]);
+    if (state?.status === "posted") {
+      if (me && state.postedBy === me) return ok({ id, number: state.number });
+      return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "other", id, number: state.number });
+    }
+    if (state?.status === "cancelled") return fail("DOCUMENT_NOT_DRAFT", { status: "cancelled", by: "other" });
+    return fail("DOCUMENT_NOT_DRAFT", { ...(detail as object | undefined), draftId: id });
+  }
+
+  async function data<T>(r: Promise<ActionResult<Json>>): Promise<T | null> {
+    const res = await r;
+    return res.ok ? (res.data as unknown as T) : null;
+  }
+
+  return {
+    currentUserId: () => repo.currentUserId(),
+
+    dashboard: (companyId: string, branchIds?: string[]) => data<OwnerDashboard>(repo.dashboard(companyId, filters({ branchIds }))),
+    salesSummary: (companyId: string, group: SummaryGroup, range: ReportRange) =>
+      repo.salesSummary(companyId, filters(range, { group_by: group })) as Res<unknown> as Res<SalesSummary>,
+    itemProfitability: (companyId: string, range: ReportRange) =>
+      repo.itemProfitability(companyId, filters(range)) as Res<unknown> as Res<ItemProfitability>,
+    arAging: (companyId: string) => data<ArAging>(repo.arAging(companyId)),
+    statement: (companyId: string, customerId: string, from: string | null, to: string | null) =>
+      repo.statement(companyId, customerId, from, to) as Res<unknown> as Res<CustomerStatement>,
+
+    customers: repo.customers,
+    taxes: repo.taxes,
+    usdRate: repo.usdRate,
+    priceStep: repo.priceStep,
+    draft: repo.draft,
+    priceLists: repo.priceLists,
+    customer: repo.customer,
+    warehouses: repo.warehouses,
+    cashBoxes: repo.cashBoxes,
+    invoices: repo.invoices,
+    invoice: repo.invoice,
+
+    /**
+     * «اعتمد البيع»: save the draft and post it, as ONE idempotent step. The request id makes a second press (a double click, a retry after a
+     * lost answer) find the same draft (the RPC replays it), and a post of an invoice that is already posted is the same success, not an
+     * error: whatever the timing, one press or two make ONE invoice.
+     */
+    async confirmSale(i: SaleInput): Res<{ id: string; number: string | null }> {
+      const keep = (detail: object) => (i.draftId ? { ...detail, draftId: i.draftId } : detail);
+      // a dollar payment was valued at the rate the form showed: the post uses the rate in force now (review C-1)
+      if (i.usdRate !== undefined && i.payments.some((p) => p.method === "cash_usd")) {
+        const rate = await repo.usdRate(i.companyId);
+        if (rate === null) return fail("VALIDATION_FAILED", keep({ errors: [{ field: "exchange_rate", code: "missing" }] }));
+        if (!sameNumber(rate, i.usdRate)) return fail("VALIDATION_FAILED", keep({ errors: [{ field: "exchange_rate", code: "changed", rate: Number(rate) }] }));
+      }
+      const saved = await repo.saveInvoiceDraft(i.companyId, salePayload(i));
+      if (!saved.ok) {
+        // the draft is no longer a draft: posted by this user (a lost answer) = success; by another user, or cancelled = said so (R1-I-1)
+        if (i.draftId && saved.code === "DOCUMENT_NOT_DRAFT") return notDraft(i.companyId, i.draftId, saved.detail);
+        return i.draftId ? fail(saved.code, keep((saved.detail as object | undefined) ?? {})) : saved;
+      }
+      const doc = saved.data as SavedDraft;
+      if (doc.status === "posted") return ok({ id: doc.id, number: doc.number });
+      if (doc.status !== "draft") return fail("DOCUMENT_NOT_DRAFT", { status: doc.status, id: doc.id });
+      // nothing is posted at a price or a total the user did not see (review I-1, I-3): checked for EVERY caller, the holders of
+      // pos.price.override included (the server's own not_list_price check skips them)
+      const mismatch = draftMismatch(i, doc);
+      if (mismatch) return fail("VALIDATION_FAILED", { ...mismatch, draftId: doc.id });
+      return postDraft(i.companyId, doc.id, null, saved.warnings, doc,
+        i.payments.map((p) => ({ method: p.method, amount: p.amount, currency: p.method === "cash_usd" ? "USD" : "SDG" })));
+    },
+
+    /** The draft posted again with the approvals its refusal asked for (no save in between: the tokens are bound to the draft's version). */
+    async postSaleDraft(companyId: string, invoiceId: string, approval: { discount_token?: string; credit_token?: string }, usdRate?: string): Res<{ id: string; number: string | null }> {
+      // the dollars were valued at the form's rate; minutes may pass while the PIN is asked (R1-m-1)
+      if (usdRate !== undefined) {
+        const rate = await repo.usdRate(companyId);
+        if (rate === null) return fail("VALIDATION_FAILED", { errors: [{ field: "exchange_rate", code: "missing" }], draftId: invoiceId });
+        if (!sameNumber(rate, usdRate)) return fail("VALIDATION_FAILED", { errors: [{ field: "exchange_rate", code: "changed", rate: Number(rate) }], draftId: invoiceId });
+      }
+      return postDraft(companyId, invoiceId, approval as Json);
+    },
+
+    /** A draft left by a refused sale the user gives up (sales.invoice.cancel at its branch; a draft is cancelled without a reason). */
+    cancelDraft: (companyId: string, invoiceId: string) => repo.cancelInvoice(companyId, invoiceId),
+
+    /** approval_request_v2 for a sales invoice: the permission follows the context's reason (discount / credit), never the browser. */
+    async requestApproval(companyId: string, approverMemberId: string, pin: string, context: { type: "sales_invoice"; id: string; reason: string }): Res<{ token: string }> {
+      const permission = context.reason.startsWith("credit:") ? "sales.credit.override" : "sales.discount.approve";
+      const res = await repo.approvalRequest(companyId, approverMemberId, pin, permission, context as Json);
+      if (!res.ok) return res;
+      const d = res.data as { ok?: boolean; approval_token?: string; locked_until?: string } | null;
+      if (!d?.ok || !d.approval_token) return fail("INVALID_APPROVER", d?.locked_until ? { locked_until: d.locked_until, reason: "pin" } : { reason: "pin" });
+      return ok({ token: d.approval_token });
+    },
+    approvers: (companyId: string, branchId: string, kind: "discount" | "credit") =>
+      repo.approvers(companyId, branchId, kind === "credit" ? "sales.credit.override" : "sales.discount.approve"),
+
+    /**
+     * A return refunds exactly its total, and only the server knows it to the cent (each line's share of the invoice's discounts and tax).
+     * The form sends what it computed; when the server says payments/sum_mismatch for a single refund, it is sent again once with the
+     * server's total (same request id: nothing was written by the refused call).
+     */
+    async postReturn(companyId: string, payload: Json): Res {
+      const res = await repo.postReturn(companyId, payload);
+      if (res.ok || res.code !== "VALIDATION_FAILED") return res;
+      const errors = (res.detail as { errors?: { field?: string; code?: string; total?: number }[] } | undefined)?.errors ?? [];
+      const p = payload as { payments?: { amount: number }[] };
+      if (errors.length !== 1 || errors[0].field !== "payments" || errors[0].code !== "sum_mismatch" || typeof errors[0].total !== "number" || p.payments?.length !== 1) return res;
+      return repo.postReturn(companyId, { ...p, payments: [{ ...p.payments[0], amount: errors[0].total }] } as Json);
+    },
+    postReceipt: (companyId: string, payload: Json) => repo.postReceipt(companyId, payload),
+    uploadPaymentAttachment: repo.uploadPaymentAttachment,
+
+    /** The live share token of a document (the client puts it into /share/<token> on its own origin). */
+    async shareToken(companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string): Res<{ token: string }> {
+      const res = await repo.shareLink(companyId, docType, docId);
+      if (!res.ok) return res;
+      return ok({ token: String(res.data) });
+    },
+
+    /** What a debt reminder links to: the customer's oldest invoice with something still owed, and its share token. */
+    async reminder(companyId: string, customerId: string): Res<{ token: string | null; number: string | null }> {
+      const inv = await repo.oldestOpenInvoice(companyId, customerId);
+      if (!inv) return ok({ token: null, number: null });
+      const res = await repo.shareLink(companyId, "sales_invoice", inv.id);
+      if (!res.ok) return res;
+      return ok({ token: String(res.data), number: inv.number });
+    },
+  };
+}
+
+export type SalesService = ReturnType<typeof makeSalesService>;
+export const salesService = makeSalesService(salesRepo);

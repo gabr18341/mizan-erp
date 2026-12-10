@@ -175,9 +175,27 @@ test.describe("platform flows (need the database)", () => {
     await cashier.getByRole("button", { name: "أنشئ الحساب" }).click();
     await cashier.getByRole("button", { name: "اقبل الدعوة" }).click();
     await expect(cashier.getByRole("heading", { name: "صباح الخير" })).toBeVisible();
-    await expect(cashier.getByRole("link", { name: "الإعدادات" })).toHaveCount(0);
     await expect(cashier.locator("#branch-switcher option")).toHaveText(["الفرع الرئيسي"]);
     await expect(cashier.locator("#branch-switcher option", { hasText: "فرع الخرطوم" })).toHaveCount(0);
+    const cashierHome = new URL(cashier.url()).pathname;
+    // No way into the company's settings: no «الإعدادات» link anywhere; the one settings page a cashier has is their own POS PIN,
+    // a direct entry of the menu (the only link under /settings).
+    const menu = cashier.getByRole("navigation", { name: "التنقل الرئيسي" });
+    await expect(cashier.getByRole("link", { name: "الإعدادات", exact: true })).toHaveCount(0);
+    await expect(menu.getByRole("link", { name: "رمز نقطة البيع الخاص بي", exact: true })).toHaveAttribute("href", new RegExp(`^${cashierHome}/settings/pos-pin(\\?|$)`));
+    await expect(cashier.locator('a[href*="/settings"]')).toHaveCount(1);
+    // the PIN page itself: its back link leads Home, never to a Settings hub
+    await menu.getByRole("link", { name: "رمز نقطة البيع الخاص بي", exact: true }).click();
+    await expect(cashier.getByRole("heading", { name: "رمز نقطة البيع الخاص بي" })).toBeVisible();
+    await expect(cashier.getByRole("link", { name: "رجوع إلى الرئيسية", exact: true })).toBeVisible();
+    await expect(cashier.getByRole("link", { name: /الإعدادات/ })).toHaveCount(0);
+    // opening the company's settings by address is refused, the hub included
+    for (const path of ["settings", "settings/members", "settings/branches", "settings/terminals"]) {
+      await cashier.goto(`${cashierHome}/${path}`);
+      await expect(cashier.getByRole("heading", { name: "لا تملك صلاحية" })).toBeVisible();
+      await expect(cashier.getByLabel("البريد الإلكتروني")).toHaveCount(0);
+      await expect(cashier.getByText("فرع الخرطوم")).toHaveCount(0);
+    }
     await cashierCtx.close();
   });
 

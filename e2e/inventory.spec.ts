@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 
-import { SUPABASE_URL, dbSkipReason, probeSupabase } from "./support";
+import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
 
 // T003 Task 9a: the inventory catalog screens. DB-backed flows skip themselves (reason named) when Supabase is unreachable or
 // would send real emails; CI runs them against the local stack with E2E_REQUIRE_SUPABASE=1, where they must run.
@@ -344,7 +344,7 @@ test.describe("inventory catalog flows (need the database)", () => {
 
     const cashier = await memberOf(page, browser, company, "cashier");
     // every response body is awaited before anything is asserted (a late prefetch cannot slip past), and a body that cannot be read fails the test
-    const pending: Promise<{ url: string; type: string; body: string; rsc: boolean }>[] = [];
+    const pending: Promise<{ url: string; type: string; body: string; rsc: boolean; unreadable: boolean }>[] = [];
     cashier.on("response", (r) => {
       if (r.status() >= 300 && r.status() < 400) return; // redirects carry no body
       const type = r.headers()["content-type"] ?? "";
@@ -353,7 +353,9 @@ test.describe("inventory catalog flows (need the database)", () => {
       const rsc = /text\/x-component/.test(type) && (r.request().headers()["rsc"] === "1" || /[?&]_rsc=/.test(r.url()));
       // a flight response carries no charset, so the body arrives decoded as Windows-1252 (Arabic as mojibake: the old "blind" capture);
       // when the text is made only of such characters, the bytes are re-read as UTF-8
-      pending.push(r.text().then((text) => ({ url: r.url(), type, body: fromWindows1252(text), rsc })));
+      // a body the browser dropped (a prefetch cancelled by the click's navigation) is fetched again through the cashier's own session and
+      // scanned: prefetch responses are not skipped, they are a place cost data could leak
+      pending.push(readBody(r, cashier.context(), { strict: true }).then((b) => ({ url: b.url, type, body: fromWindows1252(b.text), rsc, unreadable: b.unreadable })));
     });
     await cashier.goto(`${company}/inventory/items`);
     await expect(cashier.getByText("صنف للتكلفة")).toBeVisible();
@@ -372,6 +374,8 @@ test.describe("inventory catalog flows (need the database)", () => {
     await cashier.waitForLoadState("networkidle");
     const dom = await cashier.content();
     const bodies = await Promise.all(pending);
+    // a body that cannot be read, not even again, fails the test
+    expect(bodies.filter((b) => b.unreadable).map((b) => b.url)).toEqual([]);
     for (const text of [dom, ...bodies.map((b) => b.body)]) {
       expect(text).not.toMatch(COST_LEAK);
     }

@@ -5,10 +5,11 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { MembersManager } from "@/features/platform/components/MembersManager";
 import { platformService } from "@/features/platform/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function MembersPage({ params }: PageProps<"/[companyId]/settings/members">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Members params={params} />
     </Suspense>
   );

@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { IntlProviders } from "@/components/IntlProviders";
+import { IconSprite } from "@/components/ui/IconSprite";
 import "./globals.css";
 
 // Self-hosted fonts (TRD 05 section 4): no Google Fonts at runtime. next/font needs literal options,
@@ -64,6 +65,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ar" dir="rtl" className={fontVars}>
       <body>
+        <IconSprite />
         {/* The locale cookie is a request-time read, so everything sits behind one boundary (Cache Components). */}
         <Suspense fallback={null}>
           <IntlProviders>{children}</IntlProviders>

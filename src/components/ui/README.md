@@ -28,6 +28,7 @@ All components are RTL-correct (logical CSS properties), keep 44 px touch target
 | `FilterBar` | | filter controls in an auto-fit grid |
 | `StickyBar` | | save bar kept in view above the bottom nav |
 | `NoPrint` / `PrintPreview` | | hide on paper / scaled on-screen preview of a print layout |
+| `PaperFrame` | | a page that is one printable document without the app shell (the public share link): A4-wide sheet, plain on paper |
 | `PrintOnly` | | shown on paper only (a report's print header); hidden on screen (`mz-print-only`) |
 
 ```tsx
@@ -56,6 +57,23 @@ const form = useActionForm(saveAction);
 All take `label`, `hint?`, `error?` plus the normal input attributes. `FileInput` (client): `{ label, buttonLabel, statusText, loadingHint, accept?, disabled?, onFile }`
 localized, disabled until hydrated with the hint shown. `Form { onSubmit, gap? }` (noValidate, stacked).
 `Button` (existing; same props and look) gained `pending` and `pendingLabel`: disabled, `aria-busy`, no double submit.
+
+## Cards, facts and waiting (`NavCard.tsx`, `FactGrid.tsx`, `KpiCard.tsx`, `Skeleton.tsx`, `BalanceLoader.tsx`, `Spinner.tsx`)
+- `NavCardGrid { label }` + `NavCard { href, icon, title, description?, badge? }`: a hub page's sections. The whole card is the link
+  (icon tile, title, one-line description, a forward chevron mirrored in RTL that turns into a spinner while the page loads).
+- `FactGrid { items: {label, value, icon?, hint?, tone?: "warn"|"good"}[], columns?: 2|3|4 }`: facts of a document or a customer as
+  a ruled grid of label / value cells (a `<dl>`) instead of a sentence. `DescriptionList` is the plain two-column form of the same idea.
+- `KpiCard { …, icon? }`: a dashboard figure; the icon sits in a tile beside the label. The figure shrinks with the card (container units).
+- `Button { icon?, pending?, pendingLabel? }`: `icon` before the label; `pending` shows a spinner (and `pendingLabel`), disables and marks
+  busy. A `Button href` shows a spinner while its navigation is on its way (`LinkPending`, client, `useLinkStatus`).
+- Skeletons: `Skeleton { width, height }`, `SkeletonText`, `SkeletonKpis`, `SkeletonNavCards`, `SkeletonTable`, `SkeletonForm`,
+  `SkeletonHeader`, `SkeletonGroup { label }` and `PageSkeleton { variant: "hub"|"list"|"detail"|"form"|"dashboard"|"report", label }`.
+  The group is one polite status; the shapes are hidden from assistive technology; the shimmer stops under reduced motion.
+  In a page: `<Suspense fallback={<RouteSkeleton variant="list" />}>` (`src/components/Loaders.tsx` adds the translated label).
+- `BalanceLoader { label, messages?, size?, fullPage? }`: the Mizan scale weighing (the beam tips ±7°, each pan follows its end), CSS only,
+  still under reduced motion; up to three messages take turns. Translated: `BrandLoader` (`src/components/Loaders.tsx`), used by the
+  company shell while it loads and by the public share page.
+- `Icon { name, size?: "sm"|"md"|"lg", flip? }`: line icons (decorative, aria-hidden); `flip` mirrors a directional icon in RTL.
 
 ## Data (`DataTable.tsx`, `List.tsx`, `Tree.tsx`, `Pagination.tsx`, `states.tsx`)
 - `DataTable<T> { columns, rows, rowKey, rowState?, rowAttrs?, cards? = true, dense?, label? }`. Columns are declared once:
@@ -139,3 +157,12 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
   `Restricted` for the cost-only report, `EmptyState` / `LoadingState`, `Alert` for the cap («تظهر أول N سطر»).
 - Settings: `CellCheckbox` (one per role and permission, accessible name «permission — role»), `Switch`, `Tag` («معدّلة لشركتك»),
   `LiveStatus` (the confirmation), `Restricted` (the roles table for a member who may not read the overrides).
+
+## Point of sale (T004 Task 8, `Pos.tsx`)
+- `PosShell { label, bar, main, side }` the till: a status bar on top, the cart (main) and the totals and actions (side); one column on a phone.
+- `ConnectionBar { tone: "online"|"offline"|"syncing"|"problem", title, children, action? }` the always-visible connection line
+  («متصل» / «بدون اتصال — N فاتورة في الانتظار»), a polite live region.
+- `TotalDisplay { label, value, sub?, testId? }` the amount due, large and tabular (an `<output>`).
+- `QuickGrid { label, items: { id, label, onPick }[] }` large buttons for the items sold most; renders nothing when empty.
+- `PosPanel` a block of the side panel. Styles: `.mz-pos*` at the end of `src/styles/app.css`.
+- `TextInput` (and `Field`) now pass `ref` to the input (the scan box keeps the focus through it). Default behaviour unchanged.

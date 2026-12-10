@@ -20,7 +20,8 @@ import type { WriteOffDraftValues } from "./WriteOffEditor";
 import { base, withBranch, covers, words, step, toEditorLines } from "./views-common";
 import type { StockCtx } from "./views-common";
 import { STOCK_LIST_CAP, listIsCapped, statusTone } from "./stock-model";
-import { fmtDay, fmtNum, itemLabel, unitLabel, warehouseLabel, unbroken } from "./stock-format";
+import { initialDocDate } from "./doc-date";
+import { fmtDay, fmtIsoDate, fmtNum, itemLabel, unitLabel, warehouseLabel, unbroken } from "./stock-format";
 
 // ====================================================================== write-offs
 export async function WriteOffListView({ ctx, rows, names, tab }: { ctx: StockCtx; rows: AdjustmentRow[]; names: DocNames; tab: "drafts" | "posted" | "all" }) {
@@ -37,7 +38,9 @@ export async function WriteOffListView({ ctx, rows, names, tab }: { ctx: StockCt
             { key: "warehouse", header: t("columns.warehouse"), cell: (r) => warehouseLabel(names, r.warehouseId, locale) },
             { key: "reason", header: t("columns.reason"), cell: (r) => (r.kind === "reversal" ? t("kind.reversal") : t(`reasons.${r.reason}`)) },
             { key: "status", header: t("columns.status"), cell: (r) => <StatusBadge tone={statusTone("writeOff", r.status)}>{t(`status.${r.status}`)}</StatusBadge> },
-            { key: "date", header: t("columns.date"), cell: (r) => fmtDay(r.postedAt ?? r.createdAt) },
+            // the document date first (a draft without one shows «—»: it takes the day it is carried out); the day it was made stays beside it
+            { key: "date", header: tc("docDate"), cell: (r) => fmtIsoDate(r.docDate) || "—", cellTestId: (r) => `writeoff-date-${r.number}` },
+            { key: "created", header: t("columns.created"), cell: (r) => fmtDay(r.createdAt) },
           ]} />
         )}
         {listIsCapped(rows.length) ? <Text variant="meta" testId="list-capped">{tc("latestOnly", { count: STOCK_LIST_CAP })}</Text> : null}
@@ -53,8 +56,8 @@ export async function WriteOffNewView({ ctx, warehouses, defaultWarehouseId, ini
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("newTitle")} intro={t("intro")} />
-      <WriteOffEditor companyId={ctx.companyId} warehouses={warehouses} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave={ctx.can.transfer} preview={preview}
-        initial={initial ?? { warehouseId: defaultWarehouseId, reason: "damaged", note: "", lines: [] }} />
+      <WriteOffEditor today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave={ctx.can.transfer} preview={preview}
+        initial={initial ?? { warehouseId: defaultWarehouseId, reason: "damaged", note: "", docDate: "", lines: [] }} />
     </Stack>
   );
 }
@@ -95,6 +98,9 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
         meta={[
           { term: t("facts.warehouse"), value: withBranch(warehouse, ctx, doc.branchId) },
           { term: t("facts.reason"), value: doc.kind === "reversal" ? t("kind.reversal") : t(`reasons.${doc.reason}`) },
+          { term: tc("docDate"), value: fmtIsoDate(doc.docDate) || tc("docDateUnset") },
+          { term: t("facts.created"), value: fmtDay(doc.createdAt) },
+          ...(doc.postedAt ? [{ term: t("facts.posted"), value: fmtDay(doc.postedAt) }] : []),
           ...(doc.status === "draft" ? [{ term: t("facts.version"), value: String(doc.version) }] : []),
           ...(doc.note ? [{ term: t("facts.note"), value: doc.note }] : []),
           ...(doc.cancelReason ? [{ term: t("facts.cancelReason"), value: doc.cancelReason }] : []),
@@ -103,15 +109,15 @@ export async function WriteOffDocView({ ctx, doc, names, warehouses, approvers, 
       {editing ? (
         <>
           {/* keyed on the stored version: a read at a new version starts the editor from it (I-A, the «version changed» path) */}
-          <WriteOffEditor key={doc.version} companyId={ctx.companyId} warehouses={warehouses} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave preview={editorPreview}
-            initial={{ id: doc.id, warehouseId: doc.warehouseId, reason: doc.reason, note: doc.note ?? "", lines: toEditorLines(doc.lines, names, locale, ctx.fractions, doc.reason) }} />
+          <WriteOffEditor key={doc.version} today={ctx.today} companyId={ctx.companyId} warehouses={warehouses} fractions={ctx.fractions} branchNames={ctx.branchNames} canSave preview={editorPreview}
+            initial={{ id: doc.id, warehouseId: doc.warehouseId, reason: doc.reason, note: doc.note ?? "", docDate: initialDocDate(doc.docDate), lines: toEditorLines(doc.lines, names, locale, ctx.fractions, doc.reason) }} />
           {/* outside the key: my own save's confirmation outlasts the remount its re-read causes (R3-1) */}
           <DraftSavedNotice />
         </>
       ) : (
         <Card><Stack><Heading>{tc("lines")}</Heading>{linesTable}</Stack></Card>
       )}
-      <WriteOffActions companyId={ctx.companyId} me={ctx.me} canDraft={ctx.can.transfer && covers(ctx, doc.branchId)} canAdjust={ctx.can.adjust} approvers={approvers}
+      <WriteOffActions today={ctx.today} docDate={doc.docDate} lineItems={doc.lines.map((l) => itemLabel(names, l.itemId, locale))} companyId={ctx.companyId} me={ctx.me} canDraft={ctx.can.transfer && covers(ctx, doc.branchId)} canAdjust={ctx.can.adjust} approvers={approvers}
         warehouse={warehouse} reverseLink={{ prefix: `/${ctx.companyId}/inventory/write-offs/`, branch: ctx.branch }} preview={preview}
         doc={{ id: doc.id, number: doc.number, kind: doc.kind, status: doc.status, version: doc.version, makers: doc.makers, postedBy: doc.postedBy, approvedBy: doc.approvedBy }}
         summary={linesTable} />

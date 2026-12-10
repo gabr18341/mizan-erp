@@ -364,11 +364,11 @@ export const stockRepo = {
   /** Normal (not transit) active warehouses of the branches the caller can see (RLS). Goods in transit are not a warehouse to pick. */
   async warehouses(companyId: string, includeInactive = false): Promise<WarehouseOption[]> {
     const db = await createServerClient();
-    let q = db.from("warehouses").select("id,code,name_ar,name_en,branch_id,is_active").eq("company_id", companyId).eq("kind", "normal");
+    let q = db.from("warehouses").select("id,code,name_ar,name_en,branch_id,is_active,is_default_sales").eq("company_id", companyId).eq("kind", "normal");
     if (!includeInactive) q = q.eq("is_active", true);
     const { data, error } = await q.order("code");
     if (error) readFailed("warehouses", error);
-    return (data ?? []).filter((w) => w.branch_id).map((w) => ({ id: w.id, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, branchId: w.branch_id as string, ...(includeInactive && w.is_active === false ? { isActive: false } : {}) }));
+    return (data ?? []).filter((w) => w.branch_id).map((w) => ({ id: w.id, code: w.code, nameAr: w.name_ar, nameEn: w.name_en, branchId: w.branch_id as string, ...(w.is_default_sales ? { isDefaultSales: true as const } : {}), ...(includeInactive && w.is_active === false ? { isActive: false } : {}) }));
   },
 
   async itemRefs(companyId: string, ids: string[]): Promise<ItemRef[]> {
@@ -429,7 +429,7 @@ export const stockRepo = {
 
   async transfers(companyId: string, opts: { sourceBranchIds?: string[]; destBranchIds?: string[]; status?: TransferStatus[]; limit: number }): Promise<TransferRow[]> {
     const db = await createServerClient();
-    let q = db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,created_at,sent_at,received_at,cancelled_at")
+    let q = db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,created_at,sent_at,received_at,cancelled_at,doc_date,receive_date")
       .eq("company_id", companyId);
     // m-k: the branch SET a member covers (or the one chosen in the shell); none = every transfer RLS shows
     if (opts.sourceBranchIds) q = q.in("source_branch_id", opts.sourceBranchIds);
@@ -440,7 +440,17 @@ export const stockRepo = {
     return (data ?? []).map((t) => ({
       id: t.id, number: t.number, status: t.status as TransferStatus, sourceWarehouseId: t.source_warehouse_id, destWarehouseId: t.dest_warehouse_id,
       sourceBranchId: t.source_branch_id, destBranchId: t.dest_branch_id, createdAt: t.created_at, sentAt: t.sent_at, receivedAt: t.received_at, cancelledAt: t.cancelled_at,
+      docDate: t.doc_date, receiveDate: t.receive_date,
     }));
+  },
+
+  /** companies.timezone (every member reads the company row under RLS): the zone of the company's calendar days. */
+  async companyTimezone(companyId: string): Promise<string> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("timezone").eq("id", companyId).maybeSingle();
+    if (error) readFailed("companies", error);
+    if (!data?.timezone) throw new Error("the company's time zone could not be read");
+    return data.timezone;
   },
 
   /** When a transfer last changed (a draft saved in another session moves it): send compares it with the page's (m-e). */
@@ -452,7 +462,7 @@ export const stockRepo = {
   },
   async transfer(companyId: string, id: string): Promise<TransferDetail | null> {
     const db = await createServerClient();
-    const { data: t, error } = await db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,note,auto_receive,created_at,created_by,sent_at,sent_by,received_at,received_by,cancelled_at,cancelled_by,cancel_reason,shortage_approved_by,updated_at").eq("company_id", companyId).eq("id", id).maybeSingle();
+    const { data: t, error } = await db.from("stock_transfers").select("id,number,status,source_warehouse_id,dest_warehouse_id,source_branch_id,dest_branch_id,note,auto_receive,created_at,created_by,sent_at,sent_by,received_at,received_by,cancelled_at,cancelled_by,cancel_reason,shortage_approved_by,updated_at,doc_date,receive_date").eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("stock_transfers", error);
     if (!t) return null;
     const lines = await allPages((from, to) => db.from("stock_transfer_lines")
@@ -460,6 +470,7 @@ export const stockRepo = {
     return {
       id: t.id, number: t.number, status: t.status as TransferStatus, sourceWarehouseId: t.source_warehouse_id, destWarehouseId: t.dest_warehouse_id,
       sourceBranchId: t.source_branch_id, destBranchId: t.dest_branch_id, createdAt: t.created_at, sentAt: t.sent_at, receivedAt: t.received_at,
+      docDate: t.doc_date, receiveDate: t.receive_date,
       cancelledAt: t.cancelled_at, note: t.note, autoReceive: t.auto_receive, createdBy: t.created_by, sentBy: t.sent_by, receivedBy: t.received_by,
       cancelledBy: t.cancelled_by, cancelReason: t.cancel_reason, shortageApprovedBy: t.shortage_approved_by, updatedAt: t.updated_at,
       lines: lines.map((l) => ({
@@ -533,7 +544,7 @@ export const stockRepo = {
   // ---------------------------------------------------------------- write-offs
   async adjustments(companyId: string, opts: { branchId?: string; status?: AdjustmentStatus[]; kind?: "write_off" | "reversal"; limit: number }): Promise<AdjustmentRow[]> {
     const db = await createServerClient();
-    let q = db.from("stock_adjustments").select("id,number,kind,status,warehouse_id,branch_id,reason,created_at,posted_at").eq("company_id", companyId);
+    let q = db.from("stock_adjustments").select("id,number,kind,status,warehouse_id,branch_id,reason,created_at,posted_at,doc_date").eq("company_id", companyId);
     if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     if (opts.status) q = q.in("status", opts.status);
     if (opts.kind) q = q.eq("kind", opts.kind);
@@ -541,7 +552,7 @@ export const stockRepo = {
     if (error) readFailed("stock_adjustments", error);
     return (data ?? []).map((a) => ({
       id: a.id, number: a.number, kind: a.kind as AdjustmentRow["kind"], status: a.status as AdjustmentStatus, warehouseId: a.warehouse_id, branchId: a.branch_id,
-      reason: a.reason as AdjustmentReason, createdAt: a.created_at, postedAt: a.posted_at,
+      reason: a.reason as AdjustmentReason, createdAt: a.created_at, postedAt: a.posted_at, docDate: a.doc_date,
     }));
   },
 
@@ -549,7 +560,7 @@ export const stockRepo = {
   async adjustment(companyId: string, id: string): Promise<AdjustmentDetail | null> {
     const db = await createServerClient();
     const { data: a, error } = await db.from("stock_adjustments")
-      .select("id,number,kind,status,warehouse_id,branch_id,reason,note,version,makers,created_at,created_by,updated_by,posted_at,posted_by,approved_by,self_approved,cancelled_at,cancelled_by,cancel_reason,reverses_id,reversed_by_id,stock_adjustment_lines(id,line_no,item_id,unit_id,factor,qty,base_qty,batch_id,reason,note)")
+      .select("id,number,kind,status,warehouse_id,branch_id,reason,note,version,makers,doc_date,created_at,created_by,updated_by,posted_at,posted_by,approved_by,self_approved,cancelled_at,cancelled_by,cancel_reason,reverses_id,reversed_by_id,stock_adjustment_lines(id,line_no,item_id,unit_id,factor,qty,base_qty,batch_id,reason,note)")
       .eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("stock_adjustments", error);
     if (!a) return null;
@@ -571,7 +582,7 @@ export const stockRepo = {
       })).sort((x, y) => x.lineNo - y.lineNo);
     return {
       id: a.id, number: a.number, kind: a.kind as AdjustmentRow["kind"], status: a.status as AdjustmentStatus, warehouseId: a.warehouse_id, branchId: a.branch_id,
-      reason: a.reason as AdjustmentReason, note: a.note, version: a.version, makers: a.makers ?? [], createdAt: a.created_at, createdBy: a.created_by,
+      reason: a.reason as AdjustmentReason, note: a.note, version: a.version, makers: a.makers ?? [], docDate: a.doc_date, createdAt: a.created_at, createdBy: a.created_by,
       updatedBy: a.updated_by, postedAt: a.posted_at, postedBy: a.posted_by, approvedBy: a.approved_by, selfApproved: a.self_approved,
       cancelledAt: a.cancelled_at, cancelledBy: a.cancelled_by, cancelReason: a.cancel_reason, reversesId: a.reverses_id, reversedById: a.reversed_by_id,
       reversesNumber: a.reverses_id ? numbers.get(a.reverses_id) ?? null : null, reversedByNumber: a.reversed_by_id ? numbers.get(a.reversed_by_id) ?? null : null,
@@ -586,6 +597,25 @@ export const stockRepo = {
     const { data, error } = await db.from("stock_adjustments").select("version").eq("company_id", companyId).eq("id", id).maybeSingle();
     if (error) readFailed("stock_adjustments", error);
     return data?.version ?? null;
+  },
+
+  // ---------------------------------------------------------------- manual vouchers (side task SV): RPC reads, so a cost key is the RPC's to give
+  voucherList: (companyId: string, filters: Json) => call((db) => db.rpc("stock_voucher_list", { p_company_id: companyId, p_filters: filters })),
+  voucherGet: (companyId: string, id: string) => call((db) => db.rpc("stock_voucher_get", { p_company_id: companyId, p_voucher_id: id })),
+  voucherSaveDraft: (companyId: string, voucher: Json) => call((db) => db.rpc("stock_voucher_save_draft", { p_company_id: companyId, p_voucher: voucher })),
+  voucherPost: (companyId: string, id: string, requestId: string) =>
+    call((db) => db.rpc("stock_voucher_post", { p_company_id: companyId, p_voucher_id: id, p_request_id: requestId })),
+  voucherCancel: (companyId: string, id: string, reason: string | null) =>
+    call((db) => db.rpc("stock_voucher_cancel", { p_company_id: companyId, p_voucher_id: id, ...(reason ? { p_reason: reason } : {}) })),
+  voucherReasonList: (companyId: string, filters: Json) => call((db) => db.rpc("stock_voucher_reason_list", { p_company_id: companyId, p_filters: filters })),
+  voucherReasonUpsert: (companyId: string, reason: Json) => call((db) => db.rpc("stock_voucher_reason_upsert", { p_company_id: companyId, p_reason: reason })),
+  /** Whether the caller holds one permission (my_effective_permissions): the cost route asks before reading a cost table. */
+  async hasPermission(companyId: string, permission: string): Promise<boolean> {
+    const db = await createServerClient();
+    const { data, error } = await db.rpc("my_effective_permissions", { p_company_id: companyId });
+    if (error) readFailed("permissions", error);
+    const keys = (data as { permissions?: unknown } | null)?.permissions;
+    return Array.isArray(keys) && keys.includes(permission);
   },
 
   // ---------------------------------------------------------------- opening stock (RLS: inventory.opening AND inventory.cost.view, every branch)
@@ -652,8 +682,8 @@ export const reportRepo = {
 export type ReportRepo = typeof reportRepo;
 
 // ====================================================================== inventory settings (T003 9c)
-/** The five permissions a company may override per role (role_override_set's whitelist, owner only). */
-export const OVERRIDABLE_PERMISSIONS = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve"] as const;
+/** The permissions a company may override per role (role_override_set's whitelist, owner only). */
+export const OVERRIDABLE_PERMISSIONS = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve", "inventory.voucher.post"] as const;
 
 export const settingsRepo = {
   /**

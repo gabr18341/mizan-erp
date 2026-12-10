@@ -1,0 +1,710 @@
+// The selling logic of the device (TRD 04 §4, PRD 04 §5): the cart, discounts and their approvals, the checkout (the invoice
+// and its number saved in one IndexedDB transaction, printed only after that), the offline credit check (Review Focus 3)
+// and the drawer (TRD 04 §6). No network here: every document goes to the outbox and the sync worker uploads it.
+//
+// Who may do what offline (fix wave 3, server ruling A): the server judges a device document with the MINIMUM of the rights of the
+// cashier (the member signed in by POS PIN, sent as cashier_member_id) and of the uploader (the account signed in to the app on this
+// device, bootstrap `me`). The device applies the same minimum from users[].permissions: both hold the right = clean; only the
+// cashier = allowed without another PIN, but the server reviews it; neither = a supervisor's POS PIN (a member who holds the right
+// and has a POS PIN), always reviewed. Every such sale is labelled "will be reviewed by the manager" (reviewFlags).
+import Decimal from "decimal.js";
+import { roundMoney, roundToStep } from "@/lib/money";
+import { parseScaleBarcode, scaleConfigFromSettings } from "@/lib/pos/scale-barcode";
+import { ArithmeticError, computeInvoice, computeTax } from "./arithmetic";
+import type { ArithResult } from "./arithmetic";
+import { invoiceNumber, shareToken, uuidv7 } from "./ids";
+import { addOutbox, commitNumbered, getBlocked, getMeta, unreflectedCredit } from "./local-repository";
+import type { PosDb } from "./local-repository";
+import type {
+  CashCounter,
+  Dec,
+  LocalItem,
+  LocalShift,
+  LocalUser,
+  PosCashMovementDoc,
+  PosCommon,
+  PosInvoice,
+  PosPayment,
+  PosShiftCloseDoc,
+  PosShiftDoc,
+  ServerPermission,
+  ServerUnit,
+} from "./types";
+
+export type PosErrorCode =
+  | "EMPTY_CART"
+  | "SUBSCRIPTION_ENDED"
+  | "BLOCKED"
+  | "BUSY"
+  | "PAYMENT_SUM"
+  | "PAYMENT_INVALID"
+  | "RATE_MISSING"
+  | "CREDIT_LIMIT"
+  | "CREDIT_NOT_CACHED"
+  | "CREDIT_CASH_CUSTOMER"
+  | "CREDIT_APPROVAL_REQUIRED"
+  | "APPROVAL_REQUIRED"
+  | "DISCOUNT_EXCEEDS"
+  | "PRICE_NOT_ALLOWED"
+  | "FRACTION_NOT_ALLOWED"
+  | "COUNTER_REQUIRED"
+  | "SHIFT_OPEN"
+  | "NO_SHIFT"
+  | "INVALID_AMOUNT"
+  | "NOT_FOUND";
+
+export class PosError extends Error {
+  constructor(readonly code: PosErrorCode) {
+    super(code);
+    this.name = "PosError";
+  }
+}
+
+/** What R54 needs of a line's unit (the server's private.qty_fraction_check); undefined = the server did not say. */
+type FractionRule = { weighedBase: boolean; isBase: boolean; factor: Dec; unitAllows?: boolean; baseAllows?: boolean; isWeighed: boolean };
+
+export type CartLine = {
+  id: string;
+  item_id: string;
+  item_unit_id: string;
+  name_ar: string;
+  qty: Dec;
+  unit_price: Dec;
+  /** the price list's price when the line was priced (the server's list_price); null = none (the cashier typed the price) */
+  list_price: Dec | null;
+  /** the line discount amount (from discount_pct, recomputed when the quantity changes) */
+  discount: Dec;
+  discount_pct: Dec | null;
+  tax_id: string | null;
+  tax_rate: Dec | null;
+  tax_inclusive: boolean;
+  weight_from_barcode: boolean;
+  is_weighed: boolean;
+  /** a USD-priced item converted at the cart's rate */
+  usd_priced: boolean;
+  /** the amount printed on a price-embedded scale label (the line is never re-priced) */
+  scale_price: Dec | null;
+  /** the device holds no price for this unit: the cashier must type one */
+  needs_price: boolean;
+  /** a typed price the server will review (only the cashier, not the uploader, holds pos.price.override) */
+  price_review: boolean;
+  fraction: FractionRule;
+};
+
+type DiscountApproval = { by: string; pct: Dec; review: boolean };
+type CreditApproval = { by: string; customerId: string; amount: Dec; review: boolean };
+type Cart = {
+  lines: CartLine[];
+  customerId: string | null;
+  headerPct: Dec | null;
+  /** the USD rate the cart's prices were shown at (sent as rate_used) */
+  rate: Dec | null;
+  approvals: { discount?: DiscountApproval; credit?: CreditApproval };
+};
+type Approval = { approverMemberId: string };
+export type CreditCheck = { ok: true } | { ok: false; reason: "LIMIT" | "NOT_CACHED" | "CASH_CUSTOMER" };
+export type DiscountResult =
+  | { ok: true; review: boolean }
+  | { ok: false; reason: "APPROVAL_REQUIRED" | "DISCOUNT_EXCEEDS" | "INVALID" | "APPROVER_BOTH" };
+export type ReviewFlag = "discount" | "credit" | "price";
+
+const GRACE_MS = 3 * 86_400_000; // selling stops 3 days after the subscription ends (PRD 01 §6)
+const DIGITS = /[٠-٩۰-۹]/g;
+const AMOUNT = /^[0-9]{1,12}(\.[0-9]{1,2})?$/;
+const QTY = /^[0-9]{1,14}(\.[0-9]{1,6})?$/;
+
+/** Arabic-Indic and Persian digits as ASCII (a scanner sends ASCII; the search box may not). */
+export function normalizeDigits(s: string): string {
+  return s.replace(DIGITS, (d) => String((d.charCodeAt(0) & 0xf) % 10));
+}
+
+/**
+ * R54 / O22 exactly as private.qty_fraction_check: a weighed item in its base unit takes 3 decimals; any other fraction needs a unit
+ * that allows fractions; a quantity in another unit must also be whole in a base unit that does not (a weighed item: 3 decimals).
+ * A flag the server did not send (undefined) is not judged here: the server still checks it.
+ */
+export function fractionError(rule: FractionRule, qty: Dec): "fraction_not_allowed" | "fraction_base_qty" | null {
+  const q = new Decimal(qty);
+  if (rule.weighedBase) return q.eq(q.toDecimalPlaces(3)) ? null : "fraction_not_allowed";
+  if (!q.isInteger() && rule.unitAllows === false) return "fraction_not_allowed";
+  if (!rule.isBase) {
+    const b = q.times(rule.factor);
+    if (!b.isInteger() && !(rule.isWeighed && b.eq(b.toDecimalPlaces(3))) && rule.baseAllows === false) return "fraction_base_qty";
+  }
+  return null;
+}
+
+const emptyCart = (): Cart => ({ lines: [], customerId: null, headerPct: null, rate: null, approvals: {} });
+const fix2 = (d: Decimal) => d.toFixed(2);
+
+export type PosClientDeps = {
+  db: PosDb;
+  cashierMemberId: string;
+  now?: () => Date;
+  /** prints the receipt; called only after the invoice is saved; a print failure never undoes the sale */
+  print?: (invoice: PosInvoice) => void | Promise<void>;
+};
+
+export function createPosClient({ db, cashierMemberId, now = () => new Date(), print }: PosClientDeps) {
+  let cart = emptyCart();
+  let inFlight = false;
+  /** the credit of the last checkout that asked for a supervisor (approveCredit approves that amount) */
+  let pendingCredit: Dec | null = null;
+  /** what the server will review in the last sale saved */
+  let lastFlags: ReviewFlag[] = [];
+
+  async function setting<T>(key: string): Promise<T | undefined> {
+    return (await db.settings.get(key))?.value as T | undefined;
+  }
+
+  /** price_rounding_step only as a JSON number, as the server reads it (E3-M3) */
+  async function roundingStep(): Promise<number | null> {
+    const step = await setting<unknown>("price_rounding_step");
+    return typeof step === "number" && Number.isFinite(step) ? step : null;
+  }
+
+  async function uploader(): Promise<LocalUser | undefined> {
+    const me = await getMeta<string | null>(db, "me");
+    return me ? db.users.filter((u) => u.user_id === me).first() : undefined;
+  }
+
+  /** the rights of the cashier and of the uploader (the account signed in on this device); clean = both */
+  async function rights(perm: ServerPermission): Promise<{ cashier: boolean; clean: boolean }> {
+    const c = await db.users.get(cashierMemberId);
+    const u = await uploader();
+    const cashier = !!c && c.permissions.includes(perm);
+    const up = !!u && (u.member_id === cashierMemberId ? cashier : u.permissions.includes(perm));
+    return { cashier, clean: cashier && up };
+  }
+
+  /** a member who may approve on this device: not the cashier, holds the right and pos.use, and has an offline POS PIN */
+  async function canApprove(memberId: string, perm: ServerPermission): Promise<boolean> {
+    if (memberId === cashierMemberId) return false;
+    const u = await db.users.get(memberId);
+    return !!u && !!u.pos_pin_hash && u.permissions.includes("pos.use") && u.permissions.includes(perm);
+  }
+
+  async function holds(memberId: string, perm: ServerPermission): Promise<boolean> {
+    return !!(await db.users.get(memberId))?.permissions.includes(perm);
+  }
+
+  async function maxDiscountPct(): Promise<Decimal> {
+    const b = await setting<Record<string, unknown>>("branch");
+    const v = b?.max_discount_pct;
+    return (typeof v === "number" || typeof v === "string") && /^[0-9]{1,3}(\.[0-9]{1,4})?$/.test(String(v)) && Number(v) <= 100
+      ? new Decimal(v) : new Decimal(0);
+  }
+
+  async function usdRate(): Promise<Decimal | null> {
+    const r = await db.rates.get("USD");
+    return r?.rate ? new Decimal(r.rate) : null;
+  }
+
+  /** the cart's price list: its customer's, else the cash customer's (the server prices a sale without a customer so, E3-M7), else the default */
+  async function priceListId(): Promise<string | undefined> {
+    const lists = (await getMeta<PosCommon["price_lists"]>(db, "priceLists")) ?? [];
+    const cust = cart.customerId
+      ? await db.customers.get(cart.customerId)
+      : await db.customers.filter((c) => c.is_cash_customer && c.is_active).first();
+    return cust?.price_list_id ?? lists.find((l) => l.is_default)?.id;
+  }
+
+  async function unitPrice(item: LocalItem, itemUnitId: string): Promise<Dec | null> {
+    const list = await priceListId();
+    if (!list) return null;
+    const p = await db.prices.get([itemUnitId, list]);
+    if (!p) return null;
+    if (item.price_currency === "SDG") return fix2(roundMoney(p.price));
+    const rate = cart.rate ? new Decimal(cart.rate) : await usdRate();
+    if (!rate) return null;
+    cart.rate = rate.toString();
+    return fix2(roundToStep(new Decimal(p.price).times(rate), await roundingStep()));
+  }
+
+  async function fractionRule(item: LocalItem, itemUnitId: string): Promise<FractionRule> {
+    const units = (await getMeta<ServerUnit[]>(db, "units")) ?? [];
+    const iu = item.units.find((u) => u.id === itemUnitId);
+    const flag = (unitId: string | undefined) => {
+      const v = units.find((u) => u.id === unitId)?.allows_fractions;
+      return typeof v === "boolean" ? v : undefined;
+    };
+    const isBase = iu?.unit_id === item.base_unit_id;
+    return {
+      weighedBase: item.is_weighed && isBase, isBase, factor: iu?.factor ?? "1", isWeighed: item.is_weighed,
+      unitAllows: flag(iu?.unit_id), baseAllows: flag(item.base_unit_id),
+    };
+  }
+
+  async function newLine(item: LocalItem, itemUnitId: string, qty: Dec, fromScale: boolean): Promise<CartLine> {
+    const tax = item.tax_id ? await db.taxes.get(item.tax_id) : undefined;
+    const price = await unitPrice(item, itemUnitId);
+    return {
+      id: uuidv7(now().getTime()), item_id: item.id, item_unit_id: itemUnitId, name_ar: item.name_ar, qty,
+      unit_price: price ?? "0.00", list_price: price, discount: "0.00", discount_pct: null, tax_id: item.tax_id,
+      tax_rate: tax ? tax.rate : null, tax_inclusive: tax?.is_inclusive ?? false, weight_from_barcode: fromScale,
+      is_weighed: item.is_weighed, usd_priced: item.price_currency === "USD", scale_price: null, needs_price: price === null,
+      price_review: false, fraction: await fractionRule(item, itemUnitId),
+    };
+  }
+
+  function lineDiscount(l: CartLine): Dec {
+    if (!l.discount_pct) return "0.00";
+    const gross = roundMoney(new Decimal(l.qty).times(l.unit_price));
+    return fix2(roundMoney(gross.times(l.discount_pct).div(100)));
+  }
+
+  function headerAmount(): Dec {
+    if (!cart.headerPct) return "0";
+    const base = cart.lines.reduce((a, l) => a.plus(roundMoney(new Decimal(l.qty).times(l.unit_price))).minus(l.discount), new Decimal(0));
+    return fix2(roundMoney(base.times(cart.headerPct).div(100)));
+  }
+
+  function refresh() {
+    cart.lines = cart.lines.map((l) => ({ ...l, discount: lineDiscount(l) }));
+  }
+
+  function compute(): ArithResult {
+    refresh();
+    return computeInvoice(
+      cart.lines.map((l) => ({ qty: l.qty, unitPrice: l.unit_price, discount: l.discount, taxRate: l.tax_rate, taxInclusive: l.tax_inclusive })),
+      headerAmount(),
+    );
+  }
+
+  /**
+   * The server's discount measure (sales_invoice_post_core, ruling S18): per line, its EFFECTIVE percentage against the list price,
+   * net of tax on both sides, the line and the invoice discount together (10% + 10% is 19%); a line with no list price is measured
+   * against its own gross; a price above the list is no discount. need = some line goes over the branch limit (E3-I8).
+   */
+  async function discountMeasure(t: ArithResult): Promise<{ need: boolean; pct: Decimal }> {
+    const max = await maxDiscountPct();
+    let need = false;
+    let pct = new Decimal(0);
+    cart.lines.forEach((l, i) => {
+      const b0 = l.list_price === null ? new Decimal(t.rows[i].gross) : roundMoney(new Decimal(l.list_price).times(l.qty));
+      const base = l.tax_rate === null ? b0 : computeTax(b0, new Decimal(l.tax_rate), l.tax_inclusive).net;
+      const after = new Decimal(t.rows[i].net);
+      if (base.gt(0) && after.lt(base)) {
+        const p = base.minus(after).times(100).div(base);
+        if (p.gt(pct)) pct = p;
+        if (base.minus(after).times(100).gt(max.times(base))) need = true;
+      }
+    });
+    return { need, pct: pct.toDecimalPlaces(4, Decimal.ROUND_HALF_UP) };
+  }
+
+  async function openShift(): Promise<LocalShift | undefined> {
+    return db.shifts.where("status").equals("open").first();
+  }
+
+  async function canSellOnCredit(customerId: string, amount: Dec): Promise<CreditCheck> {
+    const c = await db.customers.get(customerId);
+    if (!c) return { ok: false, reason: "NOT_CACHED" };
+    if (c.is_cash_customer) return { ok: false, reason: "CASH_CUSTOMER" };
+    if (c.credit_limit === null) return { ok: true };
+    const owed = new Decimal(c.balance).plus(await unreflectedCredit(db, customerId, c.snapshot_at)).plus(amount);
+    return owed.gt(c.credit_limit) ? { ok: false, reason: "LIMIT" } : { ok: true };
+  }
+
+  async function assertCanSell(at: Date): Promise<void> {
+    if (await getBlocked(db)) throw new PosError("BLOCKED");
+    const ends = await getMeta<string | null>(db, "subscriptionEndsAt");
+    if (ends && at.getTime() > new Date(ends).getTime() + GRACE_MS) throw new PosError("SUBSCRIPTION_ENDED");
+  }
+
+  function normalize(c: Partial<Cart>): Cart {
+    return { ...emptyCart(), ...c, approvals: c.approvals ?? {} };
+  }
+
+  function reviewFlags(): ReviewFlag[] {
+    const out: ReviewFlag[] = [];
+    if (cart.approvals.discount?.review) out.push("discount");
+    if (cart.approvals.credit?.review) out.push("credit");
+    if (cart.lines.some((l) => l.price_review)) out.push("price");
+    return out;
+  }
+
+  return {
+    lines: (): CartLine[] => {
+      refresh();
+      return cart.lines.map((l) => ({ ...l }));
+    },
+    customerId: () => cart.customerId,
+    totals: (): ArithResult => compute(),
+    /** what the server will review in this cart (the till says "will be reviewed by the manager") */
+    reviewFlags,
+    /** the review flags of the last sale saved (the "will be reviewed by the manager" note after the sale) */
+    lastReviewFlags: (): ReviewFlag[] => [...lastFlags],
+
+    /** A plain barcode first, then a scale label (weight or price). null = nothing sellable for this code. */
+    async addByBarcode(raw: string): Promise<CartLine | null> {
+      const code = normalizeDigits(raw.trim());
+      if (!code) return null;
+      const bc = await db.barcodes.get(code);
+      if (bc) {
+        const item = await db.items.get(bc.item_id);
+        if (!item || !item.is_active) return null;
+        const same = cart.lines.find((l) => l.item_unit_id === bc.item_unit_id && !l.weight_from_barcode && !l.discount_pct);
+        if (same && !item.is_weighed) {
+          same.qty = new Decimal(same.qty).plus(1).toString();
+          return { ...same };
+        }
+        const line = await newLine(item, bc.item_unit_id, "1", false);
+        cart.lines.push(line);
+        return { ...line };
+      }
+      // the company's label layout, read as the server reads it (snake_case keys; a malformed setting reads no label: E3-I3)
+      const cfg = scaleConfigFromSettings(await setting<unknown>("scale_barcode"));
+      const scale = cfg ? parseScaleBarcode(code, cfg) : null;
+      if (!scale) return null;
+      const item = await db.items.where("scale_code").equals(scale.scaleCode).first();
+      if (!item || !item.is_active || !item.is_weighed) return null;
+      const unit = item.units.find((u) => u.unit_id === item.base_unit_id);
+      if (!unit) return null;
+      const line = await newLine(item, unit.id, scale.value, true);
+      if (scale.kind === "price") {
+        if (line.needs_price || new Decimal(line.unit_price).isZero()) return null;
+        line.qty = new Decimal(scale.value).div(line.unit_price).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toFixed(3);
+        line.scale_price = scale.value;
+      }
+      if (fractionError(line.fraction, line.qty)) throw new PosError("FRACTION_NOT_ALLOWED");
+      cart.lines.push(line);
+      return { ...line };
+    },
+
+    setQty(lineId: string, qty: Dec): void {
+      const l = cart.lines.find((x) => x.id === lineId);
+      if (!l) throw new PosError("NOT_FOUND");
+      if (!QTY.test(qty) || new Decimal(qty).lte(0)) throw new PosError("INVALID_AMOUNT");
+      // the server refuses the sale otherwise (fraction_not_allowed / fraction_base_qty), after the customer has paid (E3-I4)
+      if (fractionError(l.fraction, qty)) throw new PosError("FRACTION_NOT_ALLOWED");
+      l.qty = qty;
+    },
+
+    /**
+     * The price of a line the device has no price for. It needs pos.price.override (S18, E3-M6): the cashier must hold it; when the
+     * uploader does not, the server reviews the line.
+     */
+    async setPrice(lineId: string, price: Dec): Promise<void> {
+      const l = cart.lines.find((x) => x.id === lineId);
+      if (!l) throw new PosError("NOT_FOUND");
+      if (!AMOUNT.test(price)) throw new PosError("INVALID_AMOUNT");
+      const r = await rights("pos.price.override");
+      if (!r.cashier) throw new PosError("PRICE_NOT_ALLOWED");
+      l.unit_price = fix2(new Decimal(price));
+      l.needs_price = false;
+      l.price_review = !r.clean;
+    },
+
+    removeLine(lineId: string): void {
+      cart.lines = cart.lines.filter((l) => l.id !== lineId);
+      if (!cart.lines.some((l) => l.usd_priced)) cart.rate = null;
+    },
+
+    /** The sale's customer; the lines still at a list price are priced again from that customer's list (E3-M7). */
+    async setCustomer(customerId: string | null): Promise<void> {
+      cart.customerId = customerId;
+      delete cart.approvals.credit;
+      for (const l of cart.lines) {
+        if (l.list_price === null || l.unit_price !== l.list_price || l.scale_price !== null) continue;
+        const item = await db.items.get(l.item_id);
+        const price = item ? await unitPrice(item, l.item_unit_id) : null;
+        if (price !== null) {
+          l.unit_price = price;
+          l.list_price = price;
+        }
+      }
+    },
+
+    /**
+     * A percentage off one line (lineId) or off the invoice (null). Judged as the server judges it (discountMeasure); above the branch
+     * limit it needs sales.discount.approve: clean when the cashier and the uploader hold it, reviewed when only the cashier does,
+     * else an approver's POS PIN (the caller has checked it with pin.verify; reviewed).
+     */
+    async applyDiscount(lineId: string | null, pct: Dec, approval?: Approval): Promise<DiscountResult> {
+      if (!/^[0-9]{1,3}(\.[0-9]{1,4})?$/.test(pct) || new Decimal(pct).gt(100)) return { ok: false, reason: "INVALID" };
+      const p = new Decimal(pct);
+      const before = structuredClone(cart);
+      const revert = <T,>(r: T): T => {
+        cart = before;
+        return r;
+      };
+      if (lineId === null) {
+        cart.headerPct = p.isZero() ? null : p.toString();
+      } else {
+        const l = cart.lines.find((x) => x.id === lineId);
+        if (!l) return { ok: false, reason: "INVALID" };
+        l.discount_pct = p.isZero() ? null : p.toString();
+      }
+      let t: ArithResult;
+      try {
+        t = compute();
+      } catch (e) {
+        if (e instanceof ArithmeticError) return revert({ ok: false, reason: "DISCOUNT_EXCEEDS" });
+        throw e;
+      }
+      const m = await discountMeasure(t);
+      if (!m.need) {
+        delete cart.approvals.discount;
+        return { ok: true, review: false };
+      }
+      const r = await rights("sales.discount.approve");
+      if (r.clean) {
+        delete cart.approvals.discount;
+        return { ok: true, review: false };
+      }
+      if (r.cashier) {
+        cart.approvals.discount = { by: cashierMemberId, pct: m.pct.toString(), review: true };
+        return { ok: true, review: true };
+      }
+      const had = cart.approvals.discount;
+      if (!approval && had && had.by !== cashierMemberId && m.pct.lte(had.pct)) return { ok: true, review: true };
+      if (!approval || !(await canApprove(approval.approverMemberId, "sales.discount.approve"))) return revert({ ok: false, reason: "APPROVAL_REQUIRED" });
+      // one approver per invoice (approver_member_id): a credit approved by someone else moves to this approver only if they may
+      const credit = cart.approvals.credit;
+      if (credit && credit.by !== cashierMemberId && credit.by !== approval.approverMemberId) {
+        if (!(await holds(approval.approverMemberId, "sales.credit.override"))) return revert({ ok: false, reason: "APPROVER_BOTH" });
+        credit.by = approval.approverMemberId;
+      }
+      cart.approvals.discount = { by: approval.approverMemberId, pct: m.pct.toString(), review: true };
+      return { ok: true, review: true };
+    },
+
+    /** A supervisor approves the credit the last checkout asked for (CREDIT_APPROVAL_REQUIRED). The caller has checked the PIN. */
+    async approveCredit(approverMemberId: string): Promise<{ ok: true } | { ok: false; reason: "APPROVAL_REQUIRED" | "APPROVER_BOTH" }> {
+      if (!cart.customerId || pendingCredit === null || !(await canApprove(approverMemberId, "sales.credit.override"))) {
+        return { ok: false, reason: "APPROVAL_REQUIRED" };
+      }
+      const d = cart.approvals.discount;
+      if (d && d.by !== cashierMemberId && d.by !== approverMemberId) {
+        if (!(await holds(approverMemberId, "sales.discount.approve"))) return { ok: false, reason: "APPROVER_BOTH" };
+        d.by = approverMemberId;
+      }
+      cart.approvals.credit = { by: approverMemberId, customerId: cart.customerId, amount: pendingCredit, review: true };
+      return { ok: true };
+    },
+
+    /** Parks the cart on the device (never uploaded) and starts an empty one. */
+    async hold(): Promise<string> {
+      const id = uuidv7(now().getTime());
+      await db.held.put({ id, saved_at: now().toISOString(), cart: structuredClone(cart) });
+      cart = emptyCart();
+      return id;
+    },
+
+    async resume(id: string): Promise<void> {
+      const h = await db.held.get(id);
+      if (!h) throw new PosError("NOT_FOUND");
+      cart = normalize(h.cart as Partial<Cart>);
+      await db.held.delete(id);
+    },
+
+    clear(): void {
+      cart = emptyCart();
+    },
+
+    canSellOnCredit,
+
+    /**
+     * Saves the sale: the invoice and the next number in one transaction, then prints. payments: what the customer handed
+     * over (SDG cash may exceed the total: the change is change_due; dollars cash: the change in SDG is
+     * round_to_step(USD x rate - the rest), as the server computes it at the rate sent as rate_used).
+     */
+    async checkout(payments: PosPayment[]): Promise<PosInvoice> {
+      if (inFlight) throw new PosError("BUSY"); // one checkout at a time: a second call never saves the same cart twice (E3-M1)
+      inFlight = true;
+      try {
+        return await checkoutOnce(payments);
+      } finally {
+        inFlight = false;
+      }
+    },
+
+    // ---------------------------------------------------------------- the drawer (TRD 04 §6)
+    currentShift: openShift,
+
+    async openShift(openingCash: Dec): Promise<PosShiftDoc> {
+      if (!AMOUNT.test(openingCash)) throw new PosError("INVALID_AMOUNT");
+      if (await getBlocked(db)) throw new PosError("BLOCKED");
+      return db.transaction("rw", [db.shifts, db.outbox, db.meta], async () => {
+        if (await openShift()) throw new PosError("SHIFT_OPEN");
+        const at = now();
+        const doc: PosShiftDoc = { client_uuid: uuidv7(at.getTime()), cashier_member_id: cashierMemberId, opened_at: at.toISOString(), opening_cash: fix2(new Decimal(openingCash)) };
+        await db.shifts.put({ ...doc, status: "open" });
+        await addOutbox(db, "shift", doc.client_uuid, doc);
+        return doc;
+      });
+    },
+
+    /** The accounts a drawer movement may name (bootstrap cash_counters). */
+    cashCounters: async (): Promise<CashCounter[]> => (await getMeta<CashCounter[]>(db, "cashCounters")) ?? [],
+
+    /** Cash in or out of the drawer, against an expense account or another cash box of the bootstrap's list (required, E2-I3). */
+    async cashMovement(kind: "in" | "out", amount: Dec, counterAccountId: string, reason?: string): Promise<PosCashMovementDoc> {
+      if (!AMOUNT.test(amount) || new Decimal(amount).lte(0)) throw new PosError("INVALID_AMOUNT");
+      const counters = (await getMeta<CashCounter[]>(db, "cashCounters")) ?? [];
+      if (!counterAccountId || !counters.some((c) => c.account_id === counterAccountId)) throw new PosError("COUNTER_REQUIRED");
+      return db.transaction("rw", [db.shifts, db.outbox, db.meta], async () => {
+        const shift = await openShift();
+        if (!shift) throw new PosError("NO_SHIFT");
+        const at = now();
+        const doc: PosCashMovementDoc = {
+          client_uuid: uuidv7(at.getTime()), shift_client_uuid: shift.client_uuid, kind, amount: fix2(new Decimal(amount)),
+          counter_account_id: counterAccountId, ...(reason ? { reason } : {}), created_at: at.toISOString(),
+        };
+        await addOutbox(db, "cash_movement", doc.client_uuid, doc);
+        return doc;
+      });
+    },
+
+    /** The expected cash from the device's own documents (the server computes it again, TRD 04 §6), and the close. */
+    async closeShift(counted: Dec): Promise<PosShiftCloseDoc & { difference: Dec }> {
+      if (!AMOUNT.test(counted)) throw new PosError("INVALID_AMOUNT");
+      return db.transaction("rw", [db.shifts, db.outbox, db.meta], async () => {
+        const shift = await openShift();
+        if (!shift) throw new PosError("NO_SHIFT");
+        let expected = new Decimal(shift.opening_cash);
+        const rows = await db.outbox.toArray();
+        for (const r of rows) {
+          if (r.status === "discarded") continue;
+          if (r.kind === "invoice") {
+            const inv = r.doc as PosInvoice;
+            if (inv.shift_client_uuid !== shift.client_uuid) continue;
+            const cash = inv.payments.filter((p) => p.method === "cash").reduce((a, p) => a.plus(p.amount), new Decimal(0));
+            expected = expected.plus(cash).minus(inv.change_due);
+          } else if (r.kind === "cash_movement") {
+            const m = r.doc as PosCashMovementDoc;
+            if (m.shift_client_uuid !== shift.client_uuid) continue;
+            expected = m.kind === "in" ? expected.plus(m.amount) : expected.minus(m.amount);
+          }
+        }
+        const at = now();
+        const doc: PosShiftCloseDoc = { shift_client_uuid: shift.client_uuid, closed_at: at.toISOString(), counted_cash: fix2(new Decimal(counted)), expected_cash: fix2(expected) };
+        await db.shifts.update(shift.client_uuid, { status: "closed", closed_at: doc.closed_at });
+        await addOutbox(db, "shift_close", `close:${shift.client_uuid}`, doc);
+        return { ...doc, difference: fix2(new Decimal(counted).minus(expected)) };
+      });
+    },
+  };
+
+  async function checkoutOnce(payments: PosPayment[]): Promise<PosInvoice> {
+    if (cart.lines.length === 0) throw new PosError("EMPTY_CART");
+    const at = now();
+    await assertCanSell(at);
+    if (cart.lines.some((l) => l.needs_price)) throw new PosError("INVALID_AMOUNT");
+    let t: ArithResult;
+    try {
+      t = compute();
+    } catch (e) {
+      if (e instanceof ArithmeticError) throw new PosError("DISCOUNT_EXCEEDS");
+      throw e;
+    }
+    const total = new Decimal(t.total);
+
+    // the payments
+    if (payments.length === 0 || payments.length > 10) throw new PosError("PAYMENT_INVALID");
+    for (const p of payments) {
+      if (!AMOUNT.test(p.amount) || new Decimal(p.amount).lte(0)) throw new PosError("INVALID_AMOUNT");
+      if ((p.method === "cash_usd") !== (p.currency === "USD")) throw new PosError("PAYMENT_INVALID");
+    }
+    const usd = payments.filter((p) => p.method === "cash_usd");
+    if (usd.length > 1) throw new PosError("PAYMENT_INVALID");
+    const credit = payments.filter((p) => p.method === "credit").reduce((a, p) => a.plus(p.amount), new Decimal(0));
+    const others = payments.filter((p) => p.method !== "cash_usd").reduce((a, p) => a.plus(p.amount), new Decimal(0));
+    // the rate the cashier was shown: the one the cart's USD prices were converted at, else the cached one (owner decision: sent as
+    // rate_used; the server posts at it and reviews a rate older than 48 hours)
+    const needsRate = usd.length === 1 || cart.lines.some((l) => l.usd_priced);
+    const rate = needsRate ? (cart.rate ? new Decimal(cart.rate) : await usdRate()) : null;
+    if (needsRate && !rate) throw new PosError("RATE_MISSING");
+    let change = new Decimal(0);
+    if (usd.length === 1 && rate) {
+      const rest = total.minus(others);
+      const value = roundMoney(new Decimal(usd[0].amount).times(rate));
+      if (others.gt(total) || rest.lte(0) || value.lt(rest)) throw new PosError("PAYMENT_SUM");
+      change = roundToStep(value.minus(rest), await roundingStep());
+      if (change.gte(value) || (change.gt(0) && credit.gt(0))) throw new PosError("PAYMENT_SUM");
+    } else {
+      if (others.lt(total)) throw new PosError("PAYMENT_SUM");
+      change = others.minus(total);
+      if (change.gt(0) && (credit.gt(0) || !payments.some((p) => p.method === "cash" && new Decimal(p.amount).gt(change)))) {
+        throw new PosError("PAYMENT_SUM");
+      }
+    }
+
+    // the approvals, judged on the final cart (an approval of a discount since removed is not sent: E3-M16)
+    let approver: string | null = null;
+    const dm = await discountMeasure(t);
+    if (dm.need) {
+      const r = await rights("sales.discount.approve");
+      const d = cart.approvals.discount;
+      if (r.clean) delete cart.approvals.discount;
+      else if (r.cashier) cart.approvals.discount = { by: cashierMemberId, pct: dm.pct.toString(), review: true };
+      else if (d && d.by !== cashierMemberId && dm.pct.lte(new Decimal(d.pct).plus("0.01")) && (await canApprove(d.by, "sales.discount.approve"))) approver = d.by;
+      else throw new PosError("APPROVAL_REQUIRED");
+    } else delete cart.approvals.discount;
+
+    if (credit.gt(0)) {
+      if (!cart.customerId) throw new PosError("CREDIT_CASH_CUSTOMER");
+      const c = await canSellOnCredit(cart.customerId, credit.toString());
+      if (!c.ok && c.reason !== "LIMIT") throw new PosError(c.reason === "NOT_CACHED" ? "CREDIT_NOT_CACHED" : "CREDIT_CASH_CUSTOMER");
+      if (!c.ok) {
+        const r = await rights("sales.credit.override");
+        const a = cart.approvals.credit;
+        if (r.clean) delete cart.approvals.credit;
+        else if (r.cashier) cart.approvals.credit = { by: cashierMemberId, customerId: cart.customerId, amount: fix2(credit), review: true };
+        else if (a && a.customerId === cart.customerId && credit.lte(a.amount) && (approver === null || approver === a.by)
+                 && (await canApprove(a.by, "sales.credit.override"))) approver = a.by;
+        else {
+          pendingCredit = fix2(credit);
+          throw new PosError("CREDIT_APPROVAL_REQUIRED");
+        }
+      } else delete cart.approvals.credit;
+    } else delete cart.approvals.credit;
+
+    const terminal = await getMeta<PosCommon["terminal"]>(db, "terminal");
+    if (!terminal) throw new PosError("NOT_FOUND");
+    const shift = await openShift();
+    if (!shift) throw new PosError("NO_SHIFT");
+    const rateRow = rate ? await db.rates.get("USD") : undefined;
+    const key = uuidv7(at.getTime());
+    const snapshot = structuredClone(cart);
+    const invoice = await commitNumbered<PosInvoice>(db, (counter) => ({
+      key,
+      doc: {
+        client_uuid: key,
+        number: invoiceNumber(terminal.code, counter),
+        shift_client_uuid: shift.client_uuid,
+        cashier_member_id: cashierMemberId,
+        ...(approver ? { approver_member_id: approver } : {}),
+        client_created_at: at.toISOString(),
+        customer_id: snapshot.customerId,
+        currency: "SDG",
+        ...(rate ? { rate_used: { USD: rate.toString(), effective_at: rateRow?.effective_at ?? at.toISOString() } } : {}),
+        lines: snapshot.lines.map((l, i) => ({
+          item_id: l.item_id, item_unit_id: l.item_unit_id, qty: l.qty, unit_price: l.unit_price, discount: t.rows[i].discount,
+          tax_id: l.tax_id, tax_amount: t.rows[i].tax, line_total: t.rows[i].lineTotal, weight_from_barcode: l.weight_from_barcode,
+        })),
+        discount: headerAmount(),
+        totals: { subtotal: t.subtotal, discount_total: t.discountTotal, tax_total: t.taxTotal, total: t.total },
+        payments: payments.map((p) => ({ method: p.method, amount: p.amount, currency: p.currency, ...(p.reference ? { reference: p.reference } : {}) })),
+        change_due: fix2(change),
+        type: "invoice",
+        share_token: shareToken(),
+      },
+      extra: { customerId: snapshot.customerId, ...(credit.gt(0) ? { credit: fix2(credit) } : {}) },
+    }));
+    lastFlags = reviewFlags();
+    cart = emptyCart();
+    pendingCredit = null;
+    if (print) {
+      try {
+        await print(invoice);
+      } catch {
+        // the sale is saved; the cashier can print it again (the last receipt)
+      }
+    }
+    return invoice;
+  }
+}
+
+export type PosClient = ReturnType<typeof createPosClient>;

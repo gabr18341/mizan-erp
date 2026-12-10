@@ -198,7 +198,7 @@ describe("lists, tree, states, pagination", () => {
   });
   it("DescriptionList pairs terms with values", () => {
     const out = html(h(DescriptionList, { items: [{ term: "متوسط", value: "5" }] }));
-    expect(out).toMatch(/<dt[^>]*>متوسط<\/dt><dd>5<\/dd>/);
+    expect(out).toMatch(/<dt[^>]*>متوسط<\/dt><dd[^>]*>5<\/dd>/);
   });
   it("Chip has a named remove button", () => {
     const out = html(h(Chip, { removeLabel: "احذف 123", onRemove: () => {} }, "123"));

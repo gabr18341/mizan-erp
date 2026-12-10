@@ -349,7 +349,7 @@ begin
   return next is((select count(*)::int from audit.log a where a.company_id = c and a.table_name = 'stock_openings'
                      and (a.new_data ? 'rows_hash' or a.new_data ? 'rows_md5')), 0, 'the audit log of the header carries no row hash');
   -- structural (final fix wave): the event's exact keys, and no leaf equal to an amount of the rows (a uuid or a time can never match)
-  return next is((select string_agg(k, ',' order by k) from audit.log a, jsonb_object_keys(a.new_data) k
+  return next is((select string_agg(k, ',' order by k collate "C") from audit.log a, jsonb_object_keys(a.new_data) k
                    where a.company_id = c and a.action = 'opening_stock_apply'), 'entry_date,entry_id,expiry_corrected,items,rows',
     'the audit event of the document carries counts, the entry and its date only');
   return next is((select count(*)::int from audit.log a where a.company_id = c and a.action = 'opening_stock_apply'
@@ -923,10 +923,10 @@ end $$;
 -- the cost state and the balances of every item of a company, as text (an item that was never moved counts as average 0, no last cost, value 0)
 create or replace function tests.os_snap(p_company uuid)
 returns text language sql stable as $$
-  select coalesce((select string_agg(i.code || ':' || coalesce(ic.avg_cost_base, 0::numeric)::numeric(30,10)::text || ':' || coalesce(ic.last_cost_base::text, '-') || ':' || coalesce(ic.stock_value_base, 0::numeric)::numeric(20,2)::text, ',' order by i.code)
+  select coalesce((select string_agg(i.code || ':' || coalesce(ic.avg_cost_base, 0::numeric)::numeric(30,10)::text || ':' || coalesce(ic.last_cost_base::text, '-') || ':' || coalesce(ic.stock_value_base, 0::numeric)::numeric(20,2)::text, ',' order by i.code collate "C")
                      from public.items i left join public.item_costs ic on ic.item_id = i.id where i.company_id = p_company and i.kind = 'stock'), '')
          || '|' ||
-         coalesce((select string_agg(w.code || ':' || i.code || ':' || coalesce(b.batch_no, '-') || ':' || sb.qty::text, ',' order by w.code, i.code, b.batch_no)
+         coalesce((select string_agg(w.code || ':' || i.code || ':' || coalesce(b.batch_no, '-') || ':' || sb.qty::text, ',' order by w.code collate "C", i.code collate "C", b.batch_no collate "C")
                      from public.stock_balances sb join public.warehouses w on w.id = sb.warehouse_id join public.items i on i.id = sb.item_id
                      left join public.batches b on b.id = sb.batch_id where sb.company_id = p_company and sb.qty <> 0), '') $$;
 

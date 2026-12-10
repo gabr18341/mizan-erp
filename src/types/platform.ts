@@ -15,6 +15,18 @@ export type BranchRow = {
   isActive: boolean;
 };
 
+/** A normal warehouse (the transit warehouse is not listed: only transfers manage it). */
+export type WarehouseRow = {
+  id: string;
+  branchId: string;
+  code: string;
+  nameAr: string;
+  nameEn: string | null;
+  /** the branch's default warehouse for sales (at most one per branch) */
+  isDefaultSales: boolean;
+  isActive: boolean;
+};
+
 export type MemberRow = {
   id: string;
   userId: string | null;
@@ -62,7 +74,8 @@ export type ShellData = {
   companies: CompanySummary[];
   role: string;
   allBranches: boolean;
-  branches: Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive">[];
+  /** `createdAt` orders them for «the main branch» (the oldest one, the branch onboarding creates): see documentBranchId */
+  branches: (Pick<BranchRow, "id" | "code" | "nameAr" | "nameEn" | "isActive"> & { createdAt?: string })[];
   can: ShellPermissions;
   /** true when the effective permissions could not be read: every hint is false (the most restrictive menu) and the shell says so */
   permissionsUnavailable?: true;
@@ -73,6 +86,14 @@ export type ShellPermissions = {
   settings: boolean;
   members: boolean;
   terminals: boolean;
+  /** pos.use: the member sets their own offline POS PIN in the settings (fix wave 3 round 1) */
+  posUse?: boolean;
+  /** pos.sync.resolve: the POS sync-issue board «مراجعة نقطة البيع» (fix wave 6) */
+  posSyncResolve?: boolean;
+  /** sales.discount.approve / sales.credit.override / pos.price.override: closing a POS review of a discount / credit / typed price */
+  discountApprove?: boolean;
+  creditOverride?: boolean;
+  priceOverride?: boolean;
   /** accounting.accounts.manage */
   accounts: boolean;
   /** accounting.journal.post */
@@ -112,4 +133,16 @@ export type ShellPermissions = {
   stockAdjust: boolean;
   /** inventory.opening (the opening stock screen also needs costView) */
   stockOpening: boolean;
+  /** inventory.voucher: prepares manual stock issue / receipt vouchers (save, cancel); reading them also needs this, voucherPost or costView */
+  stockVoucher: boolean;
+  /** inventory.voucher.post: carries a voucher out (overridable per role in the inventory settings) */
+  stockVoucherPost: boolean;
+  /** T004 sales: prepare an invoice, post it, collect from customers, take returns, read customers and their debts. */
+  salesCreate: boolean;
+  salesPost: boolean;
+  receiptPost: boolean;
+  returnPost: boolean;
+  customersView: boolean;
+  /** sales.invoice.cancel: cancels an invoice, and the draft a refused sale left */
+  salesCancel: boolean;
 };

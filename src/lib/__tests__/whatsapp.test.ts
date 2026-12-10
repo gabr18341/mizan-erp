@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { normalizeSudanPhone, renderTemplate, whatsappLink } from "../whatsapp";
+
+describe("normalizeSudanPhone: a Sudanese mobile number in the international form wa.me needs (249 + 9 digits)", () => {
+  it.each([
+    ["0912345678", "249912345678"],
+    ["+249 91 234 5678", "249912345678"],
+    ["249912345678", "249912345678"],
+    ["00249912345678", "249912345678"],
+    ["912345678", "249912345678"],
+    ["0123456789", "249123456789"],
+    ["091-234-5678", "249912345678"],
+    ["(091) 234 5678", "249912345678"],
+    ["٠٩١٢٣٤٥٦٧٨", "249912345678"], // Arabic-Indic digits from a phone keyboard
+    ["۰۹۱۲۳۴۵۶۷۸", "249912345678"], // Persian digits
+    ["‏0912345678‏", "249912345678"], // RLM around a pasted number
+  ])("%s -> %s", (input, out) => {
+    expect(normalizeSudanPhone(input)).toBe(out);
+  });
+
+  it.each([
+    "",
+    "   ",
+    "091234567", // one digit short
+    "09123456789", // one digit long
+    "2499123456789",
+    "0812345678", // not a mobile prefix
+    "+966512345678", // another country
+    "091234567a",
+    "abc",
+  ])("%j -> null (never a guess)", (input) => {
+    expect(normalizeSudanPhone(input)).toBeNull();
+  });
+});
+
+describe("whatsappLink", () => {
+  it("opens the customer's chat with the text, encoded", () => {
+    expect(whatsappLink("0912345678", "فاتورة INV-1 & الإجمالي 1,000")).toBe(
+      `https://wa.me/249912345678?text=${encodeURIComponent("فاتورة INV-1 & الإجمالي 1,000")}`,
+    );
+  });
+  it("no phone at all: WhatsApp asks whom to send it to", () => {
+    expect(whatsappLink(null, "hi")).toBe("https://wa.me/?text=hi");
+    expect(whatsappLink("  ", "hi")).toBe("https://wa.me/?text=hi");
+  });
+  it("a phone that is not a Sudanese mobile number: null (the screen asks for a correct one)", () => {
+    expect(whatsappLink("12345", "hi")).toBeNull();
+  });
+});
+
+describe("renderTemplate", () => {
+  const vars = { customer_name: "أحمد", number: "INV-MAIN-7", total: "13,000.00 ج.س", link: "https://x.test/share/abc" };
+  it("fills the four variables", () => {
+    expect(renderTemplate("مرحباً {customer_name}، فاتورتك {number} بمبلغ {total}: {link}", vars)).toBe(
+      "مرحباً أحمد، فاتورتك INV-MAIN-7 بمبلغ 13,000.00 ج.س: https://x.test/share/abc",
+    );
+  });
+  it("fills a variable each time it appears", () => {
+    expect(renderTemplate("{number} / {number}", vars)).toBe("INV-MAIN-7 / INV-MAIN-7");
+  });
+  it("leaves an unknown placeholder as written and a missing value empty", () => {
+    expect(renderTemplate("{who} {link}", { link: "L" })).toBe("{who} L");
+    expect(renderTemplate("a{customer_name}b", {})).toBe("ab");
+  });
+  it("does not expand a placeholder that a value brings in (one pass)", () => {
+    expect(renderTemplate("{customer_name} {link}", { customer_name: "{link}", link: "L" })).toBe("{link} L");
+  });
+});
+
+describe("phoneState (E4-I8: decide before creating a link)", () => {
+  it("no phone, an invalid phone and a good one", async () => {
+    const { phoneState } = await import("../whatsapp");
+    expect(phoneState(null)).toBe("missing");
+    expect(phoneState("  ")).toBe("missing");
+    expect(phoneState("12345")).toBe("invalid");
+    expect(phoneState("0912345678")).toBe("ok");
+  });
+});

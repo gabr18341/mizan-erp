@@ -33,7 +33,10 @@ const eslintConfig = defineConfig([
         // Browser-side Supabase Auth calls (client-only). The one place a component reaches Supabase, through the hook-like
         // module, never through a repository.
         { type: "browser-auth", pattern: "src/lib/auth/**", mode: "file" },
-        { type: "shared", pattern: ["src/lib/actions/**", "src/lib/money/**", "src/lib/inventory/**", "src/lib/branch/**", "src/types/**"], mode: "file" },
+        { type: "shared", pattern: ["src/lib/actions/**", "src/lib/money/**", "src/lib/inventory/**", "src/lib/branch/**", "src/lib/pos/**", "src/types/**"], mode: "file" },
+        // The offline POS on the device (IndexedDB, the outbox, the sync loop). Browser code: no server or Supabase imports;
+        // the sync transport is injected by the page.
+        { type: "pos-client", pattern: "src/pos/**", mode: "file" },
       ],
     },
     rules: {
@@ -43,10 +46,11 @@ const eslintConfig = defineConfig([
           default: "disallow",
           policies: [
             // Server Components (pages) may call Service for initial reads; components may not.
-            { from: { element: { type: "page" } }, allow: { to: { element: { types: ["page", "actions", "schemas", "component", "shared", "service"] } } } },
-            { from: { element: { type: "component" } }, allow: { to: { element: { types: ["component", "actions", "schemas", "shared", "browser-auth"] } } } },
-            { from: { element: { type: "actions" } }, allow: { to: { element: { types: ["service", "schemas", "shared"] } } } },
-            { from: { element: { type: "service" } }, allow: { to: { element: { types: ["repository", "schemas", "shared"] } } } },
+            { from: { element: { type: "page" } }, allow: { to: { element: { types: ["page", "actions", "schemas", "component", "shared", "service", "pos-client"] } } } },
+            { from: { element: { type: "component" } }, allow: { to: { element: { types: ["component", "actions", "schemas", "shared", "browser-auth", "pos-client"] } } } },
+            { from: { element: { type: "actions" } }, allow: { to: { element: { types: ["service", "schemas", "shared", "pos-client"] } } } },
+            { from: { element: { type: "service" } }, allow: { to: { element: { types: ["repository", "schemas", "shared", "pos-client"] } } } },
+            { from: { element: { type: "pos-client" } }, allow: { to: { element: { types: ["pos-client", "shared"] } } } },
             { from: { element: { type: "repository" } }, allow: { to: { element: { types: ["supabase", "shared"] } } } },
             { from: { element: { type: "schemas" } }, allow: { to: { element: { types: ["shared"] } } } },
             { from: { element: { type: "browser-auth" } }, allow: { to: { element: { types: ["browser-auth", "supabase", "shared"] } } } },

@@ -7,6 +7,7 @@ import type { FormEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
+import { PasswordField } from "@/components/ui/PasswordField";
 import { TurnstileWidget, useTurnstile } from "@/components/Turnstile";
 import { authReason } from "@/lib/actions/auth-errors";
 import { markResendSent } from "@/lib/auth/cooldown";
@@ -54,10 +55,10 @@ export function SignupForm({ next }: { next: string }) {
     <form onSubmit={onSubmit} className="mz-stack">
       {error ? <Banner tone="error">{error}</Banner> : null}
       <Field label={f("email")} name="email" type="email" autoComplete="email" dir="ltr" required error={form.fields.email} />
-      <Field
+      <PasswordField
         label={f("password")}
+        showLabel={f("showPassword")}
         name="password"
-        type="password"
         autoComplete="new-password"
         dir="ltr"
         required
@@ -67,7 +68,7 @@ export function SignupForm({ next }: { next: string }) {
         error={form.fields.password}
       />
       <TurnstileWidget captcha={captcha} />
-      <Button variant="primary" type="submit" block disabled={form.pending || done || captcha.blocked}>
+      <Button variant="primary" type="submit" block pending={form.pending || done} pendingLabel={t("submitting")} disabled={captcha.blocked}>
         {t("submit")}
       </Button>
     </form>

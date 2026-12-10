@@ -98,8 +98,8 @@ begin
   return next is((select name_ar from public.price_lists where company_id = c and is_default), 'قطاعي', 'قطاعي is the default list');
   return next is((select count(*)::int from public.price_lists where company_id = c and is_default), 1, 'exactly one default');
   return next is((select is_default from public.price_lists where company_id = c and name_ar = 'جملة'), false, 'جملة is not the default');
-  return next is((select string_agg(name_ar, ',' order by name_ar) from public.units where company_id = c),
-                 (select string_agg(n, ',' order by n) from unnest(array['حبة', 'كرتونة', 'كيلو', 'جرام', 'لتر']) n),
+  return next is((select string_agg(name_ar, ',' order by name_ar collate "C") from public.units where company_id = c),
+                 (select string_agg(n, ',' order by n collate "C") from unnest(array['حبة', 'كرتونة', 'كيلو', 'جرام', 'لتر']) n),
                  'the five starting units');
   return next is((select count(*)::int from audit.log where company_id = c and table_name = 'price_lists' and action = 'insert'), 2,
                  'the list inserts are audited');
@@ -349,7 +349,7 @@ begin
     jsonb_build_object('unit_id', v_piece, 'factor', 1), jsonb_build_object('unit_id', v_kg, 'factor', 0.5, 'barcodes', jsonb_build_array('8500')))));
   return next is((select string_agg(unit_id::text, ',' order by factor) from public.item_units where item_id = v_id), v_kg::text || ',' || v_piece::text,
                  'units are exactly piece and kg');
-  return next is((select string_agg(barcode, ',' order by barcode) from public.item_barcodes where item_id = v_id), '8001,8500',
+  return next is((select string_agg(barcode, ',' order by barcode collate "C") from public.item_barcodes where item_id = v_id), '8001,8500',
                  'the removed unit lost its barcode; a unit without the key keeps its barcodes');
   return next is((select count(*)::int from public.item_prices where item_id = v_id), 1, 'the removed unit lost its price');
   -- a price for a unit the item lacks (key units absent)
@@ -926,7 +926,7 @@ begin
   perform tests.inv_run_backfill();
   return next is((select count(*)::int from public.price_lists where company_id = c), 2, 'the backfill gives the company two price lists');
   return next is((select name_ar from public.price_lists where company_id = c and is_default), 'قطاعي', '... the default is قطاعي');
-  return next is((select string_agg(name_ar, ',' order by name_ar) from public.price_lists where company_id = c), 'جملة,قطاعي', '... and جملة');
+  return next is((select string_agg(name_ar, ',' order by name_ar collate "C") from public.price_lists where company_id = c), 'جملة,قطاعي', '... and جملة');
   return next is((select count(*)::int from public.units where company_id = c), 5, '... and five units');
   return next is((select count(*)::int from audit.log where company_id = c and table_name = 'units' and action = 'insert' and user_id is null), 5,
                  'the backfill inserts are audited without a user');

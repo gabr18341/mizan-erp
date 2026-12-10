@@ -1,6 +1,8 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import type { ActionResult } from "@/lib/actions/result";
+import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useActionMutation } from "./useActionMutation";
 import { useErrorMessages } from "./useErrorMessages";
 
@@ -8,6 +10,7 @@ import { useErrorMessages } from "./useErrorMessages";
 export function useActionForm<I, T>(action: (input: I) => Promise<ActionResult<T>>) {
   const mutation = useActionMutation(action);
   const { message, fieldErrors, network } = useErrorMessages();
+  const te = useTranslations("errors");
 
   /** Resolves with the result, or undefined when the request itself failed (offline, server down). */
   async function submit(input: I): Promise<ActionResult<T> | undefined> {
@@ -22,7 +25,10 @@ export function useActionForm<I, T>(action: (input: I) => Promise<ActionResult<T
     submit,
     pending: mutation.isPending,
     result: mutation.data,
-    error: mutation.isError ? network : message(mutation.data),
+    // a page older than the server's build calls action ids that no longer exist: say «reload», never a silent retry (E4-I9)
+    error: mutation.isError ? (isStaleActionError(mutation.error) ? te("staleVersion") : network) : message(mutation.data),
+    /** the request itself failed (offline, server down, or a page older than the server's build): `error` says which */
+    requestFailed: mutation.isError,
     fields: fieldErrors(mutation.data),
   };
 }

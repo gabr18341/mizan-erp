@@ -31,6 +31,11 @@ import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { Tree } from "@/components/ui/Tree";
 import { DocumentHeader } from "@/components/ui/DocumentHeader";
 import { Tabs } from "@/components/ui/Tabs";
+import { BalanceLoader } from "@/components/ui/BalanceLoader";
+import { FactGrid } from "@/components/ui/FactGrid";
+import { KpiCard, KpiGrid } from "@/components/ui/KpiCard";
+import { NavCard, NavCardGrid } from "@/components/ui/NavCard";
+import { PageSkeleton, SkeletonKpis } from "@/components/ui/Skeleton";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 
 type Item = { id: string; code: string; name: string; qty: string; cost: string; active: boolean };
@@ -75,6 +80,56 @@ export function Gallery() {
   return (
     <Stack gap="lg">
       <PageHeader eyebrow="المكونات" title="المكونات المشتركة" intro="كل شاشة تُركَّب من هذه المكونات فقط." actions={<Button variant="primary">إجراء رئيسي</Button>} />
+
+      <Card>
+        <Stack>
+          <Heading>بطاقات الأقسام (NavCard)</Heading>
+          <NavCardGrid label="أقسام المخزون">
+            <NavCard href="#items" icon="box" title="الأصناف" description="ابحث عن صنف بالاسم أو الرمز أو الباركود." />
+            <NavCard href="#transfers" icon="truck" title="التحويلات" description="انقل البضاعة بين المخازن والفروع." badge="جديد" />
+            <NavCard href="#reports" icon="chart" title="التقارير" description="الأرصدة والقيمة والحركة." />
+          </NavCardGrid>
+        </Stack>
+      </Card>
+
+      <Card>
+        <Stack>
+          <Heading>الأرقام (KpiCard بأيقونة)</Heading>
+          <KpiGrid label="أرقام اليوم">
+            <KpiCard label="مبيعات اليوم" value="1,250,000" unit="ج.س" icon="trend" hint="12 فاتورة · بعد المرتجعات" href="#sales" />
+            <KpiCard label="ديونك عند العملاء" value="430,000" unit="ج.س" icon="wallet" tone="warn" hint="5 عملاء · المتأخر 120,000" />
+            <KpiCard label="أصناف ناقصة" value="3" icon="alert" hint="تحت الحد الأدنى — اطلبها" />
+          </KpiGrid>
+        </Stack>
+      </Card>
+
+      <Card>
+        <Stack>
+          <Heading>المعلومات مقسّمة (FactGrid)</Heading>
+          <FactGrid items={[
+            { label: "التاريخ", icon: "calendar", value: "06/12/2026" },
+            { label: "العميل", icon: "user", value: "محمد أحمد" },
+            { label: "الإجمالي", icon: "receipt", value: "10,000 ج.س" },
+            { label: "المدفوع", icon: "check", value: "4,000 ج.س", tone: "good" },
+            { label: "المتبقي", icon: "wallet", value: "6,000 ج.س", tone: "warn", hint: "يستحق في 05/01/2027" },
+          ]} />
+          <DescriptionList items={[{ term: "رقم الفاتورة", value: "INV-MAIN-000001" }, { term: "الفرع", value: "الفرع الرئيسي" }]} />
+        </Stack>
+      </Card>
+
+      <Card>
+        <Stack>
+          <Heading>الانتظار: الأزرار، الهياكل، والميزان</Heading>
+          <Row>
+            <Button variant="primary" pending pendingLabel="جارٍ الحفظ…">احفظ</Button>
+            <Button icon="print">اطبع</Button>
+            <Button icon="plus" href="#new">فاتورة جديدة</Button>
+          </Row>
+          <SkeletonKpis />
+          <PageSkeleton variant="list" label="جارٍ تحميل الصفحة" />
+          <BalanceLoader label="لحظة، نوازن أرقامك" messages={["نرتّب حساباتك…", "نوازن المخزون والمبيعات…", "نجهّز أرقامك لك…"]} />
+        </Stack>
+      </Card>
 
       <Card>
         <Stack>

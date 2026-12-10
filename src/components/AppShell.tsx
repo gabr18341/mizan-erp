@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { logoutAction } from "@/features/platform/actions";
 import { AudienceProvider } from "@/lib/hooks/useAudience";
@@ -11,17 +11,21 @@ import { useActionMutation } from "@/lib/hooks/useActionMutation";
 import type { ShellData } from "@/types/platform";
 import type { RateInfo } from "@/types/accounting";
 import { RateWidget } from "@/features/accounting/components/RateWidget";
+import { fmtRate } from "@/features/accounting/components/format-lite";
 import { LocaleToggle } from "./LocaleToggle";
 import { Banner } from "./ui/Banner";
-import { BottomNav } from "./ui/BottomNav";
 import { Icon } from "./ui/Icon";
-import { SideNav } from "./ui/SideNav";
-import type { NavItem } from "./ui/nav";
+import { PageTrail } from "./ui/PageTrail";
+import { SideMenu } from "./ui/SideMenu";
+import { TimedBanner } from "./ui/TimedBanner";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { searchWithBranch, shellBranch } from "@/lib/branch/current-branch";
+import { navAreas } from "@/lib/nav/sections";
 
 /**
- * Desktop: SideNav on the right + top bar. Mobile: top bar + BottomNav (PRD 08 section 6).
+ * The side menu holds everything about where you are: the logo, the company and branch, today's dollar rate, the areas
+ * with their sections, the language and sign-out. Desktop: it stands on the start side (right in Arabic). Phone: a slim bar
+ * with a menu button opens the same menu as a drawer over the page (no bottom bar: the areas no longer fit in one).
  * `can.*` only decides which links appear; every action is authorized again by the RPCs.
  */
 export function AppShell({
@@ -51,92 +55,162 @@ export function AppShell({
   };
   const { company } = data;
 
-  // Only modules that exist and are enabled appear (D5). Sales, inventory and debts join in later tasks.
-  const items: NavItem[] = [{ id: "home", href: `/${company.id}`, label: t("nav.home"), icon: "home" }];
-  // The merchant's «دفعت مصروف» needs no accounting vocabulary; the accounting area is for whoever holds its permissions.
-  if (data.can.expense) {
-    items.push({ id: "expense", href: `/${company.id}/expense`, label: t("nav.expense"), icon: "wallet" });
+  // Phone drawer: Escape closes it and gives the focus back to the menu button; opening it puts the focus on its close button.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuId = useId();
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  // the browser's back button changes the route without a click on the drawer: it closes with the route (E5-M7)
+  const [drawerPath, setDrawerPath] = useState(pathname);
+  if (drawerPath !== pathname) {
+    setDrawerPath(pathname);
+    setMenuOpen(false);
   }
-  if (data.can.accounts || data.can.journal || data.can.reports || data.can.vouchers || data.can.periods) {
-    items.push({ id: "accounting", href: `/${company.id}/accounting`, label: t("nav.accounting"), icon: "ledger" });
-  }
-  // Inventory: any member who holds an inventory permission (or the till); every page checks again and the RPCs decide.
-  if (data.can.inventory) {
-    items.push({ id: "inventory", href: `/${company.id}/inventory`, label: t("nav.inventory"), icon: "box" });
-  }
-  if (data.can.settings || data.can.members || data.can.terminals) {
-    items.push({ id: "settings", href: `/${company.id}/settings`, label: t("nav.settings"), icon: "settings" });
-  }
+  useEffect(() => {
+    if (!menuOpen) return;
+    closeButton.current?.focus();
+    // the page behind the open drawer does not scroll under a touch on the scrim (E5-M7)
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    // past the drawer's breakpoint (app.css: the menu stands beside the page from 1024px) there is no drawer: release it and its scroll lock
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const onWide = () => { if (wide.matches) setMenuOpen(false); };
+    wide.addEventListener("change", onWide);
+    return () => {
+      wide.removeEventListener("change", onWide);
+      document.body.style.overflow = overflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+  const closeMenu = () => setMenuOpen(false);
+
+  // Only modules that exist and are enabled appear (D5); the hub pages read the same list.
+  const areas = navAreas(data).map((a) => ({ ...a, label: t(a.label), sections: a.sections.map((s) => ({ ...s, label: t(s.label) })) }));
 
   const banner = bannerFor(company.status, data.trialDaysLeft);
+  const rateValue = rate ? fmtRate(rate.rate) : null;
 
   return (
     <AudienceProvider role={data.role}>
-      <div className="mz-shell">
+      <div className={menuOpen ? "mz-app is-menu-open" : "mz-app"}>
         <a className="mz-skip" href="#main">
           {t("common.skipToContent")}
         </a>
-        <header className="mz-top">
+        <header className="mz-mobilebar" inert={menuOpen}>
+          <button
+            ref={menuButton}
+            type="button"
+            className="mz-mobilebar__menu"
+            aria-expanded={menuOpen}
+            aria-controls={menuId}
+            aria-label={t("shell.openMenu")}
+            onClick={() => setMenuOpen(true)}
+          >
+            <Icon name="menu" />
+          </button>
           <Link href={`/${company.id}`} className="mz-brand-link">
             <BrandLogo label={t("brand.name")} className="mz-logo--top" />
           </Link>
-          <label className="mz-sr" htmlFor="company-switcher">
-            {t("shell.company")}
-          </label>
-          <select
-            id="company-switcher"
-            className="mz-field__input"
-            value={company.id}
-            onChange={(e) => router.push(`/${e.target.value}`)}
-          >
-            {data.companies.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <label className="mz-sr" htmlFor="branch-switcher">
-            {t("shell.branch")}
-          </label>
-          <select id="branch-switcher" className="mz-field__input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {scope.allOption ? <option value="all">{scope.allOption === "company" ? t("shell.allBranches") : t("shell.allMyBranches")}</option> : null}
-            {data.branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {locale === "en" && b.nameEn ? b.nameEn : b.nameAr}
-              </option>
-            ))}
-          </select>
-          <span className="mz-top__spacer" />
-          <RateWidget companyId={company.id} rate={rate} canEdit={data.can.rates} open={rateOpen} onOpenChange={setRateOpen} />
-          <LocaleToggle />
-          <button
-            type="button"
-            className="mz-btn"
-            onClick={async () => {
-              // Leave only once signOut succeeded; otherwise stay and say so.
-              const res = await logout.mutateAsync(undefined).catch(() => null);
-              if (res?.ok) {
-                router.replace("/login");
-                router.refresh();
-              }
-            }}
-          >
-            <Icon name="logout" />
-            {t("auth.logout")}
-          </button>
+          <span className="mz-mobilebar__spacer" />
+          {/* a glance at today's rate; it is changed from the menu */}
+          <span className="mz-mobilebar__rate">
+            <span className="mz-rate__label">{t("rate.short")}</span>
+            {rateValue ? <bdi className="mz-amount" dir="ltr">{rateValue}</bdi> : <span className="mz-rate__label">{t("rate.none")}</span>}
+          </span>
         </header>
-        <SideNav items={items} label={t("shell.nav")} branchId={scope.current} />
-        <main id="main" className="mz-main">
+        {/* the dimmed page behind the open drawer: a tap on it closes the drawer (keyboard: Escape or the close button) */}
+        {menuOpen ? <button type="button" className="mz-sidebar__scrim" tabIndex={-1} aria-hidden="true" onClick={closeMenu} /> : null}
+        <aside id={menuId} className="mz-sidebar" aria-label={t("shell.menu")}>
+          <div className="mz-sidebar__head">
+            <Link href={`/${company.id}`} className="mz-sidebar__brand" onClick={closeMenu}>
+              <BrandLogo label={t("brand.name")} className="mz-logo--side" />
+              <span className="mz-sidebar__tagline">{t("brand.tagline")}</span>
+            </Link>
+            <button ref={closeButton} type="button" className="mz-sidebar__close" aria-label={t("shell.closeMenu")} onClick={closeMenu}>
+              <Icon name="close" />
+            </button>
+          </div>
+          <div className="mz-sidebar__context">
+            <label className="mz-sidebar__label" htmlFor="company-switcher">
+              {t("shell.company")}
+            </label>
+            <select
+              id="company-switcher"
+              className="mz-field__input"
+              value={company.id}
+              onChange={(e) => router.push(`/${e.target.value}`)}
+            >
+              {data.companies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <label className="mz-sidebar__label" htmlFor="branch-switcher">
+              {t("shell.branch")}
+            </label>
+            <select id="branch-switcher" className="mz-field__input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {scope.allOption ? <option value="all">{scope.allOption === "company" ? t("shell.allBranches") : t("shell.allMyBranches")}</option> : null}
+              {data.branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {locale === "en" && b.nameEn ? b.nameEn : b.nameAr}
+                </option>
+              ))}
+            </select>
+            <RateWidget companyId={company.id} rate={rate} canEdit={data.can.rates} open={rateOpen} onOpenChange={setRateOpen} />
+          </div>
+          <SideMenu
+            areas={areas}
+            label={t("shell.nav")}
+            toggleLabel={(name) => t("shell.sectionsOf", { name })}
+            branchId={scope.current}
+            onNavigate={closeMenu}
+          />
+          <div className="mz-sidebar__foot">
+            <LocaleToggle />
+            <button
+              type="button"
+              className="mz-btn"
+              onClick={async () => {
+                // Leave only once signOut succeeded; otherwise stay and say so.
+                const res = await logout.mutateAsync(undefined).catch(() => null);
+                if (res?.ok) {
+                  router.replace("/login");
+                  router.refresh();
+                }
+              }}
+            >
+              <Icon name="logout" />
+              {t("auth.logout")}
+            </button>
+          </div>
+        </aside>
+        <main id="main" className="mz-main" inert={menuOpen}>
           <div className="mz-stack mz-stack--lg">
+            {/* back to the step before, and where this page sits (every page of the app) */}
+            <PageTrail areas={navAreas(data)} branchId={scope.current} />
             {logout.isError || (logout.data && !logout.data.ok) ? <Banner tone="error">{t("shell.logoutFailed")}</Banner> : null}
-            {banner ? (
+            {/* the trial's days are a reminder: it closes itself; a status that blocks work (ended, suspended…) stays */}
+            {banner?.key === "banner.trial" ? (
+              <TimedBanner tone="info" dismissKey={`trial:${company.id}:${data.trialDaysLeft}`} closeLabel={t("common.dismiss")}>
+                {t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}
+              </TimedBanner>
+            ) : banner ? (
               <Banner tone={banner.tone}>{t(banner.key, { days: Math.max(0, data.trialDaysLeft ?? 0) })}</Banner>
             ) : null}
             {/* I3: the permissions could not be read; the menus show only Home until a reload reads them */}
             {data.permissionsUnavailable ? <Banner tone="warn">{t("shell.permissionsUnavailable")}</Banner> : null}
             {rate?.stale ? (
-              <Banner
+              <TimedBanner
                 tone="warn"
+                dismissKey={`rate:${company.id}:${rate.effectiveAt}`}
+                closeLabel={t("common.dismiss")}
                 action={
                   data.can.rates ? (
                     <button type="button" className="mz-btn" onClick={() => setRateOpen(true)}>
@@ -146,12 +220,11 @@ export function AppShell({
                 }
               >
                 {t("rate.stale")}
-              </Banner>
+              </TimedBanner>
             ) : null}
             {children}
           </div>
         </main>
-        <BottomNav items={items} label={t("shell.mobileNav")} branchId={scope.current} />
       </div>
     </AudienceProvider>
   );

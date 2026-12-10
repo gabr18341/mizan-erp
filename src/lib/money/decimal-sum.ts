@@ -36,3 +36,4 @@ export function compareDecimal(a: string, b: string, scale = 6): -1 | 0 | 1 | nu
   if (x === null || y === null) return null;
   return x < y ? -1 : x > y ? 1 : 0;
 }
+

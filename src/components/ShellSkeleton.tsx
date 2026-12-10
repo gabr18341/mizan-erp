@@ -1,15 +1,13 @@
-import { useTranslations } from "next-intl";
+import { BrandLoader } from "./Loaders";
 
-/** Placeholder while the company shell streams in (no data, no layout shift for the top bar). */
+/** While the company shell streams in: the places of the phone bar and the side menu (no layout shift) and the Mizan scale weighing. */
 export function ShellSkeleton() {
-  const t = useTranslations("common");
   return (
-    <div className="mz-shell" aria-busy="true">
-      <div className="mz-top" />
+    <div className="mz-app" aria-busy="true">
+      <div className="mz-mobilebar" />
+      <div className="mz-sidebar" />
       <main className="mz-main">
-        <p role="status" className="mz-meta">
-          {t("loading")}
-        </p>
+        <BrandLoader />
       </main>
     </div>
   );

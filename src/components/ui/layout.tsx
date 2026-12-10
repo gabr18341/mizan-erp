@@ -57,3 +57,15 @@ export function PrintOnly({ children }: { children: ReactNode }) {
 export function PrintPreview({ children }: { children: ReactNode }) {
   return <div className="mz-label-preview">{children}</div>;
 }
+
+/**
+ * A page that is one printable document, without the app shell (the public share link): a centred A4-wide sheet on the ground
+ * colour; on paper the sheet is the page (no border, no padding of its own: the @page margin applies).
+ */
+export function PaperFrame({ children }: { children: ReactNode }) {
+  return (
+    <main className="mz-paper">
+      <article className="mz-paper__sheet">{children}</article>
+    </main>
+  );
+}

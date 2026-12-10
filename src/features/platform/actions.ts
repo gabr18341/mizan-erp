@@ -18,9 +18,11 @@ import {
   inviteMemberSchema,
   revokeTerminalSchema,
   setPinSchema,
+  clearPosPinSchema,
   suspendMemberSchema,
   updateMemberSchema,
   upsertBranchSchema,
+  upsertWarehouseSchema,
 } from "./schemas";
 
 // Inputs are typed with z.input (so callers such as useActionMutation infer them) but still validated at runtime.
@@ -53,6 +55,10 @@ export async function upsertBranchAction(input: z.input<typeof upsertBranchSchem
   return run(upsertBranchSchema, input, platformService.upsertBranch);
 }
 
+export async function upsertWarehouseAction(input: z.input<typeof upsertWarehouseSchema>) {
+  return run(upsertWarehouseSchema, input, platformService.upsertWarehouse);
+}
+
 export async function updateMemberAction(input: z.input<typeof updateMemberSchema>) {
   return run(updateMemberSchema, input, platformService.updateMember);
 }
@@ -63,6 +69,11 @@ export async function suspendMemberAction(input: z.input<typeof suspendMemberSch
 
 export async function setPinAction(input: z.input<typeof setPinSchema>) {
   return run(setPinSchema, input, platformService.setPin);
+}
+
+/** members.manage clears a member's forgotten POS PIN (member_clear_pos_pin; audited, never sets or reads a PIN). */
+export async function clearPosPinAction(input: z.input<typeof clearPosPinSchema>) {
+  return run(clearPosPinSchema, input, platformService.clearPosPin);
 }
 
 export async function approveTerminalAction(input: z.input<typeof approveTerminalSchema>) {

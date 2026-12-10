@@ -65,7 +65,7 @@ describe("DocumentHeader: number, status, who/when, linked documents", () => {
     expect(out).toContain("مستند العكس ADR-MAIN-3");
   });
   it("shows the document's facts as terms and values", () => {
-    expect(out).toMatch(/<dt[^>]*>المخزن<\/dt><dd>المخزن الرئيسي<\/dd>/);
+    expect(out).toMatch(/<dt[^>]*>المخزن<\/dt><dd[^>]*>المخزن الرئيسي<\/dd>/);
   });
 });
 

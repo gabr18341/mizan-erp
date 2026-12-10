@@ -3,9 +3,10 @@ import { NoPermission } from "@/components/NoPermission";
 import { WriteOffNewView } from "@/features/inventory/components/stock/views-writeoffs";
 import { stockService } from "@/features/inventory/service";
 import { defaultWarehouse, stockCtx } from "../../stock-ctx";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params, searchParams }: PageProps<"/[companyId]/inventory/write-offs/new">) {
-  return <Suspense fallback={null}><Body params={params} searchParams={searchParams} /></Suspense>;
+  return <Suspense fallback={<RouteSkeleton variant="form" />}><Body params={params} searchParams={searchParams} /></Suspense>;
 }
 
 async function Body({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {

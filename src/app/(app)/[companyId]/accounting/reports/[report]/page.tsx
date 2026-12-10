@@ -12,10 +12,11 @@ import { errorMessage } from "@/lib/actions/error-message";
 import { isReportKind } from "@/types/accounting";
 import type { LedgerReport } from "@/types/accounting";
 import { getShell } from "../../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function ReportPage({ params, searchParams }: PageProps<"/[companyId]/accounting/reports/[report]">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="report" />}>
       <Report params={params} searchParams={searchParams} />
     </Suspense>
   );

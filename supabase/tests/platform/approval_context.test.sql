@@ -347,11 +347,12 @@ create or replace function tests.test_apc_10_every_caller_passes_a_context()
 returns setof text language plpgsql as $$
 declare v_callers text; v_bad text;
 begin
-  select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname) into v_callers
+  select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname collate "C", p.proname collate "C") into v_callers
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval' and n.nspname in ('public', 'private');
-  return next is(v_callers, 'public.stock_adjustment_post,public.stock_adjustment_reverse,public.stock_transfer_receive',
-    'the callers of private.verify_approval are the three inventory approvals');
+  -- T004 Task 6: the sales invoice post runs in private.sales_invoice_post_core (shared with the POS upload, which never calls verify_approval)
+  return next is(v_callers, 'private.sales_invoice_post_core,public.sales_return_post,public.stock_adjustment_post,public.stock_adjustment_reverse,public.stock_transfer_receive',
+    'the callers of private.verify_approval are the three inventory approvals, the sales invoice post (its shared core) and the sales return post');
   select string_agg(n.nspname || '.' || p.proname, ',') into v_bad
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where p.prosrc ~ 'private\.verify_approval\(' and p.proname <> 'verify_approval' and n.nspname in ('public', 'private')

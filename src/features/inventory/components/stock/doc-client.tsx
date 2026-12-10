@@ -5,44 +5,22 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { PickerOption } from "@/components/ui/ItemPicker";
 import { Warnings } from "@/components/ui/Restricted";
 import type { LookupItem } from "@/types/inventory";
 import type { ItemStock } from "@/types/stock";
 import { fetchLookup } from "../lookup-client";
+import { docErrorsOf } from "./doc-errors";
+import type { DocErrorOpts, DocErrors, FieldErr } from "./doc-errors";
 
-type FieldErr = { field: string; code: string; line?: number; row?: number } & Record<string, unknown>;
+export { NO_ERRORS, valuesOf } from "./doc-errors";
+export type { DocErrors } from "./doc-errors";
 
-/** the extra keys of a field error as message values (fraction_base_qty: unit, qty, base_unit, base_qty) */
-export const valuesOf = (e: Record<string, unknown>) =>
-  Object.fromEntries(Object.entries(e).filter(([k, v]) => k !== "field" && k !== "code" && (typeof v === "string" || typeof v === "number"))) as Record<string, string | number>;
-
-export type DocErrors = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; rows: Record<number, Record<string, string>> };
-export const NO_ERRORS: DocErrors = { form: null, fields: {}, lines: {}, rows: {} };
-
-/** Turns a failed result into the form-level sentence plus the messages of each field, line (1-based) and row (1-based). */
+/** The hook form: the `errors` translator of the page's locale. */
 export function useDocErrors() {
   const te = useTranslations("errors");
-  return (result: ActionResult<unknown> | undefined | null, network?: boolean): DocErrors => {
-    if (network) return { ...NO_ERRORS, form: te("network") };
-    if (!result || result.ok) return NO_ERRORS;
-    const errors = ((result.detail as { errors?: FieldErr[] } | undefined)?.errors ?? []);
-    const out: DocErrors = { form: errorMessage(te, result), fields: {}, lines: {}, rows: {} };
-    for (const e of errors) {
-      const text = fieldMessage(te, e.field, e.code, valuesOf(e));
-      if (e.line !== undefined) out.lines[e.line] = out.lines[e.line] ? `${out.lines[e.line]} · ${text}` : text;
-      else if (e.row !== undefined) (out.rows[e.row] ??= {})[e.field] = text;
-      else out.fields[e.field] = text;
-    }
-    // a validation error that no field on the screen shows is said at the form level
-    if (result.code === "VALIDATION_FAILED" && errors.length > 0 && out.form === te("VALIDATION_FAILED")) {
-      const first = errors.find((e) => e.line === undefined && e.row === undefined);
-      if (first) out.form = fieldMessage(te, first.field, first.code, valuesOf(first));
-    }
-    return out;
-  };
+  return (result: ActionResult<unknown> | undefined | null, network?: boolean, opts?: DocErrorOpts): DocErrors => docErrorsOf(te, result, network, opts);
 }
 
 /** True when the failure is the server's "this request id was used for different content". */
@@ -59,8 +37,11 @@ export function DocWarnings({ data, warnings }: { data: unknown; warnings: Warni
   return <Warnings warnings={list} unavailable={tc("warningsUnavailable")} />;
 }
 
-/** Debounced item search for ItemPicker (item_lookup through /api/inventory/lookup, scoped to the document's branch). */
-export function useItemSearch(companyId: string, branchId: string | null) {
+/**
+ * Debounced item search for ItemPicker (item_lookup through /api/inventory/lookup, scoped to the document's branch). `listId` = the price
+ * list the prices come from (the sale form passes the customer's list, S21); absent = the company's default list.
+ */
+export function useItemSearch(companyId: string, branchId: string | null, listId?: string) {
   const [query, setQueryState] = useState("");
   // every keystroke (or scanner burst) moves this on: a code's lookup clears the box only if nothing was typed since its Enter (I-6)
   const typed = useRef(0);
@@ -70,25 +51,29 @@ export function useItemSearch(companyId: string, branchId: string | null) {
   const [items, setItems] = useState<LookupItem[]>([]);
   const [loading, setLoading] = useState(false);
   const locale = useLocale();
+  // results priced from another list are never offered (review I-1): a new list clears them until its own answer comes
+  const [itemsList, setItemsList] = useState(listId);
+  if (itemsList !== listId) { setItemsList(listId); setItems([]); }
   useEffect(() => {
     const q = query.trim();
     if (!q || !branchId) return;
     const ctl = new AbortController();
     const timer = setTimeout(() => {
       setLoading(true);
-      fetchLookup(companyId, q, { branchId, signal: ctl.signal })
+      fetchLookup(companyId, q, { branchId, listId, signal: ctl.signal })
         .then((r) => setItems(r.ok ? r.data.items : []))
-        .catch(() => undefined)
+        // a failed search shows nothing rather than the last answer (priced from another list, review I-1); a cancel keeps it
+        .catch((e: unknown) => { if ((e as { name?: string } | null)?.name !== "AbortError") setItems([]); })
         .finally(() => setLoading(false));
     }, 250);
     return () => { clearTimeout(timer); ctl.abort(); };
-  }, [query, companyId, branchId]);
+  }, [query, companyId, branchId, listId]);
   const visible = query.trim() && branchId ? items : [];
   const options: PickerOption[] = visible.map((i) => ({ id: i.id, primary: locale === "en" && i.nameEn ? i.nameEn : i.nameAr, secondary: i.code, meta: i.units.find((u) => u.factor === "1")?.nameAr }));
   /** The exact item for a scanned code (Enter before the list arrived). */
   async function exact(code: string): Promise<LookupItem | null> {
     if (!branchId) return null;
-    const r = await fetchLookup(companyId, code, { branchId }).catch(() => null);
+    const r = await fetchLookup(companyId, code, { branchId, listId }).catch(() => null);
     if (!r?.ok) return null;
     return r.data.items.find((i) => i.match === "barcode" || i.match === "code") ?? (r.data.items.length === 1 ? r.data.items[0] : null);
   }
@@ -116,6 +101,18 @@ export async function fetchItemStock(companyId: string, itemId: string, warehous
     const res = await fetch(`/api/inventory/item-stock?${sp}`, { headers: { Accept: "application/json" } });
     const body = (await res.json()) as ActionResult<ItemStock>;
     return body.ok ? body.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An item's average cost per BASE unit (a cost holder's receipt line starts from it): null avgBase = no known cost; null = not readable now. */
+export async function fetchItemCost(companyId: string, itemId: string): Promise<{ avgBase: string | null } | null> {
+  const sp = new URLSearchParams({ company: companyId, item: itemId });
+  try {
+    const res = await fetch(`/api/inventory/item-cost?${sp}`, { headers: { Accept: "application/json" } });
+    const body = (await res.json()) as ActionResult<{ avgCostBase: string | null }>;
+    return body.ok ? { avgBase: body.data.avgCostBase } : null;
   } catch {
     return null;
   }

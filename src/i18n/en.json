@@ -13,7 +13,13 @@
     "optional": "Optional",
     "yes": "Yes",
     "no": "No",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "loadingPage": "Loading the page",
+    "balancing": "One moment, balancing your figures",
+    "balance1": "Arranging your accounts…",
+    "balance2": "Balancing stock and sales…",
+    "balance3": "Getting your figures ready…",
+    "dismiss": "Dismiss"
   },
   "locale": {
     "switchTo": "العربية",
@@ -149,7 +155,9 @@
       },
       "is_active": {
         "has_items": "This category has items — move or deactivate them first",
-        "has_children": "This category has active sub-categories — deactivate them first"
+        "has_children": "This category has active sub-categories — deactivate them first",
+        "has_stock": "This warehouse holds stock (positive or negative), so it cannot be stopped — move it with a transfer or correct it with a count, then stop it",
+        "open_documents": "This warehouse has open documents: {documents} — post or cancel them, then stop the warehouse"
       },
       "allows_fractions": {
         "fractions_in_use": "Fractions cannot be turned off for this unit yet: it still has fractional quantities{documents_count, plural, =0 {} one { in the open document {documents}} other { in the open documents {documents}}}{balances, plural, =0 {} one { and in the balance of one item} other { and in the balances of # items}} — finish or cancel those documents and correct the balances with a count, then try again",
@@ -252,6 +260,10 @@
       "warehouse_id": {
         "transit": "\"In transit\" is not a warehouse to choose — choose a normal warehouse",
         "inactive": "This warehouse is inactive — choose another"
+      },
+      "is_default_sales": {
+        "inactive": "The default sales warehouse cannot be stopped — make another warehouse in the branch the default first, then stop this one",
+        "required": "The branch's default warehouse for sales cannot be un-ticked here — make another warehouse of the branch the default and the default moves to it"
       }
     },
     "duplicate": {
@@ -348,8 +360,129 @@
       },
       "code": {
         "invalid_chars": "The code holds a hidden character (no-break space, direction mark or zero-width space) — clear it and type it again"
+      },
+      "is_default_sales": {
+        "inactive": "A stopped warehouse cannot be the default for sales — make another warehouse the default or keep this one active",
+        "required": "This tick cannot be removed here — make another warehouse of the branch the default and the default moves to it"
+      },
+      "account_id": {
+        "invalid": "Choose the account from the list",
+        "not_found": "This account does not exist — refresh the page and choose from the list",
+        "group": "Choose a detail account, not a group",
+        "inactive": "This account is stopped — choose an active one",
+        "currency": "Choose an account in Sudanese pounds",
+        "control": "A control account fed by documents only — it cannot be a reason's account",
+        "cash_box": "This is a cash or bank account — it cannot be a reason's account",
+        "tax_account": "This is a tax account — it cannot be a reason's account",
+        "system_account": "The system depends on this account (sales, inventory, receivables…) or maps it to an automatic operation — choose another expense or income account"
+      },
+      "doc_date": {
+        "future": "A future date is not accepted — pick today or an earlier day",
+        "invalid": "This date is not valid — pick an existing day from the calendar",
+        "before_send": "The receive date is before the send date — pick the send day or later",
+        "before_original": "The date is before the original document's date — pick a later day",
+        "no_fiscal_period": "There is no fiscal year for this date — pick a later date",
+        "before_count": "\"{item}\": it was counted {named, select, yes {in warehouse {warehouse}} other {in this warehouse}} by count {count} on {date}, so a document dated that day or earlier is not accepted — {today, select, yes {date the document today ({next})} other {pick {next} or later}}",
+        "before_opening": "\"{item}\": its opening balance {named, select, yes {in warehouse {warehouse}} other {in this warehouse}} is dated {date}, so a document dated before it is not accepted — pick {date} or later"
       }
-    }
+    },
+    "voucher": {
+      "noPost": "You do not have permission to post stock vouchers — ask the owner to grant it to your role",
+      "costEdit": "This draft holds a cost typed by someone with the cost permission, so nobody else can edit it — ask them to edit it, or cancel the draft and start another",
+      "periodClosed": "The period of {date} is closed, so the voucher cannot be posted with this date — ask the accountant to open it, or change the voucher date in the draft and post again",
+      "insufficientStock": "Not enough stock: {available} available, {requested} requested (in the base unit) — reduce the quantity or receive stock first",
+      "insufficientStockItem": "“{item}”: not enough stock — {available} available, {requested} requested (in the base unit)",
+      "expiredBatch": "This batch expired on {date} — choose another batch",
+      "expiredBatchForm": "What is left of one item in the warehouse is expired batches (latest {date}) — choose a specific batch on the line or remove the line",
+      "requestConflict": "The previous attempt may have been saved — check the vouchers list before saving again",
+      "fixLines": "Check and correct the marked lines",
+      "internal": "The voucher could not be processed with this data — refresh the page and try again",
+      "header": {
+        "warehouse_id": {
+          "required": "Choose the warehouse",
+          "invalid": "Choose the warehouse",
+          "not_found": "This warehouse does not exist — refresh the page and choose from the list",
+          "transit": "The goods-in-transit warehouse is not one you choose — choose an ordinary warehouse",
+          "inactive": "This warehouse is stopped — choose an active one or restart it on the warehouses page"
+        },
+        "reason_id": {
+          "required": "Choose the reason",
+          "invalid": "Choose the reason",
+          "not_found": "This reason does not exist — refresh the page",
+          "wrong_direction": "This reason belongs to the other kind of voucher — choose one from the list",
+          "inactive": "This reason is stopped — choose another",
+          "account_not_mapped": "This reason has no account, so no voucher can be posted with it — ask the owner or accountant to map one in the inventory settings, or choose another reason",
+          "account_invalid": "This reason's account is no longer usable (stopped, or now one the system depends on) — ask the owner or accountant to choose another account in the inventory settings"
+        },
+        "note": {
+          "invalid": "The note is longer than 400 characters"
+        },
+        "lines": {
+          "invalid": "Add at least one line",
+          "too_many_lines": "More than {max} lines — split the voucher"
+        },
+        "request_id": {
+          "conflict": "The previous attempt may have been saved — check the vouchers list before saving again"
+        },
+        "doc_date": {
+          "future": "A future date is not accepted — pick today or an earlier day",
+          "invalid": "This date is not valid — pick an existing day from the calendar",
+          "no_fiscal_period": "There is no fiscal year for this date — pick a later date",
+          "before_count": "\"{item}\": it was counted {named, select, yes {in warehouse {warehouse}} other {in this warehouse}} by count {count} on {date}, so a document dated that day or earlier is not accepted — {today, select, yes {date the document today ({next})} other {pick {next} or later}}",
+          "before_opening": "\"{item}\": its opening balance {named, select, yes {in warehouse {warehouse}} other {in this warehouse}} is dated {date}, so a document dated before it is not accepted — pick {date} or later"
+        }
+      },
+      "line": {
+        "item_id": {
+          "required": "Choose the item",
+          "invalid": "Choose the item",
+          "not_found": "This item does not exist — remove the line and add it again",
+          "not_stock": "This is not a stock item (a service) — remove the line"
+        },
+        "unit_id": {
+          "invalid": "Choose the unit",
+          "not_found": "This unit is not one of the item's units — choose one from the list"
+        },
+        "qty": {
+          "invalid": "Type a quantity above zero"
+        },
+        "batch_id": {
+          "invalid": "Choose the batch from the list",
+          "not_tracked": "This item does not track batches — leave the batch empty",
+          "not_found": "This batch does not exist for this item — choose from the list",
+          "not_allowed": "On a receipt the batch is typed, not chosen"
+        },
+        "batch_no": {
+          "BATCH_REQUIRED": "This item tracks batches — type the batch number",
+          "invalid": "The batch number is not valid (up to 60 characters)",
+          "not_tracked": "This item does not track batches — leave the batch number empty",
+          "not_allowed": "A batch number is for receipts only"
+        },
+        "expiry_date": {
+          "required": "Type the batch's expiry date",
+          "invalid": "The expiry date is not valid",
+          "not_tracked": "This item does not track batches — it has no expiry date",
+          "conflict": "This batch has another expiry date on record — type the same date or a new batch number",
+          "not_allowed": "An expiry date is for receipts only"
+        },
+        "note": {
+          "invalid": "The note is longer than 400 characters"
+        },
+        "line": {
+          "invalid": "This line is not valid — remove it and add it again"
+        },
+        "cost": {
+          "invalid": "Type a valid cost (digits, up to 6 decimals)",
+          "not_allowed": "An issue voucher takes no cost",
+          "cost_required": "“{item}” has no known cost yet — type its cost on this line",
+          "cost_required_nocost": "“{item}” has no known cost yet, and only someone with the cost permission can type it — ask them to type it on this voucher"
+        }
+      }
+    },
+    "periodClosedOn": "The accounting period of {date} is closed — ask the accountant to open it, or pick another date",
+    "periodClosedDate": "The accounting period of {date} is closed — ask the accountant to open it",
+    "dateClock": "Today's date is before the document's date — check the clock or time zone, then try again",
+    "staleVersion": "The app was updated after you opened this page — reload the page, then try again."
   },
   "fields": {
     "email": "Email",
@@ -373,7 +506,8 @@
     "paymentNote": "Payment note",
     "reason": "Reason",
     "newPassword": "New password",
-    "confirmPassword": "Confirm the new password"
+    "confirmPassword": "Confirm the new password",
+    "showPassword": "Show characters"
   },
   "auth": {
     "login": {
@@ -387,7 +521,9 @@
       "resendConfirm": "Resend the confirmation email",
       "linkInvalid": "This link has expired or was already used. Request a new one below.",
       "linkInvalidReset": "Reset your password",
-      "linkInvalidResend": "Resend the confirmation email"
+      "linkInvalidResend": "Resend the confirmation email",
+      "lead": "Welcome back. Sign in to pick up where you left off.",
+      "submitting": "Signing in…"
     },
     "signup": {
       "title": "Create your account",
@@ -397,7 +533,9 @@
       "passwordHint": "At least 8 characters",
       "closed": "Sign-up is not open yet. To reserve a spot, message us on WhatsApp.",
       "bookViaWhatsapp": "Book on WhatsApp",
-      "bookingText": "Hello, I would like to reserve a spot on Mizan."
+      "bookingText": "Hello, I would like to reserve a spot on Mizan.",
+      "lead": "Create your company and start working.",
+      "submitting": "Creating your account…"
     },
     "logout": "Sign out",
     "captchaFailed": "We could not verify that you are human — reload the page and try again",
@@ -431,7 +569,20 @@
       "invalid": "This link is not valid — request a new one"
     },
     "captchaLoadFailed": "The security check did not load — check your connection and try again",
-    "captchaRetry": "Try again"
+    "captchaRetry": "Try again",
+    "frame": {
+      "kicker": "Mizan business management",
+      "heading": "Your sales, stock and books in one place",
+      "lead": "Built for trade in Sudan: Arabic first, in pounds and dollars, on phone or computer.",
+      "point1": "An invoice in seconds, its journal entry posted for you",
+      "point2": "The dollar rate you enter goes into every calculation",
+      "point3": "Clear permissions for everyone on your team",
+      "secure": "Encrypted connection; each company's data is its own",
+      "cardTitle": "Trial balance",
+      "debit": "Debit",
+      "credit": "Credit",
+      "balanced": "Balanced"
+    }
   },
   "onboarding": {
     "eyebrow": "Setup · 2 minutes",
@@ -470,7 +621,18 @@
     "mobileNav": "Bottom navigation",
     "main": "Content",
     "logoutFailed": "Could not sign out — try again",
-    "permissionsUnavailable": "Your permissions could not be loaded right now — the menus are reduced. Reload the page in a moment."
+    "permissionsUnavailable": "Your permissions could not be loaded right now — the menus are reduced. Reload the page in a moment.",
+    "openMenu": "Open the menu",
+    "closeMenu": "Close the menu",
+    "menu": "Menu",
+    "sectionsOf": "{name} sections",
+    "trail": "Page trail",
+    "back": "Back to {name}",
+    "crumbDetails": "Details",
+    "crumbNew": "New",
+    "crumbReturn": "Return",
+    "crumbStatement": "Statement",
+    "crumbReport": "Report"
   },
   "nav": {
     "home": "Home",
@@ -478,7 +640,8 @@
     "admin": "Platform admin",
     "accounting": "Accounting",
     "expense": "I paid an expense",
-    "inventory": "Inventory"
+    "inventory": "Inventory",
+    "sales": "Sales"
   },
   "banner": {
     "trial": "Free trial — {days, plural, =0 {ends today} one {ends in # day} other {ends in # days}}",
@@ -492,7 +655,52 @@
     "intro": "This is your company “{company}”. Your daily numbers will appear here after the first sale.",
     "eyebrow": "Home · Today",
     "emptyTitle": "Start here",
-    "emptyBody": "Add a branch or invite your team from Settings."
+    "emptyBody": "Add a branch or invite your team from Settings.",
+    "kpiLabel": "Today's figures",
+    "salesToday": "Sales today",
+    "salesTodayHint": "{count, plural, =0 {No invoices yet} one {1 invoice} other {# invoices}} · after returns",
+    "debts": "Owed to you by customers",
+    "debtsHint": "{count, plural, =0 {Nobody owes you} one {1 customer} other {# customers}} · overdue {overdue}",
+    "debtsUsd": "of which in dollars {amount}",
+    "lowStock": "Items running low",
+    "lowStockHint": "Below their minimum — reorder",
+    "lowStockNone": "Nothing below its minimum",
+    "more": "Today and this month",
+    "profitMonth": "Net profit this month",
+    "profitDetail": "Sales {revenue} · expenses and cost {expense}",
+    "cash": "Cash in boxes and banks",
+    "payables": "You owe suppliers",
+    "expiring": "Items near expiry",
+    "expiringHint": "{count, plural, =0 {Nothing near expiry} one {1 batch} other {# batches}}",
+    "branchesTitle": "Sales by branch",
+    "branch": "Branch",
+    "today": "Today",
+    "month": "This month",
+    "recentTitle": "Latest operations",
+    "recentEmpty": "No operations yet. Start with your first invoice.",
+    "kind": {
+      "sales_invoice": "Sales invoice",
+      "sales_return": "Sales return",
+      "receipt": "Customer payment"
+    },
+    "quickTitle": "Quick actions",
+    "quickSale": "New invoice",
+    "quickCollect": "Collect from a customer",
+    "quickExpense": "I paid an expense",
+    "quickStock": "Inventory",
+    "alertsTitle": "Alerts",
+    "alert": {
+      "fx_stale": "The dollar rate is more than a day old — update it before selling in dollars.",
+      "sync_issues": "{count, plural, one {1 POS document waits for a decision} other {# POS documents wait for a decision}}.",
+      "negative_stock": "{count, plural, one {1 item is below zero} other {# items are below zero}} — check the stock count.",
+      "subscription_ending": "Your subscription ends on {date} — renew it so work does not stop."
+    },
+    "unavailable": "Today's figures could not be loaded — refresh in a moment.",
+    "recentKind": "Operation",
+    "recentNumber": "Number",
+    "recentParty": "Party",
+    "recentAmount": "Amount",
+    "openPosReview": "Open the POS review"
   },
   "noPermission": {
     "title": "No permission",
@@ -537,6 +745,7 @@
     "branchesDesc": "Your company's branches and their details",
     "membersDesc": "Who works with you and what they can do",
     "terminalsDesc": "Registered POS devices",
+    "warehousesDesc": "Your branches' warehouses: add, edit and stop them",
     "branches": {
       "title": "Branches",
       "add": "Add a branch",
@@ -576,7 +785,11 @@
         "role": "Role",
         "branches": "Branches",
         "status": "Status"
-      }
+      },
+      "clearPosPin": "Clear POS PIN",
+      "clearPosPinConfirm": "This member's POS PIN is cleared: they cannot sell or approve offline until they set a new one in their account. Sure?",
+      "clearPosPinDone": "The POS PIN is cleared. The member sets a new one in their account.",
+      "clearPosPinNone": "This member had no POS PIN."
     },
     "terminals": {
       "title": "POS devices",
@@ -592,6 +805,9 @@
       "revoke": "Revoke",
       "revokeConfirm": "Revoke this device? It cannot sell until it is registered again.",
       "revoked": "Device revoked"
+    },
+    "warehouses": {
+      "title": "Warehouses"
     },
     "inventory": {
       "title": "Inventory settings",
@@ -626,6 +842,10 @@
           "sales_discount_approve": {
             "label": "Approve discounts",
             "desc": "A discount above the allowed limit."
+          },
+          "inventory_voucher_post": {
+            "label": "Post issue and receipt vouchers",
+            "desc": "Post stock vouchers (issue and receipt); the owner can withdraw it from a role."
           }
         }
       },
@@ -651,11 +871,77 @@
           "inventory_opening": "Opening stock",
           "inventory_cost_view": "See cost",
           "inventory_items_manage": "Manage items",
-          "inventory_prices_manage": "Manage prices"
+          "inventory_prices_manage": "Manage prices",
+          "inventory_voucher": "Prepare issue and receipt vouchers",
+          "inventory_voucher_post": "Post issue and receipt vouchers"
         }
+      },
+      "reasons": {
+        "title": "Reasons of issue and receipt vouchers",
+        "intro": "Every voucher picks a reason, and the reason decides the counter account. A reason without an account cannot be used to post.",
+        "readOnly": "The owner or the accountant changes the reasons; you can only read them.",
+        "restricted": "You do not have permission to read the voucher reasons.",
+        "issue": "Issue reasons",
+        "receipt": "Receipt reasons",
+        "empty": "No reasons yet.",
+        "columns": {
+          "name": "Reason",
+          "account": "Account",
+          "status": "Status",
+          "actions": "Actions"
+        },
+        "noAccount": "No account",
+        "noAccountHint": "A voucher cannot be posted with this reason until it is mapped to an account",
+        "unusableHint": "This reason's account cannot be posted to now — choose another account",
+        "active": "Active",
+        "inactive": "Stopped",
+        "add": "Add a reason",
+        "edit": "Edit",
+        "stop": "Stop",
+        "restart": "Restart",
+        "editTitle": "Edit the reason",
+        "nameAr": "Name in Arabic",
+        "nameEn": "Name in English (optional)",
+        "account": "Counter account",
+        "accountNone": "No account (cannot be posted with)",
+        "accountHint": "An active detail account in pounds that is not a cash box, a tax account or one the system depends on. The system accepts the account or refuses it and says why.",
+        "directionFixed": "A reason's kind cannot change once created.",
+        "saved": "The reason was saved.",
+        "stopped": "The reason was stopped.",
+        "restarted": "The reason was restarted.",
+        "addTitleIssue": "New issue reason",
+        "addTitleReceipt": "New receipt reason"
       }
     },
-    "inventoryDesc": "Who sees cost and manages items and prices in your company, and whether stock may go below zero."
+    "inventoryDesc": "Who sees cost and manages items and prices in your company, and whether stock may go below zero.",
+    "posPinDesc": "Your code to start selling and to approve on the till offline",
+    "posPin": {
+      "title": "My POS PIN",
+      "description": "A 4 to 6 digit code for your own account, to start selling and to approve on POS tills offline. It is not your approval PIN, and the code itself is never stored. To change or clear an existing PIN, type the current one. Tills receive the new PIN with their next data refresh.",
+      "current": "Current PIN",
+      "currentHint": "Leave empty if you have no PIN yet.",
+      "pin": "New PIN",
+      "confirm": "Type the new PIN again",
+      "submit": "Save the PIN",
+      "clear": "Clear my PIN",
+      "mismatch": "The two new PINs differ.",
+      "saved": "Your POS PIN is saved. Refresh the device data on the till to receive it.",
+      "cleared": "Your POS PIN is cleared.",
+      "errors": {
+        "invalid": "Type 4 to 6 digits.",
+        "currentRequired": "Type the current PIN to clear it.",
+        "notAccepted": "The change was not accepted. Check the current PIN.",
+        "locked": "Changing the PIN is locked for now. Try again in {minutes, plural, one {1 minute} other {# minutes}}.",
+        "same_as_approval_pin": "The POS PIN may not be your approval PIN.",
+        "RATE_LIMITED": "Too many attempts. Try again in an hour.",
+        "INSUFFICIENT_PERMISSION": "You have no POS permission.",
+        "NOT_A_MEMBER": "Your account is not a member of this company.",
+        "NOT_AUTHENTICATED": "Your session ended. Sign in and try again.",
+        "stale": "A newer version of the app is out. Reload the page and try again.",
+        "network": "The server could not be reached. Try again.",
+        "other": "The PIN could not be saved. Try again."
+      }
+    }
   },
   "admin": {
     "eyebrow": "Platform admin",
@@ -1163,6 +1449,15 @@
       "lossValue": "Loss value",
       "netValue": "Net",
       "woValue": "Net written-off value"
+    },
+    "vouchers": {
+      "unitCost": "Unit cost",
+      "costAverage": "Current average cost — change it if needed",
+      "costAverageUsed": "the average cost when posted",
+      "costUnknown": "This item has no known cost — type one",
+      "costMissing": "no cost",
+      "lineCost": "Line cost",
+      "receiptIntro": "The cost is the item's current average cost unless you type another."
     }
   },
   "inventory": {
@@ -1190,10 +1485,16 @@
       "writeOffsDesc": "Damaged, expired and lost, with approval",
       "opening": "Opening stock",
       "openingDesc": "Starting quantities and their cost",
+      "warehouses": "Warehouses",
+      "warehousesDesc": "Each branch's warehouses: add or edit one, and choose the default warehouse for sales.",
       "reports": "Reports",
       "reportsDesc": "Balances, item card, expiry, slow-moving, count differences and write-offs.",
       "settings": "Inventory settings",
-      "settingsDesc": "Who sees cost and manages items and prices, and whether stock may go negative."
+      "settingsDesc": "Who sees cost and manages items and prices, and whether stock may go negative.",
+      "issueVouchers": "Issue vouchers",
+      "issueVouchersDesc": "Take stock out without an invoice: internal use, samples and damaged goods.",
+      "receiptVouchers": "Receipt vouchers",
+      "receiptVouchersDesc": "Add stock without an invoice: surplus and adjustments."
     },
     "lookup": {
       "title": "Search results",
@@ -1369,6 +1670,50 @@
       "saved": "Unit saved",
       "allowsFractions": "Takes fractions",
       "allowsFractionsHint": "Such as 1.5 kg or 0.25 L. Turn it off for units you count (piece, carton): they take whole numbers only. Weighed items always take 3 decimals in their own unit."
+    },
+    "warehouses": {
+      "eyebrow": "Inventory",
+      "title": "Warehouses",
+      "intro": "Your company's warehouses by branch. Active warehouses appear in transfers, counts, write-offs and opening stock.",
+      "add": "Add a warehouse",
+      "addTitle": "New warehouse",
+      "editTitle": "Edit warehouse",
+      "edit": "Edit",
+      "branch": "Branch",
+      "chooseBranch": "Choose the branch",
+      "branchFixed": "Branch: {branch} — a warehouse's branch cannot change after it is created.",
+      "code": "Code",
+      "codeHint": "A short code in Latin letters and digits, such as KH2",
+      "codeInvalid": "The code takes Latin letters, digits and hyphens only, up to 20 characters",
+      "name": "Name",
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English (optional)",
+      "defaultColumn": "Sales",
+      "defaultBadge": "Default for sales",
+      "isDefaultSales": "The default warehouse for sales in this branch",
+      "defaultHint": "The branch's sales come out of it. If the branch has another default warehouse, that one becomes an ordinary warehouse.",
+      "isActive": "The warehouse is active",
+      "inactiveHint": "A stopped warehouse does not appear in new documents; its stock stays as it is.",
+      "status": "Status",
+      "active": "Active",
+      "inactive": "Stopped",
+      "actions": "Actions",
+      "setDefault": "Make default for sales",
+      "stop": "Stop",
+      "restart": "Restart",
+      "saved": "Warehouse saved",
+      "stopped": "Warehouse stopped",
+      "restarted": "Warehouse restarted",
+      "madeDefault": "“{name}” is now the default warehouse for sales",
+      "branchInactive": "Stopped branch",
+      "empty": "No warehouses yet.",
+      "emptyManage": "No warehouses yet — add your first one so it appears in transfers, counts and write-offs.",
+      "emptyBranch": "No warehouses in this branch.",
+      "emptyBranchManage": "No warehouses in this branch yet — add one so it appears in the branch's documents.",
+      "currentBranchNote": "This page shows the current branch only. Choose “All branches” in the branch switcher to see the rest.",
+      "readOnly": "This page shows the warehouses for reference. Whoever has the settings permission (the owner) adds and edits them.",
+      "duplicateCode": "This code is used by another warehouse in your company — choose a different code",
+      "defaultWarning": "This is the branch's default warehouse for sales, so the tick cannot be removed here: to move the default, make another warehouse of the branch the default, and this one becomes an ordinary warehouse."
     },
     "priceLists": {
       "eyebrow": "Inventory",
@@ -1553,7 +1898,10 @@
         "latestOnly": "Showing the latest {count} documents only.",
         "editsDiscarded": "The draft changed on the server (saved here or in another session), so it now shows what is saved. Your unsaved edits to it were discarded — type again what you still need.",
         "rereadStalled": "The page could not refresh after the save, so what you see may not be what is stored. Reload the page before you edit or save again.",
-        "reload": "Reload the page"
+        "reload": "Reload the page",
+        "docDate": "Document date",
+        "docDatePast": "The document is recorded with this past date, but stock and value are judged on today's position, not the position on that date.",
+        "docDateUnset": "The day it is posted"
       },
       "approval": {
         "approver": "Approver",
@@ -1595,7 +1943,9 @@
           "from": "From",
           "to": "To",
           "status": "Status",
-          "date": "Date"
+          "date": "Date",
+          "docDate": "Send date",
+          "created": "Created"
         },
         "staged": "Two steps: send, then receive, even within the same branch",
         "sameBranchHint": "Both warehouses are in the same branch: the transfer is received as soon as it is sent, unless you choose two steps.",
@@ -1644,10 +1994,17 @@
           "to": "To",
           "autoReceive": "Received at once",
           "staged": "Two steps",
-          "cancelReason": "Cancel reason"
+          "cancelReason": "Cancel reason",
+          "sendDate": "Send date",
+          "sendDateUnset": "The day it is sent",
+          "receiveDate": "Receive date",
+          "created": "Created"
         },
         "editTitle": "Edit the draft",
-        "changed": "The draft changed after you opened it (saved in another session) — we reloaded it; check its lines, then send it."
+        "changed": "The draft changed after you opened it (saved in another session) — we reloaded it; check its lines, then send it.",
+        "sendDate": "Send date",
+        "receiveDate": "Receive date",
+        "receiveDateHint": "Not before the send date ({sent})."
       },
       "counts": {
         "eyebrow": "Inventory",
@@ -1771,7 +2128,8 @@
           "warehouse": "Warehouse",
           "reason": "Reason",
           "status": "Status",
-          "date": "Date"
+          "date": "Date",
+          "created": "Created"
         },
         "reason": "Reason",
         "lineReason": "Line reason",
@@ -1826,10 +2184,13 @@
           "reason": "Reason",
           "version": "Version",
           "cancelReason": "Cancel reason",
-          "note": "Note"
+          "note": "Note",
+          "created": "Created",
+          "posted": "Carried out"
         },
         "editTitle": "Edit the draft",
-        "approvalNeeded": "You prepared this draft or may not approve: the approver types their PIN here."
+        "approvalNeeded": "You prepared this draft or may not approve: the approver types their PIN here.",
+        "docDate": "Write-off date"
       },
       "opening": {
         "eyebrow": "Inventory",
@@ -1920,6 +2281,100 @@
           "too_many_rows": "The file has more than {max} lines — split it over several rounds",
           "read_failed": "The file could not be read — save it as CSV (UTF-8) or Excel and try again"
         }
+      },
+      "vouchers": {
+        "eyebrow": "Inventory",
+        "tabs": {
+          "label": "Voucher views",
+          "drafts": "Drafts",
+          "posted": "Posted",
+          "all": "All"
+        },
+        "status": {
+          "draft": "Draft",
+          "posted": "Posted",
+          "cancelled": "Cancelled"
+        },
+        "columns": {
+          "number": "Number",
+          "warehouse": "Warehouse",
+          "reason": "Reason",
+          "status": "Status",
+          "totalCost": "Total cost",
+          "created": "Created",
+          "posted": "Posted",
+          "docDate": "Voucher date"
+        },
+        "reason": "Reason",
+        "chooseReason": "Choose the reason",
+        "reasonUnusable": "no account mapped",
+        "reasonInactive": "stopped",
+        "reasonUnusableHint": "This reason has no usable account: you can save the draft, but it cannot be posted until the owner or accountant maps one in the inventory settings — or choose another reason.",
+        "noReasons": "There is no active reason for this kind of voucher — ask the owner or accountant to add one in the inventory settings.",
+        "postingDay": "If you leave the date on today, the voucher is posted on the day you post it; stock does not move before posting.",
+        "save": "Save the draft",
+        "saving": "Saving…",
+        "saved": "Draft {number} saved.",
+        "changedMeanwhile": "This voucher changed (posted or cancelled) since you opened it — the page was refreshed.",
+        "cannotPost": "You may not post vouchers: someone who has the permission posts it.",
+        "cancel": "Cancel the draft",
+        "cancelTitle": "Cancel the draft",
+        "cancelReason": "Reason for cancelling (optional)",
+        "cancelConfirm": "The draft is cancelled and no stock moves.",
+        "cancelled": "The draft was cancelled.",
+        "posted": "The voucher was posted.",
+        "lineN": "Line {n}",
+        "batchAndExpiry": "Batch and expiry",
+        "batchNo": "Batch number",
+        "expiry": "Expiry date",
+        "autoBatch": "Automatic — earliest expiry first",
+        "expiresOn": "expires {date}",
+        "problems": {
+          "batchNo": "Type the batch number for this item",
+          "expiry": "Type the batch's expiry date"
+        },
+        "print": "Print the voucher",
+        "steps": {
+          "created": "Created",
+          "posted": "Posted",
+          "cancelled": "Cancelled"
+        },
+        "facts": {
+          "warehouse": "Warehouse",
+          "reason": "Reason",
+          "note": "Note",
+          "cancelReason": "Cancellation reason",
+          "totalCost": "Total cost",
+          "created": "Created",
+          "posted": "Posted",
+          "docDate": "Voucher date",
+          "docDateUnset": "The day it is posted"
+        },
+        "issue": {
+          "title": "Issue vouchers",
+          "intro": "Take stock out without an invoice: internal use, samples or damaged goods. The reason decides the counter account. A draft moves nothing; posting takes the quantities out.",
+          "new": "New issue voucher",
+          "newTitle": "New issue voucher",
+          "one": "Issue voucher",
+          "post": "Post the issue voucher",
+          "postTitle": "Post the issue voucher",
+          "postConfirm": "These quantities leave the warehouse now and an accounting entry is made on the reason's account. The voucher cannot be deleted once posted."
+        },
+        "receipt": {
+          "title": "Receipt vouchers",
+          "intro": "Add stock without an invoice: a surplus or an adjustment. The reason decides the counter account.",
+          "new": "New receipt voucher",
+          "newTitle": "New receipt voucher",
+          "one": "Receipt voucher",
+          "post": "Post the receipt voucher",
+          "postTitle": "Post the receipt voucher",
+          "postConfirm": "These quantities enter the warehouse now and an accounting entry is made on the reason's account. The voucher cannot be deleted once posted."
+        },
+        "filter": {
+          "warehouse": "Warehouse",
+          "allWarehouses": "All warehouses"
+        },
+        "docDate": "Voucher date"
       }
     }
   },
@@ -1952,6 +2407,13 @@
     },
     "dialog": {
       "stalled": "No answer yet. The request may or may not have gone through: you can close this window, and check the result before you try again."
+    },
+    "leave": {
+      "title": "Leave without saving?",
+      "body": "You changed this page and have not saved your changes. If you leave now they are lost.",
+      "stay": "Stay on this page",
+      "leave": "Leave without saving",
+      "close": "Close this window"
     }
   },
   "inventoryReports": {
@@ -2132,7 +2594,9 @@
       "opening": "Opening stock",
       "write_off": "Write-off",
       "opening_reversal": "Opening undone",
-      "write_off_reversal": "Write-off reversed"
+      "write_off_reversal": "Write-off reversed",
+      "manual_issue": "Issue voucher",
+      "manual_receipt": "Receipt voucher"
     },
     "totals": {
       "label": "Total",
@@ -2157,6 +2621,971 @@
       "title": "{report} — {company}",
       "printedAt": "Printed {when}",
       "scope": "Scope: {scope}"
+    }
+  },
+  "share": {
+    "metaTitle": "Shared document",
+    "kind": {
+      "sales_invoice": "Sales invoice",
+      "sales_return": "Sales return",
+      "customer_receipt": "Receipt"
+    },
+    "cancelled": "Cancelled",
+    "cancelledNotice": "This document was cancelled after it was issued and is no longer valid.",
+    "date": "Date",
+    "dueDate": "Due date",
+    "customer": "Customer",
+    "originalInvoice": "For invoice",
+    "method": "Payment method",
+    "reference": "Reference",
+    "notes": "Notes",
+    "linesLabel": "Document items",
+    "item": "Item",
+    "qty": "Qty",
+    "price": "Price",
+    "discount": "Discount",
+    "tax": "Tax",
+    "lineTotal": "Total",
+    "totalsLabel": "Totals",
+    "subtotal": "Subtotal",
+    "total": "Total",
+    "paid": "Paid",
+    "balanceDue": "Balance due",
+    "change": "Change given",
+    "cashRefund": "Refunded in cash",
+    "balanceCredit": "Credited to the account",
+    "paymentsLabel": "Payments",
+    "amount": "Amount",
+    "methods": {
+      "cash": "Cash",
+      "bank": "Bank transfer",
+      "credit": "On account",
+      "cash_usd": "Cash in dollars"
+    },
+    "allocationsLabel": "Invoices it settled",
+    "invoice": "Invoice",
+    "onAccount": "Not applied to an invoice: a credit on the account",
+    "print": "Print or save as PDF",
+    "issuedBy": "Issued with Mizan — accounting and point of sale",
+    "notFoundTitle": "This link is not valid",
+    "notFound": "It may have been revoked or have expired. Ask the shop for a new link.",
+    "rateLimited": "This link was opened too many times in a short while — try again in a minute.",
+    "failed": "The document cannot be shown right now — try again shortly.",
+    "loading": "Opening the document…",
+    "collected": "Collected since"
+  },
+  "pos": {
+    "title": "Point of sale",
+    "loading": "Preparing the point of sale…",
+    "unknownTerminal": "This device is not known",
+    "unknownTerminalHint": "Open the point of sale from its link in settings once while online; it then works offline.",
+    "needsOnline": "A connection is needed the first time",
+    "needsOnlineHint": "The device needs to be online once to load items and prices, then it sells offline.",
+    "cannotOpen": "The point of sale could not open",
+    "openErrors": {
+      "TERMINAL_NOT_ACTIVE": "This device is not approved or was stopped. Ask the owner or the branch manager to approve it.",
+      "NOT_A_MEMBER": "Your account is not a member of this company.",
+      "INSUFFICIENT_PERMISSION": "You may not sell at the point of sale of this branch.",
+      "BRANCH_OUT_OF_SCOPE": "This device belongs to a branch you do not work in.",
+      "NOT_AUTHENTICATED": "Your session ended. Sign in, then open the point of sale.",
+      "SUBSCRIPTION_READ_ONLY": "The subscription has ended, so invoices are not uploaded until it is renewed.",
+      "RATE_LIMITED": "Too many requests in a short time. Try again in a few minutes.",
+      "VALIDATION_FAILED": "The point of sale link is not valid.",
+      "other": "Something went wrong. Try again."
+    },
+    "lock": {
+      "title": "Who is selling on this device?",
+      "cashier": "Cashier",
+      "pin": "POS PIN",
+      "start": "Start selling",
+      "required": "Choose the cashier and type the PIN.",
+      "wrong": "The PIN is not right.",
+      "locked": "Locked on this device after wrong PINs. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "noUsers": "No member on this device has a POS PIN.",
+      "whereToSet": "Each member sets their own POS PIN in their account in the app: «My POS PIN» in the menu (under Settings for those who manage the company). Then refresh the device data here while online.",
+      "openSettings": "Open «My POS PIN»",
+      "refresh": "Refresh the device data"
+    },
+    "switchCashier": "Switch cashier",
+    "scan": "Scan a barcode or search for an item (F1)",
+    "quick": "Quick items",
+    "notFound": "No item with the code “{code}”.",
+    "noBarcode": "“{name}” has no barcode for this unit, so it cannot be added here.",
+    "held": "The invoice is on hold. Bring it back from “Held invoices”.",
+    "sold": "Sold {number}",
+    "soldChange": "Sold {number} — change: {change}",
+    "cashSaved": "The drawer movement is saved.",
+    "subscriptionEnded": "The subscription ended more than 3 days ago, so new invoices are stopped. Renew it to sell again.",
+    "rateStale": "The saved dollar rate is older than 24 hours. It updates when the connection returns and selling goes on at this rate; a sale at a rate older than 48 hours is flagged for the manager's review.",
+    "total": "Due",
+    "currency": "SDG",
+    "cashCustomer": "Cash customer",
+    "customerIs": "Customer: {name}",
+    "heldCarts": "Held invoices",
+    "resume": "Bring back the invoice of {time}",
+    "drawer": "Drawer and shift",
+    "cancel": "Cancel",
+    "conn": {
+      "online": "Online",
+      "offline": "Offline — {count, plural, =0 {no invoices waiting} one {1 invoice waiting} other {{count} invoices waiting}}",
+      "syncing": "Online — {count, plural, one {uploading 1 invoice} other {uploading {count} invoices}}",
+      "rejected": "{count, plural, one {1 document needs review} other {{count} documents need review}}",
+      "review": "{count, plural, one {1 document under the manager's review} other {{count} documents under the manager's review}}",
+      "details": "Details"
+    },
+    "lines": {
+      "label": "Invoice items",
+      "item": "Item",
+      "qty": "Quantity",
+      "qtyOf": "Quantity of {name}",
+      "price": "Price",
+      "priceOf": "Price of {name}",
+      "discount": "Discount",
+      "total": "Total",
+      "actions": "Actions",
+      "remove": "Remove {name}",
+      "removeShort": "Remove",
+      "empty": "Scan the first item to start the invoice."
+    },
+    "actions": {
+      "pay": "Pay (F12)",
+      "discount": "Discount (F4)",
+      "customer": "Customer (F2)",
+      "hold": "Hold (F8)",
+      "cash": "Cash in or out",
+      "close": "Close the shift",
+      "reprint": "Print the last receipt again"
+    },
+    "methods": {
+      "cash": "Cash",
+      "bank": "Bankak",
+      "credit": "On account",
+      "cash_usd": "Cash in dollars"
+    },
+    "pay": {
+      "title": "Payment — {total}",
+      "submit": "Complete the sale",
+      "cash": "Amount received",
+      "cashHint": "Leave it empty when the customer pays the exact amount.",
+      "bank": "Bankak",
+      "bankRef": "Bankak transaction number",
+      "usd": "Dollars in cash (USD)",
+      "usdHint": "The change is in SDG at today's rate.",
+      "credit": "The rest on the customer's account",
+      "changePreview": "Give back: {change}"
+    },
+    "discount": {
+      "title": "Discount",
+      "submit": "Apply the discount",
+      "target": "On",
+      "invoice": "The whole invoice",
+      "line": "The line: {name}",
+      "pct": "Discount %"
+    },
+    "discountErrors": {
+      "INVALID": "Type a percentage from 0 to 100.",
+      "DISCOUNT_EXCEEDS": "The discount is larger than the amount.",
+      "APPROVAL_REQUIRED": "This discount needs a manager's approval.",
+      "APPROVER_BOTH": "Another supervisor approved part of this sale, and this one may not approve both."
+    },
+    "approval": {
+      "title": "Manager approval",
+      "description": "The discount is above the branch limit: a supervisor enters their POS PIN. The manager reviews it after upload.",
+      "submit": "Approve",
+      "approver": "Manager",
+      "none": "No supervisor on this device with a POS PIN may approve this.",
+      "notAllowed": "This member cannot give this approval on this device.",
+      "creditTitle": "Supervisor approval for credit",
+      "creditDescription": "This credit sale is over the customer's limit: a supervisor who may override it enters their POS PIN. The manager reviews it after upload.",
+      "noPin": "Without a POS PIN, so they cannot approve on this device: {names}. Each sets it in their account: «My POS PIN» in the menu (under Settings for those who manage the company)."
+    },
+    "customer": {
+      "title": "Customer",
+      "search": "Search by name or phone",
+      "none": "No customer matches.",
+      "row": "{name} — balance {balance} of a {limit} limit"
+    },
+    "cash": {
+      "title": "Cash in or out of the drawer",
+      "submit": "Save",
+      "kind": "Type",
+      "out": "Out",
+      "in": "In",
+      "amount": "Amount",
+      "reason": "Reason",
+      "counter": "Counter account",
+      "counterPick": "Choose an account",
+      "counterNone": "No account is allowed for drawer movements on this device. Ask the accountant to set them, then refresh.",
+      "kinds": {
+        "expense": "Expense",
+        "cash": "Cash box",
+        "bank": "Bank"
+      }
+    },
+    "shift": {
+      "openTitle": "Open a shift",
+      "open": "Open the shift",
+      "opening": "Opening cash in the drawer",
+      "closeTitle": "Close the shift",
+      "close": "Close the shift",
+      "closeHint": "Count the cash in the drawer. The expected amount and the difference show in the closing report.",
+      "counted": "Cash counted in the drawer"
+    },
+    "z": {
+      "title": "Shift closing report (Z)",
+      "invoices": "Invoices",
+      "total": "Total sales",
+      "opening": "Opening cash",
+      "cashIn": "Cash in",
+      "cashOut": "Cash out",
+      "expected": "Expected cash",
+      "counted": "Counted cash",
+      "difference": "Difference",
+      "print": "Print the report",
+      "done": "Done"
+    },
+    "receipt": {
+      "invoice": "Invoice",
+      "date": "Date",
+      "cashier": "Cashier",
+      "customer": "Customer",
+      "qty": "Qty",
+      "price": "Price",
+      "total": "Total",
+      "subtotal": "Subtotal",
+      "discount": "Discount",
+      "tax": "Tax",
+      "change": "Change",
+      "scan": "Scan to view the invoice",
+      "thanks": "Thank you"
+    },
+    "errors": {
+      "EMPTY_CART": "The invoice is empty.",
+      "SUBSCRIPTION_ENDED": "The subscription ended, so new invoices are stopped.",
+      "PAYMENT_SUM": "The payment does not match the amount due, or the change is more than the cash received.",
+      "PAYMENT_INVALID": "The payment method is not valid.",
+      "RATE_MISSING": "No dollar rate is saved on this device.",
+      "CREDIT_LIMIT": "This sale on account goes over the customer's limit. Ask for cash.",
+      "CREDIT_NOT_CACHED": "This customer is not saved on the device, so no sale on account offline.",
+      "CREDIT_CASH_CUSTOMER": "Choose a customer to sell on account.",
+      "DISCOUNT_EXCEEDS": "The discount is larger than the amount.",
+      "SHIFT_OPEN": "A shift is already open.",
+      "NO_SHIFT": "Open a shift first.",
+      "INVALID_AMOUNT": "Type a valid amount.",
+      "NOT_FOUND": "Not found.",
+      "other": "Something went wrong. Try again.",
+      "BLOCKED": "Selling has stopped on this device. See the reason above.",
+      "BUSY": "The previous sale is still saving, wait a moment.",
+      "APPROVAL_REQUIRED": "The discount needs a supervisor's approval. Apply it again.",
+      "CREDIT_APPROVAL_REQUIRED": "The credit sale is over the customer's limit and needs a supervisor.",
+      "PRICE_NOT_ALLOWED": "You may not type a price for an item without one. Ask a supervisor who may override prices.",
+      "FRACTION_NOT_ALLOWED": "This unit takes no fractions (a weighed item: at most 3 decimals).",
+      "COUNTER_REQUIRED": "Choose the counter account of the drawer movement."
+    },
+    "signInAgain": "Sign in again",
+    "review": {
+      "note": "The manager will review this after upload: {what}",
+      "discount": "the discount",
+      "credit": "the credit over the limit",
+      "price": "a typed price",
+      "separator": ", "
+    },
+    "soldReview": "Sold {number} — the manager will review it.",
+    "blocked": {
+      "title": "Selling has stopped on this device",
+      "kept": "The sales saved on this device are kept and upload once this is solved."
+    },
+    "update": {
+      "ready": "A newer version of the app is out and uploads wait for a reload. The till reloads by itself when the sale is empty.",
+      "now": "Reload now"
+    },
+    "storageNotPersisted": "The browser did not promise to keep the till's data on this device and may clear it when storage runs low. Go online regularly to upload sales, and never clear the site's data.",
+    "sync": {
+      "title": "Documents to follow up",
+      "rejected": "Refused by the server or held on the device",
+      "review": "Uploaded and waiting for the manager's review",
+      "none": "No document needs follow-up.",
+      "handled": "The manager follows them up on the server (retry or discard), and the device learns the outcome with its next refresh. Nothing of them is deleted from the device.",
+      "kinds": {
+        "invoice": "Invoice",
+        "shift": "Shift open",
+        "cash_movement": "Drawer movement",
+        "shift_close": "Shift close"
+      },
+      "codes": {
+        "CASHIER_NOT_ALLOWED": "The cashier may no longer sell at this branch.",
+        "CLIENT_UUID_CONFLICT": "The document clashes with another one on the server.",
+        "TOTAL_MISMATCH": "The device's total differs from the server's arithmetic.",
+        "TAX_UNEXPLAINED": "The sale's tax matches no tax of the company.",
+        "VALIDATION_FAILED": "The document's data was not accepted.",
+        "INSUFFICIENT_STOCK": "Not enough stock in the warehouse.",
+        "EXPIRED_BATCH": "An expired batch.",
+        "PERIOD_CLOSED": "The accounting period is closed.",
+        "DUPLICATE_NUMBER": "The invoice number is already used.",
+        "DISCOUNT_DEVICE_APPROVED": "A discount a supervisor approved on the device.",
+        "CREDIT_DEVICE_APPROVED": "Credit over the limit a supervisor approved on the device.",
+        "DISCOUNT_UNAPPROVED": "A discount over the limit without approval.",
+        "CREDIT_UNAPPROVED": "Credit over the limit without approval.",
+        "PRICE_OVERRIDE_UNAPPROVED": "A price that differs from the price list.",
+        "SHIFT_CLOSED": "It arrived after its shift was closed.",
+        "SHIFT_UNKNOWN": "It arrived before its shift.",
+        "RATE_OUT_OF_RANGE": "The dollar rate used is old or unknown.",
+        "STOCK_DATE_MOVED": "Posted on a later date because of a stock count or opening.",
+        "CLOCK_SKEW": "The device clock is wrong.",
+        "POSTED_IN_LATER_PERIOD": "Posted in a later period.",
+        "NEGATIVE_STOCK": "The stock went negative.",
+        "SHARE_TOKEN_REJECTED": "The invoice's share link was not accepted.",
+        "EXPECTED_CASH_MISMATCH": "The device's expected cash differs from the server's.",
+        "PRICE_RATE_CHANGED": "The dollar rate changed since the invoice's prices were computed; it was posted at the saved prices",
+        "RATE_STALE": "The dollar rate used is older than 24 hours — update it",
+        "RATE_MISSING": "There is no dollar rate for today",
+        "CUSTOMER_LIST_INACTIVE": "The customer's price list is stopped, so the invoice was priced from the default list",
+        "ZERO_COST": "Stock rose for an item that has no cost yet",
+        "other": "An unknown reason.",
+        "TOTAL_MISMATCH_POSTED": "Posted at the device's figures; its total differs from the server's because of the tax.",
+        "EXPIRED_BATCH_POSTED": "Posted from an expired batch (allowed by the company's settings)."
+      },
+      "reviewed": "Reviewed by the manager",
+      "outcome": {
+        "reviewed": "Review approved.",
+        "attached": "Joined its shift automatically."
+      }
+    },
+    "stuck": {
+      "which": "Invoice {number}: ",
+      "retry": "Try now",
+      "SHIFT_HELD": "The server refused a shift open or close, so nothing after it uploads, to keep the order. The documents are kept on the device. Ask the manager to resolve it under sync issues (retry or discard); uploading then resumes by itself.",
+      "TOO_LARGE": "A document is too large to upload, so uploading stops at it. Do not clear the site's data, and contact support.",
+      "ENVELOPE": "The server refused the upload's shape: the app on this device does not match the server's version. Reload the page while online; the documents are kept.",
+      "TIMEOUT": "The server was too busy to take a document after several tries. It retries by itself; if it goes on, tell the manager. The documents are kept.",
+      "TRANSPORT": "The upload could not reach the server after several tries. It retries by itself; if it goes on, reload the page or tell the manager. The documents are kept.",
+      "UNKNOWN": "A server error keeps a document from uploading after several tries. It retries by itself; if it goes on, tell the manager. The documents are kept.",
+      "NO_RESULT": "The server did not answer for a document after several tries. It retries by itself; if it goes on, tell the manager. The documents are kept."
+    }
+  },
+  "sales": {
+    "eyebrow": "Sales",
+    "title": "Sales",
+    "intro": "Sell, collect, and follow up on who owes you.",
+    "hub": {
+      "newSale": "New invoice",
+      "invoices": "Invoices",
+      "debts": "Debts",
+      "collect": "Collect from a customer",
+      "reports": "Sales reports",
+      "newSaleDesc": "Sell items, paid in cash, Bankak or on credit.",
+      "invoicesDesc": "Every invoice, its status and what is still due.",
+      "debtsDesc": "Who owes what and since when — with a WhatsApp reminder.",
+      "collectDesc": "Record a customer's payment against the oldest invoices.",
+      "reportsDesc": "Sales by day, branch and item, and item profit.",
+      "posReview": "POS review",
+      "posReviewDesc": "Documents the server refused and sales waiting for a manager."
+    },
+    "status": {
+      "draft": "Draft",
+      "posted": "Confirmed",
+      "cancelled": "Cancelled"
+    },
+    "methods": {
+      "cash": "Cash",
+      "bank": "Bankak transfer",
+      "credit": "On credit (account)",
+      "cash_usd": "Cash in dollars"
+    },
+    "sale": {
+      "title": "New sales invoice",
+      "warehouse": "Warehouse",
+      "customer": "Customer",
+      "cashCustomer": "Cash customer",
+      "addItem": "Add an item (name, code or barcode)",
+      "pickHint": "Type to search or scan the barcode",
+      "loading": "Searching…",
+      "noItem": "No item with that name or code",
+      "linesLabel": "Invoice items",
+      "item": "Item",
+      "qty": "Quantity",
+      "price": "Price",
+      "lineTotal": "Total",
+      "remove": "Remove {item}",
+      "removeHeader": "Remove",
+      "noLines": "No items added yet.",
+      "noPrice": "This item has no price in the price list",
+      "total": "Invoice total",
+      "paymentsTitle": "Payment",
+      "method": "Payment method",
+      "amount": "Amount",
+      "box": "Cash box or bank",
+      "reference": "Bankak transaction number",
+      "attachment": "Bankak receipt image (optional)",
+      "attachmentButton": "Choose an image",
+      "attachmentDone": "Image attached",
+      "attachmentFailed": "The file could not be uploaded — use a JPG, PNG, WebP or PDF file (up to 4 MB)",
+      "attachmentTooBig": "The file is larger than 4 MB — try a smaller one",
+      "attachmentUploading": "Uploading the image…",
+      "addPayment": "Add another payment method",
+      "removePayment": "Remove the payment method",
+      "remaining": "Remaining: {amount}",
+      "paidAll": "Paid equals the total",
+      "notes": "Notes (optional)",
+      "submit": "Confirm the sale",
+      "submitting": "Confirming the sale…",
+      "noWarehouse": "There is no active warehouse — add one in the inventory settings.",
+      "needLines": "Add at least one item.",
+      "creditNeedsCustomer": "A credit sale needs a named customer (not the cash customer).",
+      "sumMismatch": "The payments do not add up to the total.",
+      "requestConflict": "The invoice changed after the previous attempt — press «Confirm the sale» again.",
+      "discount": "Invoice discount (amount, optional)",
+      "discountHint": "A discount above the branch limit needs the supervisor's approval.",
+      "tax": "Tax",
+      "breakdown": "Items {subtotal} · discount {discount} · tax {tax}",
+      "lineProblem": {
+        "noRate": "A dollar-priced item and there is no dollar rate today — enter today's rate first",
+        "qty": "The quantity is not valid — enter a positive number",
+        "taxUnknown": "This item's tax is unknown — refresh the page",
+        "taxInactive": "This item's tax is stopped — activate it or change the item's tax",
+        "noPrice": "This item has no price in the price list",
+        "repriceFailed": "This item's price was not updated to the customer's list"
+      },
+      "fixLines": "Correct the marked lines first — without them we cannot know the total the system will post.",
+      "repricing": "Updating the prices to the customer's price list…",
+      "repriced": "{count, plural, one {One price} other {# prices}} changed to this customer's price list — check the total.",
+      "repriceFailed": "The prices could not be updated to this customer's list, so the invoice is not posted at another list's prices — try again or remove the marked lines.",
+      "listPricesApplied": "The list price of {count, plural, one {one item} other {# items}} changed since it was added — we put the current price; check the total and the payments, then press «Confirm the sale» again.",
+      "draftKept": "The invoice was saved as a draft and not posted. Pressing «Confirm the sale» again updates that same draft and posts it.",
+      "discardDraft": "Cancel the draft",
+      "draftDiscarded": "The draft was cancelled.",
+      "repriceRetry": "Update the prices again",
+      "usdNoRate": "There is no dollar rate today, so paying in dollars is not available — enter today's rate first.",
+      "usdValue": "Worth {value} at {rate}",
+      "changeDue": "Change to give in pounds: {amount}",
+      "usdProblem": {
+        "noRate": "There is no dollar rate today — enter today's rate or choose another payment method.",
+        "duplicateUsd": "Only one dollar payment per invoice.",
+        "notNeeded": "The other payments already cover the total, so the dollars are not needed — remove the dollar payment or lower the others.",
+        "overtender": "The rounded change is as much as the whole dollar amount or more — lower the dollars.",
+        "changeWithCredit": "No change with a credit sale — make the dollars cover what is left exactly, or remove the credit."
+      },
+      "totalChanged": "The system computed another total when saving ({total}) because a tax or a price changed after the page was opened — we refreshed the taxes and prices; adjust the payments to this total and press «Confirm the sale» again.",
+      "serverTotalNote": "The total is the system's; the page had computed {form}.",
+      "draftPosted": "This is no longer a draft (it was posted or cancelled) — check the invoice list.",
+      "openPosted": "Open the invoice",
+      "usdShort": "The dollars at today's rate do not cover what is left: paid {paid} of {total} — add dollars or another payment.",
+      "amountDecimals": "Amounts take at most two decimals.",
+      "notOwnDraft": "This is another user's draft, so it is not continued here — ask them to finish it, or cancel it from the drafts list.",
+      "draftReopened": "The draft is open. The payments carry their saved amounts: if the total changes, adjust them before confirming."
+    },
+    "invoices": {
+      "title": "Sales invoices",
+      "number": "Number",
+      "date": "Date",
+      "customer": "Customer",
+      "total": "Total",
+      "due": "Remaining",
+      "status": "Status",
+      "empty": "No invoices yet.",
+      "pos": "POS",
+      "openUnknown": "The «Remaining» column needs permission to see collections; «—» marks what you cannot see.",
+      "tabsLabel": "Show invoices",
+      "posted": "Posted",
+      "drafts": "Drafts",
+      "noDrafts": "No drafts.",
+      "continueDraft": "Continue the invoice",
+      "cancelDraft": "Cancel the draft",
+      "draftGone": "This is no longer a draft (it was posted or cancelled) — we refreshed the list.",
+      "creator": "Created by",
+      "othersDraft": "{who}'s draft"
+    },
+    "invoice": {
+      "title": "Invoice {number}",
+      "date": "Date",
+      "customer": "Customer",
+      "total": "Total",
+      "paid": "Paid at the sale",
+      "due": "Owed by the customer",
+      "linesLabel": "Items",
+      "paymentsLabel": "Payments",
+      "attachment": "Receipt image attached",
+      "return": "Return from this invoice",
+      "saved": "The invoice is confirmed.",
+      "notFound": "We could not find this invoice.",
+      "collected": "Collected since",
+      "openUnknown": "You cannot see collections, so the open amount is not shown — ask the accountant.",
+      "review": "This invoice waits for a manager's review (posted from a till).",
+      "openReview": "Open the review"
+    },
+    "share": {
+      "send": "Send on WhatsApp",
+      "copy": "Copy the link",
+      "copied": "Link copied",
+      "print": "Print A4",
+      "preparing": "Preparing the link…",
+      "failed": "The link could not be prepared now — try again shortly.",
+      "badPhone": "The customer's phone is not a valid Sudanese number — fix it in the customer's details and try again.",
+      "invoiceText": "Hello {customer_name}, your invoice {number} for {total}. Details: {link}",
+      "reminderText": "Hello {customer_name}, a reminder that {total} is due to us. Invoice {number}: {link}",
+      "reminderNoLink": "Hello {customer_name}, a reminder that {total} is due to us. Thank you for your business.",
+      "statementText": "Hello {customer_name}, your balance with us as of {date}: {total}.",
+      "langLabel": "Link language",
+      "langAr": "Arabic",
+      "langBoth": "Arabic and English",
+      "noPhone": "This customer has no phone number — add it to the customer to send by WhatsApp.",
+      "openWhatsapp": "The browser blocked a new window — tap here to open WhatsApp"
+    },
+    "return": {
+      "title": "Return from invoice {number}",
+      "intro": "Enter the quantity returned per item. An item sold from several batches: enter the quantity of each batch.",
+      "item": "Item",
+      "sold": "Sold",
+      "qty": "Returned quantity",
+      "refund": "How the amount is returned",
+      "box": "Cash box",
+      "total": "Return value",
+      "submit": "Record the return",
+      "done": "The return is recorded.",
+      "none": "Enter a returned quantity for at least one item.",
+      "methods": {
+        "cash": "Refund in cash",
+        "bank": "Refund by Bankak",
+        "credit": "Take off the customer's account"
+      },
+      "chooseMethod": "Choose how the money goes back",
+      "batchQty": "Batch {batch} (expires {expiry}) — sold from it {sold}",
+      "openUnknown": "You cannot see collections, so we cannot tell whether the customer still owes on this invoice — choose the refund method yourself."
+    },
+    "collect": {
+      "title": "Collect from a customer",
+      "intro": "The amount goes to the oldest invoices first, or stays on the customer's account.",
+      "customer": "Customer",
+      "box": "Cash box or bank",
+      "amount": "Amount",
+      "reference": "Transaction number (optional)",
+      "submit": "Record the payment",
+      "done": "Payment {number} recorded.",
+      "owes": "owes {amount}",
+      "noCustomers": "No customer owes anything.",
+      "invoicesOnly": "A dollar customer paying in pounds: only an amount that settles his dollar invoices is accepted, nothing stays on his account.",
+      "modeLabel": "What does the amount go to?",
+      "modeInvoices": "His invoices, oldest first",
+      "modeAccount": "On account (not set against an invoice)",
+      "useExpected": "Use the exact amount {amount}"
+    },
+    "debts": {
+      "title": "Debts",
+      "intro": "Who owes you, how much, and since when.",
+      "customer": "Customer",
+      "balance": "Owes",
+      "overdue": "Overdue",
+      "age": {
+        "not_due": "Not yet due",
+        "d0_30": "1–30",
+        "d31_60": "31–60",
+        "d61_90": "61–90",
+        "d90_plus": "Over 90"
+      },
+      "remind": "WhatsApp reminder",
+      "statement": "Statement",
+      "collect": "Collect",
+      "empty": "Nobody owes you right now.",
+      "total": "Total",
+      "credit": "has a credit of {amount}",
+      "agingNote": "The columns count days past the due date."
+    },
+    "statement": {
+      "title": "Statement of {name}",
+      "date": "Date",
+      "reference": "Document",
+      "description": "Description",
+      "debit": "Debit",
+      "credit": "Credit",
+      "balance": "Balance",
+      "opening": "Opening balance",
+      "closing": "Closing balance",
+      "send": "Send the balance on WhatsApp",
+      "from": "From",
+      "to": "To",
+      "apply": "Show",
+      "source": {
+        "sales_invoice": "Invoice",
+        "sales_return": "Return",
+        "voucher": "Voucher",
+        "opening": "Opening balance",
+        "other": "Entry"
+      },
+      "truncated": "Only the first 2,000 lines are shown — narrow the period."
+    },
+    "reports": {
+      "title": "Sales reports",
+      "groupLabel": "Show sales by",
+      "group": {
+        "day": "Day",
+        "branch": "Branch",
+        "cashier": "Cashier",
+        "item": "Item",
+        "category": "Category",
+        "customer": "Customer",
+        "payment_method": "Payment method",
+        "profit": "Item profitability"
+      },
+      "key": "Line",
+      "qty": "Quantity",
+      "invoices": "Invoices",
+      "sales": "Sales",
+      "returns": "Returns",
+      "net": "Net",
+      "total": "Total",
+      "cost": "Cost",
+      "margin": "Profit",
+      "marginPct": "Margin",
+      "empty": "No sales in this period.",
+      "noCategory": "No category",
+      "profitRestricted": "Item profitability is shown to members who may see profit and cost.",
+      "from": "From",
+      "to": "To",
+      "apply": "Show",
+      "failed": "The report could not be loaded."
+    },
+    "errors": {
+      "payments": {
+        "sum_mismatch": "The payments ({paid}) do not equal the total ({total}) — correct the amounts",
+        "change_with_credit": "No change with a credit sale — make the amounts equal the total exactly",
+        "refund_exceeds_paid": "The refund is more than was paid ({max}) — choose «Off the customer's account» or lower it",
+        "overtender": "This payment is more than what is left — lower it",
+        "method_not_allowed": "This payment method is not allowed here — choose another",
+        "currency_mismatch": "The payment currency does not fit the invoice",
+        "credit_cash_customer": "A credit sale needs a named customer, not the cash customer",
+        "duplicate_credit": "Only one credit payment per invoice",
+        "duplicate_cash_usd": "Only one dollar payment per invoice",
+        "cash_account_required": "Choose the cash box or bank for this payment",
+        "cash_account_kind": "This account does not fit the payment method (cash box or bank) — choose another",
+        "cash_account_branch": "This box belongs to another branch — choose a box of the invoice's branch",
+        "cash_account_currency": "The box currency does not fit the payment — choose a box in the same currency",
+        "cash_account_inactive": "This box is stopped — choose another",
+        "cash_account_not_found": "We could not find this box — refresh the page and choose from the list",
+        "cash_account_invalid": "We could not find this box — refresh the page and choose from the list",
+        "cash_account_not_allowed": "Taking it off the customer's account needs no box",
+        "change_box_missing": "The branch has no pound cash box to give change from — add one or pay the exact amount",
+        "amount_invalid": "The amount is not valid — a positive number with at most two decimals",
+        "method_invalid": "The payment method is not valid — choose from the list",
+        "currency_invalid": "The payment currency is not valid",
+        "reference_invalid": "The transaction number is too long — 120 characters at most",
+        "attachment_invalid": "The receipt image could not be linked — upload it again",
+        "required": "Add a payment method",
+        "invalid": "The payments are not valid — check them",
+        "unknown": "The payments are not valid — check them"
+      },
+      "unit_price": {
+        "not_list_price": "The price is not the list price ({list_price}) — the list price applies",
+        "no_list_price": "This item has no price in the customer's price list — add it to the list or remove the item",
+        "invalid": "The price is not valid",
+        "required": "The price is required"
+      },
+      "price_list_id": {
+        "not_customer_list": "This price list is not the customer's — refresh the page",
+        "inactive": "The price list is stopped",
+        "not_found": "We could not find the price list — refresh the page"
+      },
+      "tax_id": {
+        "not_item_tax": "The line's tax is not the item's tax — refresh the page",
+        "item_tax_inactive": "This item's tax is stopped — activate it or change the item's tax first",
+        "not_found": "This item's tax does not exist — check the item"
+      },
+      "customer_id": {
+        "branch_not_allowed": "This customer is not open to the invoice's branch — choose another customer or add the branch to the customer",
+        "cash_customer": "The cash customer owes nothing — choose a customer",
+        "inactive": "This customer is stopped — choose another",
+        "not_found": "We could not find this customer — refresh the page",
+        "required": "Choose the customer"
+      },
+      "discount": {
+        "exceeds": "The discount is more than the items' value — lower it",
+        "invalid": "The discount is not valid — a number with at most two decimals"
+      },
+      "total": {
+        "not_positive": "The invoice total is zero — an invoice without value cannot be posted",
+        "changed": "The system computed another total ({total}) — check the payments, then confirm again"
+      },
+      "invoice_date": {
+        "future": "The invoice date is after today — correct it"
+      },
+      "receipt_date": {
+        "future": "The receipt date is after today — correct it"
+      },
+      "return_date": {
+        "future": "The return date is after today — correct it",
+        "before_invoice": "The return date is before the invoice date ({invoice_date})"
+      },
+      "invoice_id": {
+        "not_posted": "The invoice is no longer posted (it may have been cancelled) — refresh the page"
+      },
+      "qty": {
+        "exceeds_returnable": "More than can be returned: sold {sold}, returned {returned}, so {returnable} left",
+        "invalid": "The quantity is not valid — a positive number"
+      },
+      "batches": {
+        "exceeds_returnable": "More than can go back to this batch: sold from it {sold}, returned {returned}, so {returnable} left",
+        "not_original": "This batch is not one the sale left from — refresh the page",
+        "sum_mismatch": "The batch quantities do not add up to the returned quantity",
+        "duplicate": "The batch is repeated on the line",
+        "conflict": "Choose batches or one batch, not both",
+        "invalid": "The batch quantities are not valid"
+      },
+      "batch_id": {
+        "not_original": "This batch is not one the sale left from — refresh the page"
+      },
+      "warehouse_id": {
+        "inactive": "The warehouse is stopped — choose an active one",
+        "required": "Choose the warehouse",
+        "not_found": "We could not find the warehouse — refresh the page"
+      },
+      "exchange_rate": {
+        "missing": "There is no dollar rate for today — enter today's rate first",
+        "changed": "The dollar rate changed to {rate} after the payment was valued — check the change, then confirm again"
+      },
+      "amount": {
+        "not_fully_allocated": "A dollar customer paying in pounds pays his invoices only: the amount that settles them all is {expected} — enter exactly that or choose a dollar box",
+        "invalid": "The amount is not valid — a positive number",
+        "required": "Enter the amount"
+      },
+      "currency": {
+        "usd_required_for_opening_balance": "This customer owes dollars that are not an invoice — collect them into a dollar box",
+        "mismatch": "The document currency does not fit the customer's currency"
+      },
+      "allocations": {
+        "before_invoice": "One of the invoices is dated {invoice_date}, after the receipt date",
+        "currency_mismatch": "One of the invoices is in a currency other than the customer's",
+        "not_found": "We could not find one of the invoices — refresh the page",
+        "duplicate": "An invoice is repeated in the allocation",
+        "invalid": "The allocation is not valid"
+      },
+      "cash_account_id": {
+        "currency_mismatch": "The box currency does not fit the customer's currency — choose a box in his currency or in pounds",
+        "inactive": "This box is stopped — choose another",
+        "not_found": "We could not find this box — refresh the page",
+        "required": "Choose the cash box or bank"
+      },
+      "lines": {
+        "too_many_lines": "More than {max} items — split the invoice",
+        "invalid": "Add at least one item"
+      },
+      "item_id": {
+        "inactive": "This item is stopped — remove it from the invoice",
+        "not_found": "We could not find this item — remove it and add it again"
+      },
+      "item_unit_id": {
+        "not_found": "We could not find this unit — remove the line and add it again"
+      },
+      "code": {
+        "creditLimit": "The customer is over his credit limit: limit {limit}, he owes {balance} now, and this invoice adds {new_amount} — collect first or ask for approval",
+        "creditOverdue": "The customer has a debt past its due date (he owes {balance}) — collect it first or ask for approval of the credit sale",
+        "stock": "Not enough «{item}»: {available} available, {requested} requested — lower the quantity",
+        "discountApproval": "The discount of {effective_pct}% is above what the branch allows ({max_discount_pct}%) — it needs approval",
+        "approvalStale": "The approval is no longer valid (it expired or the invoice changed after it) — ask for it again",
+        "notDraft": "The invoice's status changed — refresh the page",
+        "postedByOther": "Posted by another user: this draft was posted by someone else as invoice {number} — check it; what is on this page was not recorded.",
+        "postedChanged": "Another user changed this draft before it was posted, so invoice {number} was posted with their content — check it.",
+        "draftCancelled": "Another user cancelled this draft. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it."
+      },
+      "warning": {
+        "NEGATIVE_STOCK": "Some items' stock went below zero with this sale — check the stock",
+        "PRICE_RATE_CHANGED": "The dollar rate changed since the invoice's prices were computed; it was posted at the saved prices",
+        "RATE_STALE": "The dollar rate used is older than 24 hours — update it",
+        "CUSTOMER_LIST_INACTIVE": "The customer's price list is stopped, so the invoice was priced from the default list",
+        "RATE_MISSING": "There is no dollar rate for today",
+        "other": "The document was posted with a notice — check it"
+      }
+    },
+    "approval": {
+      "discountTitle": "Discount approval",
+      "creditTitle": "Credit sale approval",
+      "none": "No one else in this branch may approve — ask the owner."
+    },
+    "posReview": {
+      "title": "POS review",
+      "intro": "Till documents the server refused, and sales that posted but wait for a manager's decision. Resolve them here so the till's queue moves again.",
+      "tabsLabel": "Views of the issues",
+      "tab": {
+        "rejected": "Rejected",
+        "review": "Needs a decision",
+        "done": "Closed"
+      },
+      "empty": {
+        "rejected": "No rejected documents — everything the tills uploaded was posted.",
+        "review": "No sales wait for a decision.",
+        "done": "No issue has been resolved yet."
+      },
+      "capped": "Only the first {count} issues are shown. Pick a branch to narrow the list.",
+      "col": {
+        "time": "Time",
+        "terminal": "Terminal",
+        "cashier": "Cashier",
+        "uploader": "Uploaded by",
+        "document": "Document",
+        "amount": "Amount",
+        "reason": "Reason",
+        "outcome": "Outcome",
+        "branch": "Branch"
+      },
+      "doc": {
+        "invoice": "Invoice",
+        "shift": "Shift open",
+        "cash_movement": "Drawer movement",
+        "shift_close": "Shift close"
+      },
+      "docNumber": "{doc} {number}",
+      "kind": {
+        "rejected": "Rejected — not posted",
+        "review": "Posted — waits for a decision"
+      },
+      "status": {
+        "open": "Open",
+        "resolved": "Resolved",
+        "discarded": "Closed"
+      },
+      "resolution": {
+        "retry": "Posted again",
+        "discard": "Discarded",
+        "reviewed": "Review approved",
+        "attached": "Joined its shift automatically"
+      },
+      "detail": {
+        "title": "{doc} {number}",
+        "titleNoNumber": "{doc}",
+        "kind": "State",
+        "terminal": "Terminal",
+        "branch": "Branch",
+        "cashier": "Cashier",
+        "uploader": "Uploaded by",
+        "time": "Reached the server",
+        "deviceTime": "Device time",
+        "resolvedBy": "Resolved by",
+        "resolvedAt": "Resolved at",
+        "note": "Written reason",
+        "objection": "What the server objected to",
+        "asSent": "The document as the till sent it",
+        "asSentHint": "Selling prices, discounts and payments as the till recorded them. Cost and profit are not shown here.",
+        "line": "Line {line}: {message}",
+        "lines": "Items",
+        "item": "Item",
+        "unit": "Unit",
+        "qty": "Quantity",
+        "price": "Price",
+        "discount": "Discount",
+        "tax": "Tax",
+        "lineTotal": "Total",
+        "batch": "Batch",
+        "batchAuto": "Automatic",
+        "payments": "Payments",
+        "method": "Method",
+        "amount": "Amount",
+        "currency": "Currency",
+        "reference": "Reference",
+        "totals": "Totals",
+        "subtotal": "Before discount",
+        "discountTotal": "Total discount",
+        "taxTotal": "Total tax",
+        "total": "Total",
+        "invoiceDiscount": "Invoice discount",
+        "change": "Change given",
+        "rate": "Dollar rate used",
+        "customer": "Customer",
+        "noCustomer": "No customer (cash)",
+        "number": "Invoice number",
+        "approver": "Approved on the till by",
+        "shift": "Shift",
+        "shiftOpen": "Open since {time}",
+        "shiftClosed": "Closed {time}",
+        "shiftUnknown": "Its shift has not reached the server yet",
+        "openingCash": "Opening cash",
+        "openedAt": "Opened at",
+        "movementKind": "Movement",
+        "movementIn": "Cash put in the drawer",
+        "movementOut": "Cash taken from the drawer",
+        "movementReason": "Description",
+        "counterAccount": "Counter account",
+        "countedCash": "Counted cash",
+        "expectedCash": "Expected cash on the till",
+        "closedAt": "Closed at",
+        "openInvoice": "Open invoice {number}",
+        "backToBoard": "Back to the review",
+        "invalidAmount": "not a valid amount, as the till sent it"
+      },
+      "act": {
+        "title": "Decision",
+        "retry": "Try again",
+        "retryHint": "The document is posted again as {uploader} uploaded it, with the same prices, discounts and payments. You may correct only the item, unit, batch, customer or number.",
+        "retryNoEdits": "The document is posted again as {uploader} uploaded it, unchanged.",
+        "editsTitle": "Allowed corrections",
+        "change": "Change the item",
+        "changeOf": "Change the item of line {line}",
+        "undo": "Undo the change",
+        "undoOf": "Undo the change of line {line}",
+        "pickItem": "Pick the right item for line {line}",
+        "pickHint": "Type the name or code, or scan the barcode.",
+        "loading": "Searching…",
+        "noItem": "No item with this name or code.",
+        "unit": "Unit",
+        "batch": "Batch",
+        "batchAuto": "Automatic (earliest expiry first)",
+        "batchOption": "{batch} — expires {expiry}",
+        "batchOptionNoExpiry": "{batch}",
+        "batchUnavailable": "The batches could not be loaded — the server will pick automatically.",
+        "customer": "Customer",
+        "noCustomer": "No customer (cash)",
+        "number": "Invoice number",
+        "changed": "Changed",
+        "retried": "The document was posted again.",
+        "retriedInvoice": "Invoice {number} was posted.",
+        "retriedReview": "It posted, but needs a separate review.",
+        "openReview": "Open the review",
+        "discard": "Discard",
+        "discardTitle": "Discard the document",
+        "discardInvoiceBody": "This invoice will never post: no stock leaves and no entry is made. Careful: the cashier may have taken its money from the customer — check the drawer before discarding.",
+        "discardBody": "This document will not post and is closed for good. Careful: the drawer may have moved with it — check before discarding.",
+        "discardShiftBody": "This shift or its close will not post. What follows it on the till waits until it is resolved.",
+        "discardReason": "Reason for discarding",
+        "discardReasonHint": "Kept in the audit log (up to 400 characters).",
+        "discarded": "The document was discarded.",
+        "close": "Approve the review",
+        "closeTitle": "Approve the review",
+        "closeBody": "The sale is already posted. Approving the review accepts what it lists ({codes}). The entry and the stock do not change; your name and the time are kept.",
+        "closeNote": "Note (optional)",
+        "closed": "The review was approved.",
+        "cannotClose": "Approving this review needs the right to: {perms}.",
+        "whoCan": "At this branch it can be approved by: {names}.",
+        "noOneCan": "By the roles, nobody at this branch holds all these rights — ask the owner to grant them.",
+        "readOnly": "This issue is no longer open.",
+        "conflictOnly": "The document's id clashes with another document on the server, so it cannot be tried again — it can only be discarded.",
+        "cancel": "Back",
+        "retryWarnings": "The server noted: {list}"
+      },
+      "perm": {
+        "posSyncResolve": "resolve POS issues",
+        "discountApprove": "approve discounts",
+        "creditOverride": "exceed the credit limit",
+        "priceOverride": "change prices"
+      },
+      "errors": {
+        "action": {
+          "invalid": "Unknown action.",
+          "not_retryable": "This issue cannot be tried again — it can only be closed.",
+          "not_discardable": "A review is not discarded: the sale is posted — approve it.",
+          "not_applicable": "This action does not fit this issue."
+        },
+        "issue_id": {
+          "not_open": "Someone resolved this issue before you — the page was refreshed."
+        },
+        "reason": {
+          "required": "Write why you discard it: the money may have been taken.",
+          "invalid": "The reason is longer than 400 characters."
+        },
+        "payload": {
+          "invalid": "The corrected document does not match the issue.",
+          "edit_not_allowed": "Only the item, unit, batch, customer and number may change."
+        }
+      },
+      "cappedBranch": "Only the first {count} issues are shown.",
+      "older": "Older",
+      "newest": "Newest"
     }
   }
 }

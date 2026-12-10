@@ -124,9 +124,9 @@ begin
   perform tests.iso_seed(v_c, v_o);
   perform tests.add_member(v_c, v_u, 'cashier', array['B1']);
   perform tests.as_user(v_u);
-  select coalesce(array_agg(code order by code), '{}') into v_terms from public.pos_terminals;
-  select coalesce(array_agg(code order by code), '{}') into v_wh from public.warehouses;
-  select coalesce(array_agg(code order by code), '{}') into v_br from public.branches;
+  select coalesce(array_agg(code order by code collate "C"), '{}') into v_terms from public.pos_terminals;
+  select coalesce(array_agg(code order by code collate "C"), '{}') into v_wh from public.warehouses;
+  select coalesce(array_agg(code order by code collate "C"), '{}') into v_br from public.branches;
   perform tests.as_postgres();
   return next is(v_terms, array['T-B1'], 'cashier of B1 sees B1 terminal only (not B2)');
   return next is(v_wh, array['TRANSIT', 'W1'], 'cashier of B1 sees W1 and the transit warehouse, not W2');
@@ -168,7 +168,7 @@ begin
   v_c := tests.create_company_fixture(v_o);
   update public.company_members set pin_hash = 'secret' where company_id = v_c;
   perform tests.as_user(v_o);
-  foreach v_col in array array['pin_hash', 'pin_failed_count', 'pin_locked_until', '*'] loop
+  foreach v_col in array array['pin_hash', 'pin_failed_count', 'pin_locked_until', 'pos_pin_hash', 'pos_pin_failed_count', 'pos_pin_locked_until', '*'] loop   -- pos_pin_hash: fix wave 2 (E2-C3)
     v_state := null;
     begin
       execute format('select %s from public.company_members', v_col);
@@ -178,10 +178,10 @@ begin
   end loop;
   select role into v_role from public.company_members where company_id = v_c and user_id = v_o;
   perform tests.as_postgres();
-  return next is(v_bad, '', 'pin_hash, pin_failed_count, pin_locked_until and select * => 42501');
+  return next is(v_bad, '', 'pin_hash, pin_failed_count, pin_locked_until, pos_pin_hash and select * => 42501');
   return next is(v_role, 'owner', 'select id, role ... on company_members works');
   return next is(
-    (select string_agg(column_name, ',' order by column_name) from information_schema.column_privileges
+    (select string_agg(column_name, ',' order by column_name collate "C") from information_schema.column_privileges
       where table_schema = 'public' and table_name = 'company_members'
         and grantee = 'authenticated' and privilege_type = 'SELECT'),
     'all_branches,company_id,created_at,created_by,id,invited_email,role,status,updated_at,updated_by,user_id',
@@ -236,7 +236,7 @@ begin
   -- generic shape checks (select-only policies, select policy + grant per table, no write grants)
   -- live in 000_invariants 09-11.
   return next is(
-    (select coalesce(string_agg(c.relname, ', ' order by c.relname), '')
+    (select coalesce(string_agg(c.relname, ', ' order by c.relname collate "C"), '')
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind in ('r', 'p')
         and c.relname <> 'platform_admins'
@@ -247,7 +247,7 @@ begin
     0::bigint, 'platform_admins has no policy');
   -- Task 6: private.check_request is deliberately executable by API roles; everything else is not (T003 CC: the journal policies call entry_cost_restricted).
   return next is(
-    (select coalesce(string_agg(p.proname, ', ' order by p.proname), '')
+    (select coalesce(string_agg(p.proname, ', ' order by p.proname collate "C"), '')
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'private' and p.proname <> 'check_request'
         and has_function_privilege('authenticated', p.oid, 'execute')),

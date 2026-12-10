@@ -6,10 +6,11 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { JournalList } from "@/features/accounting/components/JournalList";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function JournalsPage({ params }: PageProps<"/[companyId]/accounting/journals">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Journals params={params} />
     </Suspense>
   );

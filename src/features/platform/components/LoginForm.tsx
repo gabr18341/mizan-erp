@@ -8,6 +8,7 @@ import type { FormEvent } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
+import { PasswordField } from "@/components/ui/PasswordField";
 import { TurnstileWidget, useTurnstile } from "@/components/Turnstile";
 import { authReason } from "@/lib/actions/auth-errors";
 import { writePending } from "@/lib/auth/pending";
@@ -74,14 +75,22 @@ export function LoginForm({ next }: { next: string }) {
         onChange={(e) => setEmail(e.target.value)}
         error={form.fields.email}
       />
-      <Field label={f("password")} name="password" type="password" autoComplete="current-password" dir="ltr" required error={form.fields.password} />
-      <p className="mz-meta">
+      <PasswordField
+        label={f("password")}
+        showLabel={f("showPassword")}
+        name="password"
+        autoComplete="current-password"
+        dir="ltr"
+        required
+        error={form.fields.password}
+      />
+      <p className="mz-auth__forgot">
         <Link className="mz-link mz-link--tap" href="/forgot-password">
           {t("forgot")}
         </Link>
       </p>
       <TurnstileWidget captcha={captcha} />
-      <Button variant="primary" type="submit" block disabled={form.pending || done || captcha.blocked}>
+      <Button variant="primary" type="submit" block pending={form.pending || done} pendingLabel={t("submitting")} disabled={captcha.blocked}>
         {t("submit")}
       </Button>
     </form>

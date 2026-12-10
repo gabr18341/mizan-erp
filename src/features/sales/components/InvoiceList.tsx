@@ -1,0 +1,47 @@
+import { getTranslations } from "next-intl/server";
+import { DataTable } from "@/components/ui/DataTable";
+import { Link } from "@/components/ui/Link";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { EmptyState } from "@/components/ui/states";
+import type { InvoiceListRow } from "@/types/sales";
+import { Alert } from "@/components/ui/Alert";
+import { Stack } from "@/components/ui/layout";
+import { DraftActions } from "./DraftActions";
+import { day, money } from "./format";
+
+export async function InvoiceList({ companyId, rows, drafts }: {
+  companyId: string; rows: InvoiceListRow[];
+  /** the drafts tab (review I-2): each draft can be continued or cancelled */
+  drafts?: { canContinue: boolean; canCancel: boolean; me: string | null };
+}) {
+  const [t, ts] = await Promise.all([getTranslations("sales.invoices"), getTranslations("sales.status")]);
+  if (rows.length === 0) return <EmptyState>{drafts ? t("noDrafts") : t("empty")}</EmptyState>;
+  if (drafts) {
+    return (
+      <DataTable label={t("drafts")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `draft-${r.id}` })} columns={[
+        { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
+        { key: "customer", header: t("customer"), kind: "name", cell: (r) => <bdi>{r.customerName}</bdi> },
+        { key: "creator", header: t("creator"), cell: (r) => <bdi dir="ltr">{r.creatorName ?? "—"}</bdi> },
+        { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
+        // «أكمل» on one's OWN draft only; a holder of sales.invoice.cancel may cancel any (R1-I-1)
+        { key: "actions", header: t("status"), kind: "actions", cell: (r) => <DraftActions companyId={companyId} id={r.id}
+          canContinue={drafts.canContinue && !!drafts.me && r.createdBy === drafts.me} canCancel={drafts.canCancel} /> },
+      ]} />
+    );
+  }
+  // the open amount comes from sales_invoice_open; null = the reader may not read the receipts, so «—» and one hint, never the frozen figure
+  const unknown = rows.some((r) => r.status === "posted" && r.openAmount === null);
+  return (
+    <Stack>
+    {unknown ? <Alert tone="info">{t("openUnknown")}</Alert> : null}
+    <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `invoice-${r.number ?? r.id}` })} columns={[
+      { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={`/${companyId}/sales/invoices/${r.id}`}><bdi dir="ltr">{r.number ?? "—"}</bdi></Link> },
+      { key: "date", header: t("date"), cell: (r) => <bdi dir="ltr">{day(r.date)}</bdi> },
+      { key: "customer", header: t("customer"), cell: (r) => <bdi>{r.customerName}</bdi> },
+      { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
+      { key: "due", header: t("due"), kind: "num", cell: (r) => (r.openAmount === null ? "—" : <bdi dir="ltr">{money(r.openAmount, r.currency)}</bdi>) },
+      { key: "status", header: t("status"), cell: (r) => <StatusBadge tone={r.status === "posted" ? "posted" : r.status === "cancelled" ? "cancelled" : "draft"}>{ts(r.status)}{r.origin === "pos" ? ` · ${t("pos")}` : ""}</StatusBadge> },
+    ]} />
+    </Stack>
+  );
+}

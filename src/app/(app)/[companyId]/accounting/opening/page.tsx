@@ -9,10 +9,11 @@ import { findPreviousIncomplete } from "@/features/accounting/components/opening
 import { OPENING_BLOCKED_KEYS } from "@/features/accounting/components/system-keys";
 import { accountingService } from "@/features/accounting/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params }: PageProps<"/[companyId]/accounting/opening">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Body params={params} />
     </Suspense>
   );

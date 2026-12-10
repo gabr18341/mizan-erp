@@ -1,5 +1,6 @@
 import "server-only";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { createAnonClient } from "@/lib/supabase/anon";
 import { createServerClient } from "@/lib/supabase/server";
 import { recoveryGate } from "@/lib/actions/auth-recovery";
 import { mapAuthError } from "@/lib/actions/auth-errors";
@@ -18,7 +19,9 @@ import type {
   ShellData,
   TerminalRow,
   TerminalStatus,
+  WarehouseRow,
 } from "@/types/platform";
+import type { SharedDocument } from "@/types/share";
 
 /** The document an approval token is bound to: type, id (uuid) and an optional reason; no other key, 1 KB at most (TRD 03 §1). */
 export type ApprovalContext = { type: string; id: string; reason?: string };
@@ -99,6 +102,10 @@ export const platformRepo = {
 
   memberAcceptInvite: (token: string) =>
     call((db) => db.rpc("member_accept_invite", { p_token: token })),
+
+  // a member forgot their POS PIN: members.manage clears it (never sets or reads one); the member then sets a new one
+  memberClearPosPin: (companyId: string, memberId: string) =>
+    call((db) => db.rpc("member_clear_pos_pin", { p_company_id: companyId, p_member_id: memberId })),
 
   memberSetPin: (companyId: string, pin: string) =>
     call((db) => db.rpc("member_set_pin", { p_company_id: companyId, p_pin: pin })),
@@ -257,7 +264,7 @@ export const platformRepo = {
       db.from("company_members").select("role,all_branches").eq("company_id", companyId)
         .eq("user_id", userId).eq("status", "active").maybeSingle(),
       platformRepo.myCompanies(),
-      db.from("branches").select("id,code,name_ar,name_en,is_active").eq("company_id", companyId).order("code"),
+      db.from("branches").select("id,code,name_ar,name_en,is_active,created_at").eq("company_id", companyId).order("code"),
     ]);
     if (company.error) readFailed("company", company.error);
     if (member.error) readFailed("member", member.error);
@@ -283,12 +290,17 @@ export const platformRepo = {
       role: member.data.role,
       allBranches: member.data.all_branches,
       branches: (branches.data ?? []).map((b) => ({
-        id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, isActive: b.is_active,
+        id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en, isActive: b.is_active, createdAt: b.created_at,
       })),
       can: {
         settings: has.has("settings.manage"),
         members: has.has("members.manage"),
         terminals: has.has("terminals.manage"),
+        posUse: has.has("pos.use"),
+        posSyncResolve: has.has("pos.sync.resolve"),
+        discountApprove: has.has("sales.discount.approve"),
+        creditOverride: has.has("sales.credit.override"),
+        priceOverride: has.has("pos.price.override"),
         accounts: has.has("accounting.accounts.manage"),
         journal: has.has("accounting.journal.post"),
         periods: has.has("accounting.period.close"),
@@ -307,6 +319,14 @@ export const platformRepo = {
         stockCountPost: has.has("inventory.count.post"),
         stockAdjust: has.has("inventory.adjust"),
         stockOpening: has.has("inventory.opening"),
+        stockVoucher: has.has("inventory.voucher"),
+        stockVoucherPost: has.has("inventory.voucher.post"),
+        salesCreate: has.has("sales.invoice.create"),
+        salesPost: has.has("sales.invoice.post"),
+        receiptPost: has.has("sales.receipt.post"),
+        returnPost: has.has("sales.return.post"),
+        customersView: has.has("sales.customers.view"),
+        salesCancel: has.has("sales.invoice.cancel"),
       },
       ...(perms.error ? { permissionsUnavailable: true as const } : {}),
     };
@@ -320,6 +340,22 @@ export const platformRepo = {
     return (data ?? []).map((b) => ({
       id: b.id, code: b.code, nameAr: b.name_ar, nameEn: b.name_en,
       address: b.address, phone: b.phone, isActive: b.is_active,
+    }));
+  },
+
+  /**
+   * The normal warehouses of the branches the caller can see (RLS: can_access_branch), stopped ones included, for the warehouses screen.
+   * The transit warehouse (kind 'transit', no branch) is not a warehouse a member manages or picks, so it is not read.
+   */
+  async listWarehouses(companyId: string): Promise<WarehouseRow[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("warehouses")
+      .select("id,branch_id,code,name_ar,name_en,is_default_sales,is_active")
+      .eq("company_id", companyId).eq("kind", "normal").order("code");
+    if (error) readFailed("warehouses", error);
+    return (data ?? []).filter((w) => w.branch_id).map((w) => ({
+      id: w.id, branchId: w.branch_id as string, code: w.code, nameAr: w.name_ar, nameEn: w.name_en,
+      isDefaultSales: w.is_default_sales, isActive: w.is_active,
     }));
   },
 
@@ -379,6 +415,22 @@ export const platformRepo = {
         maxUsers: c.max_users == null ? null : Number(c.max_users),
       })),
     );
+  },
+
+  /**
+   * The document of a public share link (/share/[token]): RPC public_document_view through the SESSION-LESS client (anon is the only
+   * role that may execute it), so a visitor's own session never widens what the link shows. NOT_FOUND (unknown, revoked, expired) and
+   * RATE_LIMITED come back as codes; the token is never logged.
+   */
+  async publicDocumentView(token: string): Promise<ActionResult<SharedDocument>> {
+    const db = createAnonClient();
+    const { data, error, status } = await db.rpc("public_document_view", { p_token: token });
+    if (error) {
+      const mapped = toActionError({ ...error, status });
+      if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
+      return fail(mapped.code, mapped.detail);
+    }
+    return ok(data as unknown as SharedDocument);
   },
 };
 

@@ -1,9 +1,8 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -18,10 +17,12 @@ import type { ApproverOption, Me } from "@/types/stock";
 import { cancelAdjustmentAction, postAdjustmentAction, reverseAdjustmentAction } from "../../actions";
 import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
 import { approvalRefusal, postPath, reversePath, writeOffContext } from "./stock-model";
-import { useDraftDirty } from "./DraftScope";
+import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./DraftScope";
 import { isolated } from "./stock-format";
 
-const StockApproval = dynamic(() => import("./StockApproval").then((m) => m.StockApproval), { ssr: false });
+// loaded on first need with React.lazy, not next/dynamic: next/dynamic adds its own loader (and the server's async-storage shims) to
+// the page's first load; the dialog only ever renders after a click (fix wave 6 round 1, bundle budget)
+const StockApproval = lazy(() => import("./StockApproval").then((m) => ({ default: m.StockApproval })));
 
 const isStale = (r: ActionResult<unknown>) =>
   !r.ok && r.code === "VALIDATION_FAILED" && ((r.detail as { errors?: { field: string; code: string }[] } | undefined)?.errors ?? []).some((e) => e.field === "version" && e.code === "stale");
@@ -32,15 +33,21 @@ const isStale = (r: ActionResult<unknown>) =>
  * version shown with the lines (post-v<n>). A refusal because the draft changed reloads the page and asks again; a token is never
  * retried with another version.
  */
-export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, approvers, warehouse, reverseLink, summary, preview }: {
+export function WriteOffActions({ companyId, today, docDate, lineItems, doc, me, canDraft, canAdjust, approvers, warehouse, reverseLink, summary, preview }: {
   companyId: string;
+  /** The item names of the stored lines in order (line 1 first), for the date refusals that name an item. */
+  /** The company's day as the server computed it (a count refusal never suggests a later day). */
+  today: string;
+  /** The stored date of the draft: a save with another date drops the refusal still shown here. */
+  docDate?: string | null;
+  lineItems: string[];
   doc: { id: string; number: string; kind: "write_off" | "reversal"; status: "draft" | "posted" | "cancelled" | "reversed"; version: number; makers: string[]; postedBy: string | null; approvedBy: string | null };
   me: Me | null; canDraft: boolean; canAdjust: boolean; approvers: ApproverOption[]; warehouse: string;
   /** Where the reversal document will be: `${prefix}<id>` carrying the current branch. */
   reverseLink: { prefix: string; branch: string | null };
   /** The lines as shown, for the approver. */
   summary: ReactNode;
-  preview?: { approval?: "post" | "reverse"; stale?: boolean; replayed?: boolean };
+  preview?: { approval?: "post" | "reverse"; stale?: boolean; replayed?: boolean; /** design previews: the answer to a post (a refusal of its date) */ failPost?: ActionResult<never> };
 }) {
   const t = useTranslations("inventory.stock.writeOffs");
   const tc = useTranslations("inventory.stock.common");
@@ -48,6 +55,7 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
   const ui = useUiMessages();
   const router = useRouter();
   const docErrors = useDocErrors();
+  const reportDateRefusal = useReportDateRefusal();
   const postIntent = useIntentKey();
   const reverseIntent = useIntentKey();
   const [dialog, setDialog] = useState<"post" | "reverse" | "cancel" | null>(null);
@@ -60,14 +68,16 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
     preview?.replayed ? { text: t("posted"), data: { replayed: true, warnings: null }, warnings: [] } : null,
   );
   const dirty = useDraftDirty();
+  useClearOnDateSaved(docDate, () => setError(null));
   const post = me ? postPath(me, doc, canAdjust) : "approval";
   const rev = me ? reversePath(me, doc, canAdjust) : "approval";
 
   /** Runs the post or the reversal; returns an error sentence for the dialog, or null. */
   async function run(kind: "post" | "reverse", token?: string): Promise<string | null> {
     setPending(true); setError(null);
+    if (kind === "post") reportDateRefusal(null);
     try {
-      const res = await (kind === "post"
+      const res = await (kind === "post" && preview?.failPost ? Promise.resolve(preview.failPost) : kind === "post"
         ? postAdjustmentAction({ companyId, adjustmentId: doc.id, version: doc.version, requestId: postIntent.get(), approvalToken: token })
         : reverseAdjustmentAction({ companyId, adjustmentId: doc.id, reason, requestId: reverseIntent.get(), approvalToken: token })).catch(() => undefined);
       if (!res) return docErrors(undefined, true).form;
@@ -80,7 +90,10 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
         if (res.code === "APPROVAL_REQUIRED" && !token) { setDialog(null); setApproval(kind); return null; }
         const why = token ? approvalRefusal(res, "token") : null;
         if (why === "notAllowed" || why === "expired") return ta(`refusal.${why}`);
-        return docErrors(res).form;
+        // the post is judged on the draft's date: its refusals name the date, which the open editor marks too
+        const e = docErrors(res, false, kind === "post" ? { dateEditable: true, lineItem: (n) => lineItems[n - 1] ?? "", today } : undefined);
+        if (kind === "post") reportDateRefusal(e.fields.doc_date ?? null);
+        return e.form;
       }
       (kind === "post" ? postIntent : reverseIntent).reset();
       setDialog(null); setApproval(null); setNotice(null);
@@ -147,6 +160,7 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
         <Text>{t("cancelConfirm")}</Text>
       </ConfirmDialog>
       {approval ? (
+        <Suspense fallback={null}>
         <StockApproval open companyId={companyId} approvers={approvers}
           title={approval === "post" ? t("approveTitle", { number: isolated(doc.number) }) : t("approveReverseTitle", { number: isolated(doc.number) })}
           context={approval === "post" ? writeOffContext(doc.id, { post: doc.version }) : writeOffContext(doc.id, "reverse")}
@@ -155,6 +169,7 @@ export function WriteOffActions({ companyId, doc, me, canDraft, canAdjust, appro
           {approval === "reverse" && reason ? <Text variant="meta">{`${t("reverseReason")}: ${reason}`}</Text> : null}
           {summary}
         </StockApproval>
+        </Suspense>
       ) : null}
     </Stack>
   );

@@ -1,14 +1,16 @@
 import { getTranslations } from "next-intl/server";
-import Link from "next/link";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { Card } from "@/components/ui/Card";
-import { Eyebrow } from "@/components/ui/Eyebrow";
+import { canOpenSettingsHub, settingsSections } from "@/lib/nav/sections";
+import { NavCard, NavCardGrid } from "@/components/ui/NavCard";
+import { Stack } from "@/components/ui/layout";
+import { PageHeader } from "@/components/ui/text";
 import { getShell } from "../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function SettingsPage({ params }: PageProps<"/[companyId]/settings">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="hub" />}>
       <Settings params={params} />
     </Suspense>
   );
@@ -16,34 +18,20 @@ export default function SettingsPage({ params }: PageProps<"/[companyId]/setting
 
 async function Settings({ params }: { params: Promise<{ companyId: string }> }) {
   const { companyId } = await params;
-  const [t, shell] = await Promise.all([getTranslations("settings"), getShell(companyId)]);
+  const [t, tAll, shell] = await Promise.all([getTranslations("settings"), getTranslations(), getShell(companyId)]);
   // Links only mirror what the RPCs allow; each page checks again and the database decides.
-  const sections = [
-    { key: "branches", allowed: shell?.can.settings },
-    { key: "members", allowed: shell?.can.members },
-    { key: "terminals", allowed: shell?.can.terminals },
-    // T003 9c: the inventory section (permissions per role, negative stock); read by inventory members, changed by the owner
-    { key: "inventory", allowed: shell?.can.settings },
-  ].filter((s) => s.allowed);
+  // The hub is for members with a company setting; a cashier's own POS PIN is its own menu entry, not a way into the hub.
+  if (!shell || !canOpenSettingsHub(shell.can)) return <NoPermission />;
+  const sections = settingsSections(companyId, shell.can);
   if (sections.length === 0) return <NoPermission />;
   return (
-    <div className="mz-stack mz-stack--lg">
-      <div>
-        <Eyebrow>{t("eyebrow")}</Eyebrow>
-        <h1 className="mz-h-page">{t("title")}</h1>
-      </div>
-      <div className="mz-grid-2">
-        {sections.map(({ key }) => (
-          <Card key={key}>
-            <h2 className="mz-h-feature">
-              <Link className="mz-link" href={`/${companyId}/settings/${key}`}>
-                {t(`${key}.title`)}
-              </Link>
-            </h2>
-            <p className="mz-body">{t(`${key}Desc`)}</p>
-          </Card>
+    <Stack gap="lg">
+      <PageHeader eyebrow={t("eyebrow")} title={t("title")} />
+      <NavCardGrid label={t("title")}>
+        {sections.map((s) => (
+          <NavCard key={s.key} href={s.href} icon={s.icon} title={tAll(s.label)} description={tAll(s.desc)} />
         ))}
-      </div>
-    </div>
+      </NavCardGrid>
+    </Stack>
   );
 }

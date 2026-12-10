@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { AuthLoader } from "@/components/Loaders";
 import { Banner } from "@/components/ui/Banner";
 import { Card } from "@/components/ui/Card";
 import { LoginForm } from "@/features/platform/components/LoginForm";
@@ -10,7 +11,7 @@ import { safeNext } from "@/lib/actions/safe-next";
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AuthLoader />}>
       <Login searchParams={searchParams} />
     </Suspense>
   );
@@ -26,7 +27,10 @@ async function Login({ searchParams }: { searchParams: Promise<Record<string, st
   return (
     <Card>
       <div className="mz-stack">
-        <h1 className="mz-h-page">{t("title")}</h1>
+        <div className="mz-auth__title">
+          <h1 className="mz-h-page">{t("title")}</h1>
+          <p className="mz-meta">{t("lead")}</p>
+        </div>
         {linkInvalid ? (
           // /auth/confirm sends an expired, used or malformed link here: say so and offer the two ways to get a new one.
           <Banner
@@ -46,7 +50,7 @@ async function Login({ searchParams }: { searchParams: Promise<Record<string, st
           </Banner>
         ) : null}
         <LoginForm next={next} />
-        <p className="mz-meta">
+        <p className="mz-auth__switch">
           {t("noAccount")}{" "}
           <Link className="mz-link mz-link--tap" href={next === "/" ? "/signup" : `/signup?next=${encodeURIComponent(next)}`}>
             {t("toSignup")}

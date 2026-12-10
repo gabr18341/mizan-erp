@@ -1,18 +1,25 @@
 import { Suspense } from "react";
-import { DashboardEmpty } from "@/features/platform/components/DashboardEmpty";
+import { OwnerDashboard } from "@/features/sales/components/OwnerDashboard";
+import { salesService } from "@/features/sales/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { getShell } from "./shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
-export default function DashboardPage({ params }: PageProps<"/[companyId]">) {
+export default function DashboardPage({ params, searchParams }: PageProps<"/[companyId]">) {
   return (
-    <Suspense fallback={null}>
-      <Dashboard params={params} />
+    <Suspense fallback={<RouteSkeleton variant="dashboard" />}>
+      <Dashboard params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Dashboard({ params }: { params: Promise<{ companyId: string }> }) {
-  const { companyId } = await params;
+async function Dashboard({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const data = await getShell(companyId);
   if (!data) return null; // the layout already shows the no-permission page
-  return <DashboardEmpty companyName={data.company.name} />;
+  // report_owner_dashboard decides what this member may see (a block he may not read is absent); the shell's branch narrows it (R42)
+  const branch = currentBranchId(sp, data.branches);
+  const dash = await salesService.dashboard(companyId, branch ? [branch] : undefined);
+  return <OwnerDashboard companyId={companyId} companyName={data.company.name} data={dash}
+    can={{ sell: data.can.salesCreate && data.can.salesPost, collect: data.can.receiptPost, posReview: !!data.can.posSyncResolve }} />;
 }

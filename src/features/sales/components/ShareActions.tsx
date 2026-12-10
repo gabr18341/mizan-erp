@@ -1,0 +1,75 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/inputs";
+import { Actions, Stack } from "@/components/ui/layout";
+import { Link } from "@/components/ui/Link";
+import { Text } from "@/components/ui/text";
+import { isStaleActionError } from "@/lib/actions/stale-action";
+import { phoneState, renderTemplate, whatsappLink } from "@/lib/whatsapp";
+import { shareTokenAction } from "../actions";
+import { openPending } from "./wa-window";
+
+/**
+ * «إرسال واتساب» for one document (PRD 04 §6): makes (or reuses) the document's public link, then opens wa.me with the customer's number
+ * and a ready message that carries the link. Nothing is sent by itself: WhatsApp opens and the user presses send. «اطبع A4» opens the
+ * same public page, printable, in one language or two. The window opens inside the click (before the link is fetched) and gets its address
+ * after; «send» is disabled, with the reason, when the customer has no usable phone, so no link is made for nothing (E4-I8).
+ */
+export function ShareActions({ companyId, docType, docId, phone, vars }: {
+  companyId: string;
+  docType: "sales_invoice" | "sales_return" | "customer_receipt";
+  docId: string;
+  phone: string | null;
+  vars: { customer_name: string; number: string; total: string };
+}) {
+  const t = useTranslations("sales.share");
+  const te = useTranslations("errors");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fallback, setFallback] = useState<string | null>(null);
+  const [lang, setLang] = useState<"ar" | "both">("ar");
+  const state = phoneState(phone);
+
+  let stale = false;
+  async function link(): Promise<string | null> {
+    stale = false;
+    const res = await shareTokenAction({ companyId, docType, docId }).catch((e: unknown) => { stale = isStaleActionError(e); return null; });
+    if (!res?.ok) return null;
+    return `${window.location.origin}/share/${res.data.token}${lang === "both" ? "?lang=both" : ""}`;
+  }
+
+  async function run(kind: "send" | "print") {
+    if (pending || (kind === "send" && state !== "ok")) return;
+    setError(null);
+    setFallback(null);
+    const win = openPending(); // before any await: the click's gesture is still alive
+    setPending(true);
+    try {
+      const url = await link();
+      if (!url) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
+      const target = kind === "print" ? url : whatsappLink(phone, renderTemplate(t("invoiceText"), { ...vars, link: url }));
+      if (!target) { win.close(); return setError(t("badPhone")); }
+      if (!win.go(target)) setFallback(target);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Stack>
+      {error ? <Alert tone="error">{error}</Alert> : null}
+      <Select label={t("langLabel")} value={lang} onChange={(e) => setLang(e.target.value as "ar" | "both")}
+        options={[{ value: "ar", label: t("langAr") }, { value: "both", label: t("langBoth") }]} />
+      <Actions>
+        <Button variant="primary" type="button" pending={pending} pendingLabel={t("preparing")} disabled={state !== "ok"} onClick={() => void run("send")}>{t("send")}</Button>
+        <Button type="button" disabled={pending} onClick={() => void run("print")}>{t("print")}</Button>
+      </Actions>
+      {state !== "ok" ? <Text variant="meta">{state === "missing" ? t("noPhone") : t("badPhone")}</Text> : null}
+      {fallback ? <Link href={fallback}>{t("openWhatsapp")}</Link> : null}
+    </Stack>
+  );
+}

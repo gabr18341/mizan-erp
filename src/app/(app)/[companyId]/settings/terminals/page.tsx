@@ -5,10 +5,11 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { TerminalsList } from "@/features/platform/components/TerminalsList";
 import { platformService } from "@/features/platform/service";
 import { getShell } from "../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function TerminalsPage({ params }: PageProps<"/[companyId]/settings/terminals">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="list" />}>
       <Terminals params={params} />
     </Suspense>
   );

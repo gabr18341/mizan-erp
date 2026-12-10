@@ -477,6 +477,55 @@ begin
     raise exception 'upgrade: the allows_fractions backfill should be 3 audited unit updates';
   end if;
 
+  -- T004 Task 1 (BACKFILL T004-1): the company got one cash customer «عميل نقدي» on its default price list, open to every branch, SDG, no limit;
+  -- the insert is audited without a user; and the customer RPCs work on the upgraded company
+  if (select count(*) from public.customers where company_id = v_c) <> 1
+     or not exists (select 1 from public.customers where company_id = v_c and is_cash_customer and name = 'عميل نقدي' and code = 'CASH'
+                       and all_branches and is_active and currency = 'SDG' and credit_limit is null
+                       and price_list_id = (select id from public.price_lists where company_id = v_c and is_default)) then
+    raise exception 'upgrade: expected exactly one cash customer after the T004-1 backfill';
+  end if;
+  if (select count(*) from audit.log where company_id = v_c and table_name = 'customers' and action = 'insert' and user_id is null) <> 1 then
+    raise exception 'upgrade: the cash customer insert should be one audited row without a user';
+  end if;
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_owner::text, 'role', 'authenticated')::text, true);
+  j := public.customer_statement(v_c, (select id from public.customers where company_id = v_c and is_cash_customer), null, null);
+  if j ->> 'closing_balance' is distinct from '0' then
+    raise exception 'upgrade: the cash customer statement should be empty, got %', j;
+  end if;
+  perform set_config('request.jwt.claims', '', true);
+
+  -- SV-a (BACKFILL SV-1): the company got its six stock voucher reasons (3 issue, 3 receipt, all active), the four with an obviously right account mapped
+  -- to a usable account (5113, 5311 and 5114 twice), and the permissions of the vouchers exist for the storekeeper
+  if (select count(*) from public.stock_voucher_reasons where company_id = v_c) <> 6
+     or (select count(*) from public.stock_voucher_reasons where company_id = v_c and direction = 'issue') <> 3
+     or (select count(*) from public.stock_voucher_reasons where company_id = v_c and is_active) <> 6 then
+    raise exception 'upgrade: expected six active stock voucher reasons (three issue, three receipt) after the SV-1 backfill';
+  end if;
+  if (select string_agg(vr.direction || ':' || a.code, ',' order by vr.direction, a.code) from public.stock_voucher_reasons vr
+        join public.accounts a on a.id = vr.account_id and a.company_id = vr.company_id where vr.company_id = v_c and a.is_active and not a.is_group)
+     is distinct from 'issue:5113,issue:5311,receipt:5114,receipt:5114' then
+    raise exception 'upgrade: the seeded stock voucher reasons are not mapped as expected';
+  end if;
+  if not exists (select 1 from public.role_permissions where role_code = 'storekeeper' and permission = 'inventory.voucher.post') then
+    raise exception 'upgrade: the storekeeper should hold inventory.voucher.post';
+  end if;
+
+  -- O30 (BACKFILL WH-1): every branch with an active normal warehouse has exactly one default sales warehouse
+  if exists (select 1 from public.branches b
+              where exists (select 1 from public.warehouses x where x.branch_id = b.id and x.kind = 'normal' and x.is_active)
+                and (select count(*) from public.warehouses d where d.branch_id = b.id and d.is_default_sales) <> 1) then
+    raise exception 'upgrade: every branch with an active normal warehouse must have exactly one default sales warehouse';
+  end if;
+
+  -- O32: every posted write-off, sent transfer and received transfer carries its business date (the migration backfills the company-time date of the real timestamp)
+  if exists (select 1 from public.stock_adjustments a where a.posted_at is not null and a.doc_date is null)
+     or exists (select 1 from public.stock_transfers t where t.sent_at is not null and t.doc_date is null)
+     or exists (select 1 from public.stock_transfers t where (t.received_at is null) <> (t.receive_date is null) or t.receive_date < t.doc_date)
+     or exists (select 1 from public.stock_vouchers v where v.status = 'posted' and v.doc_date is null) then
+    raise exception 'upgrade: a posted stock document has no document date';
+  end if;
+
   raise notice 'upgrade checks passed for company %', v_c;
 end $$;
 
@@ -491,4 +540,9 @@ select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::t
            || coalesce((select string_agg(id::text || name_ar || is_default::text || is_active::text, ',' order by id)
                           from public.price_lists), '')
            || coalesce((select string_agg(id::text || name_ar || company_id::text || allows_fractions::text, ',' order by id) from public.units), '')
+           || coalesce((select string_agg(id::text || code || name || is_cash_customer::text || coalesce(price_list_id::text, ''), ',' order by id)
+                          from public.customers), '')
+           || coalesce((select string_agg(id::text || is_default_sales::text, ',' order by id) from public.warehouses), '')
+           || coalesce((select string_agg(id::text || direction || name_ar || coalesce(account_id::text, '') || is_active::text, ',' order by id)
+                          from public.stock_voucher_reasons), '')
            || (select count(*)::text from audit.log)) as fingerprint;

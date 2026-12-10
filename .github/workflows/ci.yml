@@ -66,17 +66,22 @@ jobs:
       - run: supabase start
       # Applies every file in supabase/migrations to an empty database.
       - run: supabase db reset
-      - name: Build the pgTAP bundle
+      - name: Build the pgTAP bundles
         # --assume-applied: `db reset` already applied all migrations, so none is "pending" for the bundle
         # (the dev project's ledger supabase/.applied must not be consulted, or a new migration would run twice).
-        run: node scripts/db-test-bundle.mjs --assume-applied --out "$RUNNER_TEMP/bundle.sql"
+        # --split-dir: the whole suite is over the 1.9 MB bundle limit, so one bundle per test directory is built
+        # (each with the helper files it needs, running only its own tests).
+        run: node scripts/db-test-bundle.mjs --assume-applied --split-dir "$RUNNER_TEMP/bundles"
       - name: Run pgTAP (000_invariants and every other test)
         run: |
           set -o pipefail
           # ON_ERROR_STOP: any SQL error (including a failing migration/helper) fails the job.
-          psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/bundle.sql" | tee "$RUNNER_TEMP/pgtap.out"
-          # Any `not ok`, and the final plan `1..N` must equal the number of ok + not ok result lines.
-          node scripts/check-pgtap-output.mjs "$RUNNER_TEMP/pgtap.out"
+          for b in "$RUNNER_TEMP"/bundles/bundle-*.sql; do
+            echo "== $(basename "$b")"
+            psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f "$b" | tee "$b.out"
+            # Any `not ok`, and the final plan `1..N` must equal the number of ok + not ok result lines (per bundle).
+            node scripts/check-pgtap-output.mjs "$b.out"
+          done
       - name: Stock engine under real concurrency (two sessions; T003 Task 3)
         # Commits a fixture company, so it runs last, after the pgTAP bundle, on this throwaway database.
         run: bash scripts/db-concurrency.sh
@@ -134,6 +139,21 @@ jobs:
             "$RUNNER_TEMP/later/20261218000001_inv_catalog.sql" > "$RUNNER_TEMP/backfill-t003-1.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t003-1.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t003-1.sql"
+          # T004 Task 1: the cash-customer backfill of 20270112000001, same markers, run again alone
+          sed -n '/^-- ==== BEGIN BACKFILL T004-1 ====$/,/^-- ==== END BACKFILL T004-1 ====$/p' \
+            "$RUNNER_TEMP/later/20270112000001_sales_customers.sql" > "$RUNNER_TEMP/backfill-t004-1.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t004-1.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t004-1.sql"
+          # SV-a: the stock voucher reasons backfill of 20261219000001, same markers, run again alone (seeds only a company with no reasons)
+          sed -n '/^-- ==== BEGIN BACKFILL SV-1 ====$/,/^-- ==== END BACKFILL SV-1 ====$/p' \
+            "$RUNNER_TEMP/later/20261219000001_inv_manual_vouchers.sql" > "$RUNNER_TEMP/backfill-sv-1.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-sv-1.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-sv-1.sql"
+          # O30: the default-warehouse backfill of 20261219000001 (BACKFILL WH-1), same markers, run again alone: it finds no branch without a default
+          sed -n '/^-- ==== BEGIN BACKFILL WH-1 ====$/,/^-- ==== END BACKFILL WH-1 ====$/p' \
+            "$RUNNER_TEMP/later/20261219000001_inv_manual_vouchers.sql" > "$RUNNER_TEMP/backfill-wh-1.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-wh-1.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-wh-1.sql"
           # T003 Task CA: the control-account backfill of 20261218000002 is one UPDATE between its own markers, run again alone
           sed -n '/^-- ==== BEGIN BACKFILL T003-CA ====$/,/^-- ==== END BACKFILL T003-CA ====$/p' \
             "$RUNNER_TEMP/later/20261218000002_acc_control_accounts.sql" > "$RUNNER_TEMP/backfill-t003-ca.sql"
@@ -308,6 +328,10 @@ jobs:
           for f in $(find test-results -name error-context.md 2>/dev/null); do
             echo "===BEGIN $f==="; cat "$f"; echo "===END $f==="
           done
+      - name: Annotate failed tests
+        # The job's annotations are readable where the log is not: every failed test as "file:line title" (the github reporter names ten).
+        if: failure()
+        run: node scripts/annotate-playwright-failures.mjs test-results/results.json
       - name: Upload traces on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

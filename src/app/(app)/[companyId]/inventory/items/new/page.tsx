@@ -5,10 +5,11 @@ import { Eyebrow } from "@/components/ui/Eyebrow";
 import { ItemForm } from "@/features/inventory/components/ItemForm";
 import { inventoryService } from "@/features/inventory/service";
 import { getShell } from "../../../shell-data";
+import { RouteSkeleton } from "@/components/Loaders";
 
 export default function Page({ params }: PageProps<"/[companyId]/inventory/items/new">) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteSkeleton variant="form" />}>
       <Body params={params} />
     </Suspense>
   );

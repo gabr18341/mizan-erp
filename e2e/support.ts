@@ -39,3 +39,39 @@ export function dbSkipReason(p: SupabaseProbe): string | null {
   }
   return null;
 }
+
+/**
+ * Reads a response body for a leak scan without ever rejecting (a rejection nobody awaits yet is an unhandled rejection and ends the test).
+ * The browser drops the body of a response that a navigation cancelled ("Response body is not available for a response that was navigated
+ * away from"). A GET is then fetched again through the same context (same cookies, same RSC / prefetch headers) and THAT body is returned,
+ * so a cancelled prefetch is still scanned. A POST is never replayed: it could repeat a server action.
+ *
+ * `strict` decides what a body that stays unreadable means. It is true only where the response list is narrow (html / json / flight of
+ * a page) and the test is the cost-leak check of the cashier (inventory.spec.ts, I1): there `unreadable` is true and the test fails, so
+ * an unscanned body never passes as clean. The other capture helpers listen to EVERY non-static response (server-action POSTs, auth and
+ * sync calls, polls) while specs reload, go offline or navigate hard right after an action; a body lost there is legitimate, so with
+ * `strict` false `unreadable` is always false and the lost body is empty text (as before), while a readable replay is still scanned.
+ */
+export async function readBody(
+  r: { text(): Promise<string>; url(): string; request(): { method(): string; headers(): Record<string, string> } },
+  context: { request: { get(url: string, o?: { headers?: Record<string, string> }): Promise<{ ok(): boolean; text(): Promise<string> }> } },
+  opts: { strict?: boolean } = {},
+): Promise<{ url: string; text: string; unreadable: boolean }> {
+  const url = r.url();
+  const lost = { url, text: "", unreadable: opts.strict === true };
+  try {
+    return { url, text: await r.text(), unreadable: false };
+  } catch {
+    try {
+      if (r.request().method() !== "GET") return lost;
+      const skip = /^(?::|host$|cookie$|content-length$|connection$)/i;
+      const headers = Object.fromEntries(Object.entries(r.request().headers()).filter(([k]) => !skip.test(k)));
+      const again = await context.request.get(url, { headers });
+      // an error page (401, 404, 500) is clean text but not the body that was sent: it must not stand in for it
+      if (!again.ok()) return lost;
+      return { url, text: await again.text(), unreadable: false };
+    } catch {
+      return lost;
+    }
+  }
+}

@@ -7,7 +7,7 @@ create or replace function tests.test_invariants_01_rls_forced()
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select coalesce(string_agg(c.relname, ', ' order by c.relname), '')
+    (select coalesce(string_agg(c.relname, ', ' order by c.relname collate "C"), '')
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind in ('r', 'p')
         and not (c.relrowsecurity and c.relforcerowsecurity)),
@@ -30,7 +30,7 @@ create or replace function tests.test_invariants_03_fk_indexed()
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select coalesce(string_agg(c.conrelid::regclass || '.' || c.conname, ', ' order by c.conname), '')
+    (select coalesce(string_agg(c.conrelid::regclass || '.' || c.conname, ', ' order by c.conname collate "C"), '')
        from pg_constraint c join pg_namespace n on n.oid = c.connamespace
       where c.contype = 'f' and n.nspname in ('public', 'private')
         and not exists (
@@ -45,7 +45,7 @@ create or replace function tests.test_invariants_04_company_id_indexed()
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select coalesce(string_agg(c.oid::regclass::text, ', ' order by c.relname), '')
+    (select coalesce(string_agg(c.oid::regclass::text, ', ' order by c.relname collate "C"), '')
        from pg_class c
        join pg_namespace n on n.oid = c.relnamespace
        join pg_attribute a on a.attrelid = c.oid and a.attname = 'company_id' and not a.attisdropped
@@ -62,7 +62,7 @@ create or replace function tests.test_invariants_05_definer_search_path()
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select coalesce(string_agg(n.nspname || '.' || p.proname, ', ' order by p.proname), '')
+    (select coalesce(string_agg(n.nspname || '.' || p.proname, ', ' order by p.proname collate "C"), '')
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname in ('public', 'private') and p.prosecdef
         and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
@@ -76,7 +76,7 @@ create or replace function tests.test_invariants_06_views_security_invoker()
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select coalesce(string_agg(n.nspname || '.' || c.relname, ', ' order by c.relname), '')
+    (select coalesce(string_agg(n.nspname || '.' || c.relname, ', ' order by c.relname collate "C"), '')
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname in ('public', 'private') and c.relkind = 'v'
         and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
@@ -84,7 +84,7 @@ begin
                          where o.option_name = 'security_invoker' and o.option_value::boolean)),
     '', 'every view has security_invoker');
   return next is(
-    (select coalesce(string_agg(n.nspname || '.' || c.relname, ', ' order by c.relname), '')
+    (select coalesce(string_agg(n.nspname || '.' || c.relname, ', ' order by c.relname collate "C"), '')
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname in ('public', 'private') and c.relkind = 'm'
         and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')),
@@ -96,7 +96,7 @@ create or replace function tests.test_invariants_07_definer_calls_authorize()
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select coalesce(string_agg(p.proname, ', ' order by p.proname), '')
+    (select coalesce(string_agg(p.proname, ', ' order by p.proname collate "C"), '')
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.prosecdef
         and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
@@ -116,7 +116,7 @@ create or replace function tests.test_invariants_08_private_no_execute()
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select coalesce(string_agg(n.nspname || '.' || p.proname, ', ' order by p.proname), '')
+    (select coalesce(string_agg(n.nspname || '.' || p.proname, ', ' order by p.proname collate "C"), '')
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname in ('private', 'audit')
         and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
@@ -128,7 +128,7 @@ begin
     '', 'private/audit functions are not executable by anon/authenticated');
   -- the RLS helpers must stay executable by authenticated (a blanket revoke would break every policy)
   return next is(
-    (select coalesce(string_agg(p.proname, ',' order by p.proname), '')
+    (select coalesce(string_agg(p.proname, ',' order by p.proname collate "C"), '')
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'private' and p.proname <> 'check_request'
         and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
@@ -142,7 +142,7 @@ create or replace function tests.test_invariants_09_policies_select_authenticate
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select coalesce(string_agg(tablename || '.' || policyname, ', ' order by tablename, policyname), '')
+    (select coalesce(string_agg(tablename || '.' || policyname, ', ' order by tablename collate "C", policyname collate "C"), '')
        from pg_policies
       where schemaname = 'public' and (cmd <> 'SELECT' or roles <> array['authenticated']::name[])),
     '', 'every public policy is select-only and to authenticated');
@@ -153,7 +153,7 @@ create or replace function tests.test_invariants_10_tables_have_select_policy_an
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select coalesce(string_agg(c.relname, ', ' order by c.relname), '')
+    (select coalesce(string_agg(c.relname, ', ' order by c.relname collate "C"), '')
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind in ('r', 'p')
         and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
@@ -169,7 +169,7 @@ create or replace function tests.test_invariants_11_no_write_grants()
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select coalesce(string_agg(r.rolname || ':' || c.relname, ', ' order by c.relname, r.rolname), '')
+    (select coalesce(string_agg(r.rolname || ':' || c.relname, ', ' order by c.relname collate "C", r.rolname collate "C"), '')
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
        cross join (values ('anon'), ('authenticated')) r(rolname)
       where n.nspname = 'public' and c.relkind in ('r', 'p')
@@ -191,7 +191,7 @@ create or replace function tests.test_invariants_12_audit_triggers()
 returns setof text language plpgsql as $$
 begin
   return next is(
-    (select coalesce(string_agg(c.relname, ', ' order by c.relname), '')
+    (select coalesce(string_agg(c.relname, ', ' order by c.relname collate "C"), '')
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind in ('r', 'p')
         and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
@@ -236,8 +236,12 @@ declare
     'subscription_events', 'document_sequences', 'accounts', 'account_mappings',
     'fiscal_years', 'fiscal_periods', 'exchange_rates', 'journal_entries', 'journal_lines',
     'cash_accounts', 'vouchers', 'voucher_allocations', 'taxes', 'opening_import_batches',
-    'stock_transfers', 'stock_transfer_lines', 'stock_transfer_line_costs', 'stock_counts', 'stock_count_lines', 'stock_count_record_requests', 'stock_count_open_items', 'stock_adjustments', 'stock_adjustment_lines', 'stock_adjustment_line_costs', 'item_categories', 'units', 'price_lists', 'items', 'item_units', 'item_barcodes', 'item_prices', 'branch_item_prices',
-    'batches', 'item_costs', 'item_warehouse_settings', 'stock_balances', 'stock_moves', 'stock_move_costs', 'stock_openings', 'import_jobs'];
+    'stock_transfers', 'stock_transfer_lines', 'stock_transfer_line_costs', 'stock_counts', 'stock_count_lines', 'stock_count_record_requests', 'stock_count_open_items', 'stock_adjustments', 'stock_adjustment_lines', 'stock_adjustment_line_costs', 'stock_voucher_reasons', 'stock_vouchers', 'stock_voucher_lines', 'stock_voucher_line_costs', 'item_categories', 'units', 'price_lists', 'items', 'item_units', 'item_barcodes', 'item_prices', 'branch_item_prices',
+    'batches', 'item_costs', 'item_warehouse_settings', 'stock_balances', 'stock_moves', 'stock_move_costs', 'stock_openings', 'import_jobs',
+    'customers', 'customer_branches',
+    'sales_quotes', 'sales_quote_lines', 'sales_invoices', 'sales_invoice_lines', 'sales_invoice_line_batches', 'document_payments',
+    'sales_returns', 'sales_return_lines',
+    'pos_shifts', 'pos_cash_movements', 'pos_shift_refund_claims', 'pos_quick_buttons', 'sync_batches', 'sync_issues'];
   v_privs text[] := array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 begin
   if current_setting('server_version_num')::int >= 170000 then
@@ -246,7 +250,7 @@ begin
 
   -- effective table-level privileges (has_table_privilege), as role:table:priv offenders
   return next is(
-    (select coalesce(string_agg(r.rolname || ':' || c.relname || ':' || p, ', ' order by r.rolname, c.relname, p), '')
+    (select coalesce(string_agg(r.rolname || ':' || c.relname || ':' || p, ', ' order by r.rolname collate "C", c.relname collate "C", p collate "C"), '')
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
        cross join (values ('anon'), ('authenticated')) r(rolname)
        cross join unnest(v_privs) p
@@ -259,7 +263,7 @@ begin
   -- direct ACL entries for anon, authenticated and PUBLIC (grantee 0) on public tables
   return next is(
     (select coalesce(string_agg(coalesce(g.rolname, 'PUBLIC') || ':' || c.relname || ':' || a.privilege_type,
-                                ', ' order by c.relname, g.rolname, a.privilege_type), '')
+                                ', ' order by c.relname collate "C", g.rolname collate "C", a.privilege_type), '')
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
        cross join lateral aclexplode(c.relacl) a
        left join pg_roles g on g.oid = a.grantee

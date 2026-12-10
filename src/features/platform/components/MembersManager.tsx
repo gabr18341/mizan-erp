@@ -11,7 +11,7 @@ import { Field } from "@/components/ui/Field";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { BranchRow, MemberRow } from "@/types/platform";
-import { inviteMemberAction, suspendMemberAction } from "../actions";
+import { clearPosPinAction, inviteMemberAction, suspendMemberAction } from "../actions";
 
 // Owner is never invitable; the RPC rejects it too. Names come from messages (roles.*).
 const INVITE_ROLES = ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"] as const;
@@ -40,6 +40,10 @@ export function MembersManager({
   const suspend = useActionForm(suspendMemberAction);
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  // a member forgot their POS PIN: the screen is members.manage only (the page checks it, member_clear_pos_pin checks it again)
+  const clearPin = useActionForm(clearPosPinAction);
+  const [clearing, setClearing] = useState<string | null>(null);
+  const [cleared, setCleared] = useState<string | null>(null);
 
   const branchName = (id: string) => {
     const b = branches.find((x) => x.id === id);
@@ -72,6 +76,8 @@ export function MembersManager({
     <div className="mz-stack mz-stack--lg">
       <Card>
         {suspend.error ? <Banner tone="error">{suspend.error}</Banner> : null}
+        {clearPin.error ? <Banner tone="error">{clearPin.error}</Banner> : null}
+        {cleared ? <Banner tone="success">{cleared}</Banner> : null}
         {members.length === 0 ? (
           <p className="mz-body">{t("empty")}</p>
         ) : (
@@ -83,6 +89,9 @@ export function MembersManager({
                   <th scope="col">{t("columns.role")}</th>
                   <th scope="col">{t("columns.branches")}</th>
                   <th scope="col">{t("columns.status")}</th>
+                  <th scope="col">
+                    <span className="mz-sr">{t("clearPosPin")}</span>
+                  </th>
                   <th scope="col">
                     <span className="mz-sr">{t("suspend")}</span>
                   </th>
@@ -104,6 +113,29 @@ export function MembersManager({
                     <td>{m.allBranches ? t("allBranches") : new Intl.ListFormat(locale, { style: "narrow", type: "unit" }).format(m.branchIds.map(branchName))}</td>
                     <td>
                       <StatusBadge tone={tone(m.status)}>{s(m.status)}</StatusBadge>
+                    </td>
+                    <td>
+                      {m.status === "active" && m.userId !== currentUserId ? (
+                        clearing === m.id ? (
+                          <div className="mz-row">
+                            <span className="mz-meta">{t("clearPosPinConfirm")}</span>
+                            <Button
+                              variant="danger"
+                              disabled={clearPin.pending}
+                              onClick={async () => {
+                                const res = await clearPin.submit({ companyId, memberId: m.id });
+                                setClearing(null);
+                                if (res?.ok) setCleared((res.data as { had_pos_pin?: boolean }).had_pos_pin ? t("clearPosPinDone") : t("clearPosPinNone"));
+                              }}
+                            >
+                              {c("confirm")}
+                            </Button>
+                            <Button onClick={() => setClearing(null)}>{c("cancel")}</Button>
+                          </div>
+                        ) : (
+                          <Button onClick={() => { setCleared(null); setClearing(m.id); }}>{t("clearPosPin")}</Button>
+                        )
+                      ) : null}
                     </td>
                     <td>
                       {m.status !== "suspended" && m.role !== "owner" && m.userId !== currentUserId ? (
