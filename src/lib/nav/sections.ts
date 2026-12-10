@@ -90,6 +90,8 @@ export function accountingSections(companyId: string, c: ShellPermissions): NavS
     ...s("cash", "bank", c.accounts),
     ...s("periods", "calendar", c.periods),
     ...s("taxes", "percent", c.accountingSettings),
+    // which account each automatic operation posts to (nav round N4 item 2): accounting.accounts.manage, owner-only keys said on the page
+    ...s("mappings", "swap", c.accounts),
     ...s("opening", "layers", c.opening),
     ...s("reports", "chart", c.reports),
   ];

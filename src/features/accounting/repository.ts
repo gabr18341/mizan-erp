@@ -11,6 +11,7 @@ import type {
   CashAccountRow,
   Currency,
   FiscalYearRow,
+  MappingRow,
   JournalDetail,
   JournalListRow,
   JournalStatus,
@@ -87,6 +88,9 @@ export const accountingRepo = {
     call((db) => db.rpc("fiscal_period_reopen", { p_company_id: companyId, p_period_id: periodId, p_reason: reason })),
   fiscalYearClose: (companyId: string, yearId: string) =>
     call((db) => db.rpc("fiscal_year_close", { p_company_id: companyId, p_year_id: yearId })),
+  /** account_mapping_set (nav round N4 item 2): {id, key, branch_id, account_id}. */
+  accountMappingSet: (companyId: string, key: string, accountId: string, branchId: string | null) =>
+    call((db) => db.rpc("account_mapping_set", { p_company_id: companyId, p_key: key, p_account_id: accountId, p_branch_id: branchId ?? undefined })),
   taxUpsert: (companyId: string, tax: Json) =>
     call((db) => db.rpc("tax_upsert", { p_company_id: companyId, p_tax: tax })),
   openingBalancesValidate: (companyId: string, rows: Json) =>
@@ -343,6 +347,14 @@ export const accountingRepo = {
         closedAt: p.closed_at,
       })),
     }));
+  },
+
+  /** Which account each system key uses: the company default (branchId null) and the branch overrides the reader may see (RLS: branch scope). */
+  async listMappings(companyId: string): Promise<MappingRow[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("account_mappings").select("key,branch_id,account_id").eq("company_id", companyId).order("key");
+    if (error) readFailed("account_mappings", error);
+    return (data ?? []).map((m) => ({ key: m.key, branchId: m.branch_id, accountId: m.account_id }));
   },
 
   async listTaxes(companyId: string): Promise<TaxRow[]> {

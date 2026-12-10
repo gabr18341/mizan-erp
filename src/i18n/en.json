@@ -1172,7 +1172,9 @@
       "opening": "Opening balances",
       "openingDesc": "Balances at the start of the year",
       "reports": "Reports",
-      "reportsDesc": "Trial balance and financial statements"
+      "reportsDesc": "Trial balance and financial statements",
+      "mappings": "Account mapping",
+      "mappingsDesc": "The account each automatic operation posts to"
     },
     "type": {
       "asset": "Assets",
@@ -1539,7 +1541,67 @@
       }
     },
     "interbranchWarning": "The inter-branch account (1155) is not zero for the company: {amount} {side} — review the branch reconciliation",
-    "interbranchWarningLink": "Branch reconciliation"
+    "interbranchWarningLink": "Branch reconciliation",
+    "mappings": {
+      "title": "Account mapping",
+      "intro": "Every automatic operation (sales, collections, stock, exchange differences…) posts to an account of the chart. Here you see the account linked to each operation and change it for the whole company or for one branch.",
+      "key": "Operation",
+      "companyAccount": "Company account",
+      "branchAccounts": "Branch-specific accounts",
+      "sameForBranches": "All branches use the company account",
+      "otherBranch": "Another branch",
+      "change": "Change the account",
+      "none": "Not linked",
+      "hiddenAccount": "An account you cannot see",
+      "empty": "The chart has no system accounts yet.",
+      "hint": "A change applies to future operations only; what was already recorded stays on its account.",
+      "dialogTitle": "Account of «{key}»",
+      "scope": "For whom?",
+      "scopeCompany": "The whole company (default)",
+      "scopeBranch": "Branch {name} only",
+      "account": "Account",
+      "chooseAccount": "Choose an account",
+      "currentAccount": "Current: {account}",
+      "saved": "The account of «{key}» was linked.",
+      "ownerOnly": "Only the owner may link the customers, suppliers and stock accounts.",
+      "who": {
+        "owner": "Only the owner changes it",
+        "cost": "Changed by those who see costs (the owner or the accountant)",
+        "fixed": "A fixed account the system uses"
+      },
+      "rule": {
+        "party": "A control account of its kind (an asset for customers and stock, a liability for suppliers), or an empty account with no entries, which becomes a control account.",
+        "cost": "An expense account (an asset for goods in transit) that is not a cash box and serves no other operation.",
+        "other": "An active leaf account that is not a control account."
+      },
+      "keys": {
+        "cash": "Cash (default box)",
+        "bank_default": "Default bank",
+        "ar": "Customers (receivables)",
+        "inventory": "Inventory",
+        "goods_in_transit": "Goods in transit",
+        "employee_advances": "Employee advances",
+        "tax_input": "Purchase tax",
+        "interbranch": "Inter-branch current account",
+        "ap": "Suppliers (payables)",
+        "tax_output": "Sales tax",
+        "salaries_payable": "Salaries payable",
+        "opening_balance": "Opening balances",
+        "retained_earnings": "Retained earnings",
+        "current_year_earnings": "Current year earnings",
+        "sales": "Sales",
+        "sales_returns": "Sales returns",
+        "sales_discount": "Sales discount",
+        "fx_gain": "Exchange gains",
+        "rounding": "Rounding differences",
+        "cash_over_short": "Cash over and short",
+        "cogs": "Cost of goods sold",
+        "inventory_loss": "Inventory losses (write-offs and shortages)",
+        "inventory_adjust": "Inventory adjustments",
+        "fx_loss": "Exchange losses",
+        "salaries_expense": "Salaries expense"
+      }
+    }
   },
   "inventoryCost": {
     "avgColumn": "Average cost",
@@ -4060,7 +4122,8 @@
       "label": "Drafts list"
     },
     "mappings": {
-      "who": "The owner or the accountant links the accounts."
+      "who": "The owner or the accountant links the accounts.",
+      "label": "Link the account"
     },
     "returnHint": "You came here to complete what your task needs. When you are done, go back to it.",
     "returnBack": "Back to where you were",

@@ -28,6 +28,7 @@ import type {
   ReopenPeriodInput,
   ReverseJournalInput,
   SetExchangeRateInput,
+  MappingInput,
   TaxInput,
   UndoOpeningInput,
   VoucherInput,
@@ -117,6 +118,8 @@ export function makeAccountingService(repo: AccountingRepo) {
       return ok({ batches, years: years.map((y) => ({ id: y.id, startDate: y.startDate, endDate: y.endDate })) } as unknown as Json);
     },
     listTaxes: (companyId: string) => repo.listTaxes(companyId),
+    listMappings: (companyId: string) => repo.listMappings(companyId),
+    setMapping: (i: MappingInput): Res => repo.accountMappingSet(i.companyId, i.key, i.accountId, i.branchId),
 
     async currentRate(companyId: string, now = Date.now()): Promise<RateInfo | null> {
       const r = await repo.latestRate(companyId);

@@ -268,3 +268,6 @@ export type ReportFilters = {
   limit?: number;
   after?: { entry_date: string; number: string; line_no: number };
 };
+
+/** One row of account_mappings: the account a system key posts to, for the company (branchId null) or one branch. */
+export type MappingRow = { key: string; branchId: string | null; accountId: string };

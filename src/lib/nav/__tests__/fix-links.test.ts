@@ -70,11 +70,12 @@ describe("the link: the page under the company, with the way back", () => {
     expect(fixHref("c1", { id: "drafts" }, "/c1/sales/new?draft=d")).toBe("/c1/sales/invoices?tab=drafts&return=%2Fc1%2Fsales%2Fnew%3Fdraft%3Dd");
     expect(fixHref("c1", { id: "warehouses" })).toBe("/c1/inventory/warehouses");
   });
-  it("a record's page needs the record; the rate is the shell's dialog; no page yet = nothing to click", () => {
+  it("a record's page needs the record; the rate is the shell's dialog; the mappings screen", () => {
     expect(fixHref("c1", { id: "itemPrice", recordId: "i9" }, null)).toBe("/c1/inventory/items/i9");
     expect(fixHref("c1", { id: "itemPrice" })).toBeNull();
     expect(fixHref("c1", { id: "rate" }, "/c1/sales/new")).toBe("");
-    expect(fixHref("c1", { id: "mappings" })).toBeNull();
+    // C28: the mappings screen exists since nav round N4 (it was "no page yet", null, before)
+    expect(fixHref("c1", { id: "mappings" }, "/c1/sales/new")).toBe("/c1/accounting/mappings?return=%2Fc1%2Fsales%2Fnew");
   });
 });
 
