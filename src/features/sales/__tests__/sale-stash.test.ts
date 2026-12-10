@@ -72,3 +72,21 @@ describe("the sale kept while the user fixes a prerequisite", () => {
     expect(parseSale(null, 0, "user-a")).toBeNull();
   });
 });
+
+describe("signing out from the sale form (nav N3 re-review N-1, N4b part C)", () => {
+  it("the form's unmount after the sign-out's clear keeps nothing; a form opened later keeps again", async () => {
+    const { thawStash } = await import("../components/sale-stash-drop");
+    const s = store();
+    keepSale(s, "co", A, sale, 1000);
+    dropSales(s); // the sign-out
+    expect(s.m.size).toBe(0);
+    keepSale(s, "co", A, sale, 2000); // the sale form's cleanup runs after the clear
+    expect(s.m.size).toBe(0);
+    // another company opened (not a sign-out) does not stop keeping
+    thawStash(); // the next sale form mounts (the next sign-in)
+    keepSale(s, "co", B, sale, 3000);
+    dropSales(s, "co");
+    keepSale(s, "co", B, sale, 4000);
+    expect(s.getItem(stashKey("co", B))).not.toBeNull();
+  });
+});

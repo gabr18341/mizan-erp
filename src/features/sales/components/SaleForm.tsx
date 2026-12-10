@@ -37,6 +37,7 @@ import {
 import type { SaleLine, SalePayment, TaxRef, UsdTender } from "./sale-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import { dropSale, keepSale, parseSale, stashKey } from "./sale-stash";
+import { thawStash } from "./sale-stash-drop";
 import type { SaleStash, StashScope } from "./sale-stash";
 import { FixBack } from "@/lib/nav/fix-scope";
 import { lazyRetry } from "@/components/ui/lazy-retry";
@@ -189,6 +190,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   });
   useEffect(() => {
     if (!scopeUser) return;
+    thawStash(); // a form opened after a sign-out keeps again (the sign-out froze the stash: nav N3 re-review N-1)
     const scope = { userId: scopeUser, branch: scopeBranch };
     const keep = () => {
       if (posted.current) dropSale(window.sessionStorage, companyId, scope);

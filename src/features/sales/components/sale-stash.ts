@@ -16,7 +16,7 @@ export type StashScope = { userId: string; branch: string };
 /** Kept this long: a sale left for longer is not offered back. */
 export const STASH_MS = 2 * 3_600_000;
 
-import { SALE_STASH_PREFIX as PREFIX } from "./sale-stash-drop";
+import { isStashFrozen, SALE_STASH_PREFIX as PREFIX } from "./sale-stash-drop";
 export { dropSales } from "./sale-stash-drop";
 export const stashKey = (companyId: string, scope: StashScope) => `${PREFIX}${companyId}:${scope.userId}:${scope.branch}`;
 
@@ -24,6 +24,7 @@ type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 /** Stores the form's content (never an uploaded receipt image); an empty form (no line, no note) clears what was kept. */
 export function keepSale(storage: Store, companyId: string, scope: StashScope, s: Omit<SaleStash, "at" | "userId">, now: number): void {
+  if (isStashFrozen()) return; // signed out: the form's last keep after the clear writes nothing (nav N3 re-review N-1)
   try {
     if (s.lines.length === 0 && s.notes.trim() === "") storage.removeItem(stashKey(companyId, scope));
     else {
