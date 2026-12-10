@@ -396,7 +396,7 @@ begin
   -- review m-2 / re-review n-1: the aging must grow LINEARLY with the ledger, judged as a ratio so the runner's speed cancels out. The ledger is grown to
   -- 1,575 customers, timed (t1), then doubled to 3,150 customers / 31,500 lines and timed again (t2): one pass gives about 2x, a per-customer correlated pass
   -- (customers x ledger lines, the pre-wave aging: about 2 s -> 8 s, fix-w1-report.md round 1) about 4x. Assert t2 < 3 x t1 + 250 ms, plus a loose
-  -- absolute bound (< 10 s).
+  -- absolute bound (< 10 s). Each size is timed three times and the fastest run counts (a cold cache or a noisy runner on one run must not decide it).
   for k in 1 .. 2 loop
     perform tests.as_postgres();
     for i in (case when k = 1 then 1 else 1426 end) .. (case when k = 1 then 1425 else 3000 end) loop
@@ -418,9 +418,12 @@ begin
     analyze public.journal_lines;
     analyze public.customers;
     perform tests.as_user(tests.tr_k(r, 'user'));
-    v_t0 := clock_timestamp();
-    g := public.report_ar_aging(c, '{"limit": 5000}'::jsonb);
-    v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
+    v_ms := null;
+    for j in 1 .. 3 loop
+      v_t0 := clock_timestamp();
+      g := public.report_ar_aging(c, '{"limit": 5000}'::jsonb);
+      v_ms := least(coalesce(v_ms, 1e9), extract(epoch from clock_timestamp() - v_t0) * 1000);
+    end loop;
     if k = 1 then
       v_t1 := v_ms;
       return next is((tests.rcp_tot(g, 'SDG') ->> 'customers')::int, 1575, '1,575 customers aged');
