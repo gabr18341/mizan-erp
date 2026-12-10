@@ -16,7 +16,7 @@ export const NO_SALES_ERRORS: SalesErrors = { form: null, fields: {}, lines: {},
 
 type FieldErr = { field: string; code: string; line?: number } & Record<string, unknown>;
 
-const MONEY = new Set(["total", "paid", "max", "expected", "list_price", "limit", "balance", "new_amount"]);
+const MONEY = new Set(["total", "paid", "max", "expected", "list_price", "limit", "balance", "new_amount", "open"]);
 const QTY = new Set(["available", "requested", "sold", "returned", "returnable"]);
 
 /** The extra keys of an error as message values: money formatted in the document's currency, quantities grouped, dates as they are. */

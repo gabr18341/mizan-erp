@@ -20,7 +20,7 @@ import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { Currency, CustomerOpening as Opening } from "@/types/sales";
 import { setCustomerOpeningAction, undoCustomerOpeningAction } from "../actions";
-import { EMPTY_OPENING_LINE, MAX_OPENING_LINES, openingErrorsOf, openingLines, openingTotal } from "../opening-model";
+import { EMPTY_OPENING_LINE, MAX_OPENING_LINES, amountProblem, errorsOnRows, openingErrorsOf, openingLines, openingTotal, sentRows } from "../opening-model";
 import type { OpeningErrors, OpeningLine } from "../opening-model";
 import { day, money } from "./format";
 
@@ -74,6 +74,10 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
     setDone(null);
     const sent = openingLines(lines);
     if (sent.length === 0) return setErrors({ form: t("noLines"), lines: {} });
+    // to the cent (the server refuses more); the rows are those on screen
+    const rows = sentRows(lines);
+    const bad = Object.fromEntries(rows.flatMap((r) => (lines[r].amount.trim() !== "" && amountProblem(lines[r].amount) ? [[r + 1, { amount: to("line.amount.invalid") }]] : [])));
+    if (Object.keys(bad).length > 0) return setErrors({ form: null, lines: bad });
     // the branch is always named: the server asks for it whenever the company has more than one active branch
     const body = { companyId, customerId: customer.id, ...(branchId ? { branchId } : {}), lines: sent };
     busy.current = true;
@@ -89,7 +93,8 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
     }
     if (isRequestConflict(res)) requestIds.reset();
     const mapped = res ? openingErrorsOf(to, te, res) : NONE;
-    setErrors(mapped);
+    // review M2: the server numbers the SENT lines; shown under the rows on screen
+    setErrors({ ...mapped, lines: errorsOnRows(mapped.lines, rows) });
   }
 
   async function confirmUndo() {

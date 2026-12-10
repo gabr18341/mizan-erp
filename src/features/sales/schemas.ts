@@ -85,13 +85,14 @@ export const receiptSchema = z.object({
   requestId: z.uuid(),
   customerId: z.uuid(),
   cashAccountId: z.uuid(),
-  amount: decimalText(4),
+  // to the cent in SDG and USD (N6 ruling: amount/invalid beyond 2 decimals)
+  amount: decimalText(2),
   /** «على الحساب»: the whole amount stays on the customer's account (allocations: []); absent = oldest invoices first */
   onAccount: z.boolean().optional(),
   /** the debts the user named (N6): an invoice or a non-invoice debit each, in the debt's currency; the rest stays on account */
   allocations: z.array(z.union([
-    z.object({ invoiceId: z.uuid(), amount: decimalText(4) }).strict(),
-    z.object({ debitId: z.uuid(), amount: decimalText(4) }).strict(),
+    z.object({ invoiceId: z.uuid(), amount: decimalText(2) }).strict(),
+    z.object({ debitId: z.uuid(), amount: decimalText(2) }).strict(),
   ])).min(1).max(500).optional(),
   reference: z.string().trim().max(120).optional(),
   notes: z.string().trim().max(400).optional(),

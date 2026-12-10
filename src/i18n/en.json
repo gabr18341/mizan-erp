@@ -3605,8 +3605,8 @@
         "voucher": "Voucher {number}",
         "other": "Earlier debt (entry {number})"
       },
-      "lineInvalid": "Enter an amount above zero.",
-      "lineExceeds": "More than can be set against this debt ({open}).",
+      "lineInvalid": "Enter an amount above zero with at most 2 decimals.",
+      "lineExceeds": "More than is left on this debt ({open}).",
       "reconcile": "You assigned {assigned}, and {rest} stays on account — total {amount}.",
       "assignedOnly": "You assigned {assigned} — enter the amount collected.",
       "overAssigned": "What you assigned ({assigned}) is more than the amount collected — raise the amount or assign less.",
@@ -3614,7 +3614,8 @@
       "pickSome": "Choose at least one debt, or choose «Oldest debt first».",
       "restRule": "What is not set against a specific debt stays on the customer's account and pays his oldest debt first.",
       "openReceipt": "Open the receipt",
-      "debtsLoading": "Reading the debts…"
+      "debtsLoading": "Reading the debts…",
+      "amountCents": "Enter the amount with at most 2 decimals."
     },
     "debts": {
       "title": "Debts",
@@ -3792,7 +3793,7 @@
       },
       "amount": {
         "not_fully_allocated": "A dollar customer paying in pounds pays his invoices only: the amount that settles them all is {expected} — enter exactly that or choose a dollar box",
-        "invalid": "The amount is not valid — a positive number",
+        "invalid": "The amount is not valid — a positive number with at most 2 decimals",
         "required": "Enter the amount"
       },
       "currency": {
@@ -3804,10 +3805,11 @@
         "currency_mismatch": "This debt is in dollars: collect it into a dollar box",
         "not_found": "We could not find this debt, or it is no longer open to your branches — refresh the page",
         "duplicate": "A debt is repeated in the allocation",
-        "invalid": "The allocation is not valid — a positive amount for each debt",
+        "invalid": "The amount for this debt is not valid — a positive number with at most 2 decimals",
         "before_debit": "One of the debts is dated {debit_date}, after the receipt date",
-        "exceeds_open": "More than is left on this debt — refresh the page",
-        "exceeds_amount": "What you assigned is more than the amount collected"
+        "exceeds_open": "More than is left on this debt ({open}) — enter {open} or less",
+        "exceeds_amount": "What you assigned is more than the amount collected",
+        "not_open": "This debt is no longer open (cancelled or settled) — refresh the page"
       },
       "cash_account_id": {
         "currency_mismatch": "The box currency does not fit the customer's currency — choose a box in his currency or in pounds",
@@ -4164,7 +4166,7 @@
           "line": {
             "amount": {
               "credit_not_supported": "An opening balance is only what the customer owes (an amount above zero). What they paid in advance is recorded as a receipt on account.",
-              "invalid": "Enter an amount above zero with at most 2 decimals (4 for dollars).",
+              "invalid": "Enter an amount above zero with at most 2 decimals (pounds and dollars).",
               "required": "Enter the amount."
             },
             "dueDate": {

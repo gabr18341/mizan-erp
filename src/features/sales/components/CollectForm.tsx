@@ -19,9 +19,12 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import type { ArAgingItem, CashBoxRef } from "@/types/sales";
 import { customerDebtsAction, postReceiptAction } from "../actions";
-import { allocationPlan, collectBoxes, debtKey, debtKind, expectedAmount, startAmount } from "./collect-model";
+import { allocationPlan, collectBoxes, debtCap, debtKey, debtKind, expectedAmount, lineErrorsByKey, startAmount } from "./collect-model";
 import type { PickedDebt } from "./collect-model";
 import { day, money } from "./format";
+import { unitsToFixed } from "@/lib/money/decimal-text";
+
+const unitsText = (u: bigint) => unitsToFixed(u, 2);
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import type { SalesErrors } from "./sales-errors";
 
@@ -78,7 +81,7 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, initia
   const debts = items.customer === customerId && Array.isArray(items.list) ? items.list : [];
   const picking = mode === "pick" && !invoicesOnly;
   const plan = allocationPlan(debts, picking ? picked : [], amount);
-  const blocked = picking && (picked.length === 0 || plan.amount === "short" || Object.keys(plan.problems).length > 0);
+  const blocked = picking && (picked.length === 0 || plan.amount === "short" || plan.amount === "invalid" || Object.keys(plan.problems).length > 0);
 
   function edited() {
     setErrors(NO_SALES_ERRORS);
@@ -131,13 +134,13 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, initia
     setErrors(mapped);
   }
 
-  // a server error on allocation line n belongs to the n-th debt sent; the screen's own checks come first
+  // a server error on allocation line n belongs to the n-th debt sent (lineErrorsByKey); the screen's own checks come first
+  const serverLines = lineErrorsByKey(sentKeys, errors.lines);
   const lineError = (d: ArAgingItem): string | undefined => {
     const key = debtKey(d);
     const own = picking ? plan.problems[key] : undefined;
-    if (own) return own === "exceeds" ? t("lineExceeds", { open: money(String(d.open), d.currency) }) : t("lineInvalid");
-    const n = sentKeys.indexOf(key);
-    return n >= 0 ? errors.lines[n + 1] : undefined;
+    if (own) return own === "exceeds" ? t("lineExceeds", { open: money(unitsText(debtCap(d)), d.currency) }) : t("lineInvalid");
+    return serverLines[key];
   };
   const debtName = (d: ArAgingItem) => {
     const k = debtKind(d);
@@ -165,7 +168,7 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, initia
         {/* D7 (nav N3): no box in the customer's currency: the boxes page, back here after */}
         {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox", { currency: cur })}</Alert> : null}
         <TextInput label={t("amount")} inputMode="decimal" dir="ltr" autoComplete="off" value={amount} onChange={(e) => { edited(); setAmount(e.target.value); }}
-          error={errors.fields.amount ?? form.fields.amount} />
+          error={errors.fields.amount ?? form.fields.amount ?? (picking && plan.amount === "invalid" ? t("amountCents") : undefined)} />
         {expected ? <Button type="button" onClick={() => { setAmount(expected); edited(); }}>{t("useExpected", { amount: expected })}</Button> : null}
         {invoicesOnly ? <Alert tone="info">{t("invoicesOnly")}</Alert> : (
           <RadioGroup legend={t("modeLabel")} name="collect-mode" value={mode} onChange={(v) => { edited(); setMode(v as Mode); }}

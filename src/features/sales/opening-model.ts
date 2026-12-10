@@ -10,16 +10,43 @@ export type OpeningLine = { amount: string; dueDate: string; reference: string }
 export const EMPTY_OPENING_LINE: OpeningLine = { amount: "", dueDate: "", reference: "" };
 export const MAX_OPENING_LINES = 200;
 
+const filled = (l: OpeningLine) => l.amount.trim() !== "" || l.dueDate !== "" || l.reference.trim() !== "";
+
 /** The lines a user filled in (an empty row is ignored), as the action takes them. */
 export function openingLines(lines: OpeningLine[]): { amount: string; dueDate?: string; reference?: string }[] {
-  return lines.filter((l) => l.amount.trim() !== "" || l.dueDate !== "" || l.reference.trim() !== "")
+  return lines.filter(filled)
     .map((l) => ({ amount: parseAmountInput(l.amount) ?? l.amount.trim(), ...(l.dueDate ? { dueDate: l.dueDate } : {}), ...(l.reference.trim() ? { reference: l.reference.trim() } : {}) }));
 }
 
-/** The exact sum of the lines that parse (what the opening will put on the customer), as decimal text; null when none parses. */
+/**
+ * Review M2: the screen row (0-based) of each SENT line, so the server's {line: n} (1-based, the sent order) is shown under the row it is
+ * about even with blank rows between filled ones.
+ */
+export function sentRows(lines: OpeningLine[]): number[] {
+  return lines.flatMap((l, i) => (filled(l) ? [i] : []));
+}
+
+/** The errors of the sent lines (1-based) moved to their screen rows (1-based). */
+export function errorsOnRows<T>(byLine: Record<number, T>, rows: readonly number[]): Record<number, T> {
+  const out: Record<number, T> = {};
+  for (const [n, e] of Object.entries(byLine)) {
+    const row = rows[Number(n) - 1];
+    if (row !== undefined) out[row + 1] = e;
+  }
+  return out;
+}
+
+/** An opening amount as typed: to the cent in SDG and in USD (N6 ruling, the server's amount/invalid); a negative one reaches the server (O40). */
+export function amountProblem(text: string): "invalid" | null {
+  const v = parseAmountInput(text);
+  return v === null || (v.split(".")[1]?.length ?? 0) > 2 ? "invalid" : null;
+}
+
+/** The exact sum of the lines that parse (what the opening will put on the customer), to the cent; null when none parses. */
 export function openingTotal(lines: OpeningLine[]): string | null {
-  const xs = lines.map((l) => parseAmountInput(l.amount)).map((v) => (v === null ? null : parseUnits(v, 4))).filter((v): v is bigint => v !== null);
-  return xs.length === 0 ? null : unitsToFixed(xs.reduce((a, b) => a + b, BigInt(0)), 4);
+  const xs = lines.filter((l) => l.amount.trim() !== "" && amountProblem(l.amount) === null)
+    .map((l) => parseUnits(parseAmountInput(l.amount) as string, 2)).filter((v): v is bigint => v !== null);
+  return xs.length === 0 ? null : unitsToFixed(xs.reduce((a, b) => a + b, BigInt(0)), 2);
 }
 
 export type OpeningErrors = { form: string | null; lines: Record<number, Partial<Record<"amount" | "dueDate" | "reference", string>>>; reason?: string;

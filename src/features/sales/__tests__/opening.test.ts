@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import ar from "@/i18n/ar.json";
 import { fail, ok } from "@/lib/actions/result";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
-import { openingErrorsOf, openingLines, openingTotal } from "../opening-model";
+import { amountProblem, errorsOnRows, openingErrorsOf, openingLines, openingTotal, sentRows } from "../opening-model";
 import { customerOpeningSchema } from "../schemas";
 import { makeSalesService } from "../service";
 import type { SalesRepo } from "../repository";
@@ -29,7 +29,7 @@ describe("the lines the form sends", () => {
   it("drops empty rows, keeps the typed sign (O40 is the server's), normalises digits and sums exactly", () => {
     const lines = [{ amount: "١٬٢٠٠٫٥", dueDate: "", reference: " A-1 " }, { amount: "", dueDate: "", reference: "" }, { amount: "-50", dueDate: "2027-02-01", reference: "" }];
     expect(openingLines(lines)).toEqual([{ amount: "1200.5", reference: "A-1" }, { amount: "-50", dueDate: "2027-02-01" }]);
-    expect(openingTotal([{ amount: "0.1", dueDate: "", reference: "" }, { amount: "0.2", dueDate: "", reference: "" }])).toBe("0.3000");
+    expect(openingTotal([{ amount: "0.1", dueDate: "", reference: "" }, { amount: "0.2", dueDate: "", reference: "" }])).toBe("0.30");
     expect(openingTotal([{ amount: "x", dueDate: "", reference: "" }])).toBeNull();
   });
   it("the schema lets a negative amount through to the server and refuses text", () => {
@@ -82,7 +82,7 @@ describe("every refusal of the contract is said, never as a code", () => {
 });
 
 // ------------------------------------------------------------------ collect: naming debts (N6) and what a receipt settled
-import { allocationPlan, debtKey, debtKind, startAmount } from "../components/collect-model";
+import { allocationPlan, cents, debtCap, debtKey, debtKind, lineErrorKey, lineErrorsByKey, startAmount } from "../components/collect-model";
 import { onAccountPart } from "../components/receipt-model";
 import type { ArAgingItem } from "@/types/sales";
 
@@ -96,12 +96,12 @@ describe("the collect screen's named allocations", () => {
     const p = allocationPlan([inv, opening], [{ key: debtKey(opening), amount: "300" }, { key: debtKey(inv), amount: "250.5" }], "1000");
     expect(p.allocations).toEqual([{ debitId: "l1", amount: "300" }, { invoiceId: "i1", amount: "250.5" }]);
     expect(p.keys).toEqual(["d:l1", "i:i1"]);
-    expect(p.assigned).toBe("550.5000");
-    expect(p.rest).toBe("449.5000");
+    expect(p.assigned).toBe("550.50");
+    expect(p.rest).toBe("449.50");
     expect(p.amount).toBeNull();
   });
   it("a line above what may be allocated, a bad line, and more assigned than the amount are caught before posting", () => {
-    const p = allocationPlan([inv, opening], [{ key: "d:l1", amount: "600" }, { key: "i:i1", amount: "0" }], "500");
+    const p = allocationPlan([inv, opening], [{ key: "d:l1", amount: "301" }, { key: "i:i1", amount: "0" }], "300");
     expect(p.problems).toEqual({ "d:l1": "exceeds", "i:i1": "invalid" });
     expect(p.amount).toBe("short");
     expect(p.rest).toBeNull();
@@ -129,5 +129,37 @@ describe("what a receipt settled (its on-account part)", () => {
   });
   it("an automatic receipt with nothing named is all on account", () => {
     expect(onAccountPart({ amount: "70", currency: "USD", invoices: [], debits: [] })).toBe("70.0000");
+  });
+});
+
+describe("nav N4a round 1: to the cent (I2), rows (M2), the cap at what is owed (M3) and server line errors (sentKeys)", () => {
+  const inv = item({});
+  const opening = item({ kind: "debit", invoice_id: null, debit_id: "l1", number: null, source_type: "customer_opening", open: 500, owed: 300, original: 500 });
+  it("a line or a receipt amount with more than 2 decimals is refused before posting, in SDG and USD alike; sums reconcile exactly", () => {
+    expect(cents("33.335")).toBeNull();
+    expect(cents("33.33")).toBe(BigInt(3333));
+    const p = allocationPlan([inv], [{ key: "i:i1", amount: "33.335" }], "100");
+    expect(p.problems).toEqual({ "i:i1": "invalid" });
+    expect(allocationPlan([inv], [{ key: "i:i1", amount: "33.34" }], "100.005").amount).toBe("invalid");
+    const q = allocationPlan([item({ currency: "USD" })], [{ key: "i:i1", amount: "33.34" }], "100");
+    expect([q.assigned, q.rest]).toEqual(["33.34", "66.66"]);
+  });
+  it("a debt is capped at what is still owed, within what may be allocated", () => {
+    expect(debtCap(opening)).toBe(BigInt(30000));
+    expect(allocationPlan([opening], [{ key: "d:l1", amount: "300.01" }], "1000").problems).toEqual({ "d:l1": "exceeds" });
+    expect(startAmount(item({ owed: 12.3456, open: 50 }))).toBe("12.34");
+  });
+  it("the server's allocation line n is shown under the n-th debt sent", () => {
+    const sent = ["d:l1", "i:i1"];
+    expect(lineErrorKey(sent, 2)).toBe("i:i1");
+    expect(lineErrorKey(sent, 3)).toBeUndefined();
+    expect(lineErrorsByKey(sent, { 1: "a", 2: "b" })).toEqual({ "d:l1": "a", "i:i1": "b" });
+  });
+  it("an opening line's error lands on its screen row with blank rows between (M2); amounts to the cent", () => {
+    const rows = [{ amount: "1200", dueDate: "", reference: "" }, { amount: "", dueDate: "", reference: "" }, { amount: "-50", dueDate: "", reference: "" }];
+    expect(sentRows(rows)).toEqual([0, 2]);
+    expect(errorsOnRows({ 2: { amount: "x" } }, sentRows(rows))).toEqual({ 3: { amount: "x" } });
+    expect(amountProblem("10.005")).toBe("invalid");
+    expect(amountProblem("-50")).toBeNull();
   });
 });
