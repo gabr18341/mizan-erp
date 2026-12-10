@@ -76,7 +76,7 @@ describe("platformRepo.shellData", () => {
   it("derives can.* from the role's permissions and maps branches", async () => {
     const cashier = await platformRepo.shellData(C);
     expect(cashier?.can).toEqual({
-      settings: false, members: false, terminals: false, posUse: true, accounts: false, journal: false, periods: false,
+      settings: false, members: false, terminals: false, posUse: true, posSyncResolve: false, discountApprove: false, creditOverride: false, priceOverride: false, accounts: false, journal: false, periods: false,
       accountingSettings: false, opening: false, vouchers: false, expense: false, rates: false, reports: false,
       inventory: true, itemsManage: false, pricesManage: false, costView: false, // the cashier (pos.use) may open the catalog, without cost
       stockTransfer: false, stockCount: false, stockCountPost: false, stockAdjust: false, stockOpening: false, stockVoucher: false, stockVoucherPost: false,
@@ -91,6 +91,14 @@ describe("platformRepo.shellData", () => {
       settings: true, members: true, terminals: true, expense: true, rates: true, reports: true, journal: false,
       inventory: false, itemsManage: false, pricesManage: false, costView: false,
     });
+  });
+
+  it("derives the POS review hints: pos.sync.resolve opens the board, the approval rights close its reviews (fix wave 6)", async () => {
+    seed({ company_members: ok([{ role: "accountant", all_branches: true }]) });
+    perms("pos.sync.resolve");
+    expect((await platformRepo.shellData(C))?.can).toMatchObject({ posSyncResolve: true, discountApprove: false, creditOverride: false, priceOverride: false });
+    perms("pos.sync.resolve", "sales.discount.approve", "sales.credit.override", "pos.price.override");
+    expect((await platformRepo.shellData(C))?.can).toMatchObject({ posSyncResolve: true, discountApprove: true, creditOverride: true, priceOverride: true });
   });
 
   it("derives the inventory hints from inventory.* permissions (T003 Task 9)", async () => {

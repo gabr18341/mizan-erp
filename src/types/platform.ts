@@ -88,6 +88,12 @@ export type ShellPermissions = {
   terminals: boolean;
   /** pos.use: the member sets their own offline POS PIN in the settings (fix wave 3 round 1) */
   posUse?: boolean;
+  /** pos.sync.resolve: the POS sync-issue board «مراجعة نقطة البيع» (fix wave 6) */
+  posSyncResolve?: boolean;
+  /** sales.discount.approve / sales.credit.override / pos.price.override: closing a POS review of a discount / credit / typed price */
+  discountApprove?: boolean;
+  creditOverride?: boolean;
+  priceOverride?: boolean;
   /** accounting.accounts.manage */
   accounts: boolean;
   /** accounting.journal.post */
