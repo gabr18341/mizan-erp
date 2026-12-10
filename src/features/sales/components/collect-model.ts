@@ -1,5 +1,5 @@
 import type { ActionResult } from "@/lib/actions/result";
-import { parseAmountInput } from "@/lib/money";
+import { parseAmountInput } from "@/lib/money/parse";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import type { ArAgingItem, CashBoxRef, Currency } from "@/types/sales";
 

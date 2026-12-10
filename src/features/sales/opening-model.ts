@@ -3,7 +3,7 @@
 import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
-import { parseAmountInput } from "@/lib/money";
+import { parseAmountInput } from "@/lib/money/parse";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 
 export type OpeningLine = { amount: string; dueDate: string; reference: string };
