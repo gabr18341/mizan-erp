@@ -70,7 +70,7 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
     const body = {
       companyId, invoiceId: inv.id,
       lines: picked,
-      refund: { method, amount: total, ...(method !== "credit" && box ? { cashAccountId: box } : {}) },
+      refund: { method, amount: total, currency: inv.currency, ...(method !== "credit" && box ? { cashAccountId: box } : {}) },
     };
     busy.current = true;
     const res = await form.submit({ ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });

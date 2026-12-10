@@ -76,7 +76,8 @@ export const returnSchema = z.object({
     /** the split of a line sold from several batches (qty in the line's unit, M-2) */
     batches: z.array(z.object({ batchId: z.uuid(), qty: decimalText(6) })).min(1).max(50).optional(),
   })).min(1).max(500),
-  refund: z.object({ method: z.enum(["cash", "bank", "credit"]), cashAccountId: z.uuid().optional(), amount: decimalText(4) }),
+  // the refund is paid in the invoice's currency: sales_return_post refuses a payment without one (payments/currency_invalid)
+  refund: z.object({ method: z.enum(["cash", "bank", "credit"]), cashAccountId: z.uuid().optional(), amount: decimalText(4), currency: z.enum(["SDG", "USD"]) }),
   notes: z.string().trim().max(400).optional(),
 });
 
