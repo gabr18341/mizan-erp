@@ -68,6 +68,9 @@ export function salesSections(companyId: string, c: ShellPermissions): NavSectio
     ...s("reports", "reports", "chart", c.salesPost || c.reports),
     // the POS sync issues (fix wave 6): rejected device documents and posted sales waiting for a manager (sync_issue_resolve)
     ...s("posReview", "pos-review", "shield", !!c.posSyncResolve),
+    // the POS shifts and their Z / X reports (nav N4b, item 8): pos_shifts is read with pos.use or pos.sync.resolve; in the menu for the
+    // supervisors and for sellers who also post or read reports (a cashier's shell stays the till alone; the till links the page itself)
+    ...s("posShifts", "pos-shifts", "clock", !!c.posSyncResolve || (!!c.posUse && (c.salesPost || c.reports))),
   ];
 }
 

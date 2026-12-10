@@ -140,10 +140,21 @@ describe("the POS review board (fix wave 6)", () => {
   const areas = (on: Partial<ShellPermissions>) => navAreas(shell(on));
   it("is a Sales section for holders of pos.sync.resolve only, even with no other sales right", () => {
     const sales = areas({ posSyncResolve: true }).find((a) => a.id === "sales");
-    expect(sales?.sections.map((s) => s.href)).toEqual(["/c/sales/pos-review"]);
+    // nav N4b: and the POS shifts with their Z reports (pos_shifts is read with pos.sync.resolve)
+    expect(sales?.sections.map((s) => s.href)).toEqual(["/c/sales/pos-review", "/c/sales/pos-shifts"]);
     expect(areas({ salesCreate: true, salesPost: true }).find((a) => a.id === "sales")!.sections.map((s) => s.key)).not.toContain("posReview");
     // no POS review for an approver; since nav round N2 an approver gets their own approval-PIN entry (and nothing else)
     expect(areas({ discountApprove: true }).map((a) => a.id)).toEqual(["home", "approvalPin"]);
+  });
+  it("nav N4b: the POS shifts for supervisors and for sellers who post or read reports, never in a cashier's shell", () => {
+    const keys = (on: Partial<ShellPermissions>) => areas(on).find((a) => a.id === "sales")?.sections.map((s) => s.key) ?? [];
+    expect(keys({ posUse: true, salesCreate: true, salesPost: true })).toContain("posShifts");
+    expect(keys({ posUse: true, reports: true })).toContain("posShifts");
+    expect(keys({ posUse: true })).not.toContain("posShifts");
+    expect(keys({ salesCreate: true, salesPost: true })).not.toContain("posShifts");
+    expect(navTrail(areas({ posSyncResolve: true }), "/c/sales/pos-shifts/s1").map((c) => c.label)).toEqual([
+      "nav.home", "nav.sales", "sales.hub.posShifts", "shell.crumbDetails",
+    ]);
   });
   it("marks itself and trails an issue as its details", () => {
     const a = areas({ posSyncResolve: true });

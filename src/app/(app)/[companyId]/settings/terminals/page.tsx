@@ -3,6 +3,7 @@ import { ReturnBanner } from "@/components/ReturnBanner";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
+import { Button } from "@/components/ui/Button";
 import { QuickButtonsEditor } from "@/features/platform/components/QuickButtonsEditor";
 import { TerminalsList } from "@/features/platform/components/TerminalsList";
 import { platformService } from "@/features/platform/service";
@@ -31,6 +32,10 @@ async function Terminals({ params, searchParams }: { params: Promise<{ companyId
         <Eyebrow>{t("eyebrow")}</Eyebrow>
         <h1 className="mz-h-page">{t("terminals.title")}</h1>
       </div>
+      {/* the shifts of the terminals and their Z reports (nav N4b item 8), for those who read pos_shifts */}
+      {shell.can.posUse || shell.can.posSyncResolve ? (
+        <div><Button icon="clock" href={`/${companyId}/sales/pos-shifts`}>{t("terminals.shifts")}</Button></div>
+      ) : null}
       {/* opened from a «not approved» refusal (review N3 I-3): the way back after approving */}
       <ReturnBanner companyId={companyId} searchParams={searchParams} />
       <TerminalsList companyId={companyId} terminals={terminals} branchNames={branchNames} canUse={shell.can.posUse} />

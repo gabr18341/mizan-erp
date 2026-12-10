@@ -921,7 +921,8 @@
       "thisDevice": "This device",
       "otherDevice": "Runs on its own device «{name}». To move it to another device: revoke it, then register the new device from «Point of sale».",
       "otherDeviceSeen": "Runs on its own device «{name}» (last online {at}). To move it to another device: revoke it, then register the new device from «Point of sale».",
-      "reinstate": "Reinstate the device"
+      "reinstate": "Reinstate the device",
+      "shifts": "Device shifts and Z reports"
     },
     "warehouses": {
       "title": "Warehouses"
@@ -3404,7 +3405,9 @@
       "returns": "Returns",
       "returnsDesc": "Sales returns: open a return, print it or send it on WhatsApp.",
       "receipts": "Receipts",
-      "receiptsDesc": "What you collected from customers: what each receipt settled, print and send."
+      "receiptsDesc": "What you collected from customers: what each receipt settled, print and send.",
+      "posShifts": "POS shifts",
+      "posShiftsDesc": "The devices' shifts and a Z report for each: sales, drawer, over or short."
     },
     "status": {
       "draft": "Draft",
@@ -3738,7 +3741,8 @@
       "from": "From",
       "to": "To",
       "apply": "Show",
-      "failed": "The report could not be loaded."
+      "failed": "The report could not be loaded.",
+      "shifts": "Shift reports (Z)"
     },
     "errors": {
       "payments": {
@@ -4089,7 +4093,8 @@
       },
       "cappedBranch": "Only the first {count} issues are shown.",
       "older": "Older",
-      "newest": "Newest"
+      "newest": "Newest",
+      "shifts": "POS shifts"
     },
     "customers": {
       "title": "Customers",
@@ -4314,6 +4319,70 @@
       },
       "hadSettledLabel": "What this receipt had settled before it was cancelled",
       "settledNone": "This receipt was not set against a specific debt."
+    },
+    "posShifts": {
+      "title": "POS shifts",
+      "intro": "Every shift opened on the POS devices of your branches, newest first. Open a shift to see and print its Z report.",
+      "empty": "No shifts yet. A shift is opened on the till of a device, and shows here with its report.",
+      "openPos": "Open the POS",
+      "openReview": "POS review",
+      "capped": "Only the newest {count} shifts are shown.",
+      "col": {
+        "opened": "Opened",
+        "branch": "Branch",
+        "terminal": "Device",
+        "cashier": "Cashier",
+        "status": "Status",
+        "closed": "Closed",
+        "closedBy": "Closed by",
+        "overShort": "Over / short"
+      },
+      "status": {
+        "open": "Open",
+        "closed": "Closed"
+      },
+      "zTitle": "Shift Z report",
+      "xTitle": "X report (the shift is still open)",
+      "xIntro": "The shift's figures so far; final when it is closed.",
+      "print80": "Print 80 mm",
+      "printA4": "Print A4",
+      "lateHint": "Documents with {amount} in cash arrived after the close and were reversed out of over / short; «Net difference» counts them.",
+      "z": {
+        "item": "Item",
+        "value": "Value",
+        "invoices": "Invoices",
+        "total": "Total sales",
+        "opening": "Opening cash",
+        "cashIn": "Cash in",
+        "cashOut": "Cash out",
+        "refundCash": "Cash refunded from the drawer",
+        "expected": "Expected cash",
+        "counted": "Counted cash",
+        "overShort": "Over or short",
+        "lateCash": "Cash after the close",
+        "netDifference": "Net difference",
+        "cashierIs": "Cashier: {name}",
+        "closedByIs": "Closed by: {name}"
+      },
+      "close": {
+        "title": "Close the shift from here",
+        "hint": "Use this only when the cashier left the shift open and cannot close it on their device. Count the cash in the drawer; the over or short stays on the shift, and you are recorded as the one who closed it. The device learns it at its next contact.",
+        "who": "A shift is closed by its cashier on their device, or by a branch supervisor (who holds POS review) here.",
+        "counted": "Cash counted in the drawer",
+        "button": "Close the shift",
+        "confirm": "This closes the shift under your name now; sales the device has not uploaded yet count after the close. Check the count, then press again.",
+        "confirmButton": "Yes, close the shift",
+        "errors": {
+          "notCashier": "Only the shift's cashier or a branch supervisor closes it.",
+          "noPermission": "You may not close this branch's shifts; a branch supervisor closes them.",
+          "notOpen": "This shift is already closed. Refresh the page.",
+          "counted": "Type the counted cash as a valid amount (2 decimals at most).",
+          "notFound": "The shift was not found.",
+          "periodClosed": "The close date falls in a closed period; the owner reopens it first.",
+          "readOnly": "The subscription is read-only; renew it to close the shift.",
+          "other": "Could not close the shift. Try again."
+        }
+      }
     }
   },
   "posEntry": {

@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Stack } from "@/components/ui/layout";
+import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/text";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { REPORT_TABS, SalesReports } from "@/features/sales/components/SalesReports";
@@ -38,7 +39,8 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const query = `${range.from ? `&from=${range.from}` : ""}${range.to ? `&to=${range.to}` : ""}${branch ? `&branch=${branch}` : ""}`;
   return (
     <Stack gap="lg">
-      <PageHeader title={t("title")} />
+      <PageHeader title={t("title")}
+        actions={shell.can.posUse || shell.can.posSyncResolve ? <Button icon="clock" href={`/${companyId}/sales/pos-shifts`}>{t("shifts")}</Button> : undefined} />
       <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group, ...(branch ? { branch } : {}) }} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
       <SalesReports base={base} active={group} query={query} profitAllowed={profitAllowed}
         summary={summary?.ok ? summary.data : null} profit={profit?.ok ? profit.data : null} />
