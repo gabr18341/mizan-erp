@@ -20,6 +20,7 @@ import type { CustomerErrors } from "./customer-errors";
 /**
  * «أضف عميلاً» from the sale form (nav round N1): name, phone and currency in a small dialog, saved by the same action as the customers
  * screen (customer_upsert); the new customer is handed back to be chosen at once. Credit limit and branches are set later on his page.
+ * The sale form mounts it only while open (lazy-loaded), outside its own <form>: closing it drops what was typed.
  */
 export function CustomerQuickAdd({ companyId, open, onClose, onAdded }: {
   companyId: string; open: boolean; onClose: () => void; onAdded: (c: CustomerRow) => void;
@@ -37,7 +38,6 @@ export function CustomerQuickAdd({ companyId, open, onClose, onAdded }: {
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    e.stopPropagation(); // the dialog sits inside the sale form: its submit is not the sale's
     if (pending) return;
     const fields: Record<string, string> = {};
     if (name.trim() === "") fields.name = tc("field.name");
@@ -58,13 +58,13 @@ export function CustomerQuickAdd({ companyId, open, onClose, onAdded }: {
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title={t("quick.title")} closeLabel={c("cancel")}>
+    <Dialog open={open} onClose={onClose} title={t("quick.title")} closeLabel={c("cancel")} dismissible={!pending}>
       <Form onSubmit={(e) => void submit(e)}>
         <Text variant="meta">{t("quick.hint")}</Text>
         {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
         <TextInput label={t("name")} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="off" error={errors.fields.name} />
         <TextInput label={t("phone")} value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" dir="ltr" autoComplete="off" maxLength={40}
-          hint={check.kind === "other" ? t("phoneOther") : t("phoneHint")} error={errors.fields.phone} />
+          hint={check.value !== null && check.value !== phone.trim() ? t("phoneSaved", { phone: check.value }) : t("phoneHint")} error={errors.fields.phone} />
         <Select label={t("currency")} value={currency} onChange={(e) => setCurrency(e.target.value as Currency)} error={errors.fields.currency}
           options={[{ value: "SDG", label: t("currencySDG") }, { value: "USD", label: t("currencyUSD") }]} />
         <Row>

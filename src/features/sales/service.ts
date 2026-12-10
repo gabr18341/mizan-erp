@@ -168,6 +168,13 @@ export function makeSalesService(repo: SalesRepo) {
     itemProfitability: (companyId: string, range: ReportRange) =>
       repo.itemProfitability(companyId, filters(range)) as Res<unknown> as Res<ItemProfitability>,
     arAging: (companyId: string) => data<ArAging>(repo.arAging(companyId)),
+    /** One customer's aging row (report_ar_aging {customer_id}; review M3: never cut by the 1,000-debtor limit); null = not readable. */
+    customerAging: async (companyId: string, customerId: string): Promise<{ row: ArAging["rows"][number] | null; balance: number } | null> => {
+      const a = await data<ArAging>(repo.arAging(companyId, { customer_id: customerId }));
+      if (!a) return null;
+      const row = a.rows.find((r) => r.customer_id === customerId) ?? null;
+      return { row, balance: row?.balance ?? 0 };
+    },
     statement: (companyId: string, customerId: string, from: string | null, to: string | null) =>
       repo.statement(companyId, customerId, from, to) as Res<unknown> as Res<CustomerStatement>,
 

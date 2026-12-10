@@ -5,7 +5,9 @@ import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import { phoneState, whatsappLink } from "@/lib/whatsapp";
 import { customerErrorsOf } from "../components/customer-errors";
 import { collectHref, customerHref, phoneFix } from "../components/customer-links";
-import { boxesFor, unitPrice } from "../components/sale-model";
+import { boxesFor, creditRefusal, payPartNow, unitPrice } from "../components/sale-model";
+import type { SalePayment } from "../components/sale-model";
+import { salesErrorsOf } from "../components/sales-errors";
 import { checkCustomerPhone, customerChanges, parseCreditLimit, parseTermsDays } from "../customer-model";
 import type { CustomerValues } from "../customer-model";
 import { customerSchema } from "../schemas";
@@ -40,10 +42,32 @@ describe("the customer's phone, as the WhatsApp link builder reads it", () => {
       expect(whatsappLink(p.value, "x")).toBe("https://wa.me/249912345678?text=x");
     }
   });
-  it("keeps an international number with its country code (WhatsApp from Mizan stays Sudanese-only: the form says so)", () => {
+  it("keeps an international number with its country code, and WhatsApp opens it (review I2: wa.me works for every country)", () => {
     expect(checkCustomerPhone("+971 50 123 4567")).toEqual({ kind: "other", value: "+971501234567" });
     expect(checkCustomerPhone("00966501234567")).toEqual({ kind: "other", value: "+966501234567" });
-    expect(phoneState("+971501234567")).toBe("invalid");
+    expect(phoneState("+971501234567")).toBe("ok");
+    expect(whatsappLink("+971501234567", "x")).toBe("https://wa.me/971501234567?text=x");
+  });
+  // review I2: every number the form accepts is one the WhatsApp buttons open — no «صحّح رقم الهاتف» loop
+  it.each([
+    ["+249 0912345678", "+249912345678", "sudan"],
+    ["00249 0912345678", "+249912345678", "sudan"],
+    ["+2490912345678", "+249912345678", "sudan"],
+    ["0912345678", "+249912345678", "sudan"],
+    ["0123456789", "+249123456789", "sudan"],
+    ["912345678", "+249912345678", "sudan"],
+    ["+44 20 7946 0958", "+442079460958", "other"],
+    ["+1 (415) 555-0100", "+14155550100", "other"],
+    ["٠٠٩٧١٥٠١٢٣٤٥٦٧", "+971501234567", "other"],
+  ])("%s is saved as %s (%s) and WhatsApp opens it", (typed, stored, kind) => {
+    const p = checkCustomerPhone(typed);
+    expect(p).toEqual({ kind, value: stored });
+    expect(phoneState(p.value)).toBe("ok");
+    expect(whatsappLink(p.value, "x")).toBe(`https://wa.me/${stored.slice(1)}?text=x`);
+    expect(p.value).toMatch(/^[+0-9][0-9 ()+-]{3,29}$/);
+  });
+  it.each(["+249 0583123456", "+2491234", "+12345", "971501234567", "0583123456", "+97150123456789012"])("%s is refused (not a number WhatsApp can open)", (typed) => {
+    expect(checkCustomerPhone(typed)).toEqual({ kind: "invalid", value: null });
   });
   it("refuses a local number that is not a Sudanese mobile and anything that is not a number; empty is no phone", () => {
     expect(checkCustomerPhone("0583123456").kind).toBe("invalid");
@@ -190,5 +214,37 @@ describe("a dollar customer's sale (A11): priced and paid as the server does it"
     const sdg = salePayload({ companyId: C, requestId: "r", warehouseId: "w", lines: [], payments: [{ method: "cash_usd", amount: "1" }, { method: "cash", amount: "1" }] }) as { currency?: string; payments: { currency: string }[] };
     expect(sdg.currency).toBeUndefined();
     expect(sdg.payments.map((x) => x.currency)).toEqual(["USD", "SDG"]);
+  });
+});
+
+describe("a credit refusal offers only what can help (review I1)", () => {
+  it("collect only when the customer owes or is overdue; 'alone' when this sale by itself is above the limit", () => {
+    expect(creditRefusal({ limit: 100000, balance: 0, overdue: false })).toEqual({ collect: false, alone: true, room: "100000.00" });
+    expect(creditRefusal({ limit: 100000, balance: -500, overdue: false })).toEqual({ collect: false, alone: true, room: "100000.00" });
+    expect(creditRefusal({ limit: 100000, balance: 80000, overdue: false })).toEqual({ collect: true, alone: false, room: "20000.00" });
+    expect(creditRefusal({ limit: 100000, balance: 120000, overdue: false })).toEqual({ collect: true, alone: false, room: "0.00" });
+    expect(creditRefusal({ limit: null, balance: 5000, overdue: true })).toEqual({ collect: true, alone: false, room: null });
+    expect(creditRefusal({ limit: 100, balance: 0, overdue: true }).collect).toBe(true);
+    expect(creditRefusal({ limit: "10.555", balance: "0" }).room).toBe("10.55");
+  });
+  it("the banner says 'this invoice alone' with the room, never 'collect first', when he owes nothing", () => {
+    const ts = tr(ar.sales.errors);
+    const alone = salesErrorsOf(ts, te, fail("CREDIT_LIMIT_EXCEEDED", { limit: 100000, balance: 0, new_amount: 150000, overdue: false })).form ?? "";
+    expect(alone).toContain("هذه الفاتورة وحدها");
+    expect(alone).toContain("100,000");
+    expect(alone).not.toContain("حصّل منه");
+    const owes = salesErrorsOf(ts, te, fail("CREDIT_LIMIT_EXCEEDED", { limit: 100000, balance: 80000, new_amount: 50000, overdue: false })).form ?? "";
+    expect(owes).toContain("حصّل منه");
+  });
+  it("«ادفع الباقي الآن» cuts the credit to the room and lets a cash payment take the rest", () => {
+    const pay = (method: SalePayment["method"], amount: string, auto = false): SalePayment => ({ key: method, method, amount, auto, cashAccountId: "", reference: "", attachmentPath: null });
+    const cash = () => pay("cash", "", true);
+    expect(payPartNow([pay("credit", "", true)], "100000.00", cash).map((p) => [p.method, p.amount, p.auto]))
+      .toEqual([["credit", "100000.00", false], ["cash", "", true]]);
+    // an automatic cash payment already there takes the rest; no second one
+    expect(payPartNow([pay("cash", "", true), pay("credit", "150000")], "40000.00", cash).map((p) => [p.method, p.amount]))
+      .toEqual([["cash", ""], ["credit", "40000.00"]]);
+    // nothing left on the limit: the credit payment goes
+    expect(payPartNow([pay("credit", "", true)], "0.00", cash).map((p) => p.method)).toEqual(["cash"]);
   });
 });

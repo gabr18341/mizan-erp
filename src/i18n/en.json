@@ -1293,7 +1293,9 @@
       "saved": "Cash box saved",
       "deactivate": "Deactivate",
       "activate": "Activate",
-      "empty": "No cash boxes yet"
+      "empty": "No cash boxes yet",
+      "returnHint": "After adding the box, go back to finish what you were doing.",
+      "returnBack": "Go back to where you were"
     },
     "periods": {
       "title": "Fiscal periods",
@@ -3161,9 +3163,21 @@
       "addCustomer": "Add a customer",
       "collectFrom": "Collect from the customer",
       "editCreditLimit": "Edit the credit limit",
-      "creditWho": "Members who may collect take his payment; members who manage customers change his credit limit.",
       "usdInvoice": "A dollar invoice for a dollar customer: prices and amounts in dollars, paid in cash or Bankak into a dollar account, or on credit.",
-      "noBoxForMethod": "This branch has no box or account in this currency for this method — choose another method or credit."
+      "noBoxForMethod": "This branch has no box or account in this currency for this method — choose another method or credit.",
+      "payPartNow": "Pay the rest now",
+      "creditWhoCollect": "Members who may collect take his payment.",
+      "creditWhoLimit": "Members who manage customers (the owner, the accountant or a branch manager) raise his credit limit.",
+      "repriceNow": "Update the item prices",
+      "rateArrived": "A dollar rate is available now — update the marked item prices.",
+      "enterRate": "Enter today's dollar rate",
+      "usdCustomerNoRate": "This is a dollar customer and there is no dollar rate today — his invoice cannot be posted without it.",
+      "rateWho": "Members who manage exchange rates (the owner or the accountant) enter it.",
+      "addUsdBox": "Add a dollar box",
+      "usdCustomerNoBox": "This branch has no dollar box or bank account — selling to this customer in cash or Bankak needs one, or make the payment credit.",
+      "boxWho": "Members who manage the chart of accounts (the owner or the accountant) add it.",
+      "openCustomerBranches": "Open the customer's branches",
+      "branchesWho": "Members who manage customers add the branch to the customer."
     },
     "invoices": {
       "title": "Sales invoices",
@@ -3211,7 +3225,7 @@
       "print": "Print A4",
       "preparing": "Preparing the link…",
       "failed": "The link could not be prepared now — try again shortly.",
-      "badPhone": "The customer's phone is not a valid Sudanese number — fix it in the customer's details and try again.",
+      "badPhone": "The customer's phone number cannot be used for WhatsApp — write it as a Sudanese number or with its country code in the customer's details, then try again.",
       "invoiceText": "Hello {customer_name}, your invoice {number} for {total}. Details: {link}",
       "reminderText": "Hello {customer_name}, a reminder that {total} is due to us. Invoice {number}: {link}",
       "reminderNoLink": "Hello {customer_name}, a reminder that {total} is due to us. Thank you for your business.",
@@ -3284,7 +3298,8 @@
       "empty": "Nobody owes you right now.",
       "total": "Total",
       "credit": "has a credit of {amount}",
-      "agingNote": "The columns count days past the due date."
+      "agingNote": "The columns count days past the due date.",
+      "truncated": "Only the first {count} debtors are shown — the rest are not in this list."
     },
     "statement": {
       "title": "Statement of {name}",
@@ -3479,7 +3494,8 @@
         "notDraft": "The invoice's status changed — refresh the page",
         "postedByOther": "Posted by another user: this draft was posted by someone else as invoice {number} — check it; what is on this page was not recorded.",
         "postedChanged": "Another user changed this draft before it was posted, so invoice {number} was posted with their content — check it.",
-        "draftCancelled": "Another user cancelled this draft. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it."
+        "draftCancelled": "Another user cancelled this draft. What is on the page stays: press «Confirm the sale» to save it as a new draft and post it.",
+        "creditAlone": "This invoice alone is above the customer's credit limit: the limit is {limit} and its credit part {new_amount} — put at most {room} on credit and pay the rest now, raise the limit, or ask for approval"
       },
       "warning": {
         "NEGATIVE_STOCK": "Some items' stock went below zero with this sale — check the stock",
@@ -3710,8 +3726,7 @@
       "more": "Only the first {count} customers are shown — narrow the search to see the rest.",
       "newTitle": "New customer",
       "codeHint": "Leave it empty to get the next code automatically.",
-      "phoneHint": "A Sudanese mobile such as 0912345678, or a number outside Sudan starting with its country code such as +971501234567.",
-      "phoneOther": "The number will be saved, but WhatsApp sending from Mizan works with Sudanese mobile numbers only.",
+      "phoneHint": "A Sudanese number such as 0912345678, or a number outside Sudan with its country code such as +971501234567 — WhatsApp reaches both.",
       "phoneSaved": "It will be saved as {phone}.",
       "address": "Address",
       "currencySDG": "Sudanese pound (SDG)",
@@ -3750,7 +3765,7 @@
         "field": {
           "name": "Write the customer's name (up to 200 characters)",
           "code": "The code has no spaces, up to 30 characters",
-          "phone": "Write a Sudanese mobile (such as 0912345678) or an international number starting with + or 00",
+          "phone": "Write a Sudanese number (such as 0912345678) or an international number with its country code, starting with + or 00",
           "creditLimit": "Write a positive amount with at most 2 decimals (4 for dollars)",
           "paymentTermsDays": "Write a whole number of days from 0 to 3650",
           "priceListId": "The price list was not found — refresh and choose another",
@@ -3761,7 +3776,14 @@
         "title": "New customer",
         "hint": "Name, phone and currency now; credit limit and branches later on the customer's page.",
         "added": "«{name}» was added and chosen for this invoice."
-      }
+      },
+      "branchesNone": "Choose at least one branch, or keep «All branches»",
+      "branchesMine": "All your branches",
+      "newSale": "New invoice for this customer",
+      "stopConfirm": "Yes, stop the customer",
+      "stopWarning": "Stopping the customer blocks sales to him until he is reactivated; his statement stays. Press «Yes, stop the customer» to confirm.",
+      "balancesCut": "Balances were read for the first {count} debtors only, so later ones show «—» here — open a customer's statement to see his balance.",
+      "emptyBranch": "No customers are open to this branch yet. Choose «All branches» at the top to see the others."
     }
   },
   "posEntry": {

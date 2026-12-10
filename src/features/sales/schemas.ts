@@ -127,7 +127,8 @@ export const customerSchema = z.object({
   address: nullableText(500),
   notes: nullableText(1000),
   currency: z.enum(["SDG", "USD"]).optional(),
-  creditLimit: z.string().regex(/^\d{1,16}(\.\d{1,4})?$/).nullable().optional(),
+  // at most 11 integer digits: the limit travels as a JSON number, exact up to 15 significant digits (review M9)
+  creditLimit: z.string().regex(/^\d{1,11}(\.\d{1,4})?$/).nullable().optional(),
   paymentTermsDays: z.number().int().min(0).max(3650).nullable().optional(),
   priceListId: z.uuid().nullable().optional(),
   branchIds: z.array(z.uuid()).max(500).optional(),

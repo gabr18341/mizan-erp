@@ -44,6 +44,7 @@ async function Customers({ params, searchParams }: { params: Promise<{ companyId
       <PageHeader eyebrow={ts("eyebrow")} title={t("title")} intro={t("intro")}
         actions={canManage ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/customers/new`}>{t("add")}</Button> : undefined} />
       <CustomersList companyId={companyId} rows={list.rows} more={list.more} filters={filters} balances={balances} canManage={canManage}
+        balancesCut={aging?.truncated ? aging.rows.length : undefined} branchScoped={!!branchId}
         keep={branchId ? { [BRANCH_PARAM]: branchId } : {}} />
     </Stack>
   );

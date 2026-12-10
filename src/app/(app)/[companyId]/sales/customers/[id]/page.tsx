@@ -30,9 +30,9 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
   const [customer, priceLists] = await Promise.all([salesService.customerDetail(companyId, id), salesService.priceListOptions(companyId)]);
   if (!customer) notFound();
   // «حصّل من العميل» only for a customer who owes (the collect form lists debtors only); unknown balance = offered, the form decides
-  const aging = shell.can.receiptPost && !customer.isCash ? await salesService.arAging(companyId) : null;
-  const owes = aging ? (aging.rows.find((r) => r.customer_id === id)?.balance ?? 0) > 0 : true;
-  const focus = sp.focus === "phone" || sp.focus === "creditLimit" ? sp.focus : null;
+  const aging = shell.can.receiptPost && !customer.isCash ? await salesService.customerAging(companyId, id) : null;
+  const owes = aging ? aging.balance > 0 : true;
+  const focus = sp.focus === "phone" || sp.focus === "creditLimit" || sp.focus === "branches" ? sp.focus : null;
   const here = `/${companyId}/sales/customers/${id}`;
   return (
     <Stack gap="lg">
@@ -44,6 +44,7 @@ async function Customer({ params, searchParams }: { params: Promise<{ companyId:
         links={{
           statement: shell.can.customersView ? `${here}/statement` : undefined,
           collect: shell.can.receiptPost && !customer.isCash && owes ? collectHref(companyId, id, here) : undefined,
+          newSale: shell.can.salesCreate && shell.can.salesPost && customer.isActive && !customer.isCash ? `/${companyId}/sales/new?customer=${id}` : undefined,
         }} />
     </Stack>
   );

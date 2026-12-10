@@ -2,7 +2,7 @@
 import { withReturn } from "@/lib/nav/return-path";
 
 /** The customer's page (edit form); `focus` names the field to put the cursor in, `back` is where saving returns to. */
-export function customerHref(companyId: string, customerId: string, opts: { back?: string | null; focus?: "phone" | "creditLimit" } = {}): string {
+export function customerHref(companyId: string, customerId: string, opts: { back?: string | null; focus?: "phone" | "creditLimit" | "branches" } = {}): string {
   return withReturn(`/${companyId}/sales/customers/${customerId}`, opts.back, opts.focus ? { focus: opts.focus } : {});
 }
 

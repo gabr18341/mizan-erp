@@ -46,8 +46,8 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
   canManage: boolean;
   memberAllBranches: boolean;
   back: string | null;
-  focus: "phone" | "creditLimit" | null;
-  links?: { statement?: string; collect?: string };
+  focus: "phone" | "creditLimit" | "branches" | null;
+  links?: { statement?: string; collect?: string; newSale?: string };
 }) {
   const t = useTranslations("sales.customers");
   const tc = useTranslations("sales.customers.errors");
@@ -73,15 +73,26 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const phoneCheck = checkCustomerPhone(phone);
+  const showBranches = !isCash && branches.length > 1;
+  const shown = ["name", "code", "address", "notes", ...(isCash ? [] : ["phone", "currency", "creditLimit", "paymentTermsDays", "priceListId"]), ...(showBranches ? ["branchIds"] : [])];
   // sent here to fix one field (the invoice's «أضف رقم الهاتف», a credit refusal's «عدّل حد الائتمان»): the cursor starts in it
   const phoneRef = useRef<HTMLInputElement>(null);
   const limitRef = useRef<HTMLInputElement>(null);
+  const branchesRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (focus === "branches") {
+      // the sale's «customer not open to this branch»: the branches card, its first switch focused
+      branchesRef.current?.scrollIntoView({ block: "center" });
+      branchesRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      return;
+    }
     (focus === "phone" ? phoneRef : focus === "creditLimit" ? limitRef : null)?.current?.focus();
   }, [focus]);
+  const [confirmStop, setConfirmStop] = useState(false);
 
   function fail(res: ActionResult<unknown> | undefined, stale: boolean) {
-    setErrors(res ? customerErrorsOf(tc, te, res) : { form: te(stale ? "staleVersion" : "network"), fields: {} });
+    // a refusal of a field this screen does not show is said in the banner, never dropped (review M1)
+    setErrors(res ? customerErrorsOf(tc, te, res, shown) : { form: te(stale ? "staleVersion" : "network"), fields: {} });
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -93,12 +104,14 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
     const days = parseTermsDays(terms);
     if (name.trim() === "") fields.name = tc("field.name");
     if (/\s/.test(code.trim())) fields.code = tc("field.code");
-    if (phoneCheck.kind === "invalid") fields.phone = tc("field.phone");
+    // the cash customer has no phone field: its stored phone never takes part in a save (review M2)
+    if (!isCash && phoneCheck.kind === "invalid") fields.phone = tc("field.phone");
+    if (showBranches && !allBranches && branchIds.length === 0) fields.branchIds = t("branchesNone");
     if (!lim.ok) fields.creditLimit = tc("field.creditLimit");
     if (!days.ok) fields.paymentTermsDays = tc("field.paymentTermsDays");
     if (Object.keys(fields).length > 0) return setErrors({ form: null, fields });
     const after: CustomerValues = {
-      name: name.trim(), code: code.trim(), phone: phoneCheck.value, address: address.trim() || null, currency,
+      name: name.trim(), code: code.trim(), phone: isCash ? before?.phone ?? null : phoneCheck.value, address: address.trim() || null, currency,
       creditLimit: lim.ok ? lim.value : null, paymentTermsDays: days.ok ? days.value : null, priceListId: priceList || null,
       branchIds: allBranches ? [] : branchIds, notes: notes.trim() || null,
     };
@@ -130,6 +143,9 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
 
   async function setActive(active: boolean) {
     if (!customer || pending) return;
+    // stopping asks once more (review M7): the customer can no longer be sold to
+    if (!active && !confirmStop) return setConfirmStop(true);
+    setConfirmStop(false);
     setNotice(null);
     setErrors(NO_ERRORS);
     setPending(true);
@@ -143,7 +159,7 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
     } else fail(res, stale);
   }
 
-  const phoneHint = phoneCheck.kind === "other" ? t("phoneOther") : phoneCheck.kind === "sudan" && phoneCheck.value !== phone.trim() ? t("phoneSaved", { phone: phoneCheck.value }) : t("phoneHint");
+  const phoneHint = phoneCheck.value !== null && phoneCheck.value !== phone.trim() ? t("phoneSaved", { phone: phoneCheck.value }) : t("phoneHint");
   const toggleBranch = (id: string, on: boolean) => setBranchIds((ids) => (on ? [...ids, id] : ids.filter((x) => x !== id)));
 
   return (
@@ -151,6 +167,7 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
       {notice ? <Alert tone="success" action={back && !pending ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : undefined}>{notice}</Alert> : null}
       {errors.form ? <Alert tone="error">{errors.form}</Alert> : null}
       {customer && !customer.isActive ? <Alert tone="warning">{t("inactiveBanner")}</Alert> : null}
+      {confirmStop ? <Alert tone="warning">{t("stopWarning")}</Alert> : null}
       {!canManage ? <Alert tone="info">{t("readOnly")}</Alert> : null}
       {isCash ? <Alert tone="info">{t("cashNote")}</Alert> : null}
       <Card>
@@ -186,17 +203,20 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
           </Fieldset>
         </Card>
       ) : null}
-      {!isCash && branches.length > 1 ? (
+      {showBranches ? (
         <Card>
+          <div ref={branchesRef}>
           <Fieldset disabled={!canManage || pending || scopeLocked}>
             <Heading>{t("branches")}</Heading>
             <Text variant="meta">{t("branchesHint")}</Text>
-            <Checkbox label={t("branchesAll")} checked={allBranches} onChange={(e) => setAllBranches(e.target.checked)} />
+            {/* a member limited to some branches: «all» means all HIS branches for a new customer (decision C of the RPC) */}
+            <Checkbox label={memberAllBranches || customer ? t("branchesAll") : t("branchesMine")} checked={allBranches} onChange={(e) => setAllBranches(e.target.checked)} />
             {!allBranches ? branches.map((b) => (
               <Checkbox key={b.id} label={b.name} checked={branchIds.includes(b.id)} onChange={(e) => toggleBranch(b.id, e.target.checked)} />
             )) : null}
             {errors.fields.branchIds ? <Alert tone="error">{errors.fields.branchIds}</Alert> : null}
           </Fieldset>
+          </div>
         </Card>
       ) : null}
       <Card>
@@ -209,9 +229,10 @@ export function CustomerForm({ companyId, customer, priceLists, branches, canMan
         <Actions>
           {links?.statement ? <Button variant="ghost" icon="book" href={links.statement}>{t("statement")}</Button> : null}
           {links?.collect ? <Button variant="ghost" icon="cash" href={links.collect}>{t("collect")}</Button> : null}
+          {links?.newSale ? <Button variant="ghost" icon="plus" href={links.newSale}>{t("newSale")}</Button> : null}
           {canManage && customer && !isCash ? (
             customer.isActive
-              ? <Button variant="danger" disabled={pending} onClick={() => void setActive(false)}>{t("stop")}</Button>
+              ? <Button variant="danger" disabled={pending} onClick={() => void setActive(false)}>{confirmStop ? t("stopConfirm") : t("stop")}</Button>
               : <Button disabled={pending} onClick={() => void setActive(true)}>{t("reactivate")}</Button>
           ) : null}
           {back ? <Button variant="ghost" href={back}>{c("back")}</Button> : null}

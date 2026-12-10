@@ -19,12 +19,16 @@ export type CustomerFilters = { q: string; status: "active" | "inactive" | "all"
  * balance column exists only when the page read the balances (sales.customers.view, report_ar_aging): a reader without it sees no figure.
  * «أضف عميلاً» in the header and in the empty state for a member who may add; the others are told who can.
  */
-export async function CustomersList({ companyId, rows, more, filters, keep, balances, canManage }: {
+export async function CustomersList({ companyId, rows, more, filters, keep, balances, balancesCut, branchScoped = false, canManage }: {
   companyId: string; rows: CustomerListRow[]; more: boolean; filters: CustomerFilters;
   /** query values kept by the filter form (the shell's branch) */
   keep: Record<string, string>;
   /** what each customer owes in his currency (absent = the reader may not see balances) */
   balances?: Map<string, number>;
+  /** the aging read stopped at this many debtors (report_ar_aging's limit): said, so «—» is not read as "owes nothing" (review M3) */
+  balancesCut?: number;
+  /** the list is filtered to the shell's current branch (its empty state says so, review M4) */
+  branchScoped?: boolean;
   canManage: boolean;
 }) {
   const t = await getTranslations("sales.customers");
@@ -46,8 +50,9 @@ export async function CustomersList({ companyId, rows, more, filters, keep, bala
         </Form>
       </Card>
       {named.length === 0 && !searching ? (
-        <EmptyState action={addButton}>{t("empty")}{canManage ? "" : ` ${t("whoAdds")}`}</EmptyState>
+        <EmptyState action={addButton}>{branchScoped ? t("emptyBranch") : t("empty")}{canManage ? "" : ` ${t("whoAdds")}`}</EmptyState>
       ) : null}
+      {balancesCut ? <Alert tone="info">{t("balancesCut", { count: balancesCut })}</Alert> : null}
       {rows.length === 0 && searching ? <EmptyState>{t("emptySearch")}</EmptyState> : null}
       {rows.length > 0 ? (
         <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `customer-${r.code}` })}

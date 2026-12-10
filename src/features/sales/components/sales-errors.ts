@@ -7,6 +7,7 @@ import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Currency } from "@/types/sales";
 import { money, qty } from "./format";
+import { creditRefusal } from "./sale-model";
 
 export type SalesErrors = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; payments: Record<number, string> };
 export const NO_SALES_ERRORS: SalesErrors = { form: null, fields: {}, lines: {}, payments: {} };
@@ -51,7 +52,12 @@ function codeMessage(ts: ErrorsTranslator, te: ErrorsTranslator, result: Exclude
   switch (result.code) {
     case "CREDIT_LIMIT_EXCEEDED":
       if (d.overdue === true) return ts("code.creditOverdue", salesValues(d, cur));
-      if (d.limit !== null && d.limit !== undefined) return ts("code.creditLimit", salesValues(d, cur));
+      if (d.limit !== null && d.limit !== undefined) {
+        // he owes nothing: this sale alone is above the limit; «collect first» would be a dead end (nav round N1, review I1)
+        const r = creditRefusal(d as { limit: number; balance?: number; overdue?: boolean });
+        if (r.alone) return ts("code.creditAlone", { ...salesValues(d, cur), room: money(r.room ?? "0", cur) });
+        return ts("code.creditLimit", salesValues(d, cur));
+      }
       break;
     case "INSUFFICIENT_STOCK": {
       const name = typeof d.item_id === "string" ? opts.itemName?.(d.item_id) : undefined;

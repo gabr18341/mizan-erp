@@ -29,19 +29,24 @@ import { cancelSaleDraftAction, confirmSaleAction, postSaleDraftAction, saleRefs
 import { ATTACHMENT_TYPES, attachmentProblem } from "../attachment";
 import { money } from "./format";
 import { parseUnits } from "@/lib/money/decimal-text";
-import { SaleApproval } from "./SaleApproval";
 import type { SaleApprovalNeed } from "./SaleApproval";
 import {
-  addLine, applyListPrices, boxesFor, customerListId, isZeroAmount, paymentPlan, rebox, saleFigures, unitPrice,
+  addLine, applyListPrices, boxesFor, creditRefusal, customerListId, isZeroAmount, payPartNow, paymentPlan, rebox, saleFigures, unitPrice,
 } from "./sale-model";
 import type { SaleLine, SalePayment, TaxRef, UsdTender } from "./sale-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
-import { Actions } from "@/components/ui/layout";
-import { CustomerQuickAdd } from "./CustomerQuickAdd";
-import { collectHref, customerHref } from "./customer-links";
+import dynamic from "next/dynamic";
+
 import type { SalesErrors } from "./sales-errors";
 
 const METHODS: PaymentMethod[] = ["cash", "bank", "credit", "cash_usd"];
+// «أضف عميلاً» opens rarely: its dialog is loaded on the first click, not with the form (review M12, bundle margin)
+const CustomerQuickAdd = dynamic(() => import("./CustomerQuickAdd").then((m) => m.CustomerQuickAdd), { ssr: false });
+// the "fix it there" links of a refusal or a missing prerequisite: loaded only when one is shown (same reason)
+// the manager's PIN dialog opens only on a refusal that needs an approval: mounted (and loaded) only then
+const SaleApproval = dynamic(() => import("./SaleApproval").then((m) => m.SaleApproval), { ssr: false });
+const CreditFix = dynamic(() => import("./SaleFixLinks").then((m) => m.CreditFix), { ssr: false });
+const CustomerSetupFix = dynamic(() => import("./SaleFixLinks").then((m) => m.CustomerSetupFix), { ssr: false });
 const sameAmount = (a: string, b: string) => parseUnits(a, 4) === parseUnits(b, 4);
 /** The fields this form marks itself; any other refusal is said in the banner. */
 const SHOWN = ["discount", "customer_id", "warehouse_id", "payments"] as const;
@@ -61,7 +66,7 @@ type Saved = { id: string; number: string | null };
  *   with the token (E4-I1); the server's codes are said on their field, line or payment (E4-I2); warnings go to the invoice page (I3).
  * A second press while the first is in flight is ignored, and the request id makes a retry find the same invoice: one sale, never two.
  */
-export function SaleForm({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft, canManageCustomers = false, canCollect = false }: {
+export function SaleForm({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId }: {
   companyId: string; warehouses: WarehouseRef[]; customers: CustomerRow[]; boxes: CashBoxRef[]; taxes: SaleTax[]; priceLists: SalePriceList[];
   /** the dollar rate in force and the rounding step (null = no rate: the dollar method is not offered) */
   usd: UsdTender | null;
@@ -75,6 +80,12 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   canManageCustomers?: boolean;
   /** sales.receipt.post: «حصّل من العميل» on a credit refusal (nav round N1) */
   canCollect?: boolean;
+  /** rates.manage: «أدخل سعر الدولار اليوم» opens the shell's rate dialog (nav round N1) */
+  canRates?: boolean;
+  /** accounting.accounts.manage: «أضف خزينة دولار» links to the boxes (nav round N1) */
+  canAccounts?: boolean;
+  /** ?customer=<id> from the customer's page («فاتورة جديدة لهذا العميل»): chosen when the form starts without a draft */
+  initialCustomerId?: string | null;
 }) {
   const t = useTranslations("sales.sale");
   const tm = useTranslations("sales.methods");
@@ -92,13 +103,21 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const [added, setAdded] = useState<CustomerRow[]>([]);
   const allCustomers = [...customers, ...added.filter((a) => !customers.some((c) => c.id === a.id))];
   const [quickAdd, setQuickAdd] = useState(false);
-  /** a credit refusal (limit or overdue): the banner offers «حصّل من العميل» / «عدّل حد الائتمان» (nav round N1) */
-  const [creditFix, setCreditFix] = useState(false);
+  /**
+   * a credit refusal: what the banner offers (nav round N1, review I1): «حصّل من العميل» only when he owes or is overdue (creditRefusal),
+   * «عدّل حد الائتمان» for holders, «ادفع الباقي الآن» when this sale alone is above the limit
+   */
+  const [credit, setCredit] = useState<ReturnType<typeof creditRefusal> | null>(null);
+  /** the server's customer_id/branch_not_allowed: «افتح فروع العميل» for holders */
+  const [branchFix, setBranchFix] = useState(false);
+  /** the quick-add's «أُضيف العميل…»: its own line, so a repricing notice does not replace it (review M5) */
+  const [addedNotice, setAddedNotice] = useState<string | null>(null);
   const [needCustomer, setNeedCustomer] = useState(false);
   const startWarehouse = draft && warehouses.some((w) => w.id === draft.warehouseId) ? draft.warehouseId : initialWarehouseId;
   const [warehouseId, setWarehouseId] = useState(warehouses.some((w) => w.id === startWarehouse) ? startWarehouse : warehouses[0]?.id ?? "");
   const branchId = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
   const [customerId, setCustomerId] = useState(draft && allCustomers.some((c) => c.id === draft.customerId) ? draft.customerId
+    : !draft && initialCustomerId && allCustomers.some((c) => c.id === initialCustomerId) ? initialCustomerId
     : allCustomers.find((c) => c.isCash)?.id ?? allCustomers[0]?.id ?? "");
   const customer = allCustomers.find((c) => c.id === customerId);
   /** the invoice's currency is the customer's (decision D of migration 20270112000002) */
@@ -112,6 +131,12 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const [discount, setDiscount] = useState(draft && Number(draft.discount) > 0 ? draft.discount : "");
   const [notes, setNotes] = useState(draft?.notes ?? "");
   const [usd, setUsd] = useState<UsdTender | null>(usdAtLoad);
+  // the rate entered meanwhile (the shell's dialog refreshes the page): the form takes the new rate the server now reads
+  const [usdProp, setUsdProp] = useState(usdAtLoad);
+  if (usdProp?.rate !== usdAtLoad?.rate || usdProp?.step !== usdAtLoad?.step) {
+    setUsdProp(usdAtLoad);
+    setUsd(usdAtLoad);
+  }
   const [taxList, setTaxList] = useState<SaleTax[]>(taxes);
   const pricing = (cur: "SDG" | "USD") => ({ currency: cur, rate: usd?.rate ?? null });
   /** the total the server computed when it differs from the form's (a tax changed while the form was open): the payments cover it (I-3) */
@@ -154,7 +179,8 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   function edited(linesToo = true) {
     setErrors(NO_SALES_ERRORS);
     setProblem(null);
-    setCreditFix(false);
+    setCredit(null);
+    setBranchFix(false);
     setNeedCustomer(false);
     if (linesToo) setServerTotal(null);
   }
@@ -189,7 +215,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     setAdded((a) => [...a.filter((x) => x.id !== c.id), c]);
     setQuickAdd(false);
     chooseCustomer(c.id, list);
-    setNotice(tc("quick.added", { name: c.name }));
+    setAddedNotice(tc("quick.added", { name: c.name }));
   }
 
   /** Every line priced again from `list`. A failure marks every line (submit is blocked) and offers to try again (review I-1). */
@@ -301,7 +327,11 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     }
     const mapped = salesErrorsOf(ts, te, res, { shown: SHOWN, itemName, currency });
     setSentPayments(sent);
-    if (res.code === "CREDIT_LIMIT_EXCEEDED") setCreditFix(true);
+    if (res.code === "CREDIT_LIMIT_EXCEEDED") setCredit(creditRefusal(d as Parameters<typeof creditRefusal>[0]));
+    const fieldErrs = (d.errors ?? []) as { field?: string; code?: string }[];
+    if (fieldErrs.some((x) => x.field === "customer_id" && x.code === "branch_not_allowed")) setBranchFix(true);
+    // the server's «credit needs a named customer» (payments/credit_cash_customer): the same «أضف عميلاً» as the form's own check (M11)
+    if (fieldErrs.some((x) => x.field === "payments" && x.code === "credit_cash_customer")) setNeedCustomer(true);
     if ((res.code === "APPROVAL_REQUIRED" || res.code === "CREDIT_LIMIT_EXCEEDED") && d.context?.type === "sales_invoice") {
       setNeed({ kind: res.code === "CREDIT_LIMIT_EXCEEDED" ? "credit" : "discount", context: d.context, why: mapped.form ?? "" });
     }
@@ -350,7 +380,8 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     if (inFlight.current || repricing) return; // a double click: the first press is already on its way; or prices still being read
     setProblem(null);
     setNeedCustomer(false);
-    setCreditFix(false);
+    setCredit(null);
+    setBranchFix(false);
     setNotice(null);
     setElsewhere(null);
     if (lines.length === 0) return setProblem(t("needLines"));
@@ -453,13 +484,19 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   };
 
   // a credit refusal (limit or overdue): collect from the customer, or raise his limit, and come back to this same draft (principle 2)
-  const back = draftId ? `/${companyId}/sales/new?draft=${draftId}` : null;
-  const creditActions = creditFix && customer && !customer.isCash && (canCollect || canManageCustomers) ? (
-    <Actions>
-      {canCollect ? <Button variant="ghost" icon="cash" href={collectHref(companyId, customer.id, back)}>{t("collectFrom")}</Button> : null}
-      {canManageCustomers ? <Button variant="ghost" icon="user" href={customerHref(companyId, customer.id, { back, focus: "creditLimit" })}>{t("editCreditLimit")}</Button> : null}
-    </Actions>
+  const back = draftId ? `/${companyId}/sales/new?draft=${draftId}` : customer && !customer.isCash ? `/${companyId}/sales/new?customer=${customer.id}` : `/${companyId}/sales/new`;
+  const creditActions = credit && customer && !customer.isCash ? (
+    <CreditFix companyId={companyId} customerId={customer.id} back={back} credit={credit} canCollect={canCollect} canManageCustomers={canManageCustomers}
+      onPayPart={credit.room !== null && payments.some((p) => p.method === "credit") ? () => {
+        const room = credit.room as string;
+        edited(false);
+        setPayments((ps) => payPartNow(ps, room, () => newPayment("cash", true)));
+      } : undefined} />
   ) : undefined;
+  // a dollar customer (review M8): the post needs today's dollar rate even for dollar-priced items, and cash or bank needs a dollar box
+  const usdBoxes = currency === "USD" ? boxes.filter((b) => b.currency === "USD" && (!branchId || b.branchId === branchId)) : [];
+  const usdNoRateNow = currency === "USD" && !usd;
+  const usdNoBox = currency === "USD" && usdBoxes.length === 0;
 
   return (
     <>
@@ -471,10 +508,14 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
       {errors.form ? (
         <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={`/${companyId}/sales/invoices/${elsewhere}`}>{t("openPosted")}</Button> : creditActions}>
-          {errors.form}{creditFix && customer && !canCollect && !canManageCustomers ? ` ${t("creditWho")}` : ""}
+          {errors.form}
         </Alert>
       ) : null}
       {notice ? <Alert tone="info">{notice}</Alert> : null}
+      {addedNotice ? <Alert tone="success">{addedNotice}</Alert> : null}
+      {usd && lines.some((l) => l.priceIssue === "noRate") && !repricing ? (
+        <Alert tone="info" action={<Button type="button" variant="ghost" onClick={() => void reprice(listId)}>{t("repriceNow")}</Button>}>{t("rateArrived")}</Alert>
+      ) : null}
       {repriceFailed ? (
         <Alert tone="error" action={<Button type="button" variant="ghost" disabled={repricing} onClick={() => void reprice(listId)}>{t("repriceRetry")}</Button>}>
           {t("repriceFailed")}
@@ -490,13 +531,22 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
           <Row>
             <Select label={t("warehouse")} value={warehouseId} onChange={(e) => chooseWarehouse(e.target.value)} error={errors.fields.warehouse_id}
               options={warehouses.map((w) => ({ value: w.id, label: `${w.name} (${w.code})` }))} />
-            <Select label={t("customer")} value={customerId} onChange={(e) => void chooseCustomer(e.target.value)} error={errors.fields.customer_id} disabled={repricing}
+            <Select label={t("customer")} value={customerId} onChange={(e) => { setAddedNotice(null); void chooseCustomer(e.target.value); }} error={errors.fields.customer_id} disabled={repricing}
               options={allCustomers.map((c) => ({ value: c.id, label: c.isCash ? t("cashCustomer") : `${c.name} (${c.code})${c.currency === "USD" ? " · USD" : ""}` }))} />
           </Row>
           {canManageCustomers ? (
             <Row><Button type="button" variant="ghost" icon="plus" disabled={repricing || pending} onClick={() => setQuickAdd(true)}>{t("addCustomer")}</Button></Row>
           ) : null}
           {currency === "USD" ? <Text variant="meta" testId="sale-usd-invoice">{t("usdInvoice")}</Text> : null}
+          {customer && (usdNoRateNow || usdNoBox || (branchFix && !customer.isCash)) ? (
+            <Stack>
+              {([usdNoRateNow ? "usdRate" : null, usdNoBox ? "usdBox" : null, branchFix && !customer.isCash ? "branches" : null] as const)
+                .filter((n): n is "usdRate" | "usdBox" | "branches" => n !== null).map((need) => (
+                  <CustomerSetupFix key={need} companyId={companyId} customerId={customer.id} back={back} need={need}
+                    canRates={canRates} canAccounts={canAccounts} canManageCustomers={canManageCustomers} />
+                ))}
+            </Stack>
+          ) : null}
           {repricing ? <Text variant="meta">{t("repricing")}</Text> : null}
           <ItemPicker label={t("addItem")} hint={t("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
             onPick={(o) => pick(search.byId(o.id))} onEnter={(code) => search.enter(code, pick)} loading={search.loading}
@@ -598,12 +648,12 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       </Card>
 
       <Button variant="primary" type="submit" block pending={pending} disabled={repricing} pendingLabel={t("submitting")}>{t("submit")}</Button>
-      {branchId ? (
+      {branchId && need ? (
         <SaleApproval need={need} companyId={companyId} branchId={branchId} onToken={postApproved}
           onClose={() => setNeed(null)} />
       ) : null}
     </Form>
-    {canManageCustomers ? <CustomerQuickAdd companyId={companyId} open={quickAdd} onClose={() => setQuickAdd(false)} onAdded={customerAdded} /> : null}
+    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} /> : null}
     </>
   );
 }

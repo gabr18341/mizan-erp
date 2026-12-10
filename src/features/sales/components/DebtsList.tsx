@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { Actions } from "@/components/ui/layout";
@@ -21,6 +22,8 @@ export async function DebtsList({ companyId, aging, phones, canCollect, canManag
   const rows = aging.rows.filter((r) => r.balance > 0);
   if (rows.length === 0) return <EmptyState>{t("empty")}</EmptyState>;
   return (
+    <>
+    {aging.truncated ? <Alert tone="info">{t("truncated", { count: aging.rows.length })}</Alert> : null}
     <DataTable label={t("title")} rows={rows} rowKey={(r) => r.customer_id} rowAttrs={(r) => ({ "data-testid": `debt-${r.code}` })}
       rowState={(r) => (r.overdue > 0 ? "bad" : undefined)} columns={[
         { key: "customer", header: t("customer"), kind: "name", cell: (r) => <bdi>{r.name}</bdi> },
@@ -39,5 +42,6 @@ export async function DebtsList({ companyId, aging, phones, canCollect, canManag
           </Actions>
         ) },
       ]} />
+    </>
   );
 }

@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { logoutAction } from "@/features/platform/actions";
 import { AudienceProvider } from "@/lib/hooks/useAudience";
 import { useActionMutation } from "@/lib/hooks/useActionMutation";
+import { RATE_DIALOG_EVENT } from "@/lib/nav/rate-dialog";
 import type { ShellData } from "@/types/platform";
 import type { RateInfo } from "@/types/accounting";
 import { RateWidget } from "@/features/accounting/components/RateWidget";
@@ -43,6 +44,14 @@ export function AppShell({
   const router = useRouter();
   const logout = useActionMutation(logoutAction);
   const [rateOpen, setRateOpen] = useState(false);
+  // a screen's «أدخل سعر الدولار اليوم» (nav round N1) opens the shell's own rate dialog
+  const canRates = data.can.rates;
+  useEffect(() => {
+    if (!canRates) return;
+    const open = () => setRateOpen(true);
+    window.addEventListener(RATE_DIALOG_EVENT, open);
+    return () => window.removeEventListener(RATE_DIALOG_EVENT, open);
+  }, [canRates]);
   // The current branch (R42) lives in ?branch= so server pages can read it; no parameter = the same default as before.
   const pathname = usePathname();
   const search = useSearchParams();

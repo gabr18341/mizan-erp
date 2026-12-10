@@ -45,7 +45,8 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
       <SaleForm key={draft?.id ?? "new"} companyId={companyId} warehouses={warehouses} customers={customers} boxes={boxes} taxes={taxes} priceLists={priceLists}
         usd={rate === null ? null : { rate, step }} draft={draft}
         initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel}
-        canManageCustomers={!!shell.can.customersManage} canCollect={shell.can.receiptPost} />
+        canManageCustomers={!!shell.can.customersManage} canCollect={shell.can.receiptPost} canRates={shell.can.rates} canAccounts={shell.can.accounts}
+        initialCustomerId={typeof sp.customer === "string" && /^[0-9a-f-]{36}$/i.test(sp.customer) ? sp.customer : null} />
     </Stack>
   );
 }

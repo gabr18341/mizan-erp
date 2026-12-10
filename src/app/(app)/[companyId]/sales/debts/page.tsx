@@ -8,17 +8,18 @@ import { DebtsList } from "@/features/sales/components/DebtsList";
 import { salesService } from "@/features/sales/service";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 
-export default function DebtsPage({ params }: PageProps<"/[companyId]/sales/debts">) {
+export default function DebtsPage({ params, searchParams }: PageProps<"/[companyId]/sales/debts">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="list" />}>
-      <Debts params={params} />
+      <Debts params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Debts({ params }: { params: Promise<{ companyId: string }> }) {
-  const { companyId } = await params;
+async function Debts({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const [t, shell] = await Promise.all([getTranslations("sales"), getShell(companyId)]);
   if (!shell?.can.customersView) return <NoPermission />;
   const [aging, customers] = await Promise.all([salesService.arAging(companyId), salesService.customers(companyId)]);
@@ -27,7 +28,7 @@ async function Debts({ params }: { params: Promise<{ companyId: string }> }) {
       <PageHeader eyebrow={t("eyebrow")} title={t("debts.title")} intro={`${t("debts.intro")} ${t("debts.agingNote")}`} />
       {aging ? (
         <DebtsList companyId={companyId} aging={aging} phones={new Map(customers.map((c) => [c.id, c]))} canCollect={shell.can.receiptPost}
-          canManageCustomers={!!shell.can.customersManage} back={`/${companyId}/sales/debts`} />
+          canManageCustomers={!!shell.can.customersManage} back={hrefWithBranch(`/${companyId}/sales/debts`, currentBranchId(sp, shell.branches))} />
       ) : <Alert tone="error">{t("reports.failed")}</Alert>}
     </Stack>
   );

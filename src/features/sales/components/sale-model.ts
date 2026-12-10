@@ -297,3 +297,34 @@ export function applyListPrices(lines: SaleLine[], errors: { field?: string; cod
   });
   return { lines: next, changed };
 }
+
+/**
+ * What a credit refusal offers (CREDIT_LIMIT_EXCEEDED {limit, balance, new_amount, overdue}, decision G; nav round N1, review I1):
+ * - collect: «حصّل من العميل» only when he owes something (balance > 0) or is overdue: the collect form lists debtors only, so for a
+ *   customer who owes nothing it would be a dead end;
+ * - alone: this sale's credit by itself is above the limit (he owes nothing and is not overdue): collecting cannot help, only paying
+ *   part now, a higher limit or an approval;
+ * - room: what the limit still allows on credit, limit - max(balance, 0), cut down to the cent, never negative (null = no limit).
+ */
+export function creditRefusal(d: { limit?: number | string | null; balance?: number | string | null; overdue?: boolean | null }): { collect: boolean; alone: boolean; room: string | null } {
+  const bal = parseUnits(String(d.balance ?? 0), EXACT) ?? ZERO;
+  const overdue = d.overdue === true;
+  const collect = bal > ZERO || overdue;
+  if (d.limit === null || d.limit === undefined) return { collect, alone: false, room: null };
+  const lim = parseUnits(String(d.limit), EXACT) ?? ZERO;
+  const left = lim - (bal > ZERO ? bal : ZERO);
+  const room = left > ZERO ? (left / TO_EXACT) : ZERO;
+  return { collect, alone: !collect, room: unitsToFixed(room, 2) };
+}
+
+/**
+ * «ادفع الباقي الآن»: the credit payment is cut to `room` (removed when the limit leaves nothing) and a pound or invoice-currency cash
+ * payment takes the rest (the existing automatic payment, else a new one from `makeCash`). The user checks the amounts and confirms.
+ */
+export function payPartNow(payments: SalePayment[], room: string, makeCash: () => SalePayment): SalePayment[] {
+  const at = payments.findIndex((p) => p.method === "credit");
+  if (at < 0) return payments;
+  const keep = (parseUnits(room, 2) ?? ZERO) > ZERO;
+  const next = payments.flatMap((p, i) => (i !== at ? [p] : keep ? [{ ...p, amount: room, auto: false }] : []));
+  return next.some((p) => p.auto && p.method !== "cash_usd" && p.method !== "credit") ? next : [...next, makeCash()];
+}
