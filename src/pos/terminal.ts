@@ -118,13 +118,16 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
    * read-only subscription: only a WRITE answered ok (a sync request, possibly the empty probe) lifts SUBSCRIPTION_READ_ONLY. A run that
    * sent nothing, or failed, lifts nothing.
    */
-  async function unblock(via: "read" | "write") {
+  async function unblock(via: "read" | "write" | "bootstrap") {
     const b = await getBlocked(db);
     if (!b) return;
-    if (via === "read" && b.code === "SUBSCRIPTION_READ_ONLY") return;
+    if (via !== "write" && b.code === "SUBSCRIPTION_READ_ONLY") return;
     await clearBlocked(db);
     set({ blocked: undefined });
     changed();
+    // the block had wiped the members and the customers (WIPE_CODES): a delta brings back only what changed since, so the customers
+    // would stay empty until the next weekly bootstrap; load everything again now (fix wave 6 round 1, w3 re-review new minor 1)
+    if (via !== "bootstrap" && WIPE_CODES.has(b.code)) await bootstrap();
   }
 
   /** after an upload that could not tell why it failed: is the session still there? (an expired one is sent to /login by the proxy) */
@@ -148,7 +151,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     await saveBootstrap(db, data, now().toISOString());
     await setMeta(db, "me", data.me ?? null);
     await adoptServerShift(db, data.open_shift);
-    await unblock("read");
+    await unblock("bootstrap");
     changed();
     return true;
   }
@@ -183,13 +186,19 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       const out = await worker.run();
       set({ stopped: out.stopped });
       // a stale action or a refused request may be an ended session the proxy redirected to /login: then say "sign in again"
+      // a block raised by THIS run stands until a later positive answer: an earlier request of the same run answered ok must not lift
+      // it (fix wave 6 round 1, w3 re-review new minor 2)
+      let raised = false;
       if ((out.stale || out.stuck === "TRANSPORT" || out.stuck === "ENVELOPE") && (await sessionGone())) {
         await block("NOT_AUTHENTICATED");
+        raised = true;
       } else if (out.stale) {
         set({ updateReady: true });
       }
       if (out.stopped && BLOCK_CODES.has(out.stopped)) await block(out.stopped);
-      else if (out.contacted) await unblock("write");
+      else if (raised) {
+        // nothing lifts it in this run
+      } else if (out.contacted) await unblock("write");
       else if (status.blocked && !out.busy && !out.offline && !out.stale && !out.stuck && !out.stopped) {
         // blocked with nothing to upload: an empty request asks the server whether the condition is gone (a positive answer only)
         try {

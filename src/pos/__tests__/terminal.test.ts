@@ -114,6 +114,60 @@ describe("terminal: a blocked device (E3-I10, round 1 I-1)", () => {
   });
 });
 
+describe("terminal: blocks after the wave-3 re-review (fix wave 6 round 1, new minors 1 and 2)", () => {
+  it("lifting a block that wiped the device loads everything again: the customers are back at once, not after the weekly bootstrap", async () => {
+    let deltaAnswer: ActionResult<unknown> = { ok: false, code: "TERMINAL_NOT_ACTIVE" };
+    const fetchJson = vi.fn(routes(() => deltaAnswer));
+    const t = terminal(async () => ({ ok: false, code: "TERMINAL_NOT_ACTIVE" }), fetchJson);
+    await saveBootstrap(t.db, bootstrap(), NOW().toISOString()); // fresh cache: start() asks for a delta
+    await t.start();
+    await vi.waitFor(() => expect(t.status().blocked).toBe("TERMINAL_NOT_ACTIVE"));
+    expect(await t.db.customers.count()).toBe(0);
+    expect(await t.db.users.count()).toBe(0);
+    // reinstated: the delta answers ok but carries no unchanged customer
+    deltaAnswer = ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z" });
+    const before = fetchJson.mock.calls.filter((c) => c[0].startsWith("/api/pos/bootstrap")).length;
+    await t.refresh();
+    expect(t.status().blocked).toBeUndefined();
+    expect(fetchJson.mock.calls.filter((c) => c[0].startsWith("/api/pos/bootstrap")).length).toBe(before + 1);
+    expect(await t.db.customers.count()).toBe(bootstrap().customers.length);
+    expect(bootstrap().customers.length).toBeGreaterThan(0);
+    t.stop();
+  });
+
+  it("a block without a wipe is lifted by the delta alone (no extra bootstrap)", async () => {
+    let deltaAnswer: ActionResult<unknown> = { ok: false, code: "INSUFFICIENT_PERMISSION" };
+    const fetchJson = vi.fn(routes(() => deltaAnswer));
+    const t = terminal(async () => ({ ok: false, code: "INSUFFICIENT_PERMISSION" }), fetchJson);
+    await saveBootstrap(t.db, bootstrap(), NOW().toISOString());
+    await t.start();
+    await vi.waitFor(() => expect(t.status().blocked).toBe("INSUFFICIENT_PERMISSION"));
+    deltaAnswer = ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z" });
+    await t.refresh();
+    expect(t.status().blocked).toBeUndefined();
+    expect(fetchJson.mock.calls.some((c) => c[0].startsWith("/api/pos/bootstrap"))).toBe(false);
+    t.stop();
+  });
+
+  it("one run: a request answered ok, then the session ends: the NOT_AUTHENTICATED block stands (the earlier success does not lift it)", async () => {
+    let calls = 0;
+    const send = vi.fn(async (b: SyncBatch): Promise<ActionResult<SyncResponse>> => {
+      calls += 1;
+      if (calls === 1) return posted(b); // the shift open (it ends its request)
+      throw new Error("Failed to find Server Action \"abc\". This request might be from an older or newer deployment.");
+    });
+    const t = terminal(send, routes(() => ok({}), () => ({ ok: false, code: "NOT_AUTHENTICATED" })));
+    await t.start();
+    await sellOne(t);
+    t.afterSave();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(t.status().blocked).toBe("NOT_AUTHENTICATED");
+    expect(await getBlocked(t.db)).toMatchObject({ code: "NOT_AUTHENTICATED" });
+    t.stop();
+  });
+});
+
 describe("terminal: after a deploy, and an ended session (item 9, round 1 m5)", () => {
   const staleSend: Send = async () => {
     throw new Error("Failed to find Server Action \"abc\". This request might be from an older or newer deployment.");
