@@ -1,31 +1,26 @@
 // The customer form's pure rules (nav round N1): the phone as the WhatsApp link builder reads it, the limit and terms as the RPC takes
 // them, and the change set an edit sends (customer_upsert changes only the keys present; a json null clears a field). Client and server.
 import { parseAmountInput } from "@/lib/money/parse";
-import { normalizeSudanPhone } from "@/lib/whatsapp";
+import { normalizePhone } from "@/lib/whatsapp";
 import type { Currency } from "@/types/sales";
 
 /**
- * A phone as typed, checked and put in the one form the app stores:
- * - sudan: a Sudanese mobile (what wa.me needs, src/lib/whatsapp.ts) stored as +249XXXXXXXXX: the WhatsApp buttons work;
- * - other: an international (or Sudanese landline) number written with its country code (+ or 00), stored as +<digits>: saved, but the
- *   WhatsApp buttons only open Sudanese mobile numbers, so the form says so;
- * - invalid: anything else (a local number that is not a Sudanese mobile, letters); empty: no phone.
+ * A phone as typed, checked and put in the one form the app stores, +<country code><number> (E.164), which the WhatsApp link builder
+ * (src/lib/whatsapp.ts normalizePhone) opens for every country (nav round N1, review I2):
+ * - sudan: a Sudanese number in any local or international form (0912345678, 912345678, +249 91…, 00249…, +249 0912345678), stored
+ *   as +249XXXXXXXXX;
+ * - other: an international number written with its country code (+ or 00), 8–15 digits, stored as +<digits>;
+ * - invalid: anything else (a local number that is not Sudanese has no country; letters); empty: no phone.
  * Arabic-Indic digits and the usual separators (spaces, dashes, dots, brackets) are accepted.
  */
 export type PhoneCheck = { kind: "empty" | "invalid"; value: null } | { kind: "sudan" | "other"; value: string };
 
-const SEPARATORS = /[\s ‎‏؜\-().]/g;
-
 export function checkCustomerPhone(input: string | null | undefined): PhoneCheck {
   const raw = (input ?? "").trim();
   if (raw === "") return { kind: "empty", value: null };
-  const sudan = normalizeSudanPhone(raw);
-  if (sudan) return { kind: "sudan", value: `+${sudan}` };
-  const latin = raw.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0)).replace(SEPARATORS, "");
-  const digits = latin.startsWith("+") ? latin.slice(1) : latin.startsWith("00") ? latin.slice(2) : null;
-  // E.164: a country code and at most 15 digits in all; at least 8 for a real number
-  if (digits !== null && /^[1-9]\d{7,14}$/.test(digits)) return { kind: "other", value: `+${digits}` };
-  return { kind: "invalid", value: null };
+  const n = normalizePhone(raw);
+  if (!n) return { kind: "invalid", value: null };
+  return { kind: n.startsWith("249") ? "sudan" : "other", value: `+${n}` };
 }
 
 /** A credit limit as typed: "" = no limit (null); else a decimal >= 0 with at most 2 decimals (SDG) or 4 (USD), as the RPC accepts. */
@@ -34,7 +29,8 @@ export function parseCreditLimit(text: string, currency: Currency): { ok: true; 
   const v = parseAmountInput(text);
   if (v === null || v.startsWith("-")) return { ok: false };
   const decimals = v.split(".")[1]?.length ?? 0;
-  if (decimals > (currency === "USD" ? 4 : 2) || Number(v) >= 1e16) return { ok: false };
+  // below 10^11: the RPC payload carries it as a JSON number, exact to 15 significant digits (review M9)
+  if (decimals > (currency === "USD" ? 4 : 2) || (v.split(".")[0].replace(/^0+/, "").length > 11)) return { ok: false };
   return { ok: true, value: v };
 }
 

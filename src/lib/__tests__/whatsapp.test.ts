@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeSudanPhone, renderTemplate, whatsappLink } from "../whatsapp";
+import { normalizePhone, normalizeSudanPhone, phoneState, renderTemplate, whatsappLink } from "../whatsapp";
 
 describe("normalizeSudanPhone: a Sudanese mobile number in the international form wa.me needs (249 + 9 digits)", () => {
   it.each([
@@ -74,5 +74,39 @@ describe("phoneState (E4-I8: decide before creating a link)", () => {
     expect(phoneState("  ")).toBe("missing");
     expect(phoneState("12345")).toBe("invalid");
     expect(phoneState("0912345678")).toBe("ok");
+  });
+});
+
+describe("normalizePhone (nav round N1, review I2): every number wa.me can open", () => {
+  it.each([
+    ["0912345678", "249912345678"],
+    ["+249 0912345678", "249912345678"], // the trunk 0 kept after the country code
+    ["00249 091 234 5678", "249912345678"],
+    ["+249912345678", "249912345678"],
+    ["+971 50 123 4567", "971501234567"],
+    ["00966501234567", "966501234567"],
+    ["+1 415 555 0100", "14155550100"],
+    ["+20 10 1234 5678", "201012345678"],
+  ])("%s -> %s", (input, out) => {
+    expect(normalizePhone(input)).toBe(out);
+    expect(phoneState(input)).toBe("ok");
+    expect(whatsappLink(input, "hi")).toBe(`https://wa.me/${out}?text=hi`);
+  });
+  it.each([
+    "971501234567", // no + or 00: no country
+    "+249 0583123456", // a Sudanese code that is not a mobile is never passed on as international
+    "+2491234",
+    "+0583123456", // a country code never starts with 0 (and +0 9… stays the old Sudanese leniency)
+    "+1234567", // 7 digits: too short
+    "+1234567890123456", // 16 digits: too long
+    "12345",
+  ])("%j -> null", (input) => {
+    expect(normalizePhone(input)).toBeNull();
+    expect(phoneState(input)).toBe("invalid");
+    expect(whatsappLink(input, "hi")).toBeNull();
+  });
+  it("normalizeSudanPhone takes +249 0… but not the bare 13-digit 2490… (no prefix, no country)", () => {
+    expect(normalizeSudanPhone("+2490912345678")).toBe("249912345678");
+    expect(normalizeSudanPhone("2490912345678")).toBeNull();
   });
 });
