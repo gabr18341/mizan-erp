@@ -21,7 +21,7 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
   const shell = await getShell(companyId);
   if (!shell?.can.salesCreate && !shell?.can.salesPost && !shell?.can.customersView) return <NoPermission />;
-  const inv = await salesService.invoice(companyId, id);
+  const [inv, templates] = await Promise.all([salesService.invoice(companyId, id), salesService.whatsappTemplates(companyId)]);
   if (!inv) notFound();
   const warnings = typeof sp.warn === "string" ? sp.warn.split(".").filter((c) => /^[A-Z_]{3,40}$/.test(c)).slice(0, 10) : [];
   // a till sale waiting for a manager: a link to its open review (fix wave 6; read only by holders of pos.sync.resolve)
@@ -29,7 +29,7 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   // the WhatsApp hint's «أضف رقم الهاتف» opens the customer's phone and comes back here (nav round N1)
   const here = hrefWithBranch(`/${companyId}/sales/invoices/${id}`, currentBranchId(sp, shell.branches));
   const canOpenCustomer = shell.can.customersView || !!shell.can.customersManage;
-  return <InvoiceView companyId={companyId} inv={inv} saved={sp.saved === "1"} warnings={warnings} canReturn={shell.can.returnPost}
+  return <InvoiceView template={templates.invoice} companyId={companyId} inv={inv} saved={sp.saved === "1"} warnings={warnings} canReturn={shell.can.returnPost}
     reviewHref={reviewId ? `/${companyId}/sales/pos-review/${reviewId}` : undefined}
     phoneFix={phoneFix(companyId, { id: inv.customerId, isCash: inv.customerIsCash }, !!shell.can.customersManage, here)}
     customerHref={canOpenCustomer && !inv.customerIsCash ? customerHref(companyId, inv.customerId, { back: here }) : undefined} />;

@@ -16,7 +16,7 @@ import type { PhoneFix } from "./customer-links";
  * «تذكير واتساب» of one debtor: a ready message with what he owes and the link of his oldest open invoice (PRD 04 §7). Disabled, with the
  * reason, when the customer has no usable phone; the WhatsApp window opens inside the click and gets its address when the link is ready.
  */
-export function RemindButton({ companyId, customerId, name, phone, total, phoneFix }: { companyId: string; customerId: string; name: string; phone: string | null; total: string; /** how the user fixes a missing or wrong phone (nav round N1) */ phoneFix?: PhoneFix }) {
+export function RemindButton({ companyId, customerId, name, phone, total, phoneFix, template }: { companyId: string; customerId: string; name: string; phone: string | null; total: string; /** the company's own text (whatsapp_template.reminder, nav round N4); used when there is a link to send */ template?: string | null; /** how the user fixes a missing or wrong phone (nav round N1) */ phoneFix?: PhoneFix }) {
   const t = useTranslations("sales.share");
   const te = useTranslations("errors");
   const td = useTranslations("sales.debts");
@@ -37,7 +37,7 @@ export function RemindButton({ companyId, customerId, name, phone, total, phoneF
       if (!res?.ok) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
       const vars = { customer_name: name, total, number: res.data.number ?? "" };
       const text = res.data.token
-        ? renderTemplate(t("reminderText"), { ...vars, link: `${window.location.origin}/share/${res.data.token}` })
+        ? renderTemplate(template || t("reminderText"), { ...vars, link: `${window.location.origin}/share/${res.data.token}` })
         : renderTemplate(t("reminderNoLink"), vars);
       const wa = whatsappLink(phone, text);
       if (!wa) { win.close(); return setError(t("badPhone")); }

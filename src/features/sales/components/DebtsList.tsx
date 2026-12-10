@@ -13,8 +13,8 @@ import { collectHref, phoneFix } from "./customer-links";
 export const AGING_BUCKETS = ["not_due", "d0_30", "d31_60", "d61_90", "d90_plus"] as const;
 
 /** «الديون» for the shop owner (PRD 04 §7): who owes, how much, since when, and a WhatsApp reminder for each. */
-export async function DebtsList({ companyId, aging, phones, canCollect, canManageCustomers = false, back = null }: {
-  companyId: string; aging: ArAging; phones: Map<string, CustomerRow>; canCollect: boolean;
+export async function DebtsList({ companyId, aging, phones, canCollect, canManageCustomers = false, back = null, reminderTemplate }: {
+  companyId: string; aging: ArAging; phones: Map<string, CustomerRow>; canCollect: boolean; reminderTemplate?: string | null;
   /** sales.customers.manage: a missing phone links to the customer's phone field, back to `back` (nav round N1) */
   canManageCustomers?: boolean; back?: string | null;
 }) {
@@ -35,7 +35,7 @@ export async function DebtsList({ companyId, aging, phones, canCollect, canManag
         { key: "overdue", header: t("overdue"), kind: "num", cell: (r) => (r.overdue > 0 ? <bdi dir="ltr">{money(r.overdue, r.currency)}</bdi> : "—") },
         { key: "actions", header: t("remind"), kind: "actions", cell: (r) => (
           <Actions>
-            <RemindButton companyId={companyId} customerId={r.customer_id} name={r.name} phone={phones.get(r.customer_id)?.phone ?? null} total={money(r.balance, r.currency)}
+            <RemindButton template={reminderTemplate} companyId={companyId} customerId={r.customer_id} name={r.name} phone={phones.get(r.customer_id)?.phone ?? null} total={money(r.balance, r.currency)}
               phoneFix={phoneFix(companyId, { id: r.customer_id, isCash: phones.get(r.customer_id)?.isCash ?? false }, canManageCustomers, back)} />
             <Button variant="ghost" href={`/${companyId}/sales/customers/${r.customer_id}/statement`}>{t("statement")}</Button>
             {canCollect ? <Button variant="ghost" href={collectHref(companyId, r.customer_id, back)}>{t("collect")}</Button> : null}

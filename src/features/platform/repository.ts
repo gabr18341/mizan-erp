@@ -82,6 +82,15 @@ export const platformRepo = {
       db.rpc("company_update_settings", { p_company_id: companyId, p_settings: settings }),
     ),
 
+  /** The settings the company settings page edits (companies.settings; nav round N4 item 5), as stored. */
+  async companySettings(companyId: string): Promise<{ whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown }> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("companies").select("settings").eq("id", companyId).maybeSingle();
+    if (error) readFailed("company settings", error);
+    const st = (data?.settings ?? {}) as Record<string, unknown>;
+    return { whatsappTemplate: st.whatsapp_template ?? null, scaleBarcode: st.scale_barcode ?? null, receipt: st.receipt ?? null };
+  },
+
   branchUpsert: (companyId: string, branch: Json) =>
     call((db) => db.rpc("branch_upsert", { p_company_id: companyId, p_branch: branch })),
 

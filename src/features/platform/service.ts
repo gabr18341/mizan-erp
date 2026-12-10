@@ -21,6 +21,7 @@ import type {
   ClearPosPinInput,
   SuspendMemberInput,
   UpdateMemberInput,
+  CompanySettingsInput,
   UpsertBranchInput,
   UpsertWarehouseInput,
 } from "./schemas";
@@ -61,6 +62,8 @@ export function makePlatformService(repo: PlatformRepo) {
     /** The document behind a public share link (TRD 08 §4): pass-through, the token alone decides (no session is used). */
     publicDocument: (token: string) => repo.publicDocumentView(token),
     listBranches: (companyId: string) => repo.listBranches(companyId),
+    companySettings: (companyId: string) => repo.companySettings(companyId),
+    updateCompanySettings: (i: CompanySettingsInput): Res => repo.companyUpdateSettings(i.companyId, i.settings as Json),
     listWarehouses: (companyId: string) => repo.listWarehouses(companyId),
     listMembers: (companyId: string) => repo.listMembers(companyId),
     listTerminals: (companyId: string) => repo.listTerminals(companyId),

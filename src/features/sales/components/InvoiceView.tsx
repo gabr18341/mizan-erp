@@ -16,8 +16,10 @@ import { Link } from "@/components/ui/Link";
 import type { PhoneFix } from "./customer-links";
 
 /** One sales invoice after «اعتمد البيع»: figures, items, payments, and the WhatsApp / print / return actions. */
-export async function InvoiceView({ companyId, inv, saved, warnings = [], canReturn, reviewHref, phoneFix, customerHref }: {
+export async function InvoiceView({ companyId, inv, saved, warnings = [], canReturn, reviewHref, phoneFix, customerHref, template }: {
   companyId: string; inv: InvoiceDetail; saved: boolean;
+  /** the company's own WhatsApp text (whatsapp_template.invoice, nav round N4) */
+  template?: string | null;
   /** the codes of the post's warnings (NEGATIVE_STOCK, PRICE_RATE_CHANGED…), carried from the form in the address (E4-I3) */
   warnings?: string[];
   canReturn: boolean;
@@ -68,7 +70,7 @@ export async function InvoiceView({ companyId, inv, saved, warnings = [], canRet
       </Stack>
       {inv.status === "posted" && inv.number ? (
         <Card>
-          <ShareActions companyId={companyId} docType="sales_invoice" docId={inv.id} phone={inv.customerPhone}
+          <ShareActions template={template} companyId={companyId} docType="sales_invoice" docId={inv.id} phone={inv.customerPhone}
             vars={{ customer_name: inv.customerName, number: inv.number, total: money(inv.total, cur) }} phoneFix={phoneFix} />
         </Card>
       ) : null}

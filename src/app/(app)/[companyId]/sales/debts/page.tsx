@@ -22,12 +22,12 @@ async function Debts({ params, searchParams }: { params: Promise<{ companyId: st
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const [t, shell] = await Promise.all([getTranslations("sales"), getShell(companyId)]);
   if (!shell?.can.customersView) return <NoPermission />;
-  const [aging, customers] = await Promise.all([salesService.arAging(companyId), salesService.customers(companyId)]);
+  const [aging, customers, templates] = await Promise.all([salesService.arAging(companyId), salesService.customers(companyId), salesService.whatsappTemplates(companyId)]);
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("debts.title")} intro={`${t("debts.intro")} ${t("debts.agingNote")}`} />
       {aging ? (
-        <DebtsList companyId={companyId} aging={aging} phones={new Map(customers.map((c) => [c.id, c]))} canCollect={shell.can.receiptPost}
+        <DebtsList reminderTemplate={templates.reminder} companyId={companyId} aging={aging} phones={new Map(customers.map((c) => [c.id, c]))} canCollect={shell.can.receiptPost}
           canManageCustomers={!!shell.can.customersManage} back={hrefWithBranch(`/${companyId}/sales/debts`, currentBranchId(sp, shell.branches))} />
       ) : <Alert tone="error">{t("reports.failed")}</Alert>}
     </Stack>

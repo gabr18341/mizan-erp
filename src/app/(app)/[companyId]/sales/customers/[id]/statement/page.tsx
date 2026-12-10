@@ -32,7 +32,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   const [t, te, shell] = await Promise.all([getTranslations("sales.statement"), getTranslations("errors"), getShell(companyId)]);
   if (!shell?.can.customersView) return <NoPermission />;
   const [from, to] = [pick(sp.from), pick(sp.to)];
-  const [customer, res] = await Promise.all([salesService.customer(companyId, id), salesService.statement(companyId, id, from, to)]);
+  const [customer, res, templates] = await Promise.all([salesService.customer(companyId, id), salesService.statement(companyId, id, from, to), salesService.whatsappTemplates(companyId)]);
   if (!customer) notFound();
   return (
     <Stack gap="lg">
@@ -41,7 +41,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
         labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
       {res.ok ? (
         <>
-          <StatementSend phone={customer.phone} name={customer.name} total={money(String(res.data.closing_balance), customer.currency)} date={res.data.to}
+          <StatementSend template={templates.statement} phone={customer.phone} name={customer.name} total={money(String(res.data.closing_balance), customer.currency)} date={res.data.to}
             phoneFix={phoneFix(companyId, customer, !!shell.can.customersManage, withReturn(`/${companyId}/sales/customers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }))} />
           <StatementView st={res.data} />
         </>

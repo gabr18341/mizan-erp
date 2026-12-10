@@ -24,6 +24,7 @@ import {
   clearPosPinSchema,
   suspendMemberSchema,
   updateMemberSchema,
+  companySettingsSchema,
   upsertBranchSchema,
   upsertWarehouseSchema,
 } from "./schemas";
@@ -128,4 +129,9 @@ export async function findTerminalAction(input: z.input<typeof findTerminalSchem
   if (!parsed.success) return validationFailed(parsed.error);
   if (!(await platformService.currentUserId())) return fail("NOT_AUTHENTICATED");
   return platformService.findTerminal(parsed.data);
+}
+
+/** A section of the company settings page (company_update_settings; the owner: settings.manage is checked by the RPC). */
+export async function updateCompanySettingsAction(input: z.input<typeof companySettingsSchema>) {
+  return run(companySettingsSchema, input, platformService.updateCompanySettings);
 }

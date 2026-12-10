@@ -9,14 +9,14 @@ import { PhoneHint } from "./PhoneHint";
 import type { PhoneFix } from "./customer-links";
 
 /** Sends the customer his balance as of the statement's end date (a statement has no public page yet: the text carries the figure). */
-export function StatementSend({ phone, name, total, date, phoneFix }: { phone: string | null; name: string; total: string; date: string; /** how the user fixes a missing or wrong phone (nav round N1) */ phoneFix?: PhoneFix }) {
+export function StatementSend({ phone, name, total, date, phoneFix, template }: { phone: string | null; name: string; total: string; date: string; /** the company's own text (whatsapp_template.statement, nav round N4) */ template?: string | null; /** how the user fixes a missing or wrong phone (nav round N1) */ phoneFix?: PhoneFix }) {
   const t = useTranslations("sales.share");
   const ts = useTranslations("sales.statement");
   const [error, setError] = useState<string | null>(null);
   const state = phoneState(phone);
   function send() {
     if (state !== "ok") return;
-    const wa = whatsappLink(phone, renderTemplate(t("statementText"), { customer_name: name, total }).replace("{date}", date));
+    const wa = whatsappLink(phone, renderTemplate(template || t("statementText"), { customer_name: name, total }).replace("{date}", date));
     if (!wa) return setError(t("badPhone"));
     setError(null);
     window.open(wa, "_blank", "noopener");

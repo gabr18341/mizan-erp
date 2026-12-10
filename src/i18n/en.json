@@ -1058,6 +1058,74 @@
       "ownDeviceOnly": "Set your approval PIN only on your own device, and never leave your account signed in on a shared device: a new PIN replaces the old one without asking for the current one.",
       "current": "Current PIN",
       "currentHint": "Leave it empty if you have no PIN yet."
+    },
+    "companyDesc": "WhatsApp texts, scale labels and the receipt",
+    "company": {
+      "title": "Company settings",
+      "intro": "What you send your customers on WhatsApp, how scale labels are read, and the POS receipt.",
+      "ownerOnly": "You can view these settings — the company owner changes them.",
+      "saved": "Saved.",
+      "sample": {
+        "customer": "Ahmed Mohamed",
+        "total": "SDG 15,000",
+        "date": "2027-01-31"
+      },
+      "errors": {
+        "tooLong": "The text is too long — shorten it.",
+        "control": "The text has a hidden control or direction character — remove it (it may come from pasting).",
+        "placeholder": "The placeholder {bad} is not allowed here — use only the ones listed.",
+        "invalid": "Not a valid value — check it."
+      },
+      "templates": {
+        "title": "WhatsApp messages",
+        "intro": "The text ready to send when you share a document with a customer. Write your own, or leave it empty for Mizan's.",
+        "kinds": {
+          "invoice": "Invoice",
+          "sales_return": "Return",
+          "customer_receipt": "Receipt",
+          "statement": "Statement",
+          "reminder": "Debt reminder"
+        },
+        "placeholders": "Allowed placeholders: {list}",
+        "preview": "The customer reads: {text}",
+        "emptyMeans": "An empty text means Mizan's text shown in the box.",
+        "save": "Save the messages"
+      },
+      "scale": {
+        "title": "Scale labels",
+        "intro": "The scale prints a 13-digit barcode: a prefix, the item code, then the weight or the price. Set its format here so the till reads it.",
+        "defaults": "Not set yet: the defaults shown are used.",
+        "prefixes": "Prefixes",
+        "prefixesHint": "Two digits each, separated by spaces (such as 20 21), up to 10.",
+        "itemCodeLength": "Digits of the item code (1–9)",
+        "valueKind": "The label carries",
+        "weight": "The weight",
+        "price": "The price",
+        "decimals": "Decimals",
+        "decimalsHint": "Leave blank: 3 for weight (kilograms), 2 for price.",
+        "test": "Test a label",
+        "testHint": "Paste the digits of a printed label to see how this format reads it.",
+        "testFormat": "Fix the fields above first.",
+        "testNo": "This is not a scale label of this format (the prefix, check digit or length does not match).",
+        "testWeight": "Item code {code}, weight {value} kg.",
+        "testPrice": "Item code {code}, price {value}.",
+        "save": "Save the label format",
+        "errors": {
+          "prefixes": "Enter 1 to 10 prefixes of two digits each, without repeats.",
+          "itemCodeLength": "A number from 1 to 9 that leaves room for the decimals.",
+          "decimals": "A whole number no larger than the digits left for the value."
+        }
+      },
+      "receipt": {
+        "title": "POS receipt",
+        "intro": "The thermal paper width and a line printed at the end of the receipt. A4 invoices print the invoice footer.",
+        "width": "Paper width",
+        "w80": "80 mm",
+        "w58": "58 mm",
+        "footer": "End of receipt (optional)",
+        "footerHint": "Up to 300 characters, such as «Thank you for your visit».",
+        "save": "Save the receipt"
+      }
     }
   },
   "admin": {

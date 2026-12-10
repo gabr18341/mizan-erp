@@ -152,3 +152,22 @@ export type AdminSuspendInput = z.infer<typeof adminSuspendSchema>;
 
 export const revokeTerminalSchema = approveTerminalSchema;
 export type RevokeTerminalInput = ApproveTerminalInput;
+
+/**
+ * company_update_settings for the company settings page (nav round N4 item 5): one section's key at a time, each REPLACING the stored value
+ * whole (null removes it: back to the defaults). The server validates every rule (lengths, placeholders, scale bounds); these are shapes.
+ */
+export const companySettingsSchema = z.object({
+  companyId: z.uuid(),
+  settings: z.object({
+    whatsapp_template: z.partialRecord(z.enum(["invoice", "sales_return", "customer_receipt", "statement", "reminder"]), z.string().max(1200)).nullable().optional(),
+    scale_barcode: z.object({
+      prefixes: z.array(z.string().max(4)).max(20).optional(),
+      item_code_length: z.number().int().optional(),
+      value_kind: z.enum(["weight", "price"]).optional(),
+      decimals: z.number().int().optional(),
+    }).strict().nullable().optional(),
+    receipt: z.object({ width: z.union([z.literal(58), z.literal(80)]).optional(), footer: z.string().max(400).optional() }).strict().nullable().optional(),
+  }).strict().refine((v) => Object.keys(v).length === 1, { message: "invalid" }),
+});
+export type CompanySettingsInput = z.infer<typeof companySettingsSchema>;
