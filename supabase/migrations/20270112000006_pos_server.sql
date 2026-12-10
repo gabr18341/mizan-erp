@@ -184,11 +184,14 @@ create table public.sync_issues (
   created_at            timestamptz not null default clock_timestamp(),
   resolved_at           timestamptz,
   resolved_by_member_id uuid,
-  resolution            text check (resolution in ('retry', 'discard', 'attached')),   -- attached: a SHIFT_UNKNOWN review closed when its shift arrived
+  resolution            text check (resolution in ('retry', 'discard', 'attached', 'reviewed')),   -- attached: a SHIFT_UNKNOWN review closed when its shift
+                                                                                                  -- arrived; reviewed: a review accepted ('accept')
   resolution_note       text check (resolution_note is null or char_length(resolution_note) between 1 and 400),
   unique (company_id, id),
   unique (company_id, doc_type, client_uuid, kind),
   check (resolution is distinct from 'discard' or kind = 'review' or doc_type <> 'invoice' or resolution_note is not null),   -- money was taken: say why
+  check (kind = 'review' or resolution is distinct from 'reviewed'),            -- only a review is accepted
+  check (kind = 'rejected' or resolution is distinct from 'discard'),           -- a review (its document is posted) is never discarded
   check ((status = 'open') = (resolved_at is null)),
   foreign key (company_id, branch_id) references public.branches (company_id, id) on delete restrict,
   foreign key (company_id, terminal_id) references public.pos_terminals (company_id, id) on delete restrict,
@@ -2132,7 +2135,8 @@ begin
                        where not exists (select 1 from public.items i where i.company_id = p_company_id and i.id = d.id)),
     'customers', private.pos_customers_json(p_company_id, v_t.branch_id, p_since),
     'issues', (select coalesce(jsonb_agg(jsonb_build_object('issue_id', i.id, 'client_uuid', i.client_uuid, 'doc_type', i.doc_type, 'kind', i.kind,
-                                                            'status', i.status, 'invoice_id', i.invoice_id, 'invoice_number', s.number) order by i.resolved_at), '[]'::jsonb)
+                                                            'status', i.status, 'resolution', i.resolution, 'invoice_id', i.invoice_id, 'invoice_number', s.number)
+                                         order by i.resolved_at), '[]'::jsonb)
                  from public.sync_issues i left join public.sales_invoices s on s.company_id = i.company_id and s.id = i.invoice_id
                 where i.company_id = p_company_id and i.terminal_id = v_t.id and i.resolved_at >= p_since),
     'server_time', clock_timestamp() - interval '1 minute');
@@ -2299,12 +2303,15 @@ grant execute on function public.pos_shift_close(uuid, uuid, numeric) to authent
 -- Needs pos.sync.resolve at the issue's branch. 'retry' posts the stored payload again (or p_payload, the corrected document) as the original terminal and
 -- AS THE ORIGINAL UPLOADER (sync_issues.uploader_member_id; round 1 ruling B): the resolver's own rights never lift the document's privileges (minimum of the
 -- named cashier and that uploader). Round 2 (R-3): a retry resolves only the REJECTED issue; any review the posted document needs is its own open 'review'
--- issue, closed later by an explicit 'discard' (acknowledge), and closing a review of a discount / credit / price override needs sales.discount.approve /
+-- issue, closed later by an explicit 'accept' (status resolved, resolution reviewed), and accepting a review of a discount / credit / price override needs sales.discount.approve /
 -- sales.credit.override / pos.price.override at the branch as well. The audit event 'sync_issue_resolve' names who, when and what. A failure
 -- raises as the document's own error and the issue stays open. A CLIENT_UUID_CONFLICT issue cannot be retried (not_retryable): only discarded. E2-I7: a corrected payload may differ from what
 -- the DEVICE sent (device_payload, never changed) only in lines[*].item_id / item_unit_id / batch_id, customer_id and number, and only for an invoice
 -- (payload/edit_not_allowed): prices, discounts, payments, dates, cashier and approver stay the device's. 'discard' closes it without posting; discarding a
--- REJECTED INVOICE needs p_reason (money was taken: reason/required); a 'review' issue is closed with 'discard' only (its document is posted). A closed issue
+-- REJECTED INVOICE needs p_reason (money was taken: reason/required). A 'review' issue (its document is POSTED) is closed only with 'accept': status 'resolved',
+-- resolution 'reviewed', resolved_by / resolved_at, optional note p_reason; 'discard' and 'retry' of a review are refused (action/not_discardable,
+-- action/not_retryable): a posted sale is undone only through the sales flow (cancel / return), never from here. 'accept' of a rejected issue =
+-- action/not_applicable. A closed issue
 -- = VALIDATION_FAILED issue_id/not_open. Result {id, status:'resolved'|'discarded', invoice_id?, invoice_number?, warnings?, review_issue_id?}.
 create or replace function public.sync_issue_resolve(p_company_id uuid, p_issue_id uuid, p_action text, p_payload jsonb default null, p_reason text default null)
 returns jsonb
@@ -2328,8 +2335,12 @@ begin
     raise exception using errcode = 'P0001', message = 'NOT_FOUND';
   end if;
   perform private.authorize(p_company_id, 'pos.sync.resolve', v_i.branch_id);
-  if p_action is null or p_action not in ('retry', 'discard') then
+  if p_action is null or p_action not in ('retry', 'discard', 'accept') then
     v_errors := v_errors || jsonb_build_object('field', 'action', 'code', 'invalid');
+  elsif p_action = 'discard' and v_i.kind = 'review' then
+    v_errors := v_errors || jsonb_build_object('field', 'action', 'code', 'not_discardable');
+  elsif p_action = 'accept' and v_i.kind <> 'review' then
+    v_errors := v_errors || jsonb_build_object('field', 'action', 'code', 'not_applicable');
   end if;
   if v_i.status <> 'open' then
     v_errors := v_errors || jsonb_build_object('field', 'issue_id', 'code', 'not_open');
@@ -2390,12 +2401,12 @@ begin
     perform private.audit_event(p_company_id, 'sync_issue_resolve', 'sync_issues', v_i.id, null,
       jsonb_build_object('action', 'retry', 'client_uuid', v_i.client_uuid, 'doc_type', v_i.doc_type, 'uploader_member_id', v_upl,
                          'resolver_member_id', v_member, 'review_issue_id', v_r -> 'issue_id', 'review', v_r -> 'warnings', 'reason', v_reason));
-    return jsonb_build_object('id', v_i.id, 'status', 'resolved', 'invoice_id', v_inv, 'invoice_number', v_r ->> 'number',
+    return jsonb_build_object('id', v_i.id, 'status', 'resolved', 'resolution', 'retry', 'invoice_id', v_inv, 'invoice_number', v_r ->> 'number',
                               'warnings', coalesce(v_r -> 'warnings', '[]'::jsonb))
            || case when v_r ? 'issue_id' then jsonb_build_object('review_issue_id', v_r -> 'issue_id') else '{}'::jsonb end;
   end if;
-  -- round 2 (R-3): closing a review of a discount / credit / price needs the matching approval right at the branch, besides pos.sync.resolve
-  if v_i.kind = 'review' then
+  -- round 2 (R-3): accepting a review of a discount / credit / price needs the matching approval right at the branch, besides pos.sync.resolve
+  if p_action = 'accept' then
     if exists (select 1 from jsonb_array_elements(coalesce(v_i.error_detail -> 'warnings', '[]'::jsonb)) w where w ->> 'code' like 'DISCOUNT\_%') then
       perform private.authorize(p_company_id, 'sales.discount.approve', v_i.branch_id);
     end if;
@@ -2406,13 +2417,22 @@ begin
       perform private.authorize(p_company_id, 'pos.price.override', v_i.branch_id);
     end if;
   end if;
+  if p_action = 'accept' then
+    update public.sync_issues i
+       set status = 'resolved', resolution = 'reviewed', resolved_at = clock_timestamp(), resolved_by_member_id = v_member, resolution_note = v_reason
+     where i.company_id = p_company_id and i.id = v_i.id;
+    perform private.audit_event(p_company_id, 'sync_issue_resolve', 'sync_issues', v_i.id, null,
+      jsonb_build_object('action', 'accept', 'client_uuid', v_i.client_uuid, 'doc_type', v_i.doc_type, 'kind', v_i.kind, 'error_code', v_i.error_code,
+                         'warnings', v_i.error_detail -> 'warnings', 'resolver_member_id', v_member, 'note', v_reason));
+    return jsonb_build_object('id', v_i.id, 'status', 'resolved', 'resolution', 'reviewed', 'invoice_id', v_i.invoice_id);
+  end if;
   update public.sync_issues i
      set status = 'discarded', resolution = 'discard', resolved_at = clock_timestamp(), resolved_by_member_id = v_member, resolution_note = v_reason
    where i.company_id = p_company_id and i.id = v_i.id;
   perform private.audit_event(p_company_id, 'sync_issue_resolve', 'sync_issues', v_i.id, null,
     jsonb_build_object('action', 'discard', 'client_uuid', v_i.client_uuid, 'doc_type', v_i.doc_type, 'kind', v_i.kind, 'error_code', v_i.error_code,
                        'resolver_member_id', v_member, 'reason', v_reason));
-  return jsonb_build_object('id', v_i.id, 'status', 'discarded');
+  return jsonb_build_object('id', v_i.id, 'status', 'discarded', 'resolution', 'discard');
 end $$;
 revoke execute on function public.sync_issue_resolve(uuid, uuid, text, jsonb, text) from public, anon;
 grant execute on function public.sync_issue_resolve(uuid, uuid, text, jsonb, text) to authenticated;

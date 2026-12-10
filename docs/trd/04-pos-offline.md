@@ -103,7 +103,7 @@ type PosInvoice = {
 
 **الجهاز**:
 - `posted`/`duplicate` ⇒ `outbox.status='synced'`؛ تُحذف المستندات المتزامنة بعد 30 يوماً **[قرار تقني]**.
-- `rejected` ⇒ `status='rejected'` وتبقى ظاهرة في الجهاز؛ تُحل من لوحة `sync_issues` على الخادم (تصحيح الصنف/العميل ثم إعادة الترحيل من الحمولة المحفوظة في الخادم)، ثم تحدّث `pos_delta` حالتها على الجهاز.
+- `rejected` ⇒ `status='rejected'` وتبقى ظاهرة في الجهاز؛ (`pos_delta.issues[]`: `{issue_id, client_uuid, doc_type, kind, status, resolution, invoice_id, invoice_number}`؛ مراجعة مقبولة = `kind:'review'`, `status:'resolved'`, `resolution:'reviewed'` — البيع مرحّل وليس مهملاً؛ `status:'discarded'` لمستند مرفوض لم يُرحّل فقط) تُحل من لوحة `sync_issues` على الخادم (تصحيح الصنف/العميل ثم إعادة الترحيل من الحمولة المحفوظة في الخادم)، ثم تحدّث `pos_delta` حالتها على الجهاز.
 - خطأ شبكة/مهلة ⇒ إعادة محاولة بتأخير أسي (2، 4، 8 … حتى 5 دقائق) مع jitter؛ الطلب نفسه يعاد كما هو (الأمان من idempotency).
 - الطابور يُرفع بالترتيب (`seq`)؛ الخادم لا يعيد ترتيبه.
 
