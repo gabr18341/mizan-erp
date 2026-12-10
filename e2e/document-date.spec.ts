@@ -16,7 +16,7 @@ const today = () => {
   return `${p.day}/${p.month}/${p.year}`;
 };
 const PAST_HINT = "يُسجَّل المستند بهذا التاريخ السابق، أما الرصيد والقيمة فيُحسبان على وضع اليوم لا على وضع ذلك التاريخ.";
-const CLOSED_26 = "الفترة المحاسبية لتاريخ 26/11/2026 مقفلة — اطلب من المحاسب فتحها، أو اختر تاريخاً آخر";
+const CLOSED_26 = "الفترة المحاسبية لتاريخ 26/11/2026 مقفلة — غيّر التاريخ إلى فترة مفتوحة، أو يعيد المالك فتح الفترة";
 
 /** the date field once the page is hydrated and it has filled itself with today (typing earlier would be overwritten by that fill) */
 async function dateField(page: Page, label: string) {
@@ -153,7 +153,7 @@ test.describe("the date refusals of saving and posting, in plain Arabic", () => 
     await page.goto(`${P}/issue-voucher-draft?dated=1&error=period`);
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("فترة 26/11/2026 مقفلة، فلا يُرحَّل الإذن بهذا التاريخ");
-    await expect(dialog).toContainText("اطلب من المحاسب فتحها، أو غيّر تاريخ الإذن في المسودة ثم رحّله");
+    await expect(dialog).toContainText("غيّر تاريخ الإذن في المسودة إلى فترة مفتوحة ثم رحّله، أو يعيد المالك فتح الفترة");
     await expect(dialog).not.toContainText("PERIOD_CLOSED");
   });
 

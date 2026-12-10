@@ -1,4 +1,6 @@
 import { getTranslations } from "next-intl/server";
+import { WithReturn } from "@/components/ReturnBanner";
+import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
@@ -37,9 +39,12 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const read: ReportRead | null = !res ? null : res.status === "error" ? { status: "error", message: errorMessage(te, res.result) ?? te("UNKNOWN") } : res;
   const next = res?.status === "ok" && "next" in res.view && res.view.truncated && res.view.next ? res.view.next : null;
   return (
+    <WithReturn companyId={companyId} sp={sp}>
     <ReportScreenView kind={report} ctx={ctx} query={query} errors={errors} raw={raw} read={read} warehouses={warehouses ?? []} categories={categories ?? []}
       nextHref={next ? `${path}?${searchOf(sp, { after: encodeAfter(next) })}` : null}
       firstHref={sp.after ? (searchOf(sp, {}, ["after"]) ? `${path}?${searchOf(sp, {}, ["after"])}` : path) : null}
-      csvHref={`/api/inventory/reports/${report}?${searchOf(sp, { company: companyId, format: "csv" }, ["after"])}`} />
+      csvHref={`/api/inventory/reports/${report}?${searchOf(sp, { company: companyId, format: "csv" }, ["after"])}`}
+      keepReturn={safeReturnPath(sp[RETURN_PARAM], companyId)} />
+    </WithReturn>
   );
 }

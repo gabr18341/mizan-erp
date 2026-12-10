@@ -11,6 +11,7 @@ import { useActionMutation } from "@/lib/hooks/useActionMutation";
 import { RATE_DIALOG_EVENT } from "@/lib/nav/rate-dialog";
 import type { ShellData } from "@/types/platform";
 import type { RateInfo } from "@/types/accounting";
+import { dropSales } from "@/features/sales/components/sale-stash-drop";
 import { RateWidget } from "@/features/accounting/components/RateWidget";
 import { fmtRate } from "@/features/accounting/components/format-lite";
 import { LocaleToggle } from "./LocaleToggle";
@@ -64,8 +65,10 @@ export function AppShell({
     router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
   };
   const { company } = data;
+  // the sales kept for a round trip belong to the company open in this tab: another company's are forgotten (review N3 I-1)
+  useEffect(() => dropSales(window.sessionStorage, company.id), [company.id]);
   // the fix actions of the pages' messages (nav round N3) read the company and the member's flags from here
-  const fixScope = useMemo(() => ({ companyId: company.id, can: data.can }), [company.id, data.can]);
+  const fixScope = useMemo(() => ({ companyId: company.id, can: data.can, owner: data.role === "owner" }), [company.id, data.can, data.role]);
 
   // Phone drawer: Escape closes it and gives the focus back to the menu button; opening it puts the focus on its close button.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -193,6 +196,8 @@ export function AppShell({
                 // Leave only once signOut succeeded; otherwise stay and say so.
                 const res = await logout.mutateAsync(undefined).catch(() => null);
                 if (res?.ok) {
+                  // a sale kept for the round trip belongs to this member (review N3 I-1): the next one on this tab never sees it
+                  dropSales(window.sessionStorage);
                   router.replace("/login");
                   router.refresh();
                 }

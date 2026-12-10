@@ -376,7 +376,7 @@ test.describe("accounting flows (need the database)", () => {
     await expect(page.getByText(/السطور سليمة/)).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: "طبّق", exact: true }).click();
     await page.getByRole("dialog", { name: "طبّق" }).getByRole("button", { name: "طبّق" }).click();
-    await expect(page.getByText("الفترة مقفلة — اختر تاريخاً في فترة مفتوحة")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("الفترة مقفلة — غيّر التاريخ إلى فترة مفتوحة، أو يعيد المالك فتح الفترة")).toBeVisible({ timeout: 30_000 });
 
     // the edit branch of run(): not «stopped» (no resume, no lock), the rows can be corrected, nothing saved to resume
     await expect(page.getByRole("button", { name: "تابع الاستيراد" })).toHaveCount(0);
@@ -388,7 +388,7 @@ test.describe("accounting flows (need the database)", () => {
     await expect(page.getByRole("button", { name: "تراجع عن الأرصدة الافتتاحية" })).toHaveCount(0);
 
     // nav N3: the refusal carries its action, to the periods page and back here (principles 1 and 2)
-    const fix = page.getByRole("alert").getByRole("link", { name: "الفترات المالية", exact: true });
+    const fix = page.getByRole("alert").getByRole("link", { name: "أعد فتح الفترة", exact: true });
     await expect(fix).toHaveAttribute("href", `/${companyId}/accounting/periods?return=${encodeURIComponent(`/${companyId}/accounting/opening`)}`);
     await fix.click();
     await page.getByRole("link", { name: "ارجع إلى حيث كنت" }).click();

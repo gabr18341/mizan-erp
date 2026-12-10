@@ -9,7 +9,9 @@ import type { Currency } from "@/types/sales";
 import { money, qty } from "./format";
 import { creditRefusal } from "./sale-model";
 
-export type SalesErrors = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; payments: Record<number, string> };
+export type SalesErrors = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; payments: Record<number, string>;
+  /** the server's refusal these sentences say: its fix action travels with it (nav N3, FixLink `refusal`) */
+  refusal?: ActionResult<unknown> | null };
 export const NO_SALES_ERRORS: SalesErrors = { form: null, fields: {}, lines: {}, payments: {} };
 
 type FieldErr = { field: string; code: string; line?: number } & Record<string, unknown>;
@@ -88,8 +90,8 @@ function codeMessage(ts: ErrorsTranslator, te: ErrorsTranslator, result: Exclude
 export function salesErrorsOf(ts: ErrorsTranslator, te: ErrorsTranslator, result: ActionResult<unknown> | undefined | null, opts: SalesErrorOpts = {}): SalesErrors {
   if (!result || result.ok) return NO_SALES_ERRORS;
   const errors = ((result.detail as { errors?: FieldErr[] } | undefined)?.errors ?? []).filter((e) => e && typeof e.field === "string" && typeof e.code === "string");
-  if (result.code !== "VALIDATION_FAILED" || errors.length === 0) return { ...NO_SALES_ERRORS, form: codeMessage(ts, te, result, opts) };
-  const out: SalesErrors = { form: null, fields: {}, lines: {}, payments: {} };
+  if (result.code !== "VALIDATION_FAILED" || errors.length === 0) return { ...NO_SALES_ERRORS, form: codeMessage(ts, te, result, opts), refusal: result };
+  const out: SalesErrors = { form: null, fields: {}, lines: {}, payments: {}, refusal: result };
   const banner: string[] = [];
   const add = (rec: Record<string | number, string>, k: string | number, text: string) => { rec[k] = rec[k] ? `${rec[k]} · ${text}` : text; };
   for (const e of errors) {

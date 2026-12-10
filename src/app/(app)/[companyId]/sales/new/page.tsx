@@ -47,6 +47,7 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
         usd={rate === null ? null : { rate, step }} draft={draft}
         initialWarehouseId={initial} canCancelDraft={shell.can.salesCancel}
         canManageCustomers={!!shell.can.customersManage} canCollect={shell.can.receiptPost} canRates={shell.can.rates} canAccounts={shell.can.accounts}
+        stashScope={me ? { userId: me, branch: currentBranchId(sp, shell.branches) ?? "all" } : null}
         initialCustomerId={typeof sp.customer === "string" && /^[0-9a-f-]{36}$/i.test(sp.customer) ? sp.customer : null} />
     </Stack>
   );

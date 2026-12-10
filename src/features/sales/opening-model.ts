@@ -22,7 +22,9 @@ export function openingTotal(lines: OpeningLine[]): string | null {
   return xs.length === 0 ? null : unitsToFixed(xs.reduce((a, b) => a + b, BigInt(0)), 4);
 }
 
-export type OpeningErrors = { form: string | null; lines: Record<number, Partial<Record<"amount" | "dueDate" | "reference", string>>>; reason?: string };
+export type OpeningErrors = { form: string | null; lines: Record<number, Partial<Record<"amount" | "dueDate" | "reference", string>>>; reason?: string;
+  /** the server's refusal the form sentence says: its fix action travels with it (nav N3) */
+  refusal?: ActionResult<unknown> | null };
 
 /**
  * `to` = the "sales.customers.opening.errors" translator, `te` = "errors". A line's error {line, field, code} goes under its line (1-based,
@@ -30,7 +32,7 @@ export type OpeningErrors = { form: string | null; lines: Record<number, Partial
  * own sentence (`<field>.<code>`), anything else the shared one (PERIOD_CLOSED, INSUFFICIENT_PERMISSION, exchange_rate/missing…).
  */
 export function openingErrorsOf(to: ErrorsTranslator, te: ErrorsTranslator, res: ActionResult<unknown> | undefined): OpeningErrors {
-  const out: OpeningErrors = { form: null, lines: {} };
+  const out: OpeningErrors = { form: null, lines: {}, refusal: res && !res.ok ? res : null };
   if (!res || res.ok) return out;
   const d = (res.detail ?? {}) as { errors?: ({ field: string; code: string; line?: number; reason?: string } & Record<string, unknown>)[]; field?: string; permission?: string };
   const header: string[] = [];

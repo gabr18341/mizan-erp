@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { ReturnBanner } from "@/components/ReturnBanner";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Eyebrow } from "@/components/ui/Eyebrow";
@@ -8,15 +9,15 @@ import { platformService } from "@/features/platform/service";
 import { getShell } from "../../shell-data";
 import { RouteSkeleton } from "@/components/Loaders";
 
-export default function TerminalsPage({ params }: PageProps<"/[companyId]/settings/terminals">) {
+export default function TerminalsPage({ params, searchParams }: PageProps<"/[companyId]/settings/terminals">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="list" />}>
-      <Terminals params={params} />
+      <Terminals params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Terminals({ params }: { params: Promise<{ companyId: string }> }) {
+async function Terminals({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { companyId } = await params;
   const shell = await getShell(companyId);
   if (!shell?.can.terminals) return <NoPermission />;
@@ -30,6 +31,8 @@ async function Terminals({ params }: { params: Promise<{ companyId: string }> })
         <Eyebrow>{t("eyebrow")}</Eyebrow>
         <h1 className="mz-h-page">{t("terminals.title")}</h1>
       </div>
+      {/* opened from a «not approved» refusal (review N3 I-3): the way back after approving */}
+      <ReturnBanner companyId={companyId} searchParams={searchParams} />
       <TerminalsList companyId={companyId} terminals={terminals} branchNames={branchNames} canUse={shell.can.posUse} />
       <QuickButtonsEditor companyId={companyId} buttons={buttons} canRead={!!shell.can.posUse}
         branches={shell.branches.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.nameAr }))} />

@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
@@ -25,7 +26,7 @@ export function OpeningUndo({ companyId, openingId, entryDate, preview }: { comp
   const [open, setOpen] = useState(preview?.open ?? false);
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(preview?.error ?? null);
+  const [error, setError, refusal] = useRefusalError(preview?.error ?? null);
   const [done, setDone] = useState(false);
 
   async function undo() {
@@ -38,7 +39,7 @@ export function OpeningUndo({ companyId, openingId, entryDate, preview }: { comp
         const nr = errs.find((e) => e.code === "not_reversible");
         if (errs.some((e) => e.code === "year_closed")) setError(t("yearClosed"));
         else if (nr) setError(t(`notReversible.${nr.reason && ["later_move", "cost_difference", "negative_before"].includes(nr.reason) ? nr.reason : "other"}`));
-        else setError(docErrors(res).form);
+        else setError(docErrors(res).form, res);
         return;
       }
       setOpen(false); setDone(true); router.refresh();
@@ -53,7 +54,7 @@ export function OpeningUndo({ companyId, openingId, entryDate, preview }: { comp
         <Row><Button variant="danger" onClick={() => { setError(null); setOpen(true); }}>{t("undo")}</Button></Row>
       )}
       <ConfirmDialog open={open} title={t("undoTitle")} onClose={() => { setOpen(false); setReason(""); }} onConfirm={() => void undo()} confirmLabel={t("undo")}
-        cancelLabel={tc("back")} tone="danger" pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}
+        cancelLabel={tc("back")} tone="danger" pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}
         reason={{ label: t("undoReason"), value: reason, onChange: setReason, required: true }}>
         <Text>{t("undoConfirm", { date: entryDate })}</Text>
       </ConfirmDialog>

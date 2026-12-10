@@ -167,7 +167,7 @@ function VoucherDialog({ companyId, open, boxes, accounts, onClose, onPosted }: 
   return (
     <Dialog open={open} onClose={onClose} title={t("new")} closeLabel={c("cancel")}>
       <form onSubmit={onSubmit} className="mz-stack" noValidate>
-        {form.error ? <Banner tone="error" action={<FixLink message={form.error} />}>{form.error}</Banner> : null}
+        {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
         <fieldset className="mz-field" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!draftId}>
           <legend className="mz-field__label">{t("type")}</legend>
           <div className="mz-seg">
@@ -235,7 +235,7 @@ function CancelDialog({ companyId, voucher, onClose, onDone }: {
   return (
     <Dialog open={!!voucher} onClose={onClose} title={`${t("cancel")} ${voucher?.number ?? ""}`} closeLabel={c("back")}>
       <form onSubmit={onSubmit} className="mz-stack">
-        {form.error ? <Banner tone="error" action={<FixLink message={form.error} />}>{form.error}</Banner> : null}
+        {form.error ? <Banner tone="error" action={<FixLink refusal={form.refusal} />}>{form.error}</Banner> : null}
         <Field as="textarea" label={t("cancelReason")} name="reason" required maxLength={400} error={form.fields.reason} />
         <div className="mz-row">
           <Button variant="danger" type="submit" disabled={form.pending}>{t("cancel")}</Button>

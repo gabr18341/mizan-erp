@@ -136,7 +136,7 @@ export function WriteOffEditor({ companyId, today, warehouses, fractions, branch
             onChange={(update) => setV((cur) => ({ ...cur, lines: update(cur.lines) }))} problems={problems} serverErrors={errors.lines} disabled={!canSave || busy} label={tc("lines")} pickerRef={pickerRef} />
         </Stack>
       </Card>
-      <ErrorAlert error={errors.form} />
+      <ErrorAlert error={errors.form} refusal={errors.refusal} />
       {rereadStalled ? <Alert tone="warning" action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</Alert> : null}
       {canSave ? (
         <StickyBar>

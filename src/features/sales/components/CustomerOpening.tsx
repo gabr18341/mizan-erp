@@ -18,7 +18,6 @@ import { Heading, SrOnly, Text } from "@/components/ui/text";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import { noteResult } from "@/lib/nav/fix-note";
 import type { Currency, CustomerOpening as Opening } from "@/types/sales";
 import { setCustomerOpeningAction, undoCustomerOpeningAction } from "../actions";
 import { EMPTY_OPENING_LINE, MAX_OPENING_LINES, openingErrorsOf, openingLines, openingTotal } from "../opening-model";
@@ -90,7 +89,6 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
     }
     if (isRequestConflict(res)) requestIds.reset();
     const mapped = res ? openingErrorsOf(to, te, res) : NONE;
-    noteResult(mapped.form, res); // its fix: the dollar rate, a closed period, no fiscal year (nav N3)
     setErrors(mapped);
   }
 
@@ -106,7 +104,6 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
       return;
     }
     const mapped = res ? openingErrorsOf(to, te, res) : NONE;
-    noteResult(mapped.form, res);
     setUndoErrors(mapped);
   }
 
@@ -131,7 +128,7 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
             <ConfirmDialog open={undoOpen} title={t("undoTitle")} onClose={() => setUndoOpen(false)} onConfirm={() => void confirmUndo()}
               confirmLabel={t("undoConfirm")} cancelLabel={c("cancel")} tone="danger" pending={undo.pending}
               notices={undoErrors.form || (undo.requestFailed && undo.error) ? (
-                <Alert tone="error" action={<FixLink message={undoErrors.form} />}>{undoErrors.form ?? undo.error}</Alert>) : null}
+                <Alert tone="error" action={<FixLink refusal={undoErrors.refusal} />}>{undoErrors.form ?? undo.error}</Alert>) : null}
               reason={{ label: t("undoReason"), value: reason, onChange: setReason, required: true, error: undoErrors.reason }}>
               <Text>{t("undoWarning")}</Text>
             </ConfirmDialog>
@@ -146,7 +143,7 @@ export function CustomerOpening({ companyId, customer, opening, canSet, isOwner,
               <Text variant="meta">{t("dateNote")} {termsHint} {cur === "USD" ? t("usdNote") : ""}</Text>
               <Text variant="meta">{t("creditNote")}</Text>
               {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
-              {errors.form ? <Alert tone="error" action={<FixLink message={errors.form} />}>{errors.form}</Alert> : null}
+              {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
               {branches.length > 1 ? (
                 <Select label={t("branch")} value={branchId} onChange={(e) => { setErrors(NONE); setBranchId(e.target.value); }}
                   options={branches.map((b) => ({ value: b.id, label: b.name }))} />

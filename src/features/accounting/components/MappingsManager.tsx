@@ -99,7 +99,7 @@ export function MappingsManager({ companyId, accounts, mappings, branches, isOwn
       {editing ? (
         <FormDialog open title={t("dialogTitle", { key: keyName(editing.key) })} onClose={() => setEditing(null)} onSubmit={submit}
           pending={form.pending} submitLabel={c("save")} cancelLabel={c("cancel")} submitDisabled={!accountId}>
-          {error ? <Alert tone="error" action={ownerRefusal ? undefined : <FixLink message={error} />}>{error}</Alert> : null}
+          {error ? <Alert tone="error" action={ownerRefusal ? undefined : <FixLink refusal={res} />}>{error}</Alert> : null}
           {branches.length > 0 ? (
             <Select label={t("scope")} value={editing.branchId} onChange={(e) => scope(e.target.value)}
               options={[{ value: "", label: t("scopeCompany") }, ...branches.map((b) => ({ value: b.id, label: t("scopeBranch", { name: b.name }) }))]} />

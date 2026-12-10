@@ -30,5 +30,7 @@ export function useActionForm<I, T>(action: (input: I) => Promise<ActionResult<T
     /** the request itself failed (offline, server down, or a page older than the server's build): `error` says which */
     requestFailed: mutation.isError,
     fields: fieldErrors(mutation.data),
+    /** the server's refusal the error says (code and detail), for its fix action: <ErrorAlert error={error} refusal={refusal} /> (nav N3) */
+    refusal: mutation.data && !mutation.data.ok ? mutation.data : null,
   };
 }

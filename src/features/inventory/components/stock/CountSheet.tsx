@@ -2,6 +2,7 @@
 
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { useLocale, useTranslations } from "next-intl";
+import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
@@ -56,7 +57,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   const [texts, setTexts] = useState<Record<string, string>>(preview?.entries ?? {});
   const [filter, setFilter] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError, refusal] = useRefusalError();
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState<{ text: string; data?: unknown; warnings?: Warning[] } | null>(preview?.done ? { text: preview.done } : null);
   // what the last save did; unlike `done` it does not end the counting
@@ -134,7 +135,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
           const e = docErrors(res);
           // a line error names the line of this call: map it back to the sheet line
           setLineErrors(Object.fromEntries(Object.entries(e.lines).map(([n, m]) => { const c = chunk[Number(n) - 1]; return [countKey(c.itemId, c.batchId ?? null), m]; })));
-          setError(e.form);
+          setError(e.form, res);
           if (saved) { clearAcknowledged(); router.refresh(); }
           return false;
         }
@@ -179,7 +180,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
       const call = kind === "submit" ? submitCountAction({ companyId, countId: count.id })
         : kind === "post" ? postCountAction({ companyId, countId: count.id }) : cancelCountAction({ companyId, countId: count.id, reason });
       const res = await call.catch(() => undefined);
-      if (!res || !res.ok) { setError(docErrors(res, !res).form); return; }
+      if (!res || !res.ok) { setError(docErrors(res, !res).form, res); return; }
       setDialog(null);
       const m = countStepMessage(kind, res.data as { alreadyDone?: boolean; adjusted?: number });
       setDone({ text: t(m.key, m.values), data: res.data, warnings: res.warnings });
@@ -242,7 +243,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
                   ) : <Text variant="num" as="span">{l.counted === null ? t("notCounted") : `${fmtNum(l.counted)} ${l.unit}`}</Text>,
                 },
               ]} />
-            <ErrorAlert error={dialog ? null : error} />
+            <ErrorAlert error={dialog ? null : error} refusal={refusal} />
             {editable ? (
               <StickyBar>
                 <Row>
@@ -263,20 +264,20 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
           <Button variant="danger" onClick={() => setDialog("cancel")}>{t("cancel")}</Button>
         </Row>
       ) : null}
-      {count.status === "submitted" ? <ErrorAlert error={dialog ? null : error} /> : null}
+      {count.status === "submitted" ? <ErrorAlert error={dialog ? null : error} refusal={refusal} /> : null}
 
       <ConfirmDialog open={dialog === "submit"} title={t("submitTitle")} onClose={() => setDialog(null)} onConfirm={() => void step("submit")} confirmLabel={t("submit")}
-        cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}>
+        cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}>
         <Text>{t("submitConfirm")}</Text>
         <Text>{t("progress", { counted: progress.counted, total: progress.total })}</Text>
       </ConfirmDialog>
       <ConfirmDialog open={dialog === "post"} title={t("postTitle")} onClose={() => setDialog(null)} onConfirm={() => void step("post")} confirmLabel={t("post")}
-        cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} />}>
+        cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}>
         {moved ? <Alert tone="warning">{moved}</Alert> : null}
         <Text>{t("postConfirm")}</Text>
       </ConfirmDialog>
       <ConfirmDialog open={dialog === "cancel"} title={t("cancelTitle")} onClose={() => { setDialog(null); setReason(""); }} onConfirm={() => void step("cancel")}
-        confirmLabel={t("cancel")} cancelLabel={tc("back")} tone="danger" pending={pending} notices={<ErrorAlert error={error} />}
+        confirmLabel={t("cancel")} cancelLabel={tc("back")} tone="danger" pending={pending} notices={<ErrorAlert error={error} refusal={refusal} />}
         reason={{ label: t("cancelReason"), value: reason, onChange: setReason }}>
         <Text>{t("cancelConfirm")}</Text>
       </ConfirmDialog>

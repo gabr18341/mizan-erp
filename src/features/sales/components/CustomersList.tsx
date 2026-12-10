@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { withReturn } from "@/lib/nav/return-path";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -19,7 +20,7 @@ export type CustomerFilters = { q: string; status: "active" | "inactive" | "all"
  * balance column exists only when the page read the balances (sales.customers.view, report_ar_aging): a reader without it sees no figure.
  * «أضف عميلاً» in the header and in the empty state for a member who may add; the others are told who can.
  */
-export async function CustomersList({ companyId, rows, more, filters, keep, balances, balancesCut, branchScoped = false, canManage }: {
+export async function CustomersList({ companyId, rows, more, filters, keep, balances, balancesCut, branchScoped = false, canManage, back = null }: {
   companyId: string; rows: CustomerListRow[]; more: boolean; filters: CustomerFilters;
   /** query values kept by the filter form (the shell's branch) */
   keep: Record<string, string>;
@@ -30,6 +31,8 @@ export async function CustomersList({ companyId, rows, more, filters, keep, bala
   /** the list is filtered to the shell's current branch (its empty state says so, review M4) */
   branchScoped?: boolean;
   canManage: boolean;
+  /** the way back of a page opened by a fix link: each customer's page keeps it (nav N3) */
+  back?: string | null;
 }) {
   const t = await getTranslations("sales.customers");
   const base = `/${companyId}/sales/customers`;
@@ -57,7 +60,7 @@ export async function CustomersList({ companyId, rows, more, filters, keep, bala
       {rows.length > 0 ? (
         <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `customer-${r.code}` })}
           rowState={(r) => (r.isActive ? undefined : "inactive")} columns={[
-            { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={`${base}/${r.id}`}><bdi>{r.isCash ? `${r.name} · ${t("cash")}` : r.name}</bdi></Link> },
+            { key: "name", header: t("name"), kind: "name", cell: (r) => <Link href={withReturn(`${base}/${r.id}`, back)}><bdi>{r.isCash ? `${r.name} · ${t("cash")}` : r.name}</bdi></Link> },
             { key: "code", header: t("code"), cell: (r) => <bdi dir="ltr">{r.code}</bdi> },
             { key: "phone", header: t("phone"), cell: (r) => (r.phone ? <bdi dir="ltr">{r.phone}</bdi> : "—") },
             { key: "currency", header: t("currency"), cell: (r) => <bdi dir="ltr">{r.currency}</bdi> },

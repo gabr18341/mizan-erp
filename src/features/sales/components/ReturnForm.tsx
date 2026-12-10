@@ -14,7 +14,6 @@ import { Form } from "@/components/ui/Form";
 import { CellInput, Select } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
-import { noteResult } from "@/lib/nav/fix-note";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
@@ -87,7 +86,6 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
     }
     if (isRequestConflict(res)) requestIds.reset();
     const mapped = res ? salesErrorsOf(ts, te, res, { currency: inv.currency, shown: ["payments"] }) : NO_SALES_ERRORS; // a failed request: form.error says why
-    noteResult(mapped.form, res); // its fix (a closed period, no refund box…: nav N3)
     setErrors(mapped);
   }
 
@@ -103,7 +101,7 @@ export function ReturnForm({ companyId, inv, boxes }: { companyId: string; inv: 
       <Text>{t("intro")}</Text>
       {problem ? <Alert tone="error">{problem}</Alert> : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
-      {errors.form ? <Alert tone="error" action={<FixLink message={errors.form} />}>{errors.form}</Alert> : null}
+      {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
       <DataTable label={t("title", { number: inv.number ?? "" })} rows={inv.lines} rowKey={(l) => l.id} editable gridFrom="md"
         rowError={(l) => lineError(l.id)} errorSummary={ui.tableErrors} columns={[
         { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },

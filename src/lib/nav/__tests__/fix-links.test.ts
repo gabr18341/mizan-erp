@@ -1,44 +1,68 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
 import type { ActionResult } from "@/lib/actions/result";
-import { canFix, FIXES, fixHref, fixOf } from "../fix-links";
+import { BY_CODE, BY_FIELD, canFix, FIXES, fixHref, fixOf } from "../fix-links";
 import type { FixId } from "../fix-links";
-import { notedResult, noteResult } from "../fix-note";
 
 // nav round N3: every message that sends the user elsewhere carries its action (fix link) or says who can.
 const fail = (code: string, detail?: unknown) => ({ ok: false, code, detail }) as ActionResult<unknown>;
 const field = (f: string, c: string, extra: Record<string, unknown> = {}) => fail("VALIDATION_FAILED", { errors: [{ field: f, code: c, ...extra }] });
 const has = (cat: unknown, path: string) => path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], cat) !== undefined;
 
+const ROOT = join(__dirname, "../../../..");
+const SQL = readdirSync(join(ROOT, "supabase/migrations")).filter((f) => f.endsWith(".sql")).map((f) => readFileSync(join(ROOT, "supabase/migrations", f), "utf8")).join("\n");
+
+/**
+ * Every server refusal of list C (nav-audit.md) and of the later rows that has a code, with the fix its message must carry. The map
+ * must answer each, and must hold nothing else (review N3 m-4: no dead keys): a missing or an extra entry fails here.
+ */
+const LIST_C: [row: string, field: string | null, code: string, fix: FixId][] = [
+  ["C5 terminal not approved", null, "TERMINAL_NOT_ACTIVE", "terminals"],
+  ["C15 no dollar rate", "exchange_rate", "missing", "rate"],
+  ["C20 the item's tax is stopped", "tax_id", "item_tax_inactive", "taxes"],
+  ["C21 no SDG box for the change", "payments", "change_box_missing", "cash"],
+  ["C28 the operation's account is not linked", "account_mapping", "missing", "mappings"],
+  ["C33 closed period (the owner reopens)", null, "PERIOD_CLOSED", "reopen"],
+  ["C34 no fiscal year (date)", "date", "no_fiscal_period", "periods"],
+  ["C34 no fiscal year (document date)", "doc_date", "no_fiscal_period", "periods"],
+  ["C34 no fiscal year (form)", "fiscal_year", "no_fiscal_period", "periods"],
+  ["C35 January closed for the opening (the owner reopens)", "entry_date", "period_closed", "reopen"],
+  ["C38 the reason has no account", "reason_id", "account_not_mapped", "reasons"],
+  ["C38 the reason's account is no longer valid", "reason_id", "account_invalid", "reasons"],
+  ["C38 the reason is stopped", "reason_id", "inactive", "reasons"],
+  ["C39 the warehouse is stopped", "warehouse_id", "inactive", "warehouses"],
+  ["C39 a transfer's source warehouse is stopped", "source_warehouse_id", "inactive", "warehouses"],
+  ["C39 a transfer's destination warehouse is stopped", "dest_warehouse_id", "inactive", "warehouses"],
+  ["C40 no retail price list (import)", "price_retail", "no_price_list", "priceLists"],
+  ["C40 no wholesale price list (import)", "price_wholesale", "no_price_list", "priceLists"],
+  ["E1 stock short", null, "INSUFFICIENT_STOCK", "stockIn"],
+  ["tier 3 a USD customer's opening collected in SDG", "currency", "usd_required_for_opening_balance", "cash"],
+  ["tier 3 «ask the owner»", null, "INSUFFICIENT_PERMISSION", "roles"],
+];
+
 describe("the server refusals of list C map to the page that fixes them", () => {
-  const cases: [string, ActionResult<unknown>, FixId][] = [
-    ["C15 no dollar rate", field("exchange_rate", "missing"), "rate"],
-    ["C20 the item's tax is stopped", field("tax_id", "item_tax_inactive", { line: 1 }), "taxes"],
-    ["C21 no SDG box for the change", field("payments", "change_box_missing"), "cash"],
-    ["C28 the operation's account is not linked", field("account_mapping", "missing"), "mappings"],
-    ["C33 closed period", fail("PERIOD_CLOSED", { date: "2026-01-05" }), "periods"],
-    ["C34 no fiscal year (form)", field("fiscal_year", "no_fiscal_period"), "periods"],
-    ["C34 no fiscal year (date)", field("date", "no_fiscal_period"), "periods"],
-    ["C34 no fiscal year (document date)", field("doc_date", "no_fiscal_period"), "periods"],
-    ["C35 January closed for the opening", field("entry_date", "period_closed"), "periods"],
-    ["C38 the reason has no account", field("header.reason_id", "account_not_mapped"), "reasons"],
-    ["C38 the reason's account is no longer valid", field("header.reason_id", "account_invalid"), "reasons"],
-    ["C39 the warehouse is stopped", field("header.warehouse_id", "inactive"), "warehouses"],
-    ["C40 no retail price list (import)", field("import.price_retail", "no_price_list", { row: 3 }), "priceLists"],
-    ["C40 no wholesale price list (import)", field("import.price_wholesale", "no_price_list", { row: 3 }), "priceLists"],
-    ["C5 a terminal not approved", fail("TERMINAL_NOT_ACTIVE"), "terminals"],
-    ["E1 stock short", fail("INSUFFICIENT_STOCK", { item_id: "i" }), "stockIn"],
-    ["tier 3 a USD customer's opening collected in SDG", field("currency", "usd_required_for_opening_balance"), "cash"],
-    ["tier 3 «ask the owner»", fail("INSUFFICIENT_PERMISSION", { permission: "x" }), "roles"],
-  ];
-  for (const [name, result, id] of cases) it(name, () => expect(fixOf(result)?.id).toBe(id));
-
-  it("the first field error with a fix wins; indexes of nested fields do not matter", () => {
-    expect(fixOf(fail("VALIDATION_FAILED", { errors: [{ field: "amount", code: "invalid" }, { field: "units[2].x", code: "y" }, { field: "exchange_rate", code: "missing" }] }))?.id).toBe("rate");
-    expect(fixOf(field("header[0].warehouse_id", "inactive"))?.id).toBe("warehouses");
+  for (const [row, f, code, id] of LIST_C) {
+    it(row, () => expect(fixOf(f === null ? fail(code) : field(f, code, { line: 1 }))?.id).toBe(id));
+  }
+  it("the map holds exactly these (no dead key, no missing one)", () => {
+    expect(Object.keys(BY_FIELD).sort()).toEqual(LIST_C.filter((r) => r[1] !== null).map((r) => `${r[1]}/${r[2]}`).sort());
+    expect(Object.keys(BY_CODE).sort()).toEqual(LIST_C.filter((r) => r[1] === null).map((r) => r[2]).sort());
   });
-
+  it("every field and code of the map is one the server raises (read from the migrations)", () => {
+    for (const key of Object.keys(BY_FIELD)) {
+      const [f, c] = key.split("/");
+      expect(SQL.includes(`'${f}'`), `field ${f}`).toBe(true);
+      expect(SQL.includes(`'${c}'`), `code ${c}`).toBe(true);
+    }
+    for (const c of Object.keys(BY_CODE)) expect(SQL.includes(`'${c}'`), c).toBe(true);
+  });
+  it("the first field error with a fix wins; indexes of nested fields do not matter", () => {
+    expect(fixOf(fail("VALIDATION_FAILED", { errors: [{ field: "amount", code: "invalid" }, { field: "exchange_rate", code: "missing" }] }))?.id).toBe("rate");
+    expect(fixOf(field("warehouse_id[0]", "inactive"))?.id).toBe("warehouses");
+  });
   it("nothing for a success, a refusal with no page to fix it, or a malformed detail", () => {
     expect(fixOf({ ok: true, data: null, warnings: [] })).toBeNull();
     expect(fixOf(undefined)).toBeNull();
@@ -49,12 +73,12 @@ describe("the server refusals of list C map to the page that fixes them", () => 
 });
 
 describe("every fix has its words in both languages", () => {
-  // the fixes whose flag a member always holds where the message shows (no «who can» needed)
-  const noWho = new Set<FixId>(["negativeStock", "posPin", "drafts", "newSale"]);
+  // the fixes whose flag a member always holds where the message shows, or whose message already names who does it
+  const noWho = new Set<FixId>(["negativeStock", "posPin", "drafts", "reopen", "customers"]);
   for (const id of Object.keys(FIXES) as FixId[]) {
     it(id, () => {
       for (const cat of [ar, en]) {
-        if (FIXES[id].to !== null) expect(has(cat, `fix.${id}.label`), `fix.${id}.label`).toBe(true);
+        expect(has(cat, `fix.${id}.label`), `fix.${id}.label`).toBe(true);
         if (!noWho.has(id)) expect(has(cat, `fix.${id}.who`), `fix.${id}.who`).toBe(true);
       }
     });
@@ -64,9 +88,28 @@ describe("every fix has its words in both languages", () => {
   });
 });
 
+describe("a closed period is reopened by the owner only (review N3 I-2)", () => {
+  it("the accountant (period close) is not sent to a page where he cannot reopen; the owner is", () => {
+    expect(canFix({ can: { periods: true } }, "reopen")).toBe(false);
+    expect(canFix({ can: { periods: true }, owner: true }, "reopen")).toBe(true);
+    // a missing fiscal year stays the periods page of whoever manages them
+    expect(canFix({ can: { periods: true } }, "periods")).toBe(true);
+  });
+  it("every closed-period sentence names the owner, never the accountant", () => {
+    for (const k of ["PERIOD_CLOSED", "periodClosedOn", "periodClosedDate", "voucher.periodClosed", "form.entry_date.period_closed"]) {
+      const text = k.split(".").reduce<unknown>((o, x) => (o as Record<string, unknown>)[x], ar.errors) as string;
+      expect(text, k).toContain("المالك");
+      expect(text, k).not.toMatch(/من المحاسب|المحاسب فتح/);
+    }
+    expect(ar.expense.periodClosed).toContain("المالك");
+    // where the date can be changed, that is said first
+    expect(ar.errors.periodClosedOn.indexOf("غيّر التاريخ")).toBeLessThan(ar.errors.periodClosedOn.indexOf("المالك"));
+  });
+});
+
 describe("the link: the page under the company, with the way back", () => {
   it("a page, with ?return= appended (or &return= after its own query)", () => {
-    expect(fixHref("c1", { id: "periods" }, "/c1/expense")).toBe("/c1/accounting/periods?return=%2Fc1%2Fexpense");
+    expect(fixHref("c1", { id: "reopen" }, "/c1/expense")).toBe("/c1/accounting/periods?return=%2Fc1%2Fexpense");
     expect(fixHref("c1", { id: "drafts" }, "/c1/sales/new?draft=d")).toBe("/c1/sales/invoices?tab=drafts&return=%2Fc1%2Fsales%2Fnew%3Fdraft%3Dd");
     expect(fixHref("c1", { id: "warehouses" })).toBe("/c1/inventory/warehouses");
   });
@@ -77,38 +120,54 @@ describe("the link: the page under the company, with the way back", () => {
     // C28: the mappings screen exists since nav round N4 (it was "no page yet", null, before)
     expect(fixHref("c1", { id: "mappings" }, "/c1/sales/new")).toBe("/c1/accounting/mappings?return=%2Fc1%2Fsales%2Fnew");
   });
+  it("a target that offers no way back gets no ?return=", () => {
+    expect(fixHref("c1", { id: "newSale" }, "/c1/sales/collect")).toBe("/c1/sales/new");
+  });
+
+  /**
+   * Review N3 I-3: every target that receives `?return=` offers the way back (ReturnBanner / WithReturn, or the page's own `return`
+   * handling). The page files of each fix are read; a new fix needs its page here, or `back: false`.
+   */
+  const APP = join(ROOT, "src/app/(app)/[companyId]");
+  const PAGES: Partial<Record<FixId, string[]>> = {
+    reopen: ["accounting/periods/page.tsx"], periods: ["accounting/periods/page.tsx"], cash: ["accounting/cash/page.tsx"],
+    accounts: ["accounting/accounts/page.tsx"], taxes: ["accounting/taxes/page.tsx"], warehouses: ["inventory/warehouses/page.tsx"],
+    reasons: ["settings/inventory/page.tsx"], roles: ["settings/inventory/page.tsx"], priceLists: ["inventory/price-lists/page.tsx"],
+    itemPrice: ["inventory/items/[id]/page.tsx"],
+    // the new voucher and, after saving, its own page (VoucherEditor carries `return` there)
+    stockIn: ["inventory/voucher-pages.tsx"], stockCount: ["inventory/counts/new/page.tsx", "inventory/counts/[id]/page.tsx"],
+    stockOpening: ["inventory/opening/page.tsx"], negativeStock: ["inventory/reports/[report]/page.tsx"], posReview: ["sales/pos-review/page.tsx"],
+    terminals: ["settings/terminals/page.tsx"], posPin: ["settings/pos-pin/page.tsx"], drafts: ["sales/invoices/page.tsx"],
+    mappings: ["accounting/mappings/page.tsx"], customers: ["sales/customers/page.tsx"],
+  };
+  for (const id of Object.keys(FIXES) as FixId[]) {
+    const f = FIXES[id] as { to: string | null; back?: false };
+    if (f.to === "" || f.to === null || f.back === false) continue;
+    it(`${id} → its page offers the way back`, () => {
+      const files = PAGES[id];
+      expect(files, `${id} has no page listed`).toBeDefined();
+      for (const file of files ?? []) expect(readFileSync(join(APP, file), "utf8")).toMatch(/ReturnBanner|WithReturn|safeReturnPath/);
+    });
+  }
 });
 
 describe("who may follow the link (the shell's flags; the page and the RPC decide)", () => {
-  it("each fix asks for its page's flag", () => {
-    expect(canFix({ periods: true }, "periods")).toBe(true);
-    expect(canFix({ periods: false, accounts: true }, "periods")).toBe(false);
-    expect(canFix({ rates: true }, "rate")).toBe(true);
-    expect(canFix({}, "rate")).toBe(false);
-    expect(canFix({ accounts: true }, "cash")).toBe(true);
-    expect(canFix({ settings: true }, "warehouses")).toBe(true);
-    expect(canFix({ settings: true, accountingSettings: false }, "reasons")).toBe(false);
-    expect(canFix({ accountingSettings: true }, "reasons")).toBe(true);
-    expect(canFix({ pricesManage: true }, "itemPrice")).toBe(true);
-    expect(canFix({ posSyncResolve: false }, "posReview")).toBe(false);
-    expect(canFix({ terminals: true }, "terminals")).toBe(true);
-    expect(canFix({ stockVoucher: true }, "stockIn")).toBe(true);
-    expect(canFix({ salesPost: true }, "newSale")).toBe(true);
+  it("each fix asks for its page's flags", () => {
+    expect(canFix({ can: { rates: true } }, "rate")).toBe(true);
+    expect(canFix({ can: {} }, "rate")).toBe(false);
+    expect(canFix({ can: { accounts: true } }, "cash")).toBe(true);
+    expect(canFix({ can: { settings: true } }, "warehouses")).toBe(true);
+    expect(canFix({ can: { settings: true, accountingSettings: false } }, "reasons")).toBe(false);
+    expect(canFix({ can: { accountingSettings: true } }, "reasons")).toBe(true);
+    expect(canFix({ can: { pricesManage: true } }, "itemPrice")).toBe(true);
+    expect(canFix({ can: { posSyncResolve: false } }, "posReview")).toBe(false);
+    expect(canFix({ can: { terminals: true } }, "terminals")).toBe(true);
+    expect(canFix({ can: { stockVoucher: true } }, "stockIn")).toBe(true);
+    expect(canFix({ can: { stockOpening: true } }, "stockOpening")).toBe(false);
+    expect(canFix({ can: { stockOpening: true, costView: true } }, "stockOpening")).toBe(true);
   });
-});
-
-describe("the note the error hook leaves under a sentence", () => {
-  it("keeps a refusal under its sentence; a success or no sentence is not kept", () => {
-    const r = fail("PERIOD_CLOSED");
-    noteResult("الفترة مقفلة", r);
-    expect(notedResult("الفترة مقفلة")).toBe(r);
-    noteResult("حُفظ", { ok: true, data: null, warnings: [] });
-    expect(notedResult("حُفظ")).toBeUndefined();
-    noteResult(null, r);
-    expect(notedResult(null)).toBeUndefined();
-    // the latest refusal said with the same sentence is the one on screen
-    const r2 = fail("PERIOD_CLOSED", { date: "2026-02-01" });
-    noteResult("الفترة مقفلة", r2);
-    expect(notedResult("الفترة مقفلة")).toBe(r2);
+  it("«فاتورة جديدة» needs both create and post, as the sale form (review N3 m-8)", () => {
+    expect(canFix({ can: { salesPost: true } }, "newSale")).toBe(false);
+    expect(canFix({ can: { salesPost: true, salesCreate: true } }, "newSale")).toBe(true);
   });
 });

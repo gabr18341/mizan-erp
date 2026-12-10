@@ -84,11 +84,13 @@ export async function ReportsHubView({ ctx }: { ctx: ReportScreenCtx }) {
 }
 
 // ====================================================================== one report
-export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, read, warehouses, categories, nextHref, firstHref, csvHref }: {
+export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, read, warehouses, categories, nextHref, firstHref, csvHref, keepReturn = null }: {
   kind: InventoryReport; ctx: ReportScreenCtx; query: ReportQuery; errors: Record<string, string>; read: ReportRead | null;
   /** the text of each refused filter value (queryFromSearch), shown again in its field with the error */
   raw?: Record<string, string>;
   warehouses: WarehouseOption[]; categories: CategoryRow[]; nextHref: string | null; firstHref: string | null; csvHref: string;
+  /** the way back of a page opened by a fix link (nav N3): kept by the filter form */
+  keepReturn?: string | null;
 }) {
   const [t, tc] = await Promise.all([getTranslations("inventoryReports"), ctx.costView ? getTranslations("inventoryCost.reports") : Promise.resolve(null)]);
   const title = kind === "valuation" && tc ? tc("valuationTitle") : t(`kinds.${kind}.title`);
@@ -111,7 +113,7 @@ export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, rea
         </Stack>
       </PrintOnly>
       <PageHeader eyebrow={t("title")} title={title} intro={t(`kinds.${kind}.desc`)} noPrint />
-      <Filters kind={kind} ctx={ctx} query={query} errors={errors} raw={raw} warehouses={warehouses} categories={categories} csvHref={csvHref} t={t}
+      <Filters keepReturn={keepReturn} kind={kind} ctx={ctx} query={query} errors={errors} raw={raw} warehouses={warehouses} categories={categories} csvHref={csvHref} t={t}
         csvEnabled={read?.status === "ok"} />
       {errors.after ? <Alert tone="warning" action={firstHref ? <Link href={firstHref}>{t("states.first")}</Link> : undefined}>{t("states.badAfter")}</Alert> : null}
       {read === null ? null : read.status === "needItem" ? <EmptyState>{t("filters.needItem")}</EmptyState>
@@ -137,7 +139,8 @@ function scopeLine(t: T, ctx: ReportScreenCtx, q: ReportQuery, read: ReportRead 
 }
 
 // ---------------------------------------------------------------------- filters: a plain GET form (works before JavaScript; the URL is the state)
-function Filters({ kind, ctx, query, errors, raw, warehouses, categories, csvHref, csvEnabled, t }: {
+function Filters({ keepReturn, kind, ctx, query, errors, raw, warehouses, categories, csvHref, csvEnabled, t }: {
+  keepReturn?: string | null;
   kind: InventoryReport; ctx: ReportScreenCtx; query: ReportQuery; errors: Record<string, string>; raw: Record<string, string>; warehouses: WarehouseOption[]; categories: CategoryRow[];
   csvHref: string; csvEnabled: boolean; t: T;
 }) {
@@ -155,6 +158,7 @@ function Filters({ kind, ctx, query, errors, raw, warehouses, categories, csvHre
       {/* keyed on the URL: a new search (Back, a link) starts the fields from the URL again */}
       <Form key={ctx.search} action={ctx.path}>
         {ctx.branchId ? <HiddenInput name="branch" value={ctx.branchId} /> : null}
+        {keepReturn ? <HiddenInput name="return" value={keepReturn} /> : null}
         <DescriptionList items={[{ term: t("filters.branch"), value: <><Text as="span" testId="report-scope">{ctx.scopeLabel}</Text> <Text variant="meta" as="span">{t("filters.branchHint")}</Text></> }]} />
         <FilterBar>
           {f.includes("item") ? (

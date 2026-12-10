@@ -1,4 +1,5 @@
 import { getLocale, getTranslations } from "next-intl/server";
+import { ReturnBanner } from "@/components/ReturnBanner";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { RouteSkeleton } from "@/components/Loaders";
@@ -47,6 +48,7 @@ async function Board({ params, searchParams }: { params: Promise<{ companyId: st
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={ts("eyebrow")} title={t("title")} intro={t("intro")} />
+      <ReturnBanner companyId={companyId} searchParams={sp} />
       <Tabs label={t("tabsLabel")} active={tab} items={[
         { id: "rejected", label: t("tab.rejected"), href: href("rejected"), count: counts.rejected },
         { id: "review", label: t("tab.review"), href: href("review"), count: counts.review },

@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { WithReturn } from "@/components/ReturnBanner";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { OpeningListView, OpeningRestrictedView } from "@/features/inventory/components/stock/views-opening";
@@ -23,5 +24,5 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const [rows, warehouses, cost] = await Promise.all([
     stockService.openings(companyId, OPENING_HISTORY_CAP), stockService.warehouses(companyId), getTranslations("inventoryCost.opening"),
   ]);
-  return <OpeningListView ctx={loaded.ctx} rows={rows} warehouses={warehouses} cost={{ unitCost: cost("unitCost"), value: cost.raw("value") as string }} />;
+  return <WithReturn companyId={companyId} sp={sp}><OpeningListView ctx={loaded.ctx} rows={rows} warehouses={warehouses} cost={{ unitCost: cost("unitCost"), value: cost.raw("value") as string }} /></WithReturn>;
 }

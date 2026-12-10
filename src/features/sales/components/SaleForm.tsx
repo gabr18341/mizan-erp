@@ -24,7 +24,6 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import { noteResult } from "@/lib/nav/fix-note";
 import type { LookupItem } from "@/types/inventory";
 import type { CashBoxRef, CustomerRow, PaymentMethod, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
 import { cancelSaleDraftAction, confirmSaleAction, postSaleDraftAction, saleRefsAction, uploadPaymentAttachmentAction } from "../actions";
@@ -38,7 +37,8 @@ import {
 import type { SaleLine, SalePayment, TaxRef, UsdTender } from "./sale-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import { dropSale, keepSale, parseSale, stashKey } from "./sale-stash";
-import type { SaleStash } from "./sale-stash";
+import type { SaleStash, StashScope } from "./sale-stash";
+import { FixBack } from "@/lib/nav/fix-scope";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 
 import type { SalesErrors } from "./sales-errors";
@@ -72,7 +72,7 @@ type Saved = { id: string; number: string | null };
  *   with the token (E4-I1); the server's codes are said on their field, line or payment (E4-I2); warnings go to the invoice page (I3).
  * A second press while the first is in flight is ignored, and the request id makes a retry find the same invoice: one sale, never two.
  */
-export function SaleForm({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId }: {
+export function SaleForm({ companyId, warehouses, customers, boxes, taxes, priceLists, usd: usdAtLoad, draft, initialWarehouseId, canCancelDraft, canManageCustomers = false, canCollect = false, canRates = false, canAccounts = false, initialCustomerId, stashScope = null }: {
   companyId: string; warehouses: WarehouseRef[]; customers: CustomerRow[]; boxes: CashBoxRef[]; taxes: SaleTax[]; priceLists: SalePriceList[];
   /** the dollar rate in force and the rounding step (null = no rate: the dollar method is not offered) */
   usd: UsdTender | null;
@@ -92,6 +92,8 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   canAccounts?: boolean;
   /** ?customer=<id> from the customer's page («فاتورة جديدة لهذا العميل»): chosen when the form starts without a draft */
   initialCustomerId?: string | null;
+  /** whose kept sale this form may keep and offer back (review N3 I-1): the signed-in member and the shell's branch; null = keep nothing */
+  stashScope?: StashScope | null;
 }) {
   const t = useTranslations("sales.sale");
   const tm = useTranslations("sales.methods");
@@ -168,7 +170,9 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   // the round trip (nav N1 review N6, nav N3): what is on screen is kept when the user leaves the form (a fix link, the menu) and offered
   // back when he returns to a blank form; a posted sale keeps nothing
   const posted = useRef(false);
-  const onScreen = useRef<Omit<SaleStash, "at"> | null>(null);
+  const scopeUser = stashScope?.userId ?? null;
+  const scopeBranch = stashScope?.branch ?? "all";
+  const onScreen = useRef<Omit<SaleStash, "at" | "userId"> | null>(null);
   // fetched in the background once the form is ready, so a refusal's dialog and links are there when needed (N1)
   useEffect(() => {
     const warm = () => { SaleApproval.preload(); CreditFix.preload(); CustomerSetupFix.preload(); };
@@ -184,20 +188,22 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     onScreen.current = { warehouseId, customerId, draftId, discount, notes, lines, payments };
   });
   useEffect(() => {
+    if (!scopeUser) return;
+    const scope = { userId: scopeUser, branch: scopeBranch };
     const keep = () => {
-      if (posted.current) dropSale(window.sessionStorage, companyId);
-      else if (onScreen.current) keepSale(window.sessionStorage, companyId, onScreen.current, Date.now());
+      if (posted.current) dropSale(window.sessionStorage, companyId, scope);
+      else if (onScreen.current) keepSale(window.sessionStorage, companyId, scope, onScreen.current, Date.now());
     };
     window.addEventListener("pagehide", keep);
     return () => {
       window.removeEventListener("pagehide", keep);
       keep();
     };
-  }, [companyId]);
-  const kept = useSyncExternalStore(noSubscribe, () => window.sessionStorage.getItem(stashKey(companyId)), () => null);
+  }, [companyId, scopeUser, scopeBranch]);
+  const kept = useSyncExternalStore(noSubscribe, () => (stashScope ? window.sessionStorage.getItem(stashKey(companyId, stashScope)) : null), () => null);
   const [openedAt] = useState(() => Date.now());
   const [stashSeen, setStashSeen] = useState(false);
-  const offer = !draft && !stashSeen && lines.length === 0 ? parseSale(kept, openedAt) : null;
+  const offer = stashScope && !draft && !stashSeen && lines.length === 0 ? parseSale(kept, openedAt, stashScope.userId) : null;
   const taxMap = useMemo(() => Object.fromEntries(taxList.map((x) => [x.id, { rate: x.rate, inclusive: x.inclusive, active: x.active } satisfies TaxRef])), [taxList]);
 
   function newPayment(method: PaymentMethod, auto = false, cur: "SDG" | "USD" = currency): SalePayment {
@@ -255,7 +261,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
 
   /** «أكمل ما كتبت»: the sale kept when the user left (N6): its warehouse and customer when they still exist, its lines and payments. */
   function resume(k: SaleStash) {
-    dropSale(window.sessionStorage, companyId);
+    if (stashScope) dropSale(window.sessionStorage, companyId, stashScope);
     setStashSeen(true);
     edited();
     if (warehouses.some((w) => w.id === k.warehouseId)) setWarehouseId(k.warehouseId);
@@ -386,8 +392,6 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     }
     const mapped = salesErrorsOf(ts, te, res, { shown: SHOWN, itemName, currency });
     // the banner's and the payments' sentences carry their fix (a closed period, a missing box, an inactive tax…: nav N3)
-    noteResult(mapped.form, res);
-    noteResult(mapped.fields.payments, res);
     setSentPayments(sent);
     if (res.code === "CREDIT_LIMIT_EXCEEDED") {
       const r = creditRefusal(d as Parameters<typeof creditRefusal>[0]);
@@ -566,13 +570,14 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const usdNoBox = currency === "USD" && usdBoxes.length === 0;
 
   return (
-    <>
+    // every fix link of this form comes back to this sale: its saved draft once a refusal left one, so its lines return (review N3 I-3)
+    <FixBack.Provider value={back}>
     <Form onSubmit={submit} gap="lg">
       <LeaveGuard when={(lines.length > 0 || notes.trim() !== "") && !pending} messages={ui.leave} />
       {offer ? (
         <Alert tone="info" action={<>
           <Button type="button" variant="ghost" onClick={() => resume(offer)}>{t("stash.resume")}</Button>
-          <Button type="button" variant="ghost" onClick={() => { dropSale(window.sessionStorage, companyId); setStashSeen(true); }}>{t("stash.discard")}</Button>
+          <Button type="button" variant="ghost" onClick={() => { if (stashScope) dropSale(window.sessionStorage, companyId, stashScope); setStashSeen(true); }}>{t("stash.discard")}</Button>
         </>}>{t("stash.found", { count: offer.lines.length })}</Alert>
       ) : null}
       {problem ? (
@@ -581,7 +586,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       ) : null}
       {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
       {errors.form ? (
-        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={`/${companyId}/sales/invoices/${elsewhere}`}>{t("openPosted")}</Button> : creditActions ?? <FixLink message={errors.form} />}>
+        <Alert tone="error" action={elsewhere ? <Button variant="ghost" href={`/${companyId}/sales/invoices/${elsewhere}`}>{t("openPosted")}</Button> : creditActions ?? <FixLink refusal={errors.refusal} />}>
           {errors.form}
         </Alert>
       ) : null}
@@ -685,7 +690,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
         <Stack>
           <Heading>{t("paymentsTitle")}</Heading>
           {uploadError ? <Alert tone="error">{uploadError}</Alert> : null}
-          {errors.fields.payments ? <Alert tone="error" action={<FixLink message={errors.fields.payments} />}>{errors.fields.payments}</Alert> : null}
+          {errors.fields.payments ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.fields.payments}</Alert> : null}
           {!usd && currency === "SDG" ? <Row><Text variant="meta">{t("usdNoRate")}</Text><FixLink fix={{ id: "rate" }} /></Row> : null}
           {payments.map((p, i) => {
             const options = boxesFor(p.method, boxes, branchId, currency);
@@ -739,6 +744,6 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
       ) : null}
     </Form>
     {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} /> : null}
-    </>
+    </FixBack.Provider>
   );
 }

@@ -35,3 +35,12 @@ export function withReturn(href: string, back: string | null | undefined, extra:
   const search = sp.toString();
   return `${path}${search ? `?${search}` : ""}${fragment}`;
 }
+
+/**
+ * `href` with the `return` of the current page's query kept (a page opened by a fix link that moves on after its action, e.g. a new
+ * voucher to its own page: the way back is still offered there). Called in an event handler with `window.location.search`.
+ */
+export function carryReturn(href: string, search: string): string {
+  const back = new URLSearchParams(search).get(RETURN_PARAM);
+  return back ? withReturn(href, back) : href;
+}

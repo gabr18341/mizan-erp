@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { carryReturn } from "@/lib/nav/return-path";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { hasEdits } from "@/components/ui/leave-guard-model";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
@@ -104,7 +105,7 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
       intent.reset();
       const d = res.data as { id: string; number: string };
       if (v.id) { own.saved(t("saved", { number: d.number })); startReread(() => router.refresh()); }
-      else { setCreated(true); startReread(() => router.push(hrefWithBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, wh?.branchId ?? null))); }
+      else { setCreated(true); startReread(() => router.push(carryReturn(hrefWithBranch(`/${companyId}/inventory/${voucherPath(direction)}/${d.id}`, wh?.branchId ?? null), window.location.search))); }
     } finally {
       setPending(false);
     }
@@ -146,7 +147,7 @@ export function VoucherEditor({ companyId, today, direction, warehouses, reasons
             disabled={!canSave || busy} label={tc("lines")} pickerRef={pickerRef} />
         </Stack>
       </Card>
-      <ErrorAlert error={errors.form} />
+      <ErrorAlert error={errors.form} refusal={errors.refusal} />
       {errors.quiet ? <Alert tone="info">{t("changedMeanwhile")}</Alert> : null}
       {rereadStalled ? <Alert tone="warning" action={<Button variant="ghost" onClick={() => window.location.reload()}>{tc("reload")}</Button>}>{tc("rereadStalled")}</Alert> : null}
       {canSave ? (

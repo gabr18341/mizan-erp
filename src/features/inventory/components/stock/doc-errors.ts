@@ -11,7 +11,9 @@ export type FieldErr = { field: string; code: string; line?: number; row?: numbe
 export const valuesOf = (e: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(e).filter(([k, v]) => k !== "field" && k !== "code" && (typeof v === "string" || typeof v === "number"))) as Record<string, string | number>;
 
-export type DocErrors = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; rows: Record<number, Record<string, string>> };
+export type DocErrors = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; rows: Record<number, Record<string, string>>;
+  /** the server's refusal the form sentence says: its fix action travels with it (nav N3, ErrorAlert `refusal`) */
+  refusal?: ActionResult<unknown> | null };
 export const NO_ERRORS: DocErrors = { form: null, fields: {}, lines: {}, rows: {} };
 
 /**
@@ -31,7 +33,7 @@ export function docErrorsOf(te: ErrorsTranslator, result: ActionResult<unknown> 
   if (network) return { ...NO_ERRORS, form: te("network") };
   if (!result || result.ok) return NO_ERRORS;
   const errors = ((result.detail as { errors?: FieldErr[] } | undefined)?.errors ?? []);
-  const out: DocErrors = { form: errorMessage(te, result), fields: {}, lines: {}, rows: {} };
+  const out: DocErrors = { form: errorMessage(te, result), fields: {}, lines: {}, rows: {}, refusal: result };
   // a closed period names the DOCUMENT's day (O32) and is shown on the date field too (a dialog without that field shows it as the banner)
   const closed = result.code === "PERIOD_CLOSED" ? (result.detail as { date?: unknown } | undefined)?.date : undefined;
   if (typeof closed === "string" && isoToDisplay(closed)) {

@@ -1,4 +1,6 @@
 import { getTranslations } from "next-intl/server";
+import { ReturnBanner } from "@/components/ReturnBanner";
+import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Button } from "@/components/ui/Button";
@@ -38,14 +40,17 @@ async function Customers({ params, searchParams }: { params: Promise<{ companyId
     // what each one owes: only for sales.customers.view (the aging RPC's own permission); the others see no figure
     shell.can.customersView ? salesService.arAging(companyId) : null,
   ]);
+  const back = safeReturnPath(sp[RETURN_PARAM], companyId);
   const balances = aging ? new Map(aging.rows.map((r) => [r.customer_id, r.balance])) : undefined;
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={ts("eyebrow")} title={t("title")} intro={t("intro")}
         actions={canManage ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/customers/new`}>{t("add")}</Button> : undefined} />
-      <CustomersList companyId={companyId} rows={list.rows} more={list.more} filters={filters} balances={balances} canManage={canManage}
+      {/* opened from «شاشة العملاء» to enter an opening balance (review N3 I-3): the way back, kept by the filters and the rows */}
+      <ReturnBanner companyId={companyId} searchParams={sp} />
+      <CustomersList companyId={companyId} back={back} rows={list.rows} more={list.more} filters={filters} balances={balances} canManage={canManage}
         balancesCut={aging?.truncated ? aging.rows.length : undefined} branchScoped={!!branchId}
-        keep={branchId ? { [BRANCH_PARAM]: branchId } : {}} />
+        keep={{ ...(branchId ? { [BRANCH_PARAM]: branchId } : {}), ...(back ? { [RETURN_PARAM]: back } : {}) }} />
     </Stack>
   );
 }

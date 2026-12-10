@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { WithReturn } from "@/components/ReturnBanner";
 import { NoPermission } from "@/components/NoPermission";
 import { TAB_STATUS, VoucherDocView, VoucherListView, VoucherNewView } from "@/features/inventory/components/stock/views-vouchers";
 import { STOCK_LIST_CAP } from "@/features/inventory/components/stock/stock-model";
@@ -38,7 +39,8 @@ export async function VoucherNewPage({ companyId, sp, direction }: { companyId: 
   if (!loaded || !loaded.ctx.can.voucher) return <NoPermission />;
   const [warehouses, reasons] = await Promise.all([stockService.warehouses(companyId), stockService.voucherReasons(companyId, { direction, activeOnly: true })]);
   if (!reasons.ok) return refused(reasons);
-  return <VoucherNewView ctx={loaded.ctx} direction={direction} warehouses={warehouses} reasons={reasons.data} defaultWarehouseId={defaultWarehouse(warehouses, loaded.shell, loaded.ctx)} />;
+  // opened by «استلم مخزوناً» (review N3 I-3): the way back stays offered on the new voucher and on its page after posting
+  return <WithReturn companyId={companyId} sp={sp}><VoucherNewView ctx={loaded.ctx} direction={direction} warehouses={warehouses} reasons={reasons.data} defaultWarehouseId={defaultWarehouse(warehouses, loaded.shell, loaded.ctx)} /></WithReturn>;
 }
 
 export async function VoucherDocPage({ companyId, id, sp, direction }: { companyId: string; id: string; sp: Sp; direction: VoucherDirection }) {
@@ -61,5 +63,5 @@ export async function VoucherDocPage({ companyId, id, sp, direction }: { company
   if (reasons && !reasons.ok) return refused(reasons);
   // the editor offers the active reasons of the direction, and the voucher's own reason even when it has been stopped since
   const offered = (reasons?.data ?? []).filter((r) => r.isActive || r.id === doc.reasonId);
-  return <VoucherDocView ctx={loaded.ctx} doc={doc} names={names} warehouses={warehouses} reasons={offered} averages={averages} />;
+  return <WithReturn companyId={companyId} sp={sp}><VoucherDocView ctx={loaded.ctx} doc={doc} names={names} warehouses={warehouses} reasons={offered} averages={averages} /></WithReturn>;
 }

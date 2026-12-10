@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import type { ActionResult } from "@/lib/actions/result";
 import { useErrorMessages } from "@/lib/hooks/useErrorMessages";
 import { applyOpeningAction, openingStateAction, undoOpeningAction, validateOpeningAction } from "../actions";
 import { keyOfSent, sentKeys } from "./line-index";
@@ -242,11 +243,14 @@ export function OpeningBalances({ companyId, blockedCodes = [], controlCodes = [
     : cause ? t(`stoppedBecause.${cause}`)
     : phase.kind === "stopped" ? failText(phase.failure) : failText(failure)
     ?? (failure && !failure.ok && failure.code === "NETWORK" ? message({ ok: false, code: "UNKNOWN" }) : null);
+  // the refusal that sentence says, for its fix (a closed January: the owner reopens it; nav N3)
+  const shown = cause ? undefined : phase.kind === "stopped" ? phase.failure : failure;
+  const serverRefusal = shown && !shown.ok && shown.code !== "NETWORK" ? (shown as ActionResult<unknown>) : null;
 
   return (
     <div className="mz-stack mz-stack--lg">
       <p className="mz-body">{t("intro")}</p>
-      {serverError ? <Banner tone="error" action={<FixLink message={serverError} />}>{serverError}</Banner> : null}
+      {serverError ? <Banner tone="error" action={<FixLink refusal={serverRefusal} />}>{serverError}</Banner> : null}
       {prevBlock ? (
         <Banner tone="error" action={isOwner ? (
           <Button variant="danger" disabled={busy} onClick={() => void openUndo()}>{t("undo")}</Button>
@@ -443,12 +447,12 @@ function UndoDialog({ companyId, open, previousYear, onClose, onDone }: {
       {open ? (
         <form onSubmit={onSubmit} className="mz-stack">
           {refusal ? (
-            <Banner tone="error" action={refusal.kind === "yearClosed" ? undefined : <FixLink fix={{ id: "periods" }} />}>
+            <Banner tone="error" action={refusal.kind === "yearClosed" ? undefined : <FixLink fix={{ id: "reopen" }} />}>
               <span data-testid="opening-undo-refused">
                 {refusal.kind === "yearClosed" ? t("undoYearClosed", { year: refusal.year }) : t("undoPeriodClosed", { year: refusal.year })}
               </span>
             </Banner>
-          ) : undo.error ? <Banner tone="error" action={<FixLink message={undo.error} />}>{undo.error}</Banner> : null}
+          ) : undo.error ? <Banner tone="error" action={<FixLink refusal={undo.refusal} />}>{undo.error}</Banner> : null}
           <Banner tone="warn">{previousYear ? t("undoWarningPrevious", { year: previousYear }) : t("undoWarning")}</Banner>
           <Field as="textarea" label={t("undoReason")} name="reason" required maxLength={500} hint={t("undoHint")}
             error={undo.fields.reason} />

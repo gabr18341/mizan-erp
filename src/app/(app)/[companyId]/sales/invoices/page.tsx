@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { ReturnBanner } from "@/components/ReturnBanner";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
 import { Button } from "@/components/ui/Button";
@@ -33,6 +34,8 @@ async function Invoices({ params, searchParams }: { params: Promise<{ companyId:
       {/* D5 (nav N3): the list's primary action, for a member whose sale form can post */}
       <PageHeader eyebrow={t("eyebrow")} title={t("invoices.title")}
         actions={canSell ? <Button variant="primary" icon="plus" href={`/${companyId}/sales/new`}>{t("invoices.new")}</Button> : undefined} />
+      {/* opened from «قائمة المسودات» on the sale form (review N3 I-3): the way back */}
+      <ReturnBanner companyId={companyId} searchParams={sp} />
       {shell.can.salesCreate ? (
         <Tabs label={t("invoices.tabsLabel")} active={drafts ? "drafts" : "posted"}
           items={[{ id: "posted", label: t("invoices.posted"), href: base }, { id: "drafts", label: t("invoices.drafts"), href: `${base}?tab=drafts` }]} />

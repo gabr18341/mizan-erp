@@ -4,11 +4,19 @@
 import type { ActionResult } from "@/lib/actions/result";
 import type { ShellPermissions } from "@/types/platform";
 
-/** `to`: the path under `/<companyId>/` (`{id}` = the record), "" = the shell's rate dialog, null = no page yet (who can only). */
-export type Fix = { to: string | null; can: keyof ShellPermissions | null };
+type Flag = keyof ShellPermissions;
+/**
+ * `to`: the path under `/<companyId>/` (`{id}` = the record), "" = the shell's rate dialog, null = no page yet (who can only).
+ * `can`: the shell flag(s) the member needs there (all of them), "owner" for what only the owner does, null for everyone's own.
+ * `back: false`: the target does not offer the way back, so no `?return=` is added (a return makes no sense there).
+ */
+export type Fix = { to: string | null; can: Flag | readonly Flag[] | "owner" | null; back?: false };
 
 export const FIXES = {
   rate: { to: "", can: "rates" },
+  // a closed period is reopened by the owner only (accounting_period_reopen checks the owner; review I-2)
+  reopen: { to: "accounting/periods", can: "owner" },
+  // a missing fiscal year: the periods page of whoever manages them
   periods: { to: "accounting/periods", can: "periods" },
   cash: { to: "accounting/cash", can: "accounts" },
   accounts: { to: "accounting/accounts", can: "accounts" },
@@ -20,13 +28,14 @@ export const FIXES = {
   itemPrice: { to: "inventory/items/{id}", can: "pricesManage" },
   stockIn: { to: "inventory/receipt-vouchers/new", can: "stockVoucher" },
   stockCount: { to: "inventory/counts/new", can: "stockCount" },
-  stockOpening: { to: "inventory/opening", can: "stockOpening" },
+  stockOpening: { to: "inventory/opening", can: ["stockOpening", "costView"] },
   negativeStock: { to: "inventory/reports/negative-stock", can: "inventory" },
   posReview: { to: "sales/pos-review", can: "posSyncResolve" },
   terminals: { to: "settings/terminals", can: "terminals" },
   posPin: { to: "settings/pos-pin", can: "posUse" },
   drafts: { to: "sales/invoices?tab=drafts", can: "salesCreate" },
-  newSale: { to: "sales/new", can: "salesPost" },
+  // the sale form saves AND posts (E4-I4); from the collect screen's empty state there is nothing to come back to
+  newSale: { to: "sales/new", can: ["salesCreate", "salesPost"], back: false },
   mappings: { to: "accounting/mappings", can: "accounts" },
   // a customer's opening balance is entered on his page (nav round N4 item 1): the customers list leads there
   customers: { to: "sales/customers", can: "customersView" },
@@ -41,39 +50,44 @@ export function fixHref(companyId: string, ref: FixRef, back?: string | null): s
   if (to === null || (to.includes("{id}") && !ref.recordId)) return null;
   if (to === "") return "";
   const path = `/${companyId}/${to.replace("{id}", ref.recordId ?? "")}`;
-  if (!back) return path;
+  if (!back || (FIXES[ref.id] as Fix).back === false) return path;
   return `${path}${path.includes("?") ? "&" : "?"}return=${encodeURIComponent(back)}`;
 }
 
-/** May the member do the fix (the flag is a hint; the page and the RPC decide)? A fix with no flag is everyone's own. */
-export function canFix(can: Partial<ShellPermissions>, id: FixId): boolean {
-  const flag: keyof ShellPermissions | null = FIXES[id].can;
-  return flag === null || !!can[flag];
+/** May the member do the fix (the flags are hints; the page and the RPC decide)? A fix with no flag is everyone's own. */
+export function canFix(scope: { can: Partial<ShellPermissions>; owner?: boolean }, id: FixId): boolean {
+  const need = (FIXES[id] as Fix).can;
+  if (need === null) return true;
+  if (need === "owner") return !!scope.owner;
+  return (typeof need === "string" ? [need] : need).every((f) => !!scope.can[f]);
 }
 
-/** field/code of a refusal → its fix (field paths without line indexes, e.g. header.warehouse_id). */
-const BY_FIELD: Record<string, FixId> = {
+/**
+ * field/code of a refusal → its fix (field paths without line indexes). Every pair is one the server raises (a test reads the migrations).
+ */
+export const BY_FIELD: Record<string, FixId> = {
   "exchange_rate/missing": "rate",
   "date/no_fiscal_period": "periods",
   "doc_date/no_fiscal_period": "periods",
   "fiscal_year/no_fiscal_period": "periods",
-  "entry_date/period_closed": "periods",
+  "entry_date/period_closed": "reopen",
   "account_mapping/missing": "mappings",
-  "header.reason_id/account_not_mapped": "reasons",
-  "header.reason_id/account_invalid": "reasons",
   "reason_id/account_not_mapped": "reasons",
   "reason_id/account_invalid": "reasons",
-  "header.warehouse_id/inactive": "warehouses",
+  "reason_id/inactive": "reasons",
   "warehouse_id/inactive": "warehouses",
+  "source_warehouse_id/inactive": "warehouses",
+  "dest_warehouse_id/inactive": "warehouses",
   "payments/change_box_missing": "cash",
   "tax_id/item_tax_inactive": "taxes",
-  "import.price_retail/no_price_list": "priceLists",
-  "import.price_wholesale/no_price_list": "priceLists",
+  "price_retail/no_price_list": "priceLists",
+  "price_wholesale/no_price_list": "priceLists",
   "currency/usd_required_for_opening_balance": "cash",
 };
 
-const BY_CODE: Record<string, FixId> = {
-  PERIOD_CLOSED: "periods", INSUFFICIENT_STOCK: "stockIn", TERMINAL_NOT_ACTIVE: "terminals",
+/** error code → its fix. */
+export const BY_CODE: Record<string, FixId> = {
+  PERIOD_CLOSED: "reopen", INSUFFICIENT_STOCK: "stockIn", TERMINAL_NOT_ACTIVE: "terminals",
   // «اطلب من المالك»: the owner's roles page, or that the owner decides (tier 3)
   INSUFFICIENT_PERMISSION: "roles",
 };

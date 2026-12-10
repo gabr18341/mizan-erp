@@ -78,7 +78,7 @@ export function ExpenseForm({
     <Card>
       <form key={formKey} onSubmit={onSubmit} className="mz-stack" noValidate>
         {form.error ? (
-          <Banner tone="error" action={<FixLink message={form.error} />}>
+          <Banner tone="error" action={<FixLink refusal={form.refusal} />}>
             {/* this form has no date: the generic PERIOD_CLOSED text ("choose a date") would send the merchant nowhere */}
             {form.result && !form.result.ok && form.result.code === "PERIOD_CLOSED"
               ? t("periodClosed")

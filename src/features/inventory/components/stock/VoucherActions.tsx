@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -50,7 +51,7 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
   const [pending, setPending] = useState(false);
   // a second tap before the re-render that disables the button must not send a second request
   const inFlight = useRef(false);
-  const [error, setError] = useState<string | null>(preview?.error ? voucherErrors(preview.error, planCtx).form : null);
+  const [error, setError, refusal] = useRefusalError(preview?.error ? voucherErrors(preview.error, planCtx).form : null);
   const [lineErrors, setLineErrors] = useState<string[]>(
     preview?.error ? refusals(voucherErrors(preview.error, planCtx)) : [],
   );
@@ -85,7 +86,7 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
         reportDateRefusal(plan.fields.doc_date ?? null);
         const specific = refusals(plan);
         // the generic «check the marked fields» banner is only for when nothing specific is listed under it
-        setError(specific.length > 0 && plan.genericForm ? null : plan.form);
+        setError(specific.length > 0 && plan.genericForm ? null : plan.form, res);
         setLineErrors(specific);
         return;
       }
@@ -104,7 +105,7 @@ export function VoucherActions({ companyId, today, docDate, doc, lines, canDraft
 
   const draft = doc.status === "draft";
   const errorBox = <>
-    <ErrorAlert error={error} />
+    <ErrorAlert error={error} refusal={refusal} />
     {lineErrors.length > 0 ? <Alert tone="error"><Stack>{lineErrors.map((m) => <Text key={m} as="span">{m}</Text>)}</Stack></Alert> : null}
   </>;
   return (

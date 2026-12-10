@@ -36,7 +36,7 @@
     "VALIDATION_FAILED": "Check the marked fields and fix them",
     "NOT_FOUND": "We could not find it — refresh the page and try again",
     "DOCUMENT_NOT_DRAFT": "This document is no longer a draft — refresh the page",
-    "PERIOD_CLOSED": "The period is closed — pick a date in an open period",
+    "PERIOD_CLOSED": "The period is closed — change the date to an open period, or the owner reopens the period",
     "UNBALANCED_ENTRY": "The entry does not balance — check the amounts",
     "CREDIT_LIMIT_EXCEEDED": "The customer is over the credit limit — collect first or ask for approval",
     "BATCH_REQUIRED": "Choose the batch before continuing",
@@ -177,7 +177,7 @@
       },
       "entry_date": {
         "invalid": "Invalid date — choose a valid date",
-        "period_closed": "January's period (start of the fiscal year) is closed — reopen it, then apply"
+        "period_closed": "January's period (start of the fiscal year) is closed — the owner reopens it, then apply"
       },
       "fiscal_year": {
         "no_fiscal_period": "There is no current fiscal year — check the periods page"
@@ -417,7 +417,7 @@
     "voucher": {
       "noPost": "You do not have permission to post stock vouchers — ask the owner to grant it to your role",
       "costEdit": "This draft holds a cost typed by someone with the cost permission, so nobody else can edit it — ask them to edit it, or cancel the draft and start another",
-      "periodClosed": "The period of {date} is closed, so the voucher cannot be posted with this date — ask the accountant to open it, or change the voucher date in the draft and post again",
+      "periodClosed": "The period of {date} is closed, so the voucher cannot be posted with this date — change the voucher date in the draft to an open period and post again, or the owner reopens the period",
       "insufficientStock": "Not enough stock: {available} available, {requested} requested (in the base unit) — reduce the quantity or receive stock first",
       "insufficientStockItem": "“{item}”: not enough stock — {available} available, {requested} requested (in the base unit)",
       "expiredBatch": "This batch expired on {date} — choose another batch",
@@ -507,8 +507,8 @@
         }
       }
     },
-    "periodClosedOn": "The accounting period of {date} is closed — ask the accountant to open it, or pick another date",
-    "periodClosedDate": "The accounting period of {date} is closed — ask the accountant to open it",
+    "periodClosedOn": "The accounting period of {date} is closed — change the date to an open period, or the owner reopens the period",
+    "periodClosedDate": "The accounting period of {date} is closed — the owner reopens it",
     "dateClock": "Today's date is before the document's date — check the clock or time zone, then try again",
     "staleVersion": "The app was updated after you opened this page — reload the page, then try again."
   },
@@ -894,7 +894,7 @@
       "step1": "1. On the shop's device: the cashier opens «Point of sale» from the menu and registers the device.",
       "step2": "2. Here: the owner or the branch manager approves it, and the cashier starts selling on it.",
       "registerHere": "Register this device as a till",
-      "openHere": "The point of sale on this device",
+      "openHere": "Point of sale on this device",
       "errors": {
         "maxTerminals": "You reached your plan's limit of POS devices — revoke a device or contact Mizan to upgrade.",
         "revoked": "This device is revoked and cannot be approved again. The cashier registers it again as a new device, then you approve it.",
@@ -1308,7 +1308,7 @@
       "USD": "USD"
     },
     "requestConflict": "This expense may have been recorded by your previous attempt — check «Latest activity» before recording it again",
-    "periodClosed": "This month is closed in the books, so no expense can be recorded now — ask your accountant to reopen it"
+    "periodClosed": "This month is closed in the books, so no expense can be recorded now — the owner reopens it"
   },
   "accounting": {
     "eyebrow": "Accounting",
@@ -1583,7 +1583,7 @@
       "undonePrevious": "The unfinished {year} import was undone ({count, plural, one {# entry} other {# entries}}). You can now import this year's opening balances.",
       "undoneSecondNeeded": "This year still has opening balances applied: if they are a duplicate, press «Undo the opening balances» once more for this year.",
       "previousIncompleteMember": "The opening-balance import of {year} stopped before it finished ({applied, plural, one {# batch} other {# batches}} of {count} applied), so new opening balances cannot be entered until the owner undoes it. Ask the owner to undo it.",
-      "undoPeriodClosed": "January {year} is closed, so its opening entries cannot be reversed on their date — reopen January {year} on the fiscal periods page, then undo.",
+      "undoPeriodClosed": "January {year} is closed, so its opening entries cannot be reversed on their date — the owner reopens January {year} on the fiscal periods page, then undo.",
       "undoYearClosed": "The {year} financial year is closed for good, so its import cannot be undone here — contact support.",
       "undonePreviousOnly": "The unfinished {year} import was undone ({count, plural, one {# entry} other {# entries}}).",
       "undoneDiffers": "Note: the state changed after the dialog opened, so the {year} opening balances were reversed.",
@@ -3020,7 +3020,14 @@
     "rateLimited": "This link was opened too many times in a short while — try again in a minute.",
     "failed": "The document cannot be shown right now — try again shortly.",
     "loading": "Opening the document…",
-    "collected": "Collected since"
+    "collected": "Collected since",
+    "debtsLabel": "Earlier debts it settled",
+    "debt": "Debt",
+    "debtKind": {
+      "opening_balance": "Opening balance",
+      "earlier_debt": "Earlier debt"
+    },
+    "onAccountLeft": "Left on the customer's account (in their favour)"
   },
   "pos": {
     "title": "Point of sale",
@@ -3300,7 +3307,8 @@
       "reviewed": "Reviewed by the manager",
       "outcome": {
         "reviewed": "Review approved.",
-        "attached": "Joined its shift automatically."
+        "attached": "Joined its shift automatically.",
+        "superseded": "Replaced by the cashier's own close of the same shift — not posted, nothing to do."
       }
     },
     "stuck": {
@@ -3319,7 +3327,9 @@
     "switch": {
       "named": "{count, plural, one {# document} other {# documents}} of terminal «{name}» ({code}) {count, plural, one {was} other {were}} never uploaded. Open the point of sale at that terminal's address so they upload, then open this one. If that terminal was stopped, ask the owner or the branch manager to reinstate it.",
       "unnamed": "{count, plural, one {# document} other {# documents}} of an earlier terminal on this device {count, plural, one {was} other {were}} never uploaded. Open the point of sale at that terminal's address so they upload, then open this one. If that terminal was stopped, ask the owner or the branch manager to reinstate it.",
-      "openOld": "Open that terminal"
+      "openOld": "Open that terminal",
+      "shiftOpen": "This device was opened as a new terminal. The previous terminal's shift ({code}) is still open on the server — its cashier or a manager closes it by opening the point of sale at that terminal's address and closing the shift.",
+      "heldCleared": "{count, plural, one {# held sale} other {# held sales}} of the previous terminal {count, plural, one {was} other {were}} removed."
     },
     "refreshNow": "Refresh",
     "openReview": "Open the point of sale review"
@@ -3887,7 +3897,8 @@
         "retry": "Posted again",
         "discard": "Discarded",
         "reviewed": "Review approved",
-        "attached": "Joined its shift automatically"
+        "attached": "Joined its shift automatically",
+        "superseded": "Replaced by the cashier's close"
       },
       "detail": {
         "title": "{doc} {number}",
@@ -4309,7 +4320,7 @@
     },
     "periods": {
       "label": "Financial periods",
-      "who": "Whoever has the period closing permission (the owner or the accountant) opens financial periods."
+      "who": "Financial years and periods are managed on the periods page by whoever has the period closing permission (the owner or the accountant)."
     },
     "cash": {
       "label": "Add a cash box",
@@ -4337,11 +4348,11 @@
     },
     "priceLists": {
       "label": "Create the price list",
-      "who": "Whoever has the prices permission (the owner) creates price lists."
+      "who": "Whoever has the prices permission (the owner by default) creates price lists."
     },
     "itemPrice": {
       "label": "Add the price on the item's page",
-      "who": "Whoever has the prices permission (the owner) adds item prices."
+      "who": "Whoever has the prices permission (the owner by default) adds item prices."
     },
     "stockIn": {
       "label": "Receive stock",
@@ -4375,7 +4386,8 @@
     "returnHint": "You came here to complete what your task needs. When you are done, go back to it.",
     "returnBack": "Back to where you were",
     "newSale": {
-      "label": "New invoice"
+      "label": "New invoice",
+      "who": "Whoever may both prepare and post invoices sells from this screen."
     },
     "stockCount": {
       "label": "Start a count",
@@ -4384,6 +4396,9 @@
     "customers": {
       "label": "Customers (the opening balance is on each customer's page)",
       "who": "A customer's opening balance is entered on the customer's page by members with the opening-balances permission who can see customers."
+    },
+    "reopen": {
+      "label": "Reopen the period"
     }
   }
 }

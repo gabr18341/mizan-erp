@@ -80,7 +80,7 @@ export function InventorySettings({ data, reasonsPreview }: { data: SettingsData
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
       <Alert tone="info">{t("ownerOnly")}</Alert>
       <LiveStatus>{status}</LiveStatus>
-      <ErrorAlert error={perm.error ?? neg.error} />
+      <ErrorAlert error={perm.error ?? neg.error} refusal={perm.error ? perm.refusal : neg.refusal} />
       <Card>
         <Stack>
           <Heading>{t("negative.title")}</Heading>

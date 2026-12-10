@@ -14,7 +14,6 @@ import { Form } from "@/components/ui/Form";
 import { CellCheckbox, CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
-import { noteResult } from "@/lib/nav/fix-note";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
@@ -129,7 +128,6 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, initia
     if (isRequestConflict(res)) requestIds.reset();
     setExpected(expectedAmount(res));
     const mapped = res ? salesErrorsOf(ts, te, res, { currency: boxCur, shown: ["amount", "cash_account_id", "customer_id"] }) : NO_SALES_ERRORS; // a failed request: form.error says why
-    noteResult(mapped.form, res); // its fix (a closed period…: nav N3)
     setErrors(mapped);
   }
 
@@ -159,7 +157,7 @@ export function CollectForm({ companyId, debtors, boxes, initialCustomer, initia
           </>}>{done.text}</Alert>
         ) : null}
         {form.requestFailed && form.error ? <Alert tone="error">{form.error}</Alert> : null}
-        {errors.form && errors.form !== te("VALIDATION_FAILED") ? <Alert tone="error" action={<FixLink message={errors.form} />}>{errors.form}</Alert> : null}
+        {errors.form && errors.form !== te("VALIDATION_FAILED") ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
         <Select label={t("customer")} value={customerId} onChange={(e) => chooseCustomer(e.target.value)} error={errors.fields.customer_id}
           options={debtors.map((d) => ({ value: d.id, label: d.label }))} />
         <Select label={t("box")} value={box} onChange={(e) => { edited(); setBox(e.target.value); }} error={errors.fields.cash_account_id}
