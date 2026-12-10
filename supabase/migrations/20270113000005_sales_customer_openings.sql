@@ -145,12 +145,15 @@ begin
     select l.id, l.party_id as cid, l.entry_date, l.branch_id,
            case when c.currency = 'SDG' then l.debit when l.currency = 'USD' and l.debit > 0 then l.amount_currency else 0 end as dr,
            case when c.currency = 'SDG' then l.credit when l.currency = 'USD' and l.credit > 0 then l.amount_currency else 0 end as cr_amt,
-           e.source_type = 'customer_opening' as op, ol.due_date as op_due                                   -- N5: a customer opening line
+           -- N5: a customer opening line and its due date (a scalar lookup on the lines' primary key, evaluated for opening lines only, so the
+           -- plan of the ledger scan is the one of 20270112000004)
+           e.source_type = 'customer_opening' as op,
+           case when e.source_type = 'customer_opening'
+                then (select ol.due_date from public.customer_opening_lines ol
+                       where ol.company_id = l.company_id and ol.opening_id = e.source_id and ol.line_no = l.line_no) end as op_due
       from public.journal_lines l
       join cust c on c.id = l.party_id
       join public.journal_entries e on e.company_id = l.company_id and e.id = l.entry_id
-      left join public.customer_opening_lines ol on e.source_type = 'customer_opening' and ol.company_id = l.company_id
-                                                and ol.opening_id = e.source_id and ol.line_no = l.line_no
      where l.company_id = $1 and l.party_type = 'customer'
        and e.status = 'posted' and e.source_type not in ('reversal', 'sales_invoice')
        and ($3 is null or l.branch_id = any ($3))),
