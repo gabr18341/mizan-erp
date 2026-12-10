@@ -766,10 +766,26 @@ begin
   return next is((select status from public.sync_issues where id = v_issue) || ':' || (select kind || ':' || error_code || ':' || status from public.sync_issues where id = v_rev),
                  'resolved:review:DISCOUNT_UNAPPROVED:open', 'the retry resolves the rejection only: the discount review stays open');
   perform tests.as_user(v_acc);
-  return next is(tests.inv_err(format($q$select public.sync_issue_resolve(%L, %L, 'discard', null, 'ok')$q$, c, v_rev)) ->> 'code', 'INSUFFICIENT_PERMISSION',
-                 'closing a discount review needs sales.discount.approve: the accountant cannot');
+  return next is(tests.inv_err(format($q$select public.sync_issue_resolve(%L, %L, 'accept', null, 'ok')$q$, c, v_rev)) ->> 'code', 'INSUFFICIENT_PERMISSION',
+                 'accepting a discount review needs sales.discount.approve: the accountant cannot');
+  -- a review of a POSTED sale is never discarded (it would look like a sale that did not happen): refused for everyone, also the manager
   perform tests.as_user(tests.tr_k(r, 'mgr_u'));
-  return next is(public.sync_issue_resolve(c, v_rev, 'discard', null, 'الخصم مقبول') ->> 'status', 'discarded', 'the branch manager closes it');
+  return next is(tests.inv_err(format($q$select public.sync_issue_resolve(%L, %L, 'discard', null, 'x')$q$, c, v_rev)) -> 'detail' -> 'errors',
+                 '[{"field":"action","code":"not_discardable"}]'::jsonb, 'discard of a review: action/not_discardable');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  return next is(tests.inv_err(format($q$select public.sync_issue_resolve(%L, %L, 'accept')$q$, c, v_issue)) -> 'detail' -> 'errors',
+                 '[{"field":"action","code":"not_applicable"},{"field":"issue_id","code":"not_open"}]'::jsonb, 'accept of a rejected issue: action/not_applicable');
+  perform tests.as_user(tests.tr_k(r, 'mgr_u'));
+  o := public.sync_issue_resolve(c, v_rev, 'accept', null, 'الخصم مقبول');
+  return next is(o ->> 'status' || ':' || (o ->> 'resolution'), 'resolved:reviewed', 'the branch manager accepts it: resolved / reviewed');
+  perform tests.as_postgres();
+  return next is((select status || ':' || resolution || ':' || resolved_by_member_id::text || ':' || resolution_note from public.sync_issues where id = v_rev),
+                 'resolved:reviewed:' || (r ->> 'mgr_m') || ':الخصم مقبول', '... stored with who, and the note');
+  return next ok(exists (select 1 from audit.log where action = 'sync_issue_resolve' and record_id = v_rev and new_data ->> 'action' = 'accept'), '... audited');
+  -- the device sees the accepted review as resolved / reviewed, never discarded
+  o := tests.pos_dl(r, 'cash_u', 't1', now() - interval '1 hour');
+  return next is((select x ->> 'kind' || ':' || (x ->> 'status') || ':' || (x ->> 'resolution') from jsonb_array_elements(o -> 'issues') x where x ->> 'issue_id' = v_rev::text),
+                 'review:resolved:reviewed', 'pos_delta publishes it as review / resolved / reviewed');
 end $$;
 
 -- ------------------------------------------------------------------ round 2 R-2: a refund a closed shift claimed is never taken by a shift uploaded late
