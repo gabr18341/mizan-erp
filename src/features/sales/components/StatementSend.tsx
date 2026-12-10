@@ -16,7 +16,7 @@ export function StatementSend({ phone, name, total, date, phoneFix, template }: 
   const state = phoneState(phone);
   function send() {
     if (state !== "ok") return;
-    const wa = whatsappLink(phone, renderTemplate(template || t("statementText"), { customer_name: name, total }).replace("{date}", date));
+    const wa = whatsappLink(phone, renderTemplate(template || t("statementText"), { customer_name: name, total, date }));
     if (!wa) return setError(t("badPhone"));
     setError(null);
     window.open(wa, "_blank", "noopener");

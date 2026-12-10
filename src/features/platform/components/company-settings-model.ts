@@ -18,7 +18,13 @@ export const PLACEHOLDERS: Record<TemplateKind, readonly string[]> = {
 // control characters but tab / LF / CR, and bidi overrides and isolates (U+202A-202E, U+2066-2069): refused by the server (review m-5)
 const FORBIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F‪-‮⁦-⁩]/;
 
-export type TextProblem = { code: "tooLong" | "control" | "placeholder"; bad?: string };
+export type TextProblem = { code: "tooLong" | "control" | "placeholder" | "noLink"; bad?: string };
+
+/**
+ * The kinds whose message carries a document's link (nav N4a review I1): their text must contain {link}, or the customer would get a
+ * sentence and no document. The statement has no public page (the server refuses {link} there); the sends add the link anyway.
+ */
+export const LINK_KINDS: ReadonlySet<TemplateKind> = new Set(["invoice", "sales_return", "customer_receipt", "reminder"]);
 
 /** What is wrong with one text before it is sent; null = fine (an empty text means «use the app's text»). */
 export function templateProblem(text: string, kind: TemplateKind): TextProblem | null {
@@ -27,7 +33,8 @@ export function templateProblem(text: string, kind: TemplateKind): TextProblem |
   if ([...v].length > 1000) return { code: "tooLong" };
   if (FORBIDDEN.test(v)) return { code: "control" };
   const bad = [...v.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]).find((p) => !PLACEHOLDERS[kind].includes(p));
-  return bad !== undefined ? { code: "placeholder", bad: `{${bad}}` } : null;
+  if (bad !== undefined) return { code: "placeholder", bad: `{${bad}}` };
+  return LINK_KINDS.has(kind) && !v.includes("{link}") ? { code: "noLink" } : null;
 }
 
 /** The whatsapp_template value: the texts the owner wrote (trimmed); null when none (every kind back to the app's text). */

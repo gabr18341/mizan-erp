@@ -57,13 +57,24 @@ export function whatsappLink(phone: string | null | undefined, text: string): st
   return n ? `https://wa.me/${n}${q}` : null;
 }
 
-export type TemplateVars = Partial<Record<"customer_name" | "number" | "total" | "link", string>>;
+export type TemplateVars = Partial<Record<"customer_name" | "number" | "total" | "link" | "date", string>>;
 
-const VARIABLE = /\{(customer_name|number|total|link)\}/g;
+const VARIABLE = /\{(customer_name|number|total|link|date)\}/g;
 
-/** Fills {customer_name} {number} {total} {link} in one pass (a value is never re-read); a missing value is empty, any other {x} stays. */
+/**
+ * Fills {customer_name} {number} {total} {link} {date} in one pass (a value is never re-read, so a name that contains «{date}» stays as
+ * typed; every occurrence is filled); a missing value is empty, any other {x} stays.
+ */
 export function renderTemplate(template: string, vars: TemplateVars): string {
   return template.replace(VARIABLE, (_, key: keyof TemplateVars) => vars[key] ?? "");
+}
+
+/**
+ * A message that carries a document must carry its link (nav N4a review I1): a company text saved without {link} (before the settings page
+ * refused it, or written elsewhere) gets the link on a line of its own at the end, so the customer always receives the document.
+ */
+export function withLinkPlaceholder(template: string): string {
+  return template.includes("{link}") ? template : `${template.trimEnd()}\n{link}`;
 }
 
 /**

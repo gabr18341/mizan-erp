@@ -118,3 +118,18 @@ describe("normalizePhone (nav round N1, review I2): every number wa.me can open"
     expect(normalizeSudanPhone("2490912345678")).toBeNull();
   });
 });
+
+// nav N4a round 1 (review I1, M7): a document's message always carries its link; every {date} is filled in the same pass.
+import { renderTemplate as fill, withLinkPlaceholder } from "../whatsapp";
+import { describe as d2, expect as e2, it as i2 } from "vitest";
+d2("document links and the statement's date", () => {
+  i2("a company text without {link} gets it on a line of its own; one with it is kept", () => {
+    e2(withLinkPlaceholder("شكراً لتعاملكم  ")).toBe("شكراً لتعاملكم\n{link}");
+    e2(withLinkPlaceholder("فاتورتك: {link} شكراً")).toBe("فاتورتك: {link} شكراً");
+    e2(fill(withLinkPlaceholder("شكراً {customer_name}"), { customer_name: "سعاد", link: "https://x/share/t" })).toBe("شكراً سعاد\nhttps://x/share/t");
+  });
+  i2("fills every {date}, never one that came from a name", () => {
+    e2(fill("{date} … {date}", { date: "2027-01-31" })).toBe("2027-01-31 … 2027-01-31");
+    e2(fill("{customer_name} {date}", { customer_name: "{date}", date: "D" })).toBe("{date} D");
+  });
+});

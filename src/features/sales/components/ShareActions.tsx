@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { phoneState, renderTemplate, whatsappLink } from "@/lib/whatsapp";
+import { phoneState, renderTemplate, whatsappLink, withLinkPlaceholder } from "@/lib/whatsapp";
 import { shareTokenAction } from "../actions";
 import { openPending } from "./wa-window";
 import { PhoneHint } from "./PhoneHint";
@@ -58,7 +58,7 @@ export function ShareActions({ companyId, docType, docId, phone, vars, phoneFix,
     try {
       const url = await link();
       if (!url) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
-      const target = kind === "print" ? url : whatsappLink(phone, renderTemplate(template || t(TEXT[docType]), { ...vars, link: url }));
+      const target = kind === "print" ? url : whatsappLink(phone, renderTemplate(withLinkPlaceholder(template || t(TEXT[docType])), { ...vars, link: url }));
       if (!target) { win.close(); return setError(t("badPhone")); }
       if (!win.go(target)) setFallback(target);
     } finally {

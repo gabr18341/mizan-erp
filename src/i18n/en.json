@@ -1113,7 +1113,8 @@
         "tooLong": "The text is too long — shorten it.",
         "control": "The text has a hidden control or direction character — remove it (it may come from pasting).",
         "placeholder": "The placeholder {bad} is not allowed here — use only the ones listed.",
-        "invalid": "Not a valid value — check it."
+        "invalid": "Not a valid value — check it.",
+        "noLink": "This document's text must contain '{link}': it is the document's own link, and without it the customer gets words and no document. Add it where you want it."
       },
       "templates": {
         "title": "WhatsApp messages",

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Link } from "@/components/ui/Link";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
-import { phoneState, renderTemplate, whatsappLink } from "@/lib/whatsapp";
+import { phoneState, renderTemplate, whatsappLink, withLinkPlaceholder } from "@/lib/whatsapp";
 import { debtReminderAction } from "../actions";
 import { openPending } from "./wa-window";
 import { PhoneHint } from "./PhoneHint";
@@ -37,7 +37,7 @@ export function RemindButton({ companyId, customerId, name, phone, total, phoneF
       if (!res?.ok) { win.close(); return setError(stale ? te("staleVersion") : t("failed")); }
       const vars = { customer_name: name, total, number: res.data.number ?? "" };
       const text = res.data.token
-        ? renderTemplate(template || t("reminderText"), { ...vars, link: `${window.location.origin}/share/${res.data.token}` })
+        ? renderTemplate(withLinkPlaceholder(template || t("reminderText")), { ...vars, link: `${window.location.origin}/share/${res.data.token}` })
         : renderTemplate(t("reminderNoLink"), vars);
       const wa = whatsappLink(phone, text);
       if (!wa) { win.close(); return setError(t("badPhone")); }

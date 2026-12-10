@@ -8,6 +8,13 @@ import {
 // nav round N4 item 5: the company settings page (company_update_settings keys whatsapp_template, scale_barcode, receipt; migration 20270113000004).
 
 describe("WhatsApp texts", () => {
+  it("a document's text must carry {link} (review I1): invoice, return, receipt and reminder; the statement has no link", () => {
+    for (const k of ["invoice", "sales_return", "customer_receipt", "reminder"] as const) {
+      expect(templateProblem("شكراً لتعاملكم معنا", k)).toEqual({ code: "noLink" });
+      expect(templateProblem("شكراً {customer_name}: {link}", k)).toBeNull();
+    }
+    expect(templateProblem("رصيدك {total} حتى {date}", "statement")).toBeNull();
+  });
   it("allows each kind's placeholders only (statement: {date}, no {link})", () => {
     expect(templateProblem("مرحباً {customer_name} {number} {total} {link}", "invoice")).toBeNull();
     expect(templateProblem("{date}", "invoice")).toEqual({ code: "placeholder", bad: "{date}" });
@@ -17,7 +24,7 @@ describe("WhatsApp texts", () => {
   it("refuses control and bidi characters and texts over 1000 characters; empty means the app's text", () => {
     expect(templateProblem("a‮b", "invoice")?.code).toBe("control");
     expect(templateProblem("a\u0007b", "invoice")?.code).toBe("control");
-    expect(templateProblem("سطر\nسطر", "invoice")).toBeNull();
+    expect(templateProblem("سطر\nسطر {link}", "invoice")).toBeNull();
     expect(templateProblem("x".repeat(1001), "invoice")?.code).toBe("tooLong");
     expect(templateProblem("   ", "invoice")).toBeNull();
   });
