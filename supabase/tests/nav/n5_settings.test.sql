@@ -72,15 +72,12 @@ begin
          'whatsapp_template', jsonb_build_object('invoice', '  مرحباً {customer_name}، فاتورتك {number} بمبلغ {total}: {link}  ',
                                                  'statement', 'رصيدك حتى {date}: {total}', 'reminder', 'نذكّرك بمبلغ {total}'),
          'scale_barcode', '{"prefixes": ["21", "22"], "item_code_length": 6, "value_kind": "price", "decimals": 2}'::jsonb,
-         'receipt', jsonb_build_object('width', 58, 'footer', ' شكراً لزيارتكم '),
-         'display', jsonb_build_object('name_en', 'Mizan Store', 'address', 'الخرطوم', 'phone', '+249 912 345 678', 'tax_number', 'TX-100/2')));
+         'receipt', jsonb_build_object('width', 58, 'footer', ' شكراً لزيارتكم ')));
   return next is(v -> 'settings' -> 'whatsapp_template', jsonb_build_object('invoice', 'مرحباً {customer_name}، فاتورتك {number} بمبلغ {total}: {link}',
                    'statement', 'رصيدك حتى {date}: {total}', 'reminder', 'نذكّرك بمبلغ {total}'), 'whatsapp_template stored (trimmed)');
   return next is(v -> 'settings' -> 'scale_barcode', '{"prefixes": ["21", "22"], "item_code_length": 6, "value_kind": "price", "decimals": 2}'::jsonb,
                  'scale_barcode stored');
   return next is(v -> 'settings' -> 'receipt', '{"width": 58, "footer": "شكراً لزيارتكم"}'::jsonb, 'receipt stored');
-  return next is(v -> 'settings' -> 'display', '{"name_en": "Mizan Store", "address": "الخرطوم", "phone": "+249 912 345 678", "tax_number": "TX-100/2"}'::jsonb,
-                 'display stored');
   return next is(v -> 'settings' -> 'price_rounding_step', '5'::jsonb, 'the other settings are kept');
   -- the readers
   return next is(public.scale_barcode_parse(c, '2112345001009'), null, 'scale_barcode_parse reads the new layout (a wrong check digit is still null)');
@@ -89,8 +86,8 @@ begin
                  and b -> 'whatsapp_template' = v -> 'settings' -> 'whatsapp_template', 'pos_bootstrap delivers scale_barcode, receipt and whatsapp_template');
   -- json null removes a key (back to the defaults)
   perform tests.as_user(u);
-  v := public.company_update_settings(c, '{"receipt": null, "display": null}'::jsonb);
-  return next ok(not (v -> 'settings' ? 'receipt') and not (v -> 'settings' ? 'display') and v -> 'settings' ? 'scale_barcode', 'json null removes only that key');
+  v := public.company_update_settings(c, '{"receipt": null}'::jsonb);
+  return next ok(not (v -> 'settings' ? 'receipt') and v -> 'settings' ? 'scale_barcode', 'json null removes only that key');
   -- refusals (each alone)
   for x in select * from (values
       ('{"whatsapp_template": {"invoice": "المبلغ {amount}"}}', '[{"field":"whatsapp_template.invoice","code":"placeholder"}]'),
@@ -113,10 +110,8 @@ begin
       ('{"receipt": {"width": 70}}', '[{"field":"receipt.width","code":"invalid"}]'),
       ('{"receipt": {"width": "58"}}', '[{"field":"receipt.width","code":"invalid"}]'),
       ('{"receipt": {"logo": true}}', '[{"field":"receipt.logo","code":"unknown"}]'),
-      ('{"display": {"phone": "abc"}}', '[{"field":"display.phone","code":"invalid"}]'),
-      ('{"display": {"tax_number": "#1"}}', '[{"field":"display.tax_number","code":"invalid"}]'),
-      ('{"display": {"email": "a@b"}}', '[{"field":"display.email","code":"unknown"}]'),
-      ('{"display": {"address": ""}}', '[{"field":"display.address","code":"invalid"}]')) t(p, err) loop
+      -- withdrawn by 20270113000011 (no reader): an unknown key
+      ('{"display": {"name_en": "Mizan"}}', '[{"field":"display","code":"unknown"}]')) t(p, err) loop
     e := tests.n5_verrs(u, format($q$select public.company_update_settings(%L, %L::jsonb)$q$, c, x.p));
     return next is(e -> 'detail' -> 'errors', x.err::jsonb, 'refused: ' || x.p);
   end loop;

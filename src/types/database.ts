@@ -2728,11 +2728,29 @@ isOneToOne: false
 "member_accept_invite":
 { Args: { "p_token": string }; Returns: Json
                            },
+"member_change_pin":
+{ Args: { "p_company_id": string,"p_current_pin": string,"p_new_pin": string }; Returns: Json
+                           },
+"member_clear_pin":
+{ Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
+                           },
 "member_clear_pos_pin":
 { Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
                            },
 "member_invite":
 { Args: { "p_branch_ids": (string)[],"p_company_id": string,"p_email": string,"p_role": string }; Returns: Json
+                           },
+"member_invite_cancel":
+{ Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
+                           },
+"member_invite_reissue":
+{ Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
+                           },
+"member_invites":
+{ Args: { "p_company_id": string }; Returns: Json
+                           },
+"member_reactivate":
+{ Args: { "p_company_id": string,"p_member_id": string }; Returns: Json
                            },
 "member_set_pin":
 { Args: { "p_company_id": string,"p_pin": string }; Returns: Json
@@ -2744,6 +2762,9 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_member_id": string,"p_patch": Json }; Returns: Json
                            },
 "my_effective_permissions":
+{ Args: { "p_company_id": string }; Returns: Json
+                           },
+"my_pin_status":
 { Args: { "p_company_id": string }; Returns: Json
                            },
 "onboarding_create_company":
@@ -2967,6 +2988,9 @@ isOneToOne: false
                            },
 "terminal_register":
 { Args: { "p_branch_id": string,"p_company_id": string,"p_fingerprint": string,"p_name": string }; Returns: Json
+                           },
+"terminal_reinstate":
+{ Args: { "p_company_id": string,"p_terminal_id": string }; Returns: Json
                            },
 "terminal_revoke":
 { Args: { "p_company_id": string,"p_terminal_id": string }; Returns: Json

@@ -210,6 +210,18 @@
     "security_definer": true
   },
   {
+    "name": "member_change_pin",
+    "args": "p_company_id uuid, p_current_pin text, p_new_pin text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "member_clear_pin",
+    "args": "p_company_id uuid, p_member_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "member_clear_pos_pin",
     "args": "p_company_id uuid, p_member_id uuid",
     "returns": "jsonb",
@@ -218,6 +230,30 @@
   {
     "name": "member_invite",
     "args": "p_company_id uuid, p_email text, p_role text, p_branch_ids uuid[]",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "member_invite_cancel",
+    "args": "p_company_id uuid, p_member_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "member_invite_reissue",
+    "args": "p_company_id uuid, p_member_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "member_invites",
+    "args": "p_company_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "member_reactivate",
+    "args": "p_company_id uuid, p_member_id uuid",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -241,6 +277,12 @@
   },
   {
     "name": "my_effective_permissions",
+    "args": "p_company_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "my_pin_status",
     "args": "p_company_id uuid",
     "returns": "jsonb",
     "security_definer": true
@@ -686,6 +728,12 @@
   {
     "name": "terminal_register",
     "args": "p_company_id uuid, p_branch_id uuid, p_fingerprint text, p_name text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "terminal_reinstate",
+    "args": "p_company_id uuid, p_terminal_id uuid",
     "returns": "jsonb",
     "security_definer": true
   },
