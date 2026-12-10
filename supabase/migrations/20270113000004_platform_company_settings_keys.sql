@@ -1,6 +1,6 @@
 -- N5 item 4: the company settings the till and the pages read but nothing wrote (nav audit A-2: A10, A15) get a writer.
 -- company_update_settings (latest body 20261218000004; same signature, grants, permission settings.manage = the owner, who alone holds it and for
--- whom role_override_set cannot grant it; allow_negative_stock keeps its explicit owner check) accepts four more keys. Each is validated whole and
+-- whom role_override_set cannot grant it; allow_negative_stock keeps its explicit owner check) accepts three more keys. Each is validated whole and
 -- REPLACES the stored value of that key (send the full object); JSON null removes the key (back to the readers' defaults). An unknown sub-key is
 -- VALIDATION_FAILED {field:'<key>.<sub>', code:'unknown'}; a bad value {field:'<key>[.<sub>]', code:'invalid'}; whatsapp_template also 'placeholder'.
 --  * whatsapp_template {invoice?, sales_return?, customer_receipt?, statement?, reminder?} (PRD 04 §6): each a text of 1..1000 characters after trimming
@@ -9,8 +9,9 @@
 --  * scale_barcode {prefixes?: 1..10 distinct strings of two digits, item_code_length?: integer 1..9, value_kind?: 'weight'|'price', decimals?: integer
 --    0..(10 - item_code_length, default 5)}: exactly the configurations scale_barcode_parse / parseScaleBarcode can read (TRD 04 §8). {} = defaults.
 --  * receipt {width?: 58 | 80, footer?: 1..300 characters (trimmed)}: the till reads receipt.width (receipt-width.ts). Not empty.
---  * display {name_en?: <= 120, address?: <= 300, phone?: ^[+0-9][0-9 ()+-]{3,39}$, tax_number?: ^[A-Za-z0-9][A-Za-z0-9 /-]{0,39}$}: the company's data
---    for printed documents besides companies.name (each trimmed, non-empty). Not empty.
+--  The footers (ruling 2026-12-10): A4 documents print invoice_footer (existing key); 58/80 mm receipts print receipt.footer.
+--  Texts refuse control characters (but tab / line feed / carriage return) and bidi overrides / isolates (U+202A-202E, U+2066-2069; review m-5).
+--  Fix round 1 (review I-2): the scale_barcode bound uses the readers' default decimals (3 weight, 2 price) when decimals is not sent.
 -- pos_bootstrap / pos_delta already deliver scale_barcode, receipt and whatsapp_template to the till (20270112000006 pos_common_json, unchanged).
 -- The write is audited by the companies row trigger like every other setting. Changes marked "N5".
 set local lock_timeout = '5s';
@@ -37,7 +38,7 @@ declare
   v_n int;
   v_len int;
   v_dec numeric;
-  v_ctl constant text := '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]';   -- control characters other than tab, line feed and carriage return
+  v_ctl constant text := '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]';   -- control characters but tab / LF / CR, and bidi overrides / isolates
 begin
   v_member := private.authorize(p_company_id, 'settings.manage');
 
@@ -90,7 +91,7 @@ begin
         v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'invalid');
       end if;
     -- ---------------------------------------------------------------- N5: the settings the till and the pages read (audit A-2)
-    elsif v_key in ('whatsapp_template', 'scale_barcode', 'receipt', 'display') and jsonb_typeof(v_val) = 'null' then
+    elsif v_key in ('whatsapp_template', 'scale_barcode', 'receipt') and jsonb_typeof(v_val) = 'null' then
       v_drop := v_drop || v_key;   -- back to the defaults: the key is removed
     elsif v_key = 'whatsapp_template' then
       -- {invoice?, sales_return?, customer_receipt?, statement?, reminder?}: each a text of 1..1000 characters (trimmed), placeholders only from the
@@ -154,9 +155,10 @@ begin
             v_errors := v_errors || jsonb_build_object('field', v_key || '.' || v_sub, 'code', 'unknown');
           end if;
         end loop;
-        -- the value takes 10 - item_code_length digits; the decimals cannot be more than that
-        if v_dec is not null and v_dec > 10 - v_len then
-          v_errors := v_errors || jsonb_build_object('field', v_key || '.decimals', 'code', 'invalid');
+        -- the value takes 10 - item_code_length digits; the decimals (sent, else the readers' default: 3 weight, 2 price; review I-2) cannot be
+        -- more than that, or every scale label would be read as an unknown barcode
+        if coalesce(v_dec, case when v_val ->> 'value_kind' = 'price' then 2 else 3 end) > 10 - v_len then
+          v_errors := v_errors || jsonb_build_object('field', v_key || case when v_dec is not null then '.decimals' else '.item_code_length' end, 'code', 'invalid');
         end if;
       end if;
       if jsonb_array_length(v_errors) = v_n then
@@ -184,29 +186,6 @@ begin
             end if;
           else
             v_errors := v_errors || jsonb_build_object('field', v_key || '.' || v_sub, 'code', 'unknown');
-          end if;
-        end loop;
-      end if;
-      if jsonb_array_length(v_errors) = v_n then
-        v_clean := v_clean || jsonb_build_object(v_key, v_obj);
-      end if;
-    elsif v_key = 'display' then
-      -- the company's data printed on documents besides companies.name: {name_en?, address?, phone?, tax_number?}, each a trimmed non-empty text
-      v_n := jsonb_array_length(v_errors);
-      v_obj := '{}'::jsonb;
-      if jsonb_typeof(v_val) <> 'object' or v_val = '{}'::jsonb then
-        v_errors := v_errors || jsonb_build_object('field', v_key, 'code', 'invalid');
-      else
-        for v_sub, v_sv in select e.key, e.value from jsonb_each(v_val) e loop
-          if v_sub not in ('name_en', 'address', 'phone', 'tax_number') then
-            v_errors := v_errors || jsonb_build_object('field', v_key || '.' || v_sub, 'code', 'unknown');
-          elsif jsonb_typeof(v_sv) <> 'string' or btrim(v_sv #>> '{}') = '' or (v_sv #>> '{}') ~ v_ctl
-                or char_length(btrim(v_sv #>> '{}')) > (case v_sub when 'name_en' then 120 when 'address' then 300 else 40 end)
-                or (v_sub = 'phone' and btrim(v_sv #>> '{}') !~ '^[+0-9][0-9 ()+-]{3,39}$')
-                or (v_sub = 'tax_number' and btrim(v_sv #>> '{}') !~ '^[A-Za-z0-9][A-Za-z0-9 /-]{0,39}$') then
-            v_errors := v_errors || jsonb_build_object('field', v_key || '.' || v_sub, 'code', 'invalid');
-          else
-            v_obj := v_obj || jsonb_build_object(v_sub, btrim(v_sv #>> '{}'));
           end if;
         end loop;
       end if;

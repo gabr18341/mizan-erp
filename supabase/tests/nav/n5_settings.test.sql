@@ -40,6 +40,10 @@ begin
   perform tests.as_postgres();
   return next is((select settings from public.branches where id = m), '{"printer": "EPSON"}'::jsonb, 'json null removes it (limit 0)');
   perform tests.as_user(u);
+  perform public.branch_upsert(c, '{"max_discount_pct": 5.0000000}'::jsonb || jsonb_build_object('id', m));
+  perform tests.as_postgres();
+  return next is((select settings ->> 'max_discount_pct' from public.branches where id = m), '5', 'review m-3: 5.0000000 is stored as 5 (the readers'' pattern)');
+  perform tests.as_user(u);
   perform public.branch_upsert(c, jsonb_build_object('id', m, 'max_discount_pct', 0));
   perform public.branch_upsert(c, jsonb_build_object('id', m, 'max_discount_pct', 100));
   perform tests.as_postgres();
@@ -104,13 +108,18 @@ begin
       ('{"scale_barcode": {"item_code_length": 5.5}}', '[{"field":"scale_barcode.item_code_length","code":"invalid"}]'),
       ('{"scale_barcode": {"item_code_length": 6, "decimals": 5}}', '[{"field":"scale_barcode.decimals","code":"invalid"}]'),
       ('{"scale_barcode": {"decimals": 6}}', '[{"field":"scale_barcode.decimals","code":"invalid"}]'),
+      -- review I-2: the readers' default decimals (3 weight, 2 price) count when decimals is not sent
+      ('{"scale_barcode": {"item_code_length": 8}}', '[{"field":"scale_barcode.item_code_length","code":"invalid"}]'),
+      ('{"scale_barcode": {"item_code_length": 9, "value_kind": "price"}}', '[{"field":"scale_barcode.item_code_length","code":"invalid"}]'),
+      -- review m-5: bidi overrides are refused like control characters
+      ('{"whatsapp_template": {"invoice": "مرحباً \u202e{customer_name}"}}', '[{"field":"whatsapp_template.invoice","code":"invalid"}]'),
       ('{"scale_barcode": {"value_kind": "count"}}', '[{"field":"scale_barcode.value_kind","code":"invalid"}]'),
       ('{"scale_barcode": {"checksum": true}}', '[{"field":"scale_barcode.checksum","code":"unknown"}]'),
       ('{"scale_barcode": "20"}', '[{"field":"scale_barcode","code":"invalid"}]'),
       ('{"receipt": {"width": 70}}', '[{"field":"receipt.width","code":"invalid"}]'),
       ('{"receipt": {"width": "58"}}', '[{"field":"receipt.width","code":"invalid"}]'),
       ('{"receipt": {"logo": true}}', '[{"field":"receipt.logo","code":"unknown"}]'),
-      -- withdrawn by 20270113000011 (no reader): an unknown key
+      -- not a key (withdrawn in fix round 1: no reader)
       ('{"display": {"name_en": "Mizan"}}', '[{"field":"display","code":"unknown"}]')) t(p, err) loop
     e := tests.n5_verrs(u, format($q$select public.company_update_settings(%L, %L::jsonb)$q$, c, x.p));
     return next is(e -> 'detail' -> 'errors', x.err::jsonb, 'refused: ' || x.p);
@@ -177,6 +186,7 @@ begin
       (jsonb_build_array(jsonb_build_object('item_id', a), jsonb_build_object('item_id', a)), '[{"line":2,"field":"item_id","code":"duplicate"}]'::jsonb),
       (jsonb_build_array(jsonb_build_object('item_id', a, 'label', repeat('x', 41))), '[{"line":1,"field":"label","code":"invalid"}]'::jsonb),
       (jsonb_build_array(jsonb_build_object('item_id', a, 'color', 'red')), '[{"line":1,"field":"color","code":"unknown"}]'::jsonb),
+      (jsonb_build_array(jsonb_build_object('item_id', a, 'label', E'\u202eخبز')), '[{"line":1,"field":"label","code":"invalid"}]'::jsonb),
       (jsonb_build_array(jsonb_build_object('label', 'x')), '[{"line":1,"field":"item_id","code":"required"}]'::jsonb),
       ((select jsonb_agg(jsonb_build_object('item_id', a)) from generate_series(1, 31)), '[{"field":"buttons","code":"too_many","max":30}]'::jsonb),
       ('{"item_id": null}'::jsonb, '[{"field":"buttons","code":"invalid"}]'::jsonb)) t(p, err) loop

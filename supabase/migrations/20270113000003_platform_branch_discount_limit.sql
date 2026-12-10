@@ -3,7 +3,7 @@
 -- (src/pos/client-service.ts maxDiscountPct, from the bootstrap/delta `branch.settings`), but branch_upsert ignored settings, so the limit was always 0.
 -- branch_upsert (latest body 20261215000005; same signature, grants, permission settings.manage, security definer, search_path) now accepts
 -- `max_discount_pct` in p_branch: a JSON number 0..100 with at most 2 decimals, stored as that number in branches.settings.max_discount_pct; JSON null
--- removes the key (limit 0); absent = unchanged; anything else = VALIDATION_FAILED {field:'max_discount_pct', code:'invalid'}. Other keys of
+-- removes the key (limit 0); absent = unchanged; stored with trim_scale so 5.00 is 5 (the readers match ^[0-9]{1,3}(\.[0-9]{1,4})?$); anything else = VALIDATION_FAILED {field:'max_discount_pct', code:'invalid'}. Other keys of
 -- branches.settings are kept. The change reaches devices through pos_bootstrap / pos_delta, which send branch.settings in full (unchanged).
 -- Changes marked "N5". Audited by the branches row trigger as every branch edit.
 set local lock_timeout = '5s';
@@ -102,7 +102,7 @@ begin
     if jsonb_typeof(p_branch -> 'max_discount_pct') = 'number'
        and (p_branch ->> 'max_discount_pct')::numeric between 0 and 100
        and (p_branch ->> 'max_discount_pct')::numeric = round((p_branch ->> 'max_discount_pct')::numeric, 2) then
-      v_disc := (p_branch ->> 'max_discount_pct')::numeric;
+      v_disc := trim_scale((p_branch ->> 'max_discount_pct')::numeric);   -- review m-3: 5.0000000 is stored as 5 (the readers' pattern)
     else
       v_errors := v_errors || jsonb_build_object('field', 'max_discount_pct', 'code', 'invalid');
     end if;

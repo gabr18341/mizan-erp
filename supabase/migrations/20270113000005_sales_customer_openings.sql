@@ -11,7 +11,8 @@
 --  B. Payload {request_id (REQUIRED uuid), customer_id, branch_id?, lines:[{amount, due_date?, reference?}]} (1..200 lines: per old invoice, or one
 --     total). Unknown keys = {field:<key>, code:'unknown'} (a line's: {line, field, code:'unknown'}). amount: a JSON number > 0 in the CUSTOMER's
 --     currency, SDG at most 2 decimals, USD at most 4 (the voucher rule); the sum below 1e12. due_date: 'YYYY-MM-DD' within 3650 days of the opening
---     date (default = the opening date: due at once, decision E). reference: text 1..60 (an old invoice number). branch_id: required when the company
+--     date (absent = the opening date + the customer's payment terms, decision E). A negative amount is a credit opening (an advance paid before
+--     Mizan): not supported in this round (owner O40), {line, field:'amount', code:'credit_not_supported'}. reference: text 1..60 (an old invoice number). branch_id: required when the company
 --     has more than one active branch (branch_id/required), else its only active branch; an active branch the customer is open to
 --     (branch_id/not_found | inactive | customer_id/branch_not_allowed) and the caller covers (BRANCH_OUT_OF_SCOPE).
 --     Customer: customer_id/required | invalid | not_found | cash_customer (it never owes) | inactive. One LIVE opening per customer:
@@ -25,10 +26,12 @@
 --     (private.sales_rate_at: none on that day = today's rate, the receipts' rule; no rate at all = exchange_rate/missing); the 3214 line is the
 --     sum of the lines' rounded SDG amounts, so the entry balances to the cent.
 --  E. Where it shows: the customer's statement and balance (journal lines with party = the customer), and private.customer_open_items (so
---     report_ar_aging, check_credit and the overdue rule): each line is a 'debit' item due on its due_date, else on the opening date (not opening
---     date + payment terms: what he owed before Mizan is due already unless the user says when). Receipts collect it: an unallocated receipt is a
---     credit on account and the open-items rule applies it down the items oldest first (an SDG customer); a USD customer's opening is collected
---     by a USD receipt (an SDG receipt of a USD customer that finds no invoice says currency/usd_required_for_opening_balance, ruling S29).
+--     report_ar_aging, check_credit and the overdue rule): each line is a 'debit' item due on its due_date, else (owner O38) on the opening date +
+--     the customer's payment_terms_days, like every non-invoice debit; null terms = no due date = never overdue (check_credit, and report_ar_aging
+--     from 20270113000011). Receipts collect it: the automatic allocation pays the oldest debt first, openings included (owner O39,
+--     20270113000011); the part taken by an opening stays on account and the open-items rule applies it to the opening. A USD customer's opening
+--     is collected by a USD receipt (an SDG receipt of a USD customer settles USD invoices only, ruling S29: with no invoice to take it, it says
+--     currency/usd_required_for_opening_balance).
 --  F. Idempotency (the house request-id pattern): request_hash = md5 of the payload without request_id; an advisory lock per company
 --     ('opening:<company>', the lock of every opening tool and of fiscal_year_close) comes first, then the replay lookup: the same request by the
 --     same user with the same payload replays the stored result (replayed:true, nothing written); another user = DUPLICATE {field:'request_id'};
@@ -87,7 +90,7 @@ create table public.customer_opening_lines (
   opening_id uuid not null,
   line_no    int not null check (line_no between 1 and 200),                 -- = the journal line_no of its debit line
   amount     numeric(20, 4) not null check (amount > 0),
-  due_date   date,                                                           -- null = the opening date
+  due_date   date,                                                           -- null = the opening date + the customer's terms (O38)
   reference  text check (reference is null or (btrim(reference) <> '' and char_length(reference) <= 60)),
   primary key (company_id, opening_id, line_no),
   foreign key (company_id, opening_id) references public.customer_openings (company_id, id) on delete restrict
@@ -111,8 +114,8 @@ create trigger audit_customer_opening_lines after insert or update or delete on 
   for each row execute function private.audit_trigger();
 
 -- ================================================================ private.customer_open_items (latest earlier body: 20270112000004)
--- Same signature, result and rule; N5: a 'debit' item that is a line of a customer opening is due on that line's due_date, else on the opening date
--- (decision E), instead of entry date + payment terms.
+-- Same signature, result and rule; N5: a 'debit' item that is a line of a customer opening is due on that line's due_date when one was given
+-- (decision E); else entry date + payment terms as every non-invoice debit (O38).
 create or replace function private.customer_open_items(p_company uuid, p_customer uuid default null, p_branches uuid[] default null)
 returns table (customer_id uuid, kind text, doc_id uuid, doc_date date, due_date date, branch_id uuid, amount numeric, owed numeric)
 language plpgsql stable security definer set search_path = ''
@@ -163,7 +166,7 @@ begin
       from inv x left join al on al.document_id = x.id
     union all
     select y.cid, 'debit'::text, y.id, y.entry_date,
-           case when y.op then coalesce(y.op_due, y.entry_date) else y.entry_date + c.payment_terms_days end,   -- N5: an opening is due on its own date
+           coalesce(case when y.op then y.op_due end, y.entry_date + c.payment_terms_days),   -- N5: an opening line's own due date, else O38
            y.branch_id, y.dr
       from led y join cust c on c.id = y.cid
      where y.dr > 0),
@@ -361,7 +364,9 @@ begin
           v_errors := v_errors || jsonb_build_object('line', v_i, 'field', v_k, 'code', 'unknown');
         end if;
       end loop;
-      if jsonb_typeof(v_l -> 'amount') = 'number' and (v_l ->> 'amount')::numeric > 0 and (v_l ->> 'amount')::numeric < 1000000000000
+      if jsonb_typeof(v_l -> 'amount') = 'number' and (v_l ->> 'amount')::numeric < 0 then
+        v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'amount', 'code', 'credit_not_supported');   -- O40
+      elsif jsonb_typeof(v_l -> 'amount') = 'number' and (v_l ->> 'amount')::numeric > 0 and (v_l ->> 'amount')::numeric < 1000000000000
          and (v_l ->> 'amount')::numeric = round((v_l ->> 'amount')::numeric, case when v_cust.currency = 'USD' then 4 else 2 end) then
         v_amt := (v_l ->> 'amount')::numeric;
         v_sum := v_sum + v_amt;

@@ -9,7 +9,7 @@
 --     are left alone. (The device stores the buttons keyed by position, so one list per branch avoids two buttons on one position.)
 --  C. At most 30 buttons (the PRD names no number; the till's grid shows them in rows: buttons/too_many {max}). Each: item_id of this company
 --     (item_id/required | invalid | not_found), active (item_id/inactive); item_unit_id one of that item's units (item_unit_id/invalid | not_found;
---     absent = the device's default unit for the item); label 1..40 characters trimmed (label/invalid), absent = the item's Arabic name cut to 40
+--     absent = the device's default unit for the item); label 1..40 characters trimmed, no control character or bidi override (label/invalid), absent = the item's Arabic name cut to 40
 --     (the till shows the label only). The same item and unit twice = {line, field:'item_id', code:'duplicate'}. Unknown keys {line, field, code:'unknown'}.
 --     Errors are VALIDATION_FAILED {errors:[{line?, field, code}]} (line = 1-based position in p_buttons).
 --  D. Serialised per branch by locking the branch row FOR NO KEY UPDATE. The table's audit trigger records every row deleted and inserted; one audit
@@ -97,7 +97,8 @@ begin
       end if;
     end if;
     if coalesce(jsonb_typeof(v_b -> 'label'), 'null') <> 'null' then
-      if jsonb_typeof(v_b -> 'label') = 'string' and btrim(v_b ->> 'label') <> '' and char_length(btrim(v_b ->> 'label')) <= 40 then
+      if jsonb_typeof(v_b -> 'label') = 'string' and btrim(v_b ->> 'label') <> '' and char_length(btrim(v_b ->> 'label')) <= 40
+         and (v_b ->> 'label') !~ '[\x01-\x1f\x7f\u202a-\u202e\u2066-\u2069]' then   -- no control character or bidi override (review m-5)
         v_label := btrim(v_b ->> 'label');
       else
         v_errors := v_errors || jsonb_build_object('line', v_i, 'field', 'label', 'code', 'invalid');

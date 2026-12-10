@@ -54,6 +54,14 @@ begin
             from private.customer_open_items(tests.tr_k(r, 'company'), tests.tr_k(r, p_cust)) o);
 end $$;
 
+-- what the customer still owes over the open items (credits excluded)
+create or replace function tests.n5o_owed(r jsonb, p_cust text)
+returns numeric language plpgsql as $$
+begin
+  perform tests.as_postgres();
+  return (select coalesce(sum(o.owed), 0) from private.customer_open_items(tests.tr_k(r, 'company'), tests.tr_k(r, p_cust)) o where o.kind <> 'credit');
+end $$;
+
 -- ------------------------------------------------------------------ 09 set: the entry, the statement, the open items, the aging, replay and refusals
 create or replace function tests.test_n5_09_opening_set()
 returns setof text language plpgsql as $$
@@ -82,15 +90,15 @@ begin
   s := public.customer_statement(c, tests.tr_k(r, 'n'));
   return next is((s ->> 'closing_balance')::numeric, 1500.5, 'the statement shows it');
   return next is((select string_agg(q ->> 'source_type', ',') from jsonb_array_elements(s -> 'rows') q), 'customer_opening,customer_opening', '... as customer_opening rows');
-  return next is(tests.n5o_items(r, 'n'), 'debit:' || od || ':1000:1000 debit:' || (od + 60) || ':500.5:500.5',
-                 'open items: due on the opening date unless given (not opening date + terms)');
+  return next is(tests.n5o_items(r, 'n'), 'debit:' || (od + 30) || ':1000:1000 debit:' || (od + 60) || ':500.5:500.5',
+                 'open items: due on the line''s own date, else opening date + the customer''s terms (O38: 30 days)');
   return next is(tests.rcp_eq(r, 'user', tests.tr_k(r, 'n')), array[1500.5, 1500.5, 1500.5]::numeric[], 'aging = statement = balance');
   g := tests.rcp_aging(r, 'user', jsonb_build_object('customer_id', r -> 'n'));
   return next is((g -> 'rows' -> 0 ->> 'not_due')::numeric + (g -> 'rows' -> 0 ->> 'overdue')::numeric, 1500.5, 'the aging buckets hold it all');
-  return next is((g -> 'rows' -> 0 ->> 'overdue')::numeric, case when td > od + 60 then 1500.5 when td > od then 1000 else 0 end,
+  return next is((g -> 'rows' -> 0 ->> 'overdue')::numeric, case when td > od + 60 then 1500.5 when td > od + 30 then 1000 else 0 end,
                  'overdue = the lines whose due date has passed');
   perform tests.as_postgres();
-  return next is((private.check_credit(c, tests.tr_k(r, 'n'), 0) ->> 'overdue')::boolean, td > od, 'the credit check sees it overdue after the opening date');
+  return next is((private.check_credit(c, tests.tr_k(r, 'n'), 0) ->> 'overdue')::boolean, td > od + 30, 'the credit check sees it overdue after opening date + terms');
   -- replay, conflict, another user, a second opening
   o2 := tests.n5o_set(r, 'acc_u', p);
   return next is(o2, o || '{"replayed": true}'::jsonb, 'the same request replays the stored result');
@@ -105,6 +113,7 @@ begin
   for rw in select * from (values
       (tests.n5o_pl(r, 'cash_cust', '[{"amount": 5}]'::jsonb), '[{"field":"customer_id","code":"cash_customer"}]'::jsonb),
       (tests.n5o_pl(r, 'cc', '[{"amount": 0}]'::jsonb), '[{"line":1,"field":"amount","code":"invalid"}]'::jsonb),
+      (tests.n5o_pl(r, 'cc', '[{"amount": -250}]'::jsonb), '[{"line":1,"field":"amount","code":"credit_not_supported"}]'::jsonb),
       (tests.n5o_pl(r, 'cc', '[{"amount": 1.234}]'::jsonb), '[{"line":1,"field":"amount","code":"invalid"}]'::jsonb),
       (tests.n5o_pl(r, 'cc', '[{"amount": "5"}]'::jsonb), '[{"line":1,"field":"amount","code":"invalid"}]'::jsonb),
       (tests.n5o_pl(r, 'cc', jsonb_build_array(jsonb_build_object('due_date', od))), '[{"line":1,"field":"amount","code":"required"}]'::jsonb),
@@ -152,7 +161,7 @@ begin
   o := tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', '[{"amount": 1000}]'::jsonb));
   rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'n'), 400));
   return next is((rc ->> 'unallocated')::numeric, 400::numeric, 'a receipt of 400: nothing to allocate to, on account');
-  return next is(tests.n5o_items(r, 'n'), 'debit:' || od || ':1000:600', 'the opening owes 600');
+  return next is(tests.n5o_items(r, 'n'), 'debit:' || (od + 30) || ':1000:600', 'the opening owes 600');
   return next is(tests.rcp_eq(r, 'user', tests.tr_k(r, 'n')), array[600, 600, 600]::numeric[], 'aging = statement = balance = 600');
   e := tests.n5o_undo_err(r, 'user', (o ->> 'id')::uuid);
   return next is(e -> 'detail' -> 'errors', '[{"field":"opening_id","code":"not_reversible","reason":"collected"}]'::jsonb,
@@ -171,7 +180,7 @@ begin
   return next is(e -> 'detail' -> 'errors', '[{"field":"currency","code":"usd_required_for_opening_balance"}]'::jsonb,
                  'an SDG receipt of the USD customer: usd_required_for_opening_balance');
   rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'nu'), 40, jsonb_build_object('cash_account_id', r -> 'usdbox', 'currency', 'USD')));
-  return next is(tests.n5o_items(r, 'nu'), 'debit:' || od || ':100:60', 'a USD receipt of 40 leaves 60 owed');
+  return next is(tests.n5o_items(r, 'nu'), 'debit:' || (od + 30) || ':100:60', 'a USD receipt of 40 leaves 60 owed');
   -- the undo of an untouched opening: owner only
   oc := tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'cc', '[{"amount": 300}]'::jsonb));
   e := tests.n5o_undo_err(r, 'acc_u', (oc ->> 'id')::uuid);
@@ -195,4 +204,56 @@ begin
   return next is(e ->> 'code', 'NOT_FOUND', 'an unknown opening: NOT_FOUND');
   oc := tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'cc', '[{"amount": 350}]'::jsonb));
   return next is(oc ->> 'status', 'posted', 'after the undo a new opening may be set');
+end $$;
+
+-- ------------------------------------------------------------------ 16 O38: no terms = never overdue (aging and check_credit agree); O39: the oldest debt first
+create or replace function tests.test_n5_16_terms_and_oldest_first()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.n5o_new('n516@x.test'); c uuid := tests.tr_k(r, 'company'); od date := (r ->> 'od')::date; v_free uuid; g jsonb; rc jsonb;
+  v_inv uuid; v_usd uuid; v_rate numeric; v_idate date;
+begin
+  -- O38: a customer without payment terms
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_free := (public.customer_upsert(c, '{"name":"عميل بلا مدة","currency":"SDG"}'::jsonb) ->> 'id')::uuid;
+  perform tests.n5o_set(r, 'acc_u', jsonb_build_object('request_id', gen_random_uuid(), 'customer_id', v_free, 'branch_id', r -> 'main',
+                                                       'lines', '[{"amount": 700}]'::jsonb));
+  perform tests.as_postgres();
+  return next is((select string_agg(coalesce(due_date::text, '-'), ',') from private.customer_open_items(c, v_free)), '-', 'no terms: the opening line has no due date');
+  return next is((private.check_credit(c, v_free, 0) ->> 'overdue')::boolean, false, 'check_credit: never overdue');
+  g := tests.rcp_aging(r, 'user', jsonb_build_object('customer_id', v_free));
+  return next is(array[(g -> 'rows' -> 0 ->> 'not_due')::numeric, (g -> 'rows' -> 0 ->> 'overdue')::numeric], array[700, 0]::numeric[],
+                 'aging agrees: all not due, nothing overdue');
+  -- O39, SDG: an opening of 1000 (due od + 30) and a newer credit invoice of 300 (today + 30)
+  perform tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', '[{"amount": 1000}]'::jsonb));
+  v_inv := tests.rcp_inv(r, tests.tr_k(r, 'n'), 300);
+  rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'n'), 500));
+  perform tests.as_postgres();
+  v_idate := (select invoice_date from public.sales_invoices where id = v_inv);
+  return next is(jsonb_array_length(rc -> 'allocations') || ':' || trim_scale((rc ->> 'unallocated')::numeric), '0:500', 'an automatic receipt of 500 pays the older opening (on account)');
+  return next is(tests.n5o_items(r, 'n'), 'debit:' || (od + 30) || ':1000:500 invoice:' || (v_idate + 30) || ':300:300',
+                 '... the opening owes 500, the newer invoice is untouched');
+  rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'n'), 800));
+  return next is((rc -> 'allocations' -> 0 ->> 'invoice_id') || ':' || trim_scale((rc -> 'allocations' -> 0 ->> 'amount')::numeric) || ':' || trim_scale((rc ->> 'unallocated')::numeric),
+                 v_inv || ':300:500', 'the next 800: 500 to the rest of the opening, 300 allocated to the invoice');
+  return next is(tests.n5o_owed(r, 'n'), 0::numeric, 'nothing owed');
+  return next is(tests.rcp_eq(r, 'user', tests.tr_k(r, 'n')), array[0, 0, 0]::numeric[], 'aging = statement = balance = 0');
+  -- an explicit list still names the invoice it pays, opening or not
+  v_inv := tests.rcp_inv(r, tests.tr_k(r, 'cc'), 200);
+  perform tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'cc', '[{"amount": 900}]'::jsonb));
+  rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'cc'), 200, jsonb_build_object('allocations', jsonb_build_array(jsonb_build_object('invoice_id', v_inv, 'amount', 200)))));
+  return next is(trim_scale((rc -> 'allocations' -> 0 ->> 'amount')::numeric) || ':' || trim_scale((rc ->> 'unallocated')::numeric), '200:0', 'an explicit allocation list is unchanged');
+  return next is(tests.rcp_open(v_inv), 0::numeric, '... the invoice is paid, the opening still owed');
+  -- O39 with a USD customer: an SDG receipt settles USD invoices only (S29), the USD opening waits for a USD receipt
+  perform tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'nu', '[{"amount": 100}]'::jsonb));
+  v_usd := tests.rcp_inv(r, tests.tr_k(r, 'nu'), 50, null, 'USD');
+  perform tests.as_postgres();
+  v_rate := private.current_rate(c, 'USD', clock_timestamp());
+  rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'nu'), private.round_money(50 * v_rate)));
+  return next is((rc -> 'allocations' -> 0 ->> 'invoice_id') || ':' || trim_scale((rc -> 'allocations' -> 0 ->> 'amount')::numeric), v_usd || ':50',
+                 'an SDG receipt of the USD customer pays the USD invoice only (S29), though the opening is older');
+  return next is(tests.n5o_items(r, 'nu'), 'debit:' || (od + 30) || ':100:100', '... the USD opening is untouched');
+  rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'nu'), 100, jsonb_build_object('cash_account_id', r -> 'usdbox', 'currency', 'USD')));
+  return next is((rc ->> 'unallocated')::numeric, 100::numeric, 'a USD receipt of 100 goes to the USD opening (on account)');
+  return next is(tests.n5o_owed(r, 'nu'), 0::numeric, 'nothing owed');
 end $$;
