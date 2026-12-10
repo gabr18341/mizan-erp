@@ -4,7 +4,7 @@
 import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
-import { syncCodeKey } from "@/pos/protocol";
+import { REVIEW_CODES, syncCodeKey } from "@/pos/protocol";
 import type { IssueKind, IssuePerson } from "@/types/pos-review";
 
 type FieldErr = { field: string; code: string; line?: number } & Record<string, unknown>;
@@ -17,6 +17,15 @@ const fieldErrors = (detail: unknown): FieldErr[] => {
 /** A code's sentence. posted = the code came with a document that posted (a review), so TOTAL_MISMATCH / EXPIRED_BATCH say so. */
 export function codeText(tc: ErrorsTranslator, code: string, posted: boolean): string {
   return tc(syncCodeKey(code, posted));
+}
+
+/**
+ * The warning codes of a retried invoice that are said in the "server notes" banner: each once; the review codes are left out (the
+ * separate review alert announces them); ZERO_COST (cost-related) only to a member who holds inventory.cost.view (final wave S3).
+ */
+export function retryWarningCodes(codes: readonly unknown[], opts: { costView: boolean }): string[] {
+  const review = new Set<string>(REVIEW_CODES);
+  return [...new Set(codes.filter((c): c is string => typeof c === "string"))].filter((c) => !review.has(c) && (opts.costView || c !== "ZERO_COST"));
 }
 
 /**

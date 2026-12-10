@@ -25,7 +25,7 @@ const list = (v: unknown): Rec[] => (Array.isArray(v) ? v.map(rec) : []);
  * One POS sync issue: what it is, what the server objected to, the document exactly as the till sent it (selling figures only: the
  * payload has no cost and none is read), and the decision the server allows this member (IssueActions).
  */
-export async function IssueView({ companyId, issue, names, people, branchName, allowed, holders, retryRefs, boardHref, canOpenInvoice }: {
+export async function IssueView({ companyId, issue, names, people, branchName, allowed, holders, retryRefs, boardHref, canOpenInvoice, canViewCost }: {
   companyId: string; issue: IssueDetail; names: IssueNames; people: Record<string, IssuePerson>; branchName: string;
   /** what the member may do (issueActions, from the shell's hints; the RPC decides) */
   allowed: Allowed;
@@ -36,6 +36,7 @@ export async function IssueView({ companyId, issue, names, people, branchName, a
   boardHref: string;
   /** the member may open a sales invoice (salesCreate / salesPost / customersView): the links to it are shown only then (round 1, m11) */
   canOpenInvoice: boolean;
+  canViewCost: boolean;
 }) {
   const [t, ts, tc, tm, roles, te, locale] = await Promise.all([
     getTranslations("sales.posReview"), getTranslations("sales"), getTranslations("pos.sync.codes"), getTranslations("sales.methods"),
@@ -183,7 +184,7 @@ export async function IssueView({ companyId, issue, names, people, branchName, a
           lines={retryLines} customers={retryRefs?.customers ?? []} warehouseId={retryRefs?.warehouseId ?? null}
           customerId={typeof p.customer_id === "string" ? p.customer_id : null}
           customerLabel={typeof p.customer_id === "string" && names.customers[p.customer_id] ? `${names.customers[p.customer_id].name} (${names.customers[p.customer_id].code})` : null}
-          number={str(p.number) ?? ""} boardHref={boardHref} canOpenInvoice={canOpenInvoice} />
+          number={str(p.number) ?? ""} boardHref={boardHref} canOpenInvoice={canOpenInvoice} canViewCost={canViewCost} />
     </Stack>
   );
 }

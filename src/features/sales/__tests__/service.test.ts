@@ -97,6 +97,28 @@ describe("a refused sale leaves ONE draft, and approvals post that draft (E4-I4,
     expect(await svc.confirmSale({ ...input, expectedTotal: "50" })).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id: "d", number: "INV-3" }));
   });
 
+  it("another user changed only a payment (bank instead of cash) before this post: reported as changed (W4 m-1)", async () => {
+    const saved = ok({ id: "d", number: null, status: "draft", total: 50, lines: [{ line_no: 1, qty: 2, unit_price: 25, list_price: 25, tax_id: null }] });
+    const lines = [{ line_no: 1, qty: 2, unit_price: 25 }];
+    for (const payments of [
+      [{ line_no: 1, method: "bank", amount: 50, currency: "SDG" }],
+      [{ line_no: 1, method: "cash", amount: 40, currency: "SDG" }],
+      [{ line_no: 1, method: "cash", amount: 50, currency: "USD" }],
+      [{ line_no: 1, method: "cash", amount: 25, currency: "SDG" }, { line_no: 2, method: "bank", amount: 25, currency: "SDG" }],
+    ]) {
+      const svc = makeSalesService(repo({ saveInvoiceDraft: vi.fn().mockResolvedValue(saved), postInvoice: vi.fn().mockResolvedValue(ok({ id: "d", number: "INV-4", total: 50, lines, payments })) }));
+      expect(await svc.confirmSale({ ...input, expectedTotal: "50" })).toEqual(fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id: "d", number: "INV-4" }));
+    }
+  });
+
+  it("the same payments (numbers as text or JSON) are the user's own sale", async () => {
+    const svc = makeSalesService(repo({
+      saveInvoiceDraft: vi.fn().mockResolvedValue(ok({ id: "d", number: null, status: "draft", total: 50, lines: [{ line_no: 1, qty: 2, unit_price: 25, list_price: 25, tax_id: null }] })),
+      postInvoice: vi.fn().mockResolvedValue(ok({ id: "d", number: "INV-5", total: 50, lines: [{ line_no: 1, qty: 2, unit_price: 25 }], payments: [{ line_no: 1, method: "cash", amount: "50.00", currency: "SDG" }] })),
+    }));
+    expect(await svc.confirmSale({ ...input, expectedTotal: "50" })).toEqual(ok({ id: "d", number: "INV-5" }));
+  });
+
   it("the post after an approval checks the dollar rate again (R1-m-1)", async () => {
     const postInvoice = vi.fn();
     const svc = makeSalesService(repo({ postInvoice, usdRate: vi.fn().mockResolvedValue("2700") }));

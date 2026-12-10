@@ -122,12 +122,21 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     const b = await getBlocked(db);
     if (!b) return;
     if (via !== "write" && b.code === "SUBSCRIPTION_READ_ONLY") return;
+    // the block had wiped the members and the customers (WIPE_CODES): a delta brings back only what changed since, so the customers
+    // would stay empty until the next weekly bootstrap. Load everything again FIRST and lift the block only when that succeeded (the
+    // bootstrap lifts it itself, via "bootstrap"); a failed one (network, server) leaves the block and the wipe mark in place, so the
+    // next contact retries it, and never escapes as a rejection (final wave S2 / W6 N1)
+    if (via !== "bootstrap" && WIPE_CODES.has(b.code)) {
+      try {
+        await bootstrap();
+      } catch {
+        // offline or the server is away: stay blocked, the next contact tries again
+      }
+      return;
+    }
     await clearBlocked(db);
     set({ blocked: undefined });
     changed();
-    // the block had wiped the members and the customers (WIPE_CODES): a delta brings back only what changed since, so the customers
-    // would stay empty until the next weekly bootstrap; load everything again now (fix wave 6 round 1, w3 re-review new minor 1)
-    if (via !== "bootstrap" && WIPE_CODES.has(b.code)) await bootstrap();
   }
 
   /** after an upload that could not tell why it failed: is the session still there? (an expired one is sent to /login by the proxy) */

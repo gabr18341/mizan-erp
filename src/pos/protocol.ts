@@ -83,6 +83,13 @@ export const WARNING_CODES = [
 ] as const;
 
 /**
+ * Warnings the sales posting returns with an invoice (20270112000002 / 000006) that a retried or uploaded invoice can carry too: they
+ * have their own sentence in pos.sync.codes. ZERO_COST is cost-related: only a member with inventory.cost.view is told (the server
+ * leaves it out for others, and the review board hides it from a viewer without that right).
+ */
+export const SALES_WARNING_CODES = ["PRICE_RATE_CHANGED", "RATE_STALE", "RATE_MISSING", "CUSTOMER_LIST_INACTIVE", "ZERO_COST"] as const;
+
+/**
  * Why the upload queue stands still on the device (never a server code; fix wave 3 round 1, I-2). Nothing is ever parked: a document
  * leaves the queue only on the server's own answer for it, so the order the server replays is never broken. Each has a message with
  * what to do (pos.stuck.<code>).
@@ -115,7 +122,7 @@ export const BLOCK_CODES = new Set(STOP_CODES);
 /** Of those, the ones after which the device forgets the cached members (their PIN hashes) and customers. */
 export const WIPE_CODES = new Set(["TERMINAL_NOT_ACTIVE", "NOT_A_MEMBER"]);
 
-const KNOWN = new Set<string>([...REJECT_CODES, ...REVIEW_CODES, ...WARNING_CODES]);
+const KNOWN = new Set<string>([...REJECT_CODES, ...REVIEW_CODES, ...WARNING_CODES, ...SALES_WARNING_CODES]);
 /** codes that mean one thing when the document was refused and another when it posted: their posted text has its own key */
 const BOTH = new Set(["TOTAL_MISMATCH", "EXPIRED_BATCH"]);
 /**

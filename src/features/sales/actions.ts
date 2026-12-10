@@ -4,9 +4,10 @@ import { z } from "zod";
 import { fail, ok, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
+import { attachmentProblem } from "./attachment";
 import { salesService } from "./service";
 import {
-  ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES, receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
+  receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
   saleSchema, shareSchema,
 } from "./schemas";
 
@@ -89,8 +90,8 @@ export async function debtReminderAction(input: z.input<typeof reminderSchema>) 
 
 const uploadSchema = z.object({
   companyId: z.uuid(),
-  file: z.instanceof(File).refine((f) => f.size > 0 && f.size <= ATTACHMENT_MAX_BYTES, { message: "size" })
-    .refine((f) => (ATTACHMENT_TYPES as readonly string[]).includes(f.type), { message: "type" }),
+  file: z.instanceof(File).refine((f) => attachmentProblem(f) !== "size", { message: "size" })
+    .refine((f) => attachmentProblem(f) !== "type", { message: "type" }),
 });
 
 /** The Bankak receipt image of a bank payment (FormData: companyId, file). Returns the storage path the payment keeps. */

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
 import { fail, ok } from "@/lib/actions/result";
-import { REJECT_CODES, REVIEW_CODES } from "@/pos/protocol";
-import { codeText, deviceNumber, heldPermissions, isNotOpen, objectionSentences, outcomeKey, outcomeTone, personText, resolveMessage } from "../components/review-messages";
+import { REJECT_CODES, REVIEW_CODES, SALES_WARNING_CODES } from "@/pos/protocol";
+import { codeText, deviceNumber, heldPermissions, isNotOpen, objectionSentences, outcomeKey, outcomeTone, personText, resolveMessage, retryWarningCodes } from "../components/review-messages";
 
 // A translator over the real catalog (next-intl's `has` + ICU-less interpolation is enough for these sentences).
 function tr(messages: unknown, ns: string) {
@@ -25,6 +25,10 @@ for (const [lang, m] of [["ar", ar], ["en", en]] as const) {
   const roles = tr(m, "roles");
 
   describe(`the board's sentences (${lang})`, () => {
+    it("the sales warnings of a retried invoice have their own sentence (final wave S3)", () => {
+      for (const c of SALES_WARNING_CODES) expect(codeText(tc, c, true)).not.toBe(tc("other"));
+    });
+
     it("every code the server stores on an issue has its own sentence, never the raw code or the generic one", () => {
       for (const c of REJECT_CODES) expect(codeText(tc, c, false)).not.toBe(tc("other"));
       for (const c of REVIEW_CODES) expect(codeText(tc, c, true)).not.toBe(tc("other"));
@@ -96,5 +100,16 @@ describe("helpers", () => {
   it("turns the shell's hints into the RPC's permission keys", () => {
     expect(heldPermissions({ posSyncResolve: true, discountApprove: true })).toEqual(["pos.sync.resolve", "sales.discount.approve"]);
     expect(heldPermissions({})).toEqual([]);
+  });
+});
+
+describe("the warnings said after a retry (final wave S3)", () => {
+  it("lists each code once and leaves the review codes to the review alert", () => {
+    expect(retryWarningCodes(["RATE_STALE", "DISCOUNT_UNAPPROVED", "RATE_STALE", "NEGATIVE_STOCK", "TOTAL_MISMATCH", null, 5], { costView: true }))
+      .toEqual(["RATE_STALE", "NEGATIVE_STOCK"]);
+  });
+  it("ZERO_COST only for a member with inventory.cost.view", () => {
+    expect(retryWarningCodes(["PRICE_RATE_CHANGED", "ZERO_COST"], { costView: false })).toEqual(["PRICE_RATE_CHANGED"]);
+    expect(retryWarningCodes(["PRICE_RATE_CHANGED", "ZERO_COST"], { costView: true })).toEqual(["PRICE_RATE_CHANGED", "ZERO_COST"]);
   });
 });

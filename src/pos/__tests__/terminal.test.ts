@@ -135,6 +135,35 @@ describe("terminal: blocks after the wave-3 re-review (fix wave 6 round 1, new m
     t.stop();
   });
 
+  it("the bootstrap after a wiping block fails once: no unhandled rejection, the till stays blocked and the next contact brings the customers back (final wave S2)", async () => {
+    let reinstated = false;
+    let bootstrapFails = false;
+    const fetchJson: Fetch = async (url) => {
+      if (url.startsWith("/api/pos/bootstrap")) {
+        if (bootstrapFails) throw new Error("network down");
+        return ok({ ...bootstrap(), me: "u1" });
+      }
+      return url.startsWith("/api/pos/delta") ? { ok: false, code: "TERMINAL_NOT_ACTIVE" } : ok({ signed_in: true });
+    };
+    const send: Send = async () => (reinstated ? ok({ server_time: "2026-12-06T09:20:00Z", results: [] }) : { ok: false, code: "TERMINAL_NOT_ACTIVE" });
+    const t = terminal(send, fetchJson);
+    await saveBootstrap(t.db, bootstrap(), NOW().toISOString());
+    await t.start();
+    await vi.waitFor(() => expect(t.status().blocked).toBe("TERMINAL_NOT_ACTIVE"));
+    expect(await t.db.customers.count()).toBe(0);
+    reinstated = true;
+    bootstrapFails = true;
+    await expect(t.retry()).resolves.toBeUndefined(); // the failed bootstrap does not escape the sync run
+    expect(t.status().blocked).toBe("TERMINAL_NOT_ACTIVE");
+    expect(await getBlocked(t.db)).toMatchObject({ code: "TERMINAL_NOT_ACTIVE" });
+    expect(await t.db.customers.count()).toBe(0);
+    bootstrapFails = false;
+    await t.retry();
+    expect(t.status().blocked).toBeUndefined();
+    expect(await t.db.customers.count()).toBe(bootstrap().customers.length);
+    t.stop();
+  });
+
   it("a block without a wipe is lifted by the delta alone (no extra bootstrap)", async () => {
     let deltaAnswer: ActionResult<unknown> = { ok: false, code: "INSUFFICIENT_PERMISSION" };
     const fetchJson = vi.fn(routes(() => deltaAnswer));

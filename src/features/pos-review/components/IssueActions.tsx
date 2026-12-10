@@ -23,7 +23,7 @@ import type { IssueDocType, IssueKind } from "@/types/pos-review";
 import type { LookupItem } from "@/types/inventory";
 import type { BatchOption } from "@/types/stock";
 import { resolveIssueAction } from "../actions";
-import { codeText, isNotOpen, resolveMessage } from "./review-messages";
+import { codeText, isNotOpen, resolveMessage, retryWarningCodes } from "./review-messages";
 
 /** One line of a rejected invoice as the retry form starts it (the device's item, unit and batch, with their names). */
 export type RetryLine = {
@@ -54,6 +54,8 @@ export function IssueActions(props: {
   customerId: string | null; customerLabel: string | null; number: string; boardHref: string;
   /** the member may open a sales invoice (a link to it is shown only then: round 1, m11) */
   canOpenInvoice: boolean;
+  /** inventory.cost.view: the cost-related retry warning (ZERO_COST) is said only then */
+  canViewCost: boolean;
 }) {
   const { open, companyId, issueId, docType, kind, branchId, allowed } = props;
   const t = useTranslations("sales.posReview");
@@ -145,8 +147,7 @@ export function IssueActions(props: {
     if (res?.ok) {
       const d = (res.data ?? {}) as { invoice_id?: string | null; invoice_number?: string | null; review_issue_id?: string | null; warnings?: unknown };
       // the retry's warnings that are not the review itself (NEGATIVE_STOCK, CLOCK_SKEW, …) are said too (round 1, m8)
-      const warnings = Array.isArray(d.warnings) ? [...new Set(d.warnings.map((w) => (w && typeof w === "object" ? (w as { code?: unknown }).code : null))
-        .filter((c): c is string => typeof c === "string"))] : [];
+      const warnings = retryWarningCodes(Array.isArray(d.warnings) ? d.warnings.map((w) => (w && typeof w === "object" ? (w as { code?: unknown }).code : null)) : [], { costView: props.canViewCost });
       setOutcome(action === "retry" ? { kind: "retried", invoiceId: d.invoice_id ?? null, number: d.invoice_number ?? null, reviewId: d.review_issue_id ?? null, warnings }
         : action === "accept" ? { kind: "closed" } : { kind: "discarded" });
       closeDialog();

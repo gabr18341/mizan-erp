@@ -26,7 +26,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
 import type { CashBoxRef, CustomerRow, PaymentMethod, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
 import { cancelSaleDraftAction, confirmSaleAction, postSaleDraftAction, saleRefsAction, uploadPaymentAttachmentAction } from "../actions";
-import { ATTACHMENT_TYPES } from "../attachment";
+import { ATTACHMENT_TYPES, attachmentProblem } from "../attachment";
 import { money } from "./format";
 import { parseUnits } from "@/lib/money/decimal-text";
 import { SaleApproval } from "./SaleApproval";
@@ -219,7 +219,9 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
 
   async function attach(key: string, file: File) {
     setUploadError(null);
-    if (!(ATTACHMENT_TYPES as readonly string[]).includes(file.type)) return setUploadError(t("attachmentFailed"));
+    const problem = attachmentProblem(file);
+    if (problem === "size") return setUploadError(t("attachmentTooBig"));
+    if (problem) return setUploadError(t("attachmentFailed"));
     setUploading(key);
     const fd = new FormData();
     fd.set("companyId", companyId);

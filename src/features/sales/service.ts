@@ -68,10 +68,19 @@ export function draftMismatch(i: SaleInput, doc: SavedDraft): { errors: Record<s
   return null;
 }
 
-type PostedInvoice = { id: string; number: string | null; total?: number | string; lines?: { line_no: number; qty: number | string; unit_price: number | string }[] };
+type SentPayment = { method: string; amount: number | string; currency: string };
+type PostedInvoice = {
+  id: string; number: string | null; total?: number | string; lines?: { line_no: number; qty: number | string; unit_price: number | string }[];
+  payments?: { line_no?: number; method: string; amount: number | string; currency: string }[];
+};
 
 /** The posted invoice is the one this user saved: same total, same lines (quantity and price), else someone saved it in between. */
-export function sameContent(saved: SavedDraft, posted: PostedInvoice): boolean {
+export function sameContent(saved: SavedDraft, posted: PostedInvoice, sent?: SentPayment[]): boolean {
+  if (sent && posted.payments) {
+    // the payments this call sent (method, amount, currency, in the order sent) against the ones the post returned (final wave, W4 m-1)
+    const b = [...posted.payments].sort((x, y) => (x.line_no ?? 0) - (y.line_no ?? 0));
+    if (b.length !== sent.length || !sent.every((p, i) => b[i].method === p.method && b[i].currency === p.currency && sameNumber(b[i].amount, p.amount))) return false;
+  }
   if (saved.total !== undefined && posted.total !== undefined && !sameNumber(saved.total, posted.total)) return false;
   const a = saved.lines ?? [];
   const b = posted.lines;
@@ -89,12 +98,12 @@ export function makeSalesService(repo: SalesRepo) {
    * Posts a draft. A post of an invoice that is already posted is the same success (another press won the race). Any other refusal keeps
    * the draft's id for the form (it saves that draft again on the next press: no second, hidden draft) and the context of an approval.
    */
-  async function postDraft(companyId: string, id: string, approval: Json | null, saveWarnings: Warning[] = [], saved?: SavedDraft): Res<{ id: string; number: string | null }> {
+  async function postDraft(companyId: string, id: string, approval: Json | null, saveWarnings: Warning[] = [], saved?: SavedDraft, sent?: SentPayment[]): Res<{ id: string; number: string | null }> {
     const posted = await repo.postInvoice(companyId, id, approval);
     if (posted.ok) {
       const p = posted.data as PostedInvoice;
       // another user saved this draft between our save and our post: it was posted with content this user did not see (R1-I-1)
-      if (saved && !sameContent(saved, p)) return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id: p.id, number: p.number });
+      if (saved && !sameContent(saved, p, sent)) return fail("DOCUMENT_NOT_DRAFT", { status: "posted", by: "changed", id: p.id, number: p.number });
       const seen = new Set(posted.warnings.map((w) => w.code));
       return ok({ id: p.id, number: p.number }, [...posted.warnings, ...saveWarnings.filter((w) => !seen.has(w.code))]);
     }
@@ -172,7 +181,8 @@ export function makeSalesService(repo: SalesRepo) {
       // pos.price.override included (the server's own not_list_price check skips them)
       const mismatch = draftMismatch(i, doc);
       if (mismatch) return fail("VALIDATION_FAILED", { ...mismatch, draftId: doc.id });
-      return postDraft(i.companyId, doc.id, null, saved.warnings, doc);
+      return postDraft(i.companyId, doc.id, null, saved.warnings, doc,
+        i.payments.map((p) => ({ method: p.method, amount: p.amount, currency: p.method === "cash_usd" ? "USD" : "SDG" })));
     },
 
     /** The draft posted again with the approvals its refusal asked for (no save in between: the tokens are bound to the draft's version). */
