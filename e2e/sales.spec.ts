@@ -98,7 +98,9 @@ test.describe("sales", () => {
     const list = must(await w.owner.from("price_lists").select("id").eq("company_id", w.companyId).eq("is_default", true).single(), "price list") as { id: string };
     const wh = must(await w.owner.from("warehouses").select("code").eq("company_id", w.companyId).eq("kind", "normal").single(), "warehouse") as { code: string };
     const tax = must(await w.owner.rpc("tax_upsert", { p_company_id: w.companyId, p_tax: { name_ar: "ضريبة 15", rate: 15, is_inclusive: false } }), "tax_upsert") as { id: string };
-    const wholesale = must(await w.owner.rpc("price_list_upsert", { p_company_id: w.companyId, p_price_list: { name_ar: "جملة" } }), "price_list_upsert") as { id: string };
+    // a list of this customer's own: onboarding already gives every company «جملة», and a list's name is unique in its company
+    // (price_lists unique (company_id, name_ar) → DUPLICATE), so the fixture's list carries a stamp of its own
+    const wholesale = must(await w.owner.rpc("price_list_upsert", { p_company_id: w.companyId, p_price_list: { name_ar: `جملة العميل ${stamp().slice(-6)}` } }), "price_list_upsert") as { id: string };
     const code = `TAX${stamp().slice(-6)}`;
     must(await w.owner.rpc("item_upsert", { p_company_id: w.companyId, p_item: {
       code, name_ar: "زيت السمسم", kind: "stock", base_unit_id: unit.id, price_currency: "SDG", track_batches: false, is_weighed: false, tax_id: tax.id,

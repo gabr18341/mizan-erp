@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShellPermissions } from "@/types/platform";
-import { activeNav, inventorySections, navAreas, navTrail, settingsSections } from "../sections";
+import { activeNav, canOpenSettingsHub, inventorySections, navAreas, navTrail, settingsSections } from "../sections";
 
 const shell = (on: Partial<ShellPermissions>) => ({ company: { id: "c" } as never, can: new Proxy(on, { get: (o, k) => (o as Record<string, boolean>)[k as string] ?? false }) as ShellPermissions });
 const can = (on: Partial<ShellPermissions>) => shell(on).can;
@@ -101,10 +101,29 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
 });
 
 describe("the member's own POS PIN (fix wave 3 round 1, I-3)", () => {
-  it("is in the settings for every POS member, even one with no other setting", () => {
+  it("is reachable by every POS member, but a cashier gets it as its own entry, never the Settings hub (CI d30e4de)", () => {
     expect(settingsSections("c", can({ posUse: true })).map((s) => s.href)).toEqual(["/c/settings/pos-pin"]);
-    expect(navAreas(shell({ posUse: true })).map((a) => a.id)).toContain("settings");
     expect(settingsSections("c", can({})).map((s) => s.key)).not.toContain("posPin");
+    // a cashier (pos.use and nothing of the company's settings): no «الإعدادات» area, a direct link to the PIN page
+    const cashier = navAreas(shell({ posUse: true, salesCreate: true, salesPost: true }));
+    expect(cashier.map((a) => a.id)).not.toContain("settings");
+    expect(cashier.filter((a) => a.id === "posPin").map((a) => `${a.label}@${a.href}`)).toEqual(["settings.posPin.title@/c/settings/pos-pin"]);
+    expect(cashier.some((a) => a.href === "/c/settings")).toBe(false);
+    expect(canOpenSettingsHub(can({ posUse: true }))).toBe(false);
+    // its trail is Home → the PIN page: the back link leads Home, not to a hub the cashier cannot open
+    expect(navTrail(cashier, "/c/settings/pos-pin").map((c) => `${c.label}@${c.href}`)).toEqual(["nav.home@/c", "settings.posPin.title@/c/settings/pos-pin"]);
+    expect(activeNav(cashier, "/c/settings/pos-pin")).toEqual({ area: "posPin", section: null });
+  });
+
+  it("stays a section of the Settings hub for a member who may open the hub", () => {
+    for (const on of [{ settings: true }, { members: true }, { terminals: true }] as Partial<ShellPermissions>[]) {
+      expect(canOpenSettingsHub(can(on))).toBe(true);
+      const areas = navAreas(shell({ ...on, posUse: true }));
+      expect(areas.map((a) => a.id)).toContain("settings");
+      expect(areas.map((a) => a.id)).not.toContain("posPin");
+      expect(areas.find((a) => a.id === "settings")!.sections.map((s) => s.key)).toContain("posPin");
+      expect(navTrail(areas, "/c/settings/pos-pin").map((c) => c.href)).toEqual(["/c", "/c/settings", "/c/settings/pos-pin"]);
+    }
   });
 });
 

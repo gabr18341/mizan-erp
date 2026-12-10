@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { settingsSections } from "@/lib/nav/sections";
+import { canOpenSettingsHub, settingsSections } from "@/lib/nav/sections";
 import { NavCard, NavCardGrid } from "@/components/ui/NavCard";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
@@ -20,7 +20,9 @@ async function Settings({ params }: { params: Promise<{ companyId: string }> }) 
   const { companyId } = await params;
   const [t, tAll, shell] = await Promise.all([getTranslations("settings"), getTranslations(), getShell(companyId)]);
   // Links only mirror what the RPCs allow; each page checks again and the database decides.
-  const sections = shell ? settingsSections(companyId, shell.can) : [];
+  // The hub is for members with a company setting; a cashier's own POS PIN is its own menu entry, not a way into the hub.
+  if (!shell || !canOpenSettingsHub(shell.can)) return <NoPermission />;
+  const sections = settingsSections(companyId, shell.can);
   if (sections.length === 0) return <NoPermission />;
   return (
     <Stack gap="lg">

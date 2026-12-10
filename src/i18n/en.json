@@ -2702,7 +2702,7 @@
       "wrong": "The PIN is not right.",
       "locked": "Locked on this device after wrong PINs. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
       "noUsers": "No member on this device has a POS PIN.",
-      "whereToSet": "Each member sets their own POS PIN in their account in the app: Settings → My POS PIN. Then refresh the device data here while online.",
+      "whereToSet": "Each member sets their own POS PIN in their account in the app: «My POS PIN» in the menu (under Settings for those who manage the company). Then refresh the device data here while online.",
       "openSettings": "Open «My POS PIN»",
       "refresh": "Refresh the device data"
     },
@@ -2797,7 +2797,7 @@
       "notAllowed": "This member cannot give this approval on this device.",
       "creditTitle": "Supervisor approval for credit",
       "creditDescription": "This credit sale is over the customer's limit: a supervisor who may override it enters their POS PIN. The manager reviews it after upload.",
-      "noPin": "Without a POS PIN, so they cannot approve on this device: {names}. Each sets it in their account: Settings → My POS PIN."
+      "noPin": "Without a POS PIN, so they cannot approve on this device: {names}. Each sets it in their account: «My POS PIN» in the menu (under Settings for those who manage the company)."
     },
     "customer": {
       "title": "Customer",

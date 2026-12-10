@@ -105,14 +105,15 @@ async function cashier(ownerPage: Page, browser: Browser, w: World): Promise<{ c
   await expect(page.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
   // the cashier's own POS PIN, in the account's settings (a first PIN needs no current one)
   await page.goto(`/${w.companyId}/settings/pos-pin`);
-  await page.getByLabel("الرمز الجديد").fill(CASHIER_PIN);
-  await page.getByLabel("أعد كتابة الرمز الجديد").fill(CASHIER_PIN);
+  // exact names: «الرمز الجديد» is also part of «أعد كتابة الرمز الجديد» (the form's three fields: current, new, new again)
+  await page.getByLabel("الرمز الجديد", { exact: true }).fill(CASHIER_PIN);
+  await page.getByLabel("أعد كتابة الرمز الجديد", { exact: true }).fill(CASHIER_PIN);
   await page.getByRole("button", { name: "احفظ الرمز" }).click();
   await expect(page.getByText(/حُفظ رمز نقطة البيع/)).toBeVisible({ timeout: 15_000 });
   // changing it needs the current one: a wrong current PIN is not accepted
-  await page.getByLabel("الرمز الحالي").fill("9999");
-  await page.getByLabel("الرمز الجديد").fill("2468");
-  await page.getByLabel("أعد كتابة الرمز الجديد").fill("2468");
+  await page.getByLabel("الرمز الحالي", { exact: true }).fill("9999");
+  await page.getByLabel("الرمز الجديد", { exact: true }).fill("2468");
+  await page.getByLabel("أعد كتابة الرمز الجديد", { exact: true }).fill("2468");
   await page.getByRole("button", { name: "احفظ الرمز" }).click();
   await expect(page.getByText("لم يُقبل التغيير. تأكد من الرمز الحالي.")).toBeVisible();
   return { context, page };
@@ -132,7 +133,7 @@ async function startSelling(page: Page, w: World) {
   // the lock screen only points to where a PIN is set; it sets none
   await expect(page.getByRole("button", { name: /اضبط رمز/ })).toHaveCount(0);
   // the cashier list starts on the member signed in on this device (the cashier, not the owner)
-  await page.getByLabel("رمز نقطة البيع (PIN)").fill(CASHIER_PIN);
+  await page.getByLabel("رمز نقطة البيع (PIN)", { exact: true }).fill(CASHIER_PIN);
   await page.getByRole("button", { name: "ابدأ البيع" }).click();
   await page.getByLabel("النقدية الافتتاحية في الدرج").fill("10000");
   await page.getByRole("button", { name: "افتح الوردية" }).click();
@@ -228,9 +229,9 @@ test.describe("point of sale", () => {
     const approval = c.page.getByRole("dialog", { name: "موافقة المشرف" });
     await expect(approval).toBeVisible();
     // the only member who may approve: the owner, named by the role (no profile name)
-    await expect(approval.getByLabel("المشرف")).toHaveValue(/.+/);
-    await expect(approval.getByLabel("المشرف").locator("option:checked")).toHaveText("المالك");
-    await approval.getByLabel("رمز نقطة البيع (PIN)").fill(OWNER_PIN);
+    await expect(approval.getByLabel("المشرف", { exact: true })).toHaveValue(/.+/);
+    await expect(approval.getByLabel("المشرف", { exact: true }).locator("option:checked")).toHaveText("المالك");
+    await approval.getByLabel("رمز نقطة البيع (PIN)", { exact: true }).fill(OWNER_PIN);
     await approval.getByRole("button", { name: "وافق" }).click();
     await expect(c.page.getByTestId("pos-total")).toHaveText(/4,000\.00/);
     // an approval given on the device is always reviewed by the manager, and the cashier is told so
@@ -257,10 +258,10 @@ test.describe("point of sale", () => {
     await startSelling(c.page, w);
     await c.page.getByRole("button", { name: "إيداع أو سحب" }).click();
     const dlg = c.page.getByRole("dialog", { name: "إيداع أو سحب من الدرج" });
-    await dlg.getByLabel("المبلغ").fill("500");
+    await dlg.getByLabel("المبلغ", { exact: true }).fill("500");
     await dlg.getByRole("button", { name: "سجّل" }).click();
     await expect(dlg.getByText("اختر الحساب المقابل لحركة الدرج.")).toBeVisible(); // no movement without a counter account
-    await dlg.getByLabel("الحساب المقابل").selectOption({ index: 1 });
+    await dlg.getByLabel("الحساب المقابل", { exact: true }).selectOption({ index: 1 });
     await dlg.getByRole("button", { name: "سجّل" }).click();
     await expect(c.page.getByText("سُجّلت حركة الدرج.")).toBeVisible();
     await expect.poll(async () => {

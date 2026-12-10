@@ -7,7 +7,7 @@ import type { ShellData, ShellPermissions } from "@/types/platform";
  * Labels are full message keys (the hub pages and the menu translate them the same way); `desc` is the hub card's line.
  */
 export type NavSection = { key: string; href: string; icon: IconName; label: string; desc: string; /** false: on the hub only, not in the side menu (it lives in another area of the menu) */ menu?: false };
-export type NavArea = { id: "home" | "expense" | "sales" | "inventory" | "accounting" | "settings"; href: string; icon: IconName; label: string; sections: NavSection[] };
+export type NavArea = { id: "home" | "expense" | "sales" | "inventory" | "accounting" | "settings" | "posPin"; href: string; icon: IconName; label: string; sections: NavSection[] };
 
 type StockArea = "transfers" | "writeOffs" | "counts" | "vouchers" | "opening";
 
@@ -92,6 +92,15 @@ export function settingsSections(companyId: string, c: ShellPermissions): NavSec
   ];
 }
 
+/**
+ * Who may open the company's Settings hub: a member with a company setting to manage (branches and company data, members
+ * and roles, the POS terminals). The member's own POS PIN alone does not open it (CI run on d30e4de: a cashier was shown
+ * «الإعدادات» and a hub page): such a member gets the PIN page as its own entry of the menu instead.
+ */
+export function canOpenSettingsHub(c: ShellPermissions): boolean {
+  return !!(c.settings || c.members || c.terminals);
+}
+
 /** The side menu: the areas this member may open, in order; an area without a section it may open is left out. */
 export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   const id = shell.company.id;
@@ -108,8 +117,11 @@ export function navAreas(shell: Pick<ShellData, "company" | "can">): NavArea[] {
   if (c.accounts || c.journal || c.reports || c.vouchers || c.periods) {
     areas.push({ id: "accounting", href: `/${id}/accounting`, icon: "ledger", label: "nav.accounting", sections: accountingSections(id, c) });
   }
-  if (c.settings || c.members || c.terminals || c.posUse) {
+  if (canOpenSettingsHub(c)) {
     areas.push({ id: "settings", href: `/${id}/settings`, icon: "settings", label: "nav.settings", sections: settingsSections(id, c) });
+  } else if (c.posUse) {
+    // a POS member with no company setting (a cashier): only their own PIN, never the Settings hub; its back link leads Home
+    areas.push({ id: "posPin", href: `/${id}/settings/pos-pin`, icon: "lock", label: "settings.posPin.title", sections: [] });
   }
   return areas.map((a) => ({ ...a, sections: a.sections.filter((s) => s.menu !== false) }));
 }
