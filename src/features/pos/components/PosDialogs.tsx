@@ -67,7 +67,9 @@ export function OpenShiftDialog({ open, onOpen, errorText, onHandOver }: { open:
     void s.run(async () => { await onOpen(v === "" ? "0" : v); setCash(""); });
   }
   return (
-    <FormDialog open={open} title={t("shift.openTitle")} onClose={onHandOver ?? (() => {})} onSubmit={submit} pending={s.pending} error={s.error}
+    // the native dialog also reports a close when the till closed it (the shift is open: open=false): only a close the cashier asked for,
+    // while the dialog is shown, is the hand-over (otherwise every opened shift went straight into the hand-over)
+    <FormDialog open={open} title={t("shift.openTitle")} onClose={() => { if (open) onHandOver?.(); }} onSubmit={submit} pending={s.pending} error={s.error}
       submitLabel={t("shift.open")} cancelLabel={onHandOver ? t("handOver.action") : t("cancel")}>
       <TextInput label={t("shift.opening")} inputMode="decimal" dir="ltr" value={cash} onChange={(e) => setCash(e.target.value)} />
     </FormDialog>
