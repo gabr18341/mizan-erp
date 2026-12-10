@@ -96,6 +96,18 @@
     "security_definer": true
   },
   {
+    "name": "customer_opening_set",
+    "args": "p_company_id uuid, p_opening jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "customer_opening_undo",
+    "args": "p_company_id uuid, p_opening_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "customer_receipt_post",
     "args": "p_company_id uuid, p_receipt jsonb",
     "returns": "jsonb",
@@ -290,6 +302,12 @@
   {
     "name": "pos_pin_set",
     "args": "p_company_id uuid, p_pin text, p_current_pin text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "pos_quick_buttons_set",
+    "args": "p_company_id uuid, p_branch_id uuid, p_buttons jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

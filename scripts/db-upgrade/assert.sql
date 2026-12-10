@@ -264,10 +264,11 @@ begin
                            and l.account_id = v_inv and l.credit = 0.01) then
         raise exception 'upgrade: the rounding entry did not reach 5515 / the inventory control account';
       end if;
-      -- T003 Task EN (O10): the setting is absent on the existing company (sales below zero stay allowed), and when it is false the
-      -- engine refuses the sale; the settings RPC knows the key
-      if (select settings ? 'allow_negative_stock' from public.companies where id = v_c) then
-        raise exception 'upgrade: allow_negative_stock must be absent on the existing company (no backfill)';
+      -- T003 Task EN (O10): when the setting is false the engine refuses the sale; the settings RPC knows the key. N5 (O37, 20270113000001):
+      -- the existing companies had no key, and BACKFILL N5-1 wrote false into every one of them (negative stock not allowed by default)
+      if (select settings -> 'allow_negative_stock' from public.companies where id = v_c) is distinct from 'false'::jsonb
+         or exists (select 1 from public.companies c where not (c.settings ? 'allow_negative_stock')) then
+        raise exception 'upgrade: allow_negative_stock must be false on every existing company (BACKFILL N5-1)';
       end if;
       update public.companies set settings = settings || '{"allow_negative_stock": false}'::jsonb where id = v_c;
       begin
@@ -545,4 +546,5 @@ select md5(coalesce((select string_agg(id::text || code || coalesce(parent_id::t
            || coalesce((select string_agg(id::text || is_default_sales::text, ',' order by id) from public.warehouses), '')
            || coalesce((select string_agg(id::text || direction || name_ar || coalesce(account_id::text, '') || is_active::text, ',' order by id)
                           from public.stock_voucher_reasons), '')
+           || coalesce((select string_agg(id::text || settings::text, ',' order by id) from public.companies), '')
            || (select count(*)::text from audit.log)) as fingerprint;
