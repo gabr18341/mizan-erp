@@ -4,7 +4,7 @@ import type { DocNames } from "@/types/stock";
 import type { VoucherDetail } from "@/types/voucher";
 import type { EditorLine } from "./DocLinesEditor";
 import { fmtIsoDate, itemLabel, unitLabel } from "./stock-format";
-import { qtyDecimalsFor } from "./stock-model";
+import { qtyDecimalsFor } from "./stock-qty";
 import { entryCost } from "./voucher-cost";
 
 export function toVoucherEditorLines(doc: VoucherDetail, names: DocNames, locale: string, fractions: Record<string, boolean>, averages: Record<string, string | null> | null): EditorLine[] {

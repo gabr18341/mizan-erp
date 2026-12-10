@@ -15,7 +15,7 @@ import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { VoucherDirection } from "@/types/voucher";
 import { cancelVoucherAction, postVoucherAction } from "../../actions";
 import { DocWarnings, isConflict, useIntentKey } from "./doc-client";
-import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./DraftScope";
+import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./draft-scope-ctx";
 import { useVoucherErrors } from "./voucher-client";
 import { dialogRefusals } from "./voucher-model";
 

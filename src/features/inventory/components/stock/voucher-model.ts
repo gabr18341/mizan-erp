@@ -6,7 +6,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import type { VoucherDirection } from "@/types/voucher";
 import type { LineProblem } from "./stock-model";
 import { docDateSignature, isLineDateError, lineDateValues } from "./doc-date";
-import { storedQty } from "./stock-model";
+import { storedQty } from "./stock-qty";
 import { COST_DECIMALS, costColumnShown } from "./voucher-cost";
 import type { VoucherLineExtras } from "./voucher-cost";
 

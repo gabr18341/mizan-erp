@@ -135,7 +135,7 @@ describe("the link: the page under the company, with the way back", () => {
     reasons: ["settings/inventory/page.tsx"], roles: ["settings/inventory/page.tsx"], priceLists: ["inventory/price-lists/page.tsx"],
     itemPrice: ["inventory/items/[id]/page.tsx"],
     // the new voucher and, after saving, its own page (VoucherEditor carries `return` there)
-    stockIn: ["inventory/voucher-pages.tsx"], stockCount: ["inventory/counts/new/page.tsx", "inventory/counts/[id]/page.tsx"],
+    stockIn: ["inventory/voucher-page-new.tsx", "inventory/voucher-page-doc.tsx"], stockCount: ["inventory/counts/new/page.tsx", "inventory/counts/[id]/page.tsx"],
     stockOpening: ["inventory/opening/page.tsx"], negativeStock: ["inventory/reports/[report]/page.tsx"], posReview: ["sales/pos-review/page.tsx"],
     terminals: ["settings/terminals/page.tsx"], posPin: ["settings/pos-pin/page.tsx"], drafts: ["sales/invoices/page.tsx"],
     mappings: ["accounting/mappings/page.tsx"], customers: ["sales/customers/page.tsx"],

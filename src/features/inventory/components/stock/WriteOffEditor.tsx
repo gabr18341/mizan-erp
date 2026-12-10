@@ -27,7 +27,7 @@ import { isConflict, NO_ERRORS, previewSaved, useDocErrors, useIntentKey } from 
 import type { DocErrors } from "./doc-client";
 import { docDatePayload, withoutDateError } from "./doc-date";
 import { docSignature, linePayloads, writeOffHead } from "./stock-model";
-import { useDateRefusal, useOwnSave, useReportDraft } from "./DraftScope";
+import { useDateRefusal, useOwnSave, useReportDraft } from "./draft-scope-ctx";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 

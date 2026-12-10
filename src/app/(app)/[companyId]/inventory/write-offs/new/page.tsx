@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { NoPermission } from "@/components/NoPermission";
-import { WriteOffNewView } from "@/features/inventory/components/stock/views-writeoffs";
+import { WriteOffNewView } from "@/features/inventory/components/stock/views-writeoff-new";
 import { stockService } from "@/features/inventory/service";
 import { defaultWarehouse, stockCtx } from "../../stock-ctx";
 import { RouteSkeleton } from "@/components/Loaders";

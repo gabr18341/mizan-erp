@@ -18,7 +18,7 @@ import type { ApproverOption, Me } from "@/types/stock";
 import { cancelAdjustmentAction, postAdjustmentAction, reverseAdjustmentAction } from "../../actions";
 import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
 import { approvalRefusal, postPath, reversePath, writeOffContext } from "./stock-model";
-import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./DraftScope";
+import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./draft-scope-ctx";
 import { isolated } from "./stock-format";
 
 // loaded on first need with React.lazy, not next/dynamic: next/dynamic adds its own loader (and the server's async-storage shims) to

@@ -26,7 +26,7 @@ import { DocLinesEditor } from "./DocLinesEditor";
 import type { EditorLine } from "./DocLinesEditor";
 import { isConflict, NO_ERRORS, previewSaved, useIntentKey } from "./doc-client";
 import { docDatePayload, withoutDateError } from "./doc-date";
-import { useDateRefusal, useOwnSave, useReportDraft } from "./DraftScope";
+import { useDateRefusal, useOwnSave, useReportDraft } from "./draft-scope-ctx";
 import type { LineProblem } from "./stock-model";
 import { nameOf } from "./stock-format";
 import { useVoucherErrors } from "./voucher-client";

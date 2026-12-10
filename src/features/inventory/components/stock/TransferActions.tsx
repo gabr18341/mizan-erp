@@ -25,7 +25,7 @@ import { DocDateField } from "./DocDateField";
 import { DocWarnings, isConflict, useDocErrors, useIntentKey } from "./doc-client";
 import { docDatePayload, receiveMin, rowAtPosition } from "./doc-date";
 import { approvalRefusal, baseQtyIssue, receivePlan, shortageContext, shortagePath } from "./stock-model";
-import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./DraftScope";
+import { useClearOnDateSaved, useDraftDirty, useReportDateRefusal } from "./draft-scope-ctx";
 import { isolated, unbroken } from "./stock-format";
 import type { ReactNode } from "react";
 import type { ReceiveProblem } from "./stock-model";
