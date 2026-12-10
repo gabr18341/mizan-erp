@@ -55,7 +55,8 @@ export function TerminalsList({
       {/* principle 3: the list's primary action in its header too, for a member who may register the device he is on */}
       {canUse && terminals.length > 0 ? (
         <div className="mz-row">
-          <Button variant="primary" icon="terminal" href={`/${companyId}/pos`}>{t("registerHere")}</Button>
+          {/* this device may already be one of the rows: the entry page shows its state (nav N2 re-review minor 4) */}
+          <Button variant="primary" icon="terminal" href={`/${companyId}/pos`}>{t("openHere")}</Button>
         </div>
       ) : null}
       {terminals.length === 0 ? (

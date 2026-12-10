@@ -109,4 +109,17 @@ test.describe("the way into the till (nav round N2)", () => {
     await expect(till.getByRole("heading", { name: "من يبيع على هذا الجهاز؟" })).toBeVisible({ timeout: 30_000 });
     await context.close();
   });
+
+  test("the owner registers his own shop device and approves it on the same screen (nav N2 re-review NI-1)", async ({ page }) => {
+    const companyId = await owner(page);
+    await page.goto(`/${companyId}/pos`);
+    await expect(page.getByRole("heading", { name: "سجّل هذا الجهاز" })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "سجّل هذا الجهاز" }).click();
+    await expect(page.getByRole("heading", { name: "بانتظار اعتماد الجهاز" })).toBeVisible({ timeout: 15_000 });
+    // the register button's busy state does not carry over: «اعتمد الجهاز» is enabled at once, without a reload
+    const approve = page.getByRole("button", { name: "اعتمد الجهاز" });
+    await expect(approve).toBeEnabled();
+    await approve.click();
+    await expect(page.getByRole("heading", { name: "هذا الجهاز جاهز للبيع" })).toBeVisible({ timeout: 15_000 });
+  });
 });

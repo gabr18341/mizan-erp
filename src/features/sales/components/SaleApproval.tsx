@@ -78,7 +78,7 @@ export function SaleApproval({ need, companyId, branchId, onToken, onClose }: {
       stall={{ message: ui.stalled }}
       // a refused PIN may be an approver who never set one: HE sets it from his own account (nav N2 round 1, I-4: never a link here,
       // which would open the signed-in requester's own PIN page)
-      pinHelp={pinError === ta("wrongPin") ? <Text variant="meta">{ta("approverSetsPin", { who: approverName(approver) })}</Text> : undefined}
+      pinHelp={pinError === ta("wrongPin") ? <Text variant="meta">{ta("approverSetsPin", { who: approverName(approver) || ta("approverGeneric") })}</Text> : undefined}
       approver={{
         label: ta("approver"), value: approver, onChange: setApprover, emptyMessage: t("none"),
         options: approvers.map((a) => ({ value: a.memberId, label: ta("approverLabel", { who: a.email ?? roles(a.role), role: roles(a.role) }) })),

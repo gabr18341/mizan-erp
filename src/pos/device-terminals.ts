@@ -1,8 +1,8 @@
 // Which terminals this browser is (TRD 04 §3 step 1): the till remembers, per terminal id, the company it belongs to under
 // `mizan-pos-company:<terminalId>` in local storage (first written from the link's ?company=, read again on an offline reload). That
 // key is the device's one memory of its terminal: the «نقطة البيع» page (nav round N2) writes it right after registering the device
-// and reads it to show this device's state. No second mechanism, no fingerprint kept: the fingerprint sent to terminal_register is a
-// random value used once (the server only needs it unique per company).
+// and reads it to show this device's state. The fingerprint sent to terminal_register is a random value kept only while its
+// registration's answer is unknown (`mizan-pos-register:<companyId>`, below), so a lost answer is adopted, never registered twice.
 const PREFIX = "mizan-pos-company:";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -81,6 +81,8 @@ export function readTillLeftovers(idb: IDBFactory, companyId: string): Promise<T
     req.onsuccess = () => {
       const db = req.result;
       const done = (v: TillLeftovers | null) => { db.close(); resolve(v); };
+      // the till upgrading its database (another tab) must not wait for this read
+      db.onversionchange = () => db.close();
       if (!db.objectStoreNames.contains("meta") || !db.objectStoreNames.contains("outbox")) return done({ terminalId: null, unsent: 0 });
       try {
         const tx = db.transaction(["meta", "outbox"], "readonly");
@@ -94,6 +96,8 @@ export function readTillLeftovers(idb: IDBFactory, companyId: string): Promise<T
           done({ terminalId: typeof term?.id === "string" ? term.id : null, unsent: (pending.result ?? 0) + (sending?.result ?? 0) });
         };
         tx.onerror = () => done(null);
+        // aborted without an error event (the database closed by a version change, storage evicted): never leave the page waiting
+        tx.onabort = () => done(null);
       } catch {
         done(null);
       }

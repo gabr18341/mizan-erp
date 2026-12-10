@@ -839,7 +839,7 @@
       "step1": "1. On the shop's device: the cashier opens «Point of sale» from the menu and registers the device.",
       "step2": "2. Here: the owner or the branch manager approves it, and the cashier starts selling on it.",
       "registerHere": "Register this device as a till",
-      "openHere": "Open on this device",
+      "openHere": "The point of sale on this device",
       "errors": {
         "maxTerminals": "You reached your plan's limit of POS devices — revoke a device or contact Mizan to upgrade.",
         "revoked": "This device is revoked and cannot be approved again. The cashier registers it again as a new device, then you approve it.",
@@ -2007,7 +2007,8 @@
           "notAllowed": "This approver may not approve this document because they took part in it — choose another approver",
           "expired": "The approval expired (two minutes) or was used — ask for it again"
         },
-        "approverSetsPin": "If {who} has not set an approval PIN yet or forgot it, they set it themselves from their account: Settings → My approval PIN."
+        "approverSetsPin": "If {who} has not set an approval PIN yet or forgot it, they set it themselves from their account: Settings → My approval PIN.",
+        "approverGeneric": "the owner or the branch manager"
       },
       "transfers": {
         "eyebrow": "Inventory",
@@ -3844,6 +3845,10 @@
     "blocked": {
       "named": "This device holds {count, plural, one {# document} other {# documents}} of device {code} that have not reached the server yet. Do not register this device again now: they would be uploaded under the new device. Ask the owner or the branch manager to reinstate device {code} (coming soon), then open the point of sale so they are uploaded. Do not clear this browser's data.",
       "unnamed": "This device holds {count, plural, one {# document} other {# documents}} of an earlier device that have not reached the server yet. Do not register this device again now: they would be uploaded under the new device. Ask the owner or the branch manager to look into it, and do not clear this browser's data."
+    },
+    "unreadable": {
+      "text": "What the point of sale keeps on this device could not be read.",
+      "retry": "Try again"
     }
   }
 }

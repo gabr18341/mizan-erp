@@ -67,13 +67,15 @@ export function PosEntry({ companyId, terminals, branches, canApprove }: {
     setKnown((k) => [...k.filter((x) => x.id !== row.id), row]);
     setAgain(false);
     setMsg(null);
+    // the form unmounts in this same render (the waiting state replaces it): the approve button there must not inherit its spinner
+    // (nav N2 re-review NI-1)
+    setPending(false);
     router.refresh();
   };
 
   // once, in the browser: what the till's database still holds, and a registration left without an answer (adopted if it arrived)
   useEffect(() => {
     let live = true;
-    void readTillLeftovers(window.indexedDB, companyId).catch(() => null).then((l) => { if (live) setLeftovers(l); });
     const fp = registrationInFlight(window.localStorage, companyId);
     void (fp ? findTerminalAction({ companyId, fingerprint: fp }).catch(() => undefined) : Promise.resolve(undefined)).then((r) => {
       if (!live) return;
@@ -84,6 +86,14 @@ export function PosEntry({ companyId, terminals, branches, canApprove }: {
     // adopt only touches storage, state and the router: once per company
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyId]);
+
+  // what the till's database holds; read again on «أعد المحاولة» when it could not be read (nav N2 re-review minor 2)
+  const [readTry, setReadTry] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void readTillLeftovers(window.indexedDB, companyId).catch(() => null).then((l) => { if (live) setLeftovers(l); });
+    return () => { live = false; };
+  }, [companyId, readTry]);
 
   const all = withKnown(terminals, known);
   const ids = [...(stored ?? "").split(",").filter(Boolean), ...known.map((k) => k.id),
@@ -163,6 +173,11 @@ export function PosEntry({ companyId, terminals, branches, canApprove }: {
   );
 
   // the till still holds documents of an earlier terminal: registering now would send them under the new one
+  const unreadable = leftovers === null ? (
+    <Alert tone="warning" action={<Button variant="ghost" onClick={() => { setLeftovers(undefined); setReadTry((n) => n + 1); }}>{t("unreadable.retry")}</Button>}>
+      {t("unreadable.text")}
+    </Alert>
+  ) : null;
   const blockedNotice = blocked ? (
     <Alert tone="warning">
       {blocked.terminal
@@ -178,6 +193,7 @@ export function PosEntry({ companyId, terminals, branches, canApprove }: {
           <Form onSubmit={register}>
             <Heading>{t("register.title")}</Heading>
             <Text>{t("register.intro")}</Text>
+            {unreadable}
             {msg ? <Alert tone="error">{msg}</Alert> : null}
             {blockedNotice ?? (open.length === 0 ? <Alert tone="warning">{t("register.noBranch")}</Alert> : (
               <>
