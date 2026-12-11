@@ -89,7 +89,7 @@ describe("printHtml (print-frame.ts)", () => {
     await printHtml(Z, D);
     expect(win.printed).toBe(1);
     expect(during).toMatchObject({ host: 1, style: 1, title: "تقرير الإقفال (Z)" });
-    expect((during as { css: string }).css).toContain("@page { size: 80mm auto; margin: 0; }");
+    expect((during as { css: string }).css).toContain("@page { size: 80mm 297mm; margin: 0; }");
     expect(installed(doc)).toEqual({ host: 0, style: 0 });
     expect(doc.title).toBe("ميزان");
     expect(win.count() + doc.count()).toBe(0); // no listener left
@@ -153,7 +153,7 @@ describe("printHtml (print-frame.ts)", () => {
   });
 
   it("the print rules: hidden on screen, alone in print, the document's @page rules copied verbatim", () => {
-    expect(pageRules("@page { size: 58mm auto; margin: 0; }\n* { box-sizing: border-box; }")).toEqual(["@page { size: 58mm auto; margin: 0; }"]);
+    expect(pageRules("@page { size: 58mm 297mm; margin: 0; }\n* { box-sizing: border-box; }")).toEqual(["@page { size: 58mm 297mm; margin: 0; }"]);
     expect(pageRules("body { margin: 0 }")).toEqual([]);
     const css = printCss("rtl", ["@page { size: A4; margin: 18mm; }"]);
     expect(css).toContain("@media not print { #mizan-print-root { display: none !important; } }");

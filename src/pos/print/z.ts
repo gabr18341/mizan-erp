@@ -12,8 +12,8 @@ export function zHtml(title: string, rows: { term: string; value: string }[], la
   const img = logoImg(logo);
   const body = rows.map((r) => `<tr><td>${e(r.term)}</td><td class="n">${e(r.value)}</td></tr>`).join("");
   return `<!doctype html><html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><title>${e(title)}</title><style>
-@page { size: 80mm auto; margin: 0; }
-body { margin: 0; padding: 3mm; width: 80mm; font: 12px/1.4 "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif; color: #000; }
+@page { size: 80mm 297mm; margin: 0; }
+body { box-sizing: border-box; margin: 0; padding: 3mm; width: 80mm; font: 12px/1.4 "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif; color: #000; }
 h1 { font-size: 15px; text-align: center; margin: 0 0 2mm; }
 table { width: 100%; border-collapse: collapse; }
 td { padding: 0.6mm 0; border-bottom: 1px dashed #000; }

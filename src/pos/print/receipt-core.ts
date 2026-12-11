@@ -115,7 +115,7 @@ export function receiptHtml(d: ReceiptData, widthMm: 58 | 80): string {
   const qr = d.shareUrl ? `<div class="qr">${renderSVG(d.shareUrl, { border: 1 })}<p>${e(L.scan)}</p></div>` : "";
   const branch = [d.branch.address, d.branch.phone].filter(Boolean).map((x) => `<p>${e(x!)}</p>`).join("");
   return `<!doctype html><html lang="${d.lang}" dir="${d.lang === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><title>${e(inv.number)}</title><style>
-@page { size: ${widthMm}mm auto; margin: 0; }
+@page { size: ${widthMm}mm 297mm; margin: 0; }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 3mm; width: ${widthMm}mm; font: ${font}px/1.35 "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif; color: #000; }
 h1 { font-size: ${font + 3}px; margin: 0 0 1mm; text-align: center; }

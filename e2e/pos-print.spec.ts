@@ -293,3 +293,109 @@ test.describe("POS printing in the top page (phones print the top page, not a fr
     });
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------------- the paper (owner, 2026-12-11)
+// `size: 58mm auto` / `80mm auto` was invalid CSS (auto only stands alone): Chrome dropped the size and printed on Letter, the 58/80 mm column at
+// one edge of an 8.5 in sheet. The paper is now 58 x 297 mm / 80 x 297 mm (a length alone would be a square). The receipt's look is unchanged:
+// its body was already fixed in mm with border-box and no margin, so only the sheet changes. The 80 mm Z also gets box-sizing: border-box (its
+// body was 80 mm + 2 x 3 mm padding = 86 mm, 6 mm off a real 80 mm sheet): its content is 6 mm narrower, by design.
+const PT_PER_MM = 72 / 25.4;
+/** The document as main printed it: the old @page (and, for the Z, the old content-box body). */
+function previous(html: string): string {
+  const old = html.replace(/@page \{ size: (58|80)mm 297mm; margin: 0; \}/, "@page { size: $1mm auto; margin: 0; }").replace("body { box-sizing: border-box; margin: 0; padding: 3mm; width: 80mm;", "body { margin: 0; padding: 3mm; width: 80mm;");
+  expect(old).not.toBe(html);
+  return old;
+}
+
+/** The text of every page as drawn: glyph runs, fonts and their relative moves in order, and each run's absolute origin (Tm) apart. */
+function textOf(pdf: Buffer) {
+  return drawing(pdf).map((stream) => {
+    const ops: string[] = [];
+    const origins: { x: number; y: number; size: number }[] = [];
+    let size = 0;
+    const rx = /(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) Tm|\/\w+ ([\d.]+) Tf|-?[\d.]+ -?[\d.]+ Td|(?:<[0-9A-Fa-f]*>|\((?:\\.|[^\\)])*\)) Tj|\[[^\]]*\] TJ|ActualText ?(?:<[0-9A-Fa-f]+>|\([^)]*\))/g;
+    let m: RegExpExecArray | null;
+    while ((m = rx.exec(stream))) {
+      if (m[1] !== undefined) { ops.push("Tm"); origins.push({ x: Number(m[5]), y: Number(m[6]), size }); continue; }
+      if (m[7] !== undefined) size = Number(m[7]);
+      ops.push(m[0]);
+    }
+    return { ops, origins };
+  });
+}
+const glyphRuns = (pdf: Buffer) => textOf(pdf).reduce((n, p) => n + p.ops.filter((o) => /T[jJ]$/.test(o)).length, 0);
+
+test.describe("the receipt paper: 58 / 80 x 297 mm, the receipt unchanged", () => {
+  mkdirSync(DIR, { recursive: true });
+  const sheet = (mm: number) => [mm * PT_PER_MM, 297 * PT_PER_MM];
+
+  for (const d of DOCS.filter((x) => x.widthMm !== 210)) {
+    const isZ = d.name.startsWith("z-");
+    test(`${d.name}: printed on ${d.widthMm} x 297 mm; ${isZ ? "the same text (the body is now border-box)" : "the same drawing and pixels as before, only the sheet changed"}`, async ({ browser }) => {
+      const now = await before(browser, d.html, d.widthMm);
+      const was = await before(browser, previous(d.html), d.widthMm);
+      writeFileSync(`${DIR}/paper-${d.name}-was.pdf`, was.pdf);
+      writeFileSync(`${DIR}/paper-${d.name}-now.pdf`, now.pdf);
+      const [a, b] = [pdfStats(was.pdf), pdfStats(now.pdf)];
+      test.info().annotations.push({ type: "paper", description: `${d.name}: was ${JSON.stringify(a.sizes)} now ${JSON.stringify(b.sizes)} (${b.sizes.map(([w, h]) => `${(w / PT_PER_MM).toFixed(2)} x ${(h / PT_PER_MM).toFixed(2)} mm`).join(", ")})` });
+      expect(a.sizes).toEqual([[612, 792]]); // before: Chrome's default (Letter), the size having been dropped
+      expect(b.pages).toBe(1);
+      const [w, h] = b.sizes[0];
+      expect(Math.abs(w - sheet(d.widthMm)[0])).toBeLessThan(1); // Chrome rounds the sheet to whole CSS pixels (< 0.3 mm)
+      expect(Math.abs(h - sheet(d.widthMm)[1])).toBeLessThan(1);
+      expect(b.text).toBe(a.text);
+      expect(b.fills).toBe(a.fills);
+      const [ta, tb] = [textOf(was.pdf), textOf(now.pdf)];
+      expect(tb.map((p) => p.ops)).toEqual(ta.map((p) => p.ops));
+      if (!isZ) {
+        // every run moved by one and the same offset: the column is where it was on the old sheet, relative to itself
+        const dx = tb[0].origins[0].x - ta[0].origins[0].x;
+        const dy = tb[0].origins[0].y - ta[0].origins[0].y;
+        tb[0].origins.forEach((o, i) => {
+          expect(Math.abs(o.x - ta[0].origins[i].x - dx)).toBeLessThan(0.01);
+          expect(Math.abs(o.y - ta[0].origins[i].y - dy)).toBeLessThan(0.01);
+        });
+        // and the receipt renders pixel for pixel as before
+        const { ctx, page } = await appPage(browser, { viewport: { width: 400, height: 300 } });
+        const px = await pixelDiff(page, was.png, now.png);
+        expect(px.diff).toBe(0);
+        await ctx.close();
+      }
+    });
+  }
+
+  test("a receipt longer than 297 mm continues on the next sheet between lines: no line is cut", async ({ browser }) => {
+    const many = { ...receipt(LOGO), invoice: { ...invoice, lines: Array.from({ length: 70 }, (_, i) => line(`u${i % 3 + 1}`, String(i + 1), "1000.00", `${(i + 1) * 1000}.00`)) } };
+    const html = receipt80(many);
+    const now = await before(browser, html, 80);
+    writeFileSync(`${DIR}/paper-receipt-80-long.pdf`, now.pdf);
+    const s = pdfStats(now.pdf);
+    test.info().annotations.push({ type: "paper", description: `receipt-80-long: ${s.pages} sheets ${JSON.stringify(s.sizes)}` });
+    expect(s.pages).toBeGreaterThan(1);
+    for (const [w, h] of s.sizes) {
+      expect(Math.abs(w - sheet(80)[0])).toBeLessThan(1);
+      expect(Math.abs(h - sheet(80)[1])).toBeLessThan(1);
+    }
+    // a line cut by the sheet edge would be drawn on both sheets: the runs are exactly those of the same receipt on one tall sheet
+    const tall = await before(browser, html.replace("size: 80mm 297mm", "size: 80mm 3000mm"), 80);
+    expect(pdfStats(tall.pdf).pages).toBe(1);
+    expect(glyphRuns(now.pdf)).toBe(glyphRuns(tall.pdf));
+    // and every run of the page body lies wholly inside its sheet. A page's content stream is drawn in CSS px through
+    // "0.24 0 0 -0.24 0 H cm" then "3.125 0 0 3.125 tx ty cm" (ty = minus the sheets above); a run's top and baseline must fall between
+    // 0 and the sheet's height in those units. (Streams drawn in another space, an image's, are left to the count above.)
+    let checked = 0;
+    drawing(now.pdf).forEach((stream, i) => {
+      const outer = /^\s*([\d.]+) 0 0 -([\d.]+) 0 ([\d.]+) cm/.exec(stream);
+      const inner = /\bq\s+(?:[^q]*?W\* n\s+q\s+)?([\d.]+) 0 0 ([\d.]+) (-?[\d.]+) (-?[\d.]+) cm/.exec(stream);
+      if (!outer || !inner || Math.abs(Number(inner[1]) * Number(outer[1]) - 0.75) > 0.001) return;
+      const sheetH = Number(outer[3]) / Number(outer[1]);
+      for (const o of textOf(now.pdf)[i].origins) {
+        const y = Number(inner[1]) * o.y + Number(inner[4]);
+        expect(y - Number(inner[1]) * o.size).toBeGreaterThanOrEqual(0);
+        expect(y).toBeLessThanOrEqual(sheetH);
+        checked++;
+      }
+    });
+    expect(checked).toBeGreaterThan(300);
+  });
+});

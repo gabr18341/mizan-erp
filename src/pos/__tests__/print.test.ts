@@ -38,7 +38,7 @@ describe("receipts", () => {
   it("an 80 mm receipt carries the number, lines, totals, payments, change and a QR code of the public link", async () => {
     const d = await data();
     const html = receipt80(d);
-    expect(html).toContain("@page { size: 80mm auto");
+    expect(html).toContain("@page { size: 80mm 297mm; margin: 0; }");
     expect(html).toContain("MAIN1-000001");
     expect(html).toContain("سكر");
     expect(html).toContain("6,150.00"); // 5000 + 1150
@@ -51,7 +51,7 @@ describe("receipts", () => {
 
   it("58 mm and A4 use their own page size; no QR without a link", async () => {
     const d = await data();
-    expect(receipt58(d)).toContain("@page { size: 58mm auto");
+    expect(receipt58(d)).toContain("@page { size: 58mm 297mm; margin: 0; }");
     expect(a4(d)).toContain("@page { size: A4");
     expect(receipt80({ ...d, shareUrl: null })).not.toContain("<svg");
   });
@@ -150,12 +150,12 @@ describe("Z report logo (owner, 2026-12-11)", () => {
       expect(zA4Html("Z", "s", rows, "ar", bad)).not.toContain("<img");
     }
   });
-  it("without a logo both Z documents are byte for byte what they were (no image, no logo rule)", () => {
+  it("without a logo the Z documents carry no image and no logo rule; the 80 mm Z differs from before only by its paper (80 x 297 mm) and border-box", () => {
     expect(zHtml("Z", rows, "ar", null)).toBe(zHtml("Z", rows, "ar"));
     expect(zHtml("Z", rows, "ar")).not.toContain(".logo");
     expect(zHtml("Z", rows, "en")).toBe(`<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><title>Z</title><style>
-@page { size: 80mm auto; margin: 0; }
-body { margin: 0; padding: 3mm; width: 80mm; font: 12px/1.4 "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif; color: #000; }
+@page { size: 80mm 297mm; margin: 0; }
+body { box-sizing: border-box; margin: 0; padding: 3mm; width: 80mm; font: 12px/1.4 "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif; color: #000; }
 h1 { font-size: 15px; text-align: center; margin: 0 0 2mm; }
 table { width: 100%; border-collapse: collapse; }
 td { padding: 0.6mm 0; border-bottom: 1px dashed #000; }
