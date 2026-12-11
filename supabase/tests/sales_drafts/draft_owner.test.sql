@@ -64,7 +64,10 @@ begin
   o := tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(a, 1, 30)));
   perform tests.as_user(v_b);
   e := tests.inv_err(format($q$select public.sales_invoice_save_draft(%L, %L::jsonb)$q$, c, tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 30)), null, jsonb_build_object('id', o ->> 'id'))));
-  return next ok(e ->> 'code' in ('DRAFT_NOT_OWN', 'DOCUMENT_NOT_DRAFT'), 'a posted invoice is refused to another seller (' || coalesce(e ->> 'code', '?') || ')');
+  return next is(e, '{"code":"DRAFT_NOT_OWN","detail":null}'::jsonb, 'check order: another seller on a POSTED invoice gets DRAFT_NOT_OWN, before DOCUMENT_NOT_DRAFT');
+  -- the creator on the posted invoice reaches DOCUMENT_NOT_DRAFT
+  e := tests.sinv_serr(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(a, 1, 30)), null, jsonb_build_object('id', o ->> 'id')));
+  return next is(e ->> 'code', 'DOCUMENT_NOT_DRAFT', 'the creator on a posted invoice: DOCUMENT_NOT_DRAFT');
   -- sdo_05: a draft made by sales_quote_to_invoice as A is A's: B is refused
   v_q := tests.sinv_qsave(r, 'user', tests.sinv_qp(r, jsonb_build_array(tests.sinv_l(a, 2, 25)), '{}'::jsonb));
   perform tests.as_user(a_u);
