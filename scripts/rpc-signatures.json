@@ -420,6 +420,24 @@
     "security_definer": true
   },
   {
+    "name": "purchase_order_close",
+    "args": "p_company_id uuid, p_order_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_order_from_shortages",
+    "args": "p_company_id uuid, p_warehouse_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_order_save",
+    "args": "p_company_id uuid, p_order jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_ar_aging",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",

@@ -239,7 +239,7 @@ declare
     'stock_transfers', 'stock_transfer_lines', 'stock_transfer_line_costs', 'stock_counts', 'stock_count_lines', 'stock_count_record_requests', 'stock_count_open_items', 'stock_adjustments', 'stock_adjustment_lines', 'stock_adjustment_line_costs', 'stock_voucher_reasons', 'stock_vouchers', 'stock_voucher_lines', 'stock_voucher_line_costs', 'item_categories', 'units', 'price_lists', 'items', 'item_units', 'item_barcodes', 'item_prices', 'branch_item_prices',
     'batches', 'item_costs', 'item_warehouse_settings', 'stock_balances', 'stock_moves', 'stock_move_costs', 'stock_openings', 'import_jobs',
     'customers', 'customer_branches', 'customer_openings', 'customer_opening_lines',
-    'suppliers', 'supplier_openings', 'supplier_opening_lines',
+    'suppliers', 'supplier_openings', 'supplier_opening_lines', 'purchase_orders', 'purchase_order_lines',
     'sales_quotes', 'sales_quote_lines', 'sales_invoices', 'sales_invoice_lines', 'sales_invoice_line_batches', 'document_payments',
     'sales_returns', 'sales_return_lines',
     'pos_shifts', 'pos_cash_movements', 'pos_shift_refund_claims', 'pos_quick_buttons', 'sync_batches', 'sync_issues'];
