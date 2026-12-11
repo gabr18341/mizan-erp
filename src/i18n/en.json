@@ -35,6 +35,7 @@
     "SUBSCRIPTION_READ_ONLY": "The subscription has ended, so you can only view — renew to continue",
     "VALIDATION_FAILED": "Check the marked fields and fix them",
     "NOT_FOUND": "We could not find it — refresh the page and try again",
+    "DRAFT_NOT_OWN": "Another member created this draft — they or the branch manager can continue it",
     "DOCUMENT_NOT_DRAFT": "This document is no longer a draft — refresh the page",
     "PERIOD_CLOSED": "The period is closed — change the date to an open period, or the owner reopens the period",
     "UNBALANCED_ENTRY": "The entry does not balance — check the amounts",
@@ -3861,6 +3862,7 @@
       "shifts": "Shift reports (Z)"
     },
     "errors": {
+      "DRAFT_NOT_OWN": "Another member created this draft — they or the branch manager can continue it",
       "payments": {
         "sum_mismatch": "The payments ({paid}) do not equal the total ({total}) — correct the amounts",
         "change_with_credit": "No change with a credit sale — make the amounts equal the total exactly",

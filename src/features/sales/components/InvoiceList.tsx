@@ -8,6 +8,7 @@ import type { InvoiceListRow } from "@/types/sales";
 import { Alert } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
 import { DraftActions } from "./DraftActions";
+import { canContinueDraft } from "./draft-owner";
 import { day, money } from "./format";
 
 export async function InvoiceList({ companyId, rows, drafts, canSell = false }: {
@@ -34,7 +35,7 @@ export async function InvoiceList({ companyId, rows, drafts, canSell = false }: 
         { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
         // «أكمل» on one's OWN draft only; a holder of sales.invoice.cancel may cancel any (R1-I-1)
         { key: "actions", header: t("status"), kind: "actions", cell: (r) => <DraftActions companyId={companyId} id={r.id}
-          canContinue={drafts.canContinue && !!drafts.me && r.createdBy === drafts.me} canCancel={drafts.canCancel} /> },
+          canContinue={drafts.canContinue && canContinueDraft({ createdBy: r.createdBy ?? null }, drafts.me, drafts.canCancel)} canCancel={drafts.canCancel} /> },
       ]} />
     );
   }

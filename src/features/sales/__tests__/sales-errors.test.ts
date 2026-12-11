@@ -70,3 +70,11 @@ describe("sales errors: every server code has its own sentence (E4-I2)", () => {
     expect(salesWarningMessage(ts, "SOMETHING_NEW")).toBe(ar.sales.errors.warning.other);
   });
 });
+
+describe("DRAFT_NOT_OWN (S7)", () => {
+  it("says who can continue, never the raw code", () => {
+    const e = salesErrorsOf(ts, te, fail("DRAFT_NOT_OWN"));
+    expect(e.form).toBe("هذه المسودة أنشأها مستخدم آخر — يكملها هو أو مدير الفرع");
+    expect(e.form).not.toContain("DRAFT_NOT_OWN");
+  });
+});
