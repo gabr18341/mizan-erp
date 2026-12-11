@@ -440,10 +440,12 @@ test.describe("live report page and the current branch (R44, database)", () => {
     test.setTimeout(120_000);
     const w = await world(page);
     await page.goto(`${w.url}/accounting/reports/trial-balance`);
-    await expect(page.locator("#rf-branch")).toHaveValue("");
+    // the shown page's filter: after the switch Next may keep the previous rendering alive but hidden (cacheComponents / Activity), with
+    // its own hidden #rf-branch (CI on PR #31): the visible one is the page shown
+    await expect(page.locator("#rf-branch").locator("visible=true")).toHaveValue("");
     await page.locator("#branch-switcher").selectOption(w.kh.branch);
     await expect(page).toHaveURL(new RegExp(`branch=${w.kh.branch}`));
-    await expect(page.locator("#rf-branch")).toHaveValue(w.kh.branch);
+    await expect(page.locator("#rf-branch").locator("visible=true")).toHaveValue(w.kh.branch);
   });
 });
 

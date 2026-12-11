@@ -88,12 +88,22 @@ async function cashier(ownerPage: Page, browser: Browser, w: World, options: Bro
   await ownerPage.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
   const link = await ownerPage.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
   const context = await browser.newContext(options);
+  // print-frame.ts keeps the printed document in a CLOSED shadow root (tools that walk open roots must not find a second <body>);
+  // the test keeps its own handle on that root to read what was printed
+  await context.addInitScript(() => {
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (this: Element, init: ShadowRootInit) {
+      const root = attach.call(this, init);
+      if (this.localName === "mizan-print") Object.defineProperty(this, "__printRoot", { value: root });
+      return root;
+    };
+  });
   // every print() is recorded instead of opening the dialog: the document printed (print-frame.ts puts it in the shadow root of
   // <mizan-print> in the page; phones print the top page, not a frame), else the page itself
   await context.addInitScript(() => {
     window.print = () => {
       const top = window.top as Window & { __printed?: string[] };
-      const root = document.querySelector("mizan-print")?.shadowRoot;
+      const root = (document.querySelector("mizan-print") as (Element & { __printRoot?: ShadowRoot }) | null)?.__printRoot;
       top.__printed = [...(top.__printed ?? []), root ? root.innerHTML : document.documentElement.outerHTML];
     };
   });
@@ -396,7 +406,17 @@ test.describe("point of sale", () => {
     const phone = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
     const c = await cashier(page, browser, w, phone);
     await startSelling(c.page, w);
-    await sellOne(c.page, w);
+    await c.page.getByLabel(SCAN).fill(w.barcode);
+    await c.page.getByLabel(SCAN).press("Enter");
+    await c.page.keyboard.press("F12");
+    await c.page.getByLabel("المبلغ المستلم").fill("5000");
+    // CI round 1: in the emulated phone a mouse click on «أكمل البيع» kept landing on other fields of the pay dialog (Playwright's hit point
+    // and the zoomed mobile viewport disagree; recorded below), so the sale is completed from the keyboard: Enter submits the pay form.
+    test.info().annotations.push({ type: "phone viewport", description: JSON.stringify(await c.page.evaluate(() => ({
+      innerWidth, scrollWidth: document.documentElement.scrollWidth, scale: visualViewport?.scale ?? null, offsetLeft: visualViewport?.offsetLeft ?? null }))) });
+    await c.page.getByLabel("المبلغ المستلم").press("Enter");
+    await expect(c.page.getByRole("dialog")).toHaveCount(0);
+    await expect(c.page.getByText("تم البيع")).toBeVisible();
     await expect.poll(() => c.page.evaluate(() => (window as Window & { __printed?: string[] }).__printed?.length ?? 0)).toBe(1);
     const receipt = await c.page.evaluate(() => (window as Window & { __printed?: string[] }).__printed![0]);
     expect(receipt).toContain("size: 80mm");
@@ -413,7 +433,7 @@ test.describe("point of sale", () => {
         if (text && el && !el.closest("mizan-print") && el.checkVisibility({ visibilityProperty: true, opacityProperty: false })) outside.push(text);
       }
       const host = document.querySelector("mizan-print");
-      return { outside, height: host?.getBoundingClientRect().height ?? 0, text: host?.shadowRoot?.querySelector("body")?.textContent ?? "" };
+      return { outside, height: host?.getBoundingClientRect().height ?? 0, text: (host as (Element & { __printRoot?: ShadowRoot }) | null)?.__printRoot?.querySelector("body")?.textContent ?? "" };
     });
     expect(shown.outside).toEqual([]);
     expect(shown.height).toBeGreaterThan(200);

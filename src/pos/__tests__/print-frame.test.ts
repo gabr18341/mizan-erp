@@ -22,6 +22,7 @@ class El {
   parent: El | null = null;
   children: El[] = [];
   shadowRoot: { append: (n: unknown) => void; querySelectorAll: (s: string) => unknown[] } | null = null;
+  shadowMode: string | null = null;
   focused = 0;
   constructor(public tag: string, public owner: FakeDoc) {}
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
@@ -29,10 +30,12 @@ class El {
   appendChild(c: El) { c.parent = this; this.children.push(c); return c; }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
   get isConnected(): boolean { return this === this.owner.body || this === this.owner.head || (!!this.parent && this.parent.isConnected); }
-  attachShadow() {
+  attachShadow(init: { mode: string }) {
     const imgs: unknown[] = [];
-    this.shadowRoot = { append: (n) => imgs.push(...((n as { imgs?: unknown[] }).imgs ?? [])), querySelectorAll: () => imgs };
-    return this.shadowRoot;
+    const root = { append: (n: unknown) => imgs.push(...((n as { imgs?: unknown[] }).imgs ?? [])), querySelectorAll: () => imgs };
+    this.shadowMode = init.mode;
+    this.shadowRoot = init.mode === "open" ? root : null; // as in a browser: a closed root is not reachable from its host
+    return root;
   }
   focus() { this.focused++; this.owner.activeElement = this; }
 }
@@ -83,12 +86,13 @@ describe("printHtml (print-frame.ts)", () => {
     let during: unknown = null;
     win.print = () => {
       win.printed++;
-      during = { ...installed(doc), title: doc.title, css: doc.head.children[0]?.textContent };
+      during = { ...installed(doc), title: doc.title, css: doc.head.children[0]?.textContent, mode: doc.body.children.find((c) => c.tag === "mizan-print")?.shadowMode };
       win.dispatch("afterprint"); // a desktop dialog: blocks, then afterprint
     };
     await printHtml(Z, D);
     expect(win.printed).toBe(1);
-    expect(during).toMatchObject({ host: 1, style: 1, title: "تقرير الإقفال (Z)" });
+    // a closed root: tools that walk open shadow roots (Playwright's locators) find no second <body> and no receipt text in the page
+    expect(during).toMatchObject({ host: 1, style: 1, title: "تقرير الإقفال (Z)", mode: "closed" });
     expect((during as { css: string }).css).toContain("@page { size: 80mm 297mm; margin: 0; }");
     expect(installed(doc)).toEqual({ host: 0, style: 0 });
     expect(doc.title).toBe("ميزان");

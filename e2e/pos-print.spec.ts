@@ -157,6 +157,16 @@ async function before(browser: Browser, html: string, widthMm: number, options?:
 /** Opens a page of the app with the helper loaded and print() recorded (no dialog; no afterprint, as on a phone). */
 async function appPage(browser: Browser, options: BrowserContextOptions) {
   const ctx = await browser.newContext(options);
+  // print-frame.ts keeps the printed document in a CLOSED shadow root (tools that walk open roots must not find a second <body>);
+  // the test keeps its own handle on that root to read what was printed
+  await ctx.addInitScript(() => {
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (this: Element, init: ShadowRootInit) {
+      const root = attach.call(this, init);
+      if (this.localName === "mizan-print") Object.defineProperty(this, "__printRoot", { value: root });
+      return root;
+    };
+  });
   const page = await ctx.newPage();
   await page.goto("/login");
   // hydrated and settled: React must not move the focus or the title under the test
@@ -198,8 +208,10 @@ const visibility = (page: Page) =>
     const controls = [...document.querySelectorAll("input, button, dialog")].filter((e) => !e.closest("mizan-print") && e.checkVisibility()).length;
     const host = document.querySelector("mizan-print");
     const r = host?.getBoundingClientRect();
-    const inner = host?.shadowRoot?.querySelector("body")?.textContent ?? "";
-    return { outside, controls, host: r ? { w: r.width, h: r.height } : null, inner };
+    const inner = (host as (Element & { __printRoot?: ShadowRoot }) | null)?.__printRoot?.querySelector("body")?.textContent ?? "";
+    // Playwright's own view of the page: one <body>, and the receipt's text nowhere (the root is closed)
+    const open = host?.shadowRoot ?? null;
+    return { outside, controls, host: r ? { w: r.width, h: r.height } : null, inner, open: open !== null };
   });
 
 test.describe("POS printing in the top page (phones print the top page, not a frame)", () => {
@@ -281,6 +293,10 @@ test.describe("POS printing in the top page (phones print the top page, not a fr
       expect(v.controls).toBe(0);
       expect(v.host!.h).toBeGreaterThan(200);
       expect(v.inner).toContain("T1-000042");
+      // the receipt waiting in the page is invisible to locators: one <body>, its text nowhere (CI round 1: a second <body> broke strict mode)
+      expect(v.open).toBe(false);
+      await expect(page.locator("body")).toHaveCount(1);
+      await expect(page.getByText("T1-000042")).toHaveCount(0);
       expect(screenText).not.toContain("T1-000042");
       const pdf = await page.pdf({ preferCSSPageSize: true });
       writeFileSync(`${DIR}/phone-${name.replace(/\s/g, "-")}.pdf`, pdf);

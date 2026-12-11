@@ -3,7 +3,7 @@
 // Until 2026-12 the document was written into a hidden iframe and the frame's print() was called. Phone browsers (Chrome on Android,
 // Safari on iOS) do not print a sub-frame: they print the top page, so the cashier got the till screen instead of the receipt. The
 // document is now printed IN the top document, with nothing about it changed:
-//  * its <html> (head with its <style>, and body) is imported whole into the shadow root of one element added to <body>. The shadow root
+//  * its <html> (head with its <style>, and body) is imported whole into the (closed) shadow root of one element added to <body>. The shadow root
 //    keeps the document's CSS to the document and keeps the page's CSS (Tailwind preflight, the app's rules) out of it; the host resets
 //    every inherited property (all: initial), so the document starts from the same initial values as in a frame of its own;
 //  * a <style> in <head> hides that element on screen (the till is never touched while it waits) and, in print media only, hides every
@@ -60,7 +60,9 @@ export async function printHtml(html: string, doc: Document = document): Promise
     const host = doc.createElement(HOST_TAG);
     host.id = HOST_ID;
     host.setAttribute("aria-hidden", "true");
-    host.attachShadow({ mode: "open" }).append(root);
+    // closed: nothing that walks the page into open shadow roots (test tools, extensions) finds a second <body> or the receipt's text
+    const shadow = host.attachShadow({ mode: "closed" });
+    shadow.append(root);
     const style = doc.createElement("style");
     style.id = STYLE_ID;
     style.textContent = printCss(parsed.documentElement.getAttribute("dir") === "rtl" ? "rtl" : "ltr",
@@ -96,7 +98,7 @@ export async function printHtml(html: string, doc: Document = document): Promise
     installed = remove;
     if (ownTitle) doc.title = ownTitle;
     // the logo (a data URL) is decoded before the dialog, as a frame's load event waited for it
-    await Promise.all(Array.from(host.shadowRoot!.querySelectorAll("img")).map((img) => settle(img, 1500)));
+    await Promise.all(Array.from(shadow.querySelectorAll("img")).map((img) => settle(img, 1500)));
     if (done) return; // another print replaced this one meanwhile
     if (typeof win.print !== "function") return remove();
     win.addEventListener("afterprint", onAfterPrint);
