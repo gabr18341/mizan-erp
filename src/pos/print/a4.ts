@@ -1,6 +1,6 @@
 // The A4 invoice of a POS sale (PRD 04 §5.4, D12): the same content as the receipt on a full page, with a lines table.
 import { renderSVG } from "uqr";
-import { escapeHtml as e, money, qty } from "./receipt-core";
+import { escapeHtml as e, logoImg, money, qty } from "./receipt-core";
 import type { ReceiptData } from "./receipt-core";
 
 export function a4(d: ReceiptData): string {
@@ -24,8 +24,9 @@ td.n { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap;
 .grand th, .grand td { font-size: 15px; font-weight: 700; border-bottom: 2px solid #000; }
 .qr { width: 30mm; }
 .qr svg { width: 100%; height: auto; display: block; }
+.logo { display: block; max-height: 20mm; max-width: 60mm; width: auto; margin-bottom: 2mm; filter: grayscale(1); }
 </style></head><body>
-<header><div><h1>${e(d.company)}</h1><p>${e(d.branch.name)}</p>${[d.branch.address, d.branch.phone].filter(Boolean).map((x) => `<p>${e(x!)}</p>`).join("")}</div>
+<header><div>${logoImg(d.logo)}<h1>${e(d.company)}</h1><p>${e(d.branch.name)}</p>${[d.branch.address, d.branch.phone].filter(Boolean).map((x) => `<p>${e(x!)}</p>`).join("")}</div>
 <div><h2>${e(L.invoice)} ${e(inv.number)}</h2><p>${e(L.date)}: ${e(d.printedAt)}</p><p>${e(L.cashier)}: ${e(d.cashier)}</p>${d.customer ? `<p>${e(L.customer)}: ${e(d.customer)}</p>` : ""}</div>
 ${d.shareUrl ? `<div class="qr">${renderSVG(d.shareUrl, { border: 1 })}</div>` : ""}</header>
 <table><thead><tr><th>#</th><th></th><th>${e(L.qty)}</th><th>${e(L.price)}</th><th>${e(L.discount)}</th><th>${e(L.tax)}</th><th>${e(L.total)}</th></tr></thead><tbody>${rows}</tbody></table>

@@ -23,6 +23,8 @@ import type {
   QuickButton,
 } from "@/types/platform";
 import type { SharedDocument } from "@/types/share";
+import { LOGO_BUCKET, logoExtension, logoUploadFailure } from "./logo";
+import type { LogoType } from "./logo";
 
 /** The document an approval token is bound to: type, id (uuid) and an optional reason; no other key, 1 KB at most (TRD 03 §1). */
 export type ApprovalContext = { type: string; id: string; reason?: string };
@@ -83,13 +85,47 @@ export const platformRepo = {
       db.rpc("company_update_settings", { p_company_id: companyId, p_settings: settings }),
     ),
 
-  /** The settings the company settings page edits (companies.settings; nav round N4 item 5), as stored. */
-  async companySettings(companyId: string): Promise<{ whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown }> {
+  /**
+   * The settings the company settings page edits (companies.settings; nav round N4 item 5), as stored, and the logo (Task 6: companies.logo_path
+   * with a 5-minute signed link for the preview, signed with the member's session; url null = the object cannot be read now).
+   */
+  async companySettings(companyId: string): Promise<{ whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown; logo: { path: string; url: string | null } | null }> {
     const db = await createServerClient();
-    const { data, error } = await db.from("companies").select("settings").eq("id", companyId).maybeSingle();
+    const { data, error } = await db.from("companies").select("settings,logo_path").eq("id", companyId).maybeSingle();
     if (error) readFailed("company settings", error);
     const st = (data?.settings ?? {}) as Record<string, unknown>;
-    return { whatsappTemplate: st.whatsapp_template ?? null, scaleBarcode: st.scale_barcode ?? null, receipt: st.receipt ?? null };
+    let logo: { path: string; url: string | null } | null = null;
+    if (data?.logo_path) {
+      const signed = await db.storage.from(LOGO_BUCKET).createSignedUrl(data.logo_path, 300);
+      if (signed.error) console.error("sign failed", { what: "company logo" });
+      logo = { path: data.logo_path, url: signed.data?.signedUrl ?? null };
+    }
+    return { whatsappTemplate: st.whatsapp_template ?? null, scaleBarcode: st.scale_barcode ?? null, receipt: st.receipt ?? null, logo };
+  },
+
+  /**
+   * Task 6: stores a logo file as <company>/logo/<new uuid>.<ext> in company-logos with the member's session (the insert policy checks
+   * settings.manage). upsert:false: every upload is a new object (no update policy; the old one stays). Returns the path.
+   */
+  async uploadCompanyLogo(companyId: string, file: File): Promise<ActionResult<{ path: string }>> {
+    const db = await createServerClient();
+    const path = `${companyId}/logo/${crypto.randomUUID()}.${logoExtension(file.type as LogoType)}`;
+    const { error } = await db.storage.from(LOGO_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+    if (error) {
+      const why = logoUploadFailure(error as { message?: string; status?: number | string; statusCode?: number | string });
+      if (why.code === "UNKNOWN") console.error("upload failed", { what: "company logo" });
+      return fail(why.code, why.detail);
+    }
+    return ok({ path });
+  },
+
+  /** Task 6: the logo's bytes for the till (download with the member's session; company_logos_select: an active member of the company). */
+  async downloadCompanyLogo(path: string): Promise<ActionResult<{ type: string; base64: string }>> {
+    const db = await createServerClient();
+    const { data, error } = await db.storage.from(LOGO_BUCKET).download(path);
+    if (error || !data) return fail("NOT_FOUND");
+    const bytes = Buffer.from(await data.arrayBuffer());
+    return ok({ type: data.type, base64: bytes.toString("base64") });
   },
 
   /** The quick buttons of every branch the reader covers, in order (RLS: pos.use at the branch). */

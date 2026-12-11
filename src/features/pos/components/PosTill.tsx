@@ -17,6 +17,7 @@ import { Heading, Text } from "@/components/ui/text";
 import { createPosClient, normalizeDigits, PosError } from "@/pos/client-service";
 import type { CartLine, ReviewFlag } from "@/pos/client-service";
 import { getMeta } from "@/pos/local-repository";
+import { cachedLogo } from "@/pos/logo-cache";
 import { printHtml } from "@/pos/print/print-frame";
 import { money, qty as fmtQty, receiptFooter } from "@/pos/print/receipt-core";
 import type { ReceiptData, ReceiptLabels } from "@/pos/print/receipt-core";
@@ -76,9 +77,10 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   }), [t]);
 
   const receiptOf = useCallback(async (invoice: PosInvoice): Promise<ReceiptData> => {
-    const [company, branch, users, customer] = await Promise.all([
+    const [company, branch, users, customer, logo] = await Promise.all([
       getMeta<PosCommon["company"]>(db, "company"), getMeta<PosCommon["branch"]>(db, "branch"), db.users.toArray(),
       invoice.customer_id ? db.customers.get(invoice.customer_id) : undefined,
+      cachedLogo(db), // Task 6: the device's copy (printed offline too); null = none, or a value that is not a safe image
     ]);
     const when = new Intl.DateTimeFormat("en-GB", { timeZone: company?.timezone ?? "Africa/Khartoum", dateStyle: "short", timeStyle: "short" })
       .format(new Date(invoice.client_created_at));
@@ -86,7 +88,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       invoice, company: company?.name ?? "", branch: { name: branch?.name_ar ?? "", address: branch?.address ?? null, phone: branch?.phone ?? null },
       cashier: memberLabel(users.find((u) => u.member_id === invoice.cashier_member_id)), customer: customer && !customer.is_cash_customer ? customer.name : null,
       names: { ...namesRef.current }, shareUrl: `${window.location.origin}/share/${invoice.share_token}`, printedAt: when, labels,
-      lang: document.documentElement.lang === "en" ? "en" : "ar",
+      lang: document.documentElement.lang === "en" ? "en" : "ar", logo,
     };
   }, [db, labels, memberLabel]);
 

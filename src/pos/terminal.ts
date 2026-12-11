@@ -30,6 +30,7 @@ import { rememberTillSession, TILL_SESSION_KEY, tillSessionIs } from "@/lib/pos/
 import { createSyncLock } from "./sync-lock";
 import type { SyncLock } from "./sync-lock";
 import { createSyncWorker } from "./sync-worker";
+import { syncLogo } from "./logo-cache";
 import type { PosBootstrap, PosCommon, PosDelta } from "./types";
 
 const REBOOTSTRAP_MS = 7 * 86_400_000;
@@ -107,6 +108,11 @@ export type TerminalDeps = {
   storage?: StorageLike | null;
   /** the browser's localStorage, holding the offline-trust marker (lib/pos/till-session); null = none (tests) */
   session?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
+  /**
+   * Downloads the company logo (bucket company-logos, with the member's session) for offline printing (Task 6, logo-cache.ts). Called after a
+   * bootstrap and after each delta; never blocks them. Absent = the logo is not kept (tests).
+   */
+  fetchLogo?: ((path: string) => Promise<Blob>) | null;
 };
 
 async function defaultFetch(url: string): Promise<ActionResult<unknown>> {
@@ -114,7 +120,7 @@ async function defaultFetch(url: string): Promise<ActionResult<unknown>> {
   return (await r.json()) as ActionResult<unknown>;
 }
 
-export function createTerminal({ companyId, terminalId, send, win = window, fetchJson = defaultFetch, now = () => new Date(), locks, storage, session }: TerminalDeps) {
+export function createTerminal({ companyId, terminalId, send, win = window, fetchJson = defaultFetch, now = () => new Date(), locks, storage, session, fetchLogo }: TerminalDeps) {
   const marker = session === undefined ? (() => { try { return win.localStorage ?? null; } catch { return null; } })() : session;
   const db: PosDb = openPosDb(companyId);
   let status: TerminalStatus = {
@@ -277,6 +283,14 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     }
   }
 
+  /** Task 6: the logo follows company.logo_path (unchanged = nothing; null = removed; a failed download keeps the last one). Not awaited. */
+  let logoRun: Promise<void> = Promise.resolve();
+  function refreshLogo(company: { logo_path?: string | null } | null | undefined) {
+    if (!fetchLogo) return;
+    const path = company?.logo_path ?? null;
+    logoRun = logoRun.then(() => syncLogo(db, path, fetchLogo));
+  }
+
   /** true = saved; else the error code */
   async function bootstrap(): Promise<true | string> {
     const r = await fetchJson(`/api/pos/bootstrap${q()}`);
@@ -286,6 +300,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
     }
     const data = r.data as PosBootstrap & { me?: string };
     await saveBootstrap(db, data, now().toISOString());
+    refreshLogo(data.company);
     await setSignedIn(db, data.me ?? null);
     confirm(data.me ?? null);
     await learnShift(data.open_shift, data.server_time);
@@ -303,6 +318,7 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       if (r.ok) {
         const d = r.data as PosDelta & { me?: string };
         await saveDelta(db, d);
+        refreshLogo(d.company);
         // the account signed in on the device may have changed since the bootstrap (round 1, m4)
         if (d.me) await setSignedIn(db, d.me);
         confirm(d.me ?? null);

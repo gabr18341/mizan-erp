@@ -26,6 +26,9 @@ import {
   updateMemberSchema,
   changePinSchema,
   companySettingsSchema,
+  companyLogoReadSchema,
+  companyLogoUploadSchema,
+  companyRefSchema,
   memberRefSchema,
   quickButtonsSchema,
   upsertBranchSchema,
@@ -137,6 +140,33 @@ export async function findTerminalAction(input: z.input<typeof findTerminalSchem
 /** A section of the company settings page (company_update_settings; the owner: settings.manage is checked by the RPC). */
 export async function updateCompanySettingsAction(input: z.input<typeof companySettingsSchema>) {
   return run(companySettingsSchema, input, platformService.updateCompanySettings);
+}
+
+/**
+ * Task 6 «ارفع الشعار» (FormData: file): PNG / JPEG / WebP up to 200 KB, stored as a new object (upsert:false), then company_update_settings
+ * {logo_path}. settings.manage is checked by the storage policy and by the RPC.
+ */
+export async function uploadCompanyLogoAction(companyId: string, form: FormData): Promise<ActionResult<{ path: string }>> {
+  const parsed = companyLogoUploadSchema.safeParse({ companyId, file: form.get("file") });
+  if (!parsed.success) return validationFailed(parsed.error);
+  if (!(await platformService.currentUserId())) return fail("NOT_AUTHENTICATED");
+  return platformService.uploadCompanyLogo(parsed.data);
+}
+
+/** Task 6 «احذف الشعار»: company_update_settings {logo_path: null}. */
+export async function removeCompanyLogoAction(companyId: string): Promise<ActionResult<null>> {
+  const parsed = companyRefSchema.safeParse({ companyId });
+  if (!parsed.success) return validationFailed(parsed.error);
+  if (!(await platformService.currentUserId())) return fail("NOT_AUTHENTICATED");
+  return platformService.removeCompanyLogo(parsed.data.companyId);
+}
+
+/** Task 6: the till downloads the logo the bootstrap / delta named, to print it offline (company_logos_select: an active member). */
+export async function companyLogoAction(companyId: string, path: string): Promise<ActionResult<{ type: string; base64: string }>> {
+  const parsed = companyLogoReadSchema.safeParse({ companyId, path });
+  if (!parsed.success) return validationFailed(parsed.error);
+  if (!(await platformService.currentUserId())) return fail("NOT_AUTHENTICATED");
+  return platformService.companyLogo(parsed.data.path);
 }
 
 /** «احفظ الأزرار» of a branch's POS quick buttons (pos_quick_buttons_set; terminals.manage at the branch is checked by the RPC). */

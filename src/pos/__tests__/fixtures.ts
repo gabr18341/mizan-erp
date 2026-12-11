@@ -43,7 +43,7 @@ export function bootstrap(over: Partial<PosBootstrap> = {}): PosBootstrap {
   const hash = (pin: string) => bcrypt.hashSync(pin, 4);
   return {
     terminal: { id: IDS.terminal, code: "MAIN1", name: "جهاز 1", branch_id: IDS.branch, last_number: 0 },
-    company: { id: IDS.company, name: "شركة", base_currency: "SDG", timezone: "Africa/Khartoum", settings: { price_rounding_step: 50 } },
+    company: { id: IDS.company, name: "شركة", base_currency: "SDG", timezone: "Africa/Khartoum", logo_path: null, settings: { price_rounding_step: 50 } },
     subscription_ends_at: "2099-01-01T00:00:00Z",
     branch: { id: IDS.branch, code: "MAIN", name_ar: "الرئيسي", name_en: null, address: null, phone: null, settings: { max_discount_pct: 10 } },
     warehouse: { id: "00000000-0000-4000-8000-000000000040", code: "W", name_ar: "المخزن" },

@@ -1173,6 +1173,30 @@
         "footer": "End of receipt (optional)",
         "footerHint": "Up to 300 characters, such as «Thank you for your visit».",
         "save": "Save the receipt"
+      },
+      "logo": {
+        "title": "Company logo",
+        "intro": "Printed in black and white at the top of the POS receipt (58 and 80 mm) and the POS A4 invoice. The POS devices keep a copy to print it offline and pick up any change at their next connection. The public share link does not show the logo yet.",
+        "none": "No logo yet: the receipt starts with the company name.",
+        "alt": "The current company logo",
+        "noPreview": "The logo is saved but cannot be shown right now — refresh the page in a moment.",
+        "upload": "Upload the logo",
+        "replace": "Replace the logo",
+        "choose": "Choose an image",
+        "loading": "Wait until the page has finished loading.",
+        "uploading": "Uploading the logo…",
+        "hint": "PNG, JPEG or WebP, up to 200 KB. A wide logo on a white background prints clearest on a thermal printer.",
+        "uploaded": "Logo saved. The POS devices will print it after their next connection.",
+        "removed": "Logo removed. Receipts print without a logo after the devices' next connection.",
+        "remove": "Remove the logo",
+        "removeQuestion": "Receipts will then print without a logo. You can upload a new one at any time.",
+        "removeConfirm": "Yes, remove the logo",
+        "keep": "Keep it",
+        "errors": {
+          "size": "The image is larger than 200 KB — shrink it or save it at a lower quality, then upload it.",
+          "type": "This file type is not accepted — upload a PNG, JPEG or WebP image (not SVG).",
+          "path": "The logo could not be saved — upload it again."
+        }
       }
     },
     "quick": {

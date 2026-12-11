@@ -446,19 +446,22 @@ end $$;
 create or replace function tests.test_members_10_company_settings()
 returns setof text language plpgsql as $$
 declare
-  v_o uuid := tests.create_user('m09@x.test'); v_c uuid; r jsonb;
+  v_o uuid := tests.create_user('m09@x.test'); v_c uuid; r jsonb; v_logo text;
 begin
   v_c := tests.create_company_fixture(v_o);
+  -- T004 follow-ups Task 6 (20270113000020): logo_path is the object an upload makes, <company>/logo/<uuid>.(png|jpg|webp) (was any <company>/ path)
+  v_logo := v_c::text || '/logo/' || gen_random_uuid()::text || '.png';
   update public.companies set settings = '{"tax_enabled": true}'::jsonb where id = v_c;
   perform tests.set_claims(v_o);
 
   r := public.company_update_settings(v_c, jsonb_build_object(
          'hidden_modules', jsonb_build_array('hr', 'pos'), 'price_rounding_step', 0.5,
-         'invoice_footer', 'شكراً', 'print_lang', 'en', 'logo_path', v_c::text || '/logo.png'));
+         'invoice_footer', 'شكراً', 'print_lang', 'en', 'logo_path', v_logo));
   return next is(r -> 'settings' -> 'tax_enabled', 'true'::jsonb, 'existing keys preserved (merge)');
   return next is(r -> 'settings' -> 'hidden_modules', '["hr","pos"]'::jsonb, 'hidden_modules set');
   return next is((select settings ->> 'print_lang' from public.companies where id = v_c), 'en', 'print_lang persisted');
-  return next is((select logo_path from public.companies where id = v_c), v_c::text || '/logo.png', 'logo_path also updates companies.logo_path');
+  return next is((select logo_path from public.companies where id = v_c), v_logo, 'logo_path also updates companies.logo_path');
+  return next is((select settings ? 'logo_path' from public.companies where id = v_c), false, 'logo_path is not copied into settings (Task 6)');
   return next is((public.company_update_settings(v_c, '{"price_rounding_step": 0}'::jsonb)) -> 'settings' -> 'price_rounding_step', '0'::jsonb, 'step 0 allowed');
 
   return next throws_ok(format($q$select public.company_update_settings(%L, '{"theme":"dark"}'::jsonb)$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'unknown key => VALIDATION_FAILED');
@@ -471,6 +474,7 @@ begin
   return next throws_ok(format($q$select public.company_update_settings(%L, '{"print_lang":"fr"}'::jsonb)$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'print_lang');
   return next throws_ok(format($q$select public.company_update_settings(%L, '{"logo_path":"other/logo.png"}'::jsonb)$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'logo_path outside company folder');
   return next throws_ok(format($q$select public.company_update_settings(%L, jsonb_build_object('logo_path', %L))$q$, v_c, v_c::text || '/../x.png'), 'P0001', 'VALIDATION_FAILED', 'logo_path traversal');
+  return next throws_ok(format($q$select public.company_update_settings(%L, jsonb_build_object('logo_path', %L))$q$, v_c, v_c::text || '/logo.png'), 'P0001', 'VALIDATION_FAILED', 'logo_path not under logo/<uuid> (Task 6: was accepted)');
   return next throws_ok(format($q$select public.company_update_settings(%L, '{}'::jsonb)$q$, v_c), 'P0001', 'VALIDATION_FAILED', 'empty settings');
   return next is((select settings ->> 'print_lang' from public.companies where id = v_c), 'en', 'failed calls change nothing');
 end $$;

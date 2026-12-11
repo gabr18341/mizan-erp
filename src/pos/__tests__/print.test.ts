@@ -85,3 +85,50 @@ describe("the receipt footer (final review S1)", () => {
     for (const none of [undefined, null, "58", 58, {}, { width: 80 }, { footer: "" }, { footer: " \n " }, { footer: 5 }]) expect(receiptFooter(none)).toBeNull();
   });
 });
+
+describe("the company logo (T004 follow-ups Task 6, Review Focus 2)", () => {
+  const LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const imgs = (html: string) => [...html.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]);
+
+  it("a valid logo prints at the top of the 58 mm, 80 mm and A4 documents, in grayscale, within the paper's limits", async () => {
+    const d = { ...(await data()), logo: LOGO };
+    const r58 = receipt58(d);
+    const r80 = receipt80(d);
+    const pa4 = a4(d);
+    for (const html of [r58, r80, pa4]) {
+      expect(imgs(html)).toEqual([`<img class="logo" src="${LOGO}" alt="">`]);
+      expect(html).toMatch(/\.logo \{[^}]*filter: grayscale\(1\)/);
+      expect(html.indexOf("<img")).toBeLessThan(html.indexOf("<h1>")); // above the company's name
+    }
+    expect(r58).toMatch(/\.logo \{[^}]*max-width: 40mm/);
+    expect(r80).toMatch(/\.logo \{[^}]*max-width: 56mm/);
+    expect(pa4).toMatch(/\.logo \{[^}]*max-height: 20mm/);
+  });
+
+  it("JPEG and WebP data URLs print too", async () => {
+    const d = await data();
+    for (const logo of ["data:image/jpeg;base64,/9j/4AAQ", "data:image/webp;base64,UklGRg=="]) {
+      expect(imgs(receipt80({ ...d, logo }))).toHaveLength(1);
+    }
+  });
+
+  it("receipt omits a logo that is not a data:image/(png|jpeg|webp) URL", async () => {
+    const d = await data();
+    for (const logo of [
+      null, undefined, "",
+      "https://evil.test/logo.png",
+      "javascript:alert(1)",
+      "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+      "data:text/html;base64,PHNjcmlwdD4=",
+      `${LOGO}" onerror="alert(1)`,
+      `${LOGO}\n`,
+      "data:image/png,rawbytes",
+    ]) {
+      for (const html of [receipt58({ ...d, logo }), receipt80({ ...d, logo }), a4({ ...d, logo })]) {
+        expect(imgs(html)).toEqual([]);
+        expect(html).not.toContain("onerror");
+        expect(html).not.toContain("evil.test");
+      }
+    }
+  });
+});

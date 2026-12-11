@@ -23,6 +23,7 @@ import type {
   UpdateMemberInput,
   ChangePinInput,
   CompanySettingsInput,
+  CompanyLogoUploadInput,
   MemberRefInput,
   QuickButtonsInput,
   UpsertBranchInput,
@@ -70,6 +71,25 @@ export function makePlatformService(repo: PlatformRepo) {
     setQuickButtons: (i: QuickButtonsInput): Res => repo.quickButtonsSet(i.companyId, i.branchId,
       i.buttons.map((b) => ({ item_id: b.itemId, ...(b.itemUnitId ? { item_unit_id: b.itemUnitId } : {}), ...(b.label ? { label: b.label } : {}) }))),
     updateCompanySettings: (i: CompanySettingsInput): Res => repo.companyUpdateSettings(i.companyId, i.settings as Json),
+    /**
+     * Task 6 «ارفع الشعار»: the file goes to company-logos under a new name (upsert:false), then company_update_settings points logo_path at it
+     * (the RPC checks settings.manage and the path's shape). An upload whose save fails stays an orphan (append-only bucket, Open decision 5).
+     */
+    uploadCompanyLogo: async (i: CompanyLogoUploadInput): Promise<ActionResult<{ path: string }>> => {
+      const up = await repo.uploadCompanyLogo(i.companyId, i.file);
+      if (!up.ok) return up;
+      const saved = await repo.companyUpdateSettings(i.companyId, { logo_path: up.data.path });
+      if (!saved.ok) return saved;
+      return ok({ path: up.data.path });
+    },
+    /** Task 6 «احذف الشعار»: logo_path null (the object stays in the bucket; the receipts print no logo). */
+    removeCompanyLogo: async (companyId: string): Promise<ActionResult<null>> => {
+      const saved = await repo.companyUpdateSettings(companyId, { logo_path: null });
+      if (!saved.ok) return saved;
+      return ok(null);
+    },
+    /** Task 6: the logo's bytes for the till's offline copy. */
+    companyLogo: (path: string) => repo.downloadCompanyLogo(path),
     listWarehouses: (companyId: string) => repo.listWarehouses(companyId),
     listMembers: (companyId: string) => repo.listMembers(companyId),
     listTerminals: (companyId: string) => repo.listTerminals(companyId),
