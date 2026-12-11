@@ -214,19 +214,20 @@ end $$;
 create or replace function tests.test_agp_02_totals_only_equals_full()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.agp_mixed('agp02@x.test'); c uuid := tests.tr_k(r, 'company'); f jsonb; o jsonb; d jsonb; u text; v_sub jsonb;
+  r jsonb := tests.agp_mixed('agp02@x.test'); c uuid := tests.tr_k(r, 'company'); f jsonb; o jsonb; d jsonb; u text; v_sub jsonb; v_l text;
 begin
   foreach u in array array['sc_u', 'user'] loop
     foreach v_sub in array array['{}'::jsonb, jsonb_build_object('branch_ids', jsonb_build_array(r ->> 'b'))] loop
+      v_l := u || case when v_sub ? 'branch_ids' then ', branch_ids [B]' else ', no filter' end;
       perform tests.as_user(tests.tr_k(r, u));
       f := public.report_ar_aging(c, v_sub || '{"limit": 5000}'::jsonb);
       o := public.report_ar_aging(c, v_sub || '{"totals_only": true}'::jsonb);
       return next ok(jsonb_array_length(f -> 'totals') = 2 and jsonb_array_length(f -> 'rows') > 0,
-                     format('%s %s: the full report has rows and two currencies', u, v_sub));
-      return next is(o -> 'totals', f -> 'totals', format('%s %s: totals_only totals = the full totals', u, v_sub));
-      return next is(o -> 'rows', '[]'::jsonb, format('%s %s: ... rows = []', u, v_sub));
-      return next is(o -> 'truncated', 'false'::jsonb, format('%s %s: ... truncated = false', u, v_sub));
-      return next is(array[o -> 'as_of', o -> 'branch_scoped'], array[f -> 'as_of', f -> 'branch_scoped'], format('%s %s: ... same as_of and branch_scoped', u, v_sub));
+                     format('%s: the full report has rows and two currencies', v_l));
+      return next is(o -> 'totals', f -> 'totals', format('%s: totals_only totals = the full totals', v_l));
+      return next is(o -> 'rows', '[]'::jsonb, format('%s: ... rows = []', v_l));
+      return next is(o -> 'truncated', 'false'::jsonb, format('%s: ... truncated = false', v_l));
+      return next is(array[o -> 'as_of', o -> 'branch_scoped'], array[f -> 'as_of', f -> 'branch_scoped'], format('%s: ... same as_of and branch_scoped', v_l));
     end loop;
   end loop;
   -- the scoped member: his view is branch_scoped, holds credit-only customers (negative balances) and leaves the customers of branch C out
