@@ -282,7 +282,12 @@ export function CloseShiftDialog({ open, onClose, onCloseShift, errorText }: {
 }
 
 /** The Z report after a close: on screen, printable on the receipt printer. */
-export function ZDialog({ report, onClose }: { report: ZReport | null; onClose: () => void }) {
+export function ZDialog({ report, logo, onClose }: {
+  report: ZReport | null;
+  /** the device's logo (logo-cache.ts cachedLogo), printed at the top as on the receipt; null = none */
+  logo?: () => Promise<string | null>;
+  onClose: () => void;
+}) {
   const t = useTranslations("pos");
   if (!report) return null;
   const items = [
@@ -304,8 +309,11 @@ export function ZDialog({ report, onClose }: { report: ZReport | null; onClose: 
       <Stack>
         <DescriptionList items={items} />
         <Row>
-          <Button variant="primary" onClick={() => void printHtml(zHtml(t("z.title"), items.map((i) => ({ term: String(i.term), value: String(i.value) })),
-            document.documentElement.lang === "en" ? "en" : "ar"))}>{t("z.print")}</Button>
+          <Button variant="primary" onClick={() => void (async () => {
+            const rows = items.map((i) => ({ term: String(i.term), value: String(i.value) }));
+            const image = logo ? await logo().catch(() => null) : null;
+            await printHtml(zHtml(t("z.title"), rows, document.documentElement.lang === "en" ? "en" : "ar", image));
+          })()}>{t("z.print")}</Button>
           <Button onClick={onClose}>{t("z.done")}</Button>
         </Row>
       </Stack>

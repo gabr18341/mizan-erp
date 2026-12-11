@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { expect, test } from "@playwright/test";
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import { devices, expect, test } from "@playwright/test";
+import type { Browser, BrowserContext, BrowserContextOptions, Page } from "@playwright/test";
 import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
 
 // The point of sale against a real database (CI: local stack, E2E_REQUIRE_SUPABASE=1; elsewhere it names why it skips), T004 Task 8:
@@ -79,7 +79,7 @@ async function world(page: Page): Promise<World> {
 }
 
 /** The owner invites a cashier of the main branch; the cashier signs up in a context of its own and sets their POS PIN in their settings. */
-async function cashier(ownerPage: Page, browser: Browser, w: World): Promise<{ context: BrowserContext; page: Page }> {
+async function cashier(ownerPage: Page, browser: Browser, w: World, options: BrowserContextOptions = {}): Promise<{ context: BrowserContext; page: Page }> {
   const email = testEmail("pos-cashier");
   await ownerPage.goto(`/${w.companyId}/settings/members`);
   await ownerPage.getByLabel("البريد الإلكتروني").fill(email);
@@ -87,12 +87,14 @@ async function cashier(ownerPage: Page, browser: Browser, w: World): Promise<{ c
   await ownerPage.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
   await ownerPage.getByRole("button", { name: "أنشئ رابط الدعوة" }).click();
   const link = await ownerPage.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue();
-  const context = await browser.newContext();
-  // every print() (the page and the receipt frame) is recorded instead of opening the dialog
+  const context = await browser.newContext(options);
+  // every print() is recorded instead of opening the dialog: the document printed (print-frame.ts puts it in the shadow root of
+  // <mizan-print> in the page; phones print the top page, not a frame), else the page itself
   await context.addInitScript(() => {
     window.print = () => {
       const top = window.top as Window & { __printed?: string[] };
-      top.__printed = [...(top.__printed ?? []), document.documentElement.outerHTML];
+      const root = document.querySelector("mizan-print")?.shadowRoot;
+      top.__printed = [...(top.__printed ?? []), root ? root.innerHTML : document.documentElement.outerHTML];
     };
   });
   const page = await context.newPage();
@@ -383,6 +385,45 @@ test.describe("point of sale", () => {
       const r = must(await w.owner.from("pos_cash_movements").select("counter_account_id,journal_entry_id").eq("company_id", w.companyId), "movements") as { counter_account_id: string | null }[];
       return r.length === 1 && !!r[0].counter_account_id;
     }, { timeout: 60_000 }).toBe(true);
+  });
+  // Fix 2026-12-11: on a phone «طباعة» printed the till screen (phones print the top page, not the receipt's frame). On a phone-sized,
+  // touch, mobile-UA till the receipt is printed in the page itself: in print media only the receipt shows, the till is hidden, and on
+  // screen nothing changes (the scan field keeps the focus). Chromium's emulation: real phone browsers are not run here.
+  test("on a phone the receipt is what prints, not the till screen", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices["Pixel 7"];
+    const phone = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
+    const c = await cashier(page, browser, w, phone);
+    await startSelling(c.page, w);
+    await sellOne(c.page, w);
+    await expect.poll(() => c.page.evaluate(() => (window as Window & { __printed?: string[] }).__printed?.length ?? 0)).toBe(1);
+    const receipt = await c.page.evaluate(() => (window as Window & { __printed?: string[] }).__printed![0]);
+    expect(receipt).toContain("size: 80mm");
+    expect(receipt).toMatch(/-000001/);
+    await expect(c.page.getByLabel(SCAN)).toBeFocused();
+    await expect(c.page.locator("mizan-print")).toBeHidden();
+    await c.page.emulateMedia({ media: "print" });
+    const shown = await c.page.evaluate(() => {
+      const outside: string[] = [];
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const el = walk.currentNode.parentElement;
+        const text = walk.currentNode.textContent?.trim();
+        if (text && el && !el.closest("mizan-print") && el.checkVisibility({ visibilityProperty: true, opacityProperty: false })) outside.push(text);
+      }
+      const host = document.querySelector("mizan-print");
+      return { outside, height: host?.getBoundingClientRect().height ?? 0, text: host?.shadowRoot?.querySelector("body")?.textContent ?? "" };
+    });
+    expect(shown.outside).toEqual([]);
+    expect(shown.height).toBeGreaterThan(200);
+    expect(shown.text).toMatch(/-000001/);
+    await expect(c.page.getByLabel(SCAN)).toBeHidden();
+    await c.page.emulateMedia({ media: "screen" });
+    await expect(c.page.getByLabel(SCAN)).toBeVisible();
+    // the next key on the till removes the printed document from the page
+    await c.page.getByLabel(SCAN).press("Shift");
+    await expect(c.page.locator("mizan-print")).toHaveCount(0);
   });
   // T004 follow-ups Task 6 (Review Focus 2): the owner uploads a logo in the company settings; the till downloads it while online and
   // prints it on a receipt made offline (from the device's copy, a data URL; never a link to storage).

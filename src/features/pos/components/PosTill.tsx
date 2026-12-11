@@ -504,7 +504,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
             setShift(null);
           }} />
       ) : null}
-      <ZDialog report={z} onClose={() => {
+      <ZDialog report={z} logo={() => cachedLogo(db)} onClose={() => {
         setZ(null);
         if (handingOver) setOpen("handover");
       }} />

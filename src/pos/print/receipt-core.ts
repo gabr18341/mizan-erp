@@ -1,5 +1,5 @@
 // The printed receipt (PRD 04 §5.4): branch, number, date and time, cashier, lines, discount, tax, total, payments, change,
-// and a QR code of the public link. Built as a standalone HTML document for a hidden iframe (print-frame.ts), so the
+// and a QR code of the public link. Built as a standalone HTML document (printed by print-frame.ts in a shadow root of its own), so the
 // printout never depends on the screen's styles and works offline. Every text is escaped; labels come from i18n.
 import { renderSVG } from "uqr";
 import type { PaymentMethod, PosInvoice } from "../types";
