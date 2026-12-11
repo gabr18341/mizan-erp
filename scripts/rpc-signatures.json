@@ -420,6 +420,24 @@
     "security_definer": true
   },
   {
+    "name": "purchase_invoice_cancel",
+    "args": "p_company_id uuid, p_invoice_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_invoice_post",
+    "args": "p_company_id uuid, p_invoice_id uuid, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_invoice_save_draft",
+    "args": "p_company_id uuid, p_invoice jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "purchase_order_close",
     "args": "p_company_id uuid, p_order_id uuid, p_reason text",
     "returns": "jsonb",

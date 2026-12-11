@@ -78,6 +78,10 @@
 #      second session gets a raw unique violation turned into a false 'rejected' issue); (c) the same with an invoice; (b) two terminals uploading
 #      [P1, P2] and [P2, P1] with every invoice insert paused by a fixture trigger (a real interleaving that deadlocks without the batch's up-front item lock):
 #      both batches post, nothing deadlocks.
+#  25. (T005 Task 4) purchase invoices: (a) two posts of one draft with two request ids: one posts, the other DOCUMENT_NOT_DRAFT; (b) one request id
+#      from two sessions of the same user: one posts, the other waits on the request id and replays it (replayed:true); (c) two drafts of one supplier
+#      with the same supplier invoice number posted at once: the supplier row lock serializes them, one posts, the other supplier_invoice_no/duplicate.
+#      Every case: one entry per posted invoice, the stock received once, balance = sum(moves), the gap stock value - ledger(inventory) unchanged.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1933,3 +1937,60 @@ bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id
 [ "$bad" = "0" ] || fail "24b: balance != sum(moves)"
 "${P[@]}" -c "drop trigger if exists zz_pause_si on public.sales_invoices; drop trigger if exists zz_pause_mv on public.pos_cash_movements" >/dev/null
 echo "ok - 24b: two terminals upload [P1, P2] and [P2, P1] with every invoice paused: the batch's up-front ascending item lock queues them, both post, no deadlock"
+
+# ---------------------------------------------------------------- 25. (T005 Task 4) purchase invoices from two sessions
+"${P[@]}" <<'SQL' || fail "25 fixture"
+do $$
+declare v_c uuid; v_u uuid; v_o uuid; v_i uuid;
+begin
+  select company, u, owner into v_c, v_u, v_o from public.zz_tr;
+  v_i := gen_random_uuid();
+  insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'PI1', 'PI1', v_u);
+  insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_o::text, 'role', 'authenticated')::text, true);
+  perform public.supplier_upsert(v_c, '{"code":"ZPS1","name":"مورد التزامن","currency":"SDG"}'::jsonb);
+  perform set_config('request.jwt.claims', '', true);
+end $$;
+SQL
+PI_ITEM=$("${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'PI1'")
+PI_SUP=$("${P[@]}" -c "select id from public.suppliers where company_id = '$TC' and code = 'ZPS1'")
+pi_draft() { # qty [supplier invoice no] -> a draft saved by the owner
+  "${P[@]}" -c "begin; $TCLAIMS select (public.purchase_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','supplier_id','$PI_SUP'${2:+,'supplier_invoice_no','$2'},'lines',jsonb_build_array(jsonb_build_object('item_id','$PI_ITEM','qty',$1,'unit_cost',7.25)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+pi_post_e() { echo "public.purchase_invoice_post('$TC', '$1', '$2')"; }   # invoice request
+pi_entries() { "${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'purchase_invoice' and source_id = '$1'"; }
+pi_status() { "${P[@]}" -c "select status from public.purchase_invoices where company_id = '$TC' and id = '$1'"; }
+pi_bal() { "${P[@]}" -c "select coalesce(sum(qty), 0) from public.stock_balances where company_id = '$TC' and item_id = '$PI_ITEM'"; }
+TGAP5=$(tr_gap)
+pi_ties() {
+  [ "$(tr_gap)" = "$TGAP5" ] || fail "$1: the gap between stock value and ledger(inventory) moved: $TGAP5 -> $(tr_gap)"
+  bad=$("${P[@]}" -c "select count(*) from (select item_id, warehouse_id, batch_id, sum(qty) from public.stock_moves where company_id = '$TC' group by 1, 2, 3
+                       except select item_id, warehouse_id, batch_id, qty from public.stock_balances where company_id = '$TC') x")
+  [ "$bad" = "0" ] || fail "$1: balance != sum(moves)"
+  bad=$("${P[@]}" -c "select count(*) from public.purchase_invoices i where i.company_id = '$TC' and i.status = 'posted'
+                       and (select count(*) from public.journal_entries e where e.company_id = i.company_id and e.source_type = 'purchase_invoice' and e.source_id = i.id) <> 1")
+  [ "$bad" = "0" ] || fail "$1: a posted purchase invoice without exactly one entry"
+}
+uuid() { cat /proc/sys/kernel/random/uuid; }
+# 25a. two posts of one draft, two request ids: one DOCUMENT_NOT_DRAFT
+V=$(pi_draft 4) || fail "25a draft"
+aj_two "$TO" "$(pi_post_e $V $(uuid))" "$TO" "$(pi_post_e $V $(uuid))"
+tr_one_wins DOCUMENT_NOT_DRAFT "25a"
+[ "$(pi_status $V)" = "posted" ] && [ "$(pi_entries $V)" = "1" ] && [ "$(pi_bal)" = "4.000000" ] \
+  || fail "25a: posted once, one entry, 4 received (status $(pi_status $V), entries $(pi_entries $V), balance $(pi_bal))"
+pi_ties "25a"
+# 25b. one request id from two sessions (a retry after a lost answer): the second waits for the request id, then replays
+V=$(pi_draft 3) || fail "25b draft"; RQ=$(uuid)
+aj_two "$TO" "$(pi_post_e $V $RQ)" "$TO" "$(pi_post_e $V $RQ)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "25b: both sessions must succeed: $(cat "$T"/t*.err)"
+grep -q '"replayed": true' "$T/t2.out" && ! grep -q '"replayed"' "$T/t1.out" || fail "25b: the second session replays: $(cat "$T"/t*.out)"
+[ "$(pi_entries $V)" = "1" ] && [ "$(pi_bal)" = "7.000000" ] || fail "25b: one entry, received once (entries $(pi_entries $V), balance $(pi_bal))"
+pi_ties "25b"
+# 25c. two drafts with the same supplier invoice number posted at once: the supplier row lock serializes the check
+V1=$(pi_draft 1 ZP-9) || fail "25c draft 1"; V2=$(pi_draft 2 zp-9) || fail "25c draft 2"
+aj_two "$TO" "$(pi_post_e $V1 $(uuid))" "$TO" "$(pi_post_e $V2 $(uuid))"
+tr_one_wins duplicate "25c"
+[ "$(( $(pi_status $V1 | grep -c '^posted$') + $(pi_status $V2 | grep -c '^posted$') ))" = "1" ] && [ "$(pi_bal)" = "8.000000" ] \
+  || fail "25c: one of the two posted (balance $(pi_bal))"
+pi_ties "25c"
+echo "ok - 25: purchase invoices from two sessions: two posts of one draft (one DOCUMENT_NOT_DRAFT), one request id twice (one post, one replay), one supplier invoice number on two drafts at once (one supplier_invoice_no/duplicate); one entry per posted invoice, stock received once, the ledger gap unchanged"
