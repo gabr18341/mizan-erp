@@ -232,6 +232,11 @@ select scope from private.rate_limit_rules where scope in ('rpc:pos_pin_set','rp
 
 -- A7 performance probe (as the owner through the app, or timing the query plan): the dashboard and aging must stay far below 15 s
 select count(*) customers from public.customers;   -- watch growth (S6)
+-- After 20270113000018 (S6, follow-up batch): time the company-wide open items once per large company (read-only, as postgres in the SQL editor).
+-- Reference on the local harness: 4,000 customers / 160,000 customer lines about 0.9 s (best of 3), the dashboard about 1 s; before S6 the same
+-- data took 3 s with fresh statistics and 29 s with the statistics a bulk load leaves behind. Over 5 s: run `analyze` on journal_entries,
+-- journal_lines, sales_invoices, vouchers and voucher_allocations, and time again before anything else.
+--   explain (analyze, buffers) select count(*) from private.customer_open_items('<company uuid>', null, null);
 ```
 
 Smoke test as owner (batch 1): home dashboard; one back-office sale (cash); one receipt; one share link in a private window; one POS terminal
