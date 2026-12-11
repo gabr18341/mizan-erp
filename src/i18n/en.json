@@ -35,6 +35,7 @@
     "SUBSCRIPTION_READ_ONLY": "The subscription has ended, so you can only view — renew to continue",
     "VALIDATION_FAILED": "Check the marked fields and fix them",
     "NOT_FOUND": "We could not find it — refresh the page and try again",
+    "DRAFT_NOT_OWN": "Another member created this draft — they or the branch manager can continue it",
     "DOCUMENT_NOT_DRAFT": "This document is no longer a draft — refresh the page",
     "PERIOD_CLOSED": "The period is closed — change the date to an open period, or the owner reopens the period",
     "UNBALANCED_ENTRY": "The entry does not balance — check the amounts",
@@ -1172,6 +1173,30 @@
         "footer": "End of receipt (optional)",
         "footerHint": "Up to 300 characters, such as «Thank you for your visit».",
         "save": "Save the receipt"
+      },
+      "logo": {
+        "title": "Company logo",
+        "intro": "Printed in black and white at the top of the POS receipt (58 and 80 mm) and the POS A4 invoice. The POS devices keep a copy to print it offline and pick up any change at their next connection. The public share link does not show the logo yet.",
+        "none": "No logo yet: the receipt starts with the company name.",
+        "alt": "The current company logo",
+        "noPreview": "The logo is saved but cannot be shown right now — refresh the page in a moment.",
+        "upload": "Upload the logo",
+        "replace": "Replace the logo",
+        "choose": "Choose an image",
+        "loading": "Wait until the page has finished loading.",
+        "uploading": "Uploading the logo…",
+        "hint": "PNG, JPEG or WebP, up to 200 KB. A wide logo on a white background prints clearest on a thermal printer.",
+        "uploaded": "Logo saved. The POS devices will print it after their next connection.",
+        "removed": "Logo removed. Receipts print without a logo after the devices' next connection.",
+        "remove": "Remove the logo",
+        "removeQuestion": "Receipts will then print without a logo. You can upload a new one at any time.",
+        "removeConfirm": "Yes, remove the logo",
+        "keep": "Keep it",
+        "errors": {
+          "size": "The image is larger than 200 KB — shrink it or save it at a lower quality, then upload it.",
+          "type": "This file type is not accepted — upload a PNG, JPEG or WebP image (not SVG).",
+          "path": "The logo could not be saved — upload it again."
+        }
       }
     },
     "quick": {
@@ -3056,7 +3081,8 @@
     "kind": {
       "sales_invoice": "Sales invoice",
       "sales_return": "Sales return",
-      "customer_receipt": "Receipt"
+      "customer_receipt": "Receipt",
+      "sales_quote": "Quote"
     },
     "cancelled": "Cancelled",
     "cancelledNotice": "This document was cancelled after it was issued and is no longer valid.",
@@ -3107,7 +3133,10 @@
       "opening_balance": "Opening balance",
       "earlier_debt": "Earlier debt"
     },
-    "onAccountLeft": "Left on the customer's account (in their favour)"
+    "onAccountLeft": "Left on the customer's account (in their favour)",
+    "validUntil": "Valid until",
+    "expired": "Expired",
+    "expiredNotice": "This quote has run out, so prices may have changed — ask the shop for a new one."
   },
   "pos": {
     "title": "Point of sale",
@@ -3511,7 +3540,9 @@
       "receipts": "Receipts",
       "receiptsDesc": "What you collected from customers: what each receipt settled, print and send.",
       "posShifts": "POS shifts",
-      "posShiftsDesc": "The devices' shifts and a Z report for each: sales, drawer, over or short."
+      "posShiftsDesc": "The devices' shifts and a Z report for each: sales, drawer, over or short.",
+      "quotes": "Quotes",
+      "quotesDesc": "Write a quote, send it on WhatsApp, and turn it into an invoice once the customer accepts."
     },
     "status": {
       "draft": "Draft",
@@ -3577,7 +3608,8 @@
         "taxInactive": "This item's tax is stopped — activate it or change the item's tax",
         "noPrice": "This item has no price in the price list",
         "repriceFailed": "This item's price was not updated to the customer's list",
-        "noRateUsdInvoice": "A pound-priced item on a dollar invoice and no dollar rate today — enter today's rate first"
+        "noRateUsdInvoice": "A pound-priced item on a dollar invoice and no dollar rate today — enter today's rate first",
+        "price": "The price is not valid — a positive number with at most 4 decimals"
       },
       "fixLines": "Correct the marked lines first — without them we cannot know the total the system will post.",
       "repricing": "Updating the prices to the customer's price list…",
@@ -3673,6 +3705,13 @@
       "review": "This invoice waits for a manager's review (posted from a till).",
       "openReview": "Open the review"
     },
+    "attachmentView": {
+      "open": "Open the image",
+      "opening": "Opening the image…",
+      "unavailable": "The image is not available",
+      "failed": "The image could not be opened now — try again shortly.",
+      "blocked": "The browser blocked the new window — allow pop-ups and try again."
+    },
     "share": {
       "send": "Send on WhatsApp",
       "copy": "Copy the link",
@@ -3707,7 +3746,8 @@
         "notFound": "The document was not found, or you cannot see it.",
         "stale": "A newer version of the app is out. Reload the page, then try again.",
         "failed": "Could not cancel the link. Try again."
-      }
+      },
+      "quoteText": "Hello {customer_name}, quote {number} for {total}. Details: {link}"
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -3861,6 +3901,7 @@
       "shifts": "Shift reports (Z)"
     },
     "errors": {
+      "DRAFT_NOT_OWN": "Another member created this draft — they or the branch manager can continue it",
       "payments": {
         "sum_mismatch": "The payments ({paid}) do not equal the total ({total}) — correct the amounts",
         "change_with_credit": "No change with a credit sale — make the amounts equal the total exactly",
@@ -4505,6 +4546,133 @@
       "lateShort": "of which cash after the close: {amount}",
       "figuresFailed": "Could not read the figure",
       "retry": "Try again"
+    },
+    "quotes": {
+      "title": "Quotes",
+      "new": "New quote",
+      "tabsLabel": "Quotes by status",
+      "all": "All",
+      "number": "Number",
+      "date": "Date",
+      "validUntil": "Valid until",
+      "customer": "Customer",
+      "total": "Total",
+      "statusLabel": "Status",
+      "expired": "Expired",
+      "empty": "No quotes yet. Write one for your customer, send it on WhatsApp, and turn it into an invoice once accepted.",
+      "emptyStatus": "No quotes with this status.",
+      "pages": "Quote pages",
+      "newest": "Newest",
+      "older": "Older",
+      "status": {
+        "draft": "Draft",
+        "sent": "Sent",
+        "accepted": "Accepted",
+        "rejected": "Rejected",
+        "converted": "Converted"
+      },
+      "form": {
+        "titleNew": "New quote",
+        "titleEdit": "Edit quote {number}",
+        "branch": "Branch",
+        "customer": "Customer",
+        "quoteDate": "Quote date",
+        "validUntil": "Valid until",
+        "validUntilHint": "Leave empty for a quote with no end date",
+        "priceList": "Price list",
+        "priceListHint": "Follows the customer's list; another one is for members who may change prices",
+        "customerList": "The customer's list",
+        "usdQuote": "A dollar quote: this customer's currency is USD",
+        "discount": "Quote discount",
+        "total": "Quote total",
+        "notes": "Notes (shown to the customer)",
+        "save": "Save quote",
+        "saving": "Saving the quote…",
+        "needLines": "Add at least one item",
+        "fixLines": "Fix the marked lines first",
+        "noBranch": "No branch is open to your account — the owner adds you to one under members and roles.",
+        "notEditable": "This quote is {status}, so its items no longer change. Change its status or extend it from its page.",
+        "openQuote": "Open the quote",
+        "customerInactive": "This quote's customer is stopped — reactivate him from his page and save, or choose another customer. A quote is not saved for a stopped customer.",
+        "stopped": "stopped",
+        "notesHint": "The customer sees this text in the quote's link and printout"
+      },
+      "view": {
+        "title": "Quote {number}",
+        "saved": "Quote saved.",
+        "date": "Quote date",
+        "validUntil": "Valid until",
+        "noEnd": "No end date",
+        "customer": "Customer",
+        "total": "Total",
+        "discount": "Discount",
+        "tax": "Tax",
+        "linesLabel": "Items",
+        "edit": "Edit quote",
+        "expiredNotice": "This quote ran out on {date} — extend it to turn it into an invoice.",
+        "convertedTo": "This quote became invoice {number}.",
+        "convertedToDraft": "This quote became an invoice that is not posted yet (a draft).",
+        "openInvoice": "Open the invoice",
+        "convert": "Turn into an invoice",
+        "converting": "Converting…",
+        "markSent": "Mark as sent",
+        "markAccepted": "Customer accepted",
+        "markRejected": "Customer rejected",
+        "statusChanged": "The quote status changed.",
+        "extendLabel": "Valid until (new date)",
+        "extend": "Extend validity",
+        "extended": "Validity extended — turn it into an invoice now.",
+        "shareTitle": "Send or print the quote",
+        "continueInvoice": "Continue the invoice",
+        "convertedCancelled": "This quote became an invoice whose draft was then cancelled, so it does not convert again — write a new quote for the customer.",
+        "newQuote": "New quote",
+        "customerInactive": "Customer {name} was stopped after this quote was written, so it does not convert until he is active again.",
+        "offList": "{count} line(s) of this quote are not at the list price ({items}). The price is kept on conversion only by a member who may change prices; if you convert it, the invoice is posted at the list price.",
+        "offListWho": "The owner and branch managers may change prices — ask one of them to convert the quote."
+      },
+      "errors": {
+        "notDraft": {
+          "converted": "This quote became an invoice, so it no longer changes — open the invoice from the quote page",
+          "rejected": "This quote was rejected, so it does not become an invoice — if the customer accepted, mark it accepted first",
+          "accepted": "The customer accepted this quote, so its items no longer change — turn it into an invoice and edit the invoice",
+          "other": "The quote status changed — refresh the page"
+        },
+        "duplicateRequest": "This save request was used by another user — refresh the page and save again",
+        "status": {
+          "invalid": "The quote status is not valid — refresh the page"
+        },
+        "lines": {
+          "required": "Add at least one item",
+          "invalid": "Add at least one item",
+          "too_many_lines": "More than {max} items — split the quote in two"
+        },
+        "branch_id": {
+          "required": "Choose the branch",
+          "not_found": "Branch not found — refresh the page",
+          "invalid": "Branch not found — refresh the page"
+        },
+        "valid_until": {
+          "expired": "This quote has run out — extend its validity first",
+          "before_quote_date": "The end date is before the quote date — correct it",
+          "invalid": "The validity date is not valid"
+        },
+        "quote_date": {
+          "invalid": "The quote date is not valid"
+        },
+        "warehouse_id": {
+          "required": "The quote's branch has no default sales warehouse — set one under warehouses, then convert"
+        },
+        "customer_id": {
+          "inactive": "This quote's customer is stopped — reactivate him or write the quote for another customer",
+          "branch_not_allowed": "This customer is not open to the quote's branch — add the branch to the customer or choose another"
+        },
+        "currency": {
+          "mismatch": "The customer's currency changed after the quote was written — set it back on his page, edit the quote if it is a draft or sent, or write a new quote"
+        },
+        "item_id": {
+          "inactive": "This item is stopped — remove it from the quote or reactivate it"
+        }
+      }
     }
   },
   "posEntry": {
@@ -4599,7 +4767,7 @@
     },
     "items": {
       "label": "Add an item",
-      "who": "Items are added by whoever may manage items (the owner or the storekeeper)."
+      "who": "Items are added by whoever may manage items (the owner by default)."
     },
     "receipts": {
       "label": "Open the receipts",
@@ -4654,6 +4822,14 @@
     "branches": {
       "label": "Branches",
       "who": "Branches are reactivated by whoever holds the settings permission (the owner)."
+    },
+    "customer": {
+      "label": "Open the customer's details",
+      "who": "Members who manage customers (owner, accountant or branch manager) edit and reactivate them."
+    },
+    "item": {
+      "label": "Open the item card",
+      "who": "Members who manage items (the owner by default) reactivate them."
     }
   }
 }

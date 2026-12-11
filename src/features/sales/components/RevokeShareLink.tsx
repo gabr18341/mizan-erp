@@ -7,13 +7,14 @@ import { Button } from "@/components/ui/Button";
 import { Row, Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
+import type { ShareDocType } from "@/types/sales";
 import { revokeShareAction } from "../actions";
 
 /**
  * «ألغِ الرابط» (nav N4b item 9, share_link_revoke): every link of this document already sent (WhatsApp, a printed QR, the till's receipt)
  * stops opening the document at once; sending the document again makes a new link. Asked once more before it is done.
  */
-export function RevokeShareLink({ companyId, docType, docId }: { companyId: string; docType: "sales_invoice" | "sales_return" | "customer_receipt"; docId: string }) {
+export function RevokeShareLink({ companyId, docType, docId }: { companyId: string; docType: ShareDocType; docId: string }) {
   const t = useTranslations("sales.share.revoke");
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);

@@ -10,6 +10,7 @@ import { SaleForm } from "@/features/sales/components/SaleForm";
 import { salesService } from "@/features/sales/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { getShell } from "../../shell-data";
+import { canContinueDraft } from "@/features/sales/components/draft-owner";
 import { RouteSkeleton } from "@/components/Loaders";
 
 export default function NewSalePage({ params, searchParams }: PageProps<"/[companyId]/sales/new">) {
@@ -32,8 +33,8 @@ async function NewSale({ params, searchParams }: { params: Promise<{ companyId: 
     salesService.taxes(companyId), salesService.priceLists(companyId), salesService.usdRate(companyId), salesService.priceStep(companyId),
     draftId ? salesService.draft(companyId, draftId) : null, salesService.currentUserId(),
   ]);
-  // only one's OWN draft is continued (R1-I-1): another user's opens a blank form with the reason
-  const draft = found && me && found.createdBy === me ? found : null;
+  // one's OWN draft is continued (R1-I-1), another user's only by a member who may cancel drafts (S7); else a blank form
+  const draft = found && canContinueDraft(found, me, shell.can.salesCancel) ? found : null;
   // R42/O36: the current branch's sales warehouse; with «all branches» the main branch's (the inventory documents' rule)
   const initial = defaultWarehouseId(
     warehouses.map((w) => ({ id: w.id, code: w.code, nameAr: w.name, nameEn: null, branchId: w.branchId, ...(w.isDefaultSales ? { isDefaultSales: true as const } : {}) })),

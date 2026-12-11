@@ -38,7 +38,26 @@ export type ReceiptData = {
   lang: "ar" | "en";
   /** the company's receipt footer (settings `receipt.footer`, already cleaned by receiptFooter): printed in place of the default thanks line */
   footer?: string | null;
+  /**
+   * The company logo as a data URL (logo-cache.ts cachedLogo, kept on the device for offline printing). Printed only when it is a
+   * data:image/(png|jpeg|webp) base64 URL (safeLogo): anything else is omitted, never a broken image or a crafted value in the print frame.
+   */
+  logo?: string | null;
 };
+
+/** The only logo the print frame shows: a base64 PNG / JPEG / WebP data URL (no SVG, no remote URL, no attribute break-out). */
+export const LOGO_DATA_URL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+
+/** The logo when it is safe to print, else null. */
+export function safeLogo(v: unknown): string | null {
+  return typeof v === "string" && LOGO_DATA_URL.test(v) ? v : null;
+}
+
+/** The <img> of a safe logo, or "" (the class `logo` is styled by each document). */
+export function logoImg(v: unknown): string {
+  const logo = safeLogo(v);
+  return logo ? `<img class="logo" src="${escapeHtml(logo)}" alt="">` : "";
+}
 
 /** The longest footer the server keeps (company_update_settings: receipt.footer 1..300 characters). */
 export const RECEIPT_FOOTER_MAX = 300;
@@ -112,8 +131,9 @@ tr.grand td { font-size: ${font + 3}px; font-weight: 700; padding-top: 1mm; }
 .qr { margin: 3mm auto 0; width: ${widthMm === 58 ? 28 : 34}mm; text-align: center; }
 .qr svg { width: 100%; height: auto; display: block; }
 .end { margin-top: 2mm; white-space: pre-line; }
+.logo { display: block; margin: 0 auto 2mm; max-width: ${widthMm === 58 ? 40 : 56}mm; max-height: 20mm; width: auto; height: auto; filter: grayscale(1); }
 </style></head><body>
-<h1>${e(d.company)}</h1><p>${e(d.branch.name)}</p>${branch}
+${logoImg(d.logo)}<h1>${e(d.company)}</h1><p>${e(d.branch.name)}</p>${branch}
 <table class="meta">${row(e(L.invoice), e(inv.number))}${row(e(L.date), e(d.printedAt))}${row(e(L.cashier), e(d.cashier))}${d.customer ? row(e(L.customer), e(d.customer)) : ""}</table>
 <div class="sep"></div><table>${lines}</table>
 <div class="sep"></div><table>${totals}</table>

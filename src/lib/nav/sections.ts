@@ -58,6 +58,9 @@ export function salesSections(companyId: string, c: ShellPermissions): NavSectio
     // the sale form saves AND posts: create without post would be refused on every press (E4-I4)
     ...s("newSale", "new", "plus", c.salesCreate && c.salesPost),
     ...s("invoices", "invoices", "receipt", c.salesCreate || c.salesPost),
+    // quotes (Task 9): sales_quotes_select reads with create or post; making and changing one needs create (its pages and the RPC decide).
+    // A cashier with pos.use alone gets no entry: the till is his whole shell
+    ...s("quotes", "quotes", "fileOut", c.salesCreate || c.salesPost),
     // the customers list (nav round N1): every member who reads or manages customers; adding and editing need sales.customers.manage
     ...s("customers", "customers", "users", c.customersView || !!c.customersManage),
     ...s("debts", "debts", "wallet", c.customersView),

@@ -8,7 +8,7 @@ import { CompanySettings } from "@/features/platform/components/CompanySettings"
 import { platformService } from "@/features/platform/service";
 import { getShell } from "../../shell-data";
 
-/** «إعدادات الشركة» (nav round N4 item 5): WhatsApp texts, scale labels, receipt. settings.manage changes them (company_update_settings authorises it; review M1). */
+/** «إعدادات الشركة» (nav round N4 item 5): WhatsApp texts, scale labels, receipt, logo (Task 6: companySettings reads logo_path and signs a preview). settings.manage changes them (company_update_settings authorises it; review M1). */
 export default function CompanySettingsPage({ params }: PageProps<"/[companyId]/settings/company">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="form" />}>

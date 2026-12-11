@@ -1,6 +1,8 @@
 // Shapes of the sales RPCs and reads (T004). Figures are JSON numbers of numeric columns: shown through src/lib/money, never added as floats.
 export type Currency = "SDG" | "USD";
 export type PaymentMethod = "cash" | "bank" | "credit" | "cash_usd";
+/** The documents a share link (share_link_create / share_link_revoke) may name; quotes since migration 20270113000021. */
+export type ShareDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote";
 
 /** report_owner_dashboard (migration 20270112000007): a block the caller may not read is absent. */
 export type OwnerDashboard = {
@@ -111,13 +113,16 @@ export type InvoiceListRow = {
 };
 
 /** A batch a sold line left from (base units). */
+/** Which stored receipt image to open: the server reads the path itself (under the user's RLS), the browser never holds it. */
+export type AttachmentRef = { kind: "payment"; documentId: string; lineNo: number } | { kind: "receipt"; voucherId: string };
+
 export type InvoiceLineBatch = { batchId: string; baseQty: string; batchNo: string | null; expiry: string | null };
 
 /** paidAmount and balanceDue are the FROZEN figures of the sale (paid at the sale / sold on credit); allocated = collected later (null = not readable). */
 export type InvoiceDetail = InvoiceListRow & {
   branchId: string; warehouseId: string; customerPhone: string | null; customerIsCash: boolean; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
   lines: { id: string; lineNo: number; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[] }[];
-  payments: { method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
+  payments: { lineNo: number; method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
 };
 
 /** What the sale form sends (one «اعتمد البيع»: save the draft and post it). */
@@ -169,7 +174,47 @@ export type ReceiptListRow = {
  * (source, date, entry number) are null where the reader may not read the journal.
  */
 export type ReceiptDetail = ReceiptListRow & {
-  customerPhone: string | null; reference: string | null; notes: string | null; exchangeRate: string | null; cancelReason: string | null;
+  customerPhone: string | null; reference: string | null; notes: string | null; exchangeRate: string | null; cancelReason: string | null; hasAttachment: boolean;
   invoices: { invoiceId: string; number: string | null; currency: Currency; amount: string; ratePay: string }[];
   debits: { debitId: string; sourceType: string | null; date: string | null; entryNumber: string | null; reference: string | null; currency: Currency; amount: string; ratePay: string }[];
+};
+
+// ------------------------------------------------------------------ quotes (عروض الأسعار, T004 follow-ups Task 9)
+/** A quote's life (migration 20270112000002 decision K): converted is set by sales_quote_to_invoice only. */
+export type QuoteStatus = "draft" | "sent" | "accepted" | "rejected" | "converted";
+
+/** A row of the quotes list (sales_quotes read under RLS: sales_quotes_select). `expired` is judged on the server in the company's zone. */
+export type QuoteRow = {
+  id: string; number: string; date: string; validUntil: string | null; status: QuoteStatus; customerId: string; customerName: string;
+  currency: Currency; total: string; expired: boolean;
+};
+
+/** One quote as its page and its edit form need it; `invoice` = the invoice it became (null = none, or not readable). */
+export type QuoteDetail = QuoteRow & {
+  branchId: string; customerPhone: string | null; customerIsCash: boolean;
+  /** false = the customer was stopped after the quote was written: it no longer converts (customer_id/inactive) */
+  customerActive: boolean; priceListId: string | null; discount: string;
+  subtotal: string; discountTotal: string; taxTotal: string; notes: string | null; createdBy: string | null;
+  lines: { lineNo: number; itemId: string; itemUnitId: string; code: string; name: string; unitName: string; qty: string; price: string;
+    /** the list price resolved at the save (null = the list had none): a price other than it converts only for a holder of pos.price.override */
+    listPrice: string | null; taxId: string | null; lineTotal: string }[];
+  invoice: { id: string; number: string | null; status: "draft" | "posted" | "cancelled" } | null;
+};
+
+/** What the quote form sends to sales_quote_save (a create without `id`, a replace with it). */
+export type QuoteInput = {
+  requestId: string;
+  id?: string;
+  branchId: string;
+  customerId?: string;
+  /** the customer's currency, as the form priced in it (a customer whose currency changed meanwhile is refused: currency/mismatch) */
+  currency?: Currency;
+  quoteDate?: string;
+  /** "" or absent = no end date */
+  validUntil?: string;
+  /** only for a holder of pos.price.override; absent = the customer's list (S21), as the server fills it */
+  priceListId?: string;
+  discount?: string;
+  notes?: string;
+  lines: { itemId: string; itemUnitId: string; qty: string; unitPrice: string }[];
 };

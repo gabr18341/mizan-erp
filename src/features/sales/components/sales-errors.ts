@@ -72,6 +72,9 @@ function codeMessage(ts: ErrorsTranslator, te: ErrorsTranslator, result: Exclude
     case "INVALID_APPROVER":
       if (d.reason !== "approver_branch") return ts("code.approvalStale");
       break;
+    case "DRAFT_NOT_OWN":
+      // S7: the server refuses a replace of another member's draft; who can is in the sentence
+      return ts("DRAFT_NOT_OWN");
     case "DOCUMENT_NOT_DRAFT":
       // R1-I-1: another user posted or cancelled the draft, or saved it between this save and this post
       if (d.by === "other" && d.status === "posted") return ts("code.postedByOther", { number: typeof d.number === "string" ? d.number : "" });

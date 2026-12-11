@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isLogoPath, logoProblem } from "./logo";
 
 // Light UX-level validation, shared by forms and Actions. The RPCs remain the authority (TRD 08 §2).
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -171,6 +172,19 @@ export const companySettingsSchema = z.object({
   }).strict().refine((v) => Object.keys(v).length === 1, { message: "invalid" }),
 });
 export type CompanySettingsInput = z.infer<typeof companySettingsSchema>;
+
+// ------------------------------------------------------------------ T004 follow-ups Task 6: the company logo (migration 20270113000020)
+/** «ارفع الشعار»: the file is checked here (type, 200 KB) and again by the bucket; the storage policy checks settings.manage. */
+export const companyLogoUploadSchema = z.object({
+  companyId: z.uuid(),
+  file: z.instanceof(File).refine((f) => logoProblem(f) !== "type", { message: "type" })
+    .refine((f) => logoProblem(f) !== "size", { message: "size" }),
+});
+export type CompanyLogoUploadInput = z.infer<typeof companyLogoUploadSchema>;
+export const companyRefSchema = z.object({ companyId: z.uuid() });
+/** The till downloads the logo the bootstrap names (only an object of the company's own logo folder). */
+export const companyLogoReadSchema = z.object({ companyId: z.uuid(), path: z.string().max(200) })
+  .refine((v) => isLogoPath(v.companyId, v.path), { message: "invalid", path: ["path"] });
 
 /** pos_quick_buttons_set (nav round N4 item 6): a branch's whole ordered list; the server checks items, units, labels and the maximum. */
 export const quickButtonsSchema = z.object({

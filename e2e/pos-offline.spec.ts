@@ -384,4 +384,48 @@ test.describe("point of sale", () => {
       return r.length === 1 && !!r[0].counter_account_id;
     }, { timeout: 60_000 }).toBe(true);
   });
+  // T004 follow-ups Task 6 (Review Focus 2): the owner uploads a logo in the company settings; the till downloads it while online and
+  // prints it on a receipt made offline (from the device's copy, a data URL; never a link to storage).
+  test("the company logo set in the settings prints on a receipt made offline", async ({ page, browser }) => {
+    test.setTimeout(240_000);
+    const w = await world(page);
+    // a 1x1 PNG
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+    await page.goto(`/${w.companyId}/settings/company`);
+    await expect(page.getByTestId("company-logo-none")).toBeVisible({ timeout: 20_000 });
+    // an SVG is refused before it is sent
+    await page.getByLabel("ارفع الشعار").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>") });
+    await expect(page.getByText(/هذا النوع غير مقبول/)).toBeVisible();
+    await page.getByLabel("ارفع الشعار").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png });
+    await expect(page.getByText(/حُفظ الشعار/)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("company-logo-preview")).toBeVisible({ timeout: 20_000 });
+    const company = must(await w.owner.from("companies").select("logo_path,settings").eq("id", w.companyId).single(), "company") as { logo_path: string | null; settings: Record<string, unknown> };
+    expect(company.logo_path).toMatch(new RegExp(`^${w.companyId}/logo/[0-9a-f-]{36}\\.png$`));
+    expect(company.settings).not.toHaveProperty("logo_path");
+
+    const c = await cashier(page, browser, w);
+    await startSelling(c.page, w);
+    // the till keeps its copy (meta "logo" in the device database) once the bootstrap named it
+    await expect.poll(() => c.page.evaluate((companyId) => new Promise<string | null>((resolve) => {
+      const open = indexedDB.open(`mizan-pos-${companyId}`);
+      open.onerror = () => resolve(null);
+      open.onsuccess = () => {
+        const get = open.result.transaction("meta").objectStore("meta").get("logo");
+        get.onsuccess = () => { resolve((get.result?.value?.dataUrl as string | undefined) ?? null); open.result.close(); };
+        get.onerror = () => { resolve(null); open.result.close(); };
+      };
+    }), w.companyId), { timeout: 30_000 }).toMatch(/^data:image\/png;base64,/);
+
+    await c.context.setOffline(true);
+    await sellOne(c.page, w);
+    await expect.poll(() => c.page.evaluate(() => (window as Window & { __printed?: string[] }).__printed?.length ?? 0)).toBe(1);
+    const receipt = await c.page.evaluate(() => (window as Window & { __printed?: string[] }).__printed![0]);
+    const doc = await c.page.evaluate((html) => {
+      const d = new DOMParser().parseFromString(html, "text/html");
+      return [...d.querySelectorAll("img")].map((i) => i.getAttribute("src") ?? "");
+    }, receipt);
+    expect(doc).toHaveLength(1);
+    expect(doc[0]).toMatch(/^data:image\/png;base64,/);
+    await c.context.setOffline(false);
+  });
 });

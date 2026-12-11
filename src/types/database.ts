@@ -1883,14 +1883,14 @@ isOneToOne: false
                   ]
                 },"stock_move_costs": {
                   Row: {
-                    "avg_cost_before": number | null,"company_id": string,"cost_amount": number,"cost_diff_amount": number,"journal_entry_id": string | null,"last_cost_before": number | null,"move_id": string,"rounding_amount": number,"unit_cost_base": number
+                    "avg_cost_before": number | null,"company_id": string,"cost_amount": number,"cost_diff_amount": number,"covered_qty": number | null,"journal_entry_id": string | null,"last_cost_before": number | null,"move_id": string,"neg_qty": number | null,"reverses_move_id": string | null,"rounding_amount": number,"unit_cost_base": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "avg_cost_before"?: number | null,"company_id": string,"cost_amount"?: number,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"last_cost_before"?: number | null,"move_id": string,"rounding_amount"?: number,"unit_cost_base": number
+                    "avg_cost_before"?: number | null,"company_id": string,"cost_amount"?: number,"cost_diff_amount"?: number,"covered_qty"?: number | null,"journal_entry_id"?: string | null,"last_cost_before"?: number | null,"move_id": string,"neg_qty"?: number | null,"reverses_move_id"?: string | null,"rounding_amount"?: number,"unit_cost_base": number
                   }
                   Update: {
-                    "avg_cost_before"?: number | null,"company_id"?: string,"cost_amount"?: number,"cost_diff_amount"?: number,"journal_entry_id"?: string | null,"last_cost_before"?: number | null,"move_id"?: string,"rounding_amount"?: number,"unit_cost_base"?: number
+                    "avg_cost_before"?: number | null,"company_id"?: string,"cost_amount"?: number,"cost_diff_amount"?: number,"covered_qty"?: number | null,"journal_entry_id"?: string | null,"last_cost_before"?: number | null,"move_id"?: string,"neg_qty"?: number | null,"reverses_move_id"?: string | null,"rounding_amount"?: number,"unit_cost_base"?: number
                   }
                   Relationships: [
                     {
@@ -1914,6 +1914,18 @@ isOneToOne: false
     },{
       foreignKeyName: "stock_move_costs_company_id_move_id_fkey"
       columns: ["company_id","move_id"]
+isOneToOne: false
+      referencedRelation: "v_stock_moves_costed"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_move_costs_company_id_reverses_move_id_fkey"
+      columns: ["company_id","reverses_move_id"]
+isOneToOne: false
+      referencedRelation: "stock_moves"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "stock_move_costs_company_id_reverses_move_id_fkey"
+      columns: ["company_id","reverses_move_id"]
 isOneToOne: false
       referencedRelation: "v_stock_moves_costed"
       referencedColumns: ["company_id","id"]

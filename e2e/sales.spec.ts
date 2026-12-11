@@ -169,4 +169,28 @@ test.describe("sales", () => {
     await expect(guest.getByText("Customer", { exact: false }).first()).toBeVisible();
     await anon.close();
   });
+
+  // T004 follow-ups Task 5 (Review Focus 4): the image uploaded with a bank payment still uploads under the tightened select policy, and the
+  // saved invoice opens it through a 60-second signed link. (Another branch's image is refused by the policy: pgTAP att_01..06.)
+  test("upload a Bankak image, post, open it from the invoice", async ({ page }) => {
+    const w = await world(page);
+    const branch = must(await w.owner.from("branches").select("id").eq("company_id", w.companyId).limit(1).single(), "branch") as { id: string };
+    must(await w.owner.rpc("cash_account_upsert", { p_company_id: w.companyId, p_cash_account: { kind: "bank", branch_id: branch.id, name: "بنك الخرطوم" } }), "bank account");
+    await page.goto(`/${w.companyId}/sales/new`);
+    await page.getByRole("combobox", { name: "العميل" }).selectOption(w.customer.id);
+    const picker = page.getByRole("combobox", { name: "أضف صنفاً (الاسم أو الكود أو الباركود)" });
+    await expect(picker).toBeEnabled();
+    await picker.fill(w.itemCode);
+    await picker.press("Enter");
+    await page.getByLabel("الكمية أرز النيل 1 كيلو", { exact: true }).fill("2");
+    await expect(page.getByTestId("sale-total")).toContainText("10,000");
+    await page.getByRole("combobox", { name: "طريقة الدفع" }).selectOption("bank");
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==", "base64");
+    await page.locator("input[type=file]").setInputFiles({ name: "bankak.png", mimeType: "image/png", buffer: png });
+    await expect(page.getByText("أُرفقت الصورة")).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "اعتمد البيع" }).click();
+    await expect(page).toHaveURL(/\/sales\/invoices\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    const [popup] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "افتح الصورة" }).click()]);
+    await popup.waitForURL(/\/storage\/v1\/object\/sign\/payment-attachments\//, { timeout: 20_000 });
+  });
 });

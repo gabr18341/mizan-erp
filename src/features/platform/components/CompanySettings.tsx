@@ -14,6 +14,7 @@ import { Heading, Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionForm } from "@/lib/hooks/useActionForm";
 import { updateCompanySettingsAction } from "../actions";
+import { CompanyLogo } from "./CompanyLogo";
 import {
   PLACEHOLDERS, TEMPLATE_KINDS, receiptPayload, scalePayload, storedReceipt, storedScale, storedTemplates, templatePayload, templatePreview,
   templateProblem, testLabel,
@@ -29,17 +30,19 @@ function serverFields(res: ActionResult<unknown> | undefined, key: string): Reco
 
 /**
  * «إعدادات الشركة» (nav round N4 item 5): the WhatsApp texts (with their placeholders and a live preview), the scale-label format (with a
- * label test read by the till's own reader) and the receipt (58 / 80 mm, footer). Each section is saved on its own through
- * company_update_settings, replacing that key whole. Only settings.manage opens the page (N4a re-review N5: no read-only view).
+ * label test read by the till's own reader), the receipt (58 / 80 mm, footer) and the logo printed on it (T004 follow-ups Task 6). Each section
+ * is saved on its own through company_update_settings, replacing that key whole. Only settings.manage opens the page (N4a re-review N5: no
+ * read-only view).
  */
 export function CompanySettings({ companyId, stored }: {
-  companyId: string; stored: { whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown };
+  companyId: string; stored: { whatsappTemplate: unknown; scaleBarcode: unknown; receipt: unknown; logo?: { path: string; url: string | null } | null };
 }) {
   return (
     <Stack gap="lg">
       <Templates companyId={companyId} stored={storedTemplates(stored.whatsappTemplate)} />
       <Scale companyId={companyId} stored={storedScale(stored.scaleBarcode)} isSet={!!stored.scaleBarcode} />
       <Receipt companyId={companyId} stored={storedReceipt(stored.receipt)} />
+      <CompanyLogo companyId={companyId} stored={stored.logo ?? null} />
     </Stack>
   );
 }

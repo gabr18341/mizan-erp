@@ -163,7 +163,7 @@ erDiagram
         uuid id PK "في مخطط private: private.share_links"
         uuid company_id FK
         text token UK "32 بايت عشوائية (43 حرف base64url)"
-        text document_type "sales_invoice / sales_return / customer_receipt"
+        text document_type "sales_invoice / sales_return / customer_receipt / sales_quote"
         uuid document_id
         uuid created_by FK
         timestamptz revoked_at
@@ -492,6 +492,9 @@ erDiagram
         numeric avg_cost_before "متوسط الصنف قبل الحركة (محمي)"
         numeric last_cost_before "آخر تكلفة قبل الحركة (محمي)"
         uuid journal_entry_id FK
+        numeric neg_qty "N-4: ما نزل تحت الصفر (خارجة)"
+        numeric covered_qty "N-4: ما سدّته من عجز (داخلة)"
+        uuid reverses_move_id FK "N-4: الخارجة التي تعكسها"
     }
     stock_openings {
         uuid id PK

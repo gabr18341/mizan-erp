@@ -5,7 +5,9 @@ import { todayIso } from "@/lib/date/dates";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
-import type { CashBoxRef, CustomerDetail, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
+import { signFailure } from "./attachment";
+import { isExpired } from "./quote-rules";
+import type { AttachmentRef, CashBoxRef, CustomerDetail, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, QuoteDetail, QuoteRow, QuoteStatus, SaleApprover, SaleDraft, SalePriceList, SaleTax, ShareDocType, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -139,6 +141,23 @@ export function searchTerms(q: string): string[] {
   return latin.split(/\s+/).map((w) => w.replace(/[,()"'\\*%._:]/g, "")).filter((w) => w.length > 0).slice(0, 3).map((w) => w.slice(0, 50));
 }
 
+/** A list keyset "<quote_date>|<number>" as values safe inside a PostgREST or-filter (the number is double-quoted), or null. */
+export function quoteKeyset(before: string | null | undefined): { date: string; number: string } | null {
+  const m = /^(\d{4}-\d{2}-\d{2})\|([^"\\,()]{1,60})$/.exec(before ?? "");
+  return m ? { date: m[1], number: m[2] } : null;
+}
+
+const QUOTE_STATUSES = new Set(["draft", "sent", "accepted", "rejected", "converted"]);
+
+/** A quote's list row; expired only while it could still be converted (draft, sent, accepted), as sales_quote_to_invoice judges it. */
+function quoteRow(r: { id: string; number: string; quote_date: string; valid_until: string | null; status: string; customer_id: string; currency: string; total: number; customers: unknown },
+  today: string): QuoteRow {
+  const status = (QUOTE_STATUSES.has(r.status) ? r.status : "draft") as QuoteStatus;
+  return { id: r.id, number: r.number, date: r.quote_date, validUntil: r.valid_until, status, customerId: r.customer_id,
+    customerName: (r.customers as { name: string } | null)?.name ?? "", currency: r.currency as QuoteRow["currency"], total: String(r.total),
+    expired: isExpired(r.valid_until, today) && (status === "draft" || status === "sent" || status === "accepted") };
+}
+
 export const salesRepo = {
   async currentUserId(): Promise<string | null> {
     const db = await createServerClient();
@@ -172,10 +191,10 @@ export const salesRepo = {
   /** A token bound to one sales invoice (TRD 03 §2.3). A wrong PIN is an ok answer {ok:false, code:'INVALID_APPROVER', locked_until?}. */
   approvalRequest: (companyId: string, approverMemberId: string, pin: string, permission: string, context: Json) =>
     call((db) => db.rpc("approval_request_v2", { p_company_id: companyId, p_approver_member_id: approverMemberId, p_pin: pin, p_permission: permission, p_context: context })),
-  shareLink: (companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string) =>
+  shareLink: (companyId: string, docType: ShareDocType, docId: string) =>
     call((db) => db.rpc("share_link_create", { p_company_id: companyId, p_doc_type: docType, p_doc_id: docId })),
   /** share_link_revoke: every live link of the document stops working ({revoked: n}); the next send makes a new one (nav N4b item 9) */
-  revokeShareLinks: (companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string) =>
+  revokeShareLinks: (companyId: string, docType: ShareDocType, docId: string) =>
     call((db) => db.rpc("share_link_revoke", { p_company_id: companyId, p_doc_type: docType, p_doc_id: docId })),
 
   /** Stores a Bankak receipt image under the company's folder; the storage policy checks the permission. Returns the path. */
@@ -189,6 +208,35 @@ export const salesRepo = {
       return fail("INSUFFICIENT_PERMISSION");
     }
     return ok({ path });
+  },
+
+  /**
+   * The stored path of a payment's or a receipt's image, read with the user's client: RLS (document_payments_select / vouchers_select) decides, so a row
+   * of another branch is simply absent. null = no row or no image. A failed read is UNKNOWN (never thrown: the viewer shows a sentence).
+   */
+  async attachmentPath(companyId: string, ref: AttachmentRef): Promise<ActionResult<string | null>> {
+    const db = await createServerClient();
+    const { data, error } = ref.kind === "payment"
+      ? await db.from("document_payments").select("attachment_path").eq("company_id", companyId).eq("document_type", "sales_invoice")
+          .eq("document_id", ref.documentId).eq("line_no", ref.lineNo).maybeSingle()
+      : await db.from("vouchers").select("attachment_path").eq("company_id", companyId).eq("id", ref.voucherId).eq("type", "receipt").maybeSingle();
+    if (error) {
+      console.error("read failed", { what: "attachment path", code: error.code });
+      return fail("UNKNOWN");
+    }
+    return ok(data?.attachment_path ?? null);
+  },
+
+  /** A 60-second link to the image, signed with the user's session (the bucket's select policy applies: only an image a readable document names). */
+  async signAttachment(path: string): Promise<ActionResult<{ url: string }>> {
+    const db = await createServerClient();
+    const { data, error } = await db.storage.from(PAYMENT_BUCKET).createSignedUrl(path, 60);
+    if (error || !data?.signedUrl) {
+      const why = error ? signFailure(error as { message?: string; status?: number | string; statusCode?: number | string }) : "failed";
+      if (why === "failed") console.error("sign failed", { what: "payment attachment" });
+      return fail(why === "not_found" ? "NOT_FOUND" : "UNKNOWN");
+    }
+    return ok({ url: data.signedUrl });
   },
 
   // ------------------------------------------------------------ reads (RLS decides what is visible)
@@ -462,8 +510,74 @@ export const salesRepo = {
       lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
         qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total), factor: String(l.factor),
         batches: batches.get(l.id) ?? [] })),
-      payments: (pays.data ?? []).map((p) => ({ method: p.method as PaymentMethod, currency: p.currency as InvoiceDetail["currency"], amount: String(p.amount),
+      payments: (pays.data ?? []).map((p) => ({ lineNo: p.line_no, method: p.method as PaymentMethod, currency: p.currency as InvoiceDetail["currency"], amount: String(p.amount),
         reference: p.reference, hasAttachment: !!p.attachment_path })),
+    };
+  },
+
+  // ------------------------------------------------------------ quotes (T004 follow-ups Task 9)
+  /** sales_quote_save (migration 20270112000002): a create (no id) or a replace (id); {id, status, valid_until} alone changes the status or the date. */
+  saveQuote: (companyId: string, payload: Json) =>
+    call((db) => db.rpc("sales_quote_save", { p_company_id: companyId, p_quote: payload })),
+  /** sales_quote_to_invoice: a DRAFT invoice in the branch's default sales warehouse; the quote becomes converted. Returns the invoice id. */
+  quoteToInvoice: (companyId: string, quoteId: string) =>
+    call((db) => db.rpc("sales_quote_to_invoice", { p_company_id: companyId, p_quote_id: quoteId })),
+
+  /** Today in the COMPANY's zone (Review Focus 1): what a quote's validity is judged against, as sales_quote_to_invoice judges it. */
+  async companyToday(companyId: string): Promise<string> {
+    const db = await createServerClient();
+    return todayIso(await companyZone(db, companyId));
+  },
+
+  /**
+   * The quotes list under RLS (sales_quotes_select: the member's branches), newest first: quote_date desc, number desc (number is unique in
+   * the company, so the order is total), at most 100. `before` = the keyset of the last row shown ("<quote_date>|<number>"): the rows after it.
+   * `expired` = valid_until before the company's today, for a quote that can still be converted.
+   */
+  async quotes(companyId: string, f: { status?: QuoteStatus; branchId?: string | null; before?: string | null } = {}): Promise<QuoteRow[]> {
+    const db = await createServerClient();
+    let q = db.from("sales_quotes").select("id,number,quote_date,valid_until,status,customer_id,currency,total,customers(name)").eq("company_id", companyId);
+    if (f.status) q = q.eq("status", f.status);
+    if (f.branchId) q = q.eq("branch_id", f.branchId);
+    const key = quoteKeyset(f.before);
+    if (key) q = q.or(`quote_date.lt.${key.date},and(quote_date.eq.${key.date},number.lt."${key.number}")`);
+    const [{ data, error }, today] = await Promise.all([
+      q.order("quote_date", { ascending: false }).order("number", { ascending: false }).limit(100),
+      salesRepo.companyToday(companyId),
+    ]);
+    if (error) readFailed("quotes", error);
+    return (data ?? []).map((r) => quoteRow(r, today));
+  },
+
+  /** One quote with its lines, and the invoice it became when the reader may see it (sales_invoices.quote_id). null = absent or not readable. */
+  async quote(companyId: string, id: string): Promise<QuoteDetail | null> {
+    const db = await createServerClient();
+    const [head, lines, inv, today] = await Promise.all([
+      db.from("sales_quotes")
+        .select("id,number,quote_date,valid_until,status,branch_id,customer_id,currency,total,subtotal,discount_total,tax_total,invoice_discount,price_list_id,notes,created_by,customers(name,phone,is_cash_customer,is_active)")
+        .eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("sales_quote_lines").select("line_no,item_id,item_unit_id,qty,unit_price,list_price,tax_id,line_total,items(code,name_ar),item_units(units(name_ar))")
+        .eq("company_id", companyId).eq("quote_id", id).order("line_no"),
+      db.from("sales_invoices").select("id,number,status").eq("company_id", companyId).eq("quote_id", id).maybeSingle(),
+      salesRepo.companyToday(companyId),
+    ]);
+    if (head.error) readFailed("quote", head.error);
+    if (lines.error) readFailed("quote lines", lines.error);
+    if (inv.error) readFailed("quote invoice", inv.error);
+    const q = head.data;
+    if (!q) return null;
+    const cust = q.customers as { name: string; phone: string | null; is_cash_customer: boolean; is_active: boolean } | null;
+    return {
+      ...quoteRow(q, today), branchId: q.branch_id, customerPhone: cust?.phone ?? null, customerIsCash: cust?.is_cash_customer ?? false,
+      customerActive: cust?.is_active ?? true, priceListId: q.price_list_id, discount: String(q.invoice_discount), subtotal: String(q.subtotal), discountTotal: String(q.discount_total),
+      taxTotal: String(q.tax_total), notes: q.notes, createdBy: q.created_by,
+      lines: (lines.data ?? []).map((l) => {
+        const item = l.items as { code: string; name_ar: string } | null;
+        const unit = (l.item_units as { units: { name_ar: string } | null } | null)?.units;
+        return { lineNo: l.line_no, itemId: l.item_id, itemUnitId: l.item_unit_id, code: item?.code ?? "", name: item?.name_ar ?? "", unitName: unit?.name_ar ?? "",
+          qty: String(l.qty), price: String(l.unit_price), listPrice: l.list_price === null ? null : String(l.list_price), taxId: l.tax_id, lineTotal: String(l.line_total) };
+      }),
+      invoice: inv.data ? { id: inv.data.id, number: inv.data.number, status: inv.data.status as "draft" | "posted" | "cancelled" } : null,
     };
   },
 
@@ -525,7 +639,7 @@ export const salesRepo = {
   async receipt(companyId: string, id: string): Promise<ReceiptDetail | null> {
     const db = await createServerClient();
     const [v, al] = await Promise.all([
-      db.from("vouchers").select("id,number,voucher_date,status,type,party_type,party_id,currency,amount,exchange_rate,cash_account_id,reference,notes,cancel_reason")
+      db.from("vouchers").select("id,number,voucher_date,status,type,party_type,party_id,currency,amount,exchange_rate,cash_account_id,reference,notes,cancel_reason,attachment_path")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("voucher_allocations").select("document_type,document_id,currency,amount,rate_pay").eq("company_id", companyId).eq("voucher_id", id),
     ]);
@@ -542,7 +656,7 @@ export const salesRepo = {
     const cust = names.get(r.party_id);
     return { id: r.id, number: r.number, date: r.voucher_date, status: r.status as ReceiptDetail["status"], customerId: r.party_id, customerName: cust?.name ?? "",
       customerPhone: cust?.phone ?? null, currency: r.currency as ReceiptDetail["currency"], amount: String(r.amount), boxName: boxes.get(r.cash_account_id) ?? "",
-      reference: r.reference, notes: r.notes, exchangeRate: r.exchange_rate === null ? null : String(r.exchange_rate), cancelReason: r.cancel_reason,
+      reference: r.reference, hasAttachment: !!r.attachment_path, notes: r.notes, exchangeRate: r.exchange_rate === null ? null : String(r.exchange_rate), cancelReason: r.cancel_reason,
       invoices: allocs.filter((a) => a.document_type === "sales_invoice").map((a) => ({ invoiceId: a.document_id, number: numbers.get(a.document_id) ?? null,
         currency: a.currency as ReceiptDetail["currency"], amount: String(a.amount), ratePay: String(a.rate_pay) })),
       debits: allocs.filter((a) => a.document_type === "customer_debit").map((a) => {

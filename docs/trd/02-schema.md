@@ -108,6 +108,8 @@ stock_move_costs    move_id primary → stock_moves, company_id, unit_cost_base 
                     avg_cost_before, last_cost_before numeric(30,10) null,   -- متوسط الصنف وآخر تكلفته قبل الحركة (R29): يستعيدهما opening_reversal؛ تُسقطهما audit_strip
                     cost_diff_amount numeric(20,2) default 0, journal_entry_id null → journal_entries,
                     rounding_amount numeric(20,2) default 0   -- Task EN (O11): ما رحّله المحرك إلى rounding (5515) لصادر يصفّر الكمية أو يعبر الصفر: + مدين rounding / دائن inventory؛ تُسقطها audit_strip
+                    neg_qty, covered_qty numeric(20,6) null ≥ 0,   -- N-4 (T004 Task 10): للخارجة ما نزل منها تحت صفر الكمية الإجمالية، وللداخلة ما سدّته من عجز: least(qty, greatest(-Q, 0)) (العابر 0)؛ null لحركات ما قبل 20270113000022
+                    reverses_move_id null → stock_moves,   -- N-4: الداخلة تعكس أحدث خارجة غير معكوسة من المصدر نفسه (الصنف، الدفعة، source_type/id/line_id، خارج العابر)؛ فهرس stock_move_costs_reverses_idx
                     -- T003 Task 3: تكلفة الحركة في جدول منفصل لأن RLS لا يخفي عموداً: السياسة تشترط inventory.cost.view
                     -- ورؤية الحركة (نطاق الفرع). (cost_diff_amount ≠ 0 أو rounding_amount ≠ 0) ⇔ journal_entry_id ≠ null (قيد فرق التكلفة أو قيد التقريب `stock_rounding`)، ولا يجتمع الاثنان في حركة
 v_stock_moves_costed  view (security_invoker): stock_moves + stock_move_costs، بشرط inventory.cost.view
@@ -237,9 +239,11 @@ sync_issues         company_id, branch_id, terminal_id, batch_id null, doc_type 
                     unique(company_id, doc_type, client_uuid, kind)
                     -- قيود: الإهمال (discard) لا يكون إلا لـrejected، و'reviewed' لا يكون إلا لـreview، و'superseded' (T004 migration 20270113000012) لـrejected فقط
                     -- (`sync_issues_superseded_ck`)؛ إهمال فاتورة rejected يتطلب resolution_note؛ (status = 'open') = (resolved_at is null)
-private.share_links id, company_id, token text unique (^[A-Za-z0-9_-]{43}$ = 32 بايت base64url), document_type ('sales_invoice','sales_return','customer_receipt'),
+                    -- فهارس (migration 20270113000016): `sync_issues_done_idx (company_id, resolved_at desc, id desc)` و`sync_issues_done_branch_idx (company_id, branch_id, resolved_at desc, id desc)`، كلاهما جزئي `where status <> 'open'` كما يكتبه استعلام تبويب «منتهية» تماماً (الترتيب `resolved_at desc, id desc` بلا Sort، وصفحة المفتاح `resolved_at < $before` مدى على الفهرس)
+private.share_links id, company_id, token text unique (^[A-Za-z0-9_-]{43}$ = 32 بايت base64url), document_type ('sales_invoice','sales_return','customer_receipt','sales_quote' — migration 20270113000021),
                     document_id, created_at/by→company_members, revoked_at, revoked_by (null ما لم يوجد revoked_at), expires_at null
                     -- (migration 20270112000005) في مخطط private: لا منح لأي دور API؛ تُكتب وتُقرأ عبر `share_link_create` و`share_link_revoke` و`public_document_view` ودالة `private.register_share_token` (رمز صنعه جهاز بلا اتصال) فقط
+storage (حاويات خاصة): `payment-attachments` (5 MB؛ migration 20270112000007، قراءتها بالفرع منذ 20270113000019) و`company-logos` (200 KB؛ png/jpeg/webp؛ تنشئها migration 20270113000020 بسياستي insert بـ`settings.manage` وselect لعضو الشركة، بلا update ولا delete). عمود `companies.logo_path` يضبطه `company_update_settings` فقط.
 private.pos_item_touches company_id, item_id, touched_at   -- pk(company_id, item_id)؛ تختمها triggers على جداول الصنف (والحذف أيضاً) فيجد `pos_delta` الأصناف المتغيرة
 ```
 - **المبيعات ونقطة البيع في company_members [T004]:** الأعمدة `pos_pin_hash` و`pos_pin_failed_count` (≥ 0) و`pos_pin_locked_until` (migration 20270112000006) رمز بيع **منفصل** عن رمز الاعتماد (`pin_hash` وعدّاده): خطأ الرمز الحالي في `pos_pin_set` يزيد عدّاد رمز البيع وحده.

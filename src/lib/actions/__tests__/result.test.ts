@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { fail, ok, toActionError, validationFailed } from "../result";
 
 describe("toActionError", () => {
+  it("keeps DRAFT_NOT_OWN (S7), not UNKNOWN", () => {
+    expect(toActionError({ code: "P0001", message: "DRAFT_NOT_OWN" })).toEqual({ code: "DRAFT_NOT_OWN" });
+  });
+
   it("reads message as the error code", () => {
     expect(toActionError({ message: "NOT_A_MEMBER" })).toEqual({ code: "NOT_A_MEMBER" });
   });

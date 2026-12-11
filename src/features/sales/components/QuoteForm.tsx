@@ -1,0 +1,314 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent, SetStateAction } from "react";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { DataTable } from "@/components/ui/DataTable";
+import { DateInput } from "@/components/ui/DateInput";
+import { FixLink } from "@/components/ui/FixLink";
+import { Form } from "@/components/ui/Form";
+import { KpiCard } from "@/components/ui/KpiCard";
+import { LeaveGuard } from "@/components/ui/LeaveGuard";
+import { hasEdits } from "@/components/ui/leave-guard-model";
+import { lazyRetry } from "@/components/ui/lazy-retry";
+import { Select, TextInput, Textarea } from "@/components/ui/inputs";
+import { Row, Stack } from "@/components/ui/layout";
+import { Text } from "@/components/ui/text";
+import { fetchLookup } from "@/features/inventory/components/lookup-client";
+import { isStaleActionError } from "@/lib/actions/stale-action";
+import { isRequestConflict, useRequestId } from "@/lib/hooks/useRequestId";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import type { LookupItem } from "@/types/inventory";
+import type { CustomerRow, QuoteDetail, SaleTax } from "@/types/sales";
+import { saveQuoteAction } from "../quote-actions";
+import { money } from "./format";
+import { formCustomers, quoteErrorsOf } from "./quote-model";
+import type { QuoteErrors } from "./quote-model";
+import { applyListPrices, customerListId, saleFigures } from "./sale-model";
+import type { SaleLine, TaxRef } from "./sale-model";
+import { lineErrorsByKey, markRepriceFailed, repriceCodes, repriceLines } from "./sale-lines-model";
+import { typedPriceProblem } from "./typed-price";
+
+// the item picker and the line grid: the sale's own editor (Task 7), fetched as a part of its own; the lines show read-only meanwhile
+const SaleLinesEditor = lazyRetry(() => import("./SaleLinesEditor").then((m) => m.SaleLinesEditor));
+const CustomerQuickAdd = lazyRetry(() => import("./CustomerQuickAdd").then((m) => m.CustomerQuickAdd));
+/** The fields this form marks itself; any other refusal is said in the banner. */
+const SHOWN = ["customer_id", "branch_id", "quote_date", "valid_until", "discount", "price_list_id", "notes"] as const;
+const NONE: QuoteErrors = { form: null, fields: {}, lines: {}, payments: {}, expired: false };
+let seq = 0;
+const nextKey = () => `q${++seq}`;
+
+export type QuoteFormBranch = { id: string; name: string };
+export type QuoteFormList = { id: string; name: string; isDefault: boolean; isActive: boolean };
+
+/**
+ * A quote (عرض سعر, PRD 04 §3): its branch, customer (the cash customer by default, as the server), date and «صالح حتى», the lines with
+ * the sale's editor and prices from the customer's list (a holder of pos.price.override may type a price or choose another list), a
+ * discount and notes. «احفظ العرض» is sales_quote_save with a request id per content: a retry after a lost answer finds the same quote.
+ * There is no warehouse, no stock and no batch: a quote moves nothing (the warehouse is chosen by the conversion).
+ */
+export function QuoteForm({ companyId, branches, initialBranchId, customers, taxes, priceLists, usdRate, today, canOverridePrice, canManageCustomers = false, quote = null, ownCustomer = null }: {
+  companyId: string; branches: QuoteFormBranch[]; initialBranchId: string | null; customers: CustomerRow[]; taxes: SaleTax[]; priceLists: QuoteFormList[];
+  /** the dollar rate in force (null = none: a dollar-priced item has no price on a pound quote) */
+  usdRate: string | null;
+  /** today in the company's zone (the server's): the quote's default date */
+  today: string;
+  /** pos.price.override: the price is typed on the line and another price list may be chosen (the server refuses both otherwise) */
+  canOverridePrice: boolean;
+  canManageCustomers?: boolean;
+  /** the quote being changed (draft or sent); null = a new one */
+  quote?: QuoteDetail | null;
+  /** the quote's own customer, active or not (a stopped one is not in `customers`): kept on the form, never switched silently */
+  ownCustomer?: (CustomerRow & { isActive: boolean }) | null;
+}) {
+  const t = useTranslations("sales.quotes.form");
+  const tsale = useTranslations("sales.sale");
+  const tq = useTranslations("sales.quotes.errors");
+  const ts = useTranslations("sales.errors");
+  const tc = useTranslations("sales.customers");
+  const te = useTranslations("errors");
+  const ui = useUiMessages();
+  const router = useRouter();
+  const requestIds = useRequestId();
+  const inFlight = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [added, setAdded] = useState<CustomerRow[]>([]);
+  // the quote's customer stays on the form even when stopped since (Task 9 fix round 1): the form says so and saves for no one silently
+  const offered = formCustomers(customers, ownCustomer);
+  const allCustomers = [...offered.list, ...added.filter((a) => !offered.list.some((c) => c.id === a.id))];
+  const [quickAdd, setQuickAdd] = useState(false);
+  const [branchId, setBranchId] = useState(quote?.branchId ?? (branches.some((b) => b.id === initialBranchId) ? initialBranchId as string : branches[0]?.id ?? ""));
+  const [customerId, setCustomerId] = useState(quote && allCustomers.some((c) => c.id === quote.customerId) ? quote.customerId
+    : allCustomers.find((c) => c.isCash)?.id ?? allCustomers[0]?.id ?? "");
+  const customer = allCustomers.find((c) => c.id === customerId);
+  /** the quote's currency is the customer's (sales_quote_save takes it from him) */
+  const currency = customer?.currency ?? "SDG";
+  const fmt = (v: string) => money(v, currency);
+  const ownList = customerListId(customer?.priceListId, priceLists) ?? null;
+  const [listOverride, setListOverride] = useState(quote && quote.priceListId && quote.priceListId !== ownList && canOverridePrice ? quote.priceListId : "");
+  const listId = (canOverridePrice && listOverride) || ownList;
+  const [quoteDate, setQuoteDate] = useState(quote?.date ?? today);
+  const [validUntil, setValidUntil] = useState(quote?.validUntil ?? "");
+  const [discount, setDiscount] = useState(quote && Number(quote.discount) > 0 ? quote.discount : "");
+  const [notes, setNotes] = useState(quote?.notes ?? "");
+  const [lines, setLines] = useState<SaleLine[]>(() => (quote?.lines ?? []).map((l) => ({
+    key: nextKey(), itemId: l.itemId, itemUnitId: l.itemUnitId, name: l.name, unitName: l.unitName, qty: l.qty, price: l.price, code: l.code, taxId: l.taxId, priceIssue: null,
+  })));
+  const [errors, setErrors] = useState<QuoteErrors>(NONE);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [addedNotice, setAddedNotice] = useState<string | null>(null);
+  const [repricing, setRepricing] = useState(false);
+  const [repriceFailed, setRepriceFailed] = useState(false);
+  const taxMap = useMemo(() => Object.fromEntries(taxes.map((x) => [x.id, { rate: x.rate, inclusive: x.inclusive, active: x.active } satisfies TaxRef])), [taxes]);
+  const screenSig = JSON.stringify([branchId, customerId, listOverride, quoteDate, validUntil, discount, notes, lines.map((l) => [l.itemId, l.itemUnitId, l.qty, l.price])]);
+  const [savedSig] = useState(screenSig);
+
+  useEffect(() => {
+    const warm = () => { SaleLinesEditor.preload(); };
+    const id = window.setTimeout(warm, 1500);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  // a member with no open branch cannot make a quote: the owner opens one for him (who can is in the sentence)
+  if (branches.length === 0) return <Alert tone="warning">{t("noBranch")}</Alert>;
+
+  const figures = saleFigures(lines, { discount, taxes: taxMap });
+  const noPriceLine = lines.find((_, i) => figures.problems.line[i + 1] === "noPrice");
+
+  function edited() {
+    setErrors(NONE);
+    setProblem(null);
+  }
+
+  function editLines(next: SetStateAction<SaleLine[]>) {
+    edited();
+    setLines(next);
+  }
+
+  /** Every line priced again from `list` at `branch` (S21, branch prices). A failure marks every line, so nothing is saved at old prices. */
+  async function reprice(list: string | null, cur: "SDG" | "USD", branch: string) {
+    if (lines.length === 0 || !branch) return;
+    setRepricing(true);
+    setNotice(null);
+    try {
+      const found = new Map<string, LookupItem>();
+      for (const code of repriceCodes(lines)) {
+        const r = await fetchLookup(companyId, code, { branchId: branch, listId: list ?? undefined });
+        if (!r.ok) throw new Error("lookup");
+        for (const it of r.data.items) found.set(it.id, it);
+      }
+      const { changed, apply } = repriceLines(lines, found, { currency: cur, rate: usdRate });
+      setLines(apply);
+      setRepriceFailed(false);
+      setNotice(changed > 0 ? tsale("repriced", { count: changed }) : null);
+    } catch {
+      setLines(markRepriceFailed);
+      setRepriceFailed(true);
+    } finally {
+      setRepricing(false);
+    }
+  }
+
+  function chooseCustomer(id: string, list: CustomerRow[] = allCustomers) {
+    edited();
+    setCustomerId(id);
+    const chosen = list.find((c) => c.id === id);
+    const nextCur = chosen?.currency ?? "SDG";
+    const nextList = (canOverridePrice && listOverride) || customerListId(chosen?.priceListId, priceLists) || null;
+    if (nextList !== listId || nextCur !== currency) void reprice(nextList, nextCur, branchId);
+  }
+
+  function chooseList(id: string) {
+    edited();
+    setListOverride(id);
+    const nextList = id || ownList;
+    if (nextList !== listId) void reprice(nextList, currency, branchId);
+  }
+
+  function chooseBranch(id: string) {
+    edited();
+    setBranchId(id);
+    void reprice(listId, currency, id); // a branch may have its own prices
+  }
+
+  function customerAdded(c: CustomerRow) {
+    const list = [...allCustomers.filter((x) => x.id !== c.id), c];
+    setAdded((a) => [...a.filter((x) => x.id !== c.id), c]);
+    setQuickAdd(false);
+    chooseCustomer(c.id, list);
+    setAddedNotice(tc("quick.added", { name: c.name }));
+  }
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (inFlight.current || repricing) return;
+    setProblem(null);
+    setNotice(null);
+    if (offered.inactiveId && customerId === offered.inactiveId) return setProblem(t("customerInactive"));
+    if (lines.length === 0) return setProblem(t("needLines"));
+    if (canOverridePrice && lines.some((l) => typedPriceProblem(l.price) !== null)) return setProblem(t("fixLines"));
+    if (Object.keys(figures.problems.line).length > 0) return setProblem(t("fixLines"));
+    if (figures.problems.discount) return setProblem(ts(`discount.${figures.problems.discount}`));
+    const body = {
+      ...(quote ? { id: quote.id } : {}), branchId, customerId: customerId || undefined, currency, quoteDate: quoteDate || undefined,
+      validUntil, ...(canOverridePrice && listOverride ? { priceListId: listOverride } : {}),
+      discount: discount.trim() || undefined, notes: notes.trim() || undefined,
+      lines: lines.map((l) => ({ itemId: l.itemId, itemUnitId: l.itemUnitId, qty: l.qty, unitPrice: l.price ?? "" })),
+    };
+    inFlight.current = true;
+    setPending(true);
+    try {
+      const res = await saveQuoteAction(companyId, { ...body, requestId: requestIds.forAttempt(JSON.stringify(body)) });
+      if (res.ok) {
+        requestIds.reset();
+        router.push(`/${companyId}/sales/quotes/${res.data.id}?saved=1`);
+        return; // the button stays blocked while the page changes
+      }
+      if (isRequestConflict(res)) {
+        requestIds.reset();
+        setErrors({ ...NONE, form: tsale("requestConflict") });
+      } else {
+        // a price the list no longer has: the server's list price, and the user looks again (as the sale)
+        const repriced = applyListPrices(lines, (res.detail as { errors?: Parameters<typeof applyListPrices>[1] } | undefined)?.errors ?? []);
+        if (repriced.changed > 0) {
+          setLines(repriced.lines);
+          setNotice(tsale("listPricesApplied", { count: repriced.changed }));
+        }
+        setErrors(quoteErrorsOf(tq, ts, te, res, { currency, shown: SHOWN }));
+      }
+    } catch (err) {
+      setErrors({ ...NONE, form: te(isStaleActionError(err) ? "staleVersion" : "network") });
+    }
+    inFlight.current = false;
+    setPending(false);
+  }
+
+  const linesReadOnly = lines.length === 0 ? <Text variant="meta">{tsale("noLines")}</Text> : (
+    <DataTable label={tsale("linesLabel")} rows={lines} rowKey={(l) => l.key} columns={[
+      { key: "item", header: tsale("item"), kind: "name", cell: (l) => <bdi>{l.name} — {l.unitName}</bdi> },
+      { key: "qty", header: tsale("qty"), kind: "num", cell: (l) => <bdi dir="ltr">{l.qty}</bdi> },
+      { key: "price", header: tsale("price"), kind: "num", cell: (l) => (l.price === null ? "—" : <bdi dir="ltr">{fmt(l.price)}</bdi>) },
+    ]} />
+  );
+
+  return (
+    <>
+    <Form onSubmit={submit} gap="lg">
+      <LeaveGuard when={(lines.length > 0 || notes.trim() !== "") && hasEdits(screenSig, savedSig, pending)} messages={ui.leave} />
+      {problem ? <Alert tone="error">{problem}</Alert> : null}
+      {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
+      {notice ? <Alert tone="info">{notice}</Alert> : null}
+      {addedNotice ? <Alert tone="success">{addedNotice}</Alert> : null}
+      {repriceFailed ? (
+        <Alert tone="error" action={<Button type="button" variant="ghost" disabled={repricing} onClick={() => void reprice(listId, currency, branchId)}>{tsale("repriceRetry")}</Button>}>
+          {tsale("repriceFailed")}
+        </Alert>
+      ) : null}
+      <Card>
+        <Stack>
+          <Row>
+            <Select label={t("branch")} value={branchId} onChange={(e) => chooseBranch(e.target.value)} error={errors.fields.branch_id} disabled={repricing}
+              options={branches.map((b) => ({ value: b.id, label: b.name }))} />
+            <Select label={t("customer")} value={customerId} onChange={(e) => { setAddedNotice(null); chooseCustomer(e.target.value); }} error={errors.fields.customer_id}
+              disabled={repricing}
+              options={allCustomers.map((c) => ({ value: c.id, label: c.isCash ? tsale("cashCustomer")
+                : `${c.name} (${c.code})${c.currency === "USD" ? " · USD" : ""}${c.id === offered.inactiveId ? ` — ${t("stopped")}` : ""}` }))} />
+          </Row>
+          {canManageCustomers ? (
+            <Row><Button type="button" variant="ghost" icon="plus" disabled={repricing || pending} onClick={() => setQuickAdd(true)}>{tsale("addCustomer")}</Button></Row>
+          ) : null}
+          {offered.inactiveId && customerId === offered.inactiveId ? (
+            <Alert tone="warning" action={<FixLink fix={{ id: "customer", recordId: offered.inactiveId }} />}>{t("customerInactive")}</Alert>
+          ) : null}
+          {currency === "USD" ? <Text variant="meta" testId="quote-usd">{t("usdQuote")}</Text> : null}
+          <Row>
+            <DateInput label={t("quoteDate")} value={quoteDate} onChange={(v) => { edited(); setQuoteDate(v); }} messages={ui.date} error={errors.fields.quote_date} />
+            <DateInput label={t("validUntil")} hint={t("validUntilHint")} value={validUntil} onChange={(v) => { edited(); setValidUntil(v); }} messages={ui.date}
+              min={quoteDate || undefined} error={errors.fields.valid_until} />
+          </Row>
+          {canOverridePrice ? (
+            <Select label={t("priceList")} hint={t("priceListHint")} value={listOverride} onChange={(e) => chooseList(e.target.value)} error={errors.fields.price_list_id}
+              disabled={repricing}
+              options={[{ value: "", label: t("customerList") }, ...priceLists.filter((l) => l.isActive).map((l) => ({ value: l.id, label: l.name }))]} />
+          ) : null}
+          {repricing ? <Text variant="meta">{tsale("repricing")}</Text> : null}
+          {!usdRate && lines.some((l) => l.priceIssue === "noRate") ? (
+            <Alert tone="warning" action={<FixLink fix={{ id: "rate" }} />}>{tsale("linesNeedRate")}</Alert>
+          ) : null}
+          {noPriceLine && !canOverridePrice ? (
+            <Alert tone="warning" action={<FixLink fix={{ id: "itemPrice", recordId: noPriceLine.itemId }} />}>{tsale("lineNeedsPrice", { item: noPriceLine.name })}</Alert>
+          ) : null}
+          {Object.values(figures.problems.line).includes("taxInactive") ? (
+            <Alert tone="warning" action={<FixLink fix={{ id: "taxes" }} />}>{tsale("lineProblem.taxInactive")}</Alert>
+          ) : null}
+          <SaleLinesEditor fallback={linesReadOnly} companyId={companyId} lines={lines} onChange={editLines} currency={currency} priceListId={listId}
+            usdRate={usdRate} taxes={taxMap} canOverridePrice={canOverridePrice} warehouseId={null} errors={lineErrorsByKey(lines, errors.lines)}
+            branchId={branchId || null} customerId={customerId} discount={discount} disabled={pending} />
+          <Row>
+            <TextInput label={t("discount")} hint={tsale("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
+              onChange={(e) => { edited(); setDiscount(e.target.value); }}
+              error={errors.fields.discount ?? (figures.problems.discount ? ts(`discount.${figures.problems.discount}`) : undefined)} />
+          </Row>
+          {figures.discountTotal !== "0.00" || figures.taxTotal !== "0.00" ? (
+            <Text variant="meta" testId="quote-breakdown">
+              {tsale("breakdown", { subtotal: fmt(figures.subtotal), discount: fmt(figures.discountTotal), tax: fmt(figures.taxTotal) })}
+            </Text>
+          ) : null}
+          <KpiCard label={t("total")} value={fmt(figures.total)} testId="quote-total-figure" />
+          <Textarea label={t("notes")} hint={t("notesHint")} value={notes} maxLength={400} onChange={(e) => { edited(); setNotes(e.target.value); }} error={errors.fields.notes} />
+        </Stack>
+      </Card>
+      <Row>
+        <Button type="submit" variant="primary" pending={pending} pendingLabel={t("saving")} disabled={repricing}>{t("save")}</Button>
+      </Row>
+    </Form>
+    {/* outside the form: the dialog has a form of its own */}
+    {canManageCustomers && quickAdd ? <CustomerQuickAdd companyId={companyId} open onClose={() => setQuickAdd(false)} onAdded={customerAdded} /> : null}
+    </>
+  );
+}

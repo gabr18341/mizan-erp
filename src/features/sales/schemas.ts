@@ -99,9 +99,17 @@ export const receiptSchema = z.object({
   notes: z.string().trim().max(400).optional(),
 });
 
+export const attachmentOpenSchema = z.object({
+  companyId: z.uuid(),
+  ref: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("payment"), documentId: z.uuid(), lineNo: z.number().int().min(1).max(10) }),
+    z.object({ kind: z.literal("receipt"), voucherId: z.uuid() }),
+  ]),
+});
+
 export const shareSchema = z.object({
   companyId: z.uuid(),
-  docType: z.enum(["sales_invoice", "sales_return", "customer_receipt"]),
+  docType: z.enum(["sales_invoice", "sales_return", "customer_receipt", "sales_quote"]),
   docId: z.uuid(),
 });
 
@@ -163,3 +171,25 @@ export const customerOpeningSchema = z.object({
 export const customerOpeningUndoSchema = z.object({ companyId: z.uuid(), openingId: z.uuid(), reason: z.string().trim().min(1).max(400) });
 
 export const customerDebtsSchema = z.object({ companyId: z.uuid(), customerId: z.uuid() });
+
+// ---------------------------------------------------------------- quotes (Task 9)
+/** The quote form (sales_quote_save): up to 200 lines (the RPC's limit), the price as typed (>= 0, at most 4 decimals: numeric(20,4)). */
+export const quoteSchema = z.object({
+  companyId: z.uuid(),
+  requestId: z.uuid(),
+  id: z.uuid().optional(),
+  branchId: z.uuid(),
+  customerId: z.uuid().optional(),
+  currency: z.enum(["SDG", "USD"]).optional(),
+  quoteDate: date.optional(),
+  validUntil: z.union([date, z.literal("")]).optional(),
+  priceListId: z.uuid().optional(),
+  discount: decimalText(2, true).optional(),
+  notes: z.string().trim().max(400).optional(),
+  lines: z.array(z.object({ itemId: z.uuid(), itemUnitId: z.uuid(), qty: decimalText(6), unitPrice: decimalText(4, true) })).min(1).max(200),
+});
+
+export const quoteStatusSchema = z.object({ companyId: z.uuid(), id: z.uuid(), status: z.enum(["sent", "accepted", "rejected"]) });
+export const quoteIdSchema = z.object({ companyId: z.uuid(), id: z.uuid() });
+/** «مدّد الصلاحية»: a new end date (the server refuses one before the quote's date: valid_until/before_quote_date). */
+export const quoteValiditySchema = z.object({ companyId: z.uuid(), id: z.uuid(), validUntil: date });

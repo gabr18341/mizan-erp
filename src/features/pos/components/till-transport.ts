@@ -10,3 +10,20 @@ export function tillSend(companyId: string, terminalId: string, action: SyncActi
   return (batch: SyncBatch, uploaderUserId?: string): Promise<ActionResult<SyncResponse>> =>
     action({ companyId, terminalId, batch, ...(uploaderUserId ? { uploaderUserId } : {}) });
 }
+
+type LogoAction = (companyId: string, path: string) => Promise<ActionResult<{ type: string; base64: string }>>;
+
+/**
+ * The till's logo download (T004 follow-ups Task 6): the action reads the object from company-logos with the member's session (no service
+ * role) and returns its bytes; this hands them to syncLogo as a Blob. A refusal or a network failure throws: syncLogo keeps the last logo.
+ */
+export function tillLogo(companyId: string, action: LogoAction) {
+  return async (path: string): Promise<Blob> => {
+    const r = await action(companyId, path);
+    if (!r.ok) throw new Error(r.code);
+    const bin = atob(r.data.base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: r.data.type });
+  };
+}
