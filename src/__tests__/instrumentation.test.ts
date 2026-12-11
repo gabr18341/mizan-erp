@@ -17,4 +17,15 @@ describe("onRequestError log line", () => {
     expect(o.companyId).toBeUndefined();
     expect(o.digest).toBeUndefined();
   });
+  it("never throws on a missing request, and never logs the string undefined for a digest", () => {
+    const o = JSON.parse(
+      errorLogLine({ digest: undefined }, undefined, { routePath: "/x", routeType: "render" }),
+    );
+    expect(o.digest).toBeUndefined();
+    expect(o.companyId).toBeUndefined();
+  });
+  it("does not take a document id past the first segment for the company", () => {
+    const o = JSON.parse(errorLogLine("x", { path: `/pos/${CO}` }, { routePath: "/pos/[terminalId]", routeType: "render" }));
+    expect(o.companyId).toBeUndefined();
+  });
 });
