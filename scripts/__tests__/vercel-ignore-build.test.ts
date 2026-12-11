@@ -13,7 +13,7 @@ const write = (f: string, c: string) => {
 };
 const commit = (msg: string) => { git("add", "-A"); git("commit", "-q", "-m", msg); return git("rev-parse", "HEAD"); };
 const run = (env: Record<string, string>) =>
-  spawnSync("bash", [script], { cwd: repo, env: { PATH: process.env.PATH ?? "", ...env }, encoding: "utf8" }).status;
+  spawnSync("bash", [script], { cwd: repo, env: { ...process.env, VERCEL_GIT_PREVIOUS_SHA: "", VERCEL_GIT_COMMIT_SHA: "", ...env }, encoding: "utf8" }).status;
 
 let base: string;
 beforeAll(() => {
