@@ -22,6 +22,9 @@ Cut points: parts are at most --limit characters (default 5500), cut at line end
 longer than the limit). A part never ends inside an update/delete statement whose WHERE has not been seen yet: the SQL
 tool's confirmation layer cancels such an insert as a "modification without a condition" (2026-12-04, parts 11 of
 migrations 07 and 09). The cut is moved to the previous allowed boundary instead.
+A part also never holds a statement-level revoke/grant together with insert/update/delete or a row lock (for update,
+for no key update, for share, for key share): the same layer cancelled such an insert (2027-01-13, part 2 of 20270113000003).
+The cut then goes at the line end just before the revoke/grant line.
 """
 import argparse
 import glob
@@ -35,7 +38,7 @@ KEEP_EXTRA = '«»—–…·×→←“”‘’≤≥≠•'
 ARABIC_FORMAT = {0x0600, 0x0601, 0x0602, 0x0603, 0x0604, 0x0605, 0x061C, 0x06DD, 0x0640}
 PLACEHOLDER = re.compile(r'@@MZU([0-9A-F]+)@@')
 # words that make a following update/delete a trigger event, a referential action, a lock clause or an upsert, not a statement
-NOT_A_STATEMENT = {'on', 'or', 'and', 'after', 'before', 'do', 'for', 'of', 'instead', 'when', 'grant', 'revoke'}
+NOT_A_STATEMENT = {'on', 'or', 'and', 'after', 'before', 'do', 'for', 'of', 'instead', 'when', 'grant', 'revoke', 'key'}
 
 
 def keep(ch):
@@ -59,8 +62,10 @@ def decode(enc):
     return PLACEHOLDER.sub(lambda m: chr(int(m.group(1), 16)), enc)
 
 
-def blocked_offsets(e):
-    """bytearray b of len(e)+1; b[i] == 1 when a cut before e[i] would leave an update/delete without its WHERE in the part."""
+def blocked_offsets(e, events=None):
+    """bytearray b of len(e)+1; b[i] == 1 when a cut before e[i] would leave an update/delete without its WHERE in the part.
+    When a list is passed as events, (offset, 'g'|'d') is appended for every statement-level revoke/grant ('g', offset of the
+    start of its line) and every insert/update/delete statement or row-locking clause ('d', offset of the word)."""
     n = len(e)
     b = bytearray(n + 1)
     stack = []      # paren depths at which an update/delete statement is waiting for its WHERE
@@ -74,6 +79,14 @@ def blocked_offsets(e):
         nonlocal word, prev
         if word:
             w = word.lower()
+            if events is not None:
+                ws = i - len(word)
+                if w in ('grant', 'revoke') and prev in ('', ';'):
+                    events.append((e.rfind('\n', 0, ws) + 1, 'g'))
+                elif w in ('insert', 'update', 'delete') and prev not in NOT_A_STATEMENT:
+                    events.append((ws, 'd'))
+                elif w in ('update', 'share') and prev in ('for', 'key'):
+                    events.append((ws, 'd'))
             if w in ('update', 'delete') and prev not in NOT_A_STATEMENT:
                 stack.append(depth)
             elif w == 'where' and stack and depth <= stack[-1]:
@@ -129,17 +142,39 @@ def blocked_offsets(e):
     return b
 
 
+def grant_dml_cap(events, s, end):
+    """Latest allowed end of a part starting at s and reaching at most end, so that it does not hold a statement-level
+    revoke/grant together with DML or a row lock (the SQL tool's confirmation layer cancelled such an insert, 2027-01-13,
+    part 2 of 20270113000003). None when [s, end) has no such mix. The cut goes before the line of the event that completes
+    the mix (before the revoke/grant line when it comes after the DML)."""
+    seen = set()
+    for off, kind in events:
+        if off < s:
+            continue
+        if off >= end:
+            break
+        seen.add(kind)
+        if len(seen) == 2:
+            if off <= s:
+                raise SystemExit('no allowed cut point: revoke/grant and DML in one line at offset %d' % s)
+            return off
+    return None
+
+
 def cut(e, limit):
     """Cut e into parts of at most limit characters. Returns (parts, moved) where moved counts cuts that the
     update/delete rule pushed back from the unconstrained greedy position."""
     n = len(e)
-    blk = blocked_offsets(e)
+    events = []
+    blk = blocked_offsets(e, events)
     parts, moved, s = [], 0, 0
     while s < n:
-        if n - s <= limit:
+        end = min(n, s + limit)
+        cap = grant_dml_cap(events, s, end)
+        if end == n and cap is None:
             parts.append(e[s:])
             break
-        hi = s + limit
+        hi = end if cap is None else cap
         best_free = None
         best_ok = None
         for pos in range(hi, s, -1):          # after a newline
@@ -168,11 +203,16 @@ def violations(parts):
     bad = []
     off = 0
     joined = ''.join(parts)
-    blk = blocked_offsets(joined)
-    for i, p in enumerate(parts[:-1], 1):
+    events = []
+    blk = blocked_offsets(joined, events)
+    start = 0
+    for i, p in enumerate(parts, 1):
         off += len(p)
-        if blk[off]:
+        if i < len(parts) and blk[off]:
             bad.append(i)
+        elif grant_dml_cap(events, start, off) is not None:
+            bad.append(i)
+        start = off
     return bad
 
 
@@ -295,6 +335,20 @@ def self_check():
     longl = 'select ' + ' '.join('c%d' % i for i in range(600)) + ';\n'
     pl, _ = cut(longl, 500)
     check(''.join(pl) == longl and all(len(p) <= 500 for p in pl), 'a line longer than the limit is cut after spaces')
+    # a part must not hold revoke/grant together with DML or a row lock (2027-01-13, part 2 of 20270113000003)
+    pre = ''.join('select %d;\n' % i for i in range(30))
+    mix = (pre + 'create function f() returns void as $$ begin\n  perform 1 from t where id = 1 for no key update;\n'
+           '  update public.branches set a = 1 where id = 2;\nend $$;\nrevoke all on function f() from public;\n'
+           'grant execute on function f() to authenticated;\n' + pre)
+    gi = mix.index('revoke')
+    check(bool(violations([mix[:gi + 10], mix[gi + 10:]])) and bool(violations([mix])), 'negative control: DML/lock and revoke in one part is flagged')
+    pm, _ = cut(mix, len(mix) - 40)
+    check(''.join(pm) == mix and not violations(pm) and all(len(p) <= len(mix) - 40 for p in pm), 'cut() separates DML/lock from revoke/grant')
+    check(any(p.startswith('revoke') for p in pm), 'cut lands at the line end just before the revoke line')
+    only = pre + 'revoke all on function f() from public;\ngrant execute on function f() to authenticated;\n' + pre
+    check(len(cut(only, len(only))[0]) == 1 and 'for key share' not in only, 'revoke/grant without DML is not split')
+    lock = pre + 'select 1 from t for share;\nselect 2 from t for key share;\ngrant select on t to x;\n'
+    check(len(cut(lock, len(lock))[0]) == 2, 'for share / for key share count as row locks')
     print('self-check: %d checks passed' % ok)
 
 
