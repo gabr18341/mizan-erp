@@ -52,7 +52,7 @@ erDiagram
         timestamptz trial_ends_at
         timestamptz subscription_ends_at
         int max_branches
-        jsonb settings "الوحدات المخفية، التقريب، الطباعة، allow_negative_stock (Task EN: غيابه = مسموح)"
+        jsonb settings "الوحدات المخفية، التقريب، الطباعة، allow_negative_stock (O37: الافتراضي غير مسموح؛ الشركة الجديدة تُكتب false)، max_discount_pct في settings الفرع، whatsapp_template وscale_barcode وreceipt"
     }
     branches {
         uuid id PK
@@ -91,7 +91,10 @@ erDiagram
         text role FK
         boolean all_branches
         text status "invited / active / suspended"
-        text pin_hash "bcrypt"
+        text pin_hash "bcrypt (رمز الاعتماد)"
+        text pos_pin_hash "رمز البيع المنفصل"
+        int pos_pin_failed_count
+        timestamptz pos_pin_locked_until
     }
     member_branches {
         uuid member_id PK,FK
@@ -157,12 +160,15 @@ erDiagram
         bigint next_value
     }
     share_links {
-        uuid id PK
+        uuid id PK "في مخطط private: private.share_links"
         uuid company_id FK
-        text token UK "32 بايت عشوائية"
-        text document_type
+        text token UK "32 بايت عشوائية (43 حرف base64url)"
+        text document_type "sales_invoice / sales_return / customer_receipt"
         uuid document_id
+        uuid created_by FK
         timestamptz revoked_at
+        uuid revoked_by FK
+        timestamptz expires_at
     }
     import_jobs {
         uuid id PK
@@ -300,11 +306,12 @@ erDiagram
         text reference "رقم عملية بنكك"
         text attachment_path
         uuid client_request_id "مفتاح إعادة المحاولة (فريد مع الشركة)"
+        text request_hash "md5 للحمولة (سند قبض العميل)"
     }
     voucher_allocations {
         uuid id PK
         uuid voucher_id FK
-        text document_type
+        text document_type "... / customer_debit (دين مسمّى؛ document_id = سطر قيد)"
         uuid document_id
         numeric amount
         numeric fx_diff_base "فرق العملة المحقق"
@@ -610,6 +617,13 @@ erDiagram
     pos_shifts ||--o{ pos_cash_movements : "حركات الدرج"
     pos_terminals ||--o{ sync_batches : "دفعات مزامنة"
     pos_terminals ||--o{ sync_issues : "مشاكل مزامنة"
+    sync_batches ||--o{ sync_issues : ""
+    pos_shifts ||--o{ pos_shift_refund_claims : "مردودات نقدية"
+    sales_returns ||--o{ pos_shift_refund_claims : ""
+    company_members ||--o{ sales_invoices : "الكاشير"
+    customers ||--o{ customer_openings : "رصيد افتتاحي"
+    customer_openings ||--|{ customer_opening_lines : "سطور بتواريخ استحقاق"
+    journal_entries ||--o| customer_openings : "قيد الافتتاح"
     branches ||--o{ pos_quick_buttons : ""
     item_units ||--o{ pos_quick_buttons : ""
 
@@ -624,8 +638,35 @@ erDiagram
         numeric credit_limit
         int payment_terms_days
         boolean all_branches
-        boolean is_cash_customer
+        boolean is_cash_customer "عميل نقدي واحد لكل شركة"
         boolean is_active
+    }
+    customer_openings {
+        uuid id PK
+        uuid company_id FK
+        uuid customer_id FK
+        uuid branch_id FK
+        text status "posted / undone (واحد حيّ لكل عميل)"
+        date entry_date
+        text currency "SDG / USD"
+        numeric amount "بعملة العميل"
+        numeric exchange_rate
+        numeric amount_base "سطر 3214 بالجنيه"
+        int line_count "1..200"
+        uuid journal_entry_id FK
+        uuid client_request_id "إلزامي، فريد لكل شركة"
+        text request_hash
+        timestamptz undone_at
+        uuid undone_by
+        text undone_reason
+        uuid undo_entry_id FK
+    }
+    customer_opening_lines {
+        uuid opening_id PK,FK
+        int line_no PK "= رقم سطر القيد"
+        numeric amount
+        date due_date "null = تاريخ الافتتاح + شروط العميل"
+        text reference
     }
     customer_branches {
         uuid customer_id PK,FK
@@ -651,7 +692,7 @@ erDiagram
         numeric list_price
     }
     sales_invoices {
-        uuid id PK "= client_uuid لفواتير الجهاز"
+        uuid id PK "= client_uuid الجهاز لفواتير نقطة البيع"
         uuid company_id FK
         uuid branch_id FK
         uuid warehouse_id FK
@@ -680,9 +721,9 @@ erDiagram
         uuid cogs_reversal_entry_id FK
         uuid terminal_id FK
         uuid shift_id FK
-        uuid client_uuid UK "منع التكرار"
+        uuid cashier_member_id FK
         timestamptz client_created_at
-        text share_token
+        uuid pos_shift_client_uuid "وردية الجهاز حتى تصل"
     }
     sales_invoice_lines {
         uuid id PK
@@ -734,47 +775,77 @@ erDiagram
         numeric line_total "net + tax_amount"
     }
     pos_shifts {
-        uuid id PK
+        uuid id PK "= client_uuid الجهاز"
         uuid branch_id FK
-        uuid terminal_id FK
+        uuid terminal_id FK "وردية مفتوحة واحدة لكل جهاز"
+        uuid cash_account_id FK "درج الفرع"
         uuid cashier_member_id FK
+        text status "open / closed"
         timestamptz opened_at
         timestamptz closed_at
+        uuid closed_by_member_id FK
         numeric opening_cash
         numeric expected_cash
+        numeric device_expected_cash
         numeric counted_cash
-        numeric difference
-        uuid client_uuid UK
+        numeric refund_cash "مردودات نقدية في النافذة"
+        numeric late_cash "مبيعات رُحّلت بعد الإغلاق"
+        uuid over_short_entry_id FK
     }
     pos_cash_movements {
-        uuid id PK
-        uuid shift_id FK
-        text type "in / out"
+        uuid id PK "= client_uuid الجهاز"
+        uuid terminal_id FK
+        uuid shift_id FK "null حتى تصل الوردية"
+        uuid shift_client_uuid
+        text kind "in / out"
         numeric amount
         text reason
-        uuid client_uuid UK
+        uuid member_id FK
+        uuid counter_account_id FK "حساب مصروف أو صندوق آخر"
+        uuid journal_entry_id FK
+        timestamptz client_created_at
+    }
+    pos_shift_refund_claims {
+        uuid payment_id PK,FK "document_payments"
+        uuid shift_id FK
+        uuid return_id FK
+        numeric amount
     }
     pos_quick_buttons {
         uuid id PK
-        uuid branch_id FK
+        uuid branch_id FK "null = كل الفروع"
+        uuid item_id FK
         uuid item_unit_id FK
-        int position
+        int position "0..999"
+        text label
     }
     sync_batches {
         uuid id PK
         uuid terminal_id FK
+        uuid member_id FK
         timestamptz received_at
-        int invoice_count
-        jsonb result
+        int documents
+        int posted
+        int duplicates
+        int rejected
     }
     sync_issues {
         uuid id PK
         uuid terminal_id FK
+        uuid batch_id FK
         uuid client_uuid
-        jsonb payload
-        text error_code
+        text doc_type "invoice / shift / cash_movement / shift_close"
+        text kind "rejected / review"
         text status "open / resolved / discarded"
-        uuid resolved_by
+        text error_code
+        jsonb error_detail
+        jsonb payload "آخر نسخة"
+        jsonb device_payload "ما أرسله الجهاز"
+        uuid uploader_member_id FK
+        uuid invoice_id FK
+        text resolution "retry / discard / attached / reviewed / superseded"
+        text resolution_note
+        uuid resolved_by_member_id FK
     }
 ```
 
