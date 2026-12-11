@@ -36,10 +36,13 @@ describe(".github/workflows/ci.yml", () => {
     expect(text).not.toMatch(/SUPABASE_ACCESS_TOKEN|service_role|SERVICE_ROLE|SECRET_KEY|uejknzetftaujpseeqew|VERCEL/);
   });
 
+  // `supabase start` runs through scripts/ci/supabase-start.sh (retry on a busy port, unused services off).
+  const START = /scripts\/ci\/supabase-start\.sh/;
+
   it("db job resets, bundles with --assume-applied and fails on 'not ok'", () => {
     const runs = wf.jobs.db.steps.map((s) => s.run ?? "").join("\n");
-    expect(runs).toMatch(/supabase start/);
-    expect(runs.indexOf("supabase db reset")).toBeGreaterThan(runs.indexOf("supabase start"));
+    expect(runs).toMatch(START);
+    expect(runs.search(/supabase db reset/)).toBeGreaterThan(runs.search(START));
     expect(runs).toMatch(/db-test-bundle\.mjs --assume-applied/);
     expect(runs).toMatch(/ON_ERROR_STOP=1/);
     expect(runs).toMatch(/check-pgtap-output\.mjs/);
@@ -49,8 +52,8 @@ describe(".github/workflows/ci.yml", () => {
     const runs = wf.jobs["db-upgrade"].steps.map((s) => s.run ?? "").join("\n");
     const at = (re: RegExp) => runs.search(re);
     expect(at(/20261215/)).toBeGreaterThanOrEqual(0);
-    expect(at(/supabase start/)).toBeGreaterThan(at(/mv "\$f"/));
-    expect(at(/seed-t001\.sql/)).toBeGreaterThan(at(/supabase start/));
+    expect(at(START)).toBeGreaterThan(at(/mv "\$f"/));
+    expect(at(/seed-t001\.sql/)).toBeGreaterThan(at(START));
     expect(at(/assert\.sql/)).toBeGreaterThan(at(/seed-t001\.sql/));
     expect(runs).toMatch(/20261215000008_acc_backfill_existing_companies\.sql/);
     expect(runs).toMatch(/BEGIN BACKFILL T003-1/);
