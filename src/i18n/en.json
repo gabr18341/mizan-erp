@@ -1343,9 +1343,16 @@
     "done": "Done",
     "noPlan": "—",
     "pins": "Clear a member's PINs",
-    "memberId": "Member ID",
-    "memberIdHint": "It comes with the support request, once the requester's identity is checked. The approval PIN and the POS PIN are cleared; the member then sets new ones from their settings.",
-    "pinsReason": "Reason (kept in the company's audit log)"
+    "pinsReason": "Reason (kept in the company's audit log)",
+    "memberQuery": "E-mail or phone number",
+    "memberQueryHint": "The full e-mail or the full phone the member registered, once the requester's identity is checked. Every search is kept in the company's audit log.",
+    "find": "Find",
+    "noMatch": "No member of this company has that e-mail or phone.",
+    "pickMember": "Choose the member",
+    "pinState": "Approval PIN: {pin} · POS PIN: {pos}",
+    "pinSet": "set",
+    "pinNone": "none",
+    "clear": "Clear the PINs"
   },
   "design": {
     "title": "Design system",
@@ -3339,6 +3346,7 @@
     "errors": {
       "EMPTY_CART": "The invoice is empty.",
       "SUBSCRIPTION_ENDED": "The subscription ended, so new invoices are stopped.",
+      "CLOCK_BEHIND": "The device clock is behind the last time it heard from the server, so selling stopped. Set the date and time in the device settings.",
       "PAYMENT_SUM": "The payment does not match the amount due, or the change is more than the cash received.",
       "PAYMENT_INVALID": "The payment method is not valid.",
       "RATE_MISSING": "No dollar rate is saved on this device.",

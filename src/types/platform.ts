@@ -51,6 +51,17 @@ export type TerminalRow = {
 /** maxTerminals / maxUsers: null = unlimited. */
 export type PlanRow = { code: string; name: string; maxBranches: number; maxTerminals: number | null; maxUsers: number | null };
 
+/** admin_member_find (fix round 1, I4): a member as support sees it to reset their PINs; nothing financial */
+export type AdminMemberMatch = {
+  member_id: string;
+  role: string;
+  status: string;
+  full_name: string | null;
+  email: string | null;
+  has_pin: boolean;
+  has_pos_pin: boolean;
+};
+
 export type AdminCompanyRow = {
   id: string;
   name: string;

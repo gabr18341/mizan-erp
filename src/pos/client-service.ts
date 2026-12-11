@@ -33,6 +33,8 @@ import type {
 export type PosErrorCode =
   | "EMPTY_CART"
   | "SUBSCRIPTION_ENDED"
+  /** the device clock is earlier than a server time the device already heard (by more than CLOCK_TOLERANCE_MS): set the date and time */
+  | "CLOCK_BEHIND"
   | "BLOCKED"
   | "BUSY"
   | "PAYMENT_SUM"
@@ -114,6 +116,13 @@ export type DiscountResult =
 export type ReviewFlag = "discount" | "credit" | "price";
 
 const GRACE_MS = 3 * 86_400_000; // selling stops 3 days after the subscription ends (PRD 01 §6)
+/**
+ * fix round 1 (I2): the device clock may run this far behind the latest server time the device holds (bootstrap / delta server_time,
+ * which lags the server clock by one minute, and the server_time of every upload answer) before the till refuses to sell (CLOCK_BEHIND).
+ * 30 minutes: an ordinary drift or a slow phone clock passes, a clock set back by hours or days (to date sales inside an ended
+ * subscription) does not.
+ */
+export const CLOCK_TOLERANCE_MS = 30 * 60_000;
 const DIGITS = /[٠-٩۰-۹]/g;
 const AMOUNT = /^[0-9]{1,12}(\.[0-9]{1,2})?$/;
 const QTY = /^[0-9]{1,14}(\.[0-9]{1,6})?$/;
@@ -319,6 +328,10 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     if (await getBlocked(db)) throw new PosError("BLOCKED");
     const ends = await getMeta<string | null>(db, "subscriptionEndsAt");
     if (ends && at.getTime() > new Date(ends).getTime() + GRACE_MS) throw new PosError("SUBSCRIPTION_ENDED");
+    // fix round 1 (I2): a clock set back never dates a sale before what the server already told the device
+    const [delta, upload] = await Promise.all([getMeta<string>(db, "lastDeltaAt"), getMeta<string>(db, "lastServerAt")]);
+    const heard = Math.max(delta ? Date.parse(delta) + 60_000 : -Infinity, upload ? Date.parse(upload) : -Infinity);
+    if (Number.isFinite(heard) && at.getTime() < heard - CLOCK_TOLERANCE_MS) throw new PosError("CLOCK_BEHIND");
   }
 
   function normalize(c: Partial<Cart>): Cart {

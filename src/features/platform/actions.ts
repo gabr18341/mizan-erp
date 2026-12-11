@@ -7,7 +7,7 @@ import { RECOVERY_COOKIE, RECOVERY_COOKIE_PATH } from "@/lib/actions/auth-recove
 import { fail, validationFailed } from "@/lib/actions/result";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
-import type { TerminalRow } from "@/types/platform";
+import type { AdminMemberMatch, TerminalRow } from "@/types/platform";
 import { platformService } from "./service";
 import {
   acceptInviteSchema,
@@ -15,6 +15,7 @@ import {
   adminExtendSchema,
   adminSuspendSchema,
   adminClearPinsSchema,
+  adminFindMemberSchema,
   approveTerminalSchema,
   createCompanySchema,
   findTerminalSchema,
@@ -123,6 +124,10 @@ export async function adminSuspendAction(input: z.input<typeof adminSuspendSchem
 
 export async function adminClearPinsAction(input: z.input<typeof adminClearPinsSchema>) {
   return run(adminClearPinsSchema, input, platformService.adminClearPins);
+}
+
+export async function adminFindMemberAction(input: z.input<typeof adminFindMemberSchema>): Promise<ActionResult<AdminMemberMatch[]>> {
+  return (await run(adminFindMemberSchema, input, platformService.adminFindMember)) as ActionResult<AdminMemberMatch[]>;
 }
 
 export async function revokeTerminalAction(input: z.input<typeof revokeTerminalSchema>) {

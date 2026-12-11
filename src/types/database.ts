@@ -2743,6 +2743,9 @@ isOneToOne: false
 "admin_member_clear_pins":
 { Args: { "p_company_id": string,"p_member_id": string,"p_reason": string }; Returns: Json
                            },
+"admin_member_find":
+{ Args: { "p_company_id": string,"p_query": string }; Returns: Json
+                           },
 "admin_subscription_activate":
 { Args: { "p_company_id": string,"p_months": number,"p_payment_note": string,"p_plan_code": string }; Returns: Json
                            },

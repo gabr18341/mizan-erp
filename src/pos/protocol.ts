@@ -46,9 +46,20 @@ export type SyncResult = {
 };
 /**
  * read_only (20270120000001, T005 task 2): the company's write window has ended. The documents made inside it were taken; a document
- * dated after it is answered HELD (isHeld) and stays in the device queue.
+ * dated after it is HELD (listed in `held`) and stays in the device queue.
  */
-export type SyncResponse = { results: SyncResult[]; server_time: string; read_only?: boolean; window_ends_at?: string; accepted_until?: string };
+export type SyncResponse = {
+  results: SyncResult[];
+  server_time: string;
+  read_only?: boolean;
+  /**
+   * fix round 1 (I1): the held documents are listed here and NOT in results, so a till older than this protocol finds no result for them
+   * and keeps them in place (its NO_RESULT stop) instead of marking them rejected; each has the shape of a result (isHeld is true)
+   */
+  held?: SyncResult[];
+  window_ends_at?: string;
+  accepted_until?: string;
+};
 
 /**
  * A document the server did NOT take because it is dated after the company's write window (pos_sync after expiry, T005 task 2): no issue

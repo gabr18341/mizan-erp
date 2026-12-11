@@ -2,7 +2,7 @@ import "server-only";
 import type { Json } from "@/types/database";
 import type { OtpType } from "@/lib/actions/auth-confirm";
 import type { ActionResult } from "@/lib/actions/result";
-import type { ShellData, TerminalRow } from "@/types/platform";
+import type { AdminMemberMatch, ShellData, TerminalRow } from "@/types/platform";
 import { ok } from "@/lib/actions/result";
 import { platformRepo } from "./repository";
 import type { PlatformRepo } from "./repository";
@@ -12,6 +12,7 @@ import type {
   AdminExtendInput,
   AdminSuspendInput,
   AdminClearPinsInput,
+  AdminFindMemberInput,
   ApproveTerminalInput,
   CreateCompanyInput,
   InviteMemberInput,
@@ -103,6 +104,10 @@ export function makePlatformService(repo: PlatformRepo) {
       repo.adminSubscriptionExtend(i.companyId, i.months, i.paymentNote ?? ""),
     adminSuspend: (i: AdminSuspendInput): Res => repo.adminCompanySuspend(i.companyId, i.reason),
     adminClearPins: (i: AdminClearPinsInput): Res => repo.adminMemberClearPins(i.companyId, i.memberId, i.reason),
+    adminFindMember: async (i: AdminFindMemberInput): Promise<ActionResult<AdminMemberMatch[]>> => {
+      const r = await repo.adminMemberFind(i.companyId, i.query);
+      return r.ok ? ok(((r.data as { members?: AdminMemberMatch[] } | null)?.members) ?? []) : r;
+    },
 
     createCompany: (i: CreateCompanyInput): Res =>
       repo.onboardingCreateCompany({

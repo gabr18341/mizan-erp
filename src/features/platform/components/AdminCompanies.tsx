@@ -10,8 +10,8 @@ import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
-import type { AdminCompanyRow, PlanRow } from "@/types/platform";
-import { adminActivateAction, adminClearPinsAction, adminExtendAction, adminSuspendAction } from "../actions";
+import type { AdminCompanyRow, AdminMemberMatch, PlanRow } from "@/types/platform";
+import { adminActivateAction, adminClearPinsAction, adminExtendAction, adminFindMemberAction, adminSuspendAction } from "../actions";
 
 type Kind = "activate" | "extend" | "suspend" | "pins";
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
@@ -25,10 +25,9 @@ export function AdminCompanies({ companies, plans }: { companies: AdminCompanyRo
   const activate = useActionForm(adminActivateAction);
   const extend = useActionForm(adminExtendAction);
   const suspend = useActionForm(adminSuspendAction);
-  const pins = useActionForm(adminClearPinsAction);
   const [open, setOpen] = useState<{ id: string; kind: Kind } | null>(null);
   const [done, setDone] = useState(false);
-  const active = open?.kind === "activate" ? activate : open?.kind === "extend" ? extend : open?.kind === "pins" ? pins : suspend;
+  const active = open?.kind === "activate" ? activate : open?.kind === "extend" ? extend : suspend;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -42,9 +41,7 @@ export function AdminCompanies({ companies, plans }: { companies: AdminCompanyRo
         ? await activate.submit({ companyId: open.id, planCode: String(data.get("planCode")), months, paymentNote })
         : open.kind === "extend"
           ? await extend.submit({ companyId: open.id, months, paymentNote })
-          : open.kind === "pins"
-            ? await pins.submit({ companyId: open.id, memberId: String(data.get("memberId") ?? "").trim(), reason: String(data.get("reason") ?? "").trim() })
-            : await suspend.submit({ companyId: open.id, reason: String(data.get("reason")) });
+          : await suspend.submit({ companyId: open.id, reason: String(data.get("reason")) });
     if (res?.ok) {
       setDone(true);
       setOpen(null);
@@ -102,7 +99,9 @@ export function AdminCompanies({ companies, plans }: { companies: AdminCompanyRo
         )}
       </Card>
 
-      {open ? (
+      {open?.kind === "pins" ? (
+        <ClearPins key={open.id} companyId={open.id} onCancel={() => setOpen(null)} onDone={() => { setDone(true); setOpen(null); }} />
+      ) : open ? (
         <Card>
           <form key={`${open.id}-${open.kind}`} onSubmit={onSubmit} className="mz-stack">
             <h2 className="mz-h-feature">{t(open.kind)}</h2>
@@ -116,12 +115,7 @@ export function AdminCompanies({ companies, plans }: { companies: AdminCompanyRo
                 ))}
               </Field>
             ) : null}
-            {open.kind === "pins" ? (
-              <>
-                <Field label={t("memberId")} name="memberId" dir="ltr" required hint={t("memberIdHint")} error={active.fields.memberId} />
-                <Field label={t("pinsReason")} as="textarea" name="reason" maxLength={400} required error={active.fields.reason} />
-              </>
-            ) : open.kind !== "suspend" ? (
+            {open.kind !== "suspend" ? (
               <>
                 <Field label={t("months")} name="months" type="number" min={1} max={36} defaultValue={1} dir="ltr" required error={active.fields.months} />
                 <Field label={t("paymentNote")} as="textarea" name="paymentNote" maxLength={500} error={active.fields.paymentNote} />
@@ -139,5 +133,79 @@ export function AdminCompanies({ companies, plans }: { companies: AdminCompanyRo
         </Card>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * fix round 1 (I4): support clears a member's approval and POS PINs (the sole owner who forgot them). The member is found by ONE exact e-mail
+ * or phone (admin_member_find: platform admins only, an audited read; no page shows member ids), picked from the matches, and cleared with a
+ * reason kept in the company's audit log (admin_member_clear_pins).
+ */
+function ClearPins({ companyId, onCancel, onDone }: { companyId: string; onCancel: () => void; onDone: () => void }) {
+  const t = useTranslations("admin");
+  const roles = useTranslations("roles");
+  const c = useTranslations("common");
+  const find = useActionForm(adminFindMemberAction);
+  const clear = useActionForm(adminClearPinsAction);
+  const [matches, setMatches] = useState<AdminMemberMatch[] | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+
+  async function onFind(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const query = String(new FormData(e.currentTarget).get("query") ?? "").trim();
+    setMatches(null);
+    setPicked(null);
+    const res = await find.submit({ companyId, query });
+    if (res?.ok) {
+      setMatches(res.data);
+      if (res.data.length === 1) setPicked(res.data[0].member_id);
+    }
+  }
+
+  async function onClear(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!picked) return;
+    const reason = String(new FormData(e.currentTarget).get("reason") ?? "").trim();
+    const res = await clear.submit({ companyId, memberId: picked, reason });
+    if (res?.ok) onDone();
+  }
+
+  const state = (on: boolean) => (on ? t("pinSet") : t("pinNone"));
+  return (
+    <Card>
+      <div className="mz-stack">
+        <h2 className="mz-h-feature">{t("pins")}</h2>
+        <form onSubmit={onFind} className="mz-stack">
+          {find.error ? <Banner tone="error">{find.error}</Banner> : null}
+          <Field label={t("memberQuery")} name="query" dir="ltr" required maxLength={254} hint={t("memberQueryHint")} error={find.fields.query} />
+          <div className="mz-row">
+            <Button type="submit" disabled={find.pending}>{t("find")}</Button>
+            <Button onClick={onCancel}>{c("cancel")}</Button>
+          </div>
+        </form>
+        {matches && matches.length === 0 ? <p className="mz-body">{t("noMatch")}</p> : null}
+        {matches && matches.length > 0 ? (
+          <form onSubmit={onClear} className="mz-stack">
+            {clear.error ? <Banner tone="error">{clear.error}</Banner> : null}
+            <fieldset className="mz-stack">
+              <legend className="mz-body">{t("pickMember")}</legend>
+              {matches.map((m) => (
+                <label key={m.member_id} className="mz-row">
+                  <input type="radio" name="member" value={m.member_id} checked={picked === m.member_id} onChange={() => setPicked(m.member_id)} />
+                  <span className="mz-body">
+                    {`${m.full_name ?? "—"} · ${m.email ?? "—"} · ${roles.has(m.role) ? roles(m.role) : m.role} · `}
+                    {t("pinState", { pin: state(m.has_pin), pos: state(m.has_pos_pin) })}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <Field label={t("pinsReason")} as="textarea" name="reason" maxLength={400} required error={clear.fields.reason} />
+            <div className="mz-row">
+              <Button variant="danger" type="submit" disabled={!picked || clear.pending}>{t("clear")}</Button>
+            </div>
+          </form>
+        ) : null}
+      </div>
+    </Card>
   );
 }

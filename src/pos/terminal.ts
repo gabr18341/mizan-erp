@@ -17,6 +17,7 @@ import {
   openPosDb,
   purgeSynced,
   reconcileOpenShift,
+  releaseHeldRejects,
   saveBootstrap,
   saveDelta,
   setBlocked,
@@ -390,18 +391,21 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       } else if (out.stale) {
         set({ updateReady: true });
       }
-      // T005 task 2: SUBSCRIPTION_READ_ONLY answered per document (the earlier sales went up, the later ones are held) is a partial block
-      if (out.stopped && BLOCK_CODES.has(out.stopped)) await block(out.stopped, out.stopped === "SUBSCRIPTION_READ_ONLY" && (out.readOnlyHeld ?? 0) > 0);
+      // T005 task 2: SUBSCRIPTION_READ_ONLY answered per document (the earlier sales went up, the later ones are held) is a partial block;
+      // so is an upload the server took whole while saying read_only (fix round 1, m1): it never lifts the block
+      if (out.stopped && BLOCK_CODES.has(out.stopped)) await block(out.stopped, out.stopped === "SUBSCRIPTION_READ_ONLY" && !!out.readOnly);
       else if (raised) {
         // nothing lifts it in this run
-      } else if (out.contacted) await unblock("write");
+      } else if (out.readOnly) await block("SUBSCRIPTION_READ_ONLY", true);
+      else if (out.contacted) await unblock("write");
       else if (status.blocked && !out.busy && !out.offline && !out.stale && !out.stuck && !out.stopped) {
         // blocked with nothing to upload: an empty request asks the server whether the condition is gone (a positive answer only)
         try {
           const who = await uploader();
           const r = await (who ? send({ docs: [] }, who.userId) : send({ docs: [] }));
           if (r.ok) await unblock("write");
-          else if (BLOCK_CODES.has(r.code)) await block(r.code);
+          // the empty probe is refused whole after the window: a partial block stays partial (the earlier sales did go up)
+          else if (BLOCK_CODES.has(r.code)) await block(r.code, r.code === "SUBSCRIPTION_READ_ONLY" && !!status.readOnlyPartial);
         } catch {
           // offline or the server is away: stay blocked
         }
@@ -468,6 +472,8 @@ export function createTerminal({ companyId, terminalId, send, win = window, fetc
       const claim = await claimTerminal(db, terminalId);
       if (!claim.ok) return set({ phase: "failed", error: "TERMINAL_SWITCH_PENDING", switchRefused: { terminal: claim.owner, unsent: claim.unsent } });
       owned = true;
+      // fix round 1 (I1): documents a first-T005 till marked rejected for SUBSCRIPTION_READ_ONLY (held, never an issue) go back in the queue
+      await releaseHeldRejects(db);
       if (claim.reset) {
         ownerChannel?.postMessage({ terminalId });
         set({ switched: { from: claim.from, heldCleared: claim.heldCleared, shiftOpen: claim.shiftOpen } });

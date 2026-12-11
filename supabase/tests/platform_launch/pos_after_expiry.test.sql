@@ -1,12 +1,23 @@
 -- T005 Task 2 (migration 20270120000001, decisions A and B): offline sales uploaded after the write window, and the support PIN reset.
 -- Helpers: pos/sync.test.sql (tests.pos_*), sales/invoices.test.sql (tests.sinv_new), inventory (tests.tr_k, tests.inv_err).
 
--- the company is read-only: its write window W ended p_ago ago (subscription end + 3 days = now() - p_ago)
-create or replace function tests.plg_expire(r jsonb, p_ago interval)
+-- the company is read-only: its write window W ended p_ago ago (subscription end + 3 days = now() - p_ago). The till T1 last uploaded
+-- p_contact before W (an honest till uploads after every sale while it is online: the reference of the clock bound, fix round 1 I2)
+create or replace function tests.plg_expire(r jsonb, p_ago interval, p_contact interval default interval '2 hours')
 returns void language plpgsql as $$
 begin
   perform tests.as_postgres();
   update public.companies set status = 'read_only', subscription_ends_at = now() - interval '3 days' - p_ago where id = tests.tr_k(r, 'company');
+  perform tests.plg_contact(r, now() - p_ago - p_contact);
+end $$;
+
+-- an earlier upload of T1 (a sync_batches row) received at p_at
+create or replace function tests.plg_contact(r jsonb, p_at timestamptz)
+returns void language plpgsql as $$
+begin
+  perform tests.as_postgres();
+  insert into public.sync_batches (company_id, branch_id, terminal_id, member_id, documents, received_at)
+  values (tests.tr_k(r, 'company'), tests.tr_k(r, 'main'), tests.tr_k(r, 't1'), tests.tr_k(r, 'cash_m'), 0, p_at);
 end $$;
 
 -- a device sale of one service line made p_ago ago
@@ -51,37 +62,45 @@ begin
   i_new := tests.plg_sale(r, 2, interval '1 hour');
   -- the later sale first: each document is judged on its own
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i_new, 'invoice', i_old));
-  return next is(tests.pos_st(o), 'rejected posted', 'the sale after the window is refused, the older one in the same batch posts');
-  return next is(o -> 'results' -> 0 ->> 'error_code', 'SUBSCRIPTION_READ_ONLY', 'the refusal is SUBSCRIPTION_READ_ONLY for that document');
-  return next is(o -> 'results' -> 0 -> 'error_detail' ->> 'retryable', 'true', '... retryable (it stays in the device queue)');
-  return next ok(not (o -> 'results' -> 0 ? 'issue_id'), '... with no issue');
+  return next is(tests.pos_st(o), 'posted', 'the sale after the window is refused, the older one in the same batch posts');
+  return next is(o -> 'results' -> 0 ->> 'seq', '2', '... (the posted one is the older sale)');
+  -- fix round 1 (I1): the held document is NOT in `results` (an older till keeps it in place as unanswered) but in `held`
+  return next is(jsonb_array_length(o -> 'held'), 1, 'the held sale is listed in `held`, not in `results`');
+  return next is((o -> 'held' -> 0 ->> 'seq') || ':' || (o -> 'held' -> 0 ->> 'client_uuid') || ':' || (o -> 'held' -> 0 ->> 'error_code'),
+                 '1:' || (i_new ->> 'client_uuid') || ':SUBSCRIPTION_READ_ONLY', 'the refusal is SUBSCRIPTION_READ_ONLY for that document');
+  return next is(o -> 'held' -> 0 -> 'error_detail' ->> 'retryable', 'true', '... retryable (it stays in the device queue)');
+  return next ok(not (o -> 'held' -> 0 ? 'issue_id'), '... with no issue');
   perform tests.as_postgres();
   return next is((select count(*)::int from public.sync_issues where company_id = c), 0, 'no sync_issue is opened for the held sale');
   return next is((select count(*)::int from public.sales_invoices where id = (i_new ->> 'client_uuid')::uuid), 0, 'the held sale is not on the server');
   -- the same batch again (a lost reply): the posted one is a duplicate, the held one is still held
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i_new, 'invoice', i_old));
-  return next is(tests.pos_st(o), 'rejected duplicate', 'sent again: still held, and the posted one is a duplicate');
-  -- a device clock set back: the server last saw the device 10 hours ago, so nothing dated more than 3 days after that is taken... and the
-  -- window bound is the tighter one here; a sale "made" before W but more than 3 days after the last contact is held
+  return next is(tests.pos_st(o) || ' / held ' || (o -> 'held' -> 0 ->> 'seq'), 'duplicate / held 1', 'sent again: still held, and the posted one is a duplicate');
+  -- fix round 1 (I2): a device clock set back. The till's last upload at or before W was 4 days before W, so a sale "made" before W but
+  -- more than 3 days after that upload is held, even though a delta just refreshed last_seen_at to now (a read, allowed when read-only)
   perform tests.as_postgres();
-  update public.pos_terminals set last_seen_at = now() - interval '4 days' where id = tests.tr_k(r, 't1');
+  delete from public.sync_batches where terminal_id = tests.tr_k(r, 't1') and received_at <= now() - interval '2 hours';
+  perform tests.plg_contact(r, now() - interval '2 hours' - interval '4 days');
+  update public.pos_terminals set last_seen_at = clock_timestamp() where id = tests.tr_k(r, 't1');
   i3 := tests.plg_sale(r, 3, interval '3 hours');
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i3));
-  return next is(tests.pos_st(o) || ':' || (o -> 'results' -> 0 ->> 'error_code'), 'rejected:SUBSCRIPTION_READ_ONLY',
-                 'a sale dated more than 3 days after the server last saw the device is held, even inside the window');
+  return next is(jsonb_array_length(o -> 'results') || ':' || (o -> 'held' -> 0 ->> 'error_code'), '0:SUBSCRIPTION_READ_ONLY',
+                 'a sale dated more than 3 days after the till''s last upload before W is held, even with last_seen_at = now');
+  return next ok((o ->> 'accepted_until')::timestamptz < now() - interval '2 hours' - interval '23 hours',
+                 '... the accepted limit is that upload + 3 days, not the window end');
   -- renewed: the held sales upload
   perform tests.as_postgres();
   update public.companies set status = 'active', subscription_ends_at = now() + interval '30 days' where id = c;
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i_new, 'invoice', i3));
   return next is(tests.pos_st(o), 'posted posted', 'after a renewal the held sales post');
-  return next ok(not (o ? 'read_only'), '... and the answer no longer says read_only');
+  return next ok(not (o ? 'read_only') and not (o ? 'held'), '... and the answer no longer says read_only');
 end $$;
 
 -- ------------------------------------------------------------------ plg_03 more than 30 days after the window: refused whole
 create or replace function tests.test_plg_03_after_30_days_refused()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.pos_new('plg03@x.test'); c uuid := tests.tr_k(r, 'company'); i1 jsonb; e jsonb;
+  r jsonb := tests.pos_new('plg03@x.test'); c uuid := tests.tr_k(r, 'company'); i1 jsonb; e jsonb; o jsonb;
 begin
   perform tests.plg_expire(r, interval '31 days');
   i1 := tests.plg_sale(r, 1, interval '32 days');
@@ -94,6 +113,15 @@ begin
   i1 := tests.plg_sale(r, 2, interval '3 hours');
   e := tests.pos_serr(r, 'cash_u', 't1', tests.pos_seq('invoice', i1));
   return next is(e ->> 'code', 'SUBSCRIPTION_READ_ONLY', 'a suspended company: refused whole');
+  -- fix round 1 (m2): read_only with a subscription end set in the future by hand: W is capped at now, so a future-dated sale is held
+  perform tests.as_postgres();
+  update public.companies set status = 'read_only', subscription_ends_at = now() + interval '10 days' where id = c;
+  perform tests.plg_contact(r, now() - interval '1 hour');
+  i1 := tests.plg_sale(r, 3, interval '-1 hour');
+  o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i1));
+  return next is(jsonb_array_length(o -> 'results') || ':' || (o -> 'held' -> 0 ->> 'error_code'), '0:SUBSCRIPTION_READ_ONLY',
+                 'read_only with a future subscription end: a sale dated after now is held (W is capped at now)');
+  return next ok((o ->> 'window_ends_at')::timestamptz <= now(), '... and the window end reported is now at the latest');
 end $$;
 
 -- ------------------------------------------------------------------ plg_04 a new shift after the window: refused; the empty probe stays refused
@@ -105,7 +133,8 @@ begin
   perform tests.plg_expire(r, interval '2 hours');
   s := jsonb_build_object('client_uuid', gen_random_uuid(), 'cashier_member_id', r ->> 'cash_m', 'opened_at', now() - interval '1 hour', 'opening_cash', 0);
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('shift', s));
-  return next is(tests.pos_st(o) || ':' || (o -> 'results' -> 0 ->> 'error_code'), 'rejected:SUBSCRIPTION_READ_ONLY', 'a shift opened after the window is refused');
+  return next is(jsonb_array_length(o -> 'results') || ':' || (o -> 'held' -> 0 ->> 'kind') || ':' || (o -> 'held' -> 0 ->> 'error_code'),
+                 '0:shift:SUBSCRIPTION_READ_ONLY', 'a shift opened after the window is refused');
   perform tests.as_postgres();
   return next is((select count(*)::int from public.pos_shifts where company_id = c), 0, '... no shift is opened');
   e := tests.pos_serr(r, 'cash_u', 't1', '{"docs":[]}'::jsonb);
@@ -165,4 +194,35 @@ begin
                  '... with the trimmed reason');
   return next is((select user_id from audit.log where company_id = c and action = 'support_pin_clear'), a, '... and the platform admin as its user');
   return next ok(not exists (select 1 from audit.log where company_id = c and new_data::text ~ '\$2[aby]\$'), 'no PIN hash in the audit log');
+end $$;
+
+-- ------------------------------------------------------------------ plg_07 admin_member_find (fix round 1, I4): exact e-mail or phone, platform admins, audited
+create or replace function tests.test_plg_07_member_lookup()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('plg07@x.test'); c uuid := tests.tr_k(r, 'company'); m uuid := tests.tr_k(r, 'owner_m'); a uuid; o jsonb; e jsonb;
+begin
+  perform tests.as_postgres();
+  update public.profiles set phone = '+249 912 345 678' where user_id = tests.tr_k(r, 'user');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  e := tests.inv_err(format($q$select public.admin_member_find(%L, 'plg07@x.test')$q$, c));
+  return next is(e ->> 'code', 'INSUFFICIENT_PERMISSION', 'the company owner is not a platform admin: INSUFFICIENT_PERMISSION');
+  perform tests.as_postgres();
+  a := tests.create_user('admin.plg07@x.test');
+  insert into public.platform_admins (user_id) values (a);
+  perform tests.as_user(a);
+  o := public.admin_member_find(c, '  PLG07@X.TEST ');
+  return next is(o, jsonb_build_object('members', jsonb_build_array(jsonb_build_object('member_id', m, 'role', 'owner', 'status', 'active',
+                   'full_name', 'plg07', 'email', 'plg07@x.test', 'has_pin', true, 'has_pos_pin', false))),
+                 'a platform admin finds the owner by the exact e-mail (any case): id, role, PIN state, nothing financial');
+  return next is(public.admin_member_find(c, '٢٤٩٩١٢٣٤٥٦٧٨') -> 'members' -> 0 ->> 'member_id', m::text, '... and by the phone''s digits (Arabic-Indic too)');
+  return next is(jsonb_array_length(public.admin_member_find(c, 'nobody@x.test') -> 'members'), 0, 'an unknown e-mail: no member');
+  e := tests.inv_err(format($q$select public.admin_member_find(%L, 'plg07')$q$, c));
+  return next is(e -> 'detail' -> 'errors' -> 0 ->> 'code', 'invalid', 'a partial query is refused (no listing of a company''s members)');
+  e := tests.inv_err(format($q$select public.admin_member_find(%L, 'plg07@x.test')$q$, gen_random_uuid()));
+  return next is(e ->> 'code', 'NOT_FOUND', 'an unknown company: NOT_FOUND');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from audit.log where company_id = c and action = 'support_member_lookup'), 3, 'each lookup is one audited read');
+  return next is((select string_agg(new_data ->> 'query_kind', ',' order by id) from audit.log where company_id = c and action = 'support_member_lookup'),
+                 'email,phone,email', '... naming what was searched');
 end $$;

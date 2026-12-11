@@ -33,7 +33,7 @@ end $$;
 create or replace function tests.test_imc_01_row_errors()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.sinv_new('imc01@x.test'); v jsonb;
+  r jsonb := tests.sinv_new('imc01@x.test'); v jsonb; x jsonb;
 begin
   v := tests.imc_v(r, 'user', jsonb_build_array(
          jsonb_build_object('name', 'عميل صحيح', 'phone', '٠٩١٢٣٤٥٦٧٨'),
@@ -51,6 +51,11 @@ begin
   return next is(v ->> 'valid', 'true', 'a clean file is valid');
   return next is(v -> 'preview' -> 0 ->> 'phone', '0912345678', 'Arabic-Indic digits are read as ASCII');
   return next is(v -> 'preview' -> 0 -> 'branch_ids' ->> 0, r ->> 'b', 'a branch is found by its code');
+  -- fix round 1 (I3): at most 500 rows may carry an opening (each posts an entry)
+  x := tests.inv_err(format($q$select public.import_customers_validate(%L, %L::jsonb)$q$, tests.tr_k(r, 'company'),
+         (select jsonb_agg(jsonb_build_object('name', 'ع' || g, 'opening_balance', 10)) from generate_series(1, 501) g)));
+  return next is((x -> 'detail' -> 'errors' -> 0 ->> 'code') || ':' || (x -> 'detail' -> 'errors' -> 0 ->> 'max'), 'too_many_openings:500',
+                 '501 rows with an opening: too_many_openings, max 500');
 end $$;
 
 -- ------------------------------------------------------------------ imc_02 apply is atomic
@@ -149,6 +154,13 @@ begin
   v := tests.imc_v(r, 'user', jsonb_build_array(jsonb_build_object('name', 'تكرار', 'phone', '0911111111'), jsonb_build_object('name', 'تكرار', 'phone', '0911111111')));
   return next is((v -> 'errors' -> 0 ->> 'row') || ':' || (v -> 'errors' -> 0 ->> 'code') || ':' || (v -> 'errors' -> 0 ->> 'value'), '2:duplicate_row:1',
                  'the same name and phone twice in the file: the later row names the first');
+  -- fix round 1 (m6): the phone is compared by its digits, as customer_upsert stores it as typed
+  v := tests.imc_v(r, 'user', jsonb_build_array(jsonb_build_object('name', 'تكرار', 'phone', '0911 111 111'), jsonb_build_object('name', 'تكرار', 'phone', '0911-111-111')));
+  return next is((v -> 'errors' -> 0 ->> 'row') || ':' || (v -> 'errors' -> 0 ->> 'code'), '2:duplicate_row', '... also when the phone is spaced or dashed differently');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.customer_upsert(c, '{"name":"قائم","phone":"0922 222 222"}'::jsonb);
+  v := tests.imc_v(r, 'user', jsonb_build_array(jsonb_build_object('name', ' قائم ', 'phone', '٠٩٢٢٢٢٢٢٢٢')));
+  return next is(v -> 'errors' -> 0 ->> 'code', 'duplicate', 'an existing customer with the same name and phone digits: duplicate');
   perform tests.imc_apply(r, 'user', jsonb_build_array(jsonb_build_object('name', 'عميل')));
   perform tests.as_user(tests.tr_k(r, 'km_u'));
   set local role authenticated;

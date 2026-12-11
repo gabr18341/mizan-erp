@@ -61,6 +61,11 @@ export type SyncSummary = {
    * stay pending in the queue, the run stops with stopped = SUBSCRIPTION_READ_ONLY, and what the server took is applied (partial).
    */
   readOnlyHeld?: number;
+  /**
+   * fix round 1 (m1): the server said the company is read-only (pos_sync after the write window) even if it took every document of the
+   * run: the till stays in the partial block (no new sale) instead of being unblocked by the accepted upload
+   */
+  readOnly?: boolean;
   /** a supervisor's upload of other members' documents (run({ allowForeign })): how many the server answered (refused: on the board) */
   foreignSent?: number;
   /**
@@ -100,6 +105,15 @@ type Sent =
 const isTimeout = (r: { code: string; detail?: unknown }) =>
   r.code === "UNKNOWN" && (r.detail as { reason?: unknown } | undefined)?.reason === TIMEOUT_DETAIL.reason;
 
+
+/**
+ * The rows the server answered (results) and the rows it HELD (fix round 1, I1: the top-level `held` list; a held answer inside results is
+ * read the same way, for safety). A held row is never applied: it stays pending in its place.
+ */
+function split<T extends Parameters<typeof matchResults>[0][number]>(rows: T[], res: SyncResponse) {
+  const all = matchResults(rows, { ...res, results: [...(res.results ?? []), ...(res.held ?? [])] });
+  return { matched: all.filter((m) => !isHeld(m.result)), held: all.filter((m) => isHeld(m.result)) };
+}
 
 export function createSyncWorker({
   db, send, uploader, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), random = Math.random, now = () => new Date(), lock,
@@ -210,9 +224,8 @@ export function createSyncWorker({
           return stuck(sent.code, rows[0], sent.attempts);
         }
         out.contacted = true;
-        const all = matchResults(rows, sent.res);
-        const held = all.filter((m) => isHeld(m.result));
-        const matched = all.filter((m) => !isHeld(m.result));
+        const { matched, held } = split(rows, sent.res);
+        if (sent.res.read_only) out.readOnly = true;
         await applySyncResults(db, matched, sent.res.server_time || now().toISOString());
         out.foreignSent = (out.foreignSent ?? 0) + matched.length;
         for (const { result } of matched) {
@@ -264,9 +277,8 @@ export function createSyncWorker({
 
       out.contacted = true;
       // T005 task 2: a document the server held (dated after the write window) is not applied: it stays pending, and the run stops here
-      const all = matchResults(rows, sent.res);
-      const heldDocs = all.filter((m) => isHeld(m.result));
-      const matched = all.filter((m) => !isHeld(m.result));
+      const { matched, held: heldDocs } = split(rows, sent.res);
+      if (sent.res.read_only) out.readOnly = true;
       await applySyncResults(db, matched, sent.res.server_time || now().toISOString());
       for (const { result } of matched) {
         if (isSynced(result.status)) {

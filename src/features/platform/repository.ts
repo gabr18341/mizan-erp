@@ -266,6 +266,10 @@ export const platformRepo = {
       db.rpc("admin_company_suspend", { p_company_id: companyId, p_reason: reason }),
     ),
 
+  /** Platform admins only (fix round 1, I4): one exact e-mail or phone -> the matching members of the company; an audited read. */
+  adminMemberFind: (companyId: string, query: string) =>
+    call((db) => db.rpc("admin_member_find", { p_company_id: companyId, p_query: query })),
+
   /** Platform admins only (T005 task 2): clears a member's approval PIN and POS PIN; audited as support_pin_clear with the reason. */
   adminMemberClearPins: (companyId: string, memberId: string, reason: string) =>
     call((db) =>

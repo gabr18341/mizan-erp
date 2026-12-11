@@ -2,7 +2,8 @@
 -- Redefined (same signatures, security definer, search_path and grants; changes marked "T5-2"):
 --   public.pos_sync (latest earlier body: 20270112000006_pos_server.sql. The brief names 20270113000012, which redefines pos_doc_sync,
 --   pos_doc_apply, pos_shift_apply, pos_shift_close and sync_issue_resolve but not pos_sync itself; none of those is redefined here).
--- New RPCs (added to scripts/rpc-signatures.json): admin_member_clear_pins, import_customers_validate, import_customers_apply.
+-- New RPCs (added to scripts/rpc-signatures.json): admin_member_clear_pins, admin_member_find (fix round 1, I4), import_customers_validate,
+-- import_customers_apply.
 -- Changed policy: import_jobs_select (a customers import job is read with sales.customers.manage, every other kind as before).
 -- No new table, column or private helper.
 -- Decisions:
@@ -13,24 +14,28 @@
 --      * the whole request is refused SUBSCRIPTION_READ_ONLY (as before this file) when the company is suspended (a platform decision, not an
 --        expiry), when the batch carries no document (the device's empty probe: the till stays blocked) or when W is more than 30 days ago
 --        (owner: uploads are accepted up to 30 days after the window closed, later ones refused);
+--      * W is capped at now() (fix round 1, m2: a read_only company with a subscription_ends_at set in the future by hand gains nothing);
 --      * otherwise each document is judged on its own device time (invoice client_created_at, shift opened_at, cash_movement created_at,
---        shift_close closed_at): it goes through the unchanged pipeline (pos_doc_sync) when that time is <= U = least(W, last contact + 3 days),
---        where "last contact" is pos_terminals.last_seen_at as it stood before this request (the server time of the device's last bootstrap,
---        delta or upload; never the device clock), so a device clock set back cannot stretch the window past 3 days after the server last saw
---        the device. A document past U is answered {status:'rejected', error_code:'SUBSCRIPTION_READ_ONLY', error_detail:{field, at,
---        accepted_until, window_ends_at, retryable:true}} WITHOUT a sync_issue and without any write: it is not a refusal for the back office,
---        it stays in the device queue (terminal.ts) and uploads when the subscription is renewed. The other documents of the batch are still
+--        shift_close closed_at): it goes through the unchanged pipeline (pos_doc_sync) when that time is <= U = least(W, R + 3 days), where
+--        R (fix round 1, I2) is the terminal's last UPLOAD at or before W (max sync_batches.received_at; the till uploads after every sale
+--        while it is online), else its approval time. Not pos_terminals.last_seen_at: a bootstrap / delta (reads, allowed on a read-only
+--        company) refreshes it to now before every upload, which made U = W. So a device that went quiet more than 3 days before W cannot
+--        claim sales up to W by setting its clock back; the till itself also refuses to sell with a clock earlier than the last server
+--        time it holds (client-service assertCanSell, CLOCK_BEHIND). A document past U is held: it is NOT in `results` (fix round 1, I1)
+--        but in the top-level list held:[{kind, seq, client_uuid, status:'rejected', error_code:'SUBSCRIPTION_READ_ONLY', error_detail:{field,
+--        at, accepted_until, window_ends_at, retryable:true}}], WITHOUT a sync_issue and without any write: it is not a refusal for the back
+--        office, it stays in the device queue and uploads when the subscription is renewed. A till older than this file finds no result for
+--        it and keeps it in place (its NO_RESULT stop), so nothing is lost during the rollout. The other documents of the batch are still
 --        processed (an older sale in the same batch posts);
 --      * never held: a document the server already knows (posted, or an earlier rejected / discarded issue: pos_doc_sync gives its usual
 --        duplicate / rejected / discarded answer, so a lost reply never strands a posted sale on the device), and the CLOSE of a shift the
 --        server holds (closing a drawer opened inside the window is the tail of earlier sales). A NEW shift dated past U is held, so no shift
 --        is opened after the window (the online pos_shift_open keeps its write authorization and is refused SUBSCRIPTION_READ_ONLY);
 --      * a document whose time cannot be read is left to its own validation (rejected VALIDATION_FAILED with an issue, as before);
---      * the answer carries read_only:true, window_ends_at and accepted_until, and the audit event pos_sync_after_expiry (one per request,
---        on sync_batches) names the terminal, W, U, the last contact and the posted / held counts.
---     Limit (said, not hidden): U bounds the device clock by the server's last sight of the device, and the till asks for a delta before
---     it uploads, so a device that is online at upload time has last_seen_at close to now; a clock set back to inside the window is then
---     not detectable from times alone (the device numbers are sequential, but a gap proves nothing). The rule stops the forward case only.
+--      * the answer carries read_only:true, held, window_ends_at and accepted_until, and the audit event pos_sync_after_expiry (one per
+--        request, on sync_batches) names the terminal, W, U, R and the posted / held counts.
+--     Limit (said, not hidden): a device that uploaded within the last 3 days before W can still date a sale anywhere up to W by setting
+--     its clock back after W (times alone cannot tell); the till's own clock check stops a clock set earlier than a server time it holds.
 --  B. SUPPORT PIN RESET (owner: the sole owner who forgot their PINs). admin_member_clear_pins(p_company_id, p_member_id, p_reason) - platform
 --     admins only (platform_admins, exactly as admin_subscription_extend; anyone else INSUFFICIENT_PERMISSION, nothing read first). Clears the
 --     member's approval PIN and POS PIN and both lock counters (pin_hash, pin_failed_count, pin_locked_until, pos_pin_hash, pos_pin_failed_count,
@@ -39,9 +44,18 @@
 --     of company_members records the update as usual, without the hashes). Result {ok, member_id, had_pin, had_pos_pin}: no balance, no
 --     subscription figure, no other member. The member then sets new PINs from their own settings (member_set_pin / pos_pin_set, a first
 --     set needs only their session). A write by the platform, so it works on a read-only company.
+--  B2. (fix round 1, I4) admin_member_find(p_company_id, p_query): how support finds the member to reset (no page shows a member id).
+--     Platform admins only (as B). p_query = ONE exact e-mail (contains '@'; compared case-insensitively with the account's e-mail or the
+--     invitation's) or ONE exact phone (its digits, at least 6, compared with the digits of profiles.phone): no partial search, so the RPC
+--     cannot list a company's members. VALIDATION_FAILED {field:'query', code:'invalid'} otherwise; NOT_FOUND for an unknown company.
+--     Result {members:[{member_id, role, status, full_name, email, has_pin, has_pos_pin}]} (at most 5, by name): nothing financial.
+--     An audited read: ONE event 'support_member_lookup' in the company's log {query_kind, query, matches}.
 --  C. CUSTOMER IMPORT (the import_items pattern, 20261218000011 C/D). import_customers_validate(p_company_id, p_rows) and
 --     import_customers_apply(p_company_id, p_rows). p_rows = the array of rows or {rows, request_id?, file_name?}. 1..1000 rows
---     ({field:'rows', code:'invalid' | 'too_many_rows', max}). Row keys: name (required), phone, currency, credit_limit, payment_terms_days,
+--     ({field:'rows', code:'invalid' | 'too_many_rows', max}); at most 500 of them may carry an opening balance ({field:'rows',
+--     code:'too_many_openings', max:500}; fix round 1, I3: each opening posts a journal entry - measured on the harness, 5,000 existing
+--     customers: 1000 rows all with openings 4.8 s, 1000 rows of which 500 with openings 2.9 s, 1000 rows without 1.0 s; the cap
+--     keeps one call well under the ~8 s statement timeout of the authenticated role). Row keys: name (required), phone, currency, credit_limit, payment_terms_days,
 --     branches, opening_balance; any other key {row, field:<key>, code:'unknown'}. Values are JSON strings or numbers (a spreadsheet cell);
 --     blanks are absent; Arabic-Indic / Persian digits and the Arabic decimal separator are read as ASCII; every value is trimmed with
 --     private.trim_ws.
@@ -55,7 +69,9 @@
 --        else {field:'opening_balance', code:'branch_required'}. A USD opening needs a USD rate (no_exchange_rate). A file with a balance also
 --        needs accounting.opening (INSUFFICIENT_PERMISSION {permission}), checked before anything else is read;
 --      * the same name and phone twice in the file = duplicate_row (the later row); an existing customer with the same name and phone =
---        {field:'name', code:'duplicate'} (an import run twice without a request id never doubles the customers).
+--        {field:'name', code:'duplicate'} (an import run twice without a request id never doubles the customers). The key is lower(trimmed
+--        name) | the phone's digits and '+' (fix round 1, I3 / m6: spaces, dashes and brackets, which customer_upsert accepts and stores as
+--        typed, do not make another customer); the existing customers' keys are read ONCE before the rows (no scan per row).
 --     Errors {row, field, code[, value]} ordered by row, at most 500 (truncated). validate (sales.customers.manage, p_write false) answers
 --     {valid, errors, truncated, rows, customers, openings, preview:[{row, name, phone, currency, credit_limit, payment_terms_days, branch_ids,
 --     opening_balance, opening_branch_id}] (empty when invalid), warnings}.
@@ -110,6 +126,8 @@ declare
   v_cu uuid;
   v_known boolean;
   v_held int := 0;
+  v_hold jsonb := '[]'::jsonb;   -- the held documents (fix round 1, I1: outside `results`)
+  v_ref timestamptz;       -- the terminal's last contact at or before W (fix round 1, I2)
 begin
   -- T5-2: a read (p_write false): the subscription is judged per document below
   v_member := private.authorize(p_company_id, 'pos.use', null, false);
@@ -121,10 +139,17 @@ begin
     select c.status, case when c.status = 'trial' then c.trial_ends_at else coalesce(c.subscription_ends_at, c.trial_ends_at) end + interval '3 days'
       into v_status, v_end
       from public.companies c where c.id = p_company_id;
+    -- fix round 1 (m2): a window end in the future (a subscription_ends_at set by hand on a read_only company) never extends sales
+    v_end := least(v_end, now());
     if v_status = 'suspended' or v_end is null or v_end < now() - interval '30 days' then
       raise exception using errcode = 'P0001', message = 'SUBSCRIPTION_READ_ONLY';
     end if;
-    v_until := least(v_end, coalesce(v_t.last_seen_at, clock_timestamp()) + interval '3 days');
+    -- fix round 1 (I2): the reference is the terminal's last upload at or before W (sync_batches.received_at; the till uploads after
+    -- every sale while online), else its approval: never last_seen_at, which a bootstrap / delta refreshes to "now" before every upload
+    select max(b.received_at) into v_ref from public.sync_batches b
+     where b.company_id = p_company_id and b.terminal_id = v_t.id and b.received_at <= v_end;
+    v_ref := coalesce(v_ref, v_t.approved_at, v_t.created_at);
+    v_until := least(v_end, v_ref + interval '3 days');
   end if;
   select * into v_rule from private.rate_limit_rules r where r.scope = 'rpc:pos_sync';
   if found then
@@ -205,7 +230,7 @@ begin
                                                        and x.kind = 'rejected' and x.status in ('open', 'discarded')));
         if not v_known then
           v_held := v_held + 1;
-          v_res := v_res || jsonb_build_array(jsonb_build_object('kind', v_d ->> 'kind', 'seq', (v_d ->> 'seq')::bigint,
+          v_hold := v_hold || jsonb_build_array(jsonb_build_object('kind', v_d ->> 'kind', 'seq', (v_d ->> 'seq')::bigint,
             'client_uuid', coalesce(to_jsonb(v_cu), v_d -> 'payload' -> 'client_uuid', v_d -> 'payload' -> 'shift_client_uuid'),
             'status', 'rejected', 'error_code', 'SUBSCRIPTION_READ_ONLY',
             'error_detail', jsonb_build_object('field', v_field, 'at', v_at, 'accepted_until', v_until, 'window_ends_at', v_end, 'retryable', true)));
@@ -225,10 +250,11 @@ begin
   if v_late then
     -- T5-2 (A): one event per request after the window
     perform private.audit_event(p_company_id, 'pos_sync_after_expiry', 'sync_batches', v_bid, v_t.code,
-      jsonb_build_object('terminal_id', v_t.id, 'window_ends_at', v_end, 'accepted_until', v_until, 'last_seen_at', v_t.last_seen_at,
+      jsonb_build_object('terminal_id', v_t.id, 'window_ends_at', v_end, 'accepted_until', v_until, 'last_contact_at', v_ref,
                          'documents', v_n, 'held', v_held,
                          'posted', (select count(*) from jsonb_array_elements(v_res) x where x ->> 'status' = 'posted')));
-    return jsonb_build_object('results', v_res, 'server_time', clock_timestamp(), 'read_only', true, 'window_ends_at', v_end, 'accepted_until', v_until);
+    return jsonb_build_object('results', v_res, 'held', v_hold, 'server_time', clock_timestamp(), 'read_only', true, 'window_ends_at', v_end,
+                              'accepted_until', v_until);
   end if;
   return jsonb_build_object('results', v_res, 'server_time', clock_timestamp());
 end $$;
@@ -271,6 +297,59 @@ end $$;
 revoke execute on function public.admin_member_clear_pins(uuid, uuid, text) from public, anon;
 grant execute on function public.admin_member_clear_pins(uuid, uuid, text) to authenticated;
 
+-- ================================================================ admin_member_find (decision B2)
+create or replace function public.admin_member_find(p_company_id uuid, p_query text)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_q text := private.trim_ws(coalesce(p_query, ''));
+  v_kind text;
+  v_digits text;
+  v_res jsonb;
+begin
+  if auth.uid() is null then
+    raise exception using errcode = 'P0001', message = 'NOT_AUTHENTICATED';
+  end if;
+  if not exists (select 1 from public.platform_admins a where a.user_id = auth.uid()) then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION';
+  end if;
+  v_q := translate(v_q, '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789');
+  if v_q ~ '^[^@[:space:]]+@[^@[:space:]]+$' and char_length(v_q) <= 254 then
+    v_kind := 'email';
+  else
+    v_digits := regexp_replace(v_q, '[^0-9]', '', 'g');
+    if v_q ~ '^[+0-9][0-9 ()+-]{3,29}$' and char_length(v_digits) >= 6 then
+      v_kind := 'phone';
+    end if;
+  end if;
+  if v_kind is null then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'query', 'code', 'invalid')))::text;
+  end if;
+  if not exists (select 1 from public.companies c where c.id = p_company_id) then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND', detail = jsonb_build_object('field', 'company_id')::text;
+  end if;
+  select coalesce(jsonb_agg(x.j order by x.n, x.id), '[]'::jsonb) into v_res
+    from (select m.id, coalesce(p.full_name, '') as n,
+                 jsonb_build_object('member_id', m.id, 'role', m.role, 'status', m.status, 'full_name', p.full_name,
+                                    'email', coalesce(u.email, m.invited_email), 'has_pin', m.pin_hash is not null,
+                                    'has_pos_pin', m.pos_pin_hash is not null) as j
+            from public.company_members m
+            left join auth.users u on u.id = m.user_id
+            left join public.profiles p on p.user_id = m.user_id
+           where m.company_id = p_company_id
+             and case when v_kind = 'email' then lower(u.email) = lower(v_q) or lower(m.invited_email) = lower(v_q)
+                      else regexp_replace(coalesce(p.phone, ''), '[^0-9]', '', 'g') = v_digits end
+           order by 2, 1
+           limit 5) x;
+  perform private.audit_event(p_company_id, 'support_member_lookup', 'company_members', null, null,
+    jsonb_build_object('query_kind', v_kind, 'query', v_q, 'matches', jsonb_array_length(v_res)));
+  return jsonb_build_object('members', v_res);
+end $$;
+revoke execute on function public.admin_member_find(uuid, text) from public, anon;
+grant execute on function public.admin_member_find(uuid, text) to authenticated;
+
 -- ================================================================ import_customers_validate (decision C)
 create or replace function public.import_customers_validate(p_company_id uuid, p_rows jsonb)
 returns jsonb
@@ -280,6 +359,8 @@ declare
   c_from constant text := '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫';
   c_to constant text := '01234567890123456789.';
   v_max constant int := 1000;
+  v_max_open constant int := 500;   -- fix round 1 (I3): rows carrying an opening (each posts an entry)
+  v_nopen int;
   v_member uuid;
   v_all boolean;
   v_mine uuid[];
@@ -309,6 +390,7 @@ declare
   v_branches jsonb;
   v_usd boolean;
   v_seen jsonb := '{}'::jsonb;
+  v_have jsonb;            -- fix round 1 (I3): the company's existing customers' name|phone keys, built once
   v_key text;
   v_n0 int;
   v_openings int := 0;
@@ -350,11 +432,16 @@ begin
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'too_many_rows', 'max', v_max)))::text;
   end if;
 
-  -- a balance needs the opening right (asked before anything is read)
-  if exists (select 1 from jsonb_array_elements(v_rows) r
-              where jsonb_typeof(r) = 'object' and jsonb_typeof(r -> 'opening_balance') in ('string', 'number')
-                and translate(private.trim_ws(r ->> 'opening_balance'), c_from, c_to) !~ '^0*(\.0*)?$') then
+  -- a balance needs the opening right (asked before anything is read); at most v_max_open rows carry one
+  select count(*)::int into v_nopen from jsonb_array_elements(v_rows) r
+   where jsonb_typeof(r) = 'object' and jsonb_typeof(r -> 'opening_balance') in ('string', 'number')
+     and translate(private.trim_ws(r ->> 'opening_balance'), c_from, c_to) !~ '^0*(\.0*)?$';
+  if v_nopen > 0 then
     perform private.authorize(p_company_id, 'accounting.opening', null, false);
+  end if;
+  if v_nopen > v_max_open then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'too_many_openings', 'max', v_max_open)))::text;
   end if;
 
   -- ---------------------------------------------------------------- reference data: the caller's scope, the branches, the USD rate
@@ -370,6 +457,10 @@ begin
                   union all
                   select lower(private.trim_ws(b.name_en)), b.id, b.is_active, 3 from public.branches b where b.company_id = p_company_id and b.name_en is not null) y
            group by y.k) x;   -- a key shared by two branches (a name equal to another's code) is ambiguous: not_found
+  -- the duplicate key: lower(trimmed name) | the phone's digits and + (spaces, dashes and brackets do not make another customer)
+  select coalesce(jsonb_object_agg(x.k, true), '{}'::jsonb) into v_have
+    from (select distinct lower(private.trim_ws(c.name)) || '|' || regexp_replace(coalesce(c.phone, ''), '[^0-9+]', '', 'g') as k
+            from public.customers c where c.company_id = p_company_id) x;
   v_usd := exists (select 1 from public.exchange_rates x where x.company_id = p_company_id and x.currency = 'USD' and x.effective_at <= clock_timestamp());   -- sales_rate_at's fallback
 
   for v_row in select e from jsonb_array_elements(v_rows) e loop
@@ -485,13 +576,12 @@ begin
     end if;
     -- the same customer twice in the file, or already in the company
     if v_name is not null then
-      v_key := lower(v_name) || '|' || coalesce(v_phone, '');
+      v_key := lower(v_name) || '|' || regexp_replace(coalesce(v_phone, ''), '[^0-9+]', '', 'g');
       if v_seen ? v_key then
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'name', 'code', 'duplicate_row', 'value', (v_seen ->> v_key)::int));
       else
         v_seen := v_seen || jsonb_build_object(v_key, v_i);
-        if exists (select 1 from public.customers c where c.company_id = p_company_id and lower(private.trim_ws(c.name)) = lower(v_name)
-                                                   and c.phone is not distinct from v_phone) then
+        if v_have ? v_key then
           v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'name', 'code', 'duplicate'));
         end if;
       end if;
@@ -536,6 +626,7 @@ declare
   v_cust uuid;
   v_n int := 0;
   v_open int := 0;
+  v_next bigint;           -- fix round 1 (I3): the next C00001 code, read once (customer_upsert would scan every code per row)
   v_state text;
   v_msg text;
   v_det text;
@@ -591,9 +682,15 @@ begin
   v_md5 := md5(v_rows::text);
 
   -- ---------------------------------------------------------------- write: each row through customer_upsert, its balance through customer_opening_set
+  -- the codes: customer_upsert's own rule (the next C00001 of the company under the lock 'customer_code:<company>'), read once here and
+  -- passed explicitly, so customer_upsert only checks each code's uniqueness (an index probe) instead of scanning every code per row
+  perform pg_advisory_xact_lock(hashtextextended('customer_code:' || p_company_id::text, 0));
+  select coalesce(max(substr(c.code, 2)::bigint), 0) into v_next
+    from public.customers c where c.company_id = p_company_id and c.code ~* '^C[0-9]{1,15}$';
   for v_p in select e from jsonb_array_elements(v_val -> 'preview') e order by (e ->> 'row')::int loop
     begin
-      v_c := public.customer_upsert(p_company_id, jsonb_strip_nulls(jsonb_build_object('name', v_p -> 'name', 'phone', v_p -> 'phone',
+      v_next := v_next + 1;
+      v_c := public.customer_upsert(p_company_id, jsonb_strip_nulls(jsonb_build_object('code', 'C' || lpad(v_next::text, 5, '0'), 'name', v_p -> 'name', 'phone', v_p -> 'phone',
                'currency', v_p -> 'currency', 'credit_limit', v_p -> 'credit_limit', 'payment_terms_days', v_p -> 'payment_terms_days'))
                || jsonb_build_object('branch_ids', v_p -> 'branch_ids'));
       v_cust := (v_c ->> 'id')::uuid;
@@ -608,7 +705,9 @@ begin
       -- the row's own refusal, with its row number; the whole import rolls back
       get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text, v_det = pg_exception_detail;
       if v_state <> 'P0001' then
-        raise;
+        -- fix round 1 (m5): any other error keeps its SQLSTATE (a serialization failure stays retryable) and names its row
+        raise exception using errcode = v_state, message = v_msg,
+          detail = jsonb_build_object('row', (v_p ->> 'row')::int, 'detail', nullif(v_det, ''))::text;
       end if;
       begin
         v_detail := coalesce(nullif(v_det, '')::jsonb, '{}'::jsonb);

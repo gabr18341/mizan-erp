@@ -2,7 +2,8 @@ import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import type { ActionResult } from "@/lib/actions/result";
 import { createPosClient } from "../client-service";
-import { getBlocked, getMeta, saveBootstrap, setMeta } from "../local-repository";
+import { applySyncResults, getBlocked, getMeta, saveBootstrap, setMeta } from "../local-repository";
+import { buildSyncBatch, matchResults } from "../protocol";
 import type { SyncBatch, SyncResponse } from "../protocol";
 import { createTerminal } from "../terminal";
 import { bootstrap, IDS, ITEMS } from "./fixtures";
@@ -114,6 +115,16 @@ describe("terminal: a blocked device (E3-I10, round 1 I-1)", () => {
   });
 });
 
+/** pos_sync after the write window (fix round 1, I1): the held documents are in `held`, never in `results` */
+function readOnlyAnswer(b: SyncBatch, hold: (d: SyncBatch["docs"][number]) => boolean): SyncResponse {
+  const held = b.docs.filter(hold);
+  return {
+    server_time: "2026-12-06T09:00:30Z", read_only: true, window_ends_at: "2026-12-06T08:00:00Z", accepted_until: "2026-12-06T08:00:00Z",
+    results: b.docs.filter((d) => !held.includes(d)).map((d) => ({ kind: d.kind, seq: d.seq, client_uuid: "x", status: "posted" as const })),
+    held: held.map((d) => ({ kind: d.kind, seq: d.seq, client_uuid: "x", status: "rejected" as const, error_code: "SUBSCRIPTION_READ_ONLY", error_detail: { retryable: true } })),
+  };
+}
+
 describe("terminal: offline sales uploaded after the subscription ended (T005 task 2, pos_sync 20270120000001)", () => {
   it("read-only after grace still drains older sales: the sale made inside the window goes up, the later one waits and selling stops", async () => {
     // the server: the shift and the first sale were made inside the write window (posted); a later sale is held for the document alone
@@ -122,12 +133,7 @@ describe("terminal: offline sales uploaded after the subscription ended (T005 ta
     const send = vi.fn(async (b: SyncBatch): Promise<ActionResult<SyncResponse>> => {
       if (renewed) return posted(b);
       if (b.docs.length === 0) return { ok: false, code: "SUBSCRIPTION_READ_ONLY" }; // the empty probe: refused whole
-      return ok({
-        server_time: "2026-12-06T09:00:30Z", read_only: true, window_ends_at: "2026-12-06T08:00:00Z", accepted_until: "2026-12-06T08:00:00Z",
-        results: b.docs.map((d) => (d.kind === "invoice" && ++invoices > 1
-          ? { kind: d.kind, seq: d.seq, client_uuid: "x", status: "rejected" as const, error_code: "SUBSCRIPTION_READ_ONLY", error_detail: { retryable: true } }
-          : { kind: d.kind, seq: d.seq, client_uuid: "x", status: "posted" as const })),
-      });
+      return ok(readOnlyAnswer(b, (d) => d.kind === "invoice" && ++invoices > 1));
     });
     const delta = () => ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" });
     const t = terminal(send, routes(delta));
@@ -144,6 +150,7 @@ describe("terminal: offline sales uploaded after the subscription ended (T005 ta
     const left = await t.db.outbox.filter((r) => r.status === "pending" || r.status === "sending").toArray();
     expect(left.map((r) => r.kind)).toEqual(["invoice"]);
     expect(t.status().rejected).toBe(0);
+    expect(await getMeta(t.db, "lastServerAt")).toBe("2026-12-06T09:00:30Z"); // the clock check's reference (fix round 1, I2)
     // no new sale
     const pos = createPosClient({ db: t.db, cashierMemberId: IDS.cashier, now: NOW });
     await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);
@@ -160,6 +167,55 @@ describe("terminal: offline sales uploaded after the subscription ended (T005 ta
     await vi.waitFor(() => expect(t.status().blocked).toBeUndefined());
     expect(t.status().readOnlyPartial).toBeUndefined();
     expect(t.status().pending).toBe(0);
+    t.stop();
+  });
+
+  it("fix round 1 (I1): a till of the old protocol finds no result for a held document and keeps it in place (never marks it rejected)", async () => {
+    const t = terminal(posted, routes(() => ok({})));
+    await saveBootstrap(t.db, bootstrap(), NOW().toISOString());
+    await sellOne(t);
+    const rows = await t.db.outbox.orderBy("seq").toArray(); // the shift and the sale
+    const res = readOnlyAnswer(buildSyncBatch(rows), (d) => d.kind === "invoice");
+    // what the released till did with an answer: match `results` only, apply them, and stop on the first row without an answer
+    const matched = matchResults(rows, { results: res.results, server_time: res.server_time });
+    await applySyncResults(t.db, matched, res.server_time);
+    expect(matched.map((m) => m.row.kind)).toEqual(["shift"]);
+    expect((await t.db.outbox.get(rows[1].key))?.status).toBe("pending"); // unanswered: NO_RESULT, retried in its place
+    t.stop();
+  });
+
+  it("fix round 1 (I1): rows a first-T005 till marked rejected for SUBSCRIPTION_READ_ONLY go back to the queue at start and upload after a renewal", async () => {
+    const send = vi.fn<Send>(posted);
+    const t = terminal(send, routes(() => ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" })));
+    await saveBootstrap(t.db, bootstrap(), NOW().toISOString());
+    await sellOne(t);
+    await sellOne(t);
+    const rows = await t.db.outbox.orderBy("seq").toArray(); // the shift, sale 1, sale 2
+    await t.db.outbox.update(rows[0].key, { status: "synced", syncedAt: "2026-12-06T08:30:00Z" });
+    await t.db.outbox.update(rows[1].key, { status: "rejected", lastError: "VALIDATION_FAILED", issueId: "issue-1" }); // a real refusal
+    await t.db.outbox.update(rows[2].key, { status: "rejected", lastError: "SUBSCRIPTION_READ_ONLY" }); // held, no issue
+    await t.start();
+    await vi.waitFor(() => expect(send).toHaveBeenCalled());
+    await vi.waitFor(async () => expect((await t.db.outbox.get(rows[2].key))?.status).toBe("synced"));
+    expect((await t.db.outbox.get(rows[1].key))?.status).toBe("rejected"); // a refusal with an issue is left for the back office
+    t.stop();
+  });
+
+  it("fix round 1 (m1): an upload the server takes whole while saying read_only keeps the till in the partial block", async () => {
+    const send = vi.fn(async (b: SyncBatch): Promise<ActionResult<SyncResponse>> =>
+      (b.docs.length === 0 ? { ok: false, code: "SUBSCRIPTION_READ_ONLY" } : ok(readOnlyAnswer(b, () => false))));
+    const t = terminal(send, routes(() => ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" })));
+    await saveBootstrap(t.db, bootstrap(), NOW().toISOString());
+    await sellOne(t);
+    await t.start();
+    await vi.waitFor(() => expect(t.status().blocked).toBe("SUBSCRIPTION_READ_ONLY"));
+    expect(t.status().readOnlyPartial).toBe(true);
+    expect(t.status().pending).toBe(0);
+    // nothing left: the empty probe is refused whole, the block stays partial (the earlier sales did go up)
+    t.afterSave();
+    await settle();
+    expect(t.status().blocked).toBe("SUBSCRIPTION_READ_ONLY");
+    expect(t.status().readOnlyPartial).toBe(true);
     t.stop();
   });
 
