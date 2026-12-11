@@ -163,7 +163,7 @@ erDiagram
         uuid id PK "في مخطط private: private.share_links"
         uuid company_id FK
         text token UK "32 بايت عشوائية (43 حرف base64url)"
-        text document_type "sales_invoice / sales_return / customer_receipt"
+        text document_type "sales_invoice / sales_return / customer_receipt / sales_quote"
         uuid document_id
         uuid created_by FK
         timestamptz revoked_at
