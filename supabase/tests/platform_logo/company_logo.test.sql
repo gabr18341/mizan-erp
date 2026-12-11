@@ -36,6 +36,21 @@ exception when others then
   return sqlstate;
 end $$;
 
+-- a statement on storage.objects as p_user: 'rows:<n>' when it ran, else its SQLSTATE (the statement's effects are rolled back with it)
+create or replace function tests.logo_try(p_user uuid, p_sql text)
+returns text language plpgsql as $$
+declare n int;
+begin
+  perform tests.as_user(p_user);
+  execute p_sql;
+  get diagnostics n = row_count;
+  perform tests.as_postgres();
+  return 'rows:' || n;
+exception when others then
+  perform tests.as_postgres();
+  return sqlstate;
+end $$;
+
 create or replace function tests.logo_can(p_user uuid, p_name text)
 returns boolean language plpgsql as $$
 declare v boolean;
@@ -69,7 +84,6 @@ declare
   o uuid := (r ->> 'o')::uuid; cu uuid := (r ->> 'cu')::uuid; o2 uuid := (r ->> 'o2')::uuid; x uuid := (r ->> 'x')::uuid;
   p1 text := c || '/logo/' || gen_random_uuid()::text || '.png';
   p2 text := c || '/logo/' || gen_random_uuid()::text || '.webp';
-  n int;
 begin
   return next is((select b.public from storage.buckets b where b.id = 'company-logos'), false, 'logo_00: the bucket company-logos exists and is private');
   return next is((select b.file_size_limit::bigint from storage.buckets b where b.id = 'company-logos'), 204800::bigint, 'logo_00: ... 200 KB at most');
@@ -102,15 +116,21 @@ begin
   update public.company_members set status = 'suspended' where company_id = c::uuid and user_id = cu;
   return next is(tests.logo_can(cu, p1), false, 'logo_04: a suspended member does not');
 
-  -- append-only: no update or delete policy (each upload has a new name; the old object stays)
-  perform tests.as_user(o);
-  update storage.objects set name = c || '/logo/' || gen_random_uuid()::text || '.png' where bucket_id = 'company-logos' and name = p1;
-  get diagnostics n = row_count;
-  return next is(n, 0, 'logo_04: the owner cannot rename (update) a logo object');
-  delete from storage.objects where bucket_id = 'company-logos' and name = p1;
-  get diagnostics n = row_count;
-  return next is(n, 0, 'logo_04: ... nor delete it');
-  perform tests.as_postgres();
+  -- append-only: no update or delete policy (each upload has a new name; the old object stays). Asserted on the catalog, and by an owner's
+  -- update / delete that must change nothing. On Supabase a direct DELETE on storage.objects is refused for everyone (storage.protect_delete,
+  -- 42501) before RLS is reached; the harness shim may not have that trigger, where RLS makes it 0 rows. Either way the object must remain.
+  -- Nothing is cleaned up here: runtests() rolls back each test function, and every name is a fresh uuid.
+  return next is((select count(*)::int from pg_policies p
+                   where p.schemaname = 'storage' and p.tablename = 'objects' and p.cmd in ('UPDATE', 'DELETE', 'ALL')
+                     and (coalesce(p.qual, '') || coalesce(p.with_check, '')) like '%company-logos%'), 0,
+                 'logo_04: no update, delete or all policy on storage.objects names company-logos');
+  return next ok(tests.logo_try(o, format($q$update storage.objects set name = %L where bucket_id = 'company-logos' and name = %L$q$,
+                                         c || '/logo/' || gen_random_uuid()::text || '.png', p1)) in ('rows:0', '42501'),
+                 'logo_04: the owner''s rename (update) of a logo object changes nothing (0 rows or refused)');
+  return next ok(tests.logo_try(o, format($q$delete from storage.objects where bucket_id = 'company-logos' and name = %L$q$, p1)) in ('rows:0', '42501'),
+                 'logo_04: the owner''s delete of a logo object changes nothing (0 rows or refused)');
+  return next is((select count(*)::int from storage.objects where bucket_id = 'company-logos' and name = p1), 1,
+                 'logo_04: ... the object is still there under its name');
 end $$;
 
 create or replace function tests.test_logo_05_settings()
