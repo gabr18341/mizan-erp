@@ -180,6 +180,18 @@
     "security_definer": true
   },
   {
+    "name": "import_suppliers_apply",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_suppliers_validate",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "item_category_upsert",
     "args": "p_company_id uuid, p_category jsonb",
     "returns": "jsonb",
@@ -722,6 +734,36 @@
   {
     "name": "stock_voucher_save_draft",
     "args": "p_company_id uuid, p_voucher jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_deactivate",
+    "args": "p_company_id uuid, p_supplier_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_opening_set",
+    "args": "p_company_id uuid, p_opening jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_opening_undo",
+    "args": "p_company_id uuid, p_opening_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_statement",
+    "args": "p_company_id uuid, p_supplier_id uuid, p_from date, p_to date",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_upsert",
+    "args": "p_company_id uuid, p_supplier jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

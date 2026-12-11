@@ -141,3 +141,26 @@ begin
   select p_company, tests.branch_id(p_company, 'B1'), a.id, 'cash', a.name_ar, 'SDG'
     from public.accounts a where a.company_id = p_company and a.system_key = 'cash';
 end $$;
+
+-- T005 Task 3: a journal line's / voucher's party must exist (private.journal_line_counterparty, voucher_save_draft). Fixtures that need a
+-- party without the customer / supplier screens get one here: creates (bypassing the RPCs, as its owner postgres, whatever the caller's role)
+-- a customer or supplier with that id in the company, unless it exists; returns the id. p_currency: the party's currency (default SDG).
+create or replace function tests.party(p_company uuid, p_type text, p_id uuid default null, p_currency text default 'SDG')
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_id uuid := coalesce(p_id, gen_random_uuid());
+  v_code text := 'T' || substr(md5(v_id::text), 1, 12);
+begin
+  if p_type = 'customer' then
+    insert into public.customers (id, company_id, code, name, currency) values (v_id, p_company, v_code, 'عميل اختبار ' || v_code, p_currency)
+    on conflict (id) do nothing;
+  elsif p_type = 'supplier' then
+    insert into public.suppliers (id, company_id, code, name, currency) values (v_id, p_company, v_code, 'مورد اختبار ' || v_code, p_currency)
+    on conflict (id) do nothing;
+  else
+    raise exception 'tests.party: unknown party type %', p_type;
+  end if;
+  return v_id;
+end $$;

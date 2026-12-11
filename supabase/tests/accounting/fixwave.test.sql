@@ -13,7 +13,7 @@ declare
   v_cashier uuid := tests.create_user('fw1c@x.test'); v_store uuid := tests.create_user('fw1s@x.test');
   v_acct uuid := tests.create_user('fw1a@x.test'); v_ext uuid := tests.create_user('fw1e@x.test');
   v_mgr uuid := tests.create_user('fw1m@x.test'); v_mgr2 uuid := tests.create_user('fw1m2@x.test');
-  v_b2 uuid; v_box2 uuid; v_cust uuid := gen_random_uuid(); v_doc uuid; v_u uuid;
+  v_b2 uuid; v_box2 uuid; v_cust uuid := tests.party(c, 'customer'); v_doc uuid; v_u uuid;   -- T005-3: a real customer
   n_e int; n_l int; n_v int; n_a int; n_lmain int; n_ca int;
   s_e int; s_l int; s_v int; s_a int; s_ca int;
 begin
@@ -233,7 +233,7 @@ create or replace function tests.test_fixwave_05_settlement_residual_and_order()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.vc_new('fw5@x.test', 2500.5); c uuid := (r ->> 'company')::uuid; v_box uuid := (r ->> 'box')::uuid;
-  v_cust uuid := gen_random_uuid(); v_doc uuid; v_doc2 uuid; v_id uuid; al public.voucher_allocations; v_err jsonb;
+  v_cust uuid := tests.party(c, 'customer'); v_doc uuid; v_doc2 uuid; v_id uuid; al public.voucher_allocations; v_err jsonb;
 begin
   perform tests.vc_fake_docs();
   -- USD 1.25 booked at 2399.995 (2,999.99 SDG), collected in SDG at 2500.5 (3,125.63 SDG):

@@ -2299,6 +2299,96 @@ isOneToOne: false
       referencedColumns: ["code"]
     }
                   ]
+                },"supplier_opening_lines": {
+                  Row: {
+                    "amount": number,"company_id": string,"due_date": string | null,"line_no": number,"opening_id": string,"reference": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"company_id": string,"due_date"?: string | null,"line_no": number,"opening_id": string,"reference"?: string | null
+                  }
+                  Update: {
+                    "amount"?: number,"company_id"?: string,"due_date"?: string | null,"line_no"?: number,"opening_id"?: string,"reference"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "supplier_opening_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_opening_lines_company_id_opening_id_fkey"
+      columns: ["company_id","opening_id"]
+isOneToOne: false
+      referencedRelation: "supplier_openings"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"supplier_openings": {
+                  Row: {
+                    "amount": number,"amount_base": number,"branch_id": string,"client_request_id": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"entry_date": string,"exchange_rate": number,"id": string,"journal_entry_id": string,"line_count": number,"request_hash": string,"status": string,"supplier_id": string,"undo_entry_id": string | null,"undone_at": string | null,"undone_by": string | null,"undone_reason": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"amount_base": number,"branch_id": string,"client_request_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency": string,"entry_date": string,"exchange_rate": number,"id"?: string,"journal_entry_id": string,"line_count": number,"request_hash": string,"status"?: string,"supplier_id": string,"undo_entry_id"?: string | null,"undone_at"?: string | null,"undone_by"?: string | null,"undone_reason"?: string | null
+                  }
+                  Update: {
+                    "amount"?: number,"amount_base"?: number,"branch_id"?: string,"client_request_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"entry_date"?: string,"exchange_rate"?: number,"id"?: string,"journal_entry_id"?: string,"line_count"?: number,"request_hash"?: string,"status"?: string,"supplier_id"?: string,"undo_entry_id"?: string | null,"undone_at"?: string | null,"undone_by"?: string | null,"undone_reason"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "supplier_openings_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "supplier_openings_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_openings_company_id_journal_entry_id_fkey"
+      columns: ["company_id","journal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "supplier_openings_company_id_supplier_id_fkey"
+      columns: ["company_id","supplier_id"]
+isOneToOne: false
+      referencedRelation: "suppliers"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "supplier_openings_company_id_undo_entry_id_fkey"
+      columns: ["company_id","undo_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"suppliers": {
+                  Row: {
+                    "address": string | null,"code": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"id": string,"is_active": boolean,"name": string,"notes": string | null,"payment_terms_days": number | null,"phone": string | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"name": string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "address"?: string | null,"code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"notes"?: string | null,"payment_terms_days"?: number | null,"phone"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "suppliers_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"sync_batches": {
                   Row: {
                     "branch_id": string,"company_id": string,"documents": number,"duplicates": number,"id": string,"member_id": string,"posted": number,"received_at": string,"rejected": number,"terminal_id": string
@@ -2725,6 +2815,12 @@ isOneToOne: false
 "import_items_validate":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
                            },
+"import_suppliers_apply":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"import_suppliers_validate":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
 "item_category_upsert":
 { Args: { "p_category": Json,"p_company_id": string }; Returns: Json
                            },
@@ -2997,6 +3093,21 @@ isOneToOne: false
                            },
 "stock_voucher_save_draft":
 { Args: { "p_company_id": string,"p_voucher": Json }; Returns: Json
+                           },
+"supplier_deactivate":
+{ Args: { "p_company_id": string,"p_supplier_id": string }; Returns: Json
+                           },
+"supplier_opening_set":
+{ Args: { "p_company_id": string,"p_opening": Json }; Returns: Json
+                           },
+"supplier_opening_undo":
+{ Args: { "p_company_id": string,"p_opening_id": string,"p_reason": string }; Returns: Json
+                           },
+"supplier_statement":
+{ Args: { "p_company_id": string,"p_from"?: string,"p_supplier_id": string,"p_to"?: string }; Returns: Json
+                           },
+"supplier_upsert":
+{ Args: { "p_company_id": string,"p_supplier": Json }; Returns: Json
                            },
 "sync_issue_resolve":
 { Args: { "p_action": string,"p_company_id": string,"p_issue_id": string,"p_payload"?: Json,"p_reason"?: string }; Returns: Json

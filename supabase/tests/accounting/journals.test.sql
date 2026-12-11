@@ -584,6 +584,7 @@ begin
   v_err := tests.acc_err(format($q$select tests.jv_post(%L, %L)$q$, v_c,
              jsonb_build_array(jsonb_build_object('debit', 10), tests.jv_line(v_sales, 'credit', 10))));
   return next ok(v_err @> '[{"field":"account_id","code":"required"}]', 'no account => account_id/required');
+  perform tests.party(v_c, 'customer', v_c);   -- T005-3: the party must exist (a customer whose id is the company's, as the line below)
   v_e := tests.jv_post(v_c, jsonb_build_array(
            tests.jv_line(v_cash, 'debit', 10, jsonb_build_object('party_type', 'customer', 'party_id', v_c)),
            tests.jv_line(v_sales, 'credit', 10)));

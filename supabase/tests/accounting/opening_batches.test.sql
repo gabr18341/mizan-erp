@@ -20,14 +20,16 @@ begin
            where (r ->> 'closing_debit')::numeric <> 0 or (r ->> 'closing_credit')::numeric <> 0);
 end $$;
 
--- the three batches used by several tests: 1111 Dr 1000 | 1132 Dr 500 (customer) | 2112 Cr 300
+-- the three batches used by several tests: 1111 Dr 1000 | 1132 Dr 500 | 2112 Cr 300
+-- T005 Task 3: the 1132 row no longer names the fixed customer 00000000-…-c1. A journal line's party must now exist IN the company, and these
+-- rows are applied by many companies (one customer id cannot belong to all of them); no test here asserts the party. The party of an opening
+-- row is covered by taxes_opening.test.sql (test_opening_02 / 07, real customers and suppliers).
 create or replace function tests.obb_rows(p_batch int)
 returns jsonb language plpgsql immutable as $$
 begin
   return case p_batch
     when 1 then jsonb_build_array(tests.ob_row('1111', 'debit', 1000))
-    when 2 then jsonb_build_array(tests.ob_row('1132', 'debit', 500,
-                  '{"party_type":"customer","party_id":"00000000-0000-0000-0000-0000000000c1"}'))
+    when 2 then jsonb_build_array(tests.ob_row('1132', 'debit', 500))
     else jsonb_build_array(tests.ob_row('2112', 'credit', 300)) end;
 end $$;
 

@@ -214,7 +214,7 @@ create or replace function tests.test_opening_02_apply_unbalanced()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.acc_new_company('ob2@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid;
-  v_cust uuid := gen_random_uuid(); v_supp uuid := gen_random_uuid();
+  v_cust uuid := tests.party(v_c, 'customer'); v_supp uuid := tests.party(v_c, 'supplier');   -- T005-3: real parties
   v_res jsonb; v_e public.journal_entries; v_open uuid := tests.acc_id(v_c, 'opening_balance'); v_n0 int;
 begin
   perform tests.set_claims((r ->> 'user')::uuid);
@@ -357,7 +357,7 @@ create or replace function tests.test_opening_07_usd()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.acc_new_company('ob7@x.test'); v_c uuid := (r ->> 'company')::uuid; v_b uuid := (r ->> 'branch')::uuid;
-  v_usd uuid; v_usd_code text; v_res jsonb; v_e uuid; v_cust uuid := gen_random_uuid(); v_open uuid := tests.acc_id(v_c, 'opening_balance');
+  v_usd uuid; v_usd_code text; v_res jsonb; v_e uuid; v_cust uuid := tests.party(v_c, 'customer', null, 'USD'); v_open uuid := tests.acc_id(v_c, 'opening_balance');
 begin
   perform tests.set_claims((r ->> 'user')::uuid);
   v_usd := (public.cash_account_upsert(v_c, jsonb_build_object('kind', 'cash', 'branch_id', v_b, 'currency', 'USD', 'name', 'خزينة الدولار')) ->> 'account_id')::uuid;
