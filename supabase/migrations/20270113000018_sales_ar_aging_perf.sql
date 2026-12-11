@@ -14,9 +14,10 @@
 --       balance_due > 0 and the invoice's branch filter; ald joins voucher_allocations to public.journal_lines on (company_id, id) with
 --       party_type = 'customer' and debit > 0 (the line's other conditions, posted entry, source, branch and the currency rule of dr, come from
 --       the led row it is joined to);
---     - every CTE used once is `not materialized` (al, ald, src, ow, cr); cust, read twice, is `not materialized` too, so customers is a base
+--     - every CTE used once is `not materialized` (al, ald, src, ow, cr; inv and led are read once too, by src, so PostgreSQL inlines them);
+--       cust, read twice (inv, led), is `not materialized` too, so customers is a base
 --       table with its unique key (company_id, id) wherever it is joined, and it is only ever joined on c.id = <customer key>;
---     - the CTEs read twice (inv, led, w) are never joined to anything (scans, windows, group by only): inv and led each carry what the
+--     - no CTE is joined to another: w, the only one read twice (ow, cr), is only scanned and grouped; inv and led each carry what the
 --       rest needs (inv: the allocated amount; led: the payment terms and the named settlements of each debit), so the credits on account
 --       per customer (U), the running sum oldest first and what the items absorbed are two windows over ONE sort and one group by, not
 --       joins between CTEs;
@@ -67,7 +68,8 @@ begin
     -- S6 fallback (decision A2): the company-wide pass is planned without nested loops; the previous value is restored after the statement
     v_nl := current_setting('enable_nestloop');
     perform set_config('enable_nestloop', 'off', true);
-    -- the company: one pass; every allocation is JOINED to its document on the document's key (no IN over a CTE, no join between CTEs)
+    -- the company: one pass; every allocation is JOINED to its document on the document's key (no IN over a CTE, no join between CTEs).
+    -- KEEP IN STEP with the one-customer head below (same rows per customer); guarded by tests.test_agp_05_heads_in_step.
     v_head := $h$
   with cust as not materialized (   -- S6: inlined, so customers is joined as a base table on its key
     select c.id, c.currency, c.payment_terms_days
@@ -129,7 +131,8 @@ begin
            and e.status = 'posted' and e.source_type not in ('reversal', 'sales_invoice')
            and ($3 is null or l.branch_id = any ($3))) x)$h$;
   else
-    -- S6: ONE customer (check_credit, customer_receipt_post, report_ar_aging customer_id): the plan is driven by the customer's rows
+    -- S6: ONE customer (check_credit, customer_receipt_post, report_ar_aging customer_id): the plan is driven by the customer's rows.
+    -- KEEP IN STEP with the company head above (same rows per customer); guarded by tests.test_agp_05_heads_in_step.
     -- (journal_lines_party_idx, sales_invoices_open_idx) whatever the statistics say of the other tables: every lookup is keyed, as a lateral
     -- aggregate per invoice, a lateral (offset 0, so it is not flattened) per line for its entry, and scalar subqueries per allocation / line
     v_head := $h$

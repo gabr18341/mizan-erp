@@ -330,3 +330,77 @@ begin
     return next is(tests.agp_rows(g, v_codes), tests.agp_recorded() -> u, format('%s: the 20 rows equal the rows recorded before S6', u));
   end loop;
 end $$;
+
+-- ------------------------------------------------------------------ 05 the two heads of customer_open_items stay in step (fix round 1)
+-- 20270113000018 writes the first part of the statement (cust, inv, led) twice: joins for the company pass, keyed lookups for one customer. The rule
+-- must be the same: the company-wide rows = the rows of every customer asked alone, as multisets (except all, both ways), with no branch filter and
+-- with MAIN + B. The fixture is agp_mixed (300 customers: USD, credit-only, branch-limited, named debits on SDG and USD customers) plus the shapes the
+-- rewrite touched: opening lines with and without their own due date (N5, the company head's left join), a customer without payment terms (O38: a
+-- null due date, sorted last), SDG lines on a USD customer (dr 0), a named settlement of an SDG opening line through the RPC, invoices in two branches.
+
+-- rows of the company pass that the per-customer calls do not give, plus the reverse (0 = in step)
+create or replace function tests.agp_drift(p_company uuid, p_branches uuid[])
+returns int language plpgsql as $$
+begin
+  perform tests.as_postgres();
+  return (select count(*)::int from (
+    (select o.* from private.customer_open_items(p_company, null, p_branches) o
+     except all
+     select o.* from public.customers cu cross join lateral private.customer_open_items(p_company, cu.id, p_branches) o where cu.company_id = p_company)
+    union all
+    (select o.* from public.customers cu cross join lateral private.customer_open_items(p_company, cu.id, p_branches) o where cu.company_id = p_company
+     except all
+     select o.* from private.customer_open_items(p_company, null, p_branches) o)) d);
+end $$;
+
+create or replace function tests.test_agp_05_heads_in_step()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.agp_mixed('agp05@x.test'); c uuid := tests.tr_k(r, 'company'); n uuid := tests.tr_k(r, 'n'); nu uuid := tests.tr_k(r, 'nu');
+  v_main uuid := tests.tr_k(r, 'main'); v_b uuid := tests.tr_k(r, 'b'); v_acc uuid; od date; v_free uuid; op jsonb; l uuid[]; rc jsonb;
+  v_mb uuid[]; pd date := tests.dd_pd();
+begin
+  perform tests.as_postgres();
+  v_acc := tests.create_user('acc.agp05@x.test');
+  perform tests.add_member(c, v_acc, 'accountant', null);
+  select f.start_date into od from public.fiscal_years f join public.companies co on co.id = f.company_id
+   where f.company_id = c and f.start_date <= (now() at time zone co.timezone)::date and f.end_date >= (now() at time zone co.timezone)::date;
+  v_mb := array[v_main, v_b];
+  -- N5: an opening of the SDG customer n (terms 30): one line due on its own date, one without (opening date + 30)
+  perform tests.as_user(v_acc);
+  op := public.customer_opening_set(c, jsonb_build_object('request_id', gen_random_uuid(), 'customer_id', n, 'branch_id', v_main,
+          'lines', jsonb_build_array(jsonb_build_object('amount', 1000), jsonb_build_object('amount', 500, 'due_date', od + 60))));
+  perform tests.as_postgres();
+  select array_agg(x.id order by x.line_no) into l from public.journal_lines x where x.entry_id = (op ->> 'entry_id')::uuid and x.party_type = 'customer';
+  -- O38: a customer without payment terms: an opening line and a ledger debit, both without a due date, and a credit on account
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_free := (public.customer_upsert(c, '{"name":"عميل بلا مدة أداء","currency":"SDG"}'::jsonb) ->> 'id')::uuid;
+  perform tests.as_user(v_acc);
+  perform public.customer_opening_set(c, jsonb_build_object('request_id', gen_random_uuid(), 'customer_id', v_free, 'branch_id', v_main,
+                                                            'lines', '[{"amount": 700}]'::jsonb));
+  perform tests.sal_post(c, v_b, v_free, pd, 200);
+  perform tests.sal_post(c, v_main, v_free, pd, -150);
+  -- a USD customer with SDG lines (dr 0, cr 0 in his currency) beside USD ones
+  perform tests.sal_post(c, v_main, nu, pd, 100);
+  perform tests.sal_post(c, v_b, nu, pd, -40);
+  perform tests.sal_post_usd(c, v_main, nu, pd, 50);
+  perform tests.sal_post_usd(c, v_b, nu, pd, -20);
+  -- invoices of n in MAIN and B, then a receipt that NAMES the opening line due od + 60 (an SDG named debit through the RPC)
+  perform tests.rcp_inv(r, n, 400);
+  perform tests.rcp_inv_b(r, n, 250);
+  rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, n, 300, jsonb_build_object('allocations', jsonb_build_array(jsonb_build_object('debit_id', l[2], 'amount', 200)))));
+  perform tests.as_postgres();
+  -- the shapes are really there, on the company pass
+  return next ok(exists (select 1 from private.customer_open_items(c, null, null) o where o.customer_id = n and o.kind = 'debit' and o.doc_id = l[2]
+                                                                                 and o.due_date = od + 60 and o.amount = 500 and o.owed <= 300),
+                 'company pass: the opening line due on its own date (N5, the left join), less its named 200');
+  return next ok(exists (select 1 from private.customer_open_items(c, null, null) o where o.customer_id = n and o.doc_id = l[1] and o.due_date = od + 30),
+                 '... and the line without one: opening date + 30');
+  return next is((select count(*)::int from private.customer_open_items(c, null, null) o where o.customer_id = v_free and o.kind = 'debit' and o.due_date is null), 2,
+                 'company pass: the customer without terms has two debits without a due date (O38)');
+  return next ok(exists (select 1 from private.customer_open_items(c, null, null) o where o.customer_id = nu), 'company pass: the USD customer with SDG lines has items');
+  -- the two heads agree
+  return next is(tests.agp_drift(c, null), 0, 'company-wide rows = the per-customer rows combined (no branch filter)');
+  return next is(tests.agp_drift(c, v_mb), 0, '... and with MAIN + B');
+  return next is(tests.agp_drift(c, array[v_b]), 0, '... and with B alone');
+end $$;
