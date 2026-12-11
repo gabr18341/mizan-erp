@@ -131,7 +131,7 @@ begin
   drf := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(tests.tr_k(r, 'a'), 1, 5000))));
   e := tests.shr_cerr(r, 'user', 'sales_invoice', drf);
   return next is(e -> 'detail' -> 'errors', '[{"field":"doc_id","code":"not_posted"}]'::jsonb, 'a draft has no number yet: it cannot be shared');
-  e := tests.shr_cerr(r, 'user', 'payslip', inv);   -- was 'sales_quote' before Task 8 added quotes (qsh_01..07); another not-yet-shareable type now pins the same refusal
+  e := tests.shr_cerr(r, 'user', 'not_a_doc_type', inv);   -- was 'sales_quote' before Task 8 added quotes (qsh_01..07); a never-valid type pins the same refusal
   return next is(e -> 'detail' -> 'errors', '[{"field":"doc_type","code":"invalid"}]'::jsonb, 'an unknown document type');
   e := tests.shr_cerr(r, 'user', 'sales_invoice', null);
   return next is(e -> 'detail' -> 'errors', '[{"field":"doc_id","code":"required"}]'::jsonb, 'no document');

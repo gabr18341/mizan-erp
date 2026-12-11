@@ -11,13 +11,15 @@
 --     lines:[{line_no,item_name_ar,item_name_en,unit_name_ar,unit_name_en,qty,unit_price,discount,tax_amount,line_total}]}. No id, no cost or
 --     margin (list_price and price_rate are not read), no member, no payments or allocations. `expired` = valid_until < today in the COMPANY zone
 --     (the "today" sales_quote_to_invoice judges with), false without a valid_until. No logo (the share page has no session).
---  D. private.register_share_token (POS offline) keeps refusing quotes: it is not redefined; a quote id is never a receipt voucher id, so the
---     voucher lookup of its last branch answers NOT_FOUND (pinned by qsh_06).
+--  D. private.register_share_token (POS offline) keeps refusing quotes: its type CASE ended in a bare else that looked up a receipt voucher, so a
+--     type newly accepted by share_check_args would have registered against a voucher id. Redefined with explicit branches (sales_invoice,
+--     sales_return, customer_receipt) and NOT_FOUND for every other type (pinned by qsh_06).
 --  E. public_document_view stays the ONLY function anon executes, with the same signature, volatility, statement timeout, token format, rate
 --     limit and NOT_FOUND rules. Invoices, returns and receipts answer exactly as before (qsh_07).
 -- Redefines (same signatures):
 --   private.share_check_args(text, uuid)               latest earlier body: 20270112000005
 --   private.share_doc_visible(uuid, text, uuid)        latest earlier body: 20270112000005
+--   private.register_share_token(uuid,text,uuid,text,uuid) latest earlier body: 20270112000005
 --   public.public_document_view(text)                  latest earlier body: 20270113000015
 -- Changes are marked "Q" in the bodies.
 set local lock_timeout = '5s';
@@ -78,6 +80,42 @@ begin
     return null;
   end if;
   return case when v_status = 'draft' then 'draft' else 'posted' end;
+end $$;
+
+-- ================================================================ private.register_share_token (latest earlier body: 20270112000005)
+create or replace function private.register_share_token(p_company uuid, p_doc_type text, p_doc_id uuid, p_token text, p_member uuid)
+returns void
+language plpgsql volatile security definer set search_path = ''
+as $$
+declare v_found boolean; v_type text; v_id uuid;
+begin
+  perform private.share_check_args(p_doc_type, p_doc_id);
+  if p_token is null or p_token !~ '^[A-Za-z0-9_-]{43}$' then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'token', 'code', 'invalid')))::text;
+  end if;
+  v_found := case p_doc_type
+    when 'sales_invoice' then exists (select 1 from public.sales_invoices i where i.company_id = p_company and i.id = p_doc_id and i.status <> 'draft')
+    when 'sales_return' then exists (select 1 from public.sales_returns r where r.company_id = p_company and r.id = p_doc_id)
+    when 'customer_receipt' then exists (select 1 from public.vouchers v where v.company_id = p_company and v.id = p_doc_id and v.type = 'receipt'
+                                                   and v.party_type = 'customer' and v.status <> 'draft')
+    else false end;   -- Q: was a bare else (any type that passed share_check_args looked up a receipt voucher); now every other type, quotes included, is refused
+  if not v_found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('share-token:' || p_token, 0));
+  select s.document_type, s.document_id into v_type, v_id from private.share_links s where s.token = p_token;
+  if found then
+    if v_type = p_doc_type and v_id = p_doc_id
+       and exists (select 1 from private.share_links s where s.token = p_token and s.company_id = p_company) then
+      return;
+    end if;
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'token', 'code', 'conflict')))::text;
+  end if;
+  insert into private.share_links (company_id, token, document_type, document_id, created_by)
+  values (p_company, p_token, p_doc_type, p_doc_id, p_member);
 end $$;
 
 -- ================================================================ public.public_document_view (latest earlier body: 20270113000015)
@@ -250,5 +288,6 @@ end $$;
 
 revoke all on function private.share_doc_visible(uuid, text, uuid) from public, anon, authenticated;
 revoke all on function private.share_check_args(text, uuid) from public, anon, authenticated;
+revoke all on function private.register_share_token(uuid, text, uuid, text, uuid) from public, anon, authenticated;
 revoke all on function public.public_document_view(text) from public, anon, authenticated;
 grant execute on function public.public_document_view(text) to anon;

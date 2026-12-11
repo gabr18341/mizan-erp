@@ -176,14 +176,28 @@ create or replace function tests.test_qsh_06_register_share_token_refuses_quotes
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.sinv_new('qsh06@x.test'); c uuid := tests.tr_k(r, 'company'); q jsonb; e jsonb; t text := 'Qq_-' || repeat('b', 39);
+  t2 text := 'Rr_-' || repeat('c', 39); t3 text := 'Ss_-' || repeat('d', 39); inv uuid; rcp jsonb; m uuid := tests.tr_k(r, 'owner_m');
 begin
   q := tests.qsh_quote(r);
+  inv := tests.shr_invoice(r);
+  rcp := tests.srcp_post(r, 'user', tests.srcp_pl(r, tests.tr_k(r, 'cc'), 6000));
   perform tests.as_postgres();
   e := tests.inv_err(format('select private.register_share_token(%L, %L, %L, %L, %L)', c, 'sales_quote', q ->> 'id', t, tests.tr_k(r, 'owner_m')));
   return next is(e ->> 'code', 'NOT_FOUND', 'register_share_token(sales_quote): NOT_FOUND');
   return next is((select count(*)::int from private.share_links where token = t), 0, '... nothing registered');
   return next is(tests.shr_verr(t) ->> 'code', 'NOT_FOUND', '... and the token shows nothing');
   perform tests.as_postgres();
+  -- the hole: a REAL receipt voucher id passed under a type that is not a receipt must not register (a bare else used to look up vouchers)
+  e := tests.inv_err(format('select private.register_share_token(%L, %L, %L, %L, %L)', c, 'sales_quote', rcp ->> 'id', t, m));
+  return next is(e ->> 'code', 'NOT_FOUND', 'a receipt voucher id as sales_quote: NOT_FOUND');
+  e := tests.inv_err(format('select private.register_share_token(%L, %L, %L, %L, %L)', c, 'not_a_doc_type', rcp ->> 'id', t, m));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"doc_type","code":"invalid"}]'::jsonb, 'an unknown type: doc_type/invalid');
+  return next is((select count(*)::int from private.share_links where token = t), 0, '... nothing registered under either');
+  -- the valid types still register
+  perform private.register_share_token(c, 'customer_receipt', (rcp ->> 'id')::uuid, t2, m);
+  return next is((select document_type from private.share_links where token = t2), 'customer_receipt', 'customer_receipt still registers');
+  perform private.register_share_token(c, 'sales_invoice', inv, t3, m);
+  return next is((select document_type from private.share_links where token = t3), 'sales_invoice', 'sales_invoice still registers');
   return next ok(not has_function_privilege('authenticated', 'private.register_share_token(uuid, text, uuid, text, uuid)', 'execute'), 'no API role executes it');
 end $$;
 
@@ -227,6 +241,6 @@ begin
   return next is(((v -> 'document' ->> 'amount')::numeric, (v -> 'allocations' -> 0 ->> 'amount')::numeric, v -> 'allocations' -> 0 ->> 'number'),
                  (6000::numeric, 6000::numeric, (select number from public.sales_invoices where id = inv)), 'receipt: amount and the invoice it settled');
 
-  e := tests.shr_cerr(r, 'user', 'payslip', inv);
+  e := tests.shr_cerr(r, 'user', 'not_a_doc_type', inv);
   return next is(e -> 'detail' -> 'errors', '[{"field":"doc_type","code":"invalid"}]'::jsonb, 'another type is still refused');
 end $$;
