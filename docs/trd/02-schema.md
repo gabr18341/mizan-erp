@@ -237,6 +237,7 @@ sync_issues         company_id, branch_id, terminal_id, batch_id null, doc_type 
                     unique(company_id, doc_type, client_uuid, kind)
                     -- قيود: الإهمال (discard) لا يكون إلا لـrejected، و'reviewed' لا يكون إلا لـreview، و'superseded' (T004 migration 20270113000012) لـrejected فقط
                     -- (`sync_issues_superseded_ck`)؛ إهمال فاتورة rejected يتطلب resolution_note؛ (status = 'open') = (resolved_at is null)
+                    -- فهارس (migration 20270113000016): `sync_issues_done_idx (company_id, resolved_at desc, id desc)` و`sync_issues_done_branch_idx (company_id, branch_id, resolved_at desc, id desc)`، كلاهما جزئي `where status <> 'open'` كما يكتبه استعلام تبويب «منتهية» تماماً (الترتيب `resolved_at desc, id desc` بلا Sort، وصفحة المفتاح `resolved_at < $before` مدى على الفهرس)
 private.share_links id, company_id, token text unique (^[A-Za-z0-9_-]{43}$ = 32 بايت base64url), document_type ('sales_invoice','sales_return','customer_receipt'),
                     document_id, created_at/by→company_members, revoked_at, revoked_by (null ما لم يوجد revoked_at), expires_at null
                     -- (migration 20270112000005) في مخطط private: لا منح لأي دور API؛ تُكتب وتُقرأ عبر `share_link_create` و`share_link_revoke` و`public_document_view` ودالة `private.register_share_token` (رمز صنعه جهاز بلا اتصال) فقط
