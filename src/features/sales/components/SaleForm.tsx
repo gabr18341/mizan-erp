@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, SetStateAction } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -12,13 +12,11 @@ import { FixLink } from "@/components/ui/FixLink";
 import { Form } from "@/components/ui/Form";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { hasEdits } from "@/components/ui/leave-guard-model";
-import { ItemPicker } from "@/components/ui/ItemPicker";
-import { LineItemsGrid } from "@/components/ui/LineItemsGrid";
+import { DataTable } from "@/components/ui/DataTable";
 import { KpiCard } from "@/components/ui/KpiCard";
-import { CellInput, Select, TextInput } from "@/components/ui/inputs";
+import { Select, TextInput } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { Heading, Text } from "@/components/ui/text";
-import { useItemSearch } from "@/features/inventory/components/stock/doc-client";
 import { fetchLookup } from "@/features/inventory/components/lookup-client";
 import type { ActionResult } from "@/lib/actions/result";
 import { isStaleActionError } from "@/lib/actions/stale-action";
@@ -33,9 +31,10 @@ import { money } from "./format";
 import { parseUnits } from "@/lib/money/decimal-text";
 import type { SaleApprovalNeed } from "./SaleApproval";
 import {
-  addLine, applyListPrices, boxesFor, creditRefusal, customerListId, isZeroAmount, payPartHelps, payPartNow, paymentPlan, rebox, saleFigures, unitPrice,
+  applyListPrices, boxesFor, creditRefusal, customerListId, isZeroAmount, payPartHelps, payPartNow, paymentPlan, rebox, saleFigures,
 } from "./sale-model";
 import type { SaleLine, SalePayment, TaxRef, UsdTender } from "./sale-model";
+import { lineErrorsByKey, markRepriceFailed, repriceCodes, repriceLines } from "./sale-lines-model";
 import { NO_SALES_ERRORS, salesErrorsOf } from "./sales-errors";
 import { dropSale, keepSale, parseSale, stashKey } from "./sale-stash";
 import { thawStash } from "./sale-stash-drop";
@@ -54,6 +53,9 @@ const CustomerQuickAdd = lazyRetry(() => import("./CustomerQuickAdd").then((m) =
 const SaleApproval = lazyRetry(() => import("./SaleApproval").then((m) => m.SaleApproval));
 const CreditFix = lazyRetry(() => import("./SaleFixLinks").then((m) => m.CreditFix));
 const CustomerSetupFix = lazyRetry(() => import("./SaleFixLinks").then((m) => m.CustomerSetupFix));
+// the item picker and the line grid are a part of their own (Task 7: reused by the quotes, bundle margin): the lines show read-only while
+// it loads (also in the server HTML) and under «أعد المحاولة» if it fails, as the stock draft editors do (nav N4a re-review N2)
+const SaleLinesEditor = lazyRetry(() => import("./SaleLinesEditor").then((m) => m.SaleLinesEditor));
 const sameAmount = (a: string, b: string) => parseUnits(a, 4) === parseUnits(b, 4);
 /** The fields this form marks itself; any other refusal is said in the banner. */
 const SHOWN = ["discount", "customer_id", "warehouse_id", "payments"] as const;
@@ -108,7 +110,6 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const requestIds = useRequestId();
   const inFlight = useRef(false);
   const [locked, setLocked] = useState(false);
-  const pickerInput = useRef<HTMLInputElement>(null);
   // every active customer the member sees, dollar customers too: their invoice is in dollars (A11, nav round N1); plus the ones added here
   const [added, setAdded] = useState<CustomerRow[]>([]);
   const allCustomers = [...customers, ...added.filter((a) => !customers.some((c) => c.id === a.id))];
@@ -170,7 +171,6 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const tokens = useRef<Tokens>({});
   const [uploading, setUploading] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const search = useItemSearch(companyId, branchId, listId);
   // the round trip (nav N1 review N6, nav N3): what is on screen is kept when the user leaves the form (a fix link, the menu) and offered
   // back when he returns to a blank form; a posted sale keeps nothing
   const posted = useRef(false);
@@ -179,7 +179,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
   const onScreen = useRef<Omit<SaleStash, "at" | "userId"> | null>(null);
   // fetched in the background once the form is ready, so a refusal's dialog and links are there when needed (N1)
   useEffect(() => {
-    const warm = () => { SaleApproval.preload(); CreditFix.preload(); CustomerSetupFix.preload(); };
+    const warm = () => { SaleLinesEditor.preload(); SaleApproval.preload(); CreditFix.preload(); CustomerSetupFix.preload(); };
     const w = window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };
     if (w.requestIdleCallback) {
       const id = w.requestIdleCallback(warm);
@@ -240,21 +240,16 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     if (linesToo) setServerTotal(null);
   }
 
-  function pick(item: LookupItem | null) {
-    if (!item) return;
-    const unit = item.units.find((u) => u.itemUnitId === item.matchedItemUnitId) ?? item.units.find((u) => u.factor === "1") ?? item.units[0];
-    if (!unit) return;
-    const p = unitPrice(unit.price ? { amount: unit.price.amount, currency: unit.price.currency, native: unit.price.native } : null, pricing(currency));
+  /** An edit of the lines in the editor (pick, scan, quantity, remove): the server's last answer is stale, as for any edit. */
+  function editLines(next: SetStateAction<SaleLine[]>) {
     edited();
-    setLines((ls) => addLine(ls, { itemId: item.id, itemUnitId: unit.itemUnitId, name: item.nameAr, unitName: unit.nameAr, code: item.code, taxId: item.taxId ?? null, ...p }, nextKey()));
-    search.setQuery("");
+    setLines(next);
   }
 
   /** The customer changed: his price list may differ, so every line is priced again from it (S21) and the user is told what changed. */
   function chooseCustomer(id: string, list: CustomerRow[] = allCustomers) {
     edited();
-    setCustomerId(id);
-    search.setQuery(""); // the results on screen were priced from the last customer's list
+    setCustomerId(id); // the editor clears its search: the results on screen were priced from the last customer's list
     const chosen = list.find((c) => c.id === id);
     const nextCur = chosen?.currency ?? "SDG";
     const next = customerListId(chosen?.priceListId, priceLists) ?? undefined;
@@ -294,22 +289,18 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     setNotice(null);
     try {
       const found = new Map<string, LookupItem>();
-      for (const code of [...new Set(lines.map((l) => l.code).filter((c): c is string => !!c))]) {
+      for (const code of repriceCodes(lines)) {
         const r = await fetchLookup(companyId, code, { branchId, listId: list });
         if (!r.ok) throw new Error("lookup");
         for (const it of r.data.items) found.set(it.id, it);
       }
-      const priced = (l: SaleLine) => {
-        const unit = found.get(l.itemId)?.units.find((u) => u.itemUnitId === l.itemUnitId);
-        return unitPrice(unit?.price ? { amount: unit.price.amount, currency: unit.price.currency, native: unit.price.native } : null, pricing(cur));
-      };
-      const changed = lines.filter((l) => { const p = priced(l); return p.price !== l.price || p.priceIssue !== (l.priceIssue ?? null); }).length;
-      // a line picked while the prices were read is priced already from the new list: left as it is (R1-m-2)
-      setLines((ls) => ls.map((l) => (found.has(l.itemId) ? { ...l, ...priced(l) } : l)));
+      const { changed, apply } = repriceLines(lines, found, pricing(cur));
+      // a line picked while the prices were read is priced already from the new list: left as it is (R1-m-2, the found.has guard in apply)
+      setLines(apply);
       setRepriceFailed(false);
       setNotice(changed > 0 ? t("repriced", { count: changed }) : null);
     } catch {
-      setLines((ls) => ls.map((l) => ({ ...l, priceIssue: "repriceFailed" as const })));
+      setLines(markRepriceFailed);
       setRepriceFailed(true);
     } finally {
       setRepricing(false);
@@ -562,12 +553,14 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
     const n = sentPayments.indexOf(key);
     return n >= 0 ? errors.payments[n + 1] : undefined;
   };
-  const lineProblem = (l: SaleLine, i: number) => {
-    const p = figures.problems.line[i + 1];
-    // a pound-priced item on a dollar invoice needs the rate too (nav round N1): said in those words
-    const mine = p ? t(p === "noRate" && currency === "USD" ? "lineProblem.noRateUsdInvoice" : `lineProblem.${p}`) : undefined;
-    return [mine, errors.lines[i + 1]].filter(Boolean).join(" · ") || undefined;
-  };
+  // the lines read-only, while the editor's code loads (and in the server HTML) or under «أعد المحاولة» after a failed download
+  const linesReadOnly = lines.length === 0 ? <Text variant="meta">{t("noLines")}</Text> : (
+    <DataTable label={t("linesLabel")} rows={lines} rowKey={(l) => l.key} columns={[
+      { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.name} — {l.unitName}</bdi> },
+      { key: "qty", header: t("qty"), kind: "num", cell: (l) => <bdi dir="ltr">{l.qty}</bdi> },
+      { key: "price", header: t("price"), kind: "num", cell: (l) => (l.price === null ? "—" : <bdi dir="ltr">{fmt(l.price)}</bdi>) },
+    ]} />
+  );
 
   // a credit refusal (limit or overdue): collect from the customer, or raise his limit, and come back to this same draft (principle 2)
   const back = draftId ? `/${companyId}/sales/new?draft=${draftId}` : customer && !customer.isCash ? `/${companyId}/sales/new?customer=${customer.id}` : `/${companyId}/sales/new`;
@@ -653,45 +646,9 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
           {Object.values(figures.problems.line).includes("taxInactive") ? (
             <Alert tone="warning" action={<FixLink fix={{ id: "taxes" }} />}>{t("lineProblem.taxInactive")}</Alert>
           ) : null}
-          <ItemPicker label={t("addItem")} hint={t("pickHint")} query={search.query} onQueryChange={search.setQuery} options={search.options}
-            onPick={(o) => pick(search.byId(o.id))} onEnter={(code) => search.enter(code, pick)} loading={search.loading}
-            loadingLabel={t("loading")} emptyLabel={t("noItem")} countLabel={ui.pickerCount} inputRef={pickerInput}
-            emptyBelow />
-          {search.query.trim() && !search.loading && search.options.length === 0 ? (
-            // an empty catalogue is a dead end without this (final review S4): «أضف صنفاً» (or who can), and back here with the lines kept
-            <Alert tone="info" action={<FixLink fix={{ id: "items" }} />}>{t("noItem")}</Alert>
-          ) : null}
-          <LineItemsGrid
-            label={t("linesLabel")}
-            rows={lines}
-            rowKey={(l) => l.key}
-            emptyLabel={t("noLines")}
-            onAdd={() => pickerInput.current?.focus()}
-            addLabel={t("addItem")}
-            onRemove={(l) => { edited(); setLines((ls) => ls.filter((x) => x.key !== l.key)); }}
-            removeLabel={(l) => t("remove", { item: l.name })}
-            removeHeader={t("removeHeader")}
-            addedMessage={ui.lineAdded}
-            removedMessage={ui.lineRemoved}
-            errorSummary={ui.tableErrors}
-            rowErrors={lineProblem}
-            columns={[
-              { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.name} — {l.unitName}</bdi> },
-              { key: "qty", header: t("qty"), kind: "num", size: "s",
-                cell: (l) => <CellInput label={`${t("qty")} ${l.name}`} inputMode="decimal" dir="ltr" value={l.qty}
-                  onChange={(e) => { edited(); setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x))); }} /> },
-              { key: "price", header: t("price"), kind: "num", cell: (l) => (l.price === null ? "—" : <bdi dir="ltr">{fmt(l.price)}</bdi>) },
-              { key: "tax", header: t("tax"), kind: "num", cell: (l) => {
-                const f = figures.lines[lines.indexOf(l)];
-                return f && f.tax !== "0.00" ? <bdi dir="ltr">{fmt(f.tax)}</bdi> : "—";
-              } },
-              { key: "total", header: t("lineTotal"), kind: "num", cell: (l) => {
-                const f = figures.lines[lines.indexOf(l)];
-                return f ? <bdi dir="ltr">{fmt(f.total)}</bdi> : "—";
-              } },
-            ]}
-            totals={{ total: <bdi dir="ltr" data-testid="sale-total">{fmt(total)}</bdi> }}
-          />
+          <SaleLinesEditor fallback={linesReadOnly} companyId={companyId} lines={lines} onChange={editLines} currency={currency} priceListId={listId ?? null}
+            usdRate={usd?.rate ?? null} taxes={taxMap} canOverridePrice={false} warehouseId={warehouseId} errors={lineErrorsByKey(lines, errors.lines)}
+            branchId={branchId} customerId={customerId} discount={discount} total={total} />
           <Row>
             <TextInput label={t("discount")} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
               onChange={(e) => { edited(); setDiscount(e.target.value); }}
