@@ -13,6 +13,7 @@
 ## Global Constraints
 
 - كل ما في T001–T004 Global Constraints.
+- **ما أنجزته T004 مسبقاً ويُبنى عليه (لا يُعاد):** (1) سجل التسوية `private.settlement_sources` (سجّلت فيه T004 صفّي `sales_invoice` و`customer_debit`)؛ سداد الموردين **يضيف صفوفه** (عرض `private.settlement_*` لفاتورة المورد بنوع طرف `supplier`) ويستعمل `private.allocate_settlement` نفسه بدل محرك تسوية ثانٍ. (2) الرابط العام `/share/[token]` و`share_link_create` و`share_link_revoke` و`public_document_view` و`private.share_links` (T004، migration 20270112000005)؛ **قيد `document_type` فيه ثلاثة أنواع فقط** (`sales_invoice`, `sales_return`, `customer_receipt`) فقسيمة الراتب (`payslip`) تتطلب توسيع القيد وتوسيع `private.share_doc_visible`. (3) منطقة الدوال `dub1` مضبوطة في `vercel.json`.
 - فاتورة الشراء = الاستلام (مستند واحد)؛ الأصناف المتتبعة تتطلب `batch_no` و`expiry_date` ⇒ وإلا `BATCH_REQUIRED`.
 - المصاريف الإضافية تُوزّع على السطور **بنسبة القيمة بالجنيه** وتدخل تكلفة الوحدة.
 - سعر صرف فاتورة الشراء افتراضياً `current_rate`، وتعديله بإذن `purchases.rate.override` (المحاسب والمالك).
@@ -142,7 +143,7 @@ e2e/purchases.spec.ts, e2e/hr.spec.ts
 **Files:** `docs/runbooks/production-deploy.md`، `docs/runbooks/rollback.md`، `vercel.ts`
 
 **Interfaces:**
-- Produces: `vercel.ts` بمنطقة الدوال `dub1` (TRD 08 §5)؛ قواعد Vercel Firewall (TRD 07 §1.6): `/login`, `/signup` 10/دقيقة، `/share/*` 30/دقيقة، `/api/*` وServer Actions 300/دقيقة لكل IP.
+- Produces: ~~منطقة الدوال `dub1`~~ **أُنجزت في T004 (`vercel.json`، `regions: ["dub1"]`)** (TRD 08 §5)، ويبقى: قواعد Vercel Firewall (TRD 07 §1.6): `/login`, `/signup` 10/دقيقة، `/share/*` 30/دقيقة، `/api/*` وServer Actions 300/دقيقة لكل IP.
 - Produces runbook: قائمة migrations المعلّقة ← موافقة ← `supabase db push` ← مستشارو Supabase ← نشر Vercel ← اختبار دخان (دخول، فاتورة تجريبية في شركة اختبار، مزامنة جهاز تجريبي) ← مراقبة السجلات ساعة.
 - إعدادات Supabase الإنتاج: حدود Auth، CAPTCHA للتسجيل، Max rows 1000، `statement_timeout` للأدوار، تفعيل PITR قبل أول عميل.
 
