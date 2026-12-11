@@ -63,7 +63,7 @@ jobs:
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
-      - run: supabase start
+      - run: bash scripts/ci/supabase-start.sh
       # Applies every file in supabase/migrations to an empty database.
       - run: supabase db reset
       - name: Build the pgTAP bundles
@@ -108,7 +108,7 @@ jobs:
           echo "held back:"; ls "$RUNNER_TEMP/later"
           test -n "$(ls "$RUNNER_TEMP/later")"
       # Applies only the T001 migrations left in supabase/migrations.
-      - run: supabase start
+      - run: bash scripts/ci/supabase-start.sh
       - name: Seed a T001 company (T001 onboarding and branch_upsert)
         run: psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f scripts/db-upgrade/seed-t001.sql
       - name: Apply the held-back migrations in order (one transaction each)
@@ -199,7 +199,7 @@ jobs:
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
-      - run: supabase start
+      - run: bash scripts/ci/supabase-start.sh
       - run: supabase db reset
       - name: Generate types from the local database
         run: supabase gen types typescript --local --schema public > "$RUNNER_TEMP/database.generated.ts"
@@ -248,7 +248,7 @@ jobs:
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
-      - run: supabase start
+      - run: bash scripts/ci/supabase-start.sh
       - run: supabase db reset
       - name: Snapshot of the base branch
         # The snapshot may only grow: a PR that edits an existing entry to make the check pass is rejected too.
@@ -301,7 +301,7 @@ jobs:
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
-      - run: supabase start
+      - run: bash scripts/ci/supabase-start.sh
       - name: Point the app at the local stack (URL and publishable key only)
         run: |
           status="$(supabase status -o json)"

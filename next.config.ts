@@ -2,7 +2,11 @@ import type { NextConfig } from "next";
 import { withSerwist } from "@serwist/turbopack";
 import createNextIntlPlugin from "next-intl/plugin";
 import { ATTACHMENT_BODY_LIMIT_BYTES } from "./src/features/sales/attachment";
+import { designPreviewBuildWarning } from "./src/lib/design-preview";
 import { securityHeaders } from "./src/lib/security-headers";
+
+const designWarning = designPreviewBuildWarning(process.env);
+if (designWarning) console.warn(designWarning);
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 

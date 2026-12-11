@@ -3,6 +3,7 @@ import type { CookieOptions } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { safeNext } from "@/lib/actions/safe-next";
+import { designPreviewBlocked } from "@/lib/design-preview";
 import type { Database } from "@/types/database";
 
 // Next 16 "proxy" (formerly middleware): refreshes the Supabase session cookies and redirects
@@ -28,6 +29,10 @@ const PUBLIC = [
 ];
 
 export async function proxy(request: NextRequest) {
+  // Launch guard: /design previews hold fabricated data; MIZAN_DESIGN_PREVIEW on a production deployment must not expose them.
+  if (/^\/design(\/|$)/.test(request.nextUrl.pathname) && designPreviewBlocked(process.env)) {
+    return new NextResponse(null, { status: 404 });
+  }
   let response = NextResponse.next({ request });
   // Cookies and no-cache headers @supabase/ssr hands to setAll when it rotates the session.
   let rotated: { name: string; value: string; options?: CookieOptions }[] = [];
@@ -78,6 +83,7 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
+// robots.txt is excluded so crawlers read the Disallow without a session round trip or a /login redirect.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|robots\\.txt$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };
