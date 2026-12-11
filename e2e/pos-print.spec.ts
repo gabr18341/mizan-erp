@@ -293,10 +293,11 @@ test.describe("POS printing in the top page (phones print the top page, not a fr
       expect(v.controls).toBe(0);
       expect(v.host!.h).toBeGreaterThan(200);
       expect(v.inner).toContain("T1-000042");
-      // the receipt waiting in the page is invisible to locators: one <body>, its text nowhere (CI round 1: a second <body> broke strict mode)
+      // the receipt waiting in the page is invisible to locators: one <body>, its text in no element (CI round 1: a second <body> broke strict mode)
       expect(v.open).toBe(false);
       await expect(page.locator("body")).toHaveCount(1);
-      await expect(page.getByText("T1-000042")).toHaveCount(0);
+      // the only match is the page's <title>: it carries the document's title while the print waits (a phone names the PDF after it)
+      expect(await page.getByText("T1-000042").evaluateAll((els) => els.map((e) => e.localName))).toEqual(["title"]);
       expect(screenText).not.toContain("T1-000042");
       const pdf = await page.pdf({ preferCSSPageSize: true });
       writeFileSync(`${DIR}/phone-${name.replace(/\s/g, "-")}.pdf`, pdf);
