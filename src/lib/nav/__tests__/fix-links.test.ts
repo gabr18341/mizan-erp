@@ -190,6 +190,15 @@ describe("the empty catalogue of the sale form (final review S4)", () => {
     expect(canFix({ can: { inventory: true, salesCreate: true } }, "items")).toBe(false);
     for (const cat of [ar, en]) expect(has(cat, "fix.items.who")).toBe(true);
   });
+  it("the items «who» copy names only the owner (the sole default holder of inventory.items.manage), never the storekeeper (final review F1)", () => {
+    const get = (cat: unknown, p: string) => p.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], cat) as string;
+    for (const k of ["fix.items.who", "fix.item.who"]) {
+      expect(get(ar, k)).toContain("المالك افتراضياً");
+      expect(get(ar, k)).not.toContain("أمين المخزن");
+      expect(get(en, k)).toContain("the owner by default");
+      expect(get(en, k)).not.toMatch(/storekeeper/i);
+    }
+  });
   it("the saved item's page keeps the return, so the sale form comes back with its lines", async () => {
     const { carryReturn } = await import("../carry-return");
     expect(carryReturn("/c1/inventory/items/i1?saved=1", "?return=%2Fc1%2Fsales%2Fnew"))

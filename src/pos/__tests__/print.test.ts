@@ -100,8 +100,8 @@ describe("the company logo (T004 follow-ups Task 6, Review Focus 2)", () => {
       expect(html).toMatch(/\.logo \{[^}]*filter: grayscale\(1\)/);
       expect(html.indexOf("<img")).toBeLessThan(html.indexOf("<h1>")); // above the company's name
     }
-    expect(r58).toMatch(/\.logo \{[^}]*max-width: 40mm/);
-    expect(r80).toMatch(/\.logo \{[^}]*max-width: 56mm/);
+    expect(r58).toMatch(/\.logo \{[^}]*max-width: 40mm; max-height: 20mm; width: auto/);
+    expect(r80).toMatch(/\.logo \{[^}]*max-width: 56mm; max-height: 20mm; width: auto/);
     expect(pa4).toMatch(/\.logo \{[^}]*max-height: 20mm/);
   });
 

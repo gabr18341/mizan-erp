@@ -131,7 +131,7 @@ tr.grand td { font-size: ${font + 3}px; font-weight: 700; padding-top: 1mm; }
 .qr { margin: 3mm auto 0; width: ${widthMm === 58 ? 28 : 34}mm; text-align: center; }
 .qr svg { width: 100%; height: auto; display: block; }
 .end { margin-top: 2mm; white-space: pre-line; }
-.logo { display: block; margin: 0 auto 2mm; max-width: ${widthMm === 58 ? 40 : 56}mm; height: auto; filter: grayscale(1); }
+.logo { display: block; margin: 0 auto 2mm; max-width: ${widthMm === 58 ? 40 : 56}mm; max-height: 20mm; width: auto; height: auto; filter: grayscale(1); }
 </style></head><body>
 ${logoImg(d.logo)}<h1>${e(d.company)}</h1><p>${e(d.branch.name)}</p>${branch}
 <table class="meta">${row(e(L.invoice), e(inv.number))}${row(e(L.date), e(d.printedAt))}${row(e(L.cashier), e(d.cashier))}${d.customer ? row(e(L.customer), e(d.customer)) : ""}</table>

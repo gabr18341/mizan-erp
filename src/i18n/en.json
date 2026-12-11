@@ -4767,7 +4767,7 @@
     },
     "items": {
       "label": "Add an item",
-      "who": "Items are added by whoever may manage items (the owner or the storekeeper)."
+      "who": "Items are added by whoever may manage items (the owner by default)."
     },
     "receipts": {
       "label": "Open the receipts",
@@ -4829,7 +4829,7 @@
     },
     "item": {
       "label": "Open the item card",
-      "who": "Members who manage items (owner or storekeeper) reactivate them."
+      "who": "Members who manage items (the owner by default) reactivate them."
     }
   }
 }
