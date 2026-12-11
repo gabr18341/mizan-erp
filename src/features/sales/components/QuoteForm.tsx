@@ -26,7 +26,7 @@ import type { LookupItem } from "@/types/inventory";
 import type { CustomerRow, QuoteDetail, SaleTax } from "@/types/sales";
 import { saveQuoteAction } from "../quote-actions";
 import { money } from "./format";
-import { quoteErrorsOf } from "./quote-model";
+import { formCustomers, quoteErrorsOf } from "./quote-model";
 import type { QuoteErrors } from "./quote-model";
 import { applyListPrices, customerListId, saleFigures } from "./sale-model";
 import type { SaleLine, TaxRef } from "./sale-model";
@@ -51,7 +51,7 @@ export type QuoteFormList = { id: string; name: string; isDefault: boolean; isAc
  * discount and notes. «احفظ العرض» is sales_quote_save with a request id per content: a retry after a lost answer finds the same quote.
  * There is no warehouse, no stock and no batch: a quote moves nothing (the warehouse is chosen by the conversion).
  */
-export function QuoteForm({ companyId, branches, initialBranchId, customers, taxes, priceLists, usdRate, today, canOverridePrice, canManageCustomers = false, quote = null }: {
+export function QuoteForm({ companyId, branches, initialBranchId, customers, taxes, priceLists, usdRate, today, canOverridePrice, canManageCustomers = false, quote = null, ownCustomer = null }: {
   companyId: string; branches: QuoteFormBranch[]; initialBranchId: string | null; customers: CustomerRow[]; taxes: SaleTax[]; priceLists: QuoteFormList[];
   /** the dollar rate in force (null = none: a dollar-priced item has no price on a pound quote) */
   usdRate: string | null;
@@ -62,6 +62,8 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
   canManageCustomers?: boolean;
   /** the quote being changed (draft or sent); null = a new one */
   quote?: QuoteDetail | null;
+  /** the quote's own customer, active or not (a stopped one is not in `customers`): kept on the form, never switched silently */
+  ownCustomer?: (CustomerRow & { isActive: boolean }) | null;
 }) {
   const t = useTranslations("sales.quotes.form");
   const tsale = useTranslations("sales.sale");
@@ -75,7 +77,9 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
   const [added, setAdded] = useState<CustomerRow[]>([]);
-  const allCustomers = [...customers, ...added.filter((a) => !customers.some((c) => c.id === a.id))];
+  // the quote's customer stays on the form even when stopped since (Task 9 fix round 1): the form says so and saves for no one silently
+  const offered = formCustomers(customers, ownCustomer);
+  const allCustomers = [...offered.list, ...added.filter((a) => !offered.list.some((c) => c.id === a.id))];
   const [quickAdd, setQuickAdd] = useState(false);
   const [branchId, setBranchId] = useState(quote?.branchId ?? (branches.some((b) => b.id === initialBranchId) ? initialBranchId as string : branches[0]?.id ?? ""));
   const [customerId, setCustomerId] = useState(quote && allCustomers.some((c) => c.id === quote.customerId) ? quote.customerId
@@ -185,6 +189,7 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
     if (inFlight.current || repricing) return;
     setProblem(null);
     setNotice(null);
+    if (offered.inactiveId && customerId === offered.inactiveId) return setProblem(t("customerInactive"));
     if (lines.length === 0) return setProblem(t("needLines"));
     if (canOverridePrice && lines.some((l) => typedPriceProblem(l.price) !== null)) return setProblem(t("fixLines"));
     if (Object.keys(figures.problems.line).length > 0) return setProblem(t("fixLines"));
@@ -251,10 +256,14 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
               options={branches.map((b) => ({ value: b.id, label: b.name }))} />
             <Select label={t("customer")} value={customerId} onChange={(e) => { setAddedNotice(null); chooseCustomer(e.target.value); }} error={errors.fields.customer_id}
               disabled={repricing}
-              options={allCustomers.map((c) => ({ value: c.id, label: c.isCash ? tsale("cashCustomer") : `${c.name} (${c.code})${c.currency === "USD" ? " · USD" : ""}` }))} />
+              options={allCustomers.map((c) => ({ value: c.id, label: c.isCash ? tsale("cashCustomer")
+                : `${c.name} (${c.code})${c.currency === "USD" ? " · USD" : ""}${c.id === offered.inactiveId ? ` — ${t("stopped")}` : ""}` }))} />
           </Row>
           {canManageCustomers ? (
             <Row><Button type="button" variant="ghost" icon="plus" disabled={repricing || pending} onClick={() => setQuickAdd(true)}>{tsale("addCustomer")}</Button></Row>
+          ) : null}
+          {offered.inactiveId && customerId === offered.inactiveId ? (
+            <Alert tone="warning" action={<FixLink fix={{ id: "customer", recordId: offered.inactiveId }} />}>{t("customerInactive")}</Alert>
           ) : null}
           {currency === "USD" ? <Text variant="meta" testId="quote-usd">{t("usdQuote")}</Text> : null}
           <Row>
@@ -291,7 +300,7 @@ export function QuoteForm({ companyId, branches, initialBranchId, customers, tax
             </Text>
           ) : null}
           <KpiCard label={t("total")} value={fmt(figures.total)} testId="quote-total-figure" />
-          <Textarea label={t("notes")} value={notes} maxLength={400} onChange={(e) => { edited(); setNotes(e.target.value); }} error={errors.fields.notes} />
+          <Textarea label={t("notes")} hint={t("notesHint")} value={notes} maxLength={400} onChange={(e) => { edited(); setNotes(e.target.value); }} error={errors.fields.notes} />
         </Stack>
       </Card>
       <Row>

@@ -15,6 +15,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { QuoteStatus } from "@/types/sales";
 import { convertQuoteAction, extendQuoteAction, setQuoteStatusAction } from "../quote-actions";
 import { afterConvertHref, canConvert, nextStatuses, quoteErrorsOf } from "./quote-model";
+import { quoteFix } from "./quote-fix";
 import type { QuoteErrors } from "./quote-model";
 import { ShareActions } from "./ShareActions";
 
@@ -26,8 +27,10 @@ const LABEL = { sent: "markSent", accepted: "markAccepted", rejected: "markRejec
  * whose date has passed, «مدّد الصلاحية» in place (sales_quote_save {id, valid_until}) so the conversion can be pressed again here.
  * A refusal says why, with the page that fixes it (no default sales warehouse: «المخازن», and back here).
  */
-export function QuoteActions({ companyId, id, status, expired, today, canChange, can }: {
+export function QuoteActions({ companyId, id, status, expired, today, canChange, can, customerId, lines }: {
   companyId: string; id: string; status: QuoteStatus;
+  /** the quote's customer and lines: a refusal names the stopped item and links to it or to the customer (Task 9 fix round 1) */
+  customerId: string; lines: { lineNo: number; itemId: string; name: string }[];
   /** judged on the server in the company's zone (Review Focus 1) */
   expired: boolean;
   /** the company's today: the earliest new end date */
@@ -56,7 +59,8 @@ export function QuoteActions({ companyId, id, status, expired, today, canChange,
     try {
       const res = await call();
       if (res.ok) done(res);
-      else setErrors(quoteErrorsOf(tq, ts, te, res, { shown: ["valid_until"] }));
+      // no line grid here: a line's refusal is said in the banner with its item's name (an item stopped since the quote was written)
+      else setErrors(quoteErrorsOf(tq, ts, te, res, { lineName: (n) => lines.find((l) => l.lineNo === n)?.name }));
     } catch (e) {
       setErrors({ ...NONE, form: te(isStaleActionError(e) ? "staleVersion" : "network") });
     } finally {
@@ -80,12 +84,12 @@ export function QuoteActions({ companyId, id, status, expired, today, canChange,
 
   return (
     <Stack>
-      {errors.form ? <Alert tone="error" action={<FixLink refusal={errors.refusal} />}>{errors.form}</Alert> : null}
+      {errors.form ? <Alert tone="error" action={<FixLink fix={quoteFix(errors.refusal, { customerId, lines })} />}>{errors.form}</Alert> : null}
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       {showExtend ? (
         <Stack>
           <Row>
-            <DateInput label={t("extendLabel")} value={until} onChange={setUntil} messages={ui.date} min={today} required error={errors.fields.valid_until} />
+            <DateInput label={t("extendLabel")} value={until} onChange={setUntil} messages={ui.date} min={today} required />
           </Row>
           <Row><Button type="button" pending={pending === "extend"} disabled={!until || !!pending} onClick={() => void extend()}>{t("extend")}</Button></Row>
         </Stack>
@@ -107,9 +111,13 @@ export function QuoteActions({ companyId, id, status, expired, today, canChange,
  * WhatsApp and print for a quote (the share page prints it, as for invoices). A draft quote sent on WhatsApp becomes «sent» (Open decision
  * 3) through the same status save; a failed status save changes nothing else (the message was still sent).
  */
-export function QuoteShare({ status, ...rest }: Omit<ComponentProps<typeof ShareActions>, "docType" | "onSent"> & { status: QuoteStatus }) {
+export function QuoteShare({ status, canChange, ...rest }: Omit<ComponentProps<typeof ShareActions>, "docType" | "onSent"> & {
+  status: QuoteStatus;
+  /** sales.invoice.create: only then is a draft marked sent (a post-only member's save would be refused) */
+  canChange: boolean;
+}) {
   const router = useRouter();
-  const onSent = status === "draft" ? () => {
+  const onSent = status === "draft" && canChange ? () => {
     void setQuoteStatusAction(rest.companyId, rest.docId, "sent").then((res) => { if (res.ok) router.refresh(); }, () => {});
   } : undefined;
   return <ShareActions {...rest} docType="sales_quote" onSent={onSent} />;

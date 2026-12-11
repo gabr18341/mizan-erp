@@ -28,6 +28,9 @@ export const FIXES = {
   roles: { to: "settings/inventory", can: "settings" },
   priceLists: { to: "inventory/price-lists", can: "pricesManage" },
   itemPrice: { to: "inventory/items/{id}", can: "pricesManage" },
+  // a record the refusal names, opened with its id by the screen that knows it (Task 9 fix round 1: a quote's customer or item), and back
+  customer: { to: "sales/customers/{id}", can: "customersManage" },
+  item: { to: "inventory/items/{id}", can: "itemsManage" },
   // the sale form's empty catalogue (final review S4): the new-item page honours `?return=` and carries it after saving
   items: { to: "inventory/items/new", can: "itemsManage" },
   stockIn: { to: "inventory/receipt-vouchers/new", can: "stockVoucher" },
@@ -84,6 +87,12 @@ export const BY_FIELD: Record<string, FixId> = {
   "warehouse_id/inactive": "warehouses",
   // a quote converts into the branch's default sales warehouse (sales_quote_to_invoice): none = the warehouses page, and back (Task 9)
   "warehouse_id/required": "warehouses",
+  // a quote's customer stopped, closed to the quote's branch, or of another currency now; an item stopped since (Task 9 fix round 1).
+  // The record's id is the screen's to give (fixOf has none): without it the action shows only who can.
+  "customer_id/inactive": "customer",
+  "customer_id/branch_not_allowed": "customer",
+  "currency/mismatch": "customer",
+  "item_id/inactive": "item",
   "source_warehouse_id/inactive": "warehouses",
   "dest_warehouse_id/inactive": "warehouses",
   "payments/change_box_missing": "cash",

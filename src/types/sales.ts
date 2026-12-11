@@ -191,9 +191,13 @@ export type QuoteRow = {
 
 /** One quote as its page and its edit form need it; `invoice` = the invoice it became (null = none, or not readable). */
 export type QuoteDetail = QuoteRow & {
-  branchId: string; customerPhone: string | null; customerIsCash: boolean; priceListId: string | null; discount: string;
+  branchId: string; customerPhone: string | null; customerIsCash: boolean;
+  /** false = the customer was stopped after the quote was written: it no longer converts (customer_id/inactive) */
+  customerActive: boolean; priceListId: string | null; discount: string;
   subtotal: string; discountTotal: string; taxTotal: string; notes: string | null; createdBy: string | null;
-  lines: { lineNo: number; itemId: string; itemUnitId: string; code: string; name: string; unitName: string; qty: string; price: string; taxId: string | null; lineTotal: string }[];
+  lines: { lineNo: number; itemId: string; itemUnitId: string; code: string; name: string; unitName: string; qty: string; price: string;
+    /** the list price resolved at the save (null = the list had none): a price other than it converts only for a holder of pos.price.override */
+    listPrice: string | null; taxId: string | null; lineTotal: string }[];
   invoice: { id: string; number: string | null; status: "draft" | "posted" | "cancelled" } | null;
 };
 

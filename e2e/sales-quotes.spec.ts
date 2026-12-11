@@ -125,6 +125,11 @@ test.describe("sales quotes", () => {
     await page.getByRole("button", { name: "قبله العميل" }).click();
     await expect(page.getByText("مقبول").first()).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: "حوّله إلى فاتورة" }).click();
+    await expect(page).toHaveURL(/\/sales\/new\?draft=[0-9a-f-]{36}$/, { timeout: 20_000 });
+    // left before posting (fix round 1): the quote leads back to the draft on the sale form, not to a read-only invoice page
+    await page.goto(quoteUrl);
+    await expect(page.getByText("لم تُعتمد بعد (مسودة)")).toBeVisible();
+    await page.getByRole("link", { name: "أكمل الفاتورة" }).click();
     await postConvertedDraft(page);
     const invoiceId = page.url().split("?")[0].split("/").pop()!;
     const inv = must(await w.owner.from("sales_invoices").select("number,status,quote_id").eq("id", invoiceId).single(), "invoice") as { number: string; status: string; quote_id: string };

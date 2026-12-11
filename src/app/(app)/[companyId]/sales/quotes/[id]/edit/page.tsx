@@ -39,9 +39,11 @@ async function EditQuote({ params }: { params: Promise<{ companyId: string; id: 
       </Stack>
     );
   }
-  const [customers, taxes, lists, rate, today] = await Promise.all([
+  const [customers, taxes, lists, rate, today, own] = await Promise.all([
     salesService.customers(companyId), salesService.taxes(companyId), salesService.priceListOptions(companyId), salesService.usdRate(companyId),
     salesService.companyToday(companyId),
+    // the quote's own customer even when stopped since (the list above holds active ones only): kept on the form, never switched silently
+    salesService.customerDetail(companyId, quote.customerId),
   ]);
   // the quote's own branch stays offered even when the shell lists it as stopped (its prices were read there)
   const branches = shell.branches.filter((b) => b.isActive || b.id === quote.branchId).map((b) => ({ id: b.id, name: b.nameAr }));
@@ -49,7 +51,8 @@ async function EditQuote({ params }: { params: Promise<{ companyId: string; id: 
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("quotes.form.titleEdit", { number: quote.number })} />
       <QuoteForm key={quote.id} companyId={companyId} branches={branches} initialBranchId={quote.branchId} customers={customers} taxes={taxes} priceLists={lists}
-        usdRate={rate} today={today} canOverridePrice={!!shell.can.priceOverride} canManageCustomers={!!shell.can.customersManage} quote={quote} />
+        usdRate={rate} today={today} canOverridePrice={!!shell.can.priceOverride} canManageCustomers={!!shell.can.customersManage} quote={quote}
+        ownCustomer={own ? { id: own.id, code: own.code, name: own.name, phone: own.phone, currency: own.currency, isCash: own.isCash, priceListId: own.priceListId, isActive: own.isActive } : null} />
     </Stack>
   );
 }

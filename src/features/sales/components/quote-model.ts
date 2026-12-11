@@ -4,7 +4,8 @@
 import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
-import type { Currency, QuoteStatus } from "@/types/sales";
+import { parseUnits } from "@/lib/money/decimal-text";
+import type { Currency, CustomerRow, QuoteDetail, QuoteStatus } from "@/types/sales";
 import { NO_SALES_ERRORS, salesValues } from "./sales-errors";
 import type { SalesErrors } from "./sales-errors";
 
@@ -52,7 +53,9 @@ type FieldErr = { field: string; code: string; line?: number } & Record<string, 
  * to `fields`, everything else to the banner; never a raw code.
  */
 export function quoteErrorsOf(tq: ErrorsTranslator, ts: ErrorsTranslator, te: ErrorsTranslator, result: ActionResult<unknown> | null | undefined,
-  opts: { currency?: Currency; shown?: readonly string[] } = {}): QuoteErrors {
+  opts: { currency?: Currency; shown?: readonly string[];
+    /** a screen with no line grid (the quote's page): a line's refusal is said in the banner, naming its item («الصنف»: …) */
+    lineName?: (lineNo: number) => string | undefined } = {}): QuoteErrors {
   const none = { ...NO_SALES_ERRORS, expired: false };
   if (!result || result.ok) return none;
   const d = (result.detail ?? {}) as { status?: unknown; field?: unknown; errors?: FieldErr[] };
@@ -75,10 +78,45 @@ export function quoteErrorsOf(tq: ErrorsTranslator, ts: ErrorsTranslator, te: Er
       : e.field === "unit_price" && e.code === "not_list_price" && (e.list_price === null || e.list_price === undefined) ? ts("unit_price.no_list_price")
       : ts.has(key) ? ts(key, values) : fieldMessage(te, e.field, e.code, values);
     if (e.field === "valid_until" && e.code === "expired") out.expired = true;
-    if (typeof e.line === "number") out.lines[e.line] = out.lines[e.line] ? `${out.lines[e.line]} · ${text}` : text;
+    if (typeof e.line === "number") {
+      out.lines[e.line] = out.lines[e.line] ? `${out.lines[e.line]} · ${text}` : text;
+      if (opts.lineName) banner.push(`«${opts.lineName(e.line) ?? e.line}»: ${text}`);
+    }
     else if (opts.shown?.includes(e.field)) out.fields[e.field] = out.fields[e.field] ? `${out.fields[e.field]} · ${text}` : text;
     else banner.push(text);
   }
   out.form = banner.length > 0 ? [...new Set(banner)].join(" · ") : te("VALIDATION_FAILED");
   return out;
+}
+
+/**
+ * Where the invoice a quote became leads (Task 9 fix round 1): a posted one to its page; a draft to where it is continued (the sale form
+ * for a member whose form posts, else the drafts list: afterConvertHref); a cancelled draft nowhere: the quote stays converted for good
+ * (quote_id is unique), so a new quote is written instead.
+ */
+export function convertedInvoice(companyId: string, inv: QuoteDetail["invoice"], can: { salesCreate: boolean; salesPost: boolean }):
+  { kind: "posted" | "draft"; href: string } | { kind: "cancelled"; href: null } | null {
+  if (!inv) return null;
+  if (inv.status === "posted") return { kind: "posted", href: `/${companyId}/sales/invoices/${inv.id}` };
+  if (inv.status === "draft") return { kind: "draft", href: afterConvertHref(companyId, inv.id, can) };
+  return { kind: "cancelled", href: null };
+}
+
+/**
+ * The lines quoted at a price other than their list price at the save (sales_quote_lines.list_price; null = the list had none). Converting
+ * them keeps that price only for a member with pos.price.override: for anyone else the sale form's save puts the list price back (Task 9
+ * fix round 1: said on the quote's page before converting).
+ */
+export function offListLines<L extends { price: string; listPrice: string | null }>(lines: L[]): L[] {
+  return lines.filter((l) => l.listPrice === null || parseUnits(l.price, 4) !== parseUnits(l.listPrice, 4));
+}
+
+/**
+ * The customers the quote form offers (Task 9 fix round 1): the active ones, plus the quote's own customer when he has been stopped since,
+ * so the form keeps him (never a silent switch to the cash customer, or of the currency) and says why it cannot be saved for him.
+ */
+export function formCustomers(active: CustomerRow[], own: (CustomerRow & { isActive: boolean }) | null): { list: CustomerRow[]; inactiveId: string | null } {
+  if (!own || own.isActive || active.some((c) => c.id === own.id)) return { list: active, inactiveId: null };
+  const row: CustomerRow = { id: own.id, code: own.code, name: own.name, phone: own.phone, currency: own.currency, isCash: own.isCash, priceListId: own.priceListId };
+  return { list: [...active, row], inactiveId: own.id };
 }

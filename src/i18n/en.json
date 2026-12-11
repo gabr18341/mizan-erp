@@ -4592,7 +4592,10 @@
         "fixLines": "Fix the marked lines first",
         "noBranch": "No branch is open to your account — the owner adds you to one under members and roles.",
         "notEditable": "This quote is {status}, so its items no longer change. Change its status or extend it from its page.",
-        "openQuote": "Open the quote"
+        "openQuote": "Open the quote",
+        "customerInactive": "This quote's customer is stopped — reactivate him from his page and save, or choose another customer. A quote is not saved for a stopped customer.",
+        "stopped": "stopped",
+        "notesHint": "The customer sees this text in the quote's link and printout"
       },
       "view": {
         "title": "Quote {number}",
@@ -4619,7 +4622,13 @@
         "extendLabel": "Valid until (new date)",
         "extend": "Extend validity",
         "extended": "Validity extended — turn it into an invoice now.",
-        "shareTitle": "Send or print the quote"
+        "shareTitle": "Send or print the quote",
+        "continueInvoice": "Continue the invoice",
+        "convertedCancelled": "This quote became an invoice whose draft was then cancelled, so it does not convert again — write a new quote for the customer.",
+        "newQuote": "New quote",
+        "customerInactive": "Customer {name} was stopped after this quote was written, so it does not convert until he is active again.",
+        "offList": "{count} line(s) of this quote are not at the list price ({items}). The price is kept on conversion only by a member who may change prices; if you convert it, the invoice is posted at the list price.",
+        "offListWho": "The owner and branch managers may change prices — ask one of them to convert the quote."
       },
       "errors": {
         "notDraft": {
@@ -4658,7 +4667,7 @@
           "branch_not_allowed": "This customer is not open to the quote's branch — add the branch to the customer or choose another"
         },
         "currency": {
-          "mismatch": "The customer's currency changed after the quote was written — edit the quote to price it in his currency"
+          "mismatch": "The customer's currency changed after the quote was written — set it back on his page, edit the quote if it is a draft or sent, or write a new quote"
         },
         "item_id": {
           "inactive": "This item is stopped — remove it from the quote or reactivate it"
@@ -4813,6 +4822,14 @@
     "branches": {
       "label": "Branches",
       "who": "Branches are reactivated by whoever holds the settings permission (the owner)."
+    },
+    "customer": {
+      "label": "Open the customer's details",
+      "who": "Members who manage customers (owner, accountant or branch manager) edit and reactivate them."
+    },
+    "item": {
+      "label": "Open the item card",
+      "who": "Members who manage items (owner or storekeeper) reactivate them."
     }
   }
 }

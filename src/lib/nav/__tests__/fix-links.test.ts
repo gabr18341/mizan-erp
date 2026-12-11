@@ -37,6 +37,10 @@ const LIST_C: [row: string, field: string | null, code: string, fix: FixId][] = 
   ["C39 a transfer's source warehouse is stopped", "source_warehouse_id", "inactive", "warehouses"],
   ["C39 a transfer's destination warehouse is stopped", "dest_warehouse_id", "inactive", "warehouses"],
   ["Task 9 a quote's branch has no default sales warehouse (convert)", "warehouse_id", "required", "warehouses"],
+  ["Task 9 fix 1 a quote's customer is stopped (convert)", "customer_id", "inactive", "customer"],
+  ["Task 9 fix 1 a quote's customer is closed to its branch (convert)", "customer_id", "branch_not_allowed", "customer"],
+  ["Task 9 fix 1 a quote's customer has another currency now (convert)", "currency", "mismatch", "customer"],
+  ["Task 9 fix 1 an item of the quote is stopped (convert)", "item_id", "inactive", "item"],
   ["C40 no retail price list (import)", "price_retail", "no_price_list", "priceLists"],
   ["C40 no wholesale price list (import)", "price_wholesale", "no_price_list", "priceLists"],
   ["E1 stock short", null, "INSUFFICIENT_STOCK", "stockIn"],
@@ -117,6 +121,10 @@ describe("the link: the page under the company, with the way back", () => {
   it("a record's page needs the record; the rate is the shell's dialog; the mappings screen", () => {
     expect(fixHref("c1", { id: "itemPrice", recordId: "i9" }, null)).toBe("/c1/inventory/items/i9");
     expect(fixHref("c1", { id: "itemPrice" })).toBeNull();
+    // a record fix needs the id the screen gives; with it, the page and the way back (Task 9 fix round 1)
+    expect(fixHref("c1", { id: "customer" }, "/c1/sales/quotes/q1")).toBeNull();
+    expect(fixHref("c1", { id: "customer", recordId: "u1" }, "/c1/sales/quotes/q1")).toBe("/c1/sales/customers/u1?return=%2Fc1%2Fsales%2Fquotes%2Fq1");
+    expect(fixHref("c1", { id: "item", recordId: "i1" }, "/c1/sales/quotes/q1")).toBe("/c1/inventory/items/i1?return=%2Fc1%2Fsales%2Fquotes%2Fq1");
     expect(fixHref("c1", { id: "rate" }, "/c1/sales/new")).toBe("");
     // C28: the mappings screen exists since nav round N4 (it was "no page yet", null, before)
     expect(fixHref("c1", { id: "mappings" }, "/c1/sales/new")).toBe("/c1/accounting/mappings?return=%2Fc1%2Fsales%2Fnew");
@@ -141,6 +149,7 @@ describe("the link: the page under the company, with the way back", () => {
     terminals: ["settings/terminals/page.tsx"], posPin: ["settings/pos-pin/page.tsx"], drafts: ["sales/invoices/page.tsx"],
     items: ["inventory/items/new/page.tsx"], receipts: ["sales/receipts/page.tsx"],
     mappings: ["accounting/mappings/page.tsx"], branches: ["settings/branches/page.tsx"], customers: ["sales/customers/page.tsx"],
+    customer: ["sales/customers/[id]/page.tsx"], item: ["inventory/items/[id]/page.tsx"],
   };
   for (const id of Object.keys(FIXES) as FixId[]) {
     const f = FIXES[id] as { to: string | null; back?: false };

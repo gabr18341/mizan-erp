@@ -4,7 +4,8 @@ import { fail } from "@/lib/actions/result";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import { todayIso } from "@/lib/date/dates";
 import { fixHref, fixOf } from "@/lib/nav/fix-links";
-import { afterConvertHref, canConvert, canEditLines, isExpired, nextStatuses, quoteErrorsOf } from "../components/quote-model";
+import { afterConvertHref, canConvert, canEditLines, convertedInvoice, formCustomers, isExpired, nextStatuses, offListLines, quoteErrorsOf } from "../components/quote-model";
+import { quoteFix } from "../components/quote-fix";
 import { typedPriceProblem } from "../components/typed-price";
 
 // A translator over the real Arabic messages with a minimal {placeholder} fill (as sales-errors.test.ts).
@@ -139,5 +140,88 @@ describe("a typed price (Task 7 review): non-negative, at most 4 decimals, 12 wh
   });
   it.each(["-5", "1.23456", "abc", "", "  ", "1,2", "1000000000000"])("%s is refused", (v) => {
     expect(typedPriceProblem(v)).toBe("price");
+  });
+});
+
+// ---------------------------------------------------------------- fix round 1 (review of 7a76ae4)
+describe("fix 1: a convert refused for a stopped item names the item and links to it", () => {
+  const quote = { customerId: "cu", lines: [{ lineNo: 1, itemId: "i1", name: "أرز" }, { lineNo: 2, itemId: "i2", name: "زيت السمسم" }] };
+  const res = fail("VALIDATION_FAILED", { errors: [{ line: 2, field: "item_id", code: "inactive" }] });
+  it("the quote page (no line grid) says it in the banner with the item's name, never the generic sentence alone", () => {
+    const e = quoteErrorsOf(tq, ts, te, res, { lineName: (n) => quote.lines.find((l) => l.lineNo === n)?.name });
+    expect(e.form).toBe(`«زيت السمسم»: ${ar.sales.quotes.errors.item_id.inactive}`);
+    expect(e.form).not.toBe(ar.errors.VALIDATION_FAILED);
+  });
+  it("its fix is that item's card, and back to the quote", () => {
+    const fix = quoteFix(res, quote);
+    expect(fix).toEqual({ id: "item", recordId: "i2" });
+    expect(fixHref("c1", fix!, "/c1/sales/quotes/q1")).toBe("/c1/inventory/items/i2?return=%2Fc1%2Fsales%2Fquotes%2Fq1");
+    // a line the page does not know: no link to nowhere
+    expect(quoteFix(fail("VALIDATION_FAILED", { errors: [{ line: 9, field: "item_id", code: "inactive" }] }), quote)).toBeNull();
+  });
+  it("the expired refusal is said in the banner too (no field is marked on the quote page)", () => {
+    expect(quoteErrorsOf(tq, ts, te, field("valid_until", "expired"), { lineName: () => undefined }).form).toContain("مدّد الصلاحية أولاً");
+  });
+});
+
+describe("fix 2: the form keeps a quote's customer stopped since, never switching to the cash customer", () => {
+  const active = [{ id: "cash", code: "C0", name: "نقدي", phone: null, currency: "SDG" as const, isCash: true, priceListId: null }];
+  const own = { id: "u1", code: "C1", name: "شركة الدولار", phone: null, currency: "USD" as const, isCash: false, priceListId: null };
+  it("a stopped own customer is offered (with his currency) and named as the one the save refuses", () => {
+    const r = formCustomers(active, { ...own, isActive: false });
+    expect(r.inactiveId).toBe("u1");
+    expect(r.list.map((c) => c.id)).toEqual(["cash", "u1"]);
+    expect(r.list[1]).toEqual(own);
+  });
+  it("an active one, or none, changes nothing", () => {
+    expect(formCustomers(active, { ...own, isActive: true })).toEqual({ list: active, inactiveId: null });
+    expect(formCustomers(active, null)).toEqual({ list: active, inactiveId: null });
+  });
+});
+
+describe("fix 3: the invoice a quote became", () => {
+  const both = { salesCreate: true, salesPost: true };
+  it("posted: its page; a draft: where drafts are continued, never the read-only invoice page", () => {
+    expect(convertedInvoice("c", { id: "i", number: "INV-1", status: "posted" }, both)).toEqual({ kind: "posted", href: "/c/sales/invoices/i" });
+    expect(convertedInvoice("c", { id: "i", number: null, status: "draft" }, both)).toEqual({ kind: "draft", href: "/c/sales/new?draft=i" });
+    expect(convertedInvoice("c", { id: "i", number: null, status: "draft" }, { salesCreate: true, salesPost: false })).toEqual({ kind: "draft", href: "/c/sales/invoices?tab=drafts" });
+  });
+  it("a cancelled draft is not called a draft, and leads nowhere (the quote is converted for good)", () => {
+    expect(convertedInvoice("c", { id: "i", number: null, status: "cancelled" }, both)).toEqual({ kind: "cancelled", href: null });
+    expect(ar.sales.quotes.view.convertedCancelled).not.toContain("مسودة)");
+    expect(convertedInvoice("c", null, both)).toBeNull();
+  });
+});
+
+describe("fix 4: the lines quoted off the list price are named before converting", () => {
+  it("a price other than the list price, or no list price, is off the list; the same number written otherwise is not", () => {
+    const lines = [
+      { name: "أ", price: "5000", listPrice: "5000.0000" },
+      { name: "ب", price: "4500", listPrice: "5000" },
+      { name: "ج", price: "10", listPrice: null },
+    ];
+    expect(offListLines(lines).map((l) => l.name)).toEqual(["ب", "ج"]);
+  });
+  it("the warning says who may convert at the quoted price", () => {
+    expect(ar.sales.quotes.view.offListWho).toMatch(/المالك|مدير الفرع/);
+  });
+});
+
+describe("fix 5: the customer refusals of a convert link to the customer, and back", () => {
+  const quote = { customerId: "cu", lines: [] };
+  it.each([["customer_id", "inactive"], ["customer_id", "branch_not_allowed"], ["currency", "mismatch"]])("%s/%s", (f, code) => {
+    const fix = quoteFix(field(f, code), quote);
+    expect(fix).toEqual({ id: "customer", recordId: "cu" });
+    expect(fixHref("c1", fix!, "/c1/sales/quotes/q1")).toBe("/c1/sales/customers/cu?return=%2Fc1%2Fsales%2Fquotes%2Fq1");
+  });
+  it("other fixes pass through; no fix stays none", () => {
+    expect(quoteFix(field("warehouse_id", "required"), quote)).toEqual({ id: "warehouses" });
+    expect(quoteFix(fail("NOT_FOUND"), quote)).toBeNull();
+  });
+});
+
+describe("minor: the notes field says the customer sees them", () => {
+  it("has a hint in both languages", () => {
+    expect(ar.sales.quotes.form.notesHint).toContain("للعميل");
   });
 });

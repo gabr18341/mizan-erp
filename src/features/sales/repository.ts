@@ -554,9 +554,9 @@ export const salesRepo = {
     const db = await createServerClient();
     const [head, lines, inv, today] = await Promise.all([
       db.from("sales_quotes")
-        .select("id,number,quote_date,valid_until,status,branch_id,customer_id,currency,total,subtotal,discount_total,tax_total,invoice_discount,price_list_id,notes,created_by,customers(name,phone,is_cash_customer)")
+        .select("id,number,quote_date,valid_until,status,branch_id,customer_id,currency,total,subtotal,discount_total,tax_total,invoice_discount,price_list_id,notes,created_by,customers(name,phone,is_cash_customer,is_active)")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
-      db.from("sales_quote_lines").select("line_no,item_id,item_unit_id,qty,unit_price,tax_id,line_total,items(code,name_ar),item_units(units(name_ar))")
+      db.from("sales_quote_lines").select("line_no,item_id,item_unit_id,qty,unit_price,list_price,tax_id,line_total,items(code,name_ar),item_units(units(name_ar))")
         .eq("company_id", companyId).eq("quote_id", id).order("line_no"),
       db.from("sales_invoices").select("id,number,status").eq("company_id", companyId).eq("quote_id", id).maybeSingle(),
       salesRepo.companyToday(companyId),
@@ -566,16 +566,16 @@ export const salesRepo = {
     if (inv.error) readFailed("quote invoice", inv.error);
     const q = head.data;
     if (!q) return null;
-    const cust = q.customers as { name: string; phone: string | null; is_cash_customer: boolean } | null;
+    const cust = q.customers as { name: string; phone: string | null; is_cash_customer: boolean; is_active: boolean } | null;
     return {
       ...quoteRow(q, today), branchId: q.branch_id, customerPhone: cust?.phone ?? null, customerIsCash: cust?.is_cash_customer ?? false,
-      priceListId: q.price_list_id, discount: String(q.invoice_discount), subtotal: String(q.subtotal), discountTotal: String(q.discount_total),
+      customerActive: cust?.is_active ?? true, priceListId: q.price_list_id, discount: String(q.invoice_discount), subtotal: String(q.subtotal), discountTotal: String(q.discount_total),
       taxTotal: String(q.tax_total), notes: q.notes, createdBy: q.created_by,
       lines: (lines.data ?? []).map((l) => {
         const item = l.items as { code: string; name_ar: string } | null;
         const unit = (l.item_units as { units: { name_ar: string } | null } | null)?.units;
         return { lineNo: l.line_no, itemId: l.item_id, itemUnitId: l.item_unit_id, code: item?.code ?? "", name: item?.name_ar ?? "", unitName: unit?.name_ar ?? "",
-          qty: String(l.qty), price: String(l.unit_price), taxId: l.tax_id, lineTotal: String(l.line_total) };
+          qty: String(l.qty), price: String(l.unit_price), listPrice: l.list_price === null ? null : String(l.list_price), taxId: l.tax_id, lineTotal: String(l.line_total) };
       }),
       invoice: inv.data ? { id: inv.data.id, number: inv.data.number, status: inv.data.status as "draft" | "posted" | "cancelled" } : null,
     };
