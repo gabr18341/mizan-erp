@@ -46,12 +46,14 @@ begin
          jsonb_build_object('name', 'هـ', 'currency', 'EUR', 'color', 'red'),
          jsonb_build_object('name', 'و', 'payment_terms_days', 4000, 'opening_balance', 100),
          jsonb_build_object('name', 'مورد صحيح', 'phone', '0912345678'),
-         jsonb_build_object('name', 'مورد قائم', 'phone', '0912000300')));
+         jsonb_build_object('name', 'مورد قائم', 'phone', '0912-000-300'),
+         jsonb_build_object('name', ' مورد قائم', 'phone', '0912 000 300')));
   return next is(v ->> 'valid', 'false', 'a file with wrong rows is not valid');
   return next is((select string_agg((e ->> 'row') || ':' || (e ->> 'field') || '/' || (e ->> 'code'), ' ' order by n) from jsonb_array_elements(v -> 'errors') with ordinality x(e, n)),
                  '2:name/required 2:phone/invalid 3:branch/not_found 4:opening_balance/credit_not_supported 5:color/unknown 5:currency/invalid '
-                 || '6:payment_terms_days/invalid 6:opening_balance/branch_required 7:name/duplicate_row 8:name/duplicate',
-                 'each wrong cell is named by row and field (a debit opening is deferred; a balance needs a branch in a two-branch company)');
+                 || '6:payment_terms_days/invalid 6:opening_balance/branch_required 7:name/duplicate_row 8:name/duplicate 9:name/duplicate_row',
+                 'each wrong cell is named by row and field (a debit opening is deferred; a balance needs a branch in a two-branch company; '
+                 || 'the phone is compared by its digits: spaces and dashes make no other supplier)');
   return next is(v ->> 'suppliers', '0', 'nothing would be created');
   v := tests.isp_v(r, 'acc_u', jsonb_build_array(jsonb_build_object('name', 'مورد صحيح', 'phone', '٠٩١٢٣٤٥٦٧٨', 'branch', 'B', 'opening_balance', '١٥٠٠٫٥٠',
                                                                      'payment_terms_days', '30', 'address', 'بحري')));
@@ -129,6 +131,12 @@ begin
   return next is((e ->> 'code') || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:accounting.opening', 'apply too');
   o := tests.isp_apply(r, 'acc_u', jsonb_build_array(jsonb_build_object('name', 'مورد جديد')));
   return next is(o ->> 'suppliers', '1', 'without a balance the accountant still imports');
+  -- at most 500 rows carry an opening (each posts an entry)
+  perform tests.as_postgres();
+  delete from public.company_role_overrides where company_id = c and role_code = 'accountant' and permission = 'accounting.opening';
+  f := (select jsonb_agg(jsonb_build_object('name', 'مورد ' || i, 'branch', 'B', 'opening_balance', 1)) from generate_series(1, 501) i);
+  e := tests.sup_err(r, 'acc_u', format($q$select public.import_suppliers_validate(%L, %L)$q$, c, f));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"rows","code":"too_many_openings","max":500}]'::jsonb, '501 rows with an opening: too_many_openings (max 500)');
   e := tests.sup_err(r, 'cash_u', format($q$select public.import_suppliers_validate(%L, '[{"name":"x"}]')$q$, c));
   return next is((e ->> 'code') || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:purchases.suppliers.manage', 'a cashier cannot import suppliers');
 end $$;

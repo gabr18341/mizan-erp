@@ -6,7 +6,9 @@
 --   supplier_opening_undo, import_suppliers_validate, import_suppliers_apply.
 -- Redefined (same signatures, security definer, search_path and grants; changes marked "T5-3"):
 --   private.journal_line_counterparty (latest earlier body: 20261215000004_acc_journals.sql) - also checks the party exists;
---   public.voucher_save_draft (latest earlier body: 20261218000002_acc_control_accounts.sql) - refuses a party that does not exist.
+--   public.voucher_save_draft (latest earlier body: 20261218000002_acc_control_accounts.sql) - refuses a party that does not exist;
+--   public.journal_save_draft and private.opening_rows (latest earlier bodies: 20261218000005_acc_cost_confidentiality.sql; fix round 1, I2) -
+--   refuse it with the line / row that names it.
 -- Changed policy: import_jobs_select (latest: 20270120000001 D) - a suppliers import job is read with purchases.suppliers.manage.
 -- No new private helper.
 -- Decisions:
@@ -17,7 +19,7 @@
 --  B. supplier_upsert(p_company_id, p_supplier) - purchases.suppliers.manage. p_supplier {id?, code?, name, phone?, address?, currency
 --     ('SDG'|'USD'), payment_terms_days?, notes?, is_active?}; create: name required, code defaults to the next S00001 of the company
 --     (serialized per company by an advisory lock); update: only the keys present change, a json null clears a nullable field. Errors:
---     VALIDATION_FAILED {errors:[{field, code}]}, DUPLICATE {field:'code'}, NOT_FOUND, IN_USE {field:'currency', reason:'has_entries'}
+--     VALIDATION_FAILED {errors:[{field, code}]}, DUPLICATE {field:'code'} (also when the code index refuses the write; fix round 1), NOT_FOUND, IN_USE {field:'currency', reason:'has_entries'}
 --     (the currency of a supplier with ledger lines is fixed). Result {id, code, created}.
 --  C. supplier_deactivate(p_company_id, p_supplier_id) - purchases.suppliers.manage. Allowed with a balance; the supplier stays payable and
 --     returnable (vouchers and, later, purchase returns accept it), and the purchase invoice / order of T005 Tasks 3b-4 refuse it
@@ -46,23 +48,28 @@
 --       reversal (opening_id/not_reversible {reason:'paid'}). Before Task 4 there is no purchase invoice, so every such debit can only have
 --       gone to the opening (oldest debt first); Task 6, which builds the supplier open items, may narrow the rule to "the opening still owes
 --       its whole amount" (the customer rule) without changing the signature;
---     * reads: any purchases.* right or accounting.opening, and the opening's branch (the brief's RLS rule);
+--     * reads: any purchases.* right or accounting.opening, and the opening's branch (the brief's RLS rule), AND inventory.cost.view (fix round 1,
+--       controller ruling on owner decision q8: what the company owes for purchases is cost);
 --     * results and audit events as the customer ones (supplier_opening_set / supplier_opening_undo), built in the function (no helper).
 --  F. Import (the import_customers pattern, 20270120000001 C): import_suppliers_validate (purchases.suppliers.manage, p_write false) and
 --     import_suppliers_apply (purchases.suppliers.manage; accounting.opening when a row has a balance, checked first). Row keys: name
 --     (required), phone, address, currency, payment_terms_days, notes, opening_balance, branch (the branch of the opening balance: name_ar,
 --     code or name_en; blank = the caller's only branch, else the company's only active branch, else opening_balance/branch_required; per
 --     value not_found | inactive | out_of_scope). Same name and phone twice in the file = duplicate_row; an existing supplier with the same
---     name and phone = name/duplicate. apply: lock 'import_suppliers:<company>', replay by request_id (same user + same rows = stored result
+--     name and phone = name/duplicate; the key is lower(trimmed name) | the phone's digits and '+', and the existing suppliers' keys are read
+--     ONCE before the rows (fix round 1, I1, as import_customers in 3670f0c). At most 500 rows may carry an opening balance ({field:'rows',
+--     code:'too_many_openings', max:500}; each posts an entry). apply: lock 'import_suppliers:<company>', replay by request_id (same user + same rows = stored result
 --     with replayed:true; another user = DUPLICATE; other rows = request_id/conflict), 10 per hour per company (private.hit), validate, then
---     per row supplier_upsert and supplier_opening_set (request id md5(job:row)); a row's refusal is raised with {row} and rolls everything
---     back. One import_jobs row (kind 'suppliers'), audit import_suppliers_apply {rows, suppliers, openings}. Results as import_customers_*
+--     per row supplier_upsert and supplier_opening_set (request id md5(job:row)); the S00001 codes are allocated once under the code lock and
+--     passed explicitly (no code scan per row); a row's refusal is raised with {row} and rolls everything back (a non-P0001 error keeps its
+--     SQLSTATE and carries {row, detail}). One import_jobs row (kind 'suppliers'), audit import_suppliers_apply {rows, suppliers, openings}. Results as import_customers_*
 --     with `suppliers` in place of `customers`.
 --  G. Party existence (P23, closes the gap of 20261215000004 / 20261218000002): private.journal_line_counterparty (BEFORE INSERT on
 --     journal_lines, every writer: post_journal, journal_post, voucher_post, the documents) also refuses a line whose party does not exist in
 --     the company: customer in public.customers, supplier in public.suppliers - VALIDATION_FAILED {errors:[{field:'party_id', code:'not_found',
 --     line}]}. voucher_save_draft refuses it on save ({field:'party_id', code:'not_found'}), so a direct RPC call cannot make a payment to a
---     random "supplier". employee: unchanged here; T005 Task 7 adds public.employees and the same check (until then an employee party is not
+--     random "supplier"; journal_save_draft refuses it on save ({field:'party_id', code:'not_found', line:<index of the line>}) and
+--     private.opening_rows reports it at validate ({row, field:'party_id', code:'not_found'}) (fix round 1, I2). employee: unchanged here; T005 Task 7 adds public.employees and the same check (until then an employee party is not
 --     validated - the existing behaviour, no regression).
 --  H. Precondition (plan L1): every existing voucher / journal line with party_type 'supplier' or 'employee' is an orphan (no table held
 --     them), and so is a customer party that is not a customer. The guard block below aborts the whole migration naming the companies and
@@ -186,7 +193,8 @@ alter table public.supplier_opening_lines force row level security;
 revoke all on public.supplier_openings, public.supplier_opening_lines from public, anon, authenticated;
 grant select on public.supplier_openings, public.supplier_opening_lines to authenticated;
 create policy supplier_openings_select on public.supplier_openings for select to authenticated
-  using (((select private.has_permission(company_id, 'accounting.opening'))
+  using ((select private.has_permission(company_id, 'inventory.cost.view'))   -- fix round 1 (controller ruling, q8): amounts owed for purchases are cost
+         and ((select private.has_permission(company_id, 'accounting.opening'))
           or (select private.has_permission(company_id, 'purchases.suppliers.manage'))
           or (select private.has_permission(company_id, 'purchases.invoice.post'))
           or (select private.has_permission(company_id, 'purchases.order.create'))
@@ -645,6 +653,601 @@ end $$;
 revoke execute on function public.voucher_save_draft(uuid, jsonb) from public, anon;
 grant execute on function public.voucher_save_draft(uuid, jsonb) to authenticated;
 
+-- ================================================================ journal_save_draft (latest earlier body: 20261218000005; decision G, fix round 1 I2)
+-- Unchanged except the marked T5-3 block: a customer / supplier party of a line must exist in the company, refused at save
+-- ({field:'party_id', code:'not_found', line:<index>}).
+create or replace function public.journal_save_draft(p_company_id uuid, p_entry jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_errors jsonb := '[]'::jsonb;
+  v_id uuid;
+  v_branch uuid;
+  v_date date;
+  v_desc text;
+  v_lines jsonb := '[]'::jsonb;
+  v_line jsonb;
+  v_i int := 0;
+  v_lb uuid;
+  v_acc public.accounts%rowtype;
+  v_branches uuid[] := '{}';
+  v_cur public.journal_entries%rowtype;
+  v_b uuid;
+  v_req uuid;                        -- T002D
+  v_replay boolean := false;         -- T002D
+  v_soft int := 0;                   -- T002D: errors that only reflect today's state (account not found / group / inactive)
+  v_cname text;                      -- T002D
+  v_canon jsonb[] := '{}';           -- T002D: canonical lines, [1] = the payload, [2] = the stored entry
+  v_arr jsonb;                       -- T002D
+  v_n int;                           -- T002D
+begin
+  perform private.authorize(p_company_id, 'accounting.journal.post');
+
+  if p_entry is null or jsonb_typeof(p_entry) <> 'object' then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'entry', 'code', 'invalid')))::text;
+  end if;
+
+  if coalesce(jsonb_typeof(p_entry -> 'id'), 'null') <> 'null' then
+    begin
+      if jsonb_typeof(p_entry -> 'id') <> 'string' then raise exception 'x'; end if;
+      v_id := (p_entry ->> 'id')::uuid;
+    exception when others then
+      v_errors := v_errors || jsonb_build_object('field', 'id', 'code', 'invalid');
+    end;
+  end if;
+  -- T002D: the request id (only for a new entry; an existing draft keeps its stored value)
+  if coalesce(jsonb_typeof(p_entry -> 'id'), 'null') = 'null' and coalesce(jsonb_typeof(p_entry -> 'request_id'), 'null') <> 'null' then
+    begin
+      if jsonb_typeof(p_entry -> 'request_id') <> 'string' then raise exception 'x'; end if;
+      v_req := (p_entry ->> 'request_id')::uuid;
+    exception when others then
+      v_errors := v_errors || jsonb_build_object('field', 'request_id', 'code', 'invalid');
+    end;
+  end if;
+  begin
+    if jsonb_typeof(p_entry -> 'branch_id') is distinct from 'string' then raise exception 'x'; end if;
+    v_branch := (p_entry ->> 'branch_id')::uuid;
+  exception when others then
+    v_errors := v_errors || jsonb_build_object('field', 'branch_id', 'code', 'invalid');
+  end;
+  begin
+    if jsonb_typeof(p_entry -> 'entry_date') is distinct from 'string'
+       or (p_entry ->> 'entry_date') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+      raise exception 'x';
+    end if;
+    v_date := (p_entry ->> 'entry_date')::date;
+  exception when others then
+    v_errors := v_errors || jsonb_build_object('field', 'entry_date', 'code', 'invalid');
+  end;
+  if coalesce(jsonb_typeof(p_entry -> 'description'), 'null') <> 'null' then
+    if jsonb_typeof(p_entry -> 'description') = 'string' and char_length(btrim(p_entry ->> 'description')) <= 500 then
+      v_desc := nullif(btrim(p_entry ->> 'description'), '');
+    else
+      v_errors := v_errors || jsonb_build_object('field', 'description', 'code', 'invalid');
+    end if;
+  end if;
+
+  if coalesce(jsonb_typeof(p_entry -> 'lines'), 'null') <> 'null' then
+    if jsonb_typeof(p_entry -> 'lines') <> 'array' or jsonb_array_length(p_entry -> 'lines') > 1000 then
+      v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'invalid');
+    else
+      v_lines := p_entry -> 'lines';
+    end if;
+  end if;
+
+  for v_line in select e from jsonb_array_elements(v_lines) e loop
+    v_i := v_i + 1;
+    if jsonb_typeof(v_line) <> 'object' then
+      v_errors := v_errors || jsonb_build_object('field', 'line', 'code', 'invalid', 'line', v_i);
+      continue;
+    end if;
+    if coalesce(jsonb_typeof(v_line -> 'branch_id'), 'null') <> 'null' then
+      begin
+        if jsonb_typeof(v_line -> 'branch_id') <> 'string' then raise exception 'x'; end if;
+        v_lb := (v_line ->> 'branch_id')::uuid;
+        v_branches := v_branches || v_lb;
+      exception when others then
+        v_errors := v_errors || jsonb_build_object('field', 'branch_id', 'code', 'invalid', 'line', v_i);
+      end;
+    end if;
+    if coalesce(jsonb_typeof(v_line -> 'account_key'), 'null') <> 'null' then
+      if jsonb_typeof(v_line -> 'account_key') <> 'string' then
+        v_errors := v_errors || jsonb_build_object('field', 'account_key', 'code', 'invalid', 'line', v_i);
+      elsif v_line ->> 'account_key' in ('current_year_earnings', 'interbranch') then
+        v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'system_only', 'line', v_i);
+      -- CA: a key whose mapping (company-level or any branch's) is a control account (ar / ap / inventory by default)
+      elsif exists (select 1 from public.account_mappings m
+                      join public.accounts ca on ca.company_id = m.company_id and ca.id = m.account_id
+                     where m.company_id = p_company_id and m.key = v_line ->> 'account_key' and ca.is_control) then
+        v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'control_account', 'line', v_i);
+        v_soft := v_soft + 1;
+      end if;
+    elsif coalesce(jsonb_typeof(v_line -> 'account_id'), 'null') <> 'null' then
+      begin
+        if jsonb_typeof(v_line -> 'account_id') <> 'string' then raise exception 'x'; end if;
+        select * into v_acc from public.accounts a
+         where a.company_id = p_company_id and a.id = (v_line ->> 'account_id')::uuid;
+        if not found then
+          v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'not_found', 'line', v_i);
+          v_soft := v_soft + 1;   -- T002D
+        elsif v_acc.system_key in ('current_year_earnings', 'interbranch') then
+          v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'system_only', 'line', v_i);
+        elsif v_acc.is_group then
+          v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'group', 'line', v_i);
+          v_soft := v_soft + 1;   -- T002D
+        elsif not v_acc.is_active then
+          v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'inactive', 'line', v_i);
+          v_soft := v_soft + 1;   -- T002D
+        elsif v_acc.is_control then
+          -- CA: control accounts (1141 / 1131 / 2111 / 1133) take no manual line; today's state like the checks above,
+          -- so a repeat of an earlier save of the same request is still answered by the replay
+          v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'control_account', 'line', v_i);
+          v_soft := v_soft + 1;
+        end if;
+      exception when others then
+        v_errors := v_errors || jsonb_build_object('field', 'account_id', 'code', 'invalid', 'line', v_i);
+      end;
+    end if;
+    -- T5-3 (P23, fix round 1 I2): a well-formed customer / supplier party must exist in the company, refused at save with its line
+    -- (the shape of the party stays post_journal's check at posting; parties are never deleted, so this is a payload error, not a soft one;
+    -- employee: T005 Task 7)
+    if jsonb_typeof(v_line -> 'party_type') = 'string' and (v_line ->> 'party_type') in ('customer', 'supplier')
+       and jsonb_typeof(v_line -> 'party_id') = 'string'
+       and (v_line ->> 'party_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       and ((v_line ->> 'party_type') = 'customer'
+            and not exists (select 1 from public.customers c where c.company_id = p_company_id and c.id = (v_line ->> 'party_id')::uuid)
+            or (v_line ->> 'party_type') = 'supplier'
+            and not exists (select 1 from public.suppliers s where s.company_id = p_company_id and s.id = (v_line ->> 'party_id')::uuid)) then
+      v_errors := v_errors || jsonb_build_object('field', 'party_id', 'code', 'not_found', 'line', v_i);
+    end if;
+  end loop;
+
+  -- T002D: payload-shape errors refuse at once. Errors that only reflect today's state of an account do not refuse a repeat
+  -- of an earlier save of the same request: it is looked up first, and they are raised only for a NEW entry.
+  if jsonb_array_length(v_errors) > v_soft
+     or (jsonb_array_length(v_errors) > 0 and (v_id is not null or v_req is null)) then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', v_errors)::text;
+  end if;
+  if v_id is null and v_req is not null then
+    select * into v_cur from public.journal_entries e where e.company_id = p_company_id and e.client_request_id = v_req;
+    v_replay := found;
+    if not v_replay and jsonb_array_length(v_errors) > 0 then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', v_errors)::text;
+    end if;
+  end if;
+
+  -- an existing draft: the caller must also cover the branches it already has
+  if v_id is not null then
+    select * into v_cur from public.journal_entries e where e.company_id = p_company_id and e.id = v_id for update;
+    if not found then
+      raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+    end if;
+    if v_cur.status <> 'draft' then
+      raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_cur.status)::text;
+    end if;
+    v_branches := v_branches || v_cur.branch_id
+      || array(select (e ->> 'branch_id')::uuid from jsonb_array_elements(coalesce(v_cur.draft_lines, '[]'::jsonb)) e
+                where jsonb_typeof(e -> 'branch_id') = 'string');
+  end if;
+  for v_b in select distinct u from unnest(v_branches || v_branch) u loop
+    perform private.authorize(p_company_id, 'accounting.journal.post', v_b);
+  end loop;
+
+  -- CC (R22): an existing restricted draft of somebody else is not overwritten by a caller without inventory.cost.view (and answers
+  -- nothing about its content); the creator keeps full use of his own draft
+  if v_id is not null
+     and (v_cur.created_by is distinct from auth.uid() or coalesce(v_cur.updated_by, v_cur.created_by) is distinct from auth.uid())
+     and not private.has_permission(p_company_id, 'inventory.cost.view')
+     and private.entry_cost_restricted(p_company_id, v_cur.id, v_cur.draft_lines) then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
+      detail = jsonb_build_object('code', 'cost_restricted')::text;
+  end if;
+
+  if v_id is null then
+    if not v_replay then
+      v_id := gen_random_uuid();
+      begin
+        insert into public.journal_entries (id, company_id, branch_id, entry_date, status, source_type, source_id,
+                                            description, draft_lines, created_by, client_request_id)
+        values (v_id, p_company_id, v_branch, v_date, 'draft', 'manual', v_id, v_desc, v_lines, auth.uid(), v_req);
+      exception when unique_violation then
+        -- T002D: a concurrent double submit lost the race on the request-id index; anything else is not ours to handle
+        get stacked diagnostics v_cname = constraint_name;
+        if v_req is null or v_cname is distinct from 'journal_entries_client_request_uq' then
+          raise;
+        end if;
+        select * into v_cur from public.journal_entries e where e.company_id = p_company_id and e.client_request_id = v_req;
+        if not found then
+          raise;
+        end if;
+        v_replay := true;
+      end;
+    end if;
+    if v_replay then
+      -- T002D: the caller must cover the stored entry's branches (its own, its draft lines', its posted lines'), as for an
+      -- existing draft
+      for v_b in
+        select v_cur.branch_id
+        union
+        select (e ->> 'branch_id')::uuid from jsonb_array_elements(coalesce(v_cur.draft_lines, '[]'::jsonb)) e
+         where jsonb_typeof(e -> 'branch_id') = 'string'
+        union
+        select l.branch_id from public.journal_lines l where l.company_id = p_company_id and l.entry_id = v_cur.id
+      loop
+        perform private.authorize(p_company_id, 'accounting.journal.post', v_b);
+      end loop;
+      -- CC (R22): a replay never says anything about a restricted entry that somebody else created
+      if (v_cur.created_by is distinct from auth.uid() or coalesce(v_cur.updated_by, v_cur.created_by) is distinct from auth.uid())
+         and not private.has_permission(p_company_id, 'inventory.cost.view')
+         and private.entry_cost_restricted(p_company_id, v_cur.id, v_cur.draft_lines) then
+        raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
+      detail = jsonb_build_object('code', 'cost_restricted')::text;
+      end if;
+      if v_cur.created_by is distinct from auth.uid() then
+        raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'request_id')::text;
+      end if;
+      -- the lines compared on what the books keep: account, branch (default the entry's), side, amount in the line
+      -- currency, currency (default the account's) and party. A draft keeps its lines as sent; a posted entry keeps them as
+      -- its first lines, followed only by the engine's rounding / inter-branch lines.
+      v_n := jsonb_array_length(v_lines);
+      foreach v_arr in array array[v_lines, coalesce(v_cur.draft_lines, '[]'::jsonb)] loop
+        v_canon := v_canon || (
+          select coalesce(jsonb_agg(jsonb_build_object(
+                   'a', x.acc,
+                   'b', coalesce(case when jsonb_typeof(x.l -> 'branch_id') = 'string' then (x.l ->> 'branch_id')::uuid::text end, v_branch::text),
+                   's', case when jsonb_typeof(x.l -> 'debit') = 'number' and (x.l ->> 'debit')::numeric > 0 then 'd' else 'c' end,
+                   'm', case when jsonb_typeof(x.l -> 'debit') = 'number' and (x.l ->> 'debit')::numeric > 0 then (x.l ->> 'debit')::numeric
+                             when jsonb_typeof(x.l -> 'credit') = 'number' then (x.l ->> 'credit')::numeric else 0 end,
+                   'c', coalesce(case when jsonb_typeof(x.l -> 'currency') = 'string' then x.l ->> 'currency' end,
+                                 (select a.currency from public.accounts a where a.company_id = p_company_id and a.id::text = x.acc)),
+                   'pt', x.l ->> 'party_type', 'pi', lower(x.l ->> 'party_id')) order by x.n), '[]'::jsonb)
+            from (select t.l, t.n,
+                         case when jsonb_typeof(t.l -> 'account_key') = 'string'
+                              then private.mapped_account(p_company_id,
+                                     coalesce(case when jsonb_typeof(t.l -> 'branch_id') = 'string' then (t.l ->> 'branch_id')::uuid end, v_branch),
+                                     t.l ->> 'account_key')::text
+                              else lower(t.l ->> 'account_id') end as acc
+                    from jsonb_array_elements(v_arr) with ordinality t(l, n)) x);
+      end loop;
+      if v_cur.status <> 'draft' then
+        v_canon[2] := (select coalesce(jsonb_agg(jsonb_build_object(
+                          'a', l.account_id::text, 'b', l.branch_id::text, 's', case when l.debit > 0 then 'd' else 'c' end,
+                          'm', l.amount_currency, 'c', l.currency, 'pt', l.party_type, 'pi', l.party_id::text) order by l.line_no), '[]'::jsonb)
+                         from public.journal_lines l
+                        where l.company_id = p_company_id and l.entry_id = v_cur.id and l.line_no <= v_n);
+      end if;
+      if v_cur.status = 'reversed' or v_cur.entry_date is distinct from v_date or v_cur.branch_id is distinct from v_branch
+         or v_canon[1] is distinct from v_canon[2]
+         or (v_cur.status = 'posted' and exists (
+               select 1 from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id
+                where l.company_id = p_company_id and l.entry_id = v_cur.id and l.line_no > v_n
+                  and l.counterparty_branch_id is null and a.system_key is distinct from 'rounding')) then
+        raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+          detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'request_id', 'code', 'conflict')))::text;
+      end if;
+      return jsonb_build_object('id', v_cur.id, 'status', v_cur.status, 'replayed', true);
+    end if;
+  else
+    update public.journal_entries e
+       set branch_id = v_branch, entry_date = v_date, description = v_desc, draft_lines = v_lines,
+           updated_at = now(), updated_by = auth.uid()
+     where e.company_id = p_company_id and e.id = v_id;
+  end if;
+
+  return jsonb_build_object('id', v_id, 'status', 'draft');
+end $$;
+
+revoke execute on function public.journal_save_draft(uuid, jsonb) from public, anon;
+grant execute on function public.journal_save_draft(uuid, jsonb) to authenticated;
+
+-- ================================================================ private.opening_rows (latest earlier body: 20261218000005; decision G, fix round 1 I2)
+-- The row validator shared by opening_balances_validate and opening_balances_apply. Unchanged except the marked T5-3 block: a
+-- customer / supplier party must exist in the company ({row, field:'party_id', code:'not_found'}), so validate answers it and apply refuses it
+-- before anything is written.
+create or replace function private.opening_rows(p_company uuid, p_rows jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_errors jsonb := '[]'::jsonb;
+  v_lines jsonb := '[]'::jsonb;
+  v_signed jsonb := '[]'::jsonb;   -- [{b: branch, s: signed base amount (debit +, credit -)}]
+  v_rates jsonb := '{}'::jsonb;
+  v_branches uuid[] := '{}';
+  v_main uuid;
+  v_open uuid;
+  v_row jsonb;
+  v_i int := 0;
+  v_n0 int;
+  v_acc public.accounts%rowtype;
+  v_found boolean;
+  v_ref text;
+  v_branch uuid;
+  v_boxb uuid;
+  v_bactive boolean;
+  v_btxt text;
+  v_pick text;
+  v_side text;
+  v_amt numeric;
+  v_val numeric;
+  v_cur text;
+  v_rate numeric;
+  v_base numeric;
+  v_ptype text;
+  v_pid uuid;
+  v_memo text;
+  v_numbad boolean;
+  v_net numeric := 0;
+  v_b record;
+begin
+  if p_rows is null or jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) = 0 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'rows', 'code', 'invalid')))::text;
+  elsif jsonb_array_length(p_rows) > 1000 then
+    -- the engine takes 1000 lines per entry: refused before any row is looked at (upper bound; the exact maximum
+    -- also depends on how many 3214 lines the payload needs, see below)
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'rows', 'code', 'too_many_lines', 'max', 1000)))::text;
+  end if;
+
+  select b.id into v_main from public.branches b
+   where b.company_id = p_company order by (b.code <> 'MAIN'), b.created_at, b.id limit 1;
+  select a.id into v_open from public.accounts a where a.company_id = p_company and a.system_key = 'opening_balance';
+  if v_main is null or v_open is null then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'chart', 'code', 'missing_account')))::text;
+  end if;
+
+  for v_row in select e from jsonb_array_elements(p_rows) e loop
+    v_i := v_i + 1;
+    v_n0 := jsonb_array_length(v_errors);
+    v_found := false; v_branch := null; v_amt := null; v_pick := null; v_cur := null; v_rate := null;
+    v_base := null; v_ptype := null; v_pid := null; v_memo := null; v_numbad := false;
+
+    if jsonb_typeof(v_row) <> 'object' then
+      v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'row', 'code', 'invalid');
+      continue;
+    end if;
+
+    -- ---------------------------------------------------------------- account
+    if coalesce(jsonb_typeof(v_row -> 'account_code'), 'null') in ('string', 'number') then
+      v_ref := btrim(v_row ->> 'account_code');
+      select * into v_acc from public.accounts a where a.company_id = p_company and a.code = v_ref;
+      v_found := found;
+      if not v_found then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'not_found');
+      end if;
+    elsif coalesce(jsonb_typeof(v_row -> 'account_code'), 'null') <> 'null' then
+      v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'invalid');
+    elsif coalesce(jsonb_typeof(v_row -> 'account_id'), 'null') <> 'null' then
+      begin
+        if jsonb_typeof(v_row -> 'account_id') <> 'string' then raise exception 'x'; end if;
+        select * into v_acc from public.accounts a
+         where a.company_id = p_company and a.id = (v_row ->> 'account_id')::uuid;
+        v_found := found;
+      exception when others then
+        v_found := null;   -- malformed id
+      end;
+      if v_found is null then
+        v_found := false;
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'invalid');
+      elsif not v_found then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'not_found');
+      end if;
+    else
+      v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'required');
+    end if;
+    if v_found then
+      -- CC (R21 b): a caller without inventory.cost.view enters no row on a cost-sensitive account (nothing is written)
+      if v_acc.is_cost_sensitive and not private.has_permission(p_company, 'inventory.cost.view') then
+        raise exception using errcode = 'P0001', message = 'INSUFFICIENT_PERMISSION',
+      detail = jsonb_build_object('code', 'cost_restricted')::text;
+      end if;
+      if v_acc.is_group then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'group');
+      elsif not v_acc.is_active then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'inactive');
+      elsif v_acc.is_control then
+        -- CA: control accounts (1141 / 1131 / 2111 / 1133) are fed by documents and the customer / supplier / stock screens
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'control_account');
+      elsif v_acc.system_key = 'goods_in_transit'
+            or exists (select 1 from public.account_mappings m
+                        where m.company_id = p_company and m.key = 'goods_in_transit' and m.account_id = v_acc.id) then
+        -- CC (R21 a): goods in transit (the key's account and every account it is mapped to) is fed by the stock transfers only
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'system_account');
+      elsif v_acc.system_key in ('current_year_earnings', 'opening_balance', 'interbranch') then
+        -- 3213 belongs to the year close; 3214 receives the difference, it is never entered; 1155 (interbranch, Task 7b)
+        -- only takes the engine's balancing lines
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'account', 'code', 'not_allowed');
+      end if;
+    end if;
+
+    -- ---------------------------------------------------------------- branch (code or id; default = main)
+    -- a cash box / bank account row defaults to the box's own branch and may not name another (final review I4)
+    v_boxb := null;
+    if v_found then
+      select c.branch_id into v_boxb from public.cash_accounts c where c.company_id = p_company and c.account_id = v_acc.id;
+    end if;
+    if coalesce(jsonb_typeof(v_row -> 'branch'), 'null') = 'null' then
+      v_branch := coalesce(v_boxb, v_main);
+    elsif jsonb_typeof(v_row -> 'branch') = 'string' then
+      v_btxt := btrim(v_row ->> 'branch');
+      if v_btxt ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+        select b.id, b.is_active into v_branch, v_bactive from public.branches b
+         where b.company_id = p_company and b.id = v_btxt::uuid;
+      else
+        select b.id, b.is_active into v_branch, v_bactive from public.branches b
+         where b.company_id = p_company and b.code = v_btxt;
+      end if;
+      if not found then
+        v_branch := null;
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'branch', 'code', 'not_found');
+      end if;
+    else
+      v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'branch', 'code', 'invalid');
+    end if;
+    if v_branch is not null then
+      if coalesce(jsonb_typeof(v_row -> 'branch'), 'null') = 'null' then
+        select b.is_active into v_bactive from public.branches b where b.company_id = p_company and b.id = v_branch;
+      end if;
+      if not v_bactive then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'branch', 'code', 'inactive');
+      elsif v_boxb is not null and v_boxb <> v_branch then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'branch', 'code', 'cash_box_branch');
+      end if;
+      if not v_branch = any (v_branches) then
+        v_branches := v_branches || v_branch;
+      end if;
+    end if;
+
+    -- ---------------------------------------------------------------- amount: exactly one side, a JSON number > 0
+    foreach v_side in array array['debit', 'credit'] loop
+      if coalesce(jsonb_typeof(v_row -> v_side), 'null') = 'null' then
+        continue;
+      end if;
+      if jsonb_typeof(v_row -> v_side) <> 'number' or (v_row ->> v_side)::numeric < 0 then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', v_side, 'code', 'invalid');
+        v_numbad := true;
+        exit;
+      end if;
+      v_val := (v_row ->> v_side)::numeric;
+      if v_val > 0 then
+        if v_amt is not null then
+          v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'amount', 'code', 'both_sides');
+          v_numbad := true;
+          exit;
+        end if;
+        v_amt := v_val;
+        v_pick := v_side;
+      end if;
+    end loop;
+    if not v_numbad and v_amt is null then
+      v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'amount', 'code', 'required');
+      v_numbad := true;
+    end if;
+
+    -- ---------------------------------------------------------------- currency, precision, rate
+    if not v_numbad then
+      if coalesce(jsonb_typeof(v_row -> 'currency'), 'null') = 'null' then
+        v_cur := case when v_found then v_acc.currency else 'SDG' end;
+      elsif jsonb_typeof(v_row -> 'currency') = 'string' and (v_row ->> 'currency') in ('SDG', 'USD') then
+        v_cur := v_row ->> 'currency';
+      else
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'currency', 'code', 'invalid');
+        v_numbad := true;
+      end if;
+    end if;
+    if not v_numbad and v_found and v_acc.currency = 'USD' and v_cur <> 'USD' then
+      v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'currency', 'code', 'account_currency');
+      v_numbad := true;
+    end if;
+    if not v_numbad and (v_amt <> round(v_amt, case when v_cur = 'SDG' then 2 else 4 end) or v_amt >= 1000000000000) then
+      v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'amount', 'code', 'invalid');
+      v_numbad := true;
+    end if;
+    if not v_numbad then
+      if coalesce(jsonb_typeof(v_row -> 'exchange_rate'), 'null') <> 'null' then
+        if jsonb_typeof(v_row -> 'exchange_rate') = 'number' then
+          v_rate := (v_row ->> 'exchange_rate')::numeric;
+        end if;
+        if v_rate is null or v_rate <= 0 or v_rate >= 1000000000000 or v_rate <> round(v_rate, 8)
+           or (v_cur = 'SDG' and v_rate <> 1) then
+          v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'exchange_rate', 'code', 'invalid');
+          v_numbad := true;
+        end if;
+      elsif v_cur = 'USD' then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'exchange_rate', 'code', 'required');
+        v_numbad := true;
+      else
+        v_rate := 1;
+      end if;
+    end if;
+    if not v_numbad and v_cur = 'USD' then
+      if not (v_rates ? 'USD') then
+        v_rates := v_rates || jsonb_build_object('USD', v_rate);
+      elsif (v_rates ->> 'USD')::numeric <> v_rate then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'exchange_rate', 'code', 'conflict');
+        v_numbad := true;
+      end if;
+    end if;
+    if not v_numbad then
+      v_base := private.round_money(v_amt * v_rate);
+      if v_base <= 0 or v_base >= 1000000000000000 then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'amount', 'code', 'out_of_range');
+        v_numbad := true;
+      end if;
+    end if;
+
+    -- ---------------------------------------------------------------- party (both or neither) and memo
+    if coalesce(jsonb_typeof(v_row -> 'party_type'), 'null') <> 'null'
+       or coalesce(jsonb_typeof(v_row -> 'party_id'), 'null') <> 'null' then
+      begin
+        if jsonb_typeof(v_row -> 'party_type') is distinct from 'string'
+           or (v_row ->> 'party_type') not in ('customer', 'supplier', 'employee')
+           or jsonb_typeof(v_row -> 'party_id') is distinct from 'string' then
+          raise exception 'x';
+        end if;
+        v_ptype := v_row ->> 'party_type';
+        v_pid := (v_row ->> 'party_id')::uuid;
+      exception when others then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'party', 'code', 'invalid');
+      end;
+      -- T5-3 (P23, fix round 1 I2): the party exists in the company (customer / supplier; employee: T005 Task 7), reported with its row
+      if v_pid is not null
+         and ((v_ptype = 'customer' and not exists (select 1 from public.customers c where c.company_id = p_company and c.id = v_pid))
+              or (v_ptype = 'supplier' and not exists (select 1 from public.suppliers s where s.company_id = p_company and s.id = v_pid))) then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'party_id', 'code', 'not_found');
+      end if;
+    end if;
+    if coalesce(jsonb_typeof(v_row -> 'memo'), 'null') <> 'null' then
+      if jsonb_typeof(v_row -> 'memo') <> 'string' or char_length(v_row ->> 'memo') > 500 then
+        v_errors := v_errors || jsonb_build_object('row', v_i, 'field', 'memo', 'code', 'invalid');
+      else
+        v_memo := nullif(btrim(v_row ->> 'memo'), '');
+      end if;
+    end if;
+
+    if jsonb_array_length(v_errors) = v_n0 then
+      v_lines := v_lines || jsonb_build_object(
+        'account_id', v_acc.id, 'branch_id', v_branch, v_pick, v_amt, 'currency', v_cur, 'exchange_rate', v_rate,
+        'party_type', v_ptype, 'party_id', v_pid, 'memo', v_memo);
+      v_signed := v_signed || jsonb_build_object('b', v_branch, 's', case when v_pick = 'debit' then v_base else -v_base end);
+    end if;
+  end loop;
+
+  -- ---------------------------------------------------------------- the difference goes to 3214, per branch (C)
+  if jsonb_array_length(v_errors) = 0 then
+    select coalesce(sum((x ->> 's')::numeric), 0) into v_net from jsonb_array_elements(v_signed) x;
+    for v_b in
+      select (x ->> 'b')::uuid as branch_id, sum((x ->> 's')::numeric) as diff
+        from jsonb_array_elements(v_signed) x
+       group by 1 having sum((x ->> 's')::numeric) <> 0
+       order by 1
+    loop
+      v_lines := v_lines || jsonb_build_object(
+        'account_id', v_open, 'branch_id', v_b.branch_id, 'currency', 'SDG',
+        case when v_b.diff > 0 then 'credit' else 'debit' end, abs(v_b.diff),
+        'memo', 'فرق الأرصدة الافتتاحية');
+    end loop;
+    if jsonb_array_length(v_lines) > 1000 then
+      v_errors := v_errors || jsonb_build_object('field', 'rows', 'code', 'too_many_lines',
+        'max', 1000 - (jsonb_array_length(v_lines) - v_i));   -- rows allowed for this payload = 1000 - its 3214 lines
+    end if;
+  end if;
+
+  return jsonb_build_object('errors', v_errors, 'lines', v_lines, 'branches', to_jsonb(v_branches), 'net', v_net,
+                            'rows', v_i, 'opening_account_id', v_open);
+end $$;
+
+revoke execute on function private.opening_rows(uuid, jsonb) from public, anon, authenticated;
+
 -- ================================================================ supplier_upsert (decision B)
 create or replace function public.supplier_upsert(p_company_id uuid, p_supplier jsonb)
 returns jsonb
@@ -665,6 +1268,7 @@ declare
   v_active boolean;
   v_k text;
   v_n bigint;
+  v_cname text;
 begin
   perform private.authorize(p_company_id, 'purchases.suppliers.manage');
 
@@ -796,16 +1400,25 @@ begin
   end if;
 
   -- ---------------------------------------------------------------- write (the row trigger audits it)
-  if v_new then
-    insert into public.suppliers (company_id, code, name, phone, address, currency, payment_terms_days, notes, is_active, created_by, updated_by)
-    values (p_company_id, v_code, v_name, v_phone, v_address, v_currency, v_terms, v_notes, v_active, auth.uid(), auth.uid())
-    returning id into v_id;
-  else
-    update public.suppliers s
-       set code = v_code, name = v_name, phone = v_phone, address = v_address, currency = v_currency, payment_terms_days = v_terms,
-           notes = v_notes, is_active = v_active, updated_at = now(), updated_by = auth.uid()
-     where s.company_id = p_company_id and s.id = v_id;
-  end if;
+  begin
+    if v_new then
+      insert into public.suppliers (company_id, code, name, phone, address, currency, payment_terms_days, notes, is_active, created_by, updated_by)
+      values (p_company_id, v_code, v_name, v_phone, v_address, v_currency, v_terms, v_notes, v_active, auth.uid(), auth.uid())
+      returning id into v_id;
+    else
+      update public.suppliers s
+         set code = v_code, name = v_name, phone = v_phone, address = v_address, currency = v_currency, payment_terms_days = v_terms,
+             notes = v_notes, is_active = v_active, updated_at = now(), updated_by = auth.uid()
+       where s.company_id = p_company_id and s.id = v_id;
+    end if;
+  exception when unique_violation then
+    -- fix round 1 (minor): the code index is the last word (the check above runs under the code lock, this covers any other writer)
+    get stacked diagnostics v_cname = constraint_name;
+    if v_cname is distinct from 'suppliers_company_code_uq' then
+      raise;
+    end if;
+    raise exception using errcode = 'P0001', message = 'DUPLICATE', detail = jsonb_build_object('field', 'code')::text;
+  end;
   return jsonb_build_object('id', v_id, 'code', v_code, 'created', v_new);
 end $$;
 
@@ -1217,6 +1830,9 @@ declare
   c_from constant text := '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫';
   c_to constant text := '01234567890123456789.';
   v_max constant int := 1000;
+  v_max_open constant int := 500;   -- fix round 1 (I1): rows carrying an opening (each posts a journal entry)
+  v_nopen int;
+  v_have jsonb;                     -- fix round 1 (I1): the company's existing suppliers' name|phone keys, built once
   v_member uuid;
   v_all boolean;
   v_mine uuid[];
@@ -1287,11 +1903,16 @@ begin
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'too_many_rows', 'max', v_max)))::text;
   end if;
 
-  -- a balance needs the opening right (asked before anything is read)
-  if exists (select 1 from jsonb_array_elements(v_rows) r
-              where jsonb_typeof(r) = 'object' and jsonb_typeof(r -> 'opening_balance') in ('string', 'number')
-                and translate(private.trim_ws(r ->> 'opening_balance'), c_from, c_to) !~ '^0*(\.0*)?$') then
+  -- a balance needs the opening right (asked before anything is read); at most v_max_open rows carry one (fix round 1, I1)
+  select count(*)::int into v_nopen from jsonb_array_elements(v_rows) r
+   where jsonb_typeof(r) = 'object' and jsonb_typeof(r -> 'opening_balance') in ('string', 'number')
+     and translate(private.trim_ws(r ->> 'opening_balance'), c_from, c_to) !~ '^0*(\.0*)?$';
+  if v_nopen > 0 then
     perform private.authorize(p_company_id, 'accounting.opening', null, false);
+  end if;
+  if v_nopen > v_max_open then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'too_many_openings', 'max', v_max_open)))::text;
   end if;
 
   -- ---------------------------------------------------------------- reference data: the caller's scope, the branches, the USD rate
@@ -1307,6 +1928,11 @@ begin
                   select lower(private.trim_ws(b.name_en)), b.id, b.is_active, 3 from public.branches b where b.company_id = p_company_id and b.name_en is not null) y
            group by y.k) x;
   v_usd := exists (select 1 from public.exchange_rates x where x.company_id = p_company_id and x.currency = 'USD' and x.effective_at <= clock_timestamp());
+  -- the duplicate key (fix round 1, I1, as import_customers 3670f0c): lower(trimmed name) | the phone's digits and + (spaces, dashes and brackets
+  -- do not make another supplier); the existing suppliers' keys are read ONCE before the rows (no scan per row)
+  select coalesce(jsonb_object_agg(x.k, true), '{}'::jsonb) into v_have
+    from (select distinct lower(private.trim_ws(s.name)) || '|' || regexp_replace(coalesce(s.phone, ''), '[^0-9+]', '', 'g') as k
+            from public.suppliers s where s.company_id = p_company_id) x;
 
   for v_row in select e from jsonb_array_elements(v_rows) e loop
     v_i := v_i + 1;
@@ -1419,13 +2045,12 @@ begin
     end if;
     -- the same supplier twice in the file, or already in the company
     if v_name is not null then
-      v_key := lower(v_name) || '|' || coalesce(v_phone, '');
+      v_key := lower(v_name) || '|' || regexp_replace(coalesce(v_phone, ''), '[^0-9+]', '', 'g');
       if v_seen ? v_key then
         v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'name', 'code', 'duplicate_row', 'value', (v_seen ->> v_key)::int));
       else
         v_seen := v_seen || jsonb_build_object(v_key, v_i);
-        if exists (select 1 from public.suppliers s where s.company_id = p_company_id and lower(private.trim_ws(s.name)) = lower(v_name)
-                                                   and s.phone is not distinct from v_phone) then
+        if v_have ? v_key then
           v_errs := array_append(v_errs, jsonb_build_object('row', v_i, 'field', 'name', 'code', 'duplicate'));
         end if;
       end if;
@@ -1470,6 +2095,7 @@ declare
   v_sup uuid;
   v_n int := 0;
   v_open int := 0;
+  v_next bigint;           -- fix round 1 (I1): the next S00001 code, read once (supplier_upsert would scan every code per row)
   v_state text;
   v_msg text;
   v_det text;
@@ -1525,9 +2151,16 @@ begin
   v_md5 := md5(v_rows::text);
 
   -- ---------------------------------------------------------------- write: each row through supplier_upsert, its balance through supplier_opening_set
+  -- the codes: supplier_upsert's own rule (the next S00001 under the lock 'supplier_code:<company>'), read once here and passed explicitly,
+  -- so supplier_upsert only probes each code's uniqueness (the code index) instead of scanning every code per row
+  perform pg_advisory_xact_lock(hashtextextended('supplier_code:' || p_company_id::text, 0));
+  select coalesce(max(substr(s.code, 2)::bigint), 0) into v_next
+    from public.suppliers s where s.company_id = p_company_id and s.code ~* '^S[0-9]{1,15}$';
   for v_p in select e from jsonb_array_elements(v_val -> 'preview') e order by (e ->> 'row')::int loop
     begin
-      v_s := public.supplier_upsert(p_company_id, jsonb_strip_nulls(jsonb_build_object('name', v_p -> 'name', 'phone', v_p -> 'phone',
+      v_next := v_next + 1;
+      v_s := public.supplier_upsert(p_company_id, jsonb_strip_nulls(jsonb_build_object('code', 'S' || lpad(v_next::text, 5, '0'),
+               'name', v_p -> 'name', 'phone', v_p -> 'phone',
                'address', v_p -> 'address', 'currency', v_p -> 'currency', 'payment_terms_days', v_p -> 'payment_terms_days',
                'notes', v_p -> 'notes')));
       v_sup := (v_s ->> 'id')::uuid;
@@ -1542,7 +2175,9 @@ begin
       -- the row's own refusal, with its row number; the whole import rolls back
       get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text, v_det = pg_exception_detail;
       if v_state <> 'P0001' then
-        raise;
+        -- fix round 1 (minor, as import_customers m5): any other error keeps its SQLSTATE (a serialization failure stays retryable) and names its row
+        raise exception using errcode = v_state, message = v_msg,
+          detail = jsonb_build_object('row', (v_p ->> 'row')::int, 'detail', nullif(v_det, ''))::text;
       end if;
       begin
         v_detail := coalesce(nullif(v_det, '')::jsonb, '{}'::jsonb);

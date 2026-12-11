@@ -155,7 +155,7 @@ declare
   v_rows jsonb; v_before text; v_res jsonb; v_import uuid := gen_random_uuid();
 begin
   v_rows := jsonb_build_array(tests.ob_row('1111', 'debit', 1000), tests.ob_row('1141', 'debit', 100),
-                              tests.ob_row('1131', 'debit', 200, '{"party_type":"customer","party_id":"00000000-0000-0000-0000-0000000000c1"}'),
+                              tests.ob_row('1131', 'debit', 200, jsonb_build_object('party_type', 'customer', 'party_id', tests.party(v_c, 'customer'))),   -- T005-3: a real customer
                               tests.ob_row('2111', 'credit', 300), tests.ob_row('3111', 'credit', 1000),
                               jsonb_build_object('account_id', tests.ca_code(v_c, '1141'), 'debit', 1));
   v_before := tests.ob_counts(v_c);

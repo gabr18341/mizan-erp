@@ -463,3 +463,38 @@ begin
   end;
   return next is((select count(*)::int from public.journal_entries where company_id = v_c and status = 'reversed'), 0, 'nothing reversed');
 end $$;
+
+-- ------------------------------------------------------------------ T005 Task 3 (fix round 1, I2): the party of an opening row must exist in the company
+-- (the coverage of the party that obb_rows(2) carried before: a customer on 1132, now with real and unknown parties)
+create or replace function tests.test_opening_batches_11_party_exists()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.acc_new_company('obb11@x.test'); v_c uuid := (r ->> 'company')::uuid;
+  r2 jsonb := tests.acc_new_company('obb11b@x.test'); v_c2 uuid := (r2 ->> 'company')::uuid;
+  v_cust uuid; v_supp uuid; v_other uuid; v_rows jsonb; v_res jsonb; v_before text; v_e uuid;
+begin
+  perform tests.set_claims((r ->> 'user')::uuid);
+  v_cust := tests.party(v_c, 'customer'); v_supp := tests.party(v_c, 'supplier'); v_other := tests.party(v_c2, 'customer');
+  v_rows := jsonb_build_array(tests.ob_row('1111', 'debit', 1000),
+              tests.ob_row('1132', 'debit', 500, jsonb_build_object('party_type', 'customer', 'party_id', gen_random_uuid())),
+              tests.ob_row('2112', 'credit', 300, jsonb_build_object('party_type', 'supplier', 'party_id', gen_random_uuid())),
+              tests.ob_row('1132', 'debit', 50, jsonb_build_object('party_type', 'customer', 'party_id', v_other)),
+              tests.ob_row('2112', 'credit', 30, jsonb_build_object('party_type', 'customer', 'party_id', v_supp)));
+  v_res := tests.ob_validate(v_c, v_rows);
+  return next is(tests.ob_errs(v_res), '2:party_id:not_found,3:party_id:not_found,4:party_id:not_found,5:party_id:not_found',
+                 'validate names each row whose party is unknown, of another company, or of the other kind');
+  return next is(v_res ->> 'valid', 'false', 'not valid');
+  v_before := tests.ob_counts(v_c);
+  return next is(tests.acc_err(format($q$select public.opening_balances_apply(%L, %L::jsonb)$q$, v_c,
+                   tests.obb(gen_random_uuid(), 1, 1, v_rows))) -> 0, '{"row":2,"field":"party_id","code":"not_found"}'::jsonb,
+                 'apply (batch form) refuses with the row, not a journal line number');
+  return next is(tests.ob_counts(v_c), v_before, 'nothing is written');
+  -- real parties pass and are kept on their lines
+  v_res := tests.ob_apply(v_c, jsonb_build_array(tests.ob_row('1111', 'debit', 1000),
+             tests.ob_row('1132', 'debit', 500, jsonb_build_object('party_type', 'customer', 'party_id', v_cust)),
+             tests.ob_row('2112', 'credit', 300, jsonb_build_object('party_type', 'supplier', 'party_id', v_supp))));
+  v_e := (v_res ->> 'entry_id')::uuid;
+  return next is((select string_agg(a.code || ':' || l.party_type || ':' || (l.party_id in (v_cust, v_supp)), ' ' order by l.line_no)
+                    from public.journal_lines l join public.accounts a on a.id = l.account_id where l.entry_id = v_e and l.party_id is not null),
+                 '1132:customer:true 2112:supplier:true', 'with real parties the opening posts and keeps them');
+end $$;

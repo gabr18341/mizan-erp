@@ -124,11 +124,15 @@ begin
   -- the statement is a cost read (owner rule q8)
   e := tests.sup_err(r, 'cash_u', format($q$select public.supplier_statement(%L, %L)$q$, c, s));
   return next is((e ->> 'code') || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:inventory.cost.view', 'a cashier reads no statement');
+  return next is(tests.sup_count(r, 'mgr_u', 'supplier_openings'), 1, 'an all-branch manager (purchases right + cost view) reads the opening');
   perform tests.as_postgres();
   insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'branch_manager', 'inventory.cost.view', false);
   e := tests.sup_err(r, 'mgr_u', format($q$select public.supplier_statement(%L, %L)$q$, c, s));
   return next is((e ->> 'code') || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:inventory.cost.view',
                  'a branch manager whose cost view was withdrawn reads no statement');
+  return next is(tests.sup_count(r, 'mgr_u', 'supplier_openings') || '/' || tests.sup_count(r, 'mgr_u', 'supplier_opening_lines'), '0/0',
+                 '... nor the openings (amounts owed for purchases are cost: owner q8)');
+  return next is(tests.sup_count(r, 'mgr_u', 'suppliers'), 1, '... the supplier itself stays readable');
 end $$;
 
 -- ------------------------------------------------------------------ sup_02 codes and validation
@@ -268,14 +272,29 @@ begin
   select id into v_2112 from public.accounts where company_id = c and code = '2112';
   v_cash := private.mapped_account(c, tests.tr_k(r, 'main'), 'cash');
   n0 := (select count(*)::int from public.journal_lines where company_id = c);
-  -- a manual journal (journal_save_draft keeps the lines; journal_post writes them)
+  -- a manual journal: refused at SAVE with the index of its line (fix round 1, I2)
+  e := tests.sup_err(r, 'acc_u', format($q$select public.journal_save_draft(%L, %L)$q$, c, jsonb_build_object('branch_id', r ->> 'main',
+         'entry_date', (r ->> 'today'), 'description', 'قيد يدوي',
+         'lines', jsonb_build_array(jsonb_build_object('account_id', v_cash, 'debit', 10),
+                                    jsonb_build_object('account_id', v_2112, 'credit', 10, 'party_type', 'supplier', 'party_id', gen_random_uuid())))));
+  return next is(e, '{"code":"VALIDATION_FAILED","detail":{"errors":[{"field":"party_id","code":"not_found","line":2}]}}'::jsonb,
+                 'a manual journal line with a random supplier is refused when saved: party_id/not_found on its line');
+  e := tests.sup_err(r, 'acc_u', format($q$select public.journal_save_draft(%L, %L)$q$, c, jsonb_build_object('branch_id', r ->> 'main',
+         'entry_date', (r ->> 'today'), 'description', 'قيد يدوي',
+         'lines', jsonb_build_array(jsonb_build_object('account_id', v_2112, 'credit', 10, 'party_type', 'customer', 'party_id', s),
+                                    jsonb_build_object('account_id', v_cash, 'debit', 10)))));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"party_id","code":"not_found","line":1}]'::jsonb, '... a supplier named as a customer too');
   perform tests.as_user(tests.tr_k(r, 'acc_u'));
   d := (public.journal_save_draft(c, jsonb_build_object('branch_id', r ->> 'main', 'entry_date', (r ->> 'today'), 'description', 'قيد يدوي',
           'lines', jsonb_build_array(jsonb_build_object('account_id', v_cash, 'debit', 10),
-                                     jsonb_build_object('account_id', v_2112, 'credit', 10, 'party_type', 'supplier', 'party_id', gen_random_uuid())))) ->> 'id')::uuid;
+                                     jsonb_build_object('account_id', v_2112, 'credit', 10, 'party_type', 'supplier', 'party_id', s)))) ->> 'id')::uuid;
+  return next ok(d is not null, 'with a real supplier the draft is saved');
+  -- a draft that holds a random party (saved before this check: written straight into the row) is refused at posting by the trigger
+  perform tests.as_postgres();
+  update public.journal_entries set draft_lines = jsonb_set(draft_lines, '{1,party_id}', to_jsonb(gen_random_uuid()::text)) where id = d;
   e := tests.sup_err(r, 'acc_u', format($q$select public.journal_post(%L, %L)$q$, c, d));
   return next is(e, '{"code":"VALIDATION_FAILED","detail":{"errors":[{"field":"party_id","code":"not_found","line":2}]}}'::jsonb,
-                 'a manual journal line with a random supplier is refused when posted: party_id/not_found on its line');
+                 'an old draft with a random supplier is refused when posted: party_id/not_found on its line');
   perform tests.as_postgres();
   return next is((select count(*)::int from public.journal_lines where company_id = c), n0, 'no line was written');
   -- the engine (every document) is checked as well
