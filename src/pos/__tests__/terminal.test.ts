@@ -114,6 +114,70 @@ describe("terminal: a blocked device (E3-I10, round 1 I-1)", () => {
   });
 });
 
+describe("terminal: offline sales uploaded after the subscription ended (T005 task 2, pos_sync 20270120000001)", () => {
+  it("read-only after grace still drains older sales: the sale made inside the window goes up, the later one waits and selling stops", async () => {
+    // the server: the shift and the first sale were made inside the write window (posted); a later sale is held for the document alone
+    let renewed = false;
+    let invoices = 0;
+    const send = vi.fn(async (b: SyncBatch): Promise<ActionResult<SyncResponse>> => {
+      if (renewed) return posted(b);
+      if (b.docs.length === 0) return { ok: false, code: "SUBSCRIPTION_READ_ONLY" }; // the empty probe: refused whole
+      return ok({
+        server_time: "2026-12-06T09:00:30Z", read_only: true, window_ends_at: "2026-12-06T08:00:00Z", accepted_until: "2026-12-06T08:00:00Z",
+        results: b.docs.map((d) => (d.kind === "invoice" && ++invoices > 1
+          ? { kind: d.kind, seq: d.seq, client_uuid: "x", status: "rejected" as const, error_code: "SUBSCRIPTION_READ_ONLY", error_detail: { retryable: true } }
+          : { kind: d.kind, seq: d.seq, client_uuid: "x", status: "posted" as const })),
+      });
+    });
+    const delta = () => ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" });
+    const t = terminal(send, routes(delta));
+    await saveBootstrap(t.db, bootstrap(), NOW().toISOString());
+    await sellOne(t);
+    await sellOne(t); // two sales queued offline (with the shift open)
+    await t.start();
+    await vi.waitFor(() => expect(t.status().blocked).toBe("SUBSCRIPTION_READ_ONLY"));
+    // partial: the shift and the older sale are on the server; the later sale is still in the queue, not refused
+    expect(t.status().readOnlyPartial).toBe(true);
+    expect(await getBlocked(t.db)).toMatchObject({ code: "SUBSCRIPTION_READ_ONLY", partial: true });
+    expect(await t.db.outbox.where("status").equals("synced").count()).toBe(2);
+    expect(await t.db.outbox.where("status").equals("rejected").count()).toBe(0);
+    const left = await t.db.outbox.filter((r) => r.status === "pending" || r.status === "sending").toArray();
+    expect(left.map((r) => r.kind)).toEqual(["invoice"]);
+    expect(t.status().rejected).toBe(0);
+    // no new sale
+    const pos = createPosClient({ db: t.db, cashierMemberId: IDS.cashier, now: NOW });
+    await pos.addByBarcode(ITEMS.a.units[0].barcodes[0]);
+    await expect(pos.checkout([{ method: "cash", amount: "5000", currency: "SDG" }])).rejects.toMatchObject({ code: "BLOCKED" });
+    // sent again before a renewal: still held, still partial (a read lifts nothing)
+    await t.refresh();
+    t.afterSave();
+    await settle();
+    expect(t.status().blocked).toBe("SUBSCRIPTION_READ_ONLY");
+    expect(t.status().readOnlyPartial).toBe(true);
+    // renewed: the held sale uploads and the block is lifted
+    renewed = true;
+    t.afterSave();
+    await vi.waitFor(() => expect(t.status().blocked).toBeUndefined());
+    expect(t.status().readOnlyPartial).toBeUndefined();
+    expect(t.status().pending).toBe(0);
+    t.stop();
+  });
+
+  it("the whole request refused SUBSCRIPTION_READ_ONLY (more than 30 days after the window) is the full block, not the partial one", async () => {
+    const send = vi.fn(async (): Promise<ActionResult<SyncResponse>> => ({ ok: false, code: "SUBSCRIPTION_READ_ONLY" }));
+    const t = terminal(send, routes(() => ok({ ...bootstrap(), items: [], deleted_items: [], customers: [], issues: [], server_time: "2026-12-06T09:10:00Z", me: "u1" })));
+    await saveBootstrap(t.db, bootstrap(), NOW().toISOString());
+    await t.start();
+    await sellOne(t);
+    t.afterSave();
+    await vi.waitFor(() => expect(t.status().blocked).toBe("SUBSCRIPTION_READ_ONLY"));
+    expect(t.status().readOnlyPartial).toBeUndefined();
+    expect((await getBlocked(t.db))?.partial).toBeUndefined();
+    expect(await t.db.outbox.where("status").equals("pending").count()).toBe(2);
+    t.stop();
+  });
+});
+
 describe("terminal: blocks after the wave-3 re-review (fix wave 6 round 1, new minors 1 and 2)", () => {
   it("lifting a block that wiped the device loads everything again: the customers are back at once, not after the weekly bootstrap", async () => {
     let deltaAnswer: ActionResult<unknown> = { ok: false, code: "TERMINAL_NOT_ACTIVE" };

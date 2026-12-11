@@ -499,7 +499,8 @@ export async function adoptServerShift(db: PosDb, open: PosCommon["open_shift"])
 }
 
 // ---------------------------------------------------------------- a blocked device (TRD 04 §7, E3-I10)
-export type Blocked = { code: string; at: string };
+/** partial (T005 task 2): SUBSCRIPTION_READ_ONLY for some documents only - the earlier ones were uploaded, the later ones wait in the queue */
+export type Blocked = { code: string; at: string; partial?: boolean };
 
 export const getBlocked = (db: PosDb) => getMeta<Blocked | null>(db, "blocked").then((b) => b ?? null);
 
@@ -508,9 +509,9 @@ export const getBlocked = (db: PosDb) => getMeta<Blocked | null>(db, "blocked").
  * The queue is kept (it uploads after the next successful contact). With wipe, the members (their PIN hashes) and the customers
  * (balances, phones) are removed from the device at once; a later successful bootstrap brings them back.
  */
-export async function setBlocked(db: PosDb, code: string, nowIso: string, wipe: boolean): Promise<void> {
+export async function setBlocked(db: PosDb, code: string, nowIso: string, wipe: boolean, partial = false): Promise<void> {
   await db.transaction("rw", [db.meta, db.users, db.customers], async () => {
-    await setMeta(db, "blocked", { code, at: nowIso });
+    await setMeta(db, "blocked", partial ? { code, at: nowIso, partial } : { code, at: nowIso });
     if (wipe) {
       await db.users.clear();
       await db.customers.clear();

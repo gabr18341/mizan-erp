@@ -2650,6 +2650,9 @@ isOneToOne: false
 "admin_company_suspend":
 { Args: { "p_company_id": string,"p_reason": string }; Returns: Json
                            },
+"admin_member_clear_pins":
+{ Args: { "p_company_id": string,"p_member_id": string,"p_reason": string }; Returns: Json
+                           },
 "admin_subscription_activate":
 { Args: { "p_company_id": string,"p_months": number,"p_payment_note": string,"p_plan_code": string }; Returns: Json
                            },
@@ -2709,6 +2712,12 @@ isOneToOne: false
                            },
 "fiscal_year_close":
 { Args: { "p_company_id": string,"p_year_id": string }; Returns: Json
+                           },
+"import_customers_apply":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
+                           },
+"import_customers_validate":
+{ Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
                            },
 "import_items_apply":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json

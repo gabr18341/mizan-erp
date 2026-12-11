@@ -12,10 +12,12 @@ const repo = vi.hoisted(() => ({
   memberClearPosPin: vi.fn(),
   terminalApprove: vi.fn(),
   adminSubscriptionExtend: vi.fn(),
+  adminMemberClearPins: vi.fn(),
 }));
 vi.mock("../repository", () => ({ platformRepo: repo }));
 
 import {
+  adminClearPinsAction,
   adminExtendAction,
   approveTerminalAction,
   clearPosPinAction,
@@ -93,6 +95,16 @@ describe("platform actions", () => {
     repo.adminSubscriptionExtend.mockResolvedValue({ ok: true, data: {}, warnings: [] });
     await adminExtendAction({ companyId: ID, months: 3, paymentNote: "cash" });
     expect(repo.adminSubscriptionExtend).toHaveBeenCalledWith(ID, 3, "cash");
+  });
+
+  it("the support PIN reset (T005 task 2) needs a member id and a reason of at most 400 characters, and passes them through", async () => {
+    repo.currentUserId.mockResolvedValue("user-1");
+    expect(await adminClearPinsAction({ companyId: ID, memberId: "x", reason: "نسي" })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(await adminClearPinsAction({ companyId: ID, memberId: ID, reason: "x".repeat(401) })).toMatchObject({ ok: false, code: "VALIDATION_FAILED" });
+    expect(repo.adminMemberClearPins).not.toHaveBeenCalled();
+    repo.adminMemberClearPins.mockResolvedValue({ ok: true, data: { ok: true }, warnings: [] });
+    await adminClearPinsAction({ companyId: ID, memberId: ID, reason: "المالك نسي رموزه" });
+    expect(repo.adminMemberClearPins).toHaveBeenCalledWith(ID, ID, "المالك نسي رموزه");
   });
 
   // Not via "/": its prerendered shell is empty, so the "password changed" message would be swapped for a blank page

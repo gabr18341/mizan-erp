@@ -11,6 +11,7 @@ import type {
   AdminActivateInput,
   AdminExtendInput,
   AdminSuspendInput,
+  AdminClearPinsInput,
   ApproveTerminalInput,
   CreateCompanyInput,
   InviteMemberInput,
@@ -101,6 +102,7 @@ export function makePlatformService(repo: PlatformRepo) {
     adminExtend: (i: AdminExtendInput): Res =>
       repo.adminSubscriptionExtend(i.companyId, i.months, i.paymentNote ?? ""),
     adminSuspend: (i: AdminSuspendInput): Res => repo.adminCompanySuspend(i.companyId, i.reason),
+    adminClearPins: (i: AdminClearPinsInput): Res => repo.adminMemberClearPins(i.companyId, i.memberId, i.reason),
 
     createCompany: (i: CreateCompanyInput): Res =>
       repo.onboardingCreateCompany({

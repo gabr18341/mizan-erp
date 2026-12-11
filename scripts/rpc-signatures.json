@@ -30,6 +30,12 @@
     "security_definer": true
   },
   {
+    "name": "admin_member_clear_pins",
+    "args": "p_company_id uuid, p_member_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "admin_subscription_activate",
     "args": "p_company_id uuid, p_plan_code text, p_months integer, p_payment_note text",
     "returns": "jsonb",
@@ -146,6 +152,18 @@
   {
     "name": "fiscal_year_close",
     "args": "p_company_id uuid, p_year_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_customers_apply",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_customers_validate",
+    "args": "p_company_id uuid, p_rows jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

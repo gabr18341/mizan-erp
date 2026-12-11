@@ -14,6 +14,7 @@ import {
   adminActivateSchema,
   adminExtendSchema,
   adminSuspendSchema,
+  adminClearPinsSchema,
   approveTerminalSchema,
   createCompanySchema,
   findTerminalSchema,
@@ -118,6 +119,10 @@ export async function adminExtendAction(input: z.input<typeof adminExtendSchema>
 
 export async function adminSuspendAction(input: z.input<typeof adminSuspendSchema>) {
   return run(adminSuspendSchema, input, platformService.adminSuspend);
+}
+
+export async function adminClearPinsAction(input: z.input<typeof adminClearPinsSchema>) {
+  return run(adminClearPinsSchema, input, platformService.adminClearPins);
 }
 
 export async function revokeTerminalAction(input: z.input<typeof revokeTerminalSchema>) {

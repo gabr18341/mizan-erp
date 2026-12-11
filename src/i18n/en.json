@@ -1341,7 +1341,11 @@
     "reason": "Reason for suspension",
     "apply": "Apply",
     "done": "Done",
-    "noPlan": "—"
+    "noPlan": "—",
+    "pins": "Clear a member's PINs",
+    "memberId": "Member ID",
+    "memberIdHint": "It comes with the support request, once the requester's identity is checked. The approval PIN and the POS PIN are cleared; the member then sets new ones from their settings.",
+    "pinsReason": "Reason (kept in the company's audit log)"
   },
   "design": {
     "title": "Design system",
@@ -3369,7 +3373,8 @@
     "soldReview": "Sold {number} — the manager will review it.",
     "blocked": {
       "title": "Selling has stopped on this device",
-      "kept": "The sales saved on this device are kept and upload once this is solved."
+      "kept": "The sales saved on this device are kept and upload once this is solved.",
+      "readOnlyPartial": "The subscription has ended — earlier sales were uploaded; no new sales. Contact the owner"
     },
     "update": {
       "ready": "A newer version of the app is out and uploads wait for a reload. The till reloads by itself when the sale is empty.",
