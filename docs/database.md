@@ -492,6 +492,9 @@ erDiagram
         numeric avg_cost_before "متوسط الصنف قبل الحركة (محمي)"
         numeric last_cost_before "آخر تكلفة قبل الحركة (محمي)"
         uuid journal_entry_id FK
+        numeric neg_qty "N-4: ما نزل تحت الصفر (خارجة)"
+        numeric covered_qty "N-4: ما سدّته من عجز (داخلة)"
+        uuid reverses_move_id FK "N-4: الخارجة التي تعكسها"
     }
     stock_openings {
         uuid id PK

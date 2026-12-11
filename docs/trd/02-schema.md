@@ -108,6 +108,8 @@ stock_move_costs    move_id primary → stock_moves, company_id, unit_cost_base 
                     avg_cost_before, last_cost_before numeric(30,10) null,   -- متوسط الصنف وآخر تكلفته قبل الحركة (R29): يستعيدهما opening_reversal؛ تُسقطهما audit_strip
                     cost_diff_amount numeric(20,2) default 0, journal_entry_id null → journal_entries,
                     rounding_amount numeric(20,2) default 0   -- Task EN (O11): ما رحّله المحرك إلى rounding (5515) لصادر يصفّر الكمية أو يعبر الصفر: + مدين rounding / دائن inventory؛ تُسقطها audit_strip
+                    neg_qty, covered_qty numeric(20,6) null ≥ 0,   -- N-4 (T004 Task 10): للخارجة ما نزل منها تحت صفر الكمية الإجمالية، وللداخلة ما سدّته من عجز: least(qty, greatest(-Q, 0)) (العابر 0)؛ null لحركات ما قبل 20270113000022
+                    reverses_move_id null → stock_moves,   -- N-4: الداخلة تعكس أحدث خارجة غير معكوسة من المصدر نفسه (الصنف، الدفعة، source_type/id/line_id، خارج العابر)؛ فهرس stock_move_costs_reverses_idx
                     -- T003 Task 3: تكلفة الحركة في جدول منفصل لأن RLS لا يخفي عموداً: السياسة تشترط inventory.cost.view
                     -- ورؤية الحركة (نطاق الفرع). (cost_diff_amount ≠ 0 أو rounding_amount ≠ 0) ⇔ journal_entry_id ≠ null (قيد فرق التكلفة أو قيد التقريب `stock_rounding`)، ولا يجتمع الاثنان في حركة
 v_stock_moves_costed  view (security_invoker): stock_moves + stock_move_costs، بشرط inventory.cost.view
