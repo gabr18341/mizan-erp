@@ -208,6 +208,154 @@ begin
   return query select * from tests.stk_ties(c, 'cov_04: ');
 end $$;
 
+-- ------------------------------------------------------------------ cov_05 the sret_21 shape returns exactly 200
+create or replace function tests.test_cov_05_n4_exact_return()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('cov05@x.test'); c uuid := tests.tr_k(r, 'company'); n jsonb; o jsonb;
+begin
+  n := tests.cov_n4(r, 'CV05');
+  o := tests.cov_go(r, tests.tr_k(n, 'sale'), jsonb_build_array(tests.sret_l(tests.tr_k(n, 'line'), 10)), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 200::numeric, 'N-4 fixed: the return books 200 (the 10 were refilled at 20)');
+  return next is(tests.stk_key_balance(c, 'cogs') - (n ->> 'cogs0')::numeric, 0::numeric, 'cost of goods sold nets to zero');
+  return next is(tests.cov_va(c, tests.tr_k(n, 'item')), '200.00:20', 'the 10 returned pieces are valued 200 (average 20)');
+  return next ok(tests.cov_inv_ok(c), 'valuation = the inventory account');
+  return next ok(tests.cov_deficit_ok(c), 'the records account for the deficit');
+end $$;
+
+-- ------------------------------------------------------------------ cov_06 S27 in the N-4 shape: two half-returns = one full return
+create or replace function tests.test_cov_06_two_halves_equal_one_full()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('cov06@x.test'); c uuid := tests.tr_k(r, 'company'); n jsonb; o1 jsonb; o2 jsonb;
+begin
+  n := tests.cov_n4(r, 'CV06');
+  o1 := tests.cov_go(r, tests.tr_k(n, 'sale'), jsonb_build_array(tests.sret_l(tests.tr_k(n, 'line'), 5)), 'cash');
+  o2 := tests.cov_go(r, tests.tr_k(n, 'sale'), jsonb_build_array(tests.sret_l(tests.tr_k(n, 'line'), 5)), 'cash');
+  return next is(trim_scale(tests.sret_cost(c, (o1 ->> 'id')::uuid)) || ' ' || trim_scale(tests.sret_cost(c, (o2 ->> 'id')::uuid)), '100 100',
+                 'two returns of one sale: 5 then 5, each at the receipt''s 20');
+  return next is(tests.stk_key_balance(c, 'cogs') - (n ->> 'cogs0')::numeric, 0::numeric, 'together they equal one full return: COGS 0');
+  return next is(tests.cov_va(c, tests.tr_k(n, 'item')), '200.00:20', '... and the pieces valued 200');
+  return next ok(tests.cov_inv_ok(c), 'valuation = the inventory account');
+  return next ok(tests.cov_deficit_ok(c), 'the records account for the deficit');
+end $$;
+
+-- ------------------------------------------------------------------ cov_07 a partial return after a receipt larger than the deficit
+-- receipt 12 at 20 at Q -10: the sale's 10 are refilled (exact 200; the earlier replay credited 5 to the transfer-in: 150). A return of 4 books 80.
+create or replace function tests.test_cov_07_partial_return()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('cov07@x.test'); c uuid := tests.tr_k(r, 'company'); n jsonb; o jsonb;
+begin
+  n := tests.cov_n4(r, 'CV07', 12, 20);
+  o := tests.cov_go(r, tests.tr_k(n, 'sale'), jsonb_build_array(tests.sret_l(tests.tr_k(n, 'line'), 4)), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 80::numeric, 'a partial return of 4 books 80 (refilled at 20)');
+  return next is(tests.stk_key_balance(c, 'cogs') - (n ->> 'cogs0')::numeric, 120::numeric, 'COGS: 100 booked + 100 receipt difference - 80 = 120 (the 6 kept cost 20)');
+  return next is(tests.cov_va(c, tests.tr_k(n, 'item')), '120.00:20', '6 pieces valued 120 (2 left of the receipt + 4 returned)');
+  return next ok(tests.cov_inv_ok(c), 'valuation = the inventory account');
+  return next ok(tests.cov_deficit_ok(c), 'the records account for the deficit');
+end $$;
+
+-- ------------------------------------------------------------------ cov_08 a partly refilled sale: the unrefilled part first, then the refilled part
+-- receipt 4 at 20 at Q -10 (after the reversed transfer): the sale has 6 unrefilled (60) and 4 refilled (80): the full return is posted 6 @ 60 then 4 @ 80.
+-- (The earlier replay counted the transfer-in as 5 refilled at 10: 1 @ 10 then 9 @ 130, which left COGS 22.22 and the 4 pieces at 57.78.)
+create or replace function tests.test_cov_08_partly_refilled()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('cov08@x.test'); c uuid := tests.tr_k(r, 'company'); n jsonb; o jsonb;
+begin
+  n := tests.cov_n4(r, 'CV08', 4, 20);
+  o := tests.cov_go(r, tests.tr_k(n, 'sale'), jsonb_build_array(tests.sret_l(tests.tr_k(n, 'line'), 10)), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 140::numeric, 'the full return books 140 (6 unrefilled at 10 + 4 refilled at 20)');
+  perform tests.as_postgres();
+  return next is((select string_agg(trim_scale(m.qty) || '@' || k.cost_amount, ' ' order by m.created_at, m.id) from public.stock_moves m
+                    join public.stock_move_costs k on k.move_id = m.id where m.source_type = 'sales_return' and m.source_id = (o ->> 'id')::uuid),
+                 '6@60.00 4@80.00', 'posted as the unrefilled 6 @ 60, then the refilled 4 @ 80');
+  return next is(tests.stk_key_balance(c, 'cogs') - (n ->> 'cogs0')::numeric, 0::numeric, 'COGS nets to zero');
+  return next is(tests.cov_va(c, tests.tr_k(n, 'item')), '80.00:20', 'the 4 pieces are worth 80');
+  return next ok(tests.cov_inv_ok(c), 'valuation = the inventory account');
+  return next ok(tests.cov_deficit_ok(c), 'the records account for the deficit');
+end $$;
+
+-- ------------------------------------------------------------------ cov_09 a return after a later purchase changed the average cost
+create or replace function tests.test_cov_09_after_average_changed()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('cov09@x.test'); c uuid := tests.tr_k(r, 'company'); n jsonb; o jsonb;
+begin
+  n := tests.cov_n4(r, 'CV09');
+  perform tests.cov_rcv(r, tests.tr_k(n, 'item'), 10, 40);                                                     -- Q 0 -> 10, average 40
+  o := tests.cov_go(r, tests.tr_k(n, 'sale'), jsonb_build_array(tests.sret_l(tests.tr_k(n, 'line'), 10)), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 200::numeric, 'the return still books the covering receipt''s 200, not the new average');
+  return next is(tests.stk_key_balance(c, 'cogs') - (n ->> 'cogs0')::numeric, 0::numeric, 'COGS nets to zero');
+  return next is(tests.cov_va(c, tests.tr_k(n, 'item')), '600.00:30', '20 pieces valued 600 (200 + 400), average 30');
+  return next ok(tests.cov_inv_ok(c), 'valuation = the inventory account');
+  return next ok(tests.cov_deficit_ok(c), 'the records account for the deficit');
+end $$;
+
+-- ------------------------------------------------------------------ cov_10 batches: the sale, the reversed transfer and the return in batch L1, the receipt in L2
+create or replace function tests.test_cov_10_batches()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.sinv_new('cov10@x.test'); c uuid := tests.tr_k(r, 'company'); i uuid; b1 uuid; b2 uuid; s uuid; x uuid; o jsonb; v_cogs0 numeric;
+begin
+  i := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'CV10', true);
+  b1 := tests.stk_batch(c, i, 'L1', tests.dd_today() + 30);
+  b2 := tests.stk_batch(c, i, 'L2', tests.dd_today() + 60);
+  perform tests.stk_doc(c, tests.tr_k(r, 'main'), tests.tr_k(r, 'w'), i, 10, 10, b1);
+  perform tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(i, 10, 30, jsonb_build_object('batch_id', b1))));
+  perform tests.as_postgres(); v_cogs0 := tests.stk_key_balance(c, 'cogs');
+  s := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(i, 10, 30, jsonb_build_object('batch_id', b1)))) ->> 'id')::uuid;
+  x := tests.tr_draft(r, 'user', 'w', 'w2', jsonb_build_array(tests.tr_line(i, tests.tr_k(r, 'piece'), 5, jsonb_build_object('batch_id', b1))));
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.stock_transfer_send(c, x);
+  return next is(tests.cov_rev(tests.cov_mv('stock_transfer', x, 'transfer_in')), tests.cov_mv('stock_transfer', x, 'transfer_out'),
+                 'the L1 transfer_in reverses the L1 transfer_out');
+  perform tests.stk_doc(c, tests.tr_k(r, 'main'), tests.tr_k(r, 'w'), i, 10, 20, b2);                          -- refills the company deficit
+  o := tests.cov_go(r, s, jsonb_build_array(tests.sret_l(tests.sret_lid(s), 10, jsonb_build_object('batch_id', b1))), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 200::numeric, 'batch L1 returned at the receipt''s 20 (received in L2): 200');
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 0::numeric, 'COGS nets to zero');
+  return next is(tests.cov_va(c, i), '200.00:20', 'the 10 pieces are valued 200');
+  return next is(trim_scale(tests.sinv_bal(c, i, b1))::text || ':' || trim_scale(tests.sinv_bal(c, i, b2)), '0:10', 'L1 back to 0 (W -5, W2 +5), L2 holds the 10 received');
+  return next ok(tests.cov_inv_ok(c), 'valuation = the inventory account');
+  return next ok(tests.cov_deficit_ok(c), 'the records account for the deficit');
+end $$;
+
+-- ------------------------------------------------------------------ cov_11 a device sale below zero in a strict company (NEGATIVE_STOCK_SOLD), then the N-4 shape
+-- A1 100 at 10 in W; the company does not allow negative stock. Device sale P1 of 100 (to zero), device sale P2 of 10 (Q -10, NEGATIVE_STOCK_SOLD), device
+-- sale P3 of 5 (Q -15), P3 cancelled (its sale_return reverses P3's sale), a receipt of 10 at 20: the return of P2 books 200 (the cancel is not a cover of P2).
+create or replace function tests.test_cov_11_pos_sale_below_zero()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('cov11@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); p1 jsonb; p2 jsonb; p3 jsonb; o jsonb; v_cogs0 numeric;
+  v_p2 uuid; v_p3 uuid;
+begin
+  perform tests.stk_neg_off(c, 'false');
+  p1 := tests.pos_inv(r, 't1', 1, jsonb_build_array(tests.pos_l(a, 100, 25)), 2500);
+  o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(p1)));
+  return next is(tests.pos_st(o), 'posted', 'P1 sells the stock to zero');
+  perform tests.as_postgres(); v_cogs0 := tests.stk_key_balance(c, 'cogs');
+  p2 := tests.pos_inv(r, 't1', 2, jsonb_build_array(tests.pos_l(a, 10, 25)), 250);
+  o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(p2)));
+  return next ok(tests.pos_st(o) = 'posted' and o -> 'results' -> 0 -> 'warnings' @> '[{"code":"NEGATIVE_STOCK_SOLD"}]'::jsonb,
+                 'P2 posts 10 below zero with NEGATIVE_STOCK_SOLD');
+  v_p2 := (p2 ->> 'client_uuid')::uuid;
+  return next is(tests.cov_rec(tests.cov_mv('sales_invoice', v_p2, 'sale')), '10:-', '... its sale move records neg_qty 10');
+  p3 := tests.pos_inv(r, 't1', 3, jsonb_build_array(tests.pos_l(a, 5, 25)), 125);
+  o := tests.pos_sync(r, 'cash_u', 't1', jsonb_build_object('invoices', jsonb_build_array(p3)));
+  v_p3 := (p3 ->> 'client_uuid')::uuid;
+  perform tests.sinv_cancel(r, 'user', v_p3);
+  return next is(tests.cov_rev(tests.cov_mv('sales_invoice', v_p3, 'sale_return')), tests.cov_mv('sales_invoice', v_p3, 'sale'),
+                 'P3 cancelled: its sale_return reverses P3''s sale');
+  perform tests.stk_doc(c, tests.tr_k(r, 'main'), tests.tr_k(r, 'w'), a, 10, 20);
+  o := tests.cov_go(r, v_p2, jsonb_build_array(tests.sret_l(tests.sret_lid(v_p2), 10)), 'cash');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 200::numeric, 'the return of the device sale books 200 (refilled at 20; the earlier replay booked 150)');
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 0::numeric, 'COGS nets to zero for P2 (P3 is cancelled)');
+  return next is(tests.cov_va(c, a), '200.00:20', 'the 10 pieces are valued 200');
+  return next ok(tests.cov_inv_ok(c), 'valuation = the inventory account');
+  return next ok(tests.cov_deficit_ok(c), 'the records account for the deficit');
+end $$;
+
 -- ------------------------------------------------------------------ cov_12 a reversal without a link (posted before 20270113000022) keeps the earlier replay
 -- Open decision 7 (no backfill): a cost row without reverses_move_id is not a reversal, so the replay treats the inbound move as before (FIFO cover).
 -- Simulated by clearing the link of the transfer-in inside this test's transaction (the guard trigger is disabled for the update only).

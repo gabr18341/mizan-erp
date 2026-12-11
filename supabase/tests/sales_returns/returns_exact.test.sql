@@ -361,13 +361,12 @@ begin
   return next ok(tests.sret_inv_ok(c), 'valuation = the inventory account');
 end $$;
 
--- ------------------------------------------------------------------ 21 S27 N-4 (known limitation, not fixed): pins today's figure
+-- ------------------------------------------------------------------ 21 S27 N-4 (the limitation is FIXED by Task 10, migrations 20270113000022 / 000023)
 -- An outbound posted AFTER the returned sale while the company quantity is negative and its REVERSING inbound (here an auto-receive transfer between two warehouses of a
--- branch: out 5, in 5), both before the receipt that
--- refills the returned sale's deficit: the transfer-out adds 5 positions to the deficit queue and the transfer-in refills the oldest 5 (the sale's own), but the engine
--- does not record the covered quantity or a link between the two moves (stock_move_costs has neither), so the replay credits the transfer-in to the sale. The sale
--- is booked 100 + 100 (the receipt of 10 at 20 refills 10 positions) = 200 but the return books 150: COGS ends at +50 and the 10 pieces are valued 150, not 200.
--- The ledger invariants hold and the total cost is conserved. The exact fix (follow-up task): the engine records the covered quantity and a reversal link (TRD 03).
+-- branch: out 5, in 5), both before the receipt that refills the returned sale's deficit. Until Task 10 the engine recorded neither the covered quantity nor a link
+-- between the two moves, so the replay credited the transfer-in to the sale (the return booked 150, COGS ended at +50, the 10 pieces were valued 150). The engine now
+-- records reverses_move_id on the transfer-in: the replay gives back the transfer-out's own open positions, and the receipt of 10 at 20 refills the sale's 10.
+-- Exact: the return books 200, COGS nets to zero for the sale, the 10 pieces are valued 200 (average 20). The ledger invariants hold.
 create or replace function tests.test_sret_21_n4_reversing_inbound_limitation()
 returns setof text language plpgsql as $$
 declare
@@ -383,9 +382,9 @@ begin
   perform public.stock_transfer_send(c, x);                                                               -- out 5 (more deficit), in 5 (auto receive)
   perform tests.sret_rcv(r, i, 10, 20);                                                                   -- the receipt that refills
   o := tests.sret_go(r, s, jsonb_build_array(tests.sret_l(ln, 10)), 'cash');
-  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 150::numeric, 'N-4 as it is today: the return books 150 (5 x 10 for the transfer-in + 5 x 20); the exact figure is 200');
-  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 150::numeric, 'cost of goods sold ends at 100 (the first sale) + 50 too much (it would be 100 with the exact return cost)');
-  return next is(tests.sret_va(c, i), '150.00:15', 'the 10 returned pieces are valued 150 (average 15) instead of 200');
+  return next is(tests.sret_cost(c, (o ->> 'id')::uuid), 200::numeric, 'N-4 fixed: the return books exactly 200 (the 10 were refilled by the receipt at 20; the transfer-in only reversed its own transfer-out)');
+  return next is(tests.stk_key_balance(c, 'cogs') - v_cogs0, 100::numeric, 'cost of goods sold ends at 100: the first sale only (the returned sale nets to 0)');
+  return next is(tests.sret_va(c, i), '200.00:20', 'the 10 returned pieces are valued 200 (average 20)');
   return next ok(tests.sret_inv_ok(c), 'valuation = the inventory account');
 end $$;
 
