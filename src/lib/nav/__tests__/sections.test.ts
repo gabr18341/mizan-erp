@@ -13,7 +13,7 @@ describe("the side menu's areas", () => {
   it("lists the areas a member may open, in order, each with only its allowed sections", () => {
     const areas = navAreas(shell({ expense: true, salesCreate: true, salesPost: true, inventory: true, stockTransfer: true, reports: true, settings: true }));
     expect(areas.map((a) => a.id)).toEqual(["home", "expense", "sales", "inventory", "accounting", "settings"]);
-    expect(areas.find((a) => a.id === "sales")!.sections.map((s) => s.key)).toEqual(["newSale", "invoices", "returns", "receipts", "reports"]);
+    expect(areas.find((a) => a.id === "sales")!.sections.map((s) => s.key)).toEqual(["newSale", "invoices", "quotes", "returns", "receipts", "reports"]);
     expect(areas.find((a) => a.id === "accounting")!.sections.map((s) => s.key)).toEqual(["reports"]);
     const inv = areas.find((a) => a.id === "inventory")!.sections.map((s) => s.key);
     expect(inv).toContain("transfers");
@@ -86,10 +86,10 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
   });
   it("a cashier (sells, no stock, no books) sees Home, Sales and nothing of Inventory, Accounting or Settings", () => {
     expect(ids({ salesCreate: true, salesPost: true, customersView: true })).toEqual(["home", "sales"]);
-    expect(keys({ salesCreate: true, salesPost: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "customers", "debts", "returns", "reports"]);
+    expect(keys({ salesCreate: true, salesPost: true, customersView: true }, "sales")).toEqual(["newSale", "invoices", "quotes", "customers", "debts", "returns", "reports"]);
   });
   it("a member who may prepare but not post an invoice gets no «new sale» (the form posts; E4-I4)", () => {
-    expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["invoices", "customers", "debts", "returns"]);
+    expect(keys({ salesCreate: true, customersView: true }, "sales")).toEqual(["invoices", "quotes", "customers", "debts", "returns"]);
   });
   it("a storekeeper (stock, no sales, no books) sees Home and Inventory only", () => {
     expect(ids({ inventory: true, stockTransfer: true })).toEqual(["home", "inventory"]);
@@ -102,7 +102,23 @@ describe("the Sales area follows its sections (E5-M3) and no role is shown a sec
   it("the customers list is offered to whoever reads or manages customers, and to no one else (nav round N1)", () => {
     expect(keys({ customersManage: true }, "sales")).toEqual(["customers"]);
     expect(keys({ customersView: true }, "sales")).toEqual(["customers", "debts"]);
-    expect(keys({ salesCreate: true, salesPost: true }, "sales")).toEqual(["newSale", "invoices", "returns", "reports"]);
+    expect(keys({ salesCreate: true, salesPost: true }, "sales")).toEqual(["newSale", "invoices", "quotes", "returns", "reports"]);
+  });
+  it("«عروض الأسعار» (Task 9): for who prepares or posts invoices; never for a cashier with pos.use alone", () => {
+    const quotes = (on: Partial<ShellPermissions>) => navAreas(shell(on)).find((a) => a.id === "sales")?.sections.find((s) => s.key === "quotes") ?? null;
+    expect(quotes({ salesCreate: true })).toMatchObject({ href: "/c/sales/quotes", icon: "fileOut", label: "sales.hub.quotes", desc: "sales.hub.quotesDesc" });
+    expect(quotes({ salesPost: true })?.href).toBe("/c/sales/quotes");
+    expect(quotes({ posUse: true })).toBeNull();
+    expect(ids({ posUse: true })).not.toContain("sales");
+    expect(quotes({ customersView: true, reports: true, receiptPost: true })).toBeNull();
+  });
+  it("trails a quote's page and its edit page (Task 9)", () => {
+    const areas = navAreas(shell({ salesCreate: true }));
+    expect(activeNav(areas, "/c/sales/quotes/q1/edit")).toEqual({ area: "sales", section: "quotes" });
+    expect(navTrail(areas, "/c/sales/quotes/q1/edit").map((c) => `${c.label}@${c.href}`)).toEqual([
+      "nav.home@/c", "nav.sales@/c/sales", "sales.hub.quotes@/c/sales/quotes", "shell.crumbDetails@/c/sales/quotes/q1", "shell.crumbDetails@/c/sales/quotes/q1/edit",
+    ]);
+    expect(navTrail(areas, "/c/sales/quotes/new").map((c) => c.label).at(-1)).toBe("shell.crumbNew");
   });
   it("a member with no permission at all gets Home alone", () => {
     expect(ids({})).toEqual(["home"]);

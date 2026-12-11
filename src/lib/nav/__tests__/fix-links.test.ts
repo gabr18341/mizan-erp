@@ -36,6 +36,7 @@ const LIST_C: [row: string, field: string | null, code: string, fix: FixId][] = 
   ["C39 the warehouse is stopped", "warehouse_id", "inactive", "warehouses"],
   ["C39 a transfer's source warehouse is stopped", "source_warehouse_id", "inactive", "warehouses"],
   ["C39 a transfer's destination warehouse is stopped", "dest_warehouse_id", "inactive", "warehouses"],
+  ["Task 9 a quote's branch has no default sales warehouse (convert)", "warehouse_id", "required", "warehouses"],
   ["C40 no retail price list (import)", "price_retail", "no_price_list", "priceLists"],
   ["C40 no wholesale price list (import)", "price_wholesale", "no_price_list", "priceLists"],
   ["E1 stock short", null, "INSUFFICIENT_STOCK", "stockIn"],

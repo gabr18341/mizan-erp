@@ -52,6 +52,18 @@ describe("SaleLinesEditor", () => {
     expect(render({ canOverridePrice: true })).toMatch(/<input[^>]*value="100.00"/);
   });
 
+  it("a typed price (a quote) is checked on its line: negative, too many decimals or emptied is said, a good one is not (Task 9)", () => {
+    const bad = ar.sales.sale.lineProblem.price;
+    for (const price of ["-5", "12.34567", ""]) {
+      const html = render({ canOverridePrice: true, lines: [line("a", "i1", price)] });
+      expect(html).toContain(bad);
+      expect(html).toMatch(/<input[^>]*aria-invalid="true"/);
+    }
+    expect(render({ canOverridePrice: true, lines: [line("a", "i1", "12.3456")] })).not.toContain(bad);
+    // the sale's read-only price is never judged as typed
+    expect(render({ canOverridePrice: false, lines: [line("a", "i1", "-5")] })).not.toContain(bad);
+  });
+
   it("a server error given by line key is said on that line; the footer shows the total it is given", () => {
     const lines = [line("a", "i1", "100.00"), line("b", "i2", "50.00")];
     const html = render({ lines, errors: lineErrorsByKey(lines, { 2: "السعر تغير" }), total: "175.00" });

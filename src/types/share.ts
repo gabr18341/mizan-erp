@@ -2,7 +2,7 @@
 // Amounts are JSON numbers from numeric columns (2 decimals; qty up to 6, unit_price 4); format them through their string form.
 
 export type Currency = "SDG" | "USD";
-export type SharedDocType = "sales_invoice" | "sales_return" | "customer_receipt";
+export type SharedDocType = "sales_invoice" | "sales_return" | "customer_receipt" | "sales_quote";
 export type SharedStatus = "posted" | "cancelled";
 
 export type SharedLine = {
@@ -59,4 +59,17 @@ export type SharedReceipt = Common & {
   on_account?: number | null;
 };
 
-export type SharedDocument = SharedInvoice | SharedReturn | SharedReceipt;
+/**
+ * A quote (migration 20270113000021 decision C): any status is shared; `expired` is judged on the server in the company's zone (Review
+ * Focus 1), never from the visitor's clock. No payments.
+ */
+export type SharedQuote = Common & {
+  type: "sales_quote";
+  document: {
+    number: string; date: string; valid_until: string | null; expired: boolean; status: "draft" | "sent" | "accepted" | "rejected" | "converted";
+    currency: Currency; subtotal: number; discount_total: number; tax_total: number; total: number; notes: string | null;
+  };
+  lines: SharedLine[];
+};
+
+export type SharedDocument = SharedInvoice | SharedReturn | SharedReceipt | SharedQuote;

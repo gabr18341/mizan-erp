@@ -2,7 +2,7 @@ import "server-only";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
-import type { ArAging, AttachmentRef, CustomerStatement, ItemProfitability, OwnerDashboard, SaleInput, SalesSummary, SummaryGroup } from "@/types/sales";
+import type { ArAging, AttachmentRef, CustomerStatement, ItemProfitability, OwnerDashboard, QuoteInput, QuoteStatus, SaleInput, SalesSummary, ShareDocType, SummaryGroup } from "@/types/sales";
 import { parseUnits } from "@/lib/money/decimal-text";
 import { salesRepo } from "./repository";
 import type { SalesRepo } from "./repository";
@@ -40,6 +40,27 @@ export function salePayload(i: SaleInput): Json {
       ...(p.reference ? { reference: p.reference } : {}),
       ...(p.attachmentPath ? { attachment_path: p.attachmentPath } : {}),
     })).map((p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Json),
+  };
+}
+
+/**
+ * The p_quote of sales_quote_save from the form: amounts as JSON numbers like the sale's; no tax_id (the item's, S22) and no price list
+ * unless the member chose one (pos.price.override; else the customer's, S21). An empty valid_until is sent as null on a replace (cleared),
+ * left out on a create.
+ */
+export function quotePayload(i: QuoteInput): Json {
+  return {
+    request_id: i.requestId,
+    ...(i.id ? { id: i.id } : {}),
+    branch_id: i.branchId,
+    ...(i.customerId ? { customer_id: i.customerId } : {}),
+    ...(i.currency ? { currency: i.currency } : {}),
+    ...(i.quoteDate ? { quote_date: i.quoteDate } : {}),
+    ...(i.validUntil ? { valid_until: i.validUntil } : i.id ? { valid_until: null } : {}),
+    ...(i.priceListId ? { price_list_id: i.priceListId } : {}),
+    ...(i.discount && Number(i.discount) > 0 ? { discount: i.discount } : {}),
+    ...(i.notes ? { notes: i.notes } : i.id ? { notes: null } : {}),
+    lines: i.lines.map((l) => ({ item_id: l.itemId, item_unit_id: l.itemUnitId, qty: Number(l.qty), unit_price: Number(l.unitPrice) })),
   };
 }
 
@@ -296,15 +317,40 @@ export function makeSalesService(repo: SalesRepo) {
       return repo.signAttachment(path.data);
     },
 
+    // ---------------------------------------------------------- quotes (Task 9)
+    quotes: repo.quotes,
+    quote: repo.quote,
+    companyToday: repo.companyToday,
+    /** sales_quote_save from the form: {id, number}. */
+    async saveQuote(companyId: string, input: QuoteInput): Res<{ id: string; number: string }> {
+      const res = await repo.saveQuote(companyId, quotePayload(input));
+      if (!res.ok) return res;
+      const d = res.data as { id: string; number: string };
+      return ok({ id: d.id, number: d.number }, res.warnings);
+    },
+    /** «أُرسل» / «قبله العميل» / «رفضه العميل» (and «مدّد الصلاحية»): sales_quote_save {id, status?, valid_until?} with no lines. */
+    async updateQuote(companyId: string, id: string, patch: { status?: Exclude<QuoteStatus, "draft" | "converted">; validUntil?: string | null }): Res<null> {
+      const res = await repo.saveQuote(companyId, {
+        id, ...(patch.status ? { status: patch.status } : {}), ...(patch.validUntil !== undefined ? { valid_until: patch.validUntil } : {}),
+      });
+      return res.ok ? ok(null, res.warnings) : res;
+    },
+    /** «حوّله إلى فاتورة»: the draft invoice's id. */
+    async convertQuote(companyId: string, id: string): Res<{ invoiceId: string }> {
+      const res = await repo.quoteToInvoice(companyId, id);
+      if (!res.ok) return res;
+      return typeof res.data === "string" ? ok({ invoiceId: res.data }) : fail("UNKNOWN");
+    },
+
     /** The live share token of a document (the client puts it into /share/<token> on its own origin). */
-    async shareToken(companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string): Res<{ token: string }> {
+    async shareToken(companyId: string, docType: ShareDocType, docId: string): Res<{ token: string }> {
       const res = await repo.shareLink(companyId, docType, docId);
       if (!res.ok) return res;
       return ok({ token: String(res.data) });
     },
 
     /** «ألغِ الرابط»: the document's live links stop working; revoked = how many were live (0 = none was) */
-    async revokeShareLinks(companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string): Res<{ revoked: number }> {
+    async revokeShareLinks(companyId: string, docType: ShareDocType, docId: string): Res<{ revoked: number }> {
       const res = await repo.revokeShareLinks(companyId, docType, docId);
       if (!res.ok) return res;
       return ok({ revoked: Number((res.data as { revoked?: unknown } | null)?.revoked ?? 0) });

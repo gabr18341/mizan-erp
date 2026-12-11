@@ -3081,7 +3081,8 @@
     "kind": {
       "sales_invoice": "Sales invoice",
       "sales_return": "Sales return",
-      "customer_receipt": "Receipt"
+      "customer_receipt": "Receipt",
+      "sales_quote": "Quote"
     },
     "cancelled": "Cancelled",
     "cancelledNotice": "This document was cancelled after it was issued and is no longer valid.",
@@ -3132,7 +3133,10 @@
       "opening_balance": "Opening balance",
       "earlier_debt": "Earlier debt"
     },
-    "onAccountLeft": "Left on the customer's account (in their favour)"
+    "onAccountLeft": "Left on the customer's account (in their favour)",
+    "validUntil": "Valid until",
+    "expired": "Expired",
+    "expiredNotice": "This quote has run out, so prices may have changed — ask the shop for a new one."
   },
   "pos": {
     "title": "Point of sale",
@@ -3536,7 +3540,9 @@
       "receipts": "Receipts",
       "receiptsDesc": "What you collected from customers: what each receipt settled, print and send.",
       "posShifts": "POS shifts",
-      "posShiftsDesc": "The devices' shifts and a Z report for each: sales, drawer, over or short."
+      "posShiftsDesc": "The devices' shifts and a Z report for each: sales, drawer, over or short.",
+      "quotes": "Quotes",
+      "quotesDesc": "Write a quote, send it on WhatsApp, and turn it into an invoice once the customer accepts."
     },
     "status": {
       "draft": "Draft",
@@ -3602,7 +3608,8 @@
         "taxInactive": "This item's tax is stopped — activate it or change the item's tax",
         "noPrice": "This item has no price in the price list",
         "repriceFailed": "This item's price was not updated to the customer's list",
-        "noRateUsdInvoice": "A pound-priced item on a dollar invoice and no dollar rate today — enter today's rate first"
+        "noRateUsdInvoice": "A pound-priced item on a dollar invoice and no dollar rate today — enter today's rate first",
+        "price": "The price is not valid — a positive number with at most 4 decimals"
       },
       "fixLines": "Correct the marked lines first — without them we cannot know the total the system will post.",
       "repricing": "Updating the prices to the customer's price list…",
@@ -3739,7 +3746,8 @@
         "notFound": "The document was not found, or you cannot see it.",
         "stale": "A newer version of the app is out. Reload the page, then try again.",
         "failed": "Could not cancel the link. Try again."
-      }
+      },
+      "quoteText": "Hello {customer_name}, quote {number} for {total}. Details: {link}"
     },
     "return": {
       "title": "Return from invoice {number}",
@@ -4538,6 +4546,124 @@
       "lateShort": "of which cash after the close: {amount}",
       "figuresFailed": "Could not read the figure",
       "retry": "Try again"
+    },
+    "quotes": {
+      "title": "Quotes",
+      "new": "New quote",
+      "tabsLabel": "Quotes by status",
+      "all": "All",
+      "number": "Number",
+      "date": "Date",
+      "validUntil": "Valid until",
+      "customer": "Customer",
+      "total": "Total",
+      "statusLabel": "Status",
+      "expired": "Expired",
+      "empty": "No quotes yet. Write one for your customer, send it on WhatsApp, and turn it into an invoice once accepted.",
+      "emptyStatus": "No quotes with this status.",
+      "pages": "Quote pages",
+      "newest": "Newest",
+      "older": "Older",
+      "status": {
+        "draft": "Draft",
+        "sent": "Sent",
+        "accepted": "Accepted",
+        "rejected": "Rejected",
+        "converted": "Converted"
+      },
+      "form": {
+        "titleNew": "New quote",
+        "titleEdit": "Edit quote {number}",
+        "branch": "Branch",
+        "customer": "Customer",
+        "quoteDate": "Quote date",
+        "validUntil": "Valid until",
+        "validUntilHint": "Leave empty for a quote with no end date",
+        "priceList": "Price list",
+        "priceListHint": "Follows the customer's list; another one is for members who may change prices",
+        "customerList": "The customer's list",
+        "usdQuote": "A dollar quote: this customer's currency is USD",
+        "discount": "Quote discount",
+        "total": "Quote total",
+        "notes": "Notes (shown to the customer)",
+        "save": "Save quote",
+        "saving": "Saving the quote…",
+        "needLines": "Add at least one item",
+        "fixLines": "Fix the marked lines first",
+        "noBranch": "No branch is open to your account — the owner adds you to one under members and roles.",
+        "notEditable": "This quote is {status}, so its items no longer change. Change its status or extend it from its page.",
+        "openQuote": "Open the quote"
+      },
+      "view": {
+        "title": "Quote {number}",
+        "saved": "Quote saved.",
+        "date": "Quote date",
+        "validUntil": "Valid until",
+        "noEnd": "No end date",
+        "customer": "Customer",
+        "total": "Total",
+        "discount": "Discount",
+        "tax": "Tax",
+        "linesLabel": "Items",
+        "edit": "Edit quote",
+        "expiredNotice": "This quote ran out on {date} — extend it to turn it into an invoice.",
+        "convertedTo": "This quote became invoice {number}.",
+        "convertedToDraft": "This quote became an invoice that is not posted yet (a draft).",
+        "openInvoice": "Open the invoice",
+        "convert": "Turn into an invoice",
+        "converting": "Converting…",
+        "markSent": "Mark as sent",
+        "markAccepted": "Customer accepted",
+        "markRejected": "Customer rejected",
+        "statusChanged": "The quote status changed.",
+        "extendLabel": "Valid until (new date)",
+        "extend": "Extend validity",
+        "extended": "Validity extended — turn it into an invoice now.",
+        "shareTitle": "Send or print the quote"
+      },
+      "errors": {
+        "notDraft": {
+          "converted": "This quote became an invoice, so it no longer changes — open the invoice from the quote page",
+          "rejected": "This quote was rejected, so it does not become an invoice — if the customer accepted, mark it accepted first",
+          "accepted": "The customer accepted this quote, so its items no longer change — turn it into an invoice and edit the invoice",
+          "other": "The quote status changed — refresh the page"
+        },
+        "duplicateRequest": "This save request was used by another user — refresh the page and save again",
+        "status": {
+          "invalid": "The quote status is not valid — refresh the page"
+        },
+        "lines": {
+          "required": "Add at least one item",
+          "invalid": "Add at least one item",
+          "too_many_lines": "More than {max} items — split the quote in two"
+        },
+        "branch_id": {
+          "required": "Choose the branch",
+          "not_found": "Branch not found — refresh the page",
+          "invalid": "Branch not found — refresh the page"
+        },
+        "valid_until": {
+          "expired": "This quote has run out — extend its validity first",
+          "before_quote_date": "The end date is before the quote date — correct it",
+          "invalid": "The validity date is not valid"
+        },
+        "quote_date": {
+          "invalid": "The quote date is not valid"
+        },
+        "warehouse_id": {
+          "required": "The quote's branch has no default sales warehouse — set one under warehouses, then convert"
+        },
+        "customer_id": {
+          "inactive": "This quote's customer is stopped — reactivate him or write the quote for another customer",
+          "branch_not_allowed": "This customer is not open to the quote's branch — add the branch to the customer or choose another"
+        },
+        "currency": {
+          "mismatch": "The customer's currency changed after the quote was written — edit the quote to price it in his currency"
+        },
+        "item_id": {
+          "inactive": "This item is stopped — remove it from the quote or reactivate it"
+        }
+      }
     }
   },
   "posEntry": {

@@ -13,6 +13,7 @@ import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { LookupItem } from "@/types/inventory";
 import { money } from "./format";
 import { addLine, lineProblemKey, pickedLine, saleFigures } from "./sale-lines-model";
+import { typedPriceProblem } from "./typed-price";
 import type { SaleLine, TaxRef } from "./sale-lines-model";
 
 let seq = 0;
@@ -70,8 +71,10 @@ export function SaleLinesEditor({ companyId, lines, onChange, currency, priceLis
     search.setQuery("");
   }
 
+  // a typed price is checked here (Task 7 review): a negative or over-precise price is said on its line, before any save
+  const priceBad = (l: SaleLine) => canOverridePrice && typedPriceProblem(l.price) !== null;
   const lineProblem = (l: SaleLine, i: number) => {
-    const key = lineProblemKey(figures.problems.line[i + 1], currency);
+    const key = priceBad(l) ? "lineProblem.price" : lineProblemKey(figures.problems.line[i + 1], currency);
     return [key ? t(key) : undefined, errors[l.key]].filter(Boolean).join(" · ") || undefined;
   };
 
@@ -106,7 +109,7 @@ export function SaleLinesEditor({ companyId, lines, onChange, currency, priceLis
             cell: (l) => <CellInput label={`${t("qty")} ${l.name}`} inputMode="decimal" dir="ltr" value={l.qty} disabled={disabled}
               onChange={(e) => onChange((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} /> },
           { key: "price", header: t("price"), kind: "num", cell: (l) => (canOverridePrice
-            ? <CellInput label={`${t("price")} ${l.name}`} inputMode="decimal" dir="ltr" value={l.price ?? ""} disabled={disabled}
+            ? <CellInput label={`${t("price")} ${l.name}`} inputMode="decimal" dir="ltr" value={l.price ?? ""} disabled={disabled} invalid={priceBad(l)}
                 onChange={(e) => onChange((ls) => ls.map((x) => (x.key === l.key ? { ...x, price: e.target.value, priceIssue: null } : x)))} />
             : l.price === null ? "—" : <bdi dir="ltr">{fmt(l.price)}</bdi>) },
           { key: "tax", header: t("tax"), kind: "num", cell: (l) => {

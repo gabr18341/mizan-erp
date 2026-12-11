@@ -46,12 +46,15 @@ export async function SharedDocumentView({ doc, both = false }: { doc: SharedDoc
   const d = doc.document;
   const cur = d.currency;
   const cancelled = d.status === "cancelled";
+  const expired = doc.type === "sales_quote" && doc.document.expired;
   const branchName = doc.branch ? (en && doc.branch.name_en ? doc.branch.name_en : doc.branch.name_ar) : null;
   const branchLine = [branchName, doc.branch?.address, doc.branch?.phone].filter(Boolean).join(" · ");
 
   const facts: { term: string; value: ReactNode }[] = [{ term: t("date"), value: <bdi dir="ltr">{date(d.date)}</bdi> }];
   if (doc.customer) facts.push({ term: t("customer"), value: <bdi>{doc.customer.name}</bdi> });
   if (doc.type === "sales_invoice" && doc.document.due_date) facts.push({ term: t("dueDate"), value: <bdi dir="ltr">{date(doc.document.due_date)}</bdi> });
+  // a quote: until when its prices hold (the company's calendar, judged on the server: Review Focus 1)
+  if (doc.type === "sales_quote" && doc.document.valid_until) facts.push({ term: t("validUntil"), value: <bdi dir="ltr">{date(doc.document.valid_until)}</bdi> });
   if (doc.type === "sales_return" && doc.document.original_number) facts.push({ term: t("originalInvoice"), value: <bdi dir="ltr">{doc.document.original_number}</bdi> });
   if (doc.type === "customer_receipt") {
     facts.push({ term: t("method"), value: t(`methods.${doc.document.method}`) });
@@ -69,6 +72,11 @@ export async function SharedDocumentView({ doc, both = false }: { doc: SharedDoc
       {cancelled ? (
         <Alert tone="warning">
           <StatusBadge tone="cancelled">{t("cancelled")}</StatusBadge> {t("cancelledNotice")}
+        </Alert>
+      ) : null}
+      {expired ? (
+        <Alert tone="warning">
+          <StatusBadge tone="cancelled">{t("expired")}</StatusBadge> {t("expiredNotice")}
         </Alert>
       ) : null}
       <DescriptionList items={facts} />
@@ -126,7 +134,8 @@ export async function SharedDocumentView({ doc, both = false }: { doc: SharedDoc
         </Stack>
       ) : null}
 
-      {doc.type !== "customer_receipt" && doc.payments.length > 0 ? (
+      {/* a quote has no payments */}
+      {(doc.type === "sales_invoice" || doc.type === "sales_return") && doc.payments.length > 0 ? (
         <Stack>
           <Heading>{t("paymentsLabel")}</Heading>
           <DataTable
@@ -189,7 +198,7 @@ function totals(doc: Exclude<SharedDocument, { type: "customer_receipt" }>, t: T
     if (doc.document.status !== "cancelled" && collected > BigInt(0)) items.push({ term: t("collected"), value: <Amount value={formatMoney(unitsToFixed(collected, 2), cur, { audience: "merchant" }).split(" ")[0]} currency={cur} /> });
     // what is still owed now (wave 1: balance_due minus the receipts), never the credit part frozen at the sale (E4-C2)
     items.push(row(t("balanceDue"), doc.document.open_amount));
-  } else {
+  } else if (doc.type === "sales_return") {
     if (Number(doc.document.cash_refund) !== 0) items.push(row(t("cashRefund"), doc.document.cash_refund));
     if (Number(doc.document.balance_credit) !== 0) items.push(row(t("balanceCredit"), doc.document.balance_credit));
   }

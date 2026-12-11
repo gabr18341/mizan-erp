@@ -82,6 +82,8 @@ export const BY_FIELD: Record<string, FixId> = {
   "reason_id/account_invalid": "reasons",
   "reason_id/inactive": "reasons",
   "warehouse_id/inactive": "warehouses",
+  // a quote converts into the branch's default sales warehouse (sales_quote_to_invoice): none = the warehouses page, and back (Task 9)
+  "warehouse_id/required": "warehouses",
   "source_warehouse_id/inactive": "warehouses",
   "dest_warehouse_id/inactive": "warehouses",
   "payments/change_box_missing": "cash",
