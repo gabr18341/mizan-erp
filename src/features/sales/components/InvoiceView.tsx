@@ -12,6 +12,7 @@ import { day, money, qty } from "./format";
 import { openFigure } from "./open-amount";
 import { salesWarningMessage } from "./sales-errors";
 import { RevokeShareLink } from "./RevokeShareLink";
+import { AttachmentLink } from "./AttachmentLink";
 import { ShareActions } from "./ShareActions";
 import { Link } from "@/components/ui/Link";
 import type { PhoneFix } from "./customer-links";
@@ -66,7 +67,9 @@ export async function InvoiceView({ companyId, inv, saved, warnings = [], canRet
         <DataTable label={t("paymentsLabel")} rows={inv.payments.map((p, i) => ({ ...p, i }))} rowKey={(p) => String(p.i)} columns={[
           { key: "method", header: te("sale.method"), kind: "name", cell: (p) => tm(p.method) },
           { key: "amount", header: te("sale.amount"), kind: "num", cell: (p) => <bdi dir="ltr">{money(p.amount, p.currency)}</bdi> },
-          { key: "ref", header: te("sale.reference"), cell: (p) => <>{p.reference ? <bdi dir="ltr">{p.reference}</bdi> : ""}{p.hasAttachment ? ` · ${t("attachment")}` : ""}</> },
+          { key: "ref", header: te("sale.reference"), cell: (p) => <>{p.reference ? <bdi dir="ltr">{p.reference}</bdi> : ""}</> },
+          { key: "image", header: t("attachment"), cell: (p) => (p.hasAttachment
+            ? <AttachmentLink companyId={companyId} attachment={{ kind: "payment", documentId: inv.id, lineNo: p.lineNo }} /> : "") },
         ]} />
       </Stack>
       {inv.status === "posted" && inv.number ? (

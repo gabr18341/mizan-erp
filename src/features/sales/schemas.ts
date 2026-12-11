@@ -99,6 +99,14 @@ export const receiptSchema = z.object({
   notes: z.string().trim().max(400).optional(),
 });
 
+export const attachmentOpenSchema = z.object({
+  companyId: z.uuid(),
+  ref: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("payment"), documentId: z.uuid(), lineNo: z.number().int().min(1).max(10) }),
+    z.object({ kind: z.literal("receipt"), voucherId: z.uuid() }),
+  ]),
+});
+
 export const shareSchema = z.object({
   companyId: z.uuid(),
   docType: z.enum(["sales_invoice", "sales_return", "customer_receipt"]),

@@ -12,3 +12,13 @@ export function attachmentProblem(file: { size: number; type: string }): "type" 
   if (file.size <= 0 || file.size > ATTACHMENT_MAX_BYTES) return "size";
   return null;
 }
+
+/**
+ * Why createSignedUrl failed: "not_found" = the object is not there or the storage policy refuses it (it is not told apart on purpose: a member of
+ * another branch learns nothing), "failed" = anything else (network, storage down). Storage answers 400/404 «Object not found» for both.
+ */
+export function signFailure(error: { message?: string; status?: number | string; statusCode?: number | string }): "not_found" | "failed" {
+  const code = String(error.statusCode ?? error.status ?? "");
+  if (code === "404" || code === "400" || /not.?found/i.test(error.message ?? "")) return "not_found";
+  return "failed";
+}

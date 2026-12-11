@@ -3674,6 +3674,13 @@
       "review": "This invoice waits for a manager's review (posted from a till).",
       "openReview": "Open the review"
     },
+    "attachmentView": {
+      "open": "Open the image",
+      "opening": "Opening the image…",
+      "unavailable": "The image is not available",
+      "failed": "The image could not be opened now — try again shortly.",
+      "blocked": "The browser blocked the new window — allow pop-ups and try again."
+    },
     "share": {
       "send": "Send on WhatsApp",
       "copy": "Copy the link",

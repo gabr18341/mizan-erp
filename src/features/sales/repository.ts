@@ -5,7 +5,8 @@ import { todayIso } from "@/lib/date/dates";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
-import type { CashBoxRef, CustomerDetail, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
+import { signFailure } from "./attachment";
+import type { AttachmentRef, CashBoxRef, CustomerDetail, CustomerOpening, ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow, CustomerListRow, CustomerRow, InvoiceDetail, InvoiceLineBatch, InvoiceListRow, PaymentMethod, SaleApprover, SaleDraft, SalePriceList, SaleTax, WarehouseRef } from "@/types/sales";
 
 type Db = SupabaseClient<Database>;
 type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
@@ -189,6 +190,35 @@ export const salesRepo = {
       return fail("INSUFFICIENT_PERMISSION");
     }
     return ok({ path });
+  },
+
+  /**
+   * The stored path of a payment's or a receipt's image, read with the user's client: RLS (document_payments_select / vouchers_select) decides, so a row
+   * of another branch is simply absent. null = no row or no image. A failed read is UNKNOWN (never thrown: the viewer shows a sentence).
+   */
+  async attachmentPath(companyId: string, ref: AttachmentRef): Promise<ActionResult<string | null>> {
+    const db = await createServerClient();
+    const { data, error } = ref.kind === "payment"
+      ? await db.from("document_payments").select("attachment_path").eq("company_id", companyId).eq("document_type", "sales_invoice")
+          .eq("document_id", ref.documentId).eq("line_no", ref.lineNo).maybeSingle()
+      : await db.from("vouchers").select("attachment_path").eq("company_id", companyId).eq("id", ref.voucherId).eq("type", "receipt").maybeSingle();
+    if (error) {
+      console.error("read failed", { what: "attachment path", code: error.code });
+      return fail("UNKNOWN");
+    }
+    return ok(data?.attachment_path ?? null);
+  },
+
+  /** A 60-second link to the image, signed with the user's session (the bucket's select policy applies: only an image a readable document names). */
+  async signAttachment(path: string): Promise<ActionResult<{ url: string }>> {
+    const db = await createServerClient();
+    const { data, error } = await db.storage.from(PAYMENT_BUCKET).createSignedUrl(path, 60);
+    if (error || !data?.signedUrl) {
+      const why = error ? signFailure(error as { message?: string; status?: number | string; statusCode?: number | string }) : "failed";
+      if (why === "failed") console.error("sign failed", { what: "payment attachment" });
+      return fail(why === "not_found" ? "NOT_FOUND" : "UNKNOWN");
+    }
+    return ok({ url: data.signedUrl });
   },
 
   // ------------------------------------------------------------ reads (RLS decides what is visible)
@@ -462,7 +492,7 @@ export const salesRepo = {
       lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
         qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total), factor: String(l.factor),
         batches: batches.get(l.id) ?? [] })),
-      payments: (pays.data ?? []).map((p) => ({ method: p.method as PaymentMethod, currency: p.currency as InvoiceDetail["currency"], amount: String(p.amount),
+      payments: (pays.data ?? []).map((p) => ({ lineNo: p.line_no, method: p.method as PaymentMethod, currency: p.currency as InvoiceDetail["currency"], amount: String(p.amount),
         reference: p.reference, hasAttachment: !!p.attachment_path })),
     };
   },
@@ -525,7 +555,7 @@ export const salesRepo = {
   async receipt(companyId: string, id: string): Promise<ReceiptDetail | null> {
     const db = await createServerClient();
     const [v, al] = await Promise.all([
-      db.from("vouchers").select("id,number,voucher_date,status,type,party_type,party_id,currency,amount,exchange_rate,cash_account_id,reference,notes,cancel_reason")
+      db.from("vouchers").select("id,number,voucher_date,status,type,party_type,party_id,currency,amount,exchange_rate,cash_account_id,reference,notes,cancel_reason,attachment_path")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("voucher_allocations").select("document_type,document_id,currency,amount,rate_pay").eq("company_id", companyId).eq("voucher_id", id),
     ]);
@@ -542,7 +572,7 @@ export const salesRepo = {
     const cust = names.get(r.party_id);
     return { id: r.id, number: r.number, date: r.voucher_date, status: r.status as ReceiptDetail["status"], customerId: r.party_id, customerName: cust?.name ?? "",
       customerPhone: cust?.phone ?? null, currency: r.currency as ReceiptDetail["currency"], amount: String(r.amount), boxName: boxes.get(r.cash_account_id) ?? "",
-      reference: r.reference, notes: r.notes, exchangeRate: r.exchange_rate === null ? null : String(r.exchange_rate), cancelReason: r.cancel_reason,
+      reference: r.reference, hasAttachment: !!r.attachment_path, notes: r.notes, exchangeRate: r.exchange_rate === null ? null : String(r.exchange_rate), cancelReason: r.cancel_reason,
       invoices: allocs.filter((a) => a.document_type === "sales_invoice").map((a) => ({ invoiceId: a.document_id, number: numbers.get(a.document_id) ?? null,
         currency: a.currency as ReceiptDetail["currency"], amount: String(a.amount), ratePay: String(a.rate_pay) })),
       debits: allocs.filter((a) => a.document_type === "customer_debit").map((a) => {

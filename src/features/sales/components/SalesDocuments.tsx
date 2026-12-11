@@ -12,6 +12,7 @@ import { Heading, PageHeader, Text } from "@/components/ui/text";
 import type { ReceiptDetail, ReceiptListRow, ReturnDetail, ReturnListRow } from "@/types/sales";
 import type { PhoneFix } from "./customer-links";
 import { day, money, qty } from "./format";
+import { AttachmentLink } from "./AttachmentLink";
 import { onAccountPart } from "./receipt-model";
 import { RevokeShareLink } from "./RevokeShareLink";
 import { ShareActions } from "./ShareActions";
@@ -149,6 +150,7 @@ export async function ReceiptView({ companyId, doc, saved, customerHref, phoneFi
         {rest !== null && Number(rest) > 0 && !cancelled ? <Text variant="meta">{t("onAccountRule")}</Text> : null}
       </Stack>
       {doc.notes ? <Text variant="meta">{doc.notes}</Text> : null}
+      {doc.hasAttachment ? <AttachmentLink companyId={companyId} attachment={{ kind: "receipt", voucherId: doc.id }} /> : null}
       {doc.number && !cancelled ? (
         <Card>
           <ShareActions companyId={companyId} docType="customer_receipt" docId={doc.id} phone={doc.customerPhone} phoneFix={phoneFix} template={template}

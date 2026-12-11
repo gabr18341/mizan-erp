@@ -7,7 +7,7 @@ import type { Json } from "@/types/database";
 import { attachmentProblem } from "./attachment";
 import { salesService } from "./service";
 import {
-  customerDebtsSchema, customerIdSchema, customerOpeningSchema, customerOpeningUndoSchema, customerSchema, receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
+  attachmentOpenSchema, customerDebtsSchema, customerIdSchema, customerOpeningSchema, customerOpeningUndoSchema, customerSchema, receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
   saleSchema, shareSchema,
 } from "./schemas";
 
@@ -103,6 +103,11 @@ const uploadSchema = z.object({
 /** The Bankak receipt image of a bank payment (FormData: companyId, file). Returns the storage path the payment keeps. */
 export async function uploadPaymentAttachmentAction(form: FormData) {
   return run(uploadSchema, { companyId: form.get("companyId"), file: form.get("file") }, (d) => salesService.uploadPaymentAttachment(d.companyId, d.file));
+}
+
+/** «افتح الصورة»: a 60-second link to the receipt image of a saved payment or receipt, only if the caller can read that document (branch scope). */
+export async function openPaymentAttachmentAction(companyId: string, ref: z.input<typeof attachmentOpenSchema>["ref"]) {
+  return run(attachmentOpenSchema, { companyId, ref }, (d) => salesService.openAttachment(d.companyId, d.ref));
 }
 
 /** «احفظ العميل» on the customers screen and the sale form's quick add (customer_upsert; sales.customers.manage is checked by the RPC). */

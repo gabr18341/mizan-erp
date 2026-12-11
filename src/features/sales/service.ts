@@ -2,7 +2,7 @@ import "server-only";
 import { fail, ok } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
-import type { ArAging, CustomerStatement, ItemProfitability, OwnerDashboard, SaleInput, SalesSummary, SummaryGroup } from "@/types/sales";
+import type { ArAging, AttachmentRef, CustomerStatement, ItemProfitability, OwnerDashboard, SaleInput, SalesSummary, SummaryGroup } from "@/types/sales";
 import { parseUnits } from "@/lib/money/decimal-text";
 import { salesRepo } from "./repository";
 import type { SalesRepo } from "./repository";
@@ -283,6 +283,18 @@ export function makeSalesService(repo: SalesRepo) {
     },
     postReceipt: (companyId: string, payload: Json) => repo.postReceipt(companyId, payload),
     uploadPaymentAttachment: repo.uploadPaymentAttachment,
+
+    /**
+     * «افتح الصورة»: a 60-second link to the stored receipt image of a payment or a receipt. The path is read under the caller's RLS (a row of another
+     * branch is absent) and the link is signed with the caller's session (the bucket policy checks again). NOT_FOUND = no row, no image, or the
+     * storage refused: one answer for all three. Any other failure is UNKNOWN (the screen says it could not be read now).
+     */
+    async openAttachment(companyId: string, ref: AttachmentRef): Res<{ url: string }> {
+      const path = await repo.attachmentPath(companyId, ref);
+      if (!path.ok) return path;
+      if (!path.data) return fail("NOT_FOUND");
+      return repo.signAttachment(path.data);
+    },
 
     /** The live share token of a document (the client puts it into /share/<token> on its own origin). */
     async shareToken(companyId: string, docType: "sales_invoice" | "sales_return" | "customer_receipt", docId: string): Res<{ token: string }> {
