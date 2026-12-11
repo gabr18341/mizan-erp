@@ -37,7 +37,8 @@ warehouses (id, company_id, branch_id, code, name_ar, is_default_sales, is_activ
 pos_terminals (id, company_id, branch_id, code, name, status ('pending','active','revoked'),
                device_fingerprint, approved_by, last_seen_at, last_sync_at)
 company_members (id, company_id, user_id → auth.users, role, all_branches boolean,
-                 status ('invited','active','suspended'), pin_hash, invited_email)
+                 status ('invited','active','suspended'), pin_hash, invited_email,
+                 pos_pin_hash, pos_pin_failed_count, pos_pin_locked_until)   -- رمز البيع منفصل عن رمز الاعتماد (T004)
 member_branches (member_id, branch_id)          -- عند all_branches = false
 roles (code primary key, name_ar)               -- ثابتة: owner, branch_manager, cashier, ...
 role_permissions (role_code, permission)        -- ثابتة من migration
@@ -133,7 +134,7 @@ document_sequences (company_id, branch_id, doc_type, prefix, next_value bigint,
                     primary key (company_id, branch_id, doc_type))
 ```
 - `private.next_number(company, branch, doc_type)` تستخدم `update ... returning` على الصف (قفل صفي) داخل معاملة الترحيل ⇒ بلا فجوات.
-- نقطة البيع: الرقم يُنشأ على الجهاز `<terminal_code>-<seq>`؛ الجهاز يحفظ عدّاده؛ الخادم يحفظ `last_number` للجهاز ويرفض التكرار بقيد فريد `(company_id, terminal_id, number)`.
+- نقطة البيع: الرقم يُنشأ على الجهاز `<terminal_code>-<seq>`؛ الجهاز يحفظ عدّاده؛ الخادم **لا يخزّن** `last_number` بل يحسبه عند `pos_bootstrap` (أعلى لاحقة رقمية لفواتير الجهاز المرحَّلة أو المنتظرة في مشكلة مرفوضة مفتوحة، 0 = لا شيء) فيكمل الجهاز الذي ضاع عدّاده بعدها (يأخذ الأكبر من المحلي والخادم)؛ والتكرار يمنعه الفهرس الفريد `(company_id, number)` على `sales_invoices`.
 
 ## 9. المال والعملات
 

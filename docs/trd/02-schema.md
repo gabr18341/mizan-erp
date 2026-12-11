@@ -47,10 +47,13 @@ vouchers            company_id, branch_id, type ('receipt','payment','transfer',
                     number, voucher_date, status, cash_account_id, counter_account_id null,
                     party_type, party_id, currency, exchange_rate, amount, amount_base,
                     reference (رقم عملية بنكك), notes, attachment_path,
-                    client_request_id null (مفتاح idempotency من العميل؛ فريد مع company_id حين لا يكون null)
+                    client_request_id null (مفتاح idempotency من العميل؛ فريد مع company_id حين لا يكون null),
+                    request_hash text null (md5 من 32 خانة؛ T004 migration 20270112000004، لإعادة تنفيذ سند قبض العميل)
                     -- مستندات المخزون (T003) تحمل النمط نفسه: client_request_id + request_hash للإنشاء، ومفاتيح لكل خطوة
                     -- (receive_request_id، post_request_id، reverse_request_id، stock_count_record_requests، import_jobs.client_request_id)
 voucher_allocations voucher_id, document_type, document_id, amount, amount_base, fx_diff_base
+                    -- document_type 'customer_debit' (T004، migration 20270113000014): دين غير فاتورة سمّاه سند القبض؛ document_id = معرّف سطر القيد (journal_lines.id)
+                    -- المدين، ويُدار عبر السجل private.settlement_sources والعرض private.settlement_customer_debits (انظر أدناه)
 taxes               company_id, name_ar, rate numeric(7,4), is_inclusive, account_out, account_in, is_active
 opening_import_batches company_id, fiscal_year_id, import_id, batch_no, batch_count, row_count, rows_md5,
                     entry_id→journal_entries, result jsonb (نتيجة الدفعة تُعاد عند التكرار), created_by, created_at,
@@ -154,7 +157,8 @@ stock_voucher_line_costs company_id, voucher_id, line_id (فريد), unit_cost_b
 customers           company_id, code, name, phone, address, price_list_id, currency,
                     credit_limit numeric null, payment_terms_days int null,
                     all_branches bool default true, is_cash_customer bool, is_active, notes
-customer_branches   customer_id, branch_id
+                    unique(company_id, lower(code)) · عميل نقدي واحد لكل شركة (`customers_one_cash_uq`) ومفتوح لكل الفروع بالجنيه وبلا حد ائتمان · فهرس GIN pg_trgm على name
+customer_branches   customer_id, branch_id   -- pk(company_id, customer_id, branch_id)؛ المجموعة الفارغة = كل الفروع
 sales_quotes        company_id, branch_id, number ('QUOTE-<branch>-<000001>' عند الإنشاء), customer_id, quote_date, valid_until null,
                     currency, price_list_id null, price_rate null, status ('draft','sent','accepted','rejected','converted'),
                     invoice_discount, subtotal, discount_total, tax_total, total, notes, client_request_id null, request_hash
@@ -171,7 +175,9 @@ sales_invoices      company_id, branch_id, warehouse_id, number null حتى ال
                     reversal_entry_id, cogs_reversal_entry_id
                     unique(company_id, number) where not null; unique(company_id, client_request_id) where not null; unique(company_id, quote_id)
                     check: status <> 'posted' or paid_amount + balance_due = total
-                    -- أعمدة نقطة البيع (terminal_id, shift_id, client_uuid, client_created_at, sold_at_rate_age_minutes, share_token) تضيفها T004 Task 5+
+                    -- أعمدة نقطة البيع (migration 20270112000006): terminal_id→pos_terminals, shift_id→pos_shifts, cashier_member_id→company_members, client_created_at،
+                    -- pos_shift_client_uuid (وردية الجهاز؛ تُربط بـshift_id حين تصل الوردية). قيد `sales_invoices_pos_fields_ck`: كلها null ما لم يكن origin = 'pos'.
+                    -- فاتورة الجهاز: `id` = client_uuid الجهاز (لا عمود client_uuid ولا share_token؛ رمز المشاركة في private.share_links)
 sales_invoice_lines company_id, invoice_id, line_no, item_id, item_unit_id, qty, factor, base_qty, unit_price,
                     list_price null (سعر القائمة المحلول عند الحفظ ومجمَّد، null = لا سعر), gross, discount,
                     header_discount (حصة خصم الفاتورة بالسنت، أكبر باقٍ), tax_id null, tax_rate null, tax_inclusive null,
@@ -192,24 +198,52 @@ document_payments   company_id, branch_id, document_type ('sales_invoice','sales
                     document_id, line_no, method ('cash','bank','credit','cash_usd'), cash_account_id null (null تماماً لـ credit),
                     currency, amount, rate, amount_base, change_amount, reference, attachment_path
                     unique(company_id, document_type, document_id, line_no)   -- صفوف تُنشأ عند الترحيل فقط ولا تتغير
+customer_openings   (T004، migration 20270113000005) id, company_id, customer_id, branch_id, status ('posted','undone'), entry_date, currency ('SDG','USD'),
+                    amount > 0 (بعملة العميل), exchange_rate > 0 (= 1 للجنيه), amount_base > 0 (بالجنيه: سطر opening_balance 3214), line_count (1..200),
+                    journal_entry_id→journal_entries, client_request_id (إلزامي) + request_hash (md5)، created_at/by,
+                    undone_at, undone_by, undone_reason (≤ 400), undo_entry_id→journal_entries
+                    unique(company_id, client_request_id) · unique(company_id, customer_id) where status = 'posted'   -- رصيد افتتاحي حيّ واحد لكل عميل
+                    check: (status = 'undone') = (undone_at is not null)
+customer_opening_lines company_id, opening_id, line_no (1..200 = رقم سطر قيد المدين)، amount > 0, due_date null (null = تاريخ الافتتاح + شروط العميل، O38), reference (≤ 60)
+                    pk(company_id, opening_id, line_no)
+                    -- RLS مفروضة؛ القراءة لمن له accounting.opening أو sales.customers.view ويصل إلى فرع الافتتاح؛ بلا منح كتابة (الكتابة من customer_opening_set / customer_opening_undo فقط)
 ```
+- **أرصدة العملاء الافتتاحية [T004، O38/O39]:** كل سطر في `customer_opening_lines` دين مسمّى (`debit`) في القاعدة الواحدة `private.customer_open_items` (التي تقرؤها `check_credit` و`report_ar_aging`)، يستحق في `due_date` أو، إن غاب، في تاريخ الافتتاح + `payment_terms_days`؛ ومن غير شروط لا استحقاق فلا تأخير. التحصيل التلقائي يسدد **الأقدم أولاً** بما فيها الافتتاحي.
+- **الديون المسمّاة [T004، migration 20270113000014]:** العرض `private.settlement_customer_debits` (`security_invoker`، `revoke all` من كل أدوار API) يعرض كل سطر مدين لعميل في `journal_lines` (`party_type = 'customer'`) بالأعمدة `id, company_id, party_id, currency, exchange_rate, total, is_open`؛ و`is_open` = القيد مرحَّل وليس عكساً ولا فاتورة مبيعات، والسطر مدين، وللعميل بالدولار سطر دولار. سجّل بصف `('customer_debit', 'private.settlement_customer_debits', 'customer')` في `private.settlement_sources` فيستعمله `private.allocate_settlement` نفسه (قفل السطر، `exceeds_open`، فرق الصرف). إلغاء سند القبض يحرّر الصفوف. trigger على مسودة السند يمنع `document_type = 'customer_debit'` في `draft_allocations` إلا من `customer_receipt_post`.
 
 - **فواتير المبيعات [قرار تقني، T004 Task 2]:** RLS مفعّلة ومفروضة على الجداول الستة بسياسة SELECT فقط ولا كتابة إلا عبر RPC (`sales_invoice_save_draft/post/cancel`, `sales_quote_save`, `sales_quote_to_invoice`). المسودة لا تحرّك مخزوناً ولا تأخذ رقماً؛ الترحيل يأخذ رقم `INV` ويقيّد قيد الإيراد (مصدر `sales_invoice`) وقيد التكلفة (مصدر `sales_invoice_cogs`) في معاملة واحدة. الإيراد يُقيَّد بالإجمالي قبل الخصومات الصريحة (بعد استبعاد الضريبة) `Cr sales`، وخصم السطر وحصة خصم الفاتورة `Dr sales_discount` (4122) (قرار O34)، فصافي الإيراد لا يتغير ويظهر الخصم في حسابه. `list_price` يُحلّ عند الحفظ ولا يُعاد حلّه عند الترحيل؛ الخصم الفعلي يُقاس عليه (TRD 03 §6). الموافقات مربوطة بأرقام المسودة ونسخة `updated_at`. الفاتورة المرحّلة ومدفوعاتها لا تتغير إلا بالإلغاء (`status`/`cancel_*`/`*_reversal_entry_id`). `private.settlement_sales_invoices` مسجَّل في `private.settlement_sources` تحت `sales_invoice` فتُخصَّص السندات عليه، والفاتورة المسدَّدة لا تُلغى. لا يُرجع أي RPC تكلفة، و`cogs_entry_id` لمن يملك `inventory.cost.view` فقط.
 
 
-نقطة البيع:
+نقطة البيع (migration 20270112000006؛ كل الجداول RLS مفروضة وقراءة فقط للدور API، والكتابة عبر RPC):
 ```text
-pos_shifts          company_id, branch_id, terminal_id, cashier_member_id, opened_at, closed_at,
-                    opening_cash, expected_cash, counted_cash, difference, status, client_uuid,
-                    denominations jsonb null
-pos_cash_movements  shift_id, type ('in','out'), amount, reason, client_uuid
-pos_quick_buttons   company_id, branch_id, item_unit_id, position, label
-sync_batches        company_id, terminal_id, received_at, invoice_count, result jsonb
-sync_issues         company_id, terminal_id, client_uuid, payload jsonb, error_code, error_detail,
-                    status ('open','resolved','discarded'), resolved_by, resolved_at
-share_links         company_id, token text unique, document_type, document_id, created_by,
-                    revoked_at, expires_at null       -- token = 32 بايت عشوائية base64url
+pos_shifts          id = client_uuid الجهاز، company_id, branch_id, terminal_id, cash_account_id (درج الفرع: صندوق الجنيه), cashier_member_id,
+                    status ('open','closed'), opened_at, opening_cash, closed_at, closed_by_member_id, counted_cash, expected_cash,
+                    device_expected_cash, refund_cash (مردودات الجنيه النقدية في نافذة الوردية), late_cash (نقد مبيعات رُحّلت بعد الإغلاق)،
+                    over_short_entry_id→journal_entries
+                    unique(company_id, terminal_id) where status = 'open'   -- وردية مفتوحة واحدة لكل جهاز
+                    check: status = 'open' or (closed_at, counted_cash, expected_cash not null)
+pos_cash_movements  id = client_uuid الجهاز, company_id, branch_id, terminal_id, shift_id null (حتى تصل الوردية)، shift_client_uuid, kind ('in','out'),
+                    amount > 0, reason, member_id, counter_account_id→accounts (الطرف المقابل للدرج: حساب مصروف أو صندوق جنيه آخر)، journal_entry_id,
+                    client_created_at
+pos_shift_refund_claims payment_id pk→document_payments, company_id, branch_id, shift_id, return_id→sales_returns, amount
+                    -- ما يحتسبه الإغلاق من مردودات نقدية لوردية بعينها
+pos_quick_buttons   company_id, branch_id null (null = كل الفروع), item_id, item_unit_id null, position (0..999), label (≤ 40)
+sync_batches        company_id, branch_id, terminal_id, member_id (العضو المسجَّل في الجهاز), received_at, documents, posted, duplicates, rejected
+sync_issues         company_id, branch_id, terminal_id, batch_id null, doc_type ('invoice','shift','cash_movement','shift_close'), client_uuid,
+                    kind ('rejected' = لم يُرحَّل ويحتفظ بالحمولة، 'review' = رُحّل ويحتاج نظراً), status ('open','resolved','discarded'),
+                    error_code (^[A-Z][A-Z_]{0,63}$), error_detail jsonb, payload (آخر نسخة رُحّلت أو جُرّبت), device_payload (ما أرسله الجهاز، لا يتغير),
+                    uploader_member_id (من رُفع بجلسته؛ تُحاكم إعادة المحاولة باسمه), invoice_id null,
+                    resolved_at, resolved_by_member_id, resolution ('retry','discard','attached','reviewed','superseded'), resolution_note (1..400)
+                    unique(company_id, doc_type, client_uuid, kind)
+                    -- قيود: الإهمال (discard) لا يكون إلا لـrejected، و'reviewed' لا يكون إلا لـreview، و'superseded' (T004 migration 20270113000012) لـrejected فقط
+                    -- (`sync_issues_superseded_ck`)؛ إهمال فاتورة rejected يتطلب resolution_note؛ (status = 'open') = (resolved_at is null)
+private.share_links id, company_id, token text unique (^[A-Za-z0-9_-]{43}$ = 32 بايت base64url), document_type ('sales_invoice','sales_return','customer_receipt'),
+                    document_id, created_at/by→company_members, revoked_at, revoked_by (null ما لم يوجد revoked_at), expires_at null
+                    -- (migration 20270112000005) في مخطط private: لا منح لأي دور API؛ تُكتب وتُقرأ عبر `share_link_create` و`share_link_revoke` و`public_document_view` ودالة `private.register_share_token` (رمز صنعه جهاز بلا اتصال) فقط
+private.pos_item_touches company_id, item_id, touched_at   -- pk(company_id, item_id)؛ تختمها triggers على جداول الصنف (والحذف أيضاً) فيجد `pos_delta` الأصناف المتغيرة
 ```
+- **المبيعات ونقطة البيع في company_members [T004]:** الأعمدة `pos_pin_hash` و`pos_pin_failed_count` (≥ 0) و`pos_pin_locked_until` (migration 20270112000006) رمز بيع **منفصل** عن رمز الاعتماد (`pin_hash` وعدّاده): خطأ الرمز الحالي في `pos_pin_set` يزيد عدّاد رمز البيع وحده.
+- **إعدادات T004 (بلا أعمدة جديدة، كلها داخل `settings jsonb`):** (1) `companies.settings.allow_negative_stock`: **القرار O37** (migration 20270113000001) الافتراضي «غير مسموح»؛ `onboarding_create_company` يكتب `false` للشركة الجديدة، وBACKFILL N5-1 كتب `false` للشركات التي يغيب مفتاحها (من لها المفتاح لا يُمَس)، فلم يعد غياب المفتاح يعني «مسموح» في البيانات. (2) `branches.settings.max_discount_pct`: حد خصم الفرع، رقم JSON من 0 إلى 100 بخانتين عشريتين كحد أقصى، يكتبه `branch_upsert` (migration 20270113000003)؛ غيابه = 0؛ يقرؤه ترحيل المبيعات ونقطة البيع والجهاز (من `branch.settings` في bootstrap/delta). (3) `companies.settings` يكتب `company_update_settings` (migration 20270113000004، إذن `settings.manage`) ثلاثة مفاتيح: `whatsapp_template {invoice?, sales_return?, customer_receipt?, statement?, reminder?}` (نص 1..1000 حرف بمتغيرات محدودة)، و`scale_barcode {prefixes?, item_code_length?, value_kind?, decimals?}`، و`receipt {width? (58|80), footer? (≤ 300)}`؛ كل مفتاح يستبدل قيمته كاملة، وnull يحذفه.
 
 ## 4. المشتريات (PRD 05)
 
