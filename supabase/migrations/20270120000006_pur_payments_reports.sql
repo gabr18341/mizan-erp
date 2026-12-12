@@ -12,7 +12,9 @@
 -- Redefined (same signatures, volatility, security definer, search_path and grants; changes marked "T5-6" in the bodies):
 --   private.allocate_settlement(uuid, uuid, jsonb, timestamptz)   latest earlier body: 20261215000005_acc_cash_vouchers.sql (A, C)
 --   private.voucher_post_core(uuid, uuid, timestamptz, timestamptz) latest earlier body: 20270112000004_sales_receipts.sql (C)
---   public.voucher_save_draft(uuid, jsonb)                          latest earlier body: 20270120000002_pur_suppliers.sql (A)
+--   public.voucher_save_draft(uuid, jsonb)                          latest earlier body: 20270120000002_pur_suppliers.sql (A, J)
+--   public.voucher_post(uuid, uuid)                                 latest earlier body: 20270112000004_sales_receipts.sql (J)
+--   public.purchase_invoice_cancel(uuid, uuid, text)                latest earlier body: 20270120000004_pur_invoices.sql (K)
 --   private.voucher_named_debit_guard()                             latest earlier body: 20270113000014_sales_receipt_named_debits.sql (B)
 --   private.journal_named_debit_guard()                             latest earlier body: 20270113000014_sales_receipt_named_debits.sql (B)
 --   public.supplier_opening_undo(uuid, uuid, text)                  latest earlier body: 20270120000002_pur_suppliers.sql (H)
@@ -33,8 +35,7 @@
 --     supplier_payment_post names one (the named-debit guard and its mark, extended), and its entry cannot be reversed while a POSTED payment
 --     names one of its lines (IN_USE {reason:'has_settlements', document_type:'supplier_credit'}). settlement_purchase_returns (carry 3): open
 --     while posted; what a receipt may still name = least(total - named refunds, the supplier's debit balance in the ledger company-wide), so a
---     refund already received on account or a return already netted against our debt is not refunded twice (exceeds_open). KNOWN LIMIT: two
---     returns named by ONE receipt are each bounded by the same balance.
+--     refund already received on account or a return already netted against our debt is not refunded twice (exceeds_open); their sum too (L).
 --     THE OPEN-ITEMS RULE (private.supplier_open_items): items we owe = posted invoices (balance_due - payment allocations) and credit lines
 --     (amount - the payments naming them - for a supplier receipt's line, what it allocated to returns); debits on account (payments, purchase
 --     returns, refunds paid) less those allocations are applied OLDEST FIRST (due nulls last, date, id); what is left is the supplier's
@@ -91,6 +92,20 @@
 --     (20270113000019) reads it through vouchers under the caller's RLS, so vouchers_select / voucher_allocations_select let a holder of
 --     purchases.payment.post read the supplier payments (and their invoice / credit allocations) of his branches, and the upload policy
 --     accepts him.
+--  Fix round 1 (review of dd271c1):
+--  J. (m1) The generic voucher path (voucher_save_draft, voucher_post) naming a purchase document (purchase_invoice, supplier_credit,
+--     purchase_return) needs purchases.payment.post AND inventory.cost.view at the voucher's branch, and purchases.payment.post at each
+--     document's branch (INSUFFICIENT_PERMISSION / BRANCH_OUT_OF_SCOPE from private.authorize). The customer path is unchanged.
+--  K. (I1) Lock order supplier -> invoice everywhere a supplier and his invoice are both locked: supplier_payment_post (supplier FOR NO KEY
+--     UPDATE, then the documents in allocate_settlement) and now purchase_invoice_cancel (the supplier of the pre-read invoice FOR NO KEY
+--     UPDATE before the invoice row; it used to lock invoice -> supplier and could deadlock with a payment allocating to that invoice).
+--     Proved already consistent: purchase_invoice_post locks a DRAFT invoice -> the supplier, and a payment never waits on a draft row (it
+--     names / plans posted invoices only, read after the post committed); purchase_return_post locks invoice -> supplier FOR KEY SHARE, which
+--     does not conflict with FOR NO KEY UPDATE; voucher_post takes no supplier lock. A supplier RECEIPT (allocate_settlement) now locks the
+--     supplier FOR NO KEY UPDATE before its return rows.
+--  L. (m2) The SUM of the purchase_return lines of one supplier receipt is bounded by the supplier's debit balance (allocations/exceeds_open
+--     {document_type:'purchase_return', open}); with L's supplier lock two concurrent refunds cannot both use the same balance. This closes the
+--     known limit of B.
 set local lock_timeout = '5s';
 
 -- ================================================================ the direction of a settleable document (A)
@@ -227,6 +242,8 @@ declare
   v_ssdg numeric := 0;
   v_seen text[] := '{}';
   v_diff numeric;
+  v_sret numeric := 0;   -- T5-6 fix round 1 (m2): this receipt's purchase_return allocations
+  v_rbal numeric;
 begin
   select * into v from public.vouchers x where x.company_id = p_company and x.id = p_voucher;
   if not found then
@@ -244,6 +261,11 @@ begin
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(
         jsonb_build_object('field', 'allocations', 'code', 'invalid')))::text;
+  end if;
+  -- T5-6 fix round 1 (m2, I1): a receipt from a supplier serializes on the supplier row FIRST (the lock order supplier -> documents of
+  -- supplier_payment_post and purchase_invoice_cancel), so its return lines are bounded by a balance no other refund of his is changing
+  if v.type = 'receipt' and v.party_type = 'supplier' then
+    perform 1 from public.suppliers s where s.company_id = p_company and s.id = v.party_id for no key update;
   end if;
   if v.currency = 'USD' then
     v_usd_rate := v.exchange_rate;
@@ -328,8 +350,25 @@ begin
     values (p_company, p_voucher, v.branch_id, v_dtype, v_did, d_cur, v_amt, d_rate, v_rate_pay,
             private.round_money(v_amt * v_rate_pay), v_diff);
     v_total := v_total + v_diff;
+    if v_dtype = 'purchase_return' then v_sret := v_sret + v_amt; end if;   -- T5-6 fix round 1 (m2)
   end loop;
 
+  -- T5-6 fix round 1 (m2): the SUM of the purchase returns a supplier receipt names may not exceed what the supplier owes us (his debit
+  -- balance in the ledger, company-wide, in his currency): each line is bounded by it (the view), and so are they together
+  if jsonb_array_length(v_errors) = 0 and v_sret > 0 then
+    select coalesce(sum(case when s.currency = 'SDG' then l.debit - l.credit when l.currency = 'USD' and l.debit > 0 then l.amount_currency
+                             when l.currency = 'USD' then -l.amount_currency else 0 end), 0)
+      into v_rbal
+      from public.journal_lines l
+      join public.journal_entries e on e.company_id = l.company_id and e.id = l.entry_id
+      join public.suppliers s on s.company_id = l.company_id and s.id = l.party_id
+     where l.company_id = p_company and l.party_type = 'supplier' and l.party_id = v.party_id
+       and e.status = 'posted' and e.source_type <> 'reversal';
+    if v_sret > greatest(v_rbal, 0) then
+      v_errors := v_errors || jsonb_build_object('field', 'allocations', 'code', 'exceeds_open', 'document_type', 'purchase_return',
+                                                 'open', greatest(v_rbal, 0));
+    end if;
+  end if;
   if jsonb_array_length(v_errors) = 0
      and (case when v.currency = 'SDG' then coalesce(private.round_money(v_susd * v_usd_rate), 0) + v_ssdg else v_susd end) > v.amount + v.discount_amount then   -- T5-6 (C): an earned discount settles too
     v_errors := v_errors || jsonb_build_object('field', 'allocations', 'code', 'exceeds_amount');
@@ -858,6 +897,23 @@ begin
       if jsonb_array_length(v_allocs) = 0 then
         v_allocs := null;
       end if;
+      -- T5-6 fix round 1 (m1): naming a purchase document (an invoice, a supplier credit line, a return) also needs the rights of
+      -- supplier_payment_post AND inventory.cost.view (q8), at the voucher's branch and at each document's branch
+      if v_allocs is not null and exists (select 1 from jsonb_array_elements(v_allocs) e
+                                           where e ->> 'document_type' in ('purchase_invoice', 'supplier_credit', 'purchase_return')) then
+        perform private.authorize(p_company_id, 'purchases.payment.post', v_cash.branch_id);
+        perform private.authorize(p_company_id, 'inventory.cost.view', v_cash.branch_id);
+        perform private.authorize(p_company_id, 'purchases.payment.post', x.b)
+           from (select coalesce(pi.branch_id, pr.branch_id, jl.branch_id) as b
+                   from jsonb_array_elements(v_allocs) e
+                   left join public.purchase_invoices pi on e ->> 'document_type' = 'purchase_invoice' and pi.company_id = p_company_id
+                                                        and pi.id = (e ->> 'document_id')::uuid
+                   left join public.purchase_returns pr on e ->> 'document_type' = 'purchase_return' and pr.company_id = p_company_id
+                                                       and pr.id = (e ->> 'document_id')::uuid
+                   left join public.journal_lines jl on e ->> 'document_type' = 'supplier_credit' and jl.company_id = p_company_id
+                                                    and jl.id = (e ->> 'document_id')::uuid) x
+          where x.b is not null;
+      end if;
     end if;
   end if;
 
@@ -934,6 +990,61 @@ end $$;
 
 revoke execute on function public.voucher_save_draft(uuid, jsonb) from public, anon;
 grant execute on function public.voucher_save_draft(uuid, jsonb) to authenticated;
+
+-- ================================================================ voucher_post (latest earlier body: 20270112000004) (J, fix round 1 m1)
+create or replace function public.voucher_post(p_company_id uuid, p_voucher_id uuid)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v public.vouchers%rowtype;
+  v_perm text;
+  v_to_branch uuid;
+begin
+  perform private.authorize(p_company_id, null);
+
+  select * into v from public.vouchers x where x.company_id = p_company_id and x.id = p_voucher_id for update;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  v_perm := case when v.type = 'expense' then 'cash.expense.post' else 'cash.vouchers.post' end;
+  perform private.authorize(p_company_id, v_perm, v.branch_id);
+  if v.to_cash_account_id is not null then
+    select c.branch_id into v_to_branch from public.cash_accounts c where c.company_id = p_company_id and c.id = v.to_cash_account_id;
+    perform private.authorize(p_company_id, v_perm, v_to_branch);
+  end if;
+  -- T002A: a retry of a post that succeeded (lost response): the same result, nothing written
+  if v.status = 'posted' and v.client_request_id is not null and v.posted_by is not distinct from auth.uid() then
+    return jsonb_build_object('id', v.id, 'number', v.number, 'status', 'posted', 'journal_entry_id', v.journal_entry_id,
+                              'warnings', '[]'::jsonb, 'replayed', true);
+  end if;
+  if v.status <> 'draft' then
+    raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v.status)::text;
+  end if;
+  -- T5-6 fix round 1 (m1): a draft naming a purchase document is posted only with the rights of supplier_payment_post AND
+  -- inventory.cost.view, at the voucher's branch and at each document's branch (voucher_save_draft judges the same)
+  if jsonb_typeof(v.draft_allocations) = 'array'
+     and exists (select 1 from jsonb_array_elements(v.draft_allocations) e
+                  where e ->> 'document_type' in ('purchase_invoice', 'supplier_credit', 'purchase_return')) then
+    perform private.authorize(p_company_id, 'purchases.payment.post', v.branch_id);
+    perform private.authorize(p_company_id, 'inventory.cost.view', v.branch_id);
+    perform private.authorize(p_company_id, 'purchases.payment.post', x.b)
+       from (select coalesce(pi.branch_id, pr.branch_id, jl.branch_id) as b
+               from jsonb_array_elements(v.draft_allocations) e
+               left join public.purchase_invoices pi on e ->> 'document_type' = 'purchase_invoice' and pi.company_id = p_company_id
+                                                    and pi.id = (e ->> 'document_id')::uuid
+               left join public.purchase_returns pr on e ->> 'document_type' = 'purchase_return' and pr.company_id = p_company_id
+                                                   and pr.id = (e ->> 'document_id')::uuid
+               left join public.journal_lines jl on e ->> 'document_type' = 'supplier_credit' and jl.company_id = p_company_id
+                                                and jl.id = (e ->> 'document_id')::uuid) x
+      where x.b is not null;
+  end if;
+
+  return private.voucher_post_core(p_company_id, p_voucher_id, clock_timestamp());
+end $$;
+revoke execute on function public.voucher_post(uuid, uuid) from public, anon;
+grant execute on function public.voucher_post(uuid, uuid) to authenticated;
+
 -- ================================================================ private.supplier_open_items (B; new: the open-items rule of the supplier side)
 -- (supplier_id, kind, doc_id, doc_date, due_date, branch_id, amount, owed); amounts in the supplier's currency; owed = what WE still owe.
 -- p_supplier null = every supplier; p_branches null = every branch, else only the invoices, ledger lines and vouchers of those branches.
@@ -1538,6 +1649,174 @@ begin
 end $$;
 revoke execute on function public.supplier_opening_undo(uuid, uuid, text) from public, anon;
 grant execute on function public.supplier_opening_undo(uuid, uuid, text) to authenticated;
+
+-- ================================================================ purchase_invoice_cancel (latest earlier body: 20270120000004) (K, fix round 1 I1)
+create or replace function public.purchase_invoice_cancel(p_company_id uuid, p_invoice_id uuid, p_reason text)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $mzpi_cancel$
+declare
+  v_uid uuid := auth.uid();
+  v_perm text;
+  v_pre public.purchase_invoices%rowtype;
+  v_doc public.purchase_invoices%rowtype;
+  v_reason text := nullif(regexp_replace(coalesce(p_reason, ''), '^[[:space:]]+|[[:space:]]+$', '', 'g'), '');
+  v_tz text;
+  v_at timestamptz := now();
+  v_today date;
+  v_items uuid[];
+  v_ret boolean := false;
+  r record;
+  v_rev uuid;
+  v_was text;
+begin
+  v_perm := case when not private.has_permission(p_company_id, 'purchases.invoice.post') and private.has_permission(p_company_id, 'purchases.order.create')
+                 then 'purchases.order.create' else 'purchases.invoice.post' end;
+  perform private.authorize(p_company_id, v_perm);
+  perform private.authorize(p_company_id, 'inventory.cost.view');
+  if p_invoice_id is null then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  select * into v_pre from public.purchase_invoices i where i.company_id = p_company_id and i.id = p_invoice_id;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  perform private.authorize(p_company_id, case when v_pre.status = 'draft' then v_perm else 'purchases.invoice.post' end, v_pre.branch_id);
+  if v_reason is not null and char_length(v_reason) > 400 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'reason', 'code', 'too_long', 'max', 400)))::text;
+  end if;
+
+  -- T5-6 fix round 1 (I1): the supplier row BEFORE the invoice row, the order of supplier_payment_post (supplier -> the invoices it settles),
+  -- so a cancel and a payment allocating to the invoice cannot deadlock. A posted invoice's supplier never changes (a draft's may: the lock
+  -- below, on the locked row's supplier, stays as before and is a no-op when it is the same row)
+  perform 1 from public.suppliers s where s.company_id = p_company_id and s.id = v_pre.supplier_id for no key update;
+  select * into v_doc from public.purchase_invoices i where i.company_id = p_company_id and i.id = p_invoice_id for update;
+  if v_doc.branch_id is distinct from v_pre.branch_id or v_doc.status is distinct from v_pre.status then
+    perform private.authorize(p_company_id, case when v_doc.status = 'draft' then v_perm else 'purchases.invoice.post' end, v_doc.branch_id);
+  end if;
+  if v_doc.status = 'cancelled' then
+    raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_doc.status)::text;
+  end if;
+  v_was := v_doc.status;
+
+  if v_doc.status = 'draft' then
+    -- a draft: the creator, or a member who holds purchases.invoice.post at its branch (DRAFT_NOT_OWN); no reason needed
+    if v_doc.created_by is distinct from v_uid
+       and not (private.has_permission(p_company_id, 'purchases.invoice.post') and private.can_access_branch(p_company_id, v_doc.branch_id)) then
+      raise exception using errcode = 'P0001', message = 'DRAFT_NOT_OWN';
+    end if;
+  else
+    if v_reason is null then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+        detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'reason', 'code', 'required')))::text;
+    end if;
+    perform 1 from public.suppliers s where s.company_id = p_company_id and s.id = v_doc.supplier_id for no key update;
+    select array_agg(distinct m.item_id) into v_items from public.stock_moves m
+     where m.company_id = p_company_id and m.source_type = 'purchase_invoice' and m.source_id = v_doc.id;
+    perform private.lock_items(v_items);
+    perform 1 from public.purchase_orders o
+     where o.company_id = p_company_id
+       and o.id in (select ol.order_id from public.purchase_invoice_lines l
+                      join public.purchase_order_lines ol on ol.company_id = l.company_id and ol.id = l.order_line_id
+                     where l.company_id = p_company_id and l.invoice_id = v_doc.id)
+     order by o.id for update;
+    -- 1. returns (T005 Task 5 adds the table; until then there is none)
+    if to_regclass('public.purchase_returns') is not null then
+      execute 'select exists (select 1 from public.purchase_returns x where x.company_id = $1 and x.original_invoice_id = $2)'
+        into v_ret using p_company_id, v_doc.id;
+      if v_ret then
+        raise exception using errcode = 'P0001', message = 'IN_USE', detail = jsonb_build_object('reason', 'has_returns')::text;
+      end if;
+    end if;
+    -- 2. settlements (a posted voucher allocated to it)
+    if exists (select 1 from public.voucher_allocations va join public.vouchers v on v.company_id = va.company_id and v.id = va.voucher_id
+                where va.company_id = p_company_id and va.document_type = 'purchase_invoice' and va.document_id = v_doc.id and v.status = 'posted') then
+      raise exception using errcode = 'P0001', message = 'IN_USE', detail = jsonb_build_object('reason', 'has_settlements')::text;
+    end if;
+    -- 3. consumed (Review Focus 3): the goods are gone when the warehouse (batch) holds less than the invoice received there, or the company less
+    --    than it received of the item; refused whatever allow_negative_stock says (read under the item locks)
+    for r in select l.line_no, x.item_id, x.batch_id, x.q, x.bal
+               from (select m.item_id, m.batch_id, sum(m.qty) as q, min(m.source_line_id::text)::uuid as line_id,
+                            coalesce((select sb.qty from public.stock_balances sb where sb.company_id = p_company_id and sb.warehouse_id = v_doc.warehouse_id
+                                        and sb.item_id = m.item_id and sb.batch_id is not distinct from m.batch_id), 0) as bal
+                       from public.stock_moves m
+                      where m.company_id = p_company_id and m.source_type = 'purchase_invoice' and m.source_id = v_doc.id and m.move_type = 'purchase_receipt'
+                      group by m.item_id, m.batch_id) x
+               join public.purchase_invoice_lines l on l.company_id = p_company_id and l.id = x.line_id
+              order by l.line_no loop
+      if r.bal < r.q then
+        raise exception using errcode = 'P0001', message = 'IN_USE',
+          detail = jsonb_strip_nulls(jsonb_build_object('reason', 'consumed', 'line', r.line_no, 'item_id', r.item_id, 'batch_id', r.batch_id,
+                                                        'received', trim_scale(r.q), 'available', trim_scale(greatest(r.bal, 0))))::text;
+      end if;
+    end loop;
+    for r in select l.line_no, x.item_id, x.q,
+                    coalesce((select sum(sb.qty) from public.stock_balances sb join public.warehouses w on w.company_id = sb.company_id and w.id = sb.warehouse_id
+                               where sb.company_id = p_company_id and sb.item_id = x.item_id and w.kind <> 'transit'), 0) as cq
+               from (select m.item_id, sum(m.qty) as q, min(m.source_line_id::text)::uuid as line_id from public.stock_moves m
+                      where m.company_id = p_company_id and m.source_type = 'purchase_invoice' and m.source_id = v_doc.id and m.move_type = 'purchase_receipt'
+                      group by m.item_id) x
+               join public.purchase_invoice_lines l on l.company_id = p_company_id and l.id = x.line_id
+              order by l.line_no loop
+      if r.cq < r.q then
+        raise exception using errcode = 'P0001', message = 'IN_USE',
+          detail = jsonb_build_object('reason', 'consumed', 'line', r.line_no, 'item_id', r.item_id, 'received', trim_scale(r.q),
+                                      'available', trim_scale(greatest(r.cq, 0)))::text;
+      end if;
+    end loop;
+    -- 4. the period of today
+    select coalesce(c.timezone, 'Africa/Khartoum') into v_tz from public.companies c where c.id = p_company_id;
+    v_today := (v_at at time zone v_tz)::date;
+    perform private.assert_period_open(p_company_id, v_today);
+
+    -- the goods back to the supplier, move for move, at EXACTLY the cost they came in at (decision J)
+    for r in select m.item_id, m.batch_id, m.source_line_id, m.qty, k.cost_amount
+               from public.stock_moves m join public.stock_move_costs k on k.company_id = m.company_id and k.move_id = m.id
+              where m.company_id = p_company_id and m.source_type = 'purchase_invoice' and m.source_id = v_doc.id and m.move_type = 'purchase_receipt'
+              order by m.item_id, m.batch_id nulls first, m.created_at, m.id loop
+      -- the receipt's own amount: the invoice entry is reversed below; when the item's value cannot carry it, the engine itself posts and records
+      -- the shortfall (its cost difference on this move, decision J)
+      perform private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, r.batch_id, - r.qty, null,
+                'purchase_return', 'purchase_invoice', v_doc.id, r.source_line_id, v_at, r.cost_amount);
+    end loop;
+    v_rev := private.reverse_journal(p_company_id, v_doc.journal_entry_id, v_today, v_reason);
+
+    -- the orders take back what this invoice received (decision H)
+    update public.purchase_order_lines ol
+       set received_qty = greatest(ol.received_qty - x.q, 0)
+      from (select l.order_line_id, sum(round(l.base_qty / pl.factor, 6)) as q
+              from public.purchase_invoice_lines l join public.purchase_order_lines pl on pl.company_id = l.company_id and pl.id = l.order_line_id
+             where l.company_id = p_company_id and l.invoice_id = v_doc.id group by l.order_line_id) x
+     where ol.company_id = p_company_id and ol.id = x.order_line_id;
+    update public.purchase_orders o
+       set status = case when not exists (select 1 from public.purchase_order_lines ol where ol.company_id = o.company_id and ol.order_id = o.id
+                                                                                       and ol.received_qty < ol.qty) then 'received'
+                         when exists (select 1 from public.purchase_order_lines ol where ol.company_id = o.company_id and ol.order_id = o.id
+                                                                                  and ol.received_qty > 0) then 'partly_received'
+                         else 'sent' end,
+           updated_at = now(), updated_by = v_uid
+     where o.company_id = p_company_id and o.status in ('partly_received', 'received')
+       and o.id in (select ol.order_id from public.purchase_invoice_lines l
+                      join public.purchase_order_lines ol on ol.company_id = l.company_id and ol.id = l.order_line_id
+                     where l.company_id = p_company_id and l.invoice_id = v_doc.id);
+  end if;
+
+  update public.purchase_invoices i
+     set status = 'cancelled', cancel_reason = v_reason, cancelled_at = v_at, cancelled_by = v_uid, reversal_entry_id = v_rev, draft_payments = null,
+         updated_at = now(), updated_by = v_uid
+   where i.company_id = p_company_id and i.id = v_doc.id and i.status = v_doc.status
+   returning * into v_doc;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', 'cancelled')::text;
+  end if;
+  perform private.audit_event(p_company_id, 'purchase_invoice_cancel', 'purchase_invoices', v_doc.id, v_doc.number,
+    jsonb_build_object('reason', v_reason, 'was', v_was, 'reversal_entry_id', v_rev));
+  return jsonb_build_object('id', v_doc.id, 'number', v_doc.number, 'status', v_doc.status, 'reversal_entry_id', v_doc.reversal_entry_id,
+                            'cancelled_at', v_doc.cancelled_at);
+end $mzpi_cancel$;
+revoke execute on function public.purchase_invoice_cancel(uuid, uuid, text) from public, anon;
+grant execute on function public.purchase_invoice_cancel(uuid, uuid, text) to authenticated;
 
 -- ================================================================ report_ap_aging (E; new: the mirror of report_ar_aging, 20270113000018)
 create or replace function public.report_ap_aging(p_company_id uuid, p_filters jsonb default '{}'::jsonb)

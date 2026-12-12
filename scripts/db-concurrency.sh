@@ -88,6 +88,13 @@
 #      item at once, both orders: the item lock queues them, both commit, and the second sees the first (a sale after the credit costs the
 #      credited average; a credit after the sale holds the part of the smaller quantity). Every case: one entry per return, the stock left
 #      once, balance = sum(moves), the gap stock value - ledger(inventory) unchanged.
+#  27. (T005 Task 6, fix round 1 I1) supplier payments: (a) two automatic payments of one supplier at once: the supplier row lock queues them,
+#      the invoice is allocated exactly once and the second payment goes on account (never over-allocated); (b) a payment naming an invoice vs
+#      the cancel of that invoice, both orders: the payment first makes the cancel IN_USE has_settlements, the cancel first makes the payment
+#      not_open; (c) the interleaving that deadlocked before the fix: a session holds the supplier row (as a payment does before allocating)
+#      while the cancel arrives; the cancel now waits on the supplier BEFORE locking the invoice, so the payment allocates and the cancel is
+#      refused has_settlements (with the old invoice -> supplier order: 40P01). Every case: one entry per posted voucher, the supplier's ledger =
+#      posted invoices - posted payments, balance = sum(moves), the ledger gap unchanged.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -2056,3 +2063,59 @@ for ORDER in credit_first sale_first; do
   pr_ties "26c $ORDER"
 done
 echo "ok - 26: purchase returns from two sessions: two returns of the same invoice line at once (one qty/exceeds_invoiced), one request id twice (one post, one replay), a credit note and a sale of the same item at once in both orders (queued, both commit, the second sees the first); one entry per return, the stock left once, the ledger gap unchanged"
+
+# ---------------------------------------------------------------- 27. (T005 Task 6) supplier payments from two sessions
+SP_SUP=$("${P[@]}" -c "begin; $TCLAIMS select (public.supplier_upsert('$TC', '{\"code\":\"ZPS2\",\"name\":\"مورد السداد\",\"currency\":\"SDG\"}'::jsonb) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "27 supplier"
+sp_inv() { # -> a posted purchase invoice of 100 (10 x 10) of SP_SUP
+  local v; v=$("${P[@]}" -c "begin; $TCLAIMS select (public.purchase_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','supplier_id','$SP_SUP','lines',jsonb_build_array(jsonb_build_object('item_id','$PI_ITEM','qty',10,'unit_cost',10)))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select public.purchase_invoice_post('$TC', '$v', '$(uuid)'); commit;" >/dev/null || return 1
+  echo "$v"
+}
+sp_e() { # request_id amount [invoice]  (with an invoice: explicit allocation of the whole amount)
+  echo "public.supplier_payment_post('$TC', jsonb_build_object('request_id','$1','supplier_id','$SP_SUP','cash_account_id','$RC_BOX','amount',$2${3:+,'allocations',jsonb_build_array(jsonb_build_object('document_type','purchase_invoice','document_id','$3','amount',$2))}))"
+}
+sp_cancel_e() { echo "public.purchase_invoice_cancel('$TC', '$1', 'إلغاء متزامن')"; }
+sp_alloc() { "${P[@]}" -c "select coalesce(sum(a.amount), 0) from public.voucher_allocations a join public.vouchers v on v.id = a.voucher_id where a.company_id = '$TC' and a.document_id = '$1' and v.status = 'posted'"; }
+sp_ties() {
+  pi_ties "$1"
+  bad=$("${P[@]}" -c "select count(*) from public.vouchers v where v.company_id = '$TC' and v.status = 'posted'
+                       and (select count(*) from public.journal_entries e where e.company_id = v.company_id and e.source_type = 'voucher' and e.source_id = v.id) <> 1")
+  [ "$bad" = "0" ] || fail "$1: a posted voucher without exactly one entry"
+  [ "$("${P[@]}" -c "select coalesce(sum(credit - debit), 0) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id where l.company_id = '$TC' and l.party_type = 'supplier' and l.party_id = '$SP_SUP' and e.status = 'posted' and e.source_type <> 'reversal'")" \
+    = "$("${P[@]}" -c "select (select coalesce(sum(balance_due), 0) from public.purchase_invoices where company_id = '$TC' and supplier_id = '$SP_SUP' and status = 'posted') - (select coalesce(sum(amount), 0) from public.vouchers where company_id = '$TC' and party_id = '$SP_SUP' and status = 'posted' and type = 'payment')")" ] \
+    || fail "$1: the supplier's ledger = posted invoices - posted payments"
+  [ "$("${P[@]}" -c "select count(*) from public.purchase_invoices i where i.company_id = '$TC' and i.supplier_id = '$SP_SUP' and (select coalesce(sum(a.amount), 0) from public.voucher_allocations a join public.vouchers v on v.id = a.voucher_id where a.document_id = i.id and v.status = 'posted') > i.balance_due")" = "0" ] \
+    || fail "$1: an invoice is over-allocated"
+}
+# 27a. two automatic payments of 100 at once, one invoice of 100: both succeed, the invoice allocated exactly 100, the second on account
+V=$(sp_inv) || fail "27a invoice"
+aj_two "$TO" "$(sp_e $(uuid) 100)" "$TO" "$(sp_e $(uuid) 100)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "27a: both payments succeed: $(cat "$T"/t*.err)"
+[ "$(sp_alloc $V)" = "100.0000" ] || fail "27a: the invoice is allocated exactly 100 (allocated $(sp_alloc $V))"
+grep -q '"unallocated": 100' "$T/t2.out" || fail "27a: the second payment found nothing open and went on account: $(cat "$T/t2.out")"
+sp_ties "27a"
+# 27b. a payment naming an invoice vs its cancel, both orders
+V=$(sp_inv) || fail "27b invoice"
+aj_two "$TO" "$(sp_e $(uuid) 100 $V)" "$TO" "$(sp_cancel_e $V)"
+tr_one_wins has_settlements "27b payment first"
+[ "$(pi_status $V)" = "posted" ] && [ "$(sp_alloc $V)" = "100.0000" ] || fail "27b: the payment won, the invoice stays posted"
+V=$(sp_inv) || fail "27b invoice 2"
+aj_two "$TO" "$(sp_cancel_e $V)" "$TO" "$(sp_e $(uuid) 100 $V)"
+tr_one_wins not_open "27b cancel first"
+[ "$(pi_status $V)" = "cancelled" ] && [ "$(sp_alloc $V)" = "0" ] || fail "27b: the cancel won, nothing allocated (status $(pi_status $V))"
+sp_ties "27b"
+# 27c. the interleaving of I1: session 1 holds the supplier row (as supplier_payment_post does before allocate_settlement locks the invoice),
+# the cancel arrives 0.4 s later; then session 1 allocates to the invoice. Fixed order: the cancel waits on the supplier holding nothing, the
+# payment commits, the cancel is refused has_settlements. Old order (invoice -> supplier): the cancel holds the invoice and the payment deadlocks.
+V=$(sp_inv) || fail "27c invoice"
+rm -f "$T"/t*.err "$T"/t*.out
+"${P[@]}" -c "begin; $TCLAIMS select 1 from public.suppliers where company_id = '$TC' and id = '$SP_SUP' for no key update; select pg_sleep(1.5); select $(sp_e $(uuid) 100 $V)::text; commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $TCLAIMS select $(sp_cancel_e $V)::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+cat "$T"/t*.err | grep -qi "deadlock\|40P01" && fail "27c: a deadlock: $(cat "$T"/t*.err)"
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "27c: the payment commits and the cancel is refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q has_settlements "$T/t2.err" || fail "27c: the cancel says has_settlements: $(cat "$T/t2.err")"
+[ "$(pi_status $V)" = "posted" ] && [ "$(sp_alloc $V)" = "100.0000" ] || fail "27c: the invoice stays posted and allocated 100"
+sp_ties "27c"
+echo "ok - 27: supplier payments from two sessions: two automatic payments of one supplier (queued; the invoice allocated once, the second on account), a payment vs the cancel of its invoice in both orders (has_settlements / not_open), the payment-holds-the-supplier interleaving (no deadlock: the cancel locks the supplier before the invoice); one entry per voucher, the supplier's ledger ties, never over-allocated"

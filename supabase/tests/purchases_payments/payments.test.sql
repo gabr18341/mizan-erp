@@ -10,6 +10,9 @@
 --   spay_07 voucher_cancel releases the allocations (the invoice is open again and may be cancelled); a named opening line holds its entry
 --   spay_08 carry 1, the direction rule: payment -> purchase_return refused, receipt -> purchase_return accepted (bounded by the supplier's debit
 --           balance), receipt -> purchase_invoice refused, payment -> purchase_invoice accepted; customers unchanged
+--           (fix round 1 m2) the SUM of a receipt's return lines is bounded by the supplier's debit balance; (m3) a customer receipt
+--           naming a sales invoice still posts, naming a purchase invoice is party_mismatch
+--   spay_10 (fix round 1 m1) the generic voucher path naming a purchase document needs purchases.payment.post and inventory.cost.view
 --   spay_09 carry 4: the opening undo is refused only when the opening itself was touched (a payment allocated to an invoice no longer blocks it)
 --   apag_01 the aging per supplier = his statement = his ledger; sum per currency = 2111 per currency; buckets by days past due
 --   apag_02 totals_only = the full totals for a branch-scoped member; rights
@@ -445,7 +448,7 @@ create or replace function tests.test_spay_08_direction()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.ppay_new('spay08@x.test'); c uuid := tests.tr_k(r, 'company'); s uuid := tests.ppay_sup(r, 'مورد اتجاه');
-  i jsonb; x jsonb; p jsonb; e jsonb; v uuid;
+  s2 uuid := tests.ppay_sup(r, 'مورد مرتجعين'); i jsonb; x jsonb; x2 jsonb; p jsonb; e jsonb; v uuid; si uuid;
 begin
   i := tests.ppay_inv(r, s, 10, 100);
   p := tests.ppay_pay(r, 'acc_u', jsonb_build_object('supplier_id', s, 'cash_account_id', r ->> 'box', 'amount', 1000));
@@ -482,6 +485,39 @@ begin
   return next ok(e -> 'detail' -> 'errors' @> '[{"field":"allocations","code":"exceeds_open"}]', 'a refunded return is not refunded twice');
   v := tests.ppay_vch(r, 'acc_u', 'payment', s, 50, jsonb_build_array());
   return next is(tests.ppay_bal(c, s), -50.00, 'a payment voucher without allocations still posts (an advance)');
+  -- m2: two returns of 300 after a paid invoice (he owes 600), then 300 refunded on account (he owes 300): one receipt naming both returns
+  -- for 300 each passes line by line (each <= 300) but not together
+  i := tests.ppay_inv(r, s2, 10, 100);
+  perform tests.ppay_pay(r, 'acc_u', jsonb_build_object('supplier_id', s2, 'cash_account_id', r ->> 'box', 'amount', 1000));
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  x := public.purchase_return_post(c, jsonb_build_object('invoice_id', i ->> 'id', 'lines', jsonb_build_array(
+         jsonb_build_object('original_line_id', i -> 'lines' -> 0 ->> 'line_id', 'qty', 3))), gen_random_uuid());
+  x2 := public.purchase_return_post(c, jsonb_build_object('invoice_id', i ->> 'id', 'lines', jsonb_build_array(
+          jsonb_build_object('original_line_id', i -> 'lines' -> 0 ->> 'line_id', 'qty', 3))), gen_random_uuid());
+  perform tests.ppay_vch(r, 'acc_u', 'receipt', s2, 300, '[]'::jsonb);
+  return next is(tests.ppay_bal(c, s2), -300.00, 'two returns of 300 and a refund of 300 on account: he owes us 300');
+  e := tests.inv_err(format($q$select tests.ppay_vch(%L::jsonb, 'acc_u', 'receipt', %L, 600, %L::jsonb)$q$, r, s2, jsonb_build_array(
+         jsonb_build_object('document_type', 'purchase_return', 'document_id', x ->> 'id', 'amount', 300),
+         jsonb_build_object('document_type', 'purchase_return', 'document_id', x2 ->> 'id', 'amount', 300))));
+  return next is(e -> 'detail' -> 'errors', '[{"code":"exceeds_open","open":300,"field":"allocations","document_type":"purchase_return"}]'::jsonb,
+                 'm2: two returns of 300 in one receipt exceed his balance of 300 together (exceeds_open {open:300})');
+  v := tests.ppay_vch(r, 'acc_u', 'receipt', s2, 300, jsonb_build_array(jsonb_build_object('document_type', 'purchase_return', 'document_id', x2 ->> 'id', 'amount', 300)));
+  return next is(tests.ppay_bal(c, s2), 0.00, '... one of them for 300 posts: he is settled');
+  -- m3: the customer side is unchanged: a customer receipt naming a sales invoice posts; naming a purchase invoice is party_mismatch
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  si := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(tests.tr_k(r, 'a'), 1, 500)),
+          jsonb_build_array(tests.sinv_p('credit', 500)), jsonb_build_object('customer_id', r ->> 'cc')));
+  perform tests.sinv_post(r, 'user', si);
+  perform tests.as_user(tests.tr_k(r, 'acc_u'));
+  v := (public.voucher_save_draft(c, jsonb_build_object('type', 'receipt', 'cash_account_id', r ->> 'box', 'party_type', 'customer', 'party_id', r ->> 'cc',
+          'amount', 500, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'sales_invoice', 'document_id', si, 'amount', 500)))) ->> 'id')::uuid;
+  perform public.voucher_post(c, v);
+  return next is((select count(*)::int from public.voucher_allocations where voucher_id = v and document_type = 'sales_invoice' and amount = 500), 1,
+                 'm3: a customer receipt naming a sales invoice still posts (the customer path is unchanged)');
+  e := tests.inv_err(format($q$select public.voucher_save_draft(%L, %L::jsonb)$q$, c, jsonb_build_object('type', 'receipt', 'cash_account_id', r ->> 'box',
+         'party_type', 'customer', 'party_id', r ->> 'cc', 'amount', 100, 'allocations', jsonb_build_array(
+           jsonb_build_object('document_type', 'purchase_invoice', 'document_id', i ->> 'id', 'amount', 100)))));
+  return next ok(e -> 'detail' -> 'errors' @> '[{"field":"allocations","line":1,"code":"party_mismatch"}]', 'm3: ... and naming a purchase invoice is party_mismatch');
   return query select * from tests.ppay_ties(c, 'spay_08: ');
 end $$;
 
@@ -639,4 +675,50 @@ begin
   return next ok(not (d ? 'payables') and not (d ? 'payables_due_7d'), 'a cashier sees no payables');
   return next ok(not coalesce(d -> 'recent' @> '[{"kind": "purchase_invoice"}]', false), '... nor the purchase in the latest operations');
   return query select * from tests.ppay_ties(c, 'dash_01: ');
+end $$;
+
+-- ------------------------------------------------------------------ spay_10 (fix round 1 m1) the generic voucher path and purchase documents
+create or replace function tests.test_spay_10_generic_path_rights()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.ppay_new('spay10@x.test'); c uuid := tests.tr_k(r, 'company'); s uuid := tests.ppay_sup(r, 'مورد المسار العام');
+  i jsonb; ib jsonb; e jsonb; d uuid; pl jsonb;
+begin
+  i := tests.ppay_inv(r, s, 10, 100);
+  ib := tests.ppay_inv(r, s, 2, 100, '{}'::jsonb, 'wb');
+  pl := jsonb_build_object('type', 'payment', 'cash_account_id', r ->> 'box', 'party_type', 'supplier', 'party_id', s, 'amount', 100,
+          'allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_invoice', 'document_id', i ->> 'id', 'amount', 100)));
+  -- a draft saved by the owner, then the accountant's role loses purchases.payment.post: he may no longer post it, nor save one
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  d := (public.voucher_save_draft(c, pl) ->> 'id')::uuid;
+  perform tests.as_postgres();
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'accountant', 'purchases.payment.post', false);
+  perform tests.as_user(tests.tr_k(r, 'acc_u'));
+  e := tests.inv_err(format($q$select public.voucher_post(%L, %L)$q$, c, d));
+  return next is((e ->> 'code') || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:purchases.payment.post',
+                 'voucher_post of a draft naming a purchase invoice needs purchases.payment.post');
+  e := tests.inv_err(format($q$select public.voucher_save_draft(%L, %L::jsonb)$q$, c, pl));
+  return next is((e ->> 'code') || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:purchases.payment.post', '... and so does voucher_save_draft');
+  return next ok(tests.inv_err(format($q$select public.voucher_save_draft(%L, %L::jsonb)$q$, c, pl - 'allocations')) is null,
+                 'a supplier payment voucher without allocations needs only the cash right');
+  -- with purchases.payment.post back but without inventory.cost.view (q8)
+  perform tests.as_postgres();
+  update public.company_role_overrides set granted = true where company_id = c and role_code = 'accountant' and permission = 'purchases.payment.post';
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'accountant', 'inventory.cost.view', false);
+  perform tests.as_user(tests.tr_k(r, 'acc_u'));
+  e := tests.inv_err(format($q$select public.voucher_save_draft(%L, %L::jsonb)$q$, c, pl));
+  return next is((e ->> 'code') || ':' || (e -> 'detail' ->> 'permission'), 'INSUFFICIENT_PERMISSION:inventory.cost.view', '... and inventory.cost.view');
+  -- the document's branch: the B accountant (rights restored) names a MAIN invoice from a B box
+  perform tests.as_postgres();
+  delete from public.company_role_overrides where company_id = c and role_code = 'accountant';
+  perform tests.as_user(tests.tr_k(r, 'accb_u'));
+  e := tests.inv_err(format($q$select public.voucher_save_draft(%L, %L::jsonb)$q$, c, pl || jsonb_build_object('cash_account_id', r ->> 'boxb')));
+  return next is(e ->> 'code', 'BRANCH_OUT_OF_SCOPE', 'the B accountant cannot name a MAIN invoice through the voucher screen');
+  e := tests.inv_err(format($q$select public.voucher_save_draft(%L, %L::jsonb)$q$, c, pl || jsonb_build_object('cash_account_id', r ->> 'boxb',
+         'allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_invoice', 'document_id', ib ->> 'id', 'amount', 100)))));
+  return next ok(e is null, '... and names a B invoice');
+  perform tests.as_user(tests.tr_k(r, 'acc_u'));
+  perform public.voucher_post(c, d);
+  return next is(tests.ppay_owed(c, s, (i ->> 'id')::uuid), 900.00, 'with the rights the owner''s draft posts');
+  return query select * from tests.ppay_ties(c, 'spay_10: ');
 end $$;
