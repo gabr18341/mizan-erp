@@ -895,8 +895,8 @@ begin
             'amount', 5000, 'allocations', jsonb_build_array(jsonb_build_object('document_type', 'test_purchase_doc', 'document_id', v_doc, 'amount', 5000))));
   return next is(tests.vc_lines(v_id), '2111:D:5000 1111:C:5000', 'SDG settlement: no difference');
   return next is((select fx_diff_base from public.voucher_allocations where voucher_id = v_id), 0::numeric, 'fx_diff_base 0');
-  -- employee party goes to the advances account
-  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_sdg, 'party_type', 'employee', 'party_id', gen_random_uuid(), 'amount', 300));
+  -- employee party goes to the advances account (T005 Task 7: the employee must exist)
+  v_id := tests.vc_post(v_c, jsonb_build_object('type', 'payment', 'cash_account_id', v_sdg, 'party_type', 'employee', 'party_id', tests.party(v_c, 'employee'), 'amount', 300));
   return next is(tests.vc_lines(v_id), '1151:D:300 1111:C:300', 'a payment to an employee debits employee_advances');
 end $$;
 

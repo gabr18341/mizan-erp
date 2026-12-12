@@ -54,6 +54,18 @@
     "security_definer": true
   },
   {
+    "name": "advance_create",
+    "args": "p_company_id uuid, p_advance jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "advance_installment_postpone",
+    "args": "p_company_id uuid, p_installment_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "approval_request",
     "args": "p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text",
     "returns": "jsonb",
@@ -62,6 +74,18 @@
   {
     "name": "approval_request_v2",
     "args": "p_company_id uuid, p_approver_member_id uuid, p_pin text, p_permission text, p_context jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "attendance_import",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "attendance_record",
+    "args": "p_company_id uuid, p_rows jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -138,6 +162,24 @@
     "security_definer": true
   },
   {
+    "name": "employee_component_set",
+    "args": "p_company_id uuid, p_employee_id uuid, p_component jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "employee_salary_set",
+    "args": "p_company_id uuid, p_employee_id uuid, p_salary jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "employee_upsert",
+    "args": "p_company_id uuid, p_employee jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "exchange_rate_set",
     "args": "p_company_id uuid, p_currency text, p_rate numeric",
     "returns": "jsonb",
@@ -169,6 +211,18 @@
   },
   {
     "name": "import_customers_validate",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_employees_apply",
+    "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_employees_validate",
     "args": "p_company_id uuid, p_rows jsonb",
     "returns": "jsonb",
     "security_definer": true
@@ -362,6 +416,12 @@
   {
     "name": "opening_stock_validate",
     "args": "p_company_id uuid, p_rows jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "pay_component_upsert",
+    "args": "p_company_id uuid, p_component jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

@@ -145,6 +145,7 @@ end $$;
 -- T005 Task 3: a journal line's / voucher's party must exist (private.journal_line_counterparty, voucher_save_draft). Fixtures that need a
 -- party without the customer / supplier screens get one here: creates (bypassing the RPCs, as its owner postgres, whatever the caller's role)
 -- a customer or supplier with that id in the company, unless it exists; returns the id. p_currency: the party's currency (default SDG).
+-- T005 Task 7: also 'employee' (public.employees).
 create or replace function tests.party(p_company uuid, p_type text, p_id uuid default null, p_currency text default 'SDG')
 returns uuid
 language plpgsql security definer set search_path = ''
@@ -158,6 +159,12 @@ begin
     on conflict (id) do nothing;
   elsif p_type = 'supplier' then
     insert into public.suppliers (id, company_id, code, name, currency) values (v_id, p_company, v_code, 'مورد اختبار ' || v_code, p_currency)
+    on conflict (id) do nothing;
+  elsif p_type = 'employee' then
+    -- T005 Task 7: an employee of the company's first branch (by code), hired long ago (p_currency is not used)
+    insert into public.employees (id, company_id, branch_id, code, full_name, hired_on)
+    select v_id, p_company, b.id, v_code, 'موظف اختبار ' || v_code, date '2000-01-01'
+      from public.branches b where b.company_id = p_company order by b.code collate "C" limit 1
     on conflict (id) do nothing;
   else
     raise exception 'tests.party: unknown party type %', p_type;

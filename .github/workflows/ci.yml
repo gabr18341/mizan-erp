@@ -178,6 +178,17 @@ jobs:
             "$RUNNER_TEMP/later/20261218000005_acc_cost_confidentiality.sql" > "$RUNNER_TEMP/guard-t003-cc.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/guard-t003-cc.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/guard-t003-cc.sql"
+          # T005 Task 7: the HR backfill of 20270120000007 (the branch manager's attendance grant, hr_settings, leave types, the pay component
+          # template) inserts only what is absent; run again alone it inserts nothing (the fingerprint of assert.sql proves it), and its guard
+          # (employee parties that are not employees) finds nothing
+          sed -n '/^-- ==== BEGIN BACKFILL T005-7 ====$/,/^-- ==== END BACKFILL T005-7 ====$/p' \
+            "$RUNNER_TEMP/later/20270120000007_hr_core.sql" > "$RUNNER_TEMP/backfill-t005-7.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t005-7.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t005-7.sql"
+          sed -n '/^-- ==== BEGIN GUARD T005-7 ====$/,/^-- ==== END GUARD T005-7 ====$/p' \
+            "$RUNNER_TEMP/later/20270120000007_hr_core.sql" > "$RUNNER_TEMP/guard-t005-7.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/guard-t005-7.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/guard-t005-7.sql"
           # no -q: the command tag is the proof that the second run updated no row
           test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t003-ca.sql")" = "UPDATE 0"
           psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -f scripts/db-upgrade/assert.sql | tee "$RUNNER_TEMP/fp2.txt"

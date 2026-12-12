@@ -244,7 +244,9 @@ declare
     'purchase_returns', 'purchase_return_lines',
     'sales_quotes', 'sales_quote_lines', 'sales_invoices', 'sales_invoice_lines', 'sales_invoice_line_batches', 'document_payments',
     'sales_returns', 'sales_return_lines',
-    'pos_shifts', 'pos_cash_movements', 'pos_shift_refund_claims', 'pos_quick_buttons', 'sync_batches', 'sync_issues'];
+    'pos_shifts', 'pos_cash_movements', 'pos_shift_refund_claims', 'pos_quick_buttons', 'sync_batches', 'sync_issues',
+    'departments', 'employees', 'employee_salary', 'pay_components', 'employee_components', 'hr_settings',
+    'leave_types', 'leave_balances', 'attendance_days', 'employee_advances', 'advance_installments'];
   v_privs text[] := array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 begin
   if current_setting('server_version_num')::int >= 170000 then

@@ -95,6 +95,10 @@
 #      while the cancel arrives; the cancel now waits on the supplier BEFORE locking the invoice, so the payment allocates and the cancel is
 #      refused has_settlements (with the old invoice -> supplier order: 40P01). Every case: one entry per posted voucher, the supplier's ledger =
 #      posted invoices - posted payments, balance = sum(moves), the ledger gap unchanged.
+#  28. (T005 Task 7) HR: (a) the last day of a 1-day leave balance recorded from two sessions on two days: the balance row lock serialises
+#      them, one is recorded and the other refused leave/insufficient_balance (used exactly once); (b) one advance request id from two sessions:
+#      one advance and one voucher, the second session replays; (c) two advances of one employee at once: both paid (the employee row queues
+#      them). Every case: one entry per posted voucher, the employee's 1151 balance = his active advances, every 1151 line names an employee.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -2119,3 +2123,42 @@ grep -q has_settlements "$T/t2.err" || fail "27c: the cancel says has_settlement
 [ "$(pi_status $V)" = "posted" ] && [ "$(sp_alloc $V)" = "100.0000" ] || fail "27c: the invoice stays posted and allocated 100"
 sp_ties "27c"
 echo "ok - 27: supplier payments from two sessions: two automatic payments of one supplier (queued; the invoice allocated once, the second on account), a payment vs the cancel of its invoice in both orders (has_settlements / not_open), the payment-holds-the-supplier interleaving (no deadlock: the cancel locks the supplier before the invoice); one entry per voucher, the supplier's ledger ties, never over-allocated"
+
+# ---------------------------------------------------------------- 28. (T005 Task 7) attendance leave balances and employee advances from two sessions
+HR_EMP=$("${P[@]}" -c "begin; $TCLAIMS select (public.employee_upsert('$TC', jsonb_build_object('full_name','موظف التزامن','branch_id','$TB','hired_on','2020-01-01')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "28 employee"
+HR_LT=$("${P[@]}" -c "insert into public.leave_types (company_id, code, name_ar, annual_days) values ('$TC', 'ONEDAY', 'يوم واحد', 1) returning id" | grep -E '^[0-9a-f-]{36}$') || fail "28 leave type"
+hr_leave_e() { echo "public.attendance_record('$TC', jsonb_build_array(jsonb_build_object('employee_id','$HR_EMP','day','$1','status','leave','leave_type_id','$HR_LT')))"; }
+hr_adv_e() { echo "public.advance_create('$TC', jsonb_build_object('request_id','$1','employee_id','$HR_EMP','amount',$2,'installments',2,'start_month',to_char(now() + interval '1 month','YYYY-MM'),'cash_account_id','$RC_BOX'))"; }
+hr_ties() {
+  bad=$("${P[@]}" -c "select count(*) from public.vouchers v where v.company_id = '$TC' and v.status = 'posted'
+                       and (select count(*) from public.journal_entries e where e.company_id = v.company_id and e.source_type = 'voucher' and e.source_id = v.id) <> 1")
+  [ "$bad" = "0" ] || fail "$1: a posted voucher without exactly one entry"
+  [ "$("${P[@]}" -c "select round(coalesce(sum(l.debit - l.credit), 0), 2) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'employee_advances' and l.party_type = 'employee' and l.party_id = '$HR_EMP'")" \
+    = "$("${P[@]}" -c "select round(coalesce(sum(amount), 0), 2) from public.employee_advances where company_id = '$TC' and employee_id = '$HR_EMP' and status = 'active'")" ] \
+    || fail "$1: the employee's 1151 balance = his active advances"
+  [ "$("${P[@]}" -c "select count(*) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'employee_advances' and l.party_type is distinct from 'employee'")" = "0" ] \
+    || fail "$1: a 1151 line without an employee party"
+}
+# 28a. the last day of a 1-day leave balance from two sessions (two different days): exactly one is recorded, the other insufficient_balance
+aj_two "$TO" "$(hr_leave_e 2025-02-03)" "$TO" "$(hr_leave_e 2025-02-04)"
+tr_one_wins insufficient_balance "28a"
+[ "$("${P[@]}" -c "select used from public.leave_balances where company_id = '$TC' and employee_id = '$HR_EMP' and leave_type_id = '$HR_LT' and year = 2025")" = "1.0" ] \
+  || fail "28a: the balance is used exactly once"
+[ "$("${P[@]}" -c "select count(*) from public.attendance_days where company_id = '$TC' and employee_id = '$HR_EMP' and leave_type_id = '$HR_LT'")" = "1" ] \
+  || fail "28a: exactly one leave day recorded"
+# 28b. one advance request from two sessions (a lost reply and a second tap): one advance, one voucher, the second session replays
+REQ=$(uuid)
+aj_two "$TO" "$(hr_adv_e $REQ 1000)" "$TO" "$(hr_adv_e $REQ 1000)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "28b: both sessions answer: $(cat "$T"/t*.err)"
+grep -q '"replayed": true' "$T/t2.out" || fail "28b: the second session replays: $(cat "$T/t2.out")"
+[ "$("${P[@]}" -c "select count(*) from public.employee_advances where company_id = '$TC' and request_id = '$REQ'")" = "1" ] || fail "28b: one advance"
+[ "$("${P[@]}" -c "select count(*) from public.vouchers where company_id = '$TC' and client_request_id = '$REQ'")" = "1" ] || fail "28b: one voucher"
+hr_ties "28b"
+# 28c. two different advances of one employee at once: both paid (the employee row queues them), each with its own voucher and schedule
+aj_two "$TO" "$(hr_adv_e $(uuid) 400)" "$TO" "$(hr_adv_e $(uuid) 600)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "28c: both advances are paid: $(cat "$T"/t*.err)"
+[ "$("${P[@]}" -c "select count(*) from public.employee_advances where company_id = '$TC' and employee_id = '$HR_EMP'")" = "3" ] || fail "28c: three advances in all"
+[ "$("${P[@]}" -c "select count(*) from public.employee_advances a where a.company_id = '$TC' and a.amount <> (select sum(i.amount) from public.advance_installments i where i.advance_id = a.id and i.status <> 'postponed')")" = "0" ] \
+  || fail "28c: every schedule sums to its advance"
+hr_ties "28c"
+echo "ok - 28: HR from two sessions: the last day of a leave balance (one recorded, the other insufficient_balance, used once), one advance request twice (one advance and voucher, the second session replays), two advances of one employee at once (both paid, queued on the employee); one entry per voucher, 1151 per employee = his active advances"
