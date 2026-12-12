@@ -714,7 +714,8 @@
     "kind": {
       "sales_invoice": "Sales invoice",
       "sales_return": "Sales return",
-      "receipt": "Customer payment"
+      "receipt": "Customer payment",
+      "purchase_invoice": "Purchase invoice"
     },
     "quickTitle": "Quick actions",
     "quickSale": "New invoice",

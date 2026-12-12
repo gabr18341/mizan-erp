@@ -462,6 +462,12 @@
     "security_definer": true
   },
   {
+    "name": "report_ap_aging",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_ar_aging",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -547,6 +553,12 @@
   },
   {
     "name": "report_owner_dashboard",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_purchases_summary",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
@@ -800,6 +812,12 @@
   {
     "name": "supplier_opening_undo",
     "args": "p_company_id uuid, p_opening_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "supplier_payment_post",
+    "args": "p_company_id uuid, p_payment jsonb",
     "returns": "jsonb",
     "security_definer": true
   },

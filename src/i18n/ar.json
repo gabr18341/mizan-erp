@@ -714,7 +714,8 @@
     "kind": {
       "sales_invoice": "فاتورة مبيعات",
       "sales_return": "مرتجع مبيعات",
-      "receipt": "تحصيل من عميل"
+      "receipt": "تحصيل من عميل",
+      "purchase_invoice": "فاتورة مشتريات"
     },
     "quickTitle": "إجراءات سريعة",
     "quickSale": "فاتورة جديدة",

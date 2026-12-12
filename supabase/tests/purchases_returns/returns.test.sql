@@ -7,7 +7,7 @@
 --   pret_05 above what was received => qty/exceeds_invoiced; cumulative amounts add up to the line; tax; dates; PERIOD_CLOSED; the invoice cancel
 --           refuses an invoice with returns (IN_USE has_returns)
 --   pret_06 a return after the invoice was paid: the supplier owes us (debit balance), statement = ledger; a supplier receipt takes it back;
---           (review I1) not a settlement source yet: a supplier payment voucher allocating to it is refused
+--           (review I1; T005 Task 6) registered with the direction rule: a supplier payment voucher allocating to it is refused (wrong_direction)
 --   pret_07 a supplier credit note (price_credit): the part of the goods still held lowers the inventory, the rest goes to 5111; without an
 --           invoice all to 5111; never above the invoice
 --   pret_08 Review Focus 2: replay (same request => replayed, nothing written; another user => DUPLICATE; another payload => request_id/conflict)
@@ -361,15 +361,15 @@ begin
   return next is(s -> 'rows' -> -1 ->> 'source_type', 'purchase_return', '... its last row is the return');
   return next is((select (balance_due, paid_amount) from public.purchase_invoices where id = (p ->> 'id')::uuid), (100::numeric, 0::numeric),
                  'the invoice is unchanged (balance_due frozen; the return is its own credit)');
-  -- review I1: not an allocatable source before Task 6 (which registers it with the direction rule)
-  return next is((select count(*)::int from private.settlement_sources where document_type = 'purchase_return'), 0,
-                 'a purchase return is not registered in private.settlement_sources (Task 6 does it with the direction rule)');
+  -- review I1, then T005 Task 6 (20270120000006 A): registered WITH the direction rule, settled by a receipt only
+  return next is((select voucher_type from private.settlement_sources where document_type = 'purchase_return'), 'receipt',
+                 'a purchase return is registered in private.settlement_sources, settled by a supplier receipt (Task 6 direction rule)');
   perform tests.as_user(tests.tr_k(r, 'user'));
   return next is(tests.inv_err(format($q$select public.voucher_save_draft(%L, %L::jsonb)$q$, c,
                    jsonb_build_object('type', 'payment', 'cash_account_id', r ->> 'box', 'party_type', 'supplier', 'party_id', s1, 'amount', 40,
                                       'allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_return', 'document_id', x ->> 'id', 'amount', 40)))))
                    -> 'detail' -> 'errors',
-                 '[{"field":"allocations","code":"unknown_document_type","line":1}]'::jsonb,
+                 '[{"field":"allocations","code":"wrong_direction","line":1}]'::jsonb,
                  'a supplier PAYMENT voucher allocating to a purchase_return is refused (a payment never settles a credit)');
   perform tests.as_postgres();
   return next is((select count(*)::int from public.voucher_allocations where company_id = c and document_type = 'purchase_return'), 0,

@@ -3306,14 +3306,14 @@ isOneToOne: false
                   ]
                 },"vouchers": {
                   Row: {
-                    "amount": number,"amount_base": number | null,"attachment_path": string | null,"branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_account_id": string,"client_request_id": string | null,"company_id": string,"counter_account_id": string | null,"created_at": string,"created_by": string | null,"currency": string,"draft_allocations": Json | null,"exchange_rate": number | null,"id": string,"journal_entry_id": string | null,"notes": string | null,"number": string | null,"party_id": string | null,"party_type": string | null,"posted_at": string | null,"posted_by": string | null,"reference": string | null,"request_hash": string | null,"reversal_entry_id": string | null,"status": string,"to_cash_account_id": string | null,"type": string,"updated_at": string,"updated_by": string | null,"voucher_date": string
+                    "amount": number,"amount_base": number | null,"attachment_path": string | null,"branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"cash_account_id": string,"client_request_id": string | null,"company_id": string,"counter_account_id": string | null,"created_at": string,"created_by": string | null,"currency": string,"discount_amount": number,"draft_allocations": Json | null,"exchange_rate": number | null,"id": string,"journal_entry_id": string | null,"notes": string | null,"number": string | null,"party_id": string | null,"party_type": string | null,"posted_at": string | null,"posted_by": string | null,"reference": string | null,"request_hash": string | null,"reversal_entry_id": string | null,"status": string,"to_cash_account_id": string | null,"type": string,"updated_at": string,"updated_by": string | null,"voucher_date": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"amount_base"?: number | null,"attachment_path"?: string | null,"branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_account_id": string,"client_request_id"?: string | null,"company_id": string,"counter_account_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency": string,"draft_allocations"?: Json | null,"exchange_rate"?: number | null,"id"?: string,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"party_id"?: string | null,"party_type"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reference"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"status"?: string,"to_cash_account_id"?: string | null,"type": string,"updated_at"?: string,"updated_by"?: string | null,"voucher_date": string
+                    "amount": number,"amount_base"?: number | null,"attachment_path"?: string | null,"branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_account_id": string,"client_request_id"?: string | null,"company_id": string,"counter_account_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency": string,"discount_amount"?: number,"draft_allocations"?: Json | null,"exchange_rate"?: number | null,"id"?: string,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"party_id"?: string | null,"party_type"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reference"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"status"?: string,"to_cash_account_id"?: string | null,"type": string,"updated_at"?: string,"updated_by"?: string | null,"voucher_date": string
                   }
                   Update: {
-                    "amount"?: number,"amount_base"?: number | null,"attachment_path"?: string | null,"branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_account_id"?: string,"client_request_id"?: string | null,"company_id"?: string,"counter_account_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"draft_allocations"?: Json | null,"exchange_rate"?: number | null,"id"?: string,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"party_id"?: string | null,"party_type"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reference"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"status"?: string,"to_cash_account_id"?: string | null,"type"?: string,"updated_at"?: string,"updated_by"?: string | null,"voucher_date"?: string
+                    "amount"?: number,"amount_base"?: number | null,"attachment_path"?: string | null,"branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"cash_account_id"?: string,"client_request_id"?: string | null,"company_id"?: string,"counter_account_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"discount_amount"?: number,"draft_allocations"?: Json | null,"exchange_rate"?: number | null,"id"?: string,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string | null,"party_id"?: string | null,"party_type"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"reference"?: string | null,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"status"?: string,"to_cash_account_id"?: string | null,"type"?: string,"updated_at"?: string,"updated_by"?: string | null,"voucher_date"?: string
                   }
                   Relationships: [
                     {
@@ -3695,6 +3695,9 @@ isOneToOne: false
         Args: { p_company_id: string; p_request_id: string; p_return: Json }
         Returns: Json
       }
+"report_ap_aging":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "report_ar_aging":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
@@ -3738,6 +3741,9 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_owner_dashboard":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_purchases_summary":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_sales_summary":
@@ -3865,6 +3871,9 @@ isOneToOne: false
                            },
 "supplier_opening_undo":
 { Args: { "p_company_id": string,"p_opening_id": string,"p_reason": string }; Returns: Json
+                           },
+"supplier_payment_post":
+{ Args: { "p_company_id": string,"p_payment": Json }; Returns: Json
                            },
 "supplier_statement":
 { Args: { "p_company_id": string,"p_from"?: string,"p_supplier_id": string,"p_to"?: string }; Returns: Json
