@@ -641,18 +641,20 @@ isOneToOne: false
           created_at: string
           created_by: string | null
           employee_id: string
+          entry_id: string | null
           id: string
           installment_amount: number
           installments: number
           notes: string | null
           number: string
+          payroll_line_id: string | null
           request_hash: string
           request_id: string
           start_month: string
           status: string
           updated_at: string
           updated_by: string | null
-          voucher_id: string
+          voucher_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -664,18 +666,20 @@ isOneToOne: false
           created_at?: string
           created_by?: string | null
           employee_id: string
+          entry_id?: string | null
           id?: string
           installment_amount: number
           installments: number
           notes?: string | null
           number: string
+          payroll_line_id?: string | null
           request_hash: string
           request_id: string
           start_month: string
           status?: string
           updated_at?: string
           updated_by?: string | null
-          voucher_id: string
+          voucher_id?: string | null
         }
         Update: {
           advance_date?: string
@@ -686,18 +690,20 @@ isOneToOne: false
           created_at?: string
           created_by?: string | null
           employee_id?: string
+          entry_id?: string | null
           id?: string
           installment_amount?: number
           installments?: number
           notes?: string | null
           number?: string
+          payroll_line_id?: string | null
           request_hash?: string
           request_id?: string
           start_month?: string
           status?: string
           updated_at?: string
           updated_by?: string | null
-          voucher_id?: string
+          voucher_id?: string | null
         }
         Relationships: [
           {
@@ -726,6 +732,20 @@ isOneToOne: false
             columns: ["company_id", "voucher_id"]
             isOneToOne: true
             referencedRelation: "vouchers"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "employee_advances_entry_fkey"
+            columns: ["company_id", "entry_id"]
+            isOneToOne: false
+            referencedRelation: "journal_entries"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "employee_advances_payroll_line_fkey"
+            columns: ["company_id", "payroll_line_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_lines"
             referencedColumns: ["company_id", "id"]
           },
         ]
@@ -1609,7 +1629,7 @@ isOneToOne: false
           },
         ]
       },
-payroll_adjustments: {
+      payroll_adjustments: {
         Row: {
           amount: number
           company_id: string
@@ -1861,7 +1881,7 @@ payroll_adjustments: {
           status: string
           updated_at: string
           updated_by: string | null
-          voucher_id: string
+          voucher_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1877,7 +1897,7 @@ payroll_adjustments: {
           status?: string
           updated_at?: string
           updated_by?: string | null
-          voucher_id: string
+          voucher_id?: string | null
         }
         Update: {
           amount?: number
@@ -1892,7 +1912,7 @@ payroll_adjustments: {
           status?: string
           updated_at?: string
           updated_by?: string | null
-          voucher_id?: string
+          voucher_id?: string | null
         }
         Relationships: [
           {
@@ -4650,7 +4670,11 @@ isOneToOne: false
 "admin_subscription_extend":
 { Args: { "p_company_id": string,"p_months": number,"p_payment_note": string }; Returns: Json
                            },
-advance_create: {
+      advance_cancel: {
+        Args: { p_advance_id: string; p_company_id: string; p_reason: string }
+        Returns: Json
+      },
+      advance_create: {
         Args: { p_advance: Json; p_company_id: string }
         Returns: Json
       },advance_installment_postpone: {
@@ -4841,7 +4865,7 @@ pay_component_upsert: {
         Args: { p_company_id: string; p_component: Json }
         Returns: Json
       },
-payroll_line_adjust: {
+      payroll_line_adjust: {
         Args: { p_adjustment: Json; p_company_id: string; p_line_id: string }
         Returns: Json
       },

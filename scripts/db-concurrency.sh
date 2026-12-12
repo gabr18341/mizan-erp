@@ -104,8 +104,11 @@
 #      employees while attendance for that month arrives: the attendance waits, then is refused day/payroll_approved; (b) attendance and a
 #      postponement holding the employee while the approve arrives: the approve waits, then computes the absence and deducts nothing of the
 #      postponed installment; (c) two pays of one run at once: one voucher, the other already_paid; (d) two approves of one draft at once: one
-#      entry, the other DOCUMENT_NOT_DRAFT. Every case: one entry per approved run, 2121 = approved net - paid, 1151 per employee = the
-#      scheduled installments of his active advances, no deadlock.
+#      entry, the other DOCUMENT_NOT_DRAFT; (fix round 1, I1) a fixture trigger pauses a session right after its journal entry is inserted
+#      (it holds the branch's journal sequence row): (e) an approve vs the cancel of an advance voucher, (f) a pay vs the cancel of an earlier
+#      pay voucher of the same run, each in both orders - both commit (on 7614e90 the cancel-first order deadlocked: the cancel took the
+#      sequence row before the advance / run that its trigger locks). Every case: one entry per approved run, 2121 = approved net - paid,
+#      1151 per employee = the scheduled installments of his active advances, no deadlock.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -2194,6 +2197,8 @@ begin
 end \$\$;
 SQL
 "${P[@]}" -c "begin; $TCLAIMS select public.employee_salary_set('$TC', '$HR_EMP', jsonb_build_object('effective_from','2020-01-01','basic',300000)); commit;" >/dev/null || fail "29 salary"
+HR_EMP2=$("${P[@]}" -c "begin; $TCLAIMS select (public.employee_upsert('$TC', jsonb_build_object('full_name','موظف التزامن 2','branch_id','$TB','hired_on','2020-01-01')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "29 employee 2"
+"${P[@]}" -c "begin; $TCLAIMS select public.employee_salary_set('$TC', '$HR_EMP2', jsonb_build_object('effective_from','2020-01-01','basic',200000)); commit;" >/dev/null || fail "29 salary 2"
 PR_ADV=$("${P[@]}" -c "begin; $TCLAIMS select (public.advance_create('$TC', jsonb_build_object('request_id',gen_random_uuid(),'employee_id','$HR_EMP','amount',1000,'installments',1,'start_month',to_char('$PR_CM'::date,'YYYY-MM'),'cash_account_id','$RC_BOX')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "29 advance"
 PR_INST=$("${P[@]}" -c "select id from public.advance_installments where advance_id = '$PR_ADV'")
 pr_run() { "${P[@]}" -c "begin; $TCLAIMS select (public.payroll_run_create('$TC', '$1'::date, null) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'; }
@@ -2225,11 +2230,11 @@ aj_two "$TO" "(public.attendance_record('$TC', jsonb_build_array(jsonb_build_obj
   || fail "29b: the approve saw the absence and the postponement: $("${P[@]}" -c "select absence || ':' || advances from public.payroll_lines where run_id = '$PR_R2'")"
 [ "$("${P[@]}" -c "select status from public.advance_installments where id = '$PR_INST'")" = "postponed" ] || fail "29b: the installment is postponed, not deducted"
 pr_ties "29b"
-# 29c. two pays of one run at once: one voucher, the other already_paid
-aj_two "$TO" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', null)" "$TO" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', null)"
+# 29c. two pays of one employee of a run at once: one voucher, the other already_paid
+aj_two "$TO" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP']::uuid[])" "$TO" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP']::uuid[])"
 tr_one_wins already_paid "29c"
 [ "$("${P[@]}" -c "select count(*) from public.payroll_payments where run_id = '$PR_R1'")" = "1" ] || fail "29c: one payment"
-[ "$("${P[@]}" -c "select status from public.payroll_runs where id = '$PR_R1'")" = "paid" ] || fail "29c: the run is paid"
+[ "$("${P[@]}" -c "select paid_amount = net from public.payroll_lines where run_id = '$PR_R1' and employee_id = '$HR_EMP'")" = "t" ] || fail "29c: the employee is paid"
 pr_ties "29c"
 # 29d. two approves of one draft (a correction) at once: one entry, the other DOCUMENT_NOT_DRAFT
 PR_R3=$("${P[@]}" -c "begin; $TCLAIMS select (public.payroll_run_correct('$TC', '$PR_R2', 'تصحيح') ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "29d correction"
@@ -2238,4 +2243,61 @@ aj_two "$TO" "public.payroll_run_approve('$TC', '$PR_R3')" "$TO" "public.payroll
 tr_one_wins DOCUMENT_NOT_DRAFT "29d"
 [ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'payroll_run' and source_id = '$PR_R3'")" = "1" ] || fail "29d: one entry"
 pr_ties "29d"
-echo "ok - 29: payroll from two sessions: approve vs attendance (the attendance waits, then payroll_approved), attendance + postpone vs approve (the approve waits and sees both), two pays (one voucher, already_paid), two approves (one entry, DOCUMENT_NOT_DRAFT); 2121 = net - paid, 1151 = scheduled installments, no deadlock"
+# 29e / 29f (fix round 1, I1): a session paused right after it inserted a journal entry of the source type named by conc.pause (it holds the
+# branch's journal sequence row from private.next_number until it commits)
+"${P[@]}" <<'SQL' >/dev/null || fail "29 pause fixture"
+create or replace function public.zz_conc_pause() returns trigger language plpgsql as $f$
+begin
+  if new.source_type = current_setting('conc.pause', true) then
+    perform pg_sleep(1.5);
+  end if;
+  return null;
+end $f$;
+create trigger zz_conc_pause after insert on public.journal_entries for each row execute function public.zz_conc_pause();
+SQL
+pr_two() { # pause source_type, expr1 (paused session), expr2 (0.4 s later); both as the owner
+  rm -f "$T"/t*.err "$T"/t*.out
+  "${P[@]}" -c "begin; $TCLAIMS select set_config('conc.pause', '$1', true); select ($2)::text; commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  sleep 0.4
+  "${P[@]}" -c "begin; $TCLAIMS select ($3)::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?
+}
+pr_adv() { "${P[@]}" -c "begin; $TCLAIMS select (public.advance_create('$TC', jsonb_build_object('request_id',gen_random_uuid(),'employee_id','$HR_EMP','amount',300,'installments',1,'start_month',to_char(now() + interval '1 month','YYYY-MM'),'cash_account_id','$RC_BOX')) ->> 'voucher_id'); commit;" | grep -E '^[0-9a-f-]{36}$'; }
+pr_cor() { # a correction of the last month's run with a bonus: a draft whose approve posts an entry
+  local c; c=$("${P[@]}" -c "begin; $TCLAIMS select (public.payroll_run_correct('$TC', '$PR_R1', 'تصحيح') ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || return 1
+  "${P[@]}" -c "begin; $TCLAIMS select public.payroll_line_adjust('$TC', (select id from public.payroll_lines where run_id = '$c' and employee_id = '$HR_EMP'), jsonb_build_object('kind','bonus','amount',100,'reason','حافز')); commit;" >/dev/null || return 1
+  echo "$c"
+}
+pr_both() { # label: both sessions commit, nothing deadlocked
+  [ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "$1: both sessions commit (exit $r1/$r2): $(cat "$T"/t*.err)"
+  ! grep -qi deadlock "$T"/t*.err || fail "$1: deadlock: $(cat "$T"/t*.err)"
+}
+# 29e-1. the cancel of an advance voucher first (paused holding the sequence row), then an approve that locks the same advance
+PR_V=$(pr_adv) || fail "29e-1 advance"; PR_C=$(pr_cor) || fail "29e-1 correction"
+pr_two reversal "public.voucher_cancel('$TC', '$PR_V', 'خطأ')" "public.payroll_run_approve('$TC', '$PR_C')"
+pr_both "29e-1"
+[ "$("${P[@]}" -c "select status from public.employee_advances where voucher_id = '$PR_V'")" = "cancelled" ] || fail "29e-1: the advance is cancelled"
+[ "$("${P[@]}" -c "select status from public.payroll_runs where id = '$PR_C'")" = "approved" ] || fail "29e-1: the correction is approved"
+pr_ties "29e-1"
+# 29e-2. the approve first (paused holding the sequence row), then the cancel of an advance voucher it locked
+PR_V=$(pr_adv) || fail "29e-2 advance"; PR_C=$(pr_cor) || fail "29e-2 correction"
+pr_two payroll_run "public.payroll_run_approve('$TC', '$PR_C')" "public.voucher_cancel('$TC', '$PR_V', 'خطأ')"
+pr_both "29e-2"
+[ "$("${P[@]}" -c "select status from public.employee_advances where voucher_id = '$PR_V'")" = "cancelled" ] || fail "29e-2: the advance is cancelled"
+pr_ties "29e-2"
+# 29f-1. the cancel of a pay voucher first (paused holding the sequence row), then a pay of another employee of the same run
+PR_V=$("${P[@]}" -c "select voucher_id from public.payroll_payments where run_id = '$PR_R1' and status = 'posted'")
+pr_two reversal "public.voucher_cancel('$TC', '$PR_V', 'خطأ')" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP2']::uuid[])"
+pr_both "29f-1"
+[ "$("${P[@]}" -c "select string_agg((paid_amount = case when employee_id = '$HR_EMP' then 0 else net end)::text, ',') from public.payroll_lines where run_id = '$PR_R1'")" = "true,true" ] \
+  || fail "29f-1: the second employee paid, the first unpaid again: $("${P[@]}" -c "select string_agg(net || '/' || paid_amount, ',') from public.payroll_lines where run_id = '$PR_R1'")"
+pr_ties "29f-1"
+# 29f-2. a pay first (paused holding the run and the sequence row), then the cancel of the run's other pay voucher
+PR_V=$("${P[@]}" -c "select voucher_id from public.payroll_payments where run_id = '$PR_R1' and status = 'posted'")
+pr_two voucher "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', array['$HR_EMP']::uuid[])" "public.voucher_cancel('$TC', '$PR_V', 'خطأ')"
+pr_both "29f-2"
+[ "$("${P[@]}" -c "select string_agg((paid_amount = case when employee_id = '$HR_EMP' then net else 0 end)::text, ',') from public.payroll_lines where run_id = '$PR_R1'")" = "true,true" ] \
+  || fail "29f-2: the first employee paid, the second unpaid again: $("${P[@]}" -c "select string_agg(net || '/' || paid_amount, ',') from public.payroll_lines where run_id = '$PR_R1'")"
+pr_ties "29f-2"
+"${P[@]}" -c "drop trigger zz_conc_pause on public.journal_entries; drop function public.zz_conc_pause();" >/dev/null || fail "29 pause fixture drop"
+echo "ok - 29: payroll from two sessions: approve vs attendance (the attendance waits, then payroll_approved), attendance + postpone vs approve (the approve waits and sees both), two pays (one voucher, already_paid), two approves (one entry, DOCUMENT_NOT_DRAFT), approve / pay vs an advance / pay voucher cancel in both orders (both commit, no deadlock); 2121 = net - paid, 1151 = scheduled installments, no deadlock"

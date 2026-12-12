@@ -14,8 +14,14 @@
 --          gives the amount back to the run
 --   pay_11 end of service as a manual adjustment (and the adjustment rules)
 --   pay_12 an employee ending in the month with an advance: every remaining installment is due, capped by his net; the rest stays owed
---   pay_13 a correction run (payroll_run_correct): zero lines, signed adjustments, the deltas posted and paid
---   pay_14 postponing an installment of a month in an approved run is refused (carry 3); isolation between companies and branches
+--   pay_13 a correction run (payroll_run_correct): zero lines, signed adjustments, the deltas posted and paid; (fix round 1, I3) the pay of
+--          the regular run absorbs the approved negative deltas (cash = net - delta; a pay with nothing left in cash has no voucher; never twice)
+--   pay_14 (fix round 1) an installment never deducted in an approved month may be postponed, a deducted one may not (carry 3); isolation
+--          between companies and branches (payroll_payments / payroll_payment_lines by branch)
+--   pay_15 (fix round 1) late_rule unit 'hour': whole started hours beyond the grace
+--   pay_17 (fix round 1, I3b) a negative correction approved after the full pay becomes an advance (Dr 1151 / Cr 2121, no box); the next
+--          run deducts it; advance_cancel reverses its 1151 balance (the delta is open on 2121 again)
+--   pay_16 (fix round 1, I2) an approve whose recomputation would add or remove an employee or drop an adjustment = run_id/changed
 --   pay_privacy_01..06 (Review Focus 4) the roles branch_manager, cashier, storekeeper, hr, accountant, external_accountant without
 --          hr.payroll.view x the paths: payroll_lines, employee_salary, entry lines with an employee party, report_general_ledger 5211,
 --          the dashboard, audit_log_list, the payroll RPCs
@@ -198,11 +204,13 @@ begin
                               where pl.company_id = p_company and pl.branch_id = b.id and r.status in ('approved', 'paid'))), 0,
                  p_label || '2121 per branch = the approved net - paid of the lines of that branch');
   return next is((select count(*)::int from public.payroll_lines pl where pl.company_id = p_company
-                     and (pl.paid_amount < 0 or pl.paid_amount > greatest(pl.net, 0)
+                     and (pl.paid_amount < least(pl.net, 0) or pl.paid_amount > greatest(pl.net, 0)
                           or pl.paid_amount <> coalesce((select sum(x.amount) from public.payroll_payment_lines x
                                                            join public.payroll_payments p on p.company_id = x.company_id and p.id = x.payment_id
-                                                          where x.company_id = p_company and x.line_id = pl.id and p.status = 'posted'), 0))), 0,
-                 p_label || 'paid_amount = the posted payments of the line, between 0 and the net');
+                                                          where x.company_id = p_company and x.line_id = pl.id and p.status = 'posted'), 0)
+                                        - coalesce((select sum(a.amount) from public.employee_advances a
+                                                     where a.company_id = p_company and a.payroll_line_id = pl.id and a.status <> 'cancelled'), 0))), 0,
+                 p_label || 'paid_amount = the posted payments of the line (absorbed deltas included) - the advances it converted, between 0 and the net');
   return next is((select count(*)::int from public.vouchers v
                    where v.company_id = p_company and v.status <> 'draft'
                      and (select count(*) from public.journal_entries e where e.company_id = p_company and e.source_type = 'voucher'
@@ -675,10 +683,11 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.pay_new('pay13@x.test');
   c uuid := tests.pay_k(r, 'company');
-  e1 uuid; e2 uuid; v jsonb; v_run uuid; v_cor uuid;
+  e1 uuid; e2 uuid; e3 uuid; v jsonb; v_run uuid; v_cor uuid;
 begin
   e1 := tests.pay_emp(r, 'أ', 'main', 100000);
   e2 := tests.pay_emp(r, 'ب', 'b', 200000);
+  e3 := tests.pay_emp(r, 'ج', 'b', 3000);
   v_run := (tests.pay_as(r, 'hr', format('public.payroll_run_create(%L, %L, null)', c, r ->> 'pm')) ->> 'id')::uuid;
   return next is(tests.pay_ase(r, 'hr', format('public.payroll_run_correct(%L, %L, %L)', c, v_run, 'تصحيح')) -> 'detail' -> 'errors' -> 0 ->> 'code',
                  'not_approved', 'pay_13: a draft is not corrected (it is recalculated)');
@@ -687,7 +696,7 @@ begin
   v_cor := (v ->> 'id')::uuid;
   return next is((select kind || ':' || status || ':' || corrects_run_id || ':' || month from public.payroll_runs where id = v_cor),
                  'correction:draft:' || v_run || ':' || (r ->> 'pm'), 'pay_13: a draft correction run of the same month');
-  return next is((select count(*)::int || ':' || sum(net) from public.payroll_lines where run_id = v_cor), '2:0.00', 'pay_13: one zero line per employee');
+  return next is((select count(*)::int || ':' || sum(net) from public.payroll_lines where run_id = v_cor), '3:0.00', 'pay_13: one zero line per employee');
   return next is(tests.pay_ase(r, 'hr', format('public.payroll_run_correct(%L, %L, %L)', c, v_run, 'مرة أخرى')) ->> 'code', 'DUPLICATE',
                  'pay_13: one open correction at a time');
   return next is(tests.pay_ase(r, 'hr', format('public.payroll_run_create(%L, %L, null)', c, r ->> 'pm')) ->> 'code', 'DUPLICATE',
@@ -696,18 +705,38 @@ begin
                                        jsonb_build_object('kind', 'bonus', 'amount', 10000, 'reason', 'حافز منسي')));
   perform tests.pay_as(r, 'hr', format('public.payroll_line_adjust(%L, %L, %L)', c, (tests.pay_line(v_cor, e2) ->> 'id')::uuid,
                                        jsonb_build_object('kind', 'other', 'amount', -5000, 'reason', 'زيادة في الصرف')));
+  perform tests.pay_as(r, 'hr', format('public.payroll_line_adjust(%L, %L, %L)', c, (tests.pay_line(v_cor, e3) ->> 'id')::uuid,
+                                       jsonb_build_object('kind', 'other', 'amount', -5000, 'reason', 'زيادة في الصرف')));
   v := tests.pay_as(r, 'acc', format('public.payroll_run_approve(%L, %L)', c, v_cor));
   return next is((select string_agg(x.code || ':' || b.code || ':' || l.debit || ':' || l.credit, ' ' order by x.code collate "C", b.code collate "C")
                     from public.journal_lines l join public.accounts x on x.id = l.account_id join public.branches b on b.id = l.branch_id
                    where l.entry_id = (v ->> 'entry_id')::uuid),
-                 '2121:B:5000.0000:0.0000 2121:MAIN:0.0000:10000.0000 5211:B:0.0000:5000.0000 5211:MAIN:10000.0000:0.0000',
+                 '2121:B:10000.0000:0.0000 2121:MAIN:0.0000:10000.0000 5211:B:0.0000:10000.0000 5211:MAIN:10000.0000:0.0000',
                  'pay_13: the correction posts the deltas only, by branch');
   return next is(tests.pay_ase(r, 'hr', format('public.attendance_record(%L, %L)', c, jsonb_build_array(
     jsonb_build_object('employee_id', e1, 'day', (r ->> 'pm')::date + 1, 'status', 'absent')))) -> 'detail' -> 'errors' -> 0 ->> 'code',
                  'payroll_approved', 'pay_13: the month stays locked');
   v := tests.pay_as(r, 'acc', format('public.payroll_run_pay(%L, %L, %L, null)', c, v_cor, r ->> 'box'));
   return next is((v ->> 'amount')::numeric || ':' || (v ->> 'status'), '10000.00:paid', 'pay_13: only the positive delta is paid; the run is paid');
-  return query select * from tests.pay_ties(c, 'pay_13: ');
+  return query select * from tests.pay_ties(c, 'pay_13 correction: ');
+  -- fix round 1 (I3): the regular run's pay absorbs the approved negative deltas
+  v := tests.pay_as(r, 'acc', format('public.payroll_run_pay(%L, %L, %L, %L)', c, v_run, r ->> 'box', array[e3]));
+  return next is((v ->> 'amount')::numeric || ':' || (v ->> 'offset')::numeric || ':' || coalesce(v ->> 'voucher_id', '-'), '0.00:3000.00:-',
+                 'pay_13: e3 (net 3,000, delta -5,000): nothing in cash, no voucher, 3,000 absorbed');
+  return next is((tests.pay_line(v_run, e3) ->> 'paid_amount') || ':' || (tests.pay_line(v_cor, e3) ->> 'paid_amount'), '3000.00:-5000.00',
+                 'pay_13: e3''s regular line settled: 3,000 of his delta absorbed, the 2,000 beyond it became an advance at the correction''s approve (I3b)');
+  return next is((select amount || ':' || coalesce(voucher_id::text, '-') from public.employee_advances where employee_id = e3), '2000.00:-',
+                 'pay_13: e3''s advance of 2,000 has no voucher');
+  v := tests.pay_as(r, 'acc', format('public.payroll_run_pay(%L, %L, %L, null)', c, v_run, r ->> 'box'));
+  return next is((v ->> 'amount')::numeric || ':' || (v ->> 'offset')::numeric || ':' || (v ->> 'status'), '295000.00:5000.00:paid',
+                 'pay_13: e1 100,000 + e2 200,000 - his delta 5,000 = 295,000 in cash; the run is paid');
+  return next is((select amount from public.vouchers where id = (v ->> 'voucher_id')::uuid), 295000.0000, 'pay_13: the voucher pays 295,000');
+  return next is(tests.pay_line(v_cor, e2) ->> 'paid_amount', '-5000.00', 'pay_13: e2''s delta is absorbed');
+  return next is(tests.pay_ase(r, 'acc', format('public.payroll_run_pay(%L, %L, %L, null)', c, v_run, r ->> 'box')) -> 'detail' -> 'errors' -> 0 ->> 'code',
+                 'already_paid', 'pay_13: a second pay = already_paid');
+  return next is((tests.pay_line(v_cor, e2) ->> 'paid_amount') || ':' || (tests.pay_line(v_cor, e3) ->> 'paid_amount'), '-5000.00:-5000.00',
+                 'pay_13: never absorbed twice');
+  return query select * from tests.pay_ties(c, 'pay_13 netted: ');
 end $$;
 
 -- ------------------------------------------------------------------ pay_14 postpone rule (carry 3) and isolation
@@ -731,11 +760,12 @@ begin
   -- the first installment (the month before, no run): swept into this month's run
   perform tests.pay_as(r, 'acc', format('public.payroll_run_approve(%L, %L)', c, v_run));
   return next is((tests.pay_line(v_run, e1) ->> 'advances')::numeric, 100000.00, 'pay_14: an earlier installment never deducted falls due in the next run');
+  -- fix round 1: an installment of an approved month that the run did not deduct (its net was 0) may still be postponed
   v_i := (select id from public.advance_installments where advance_id = a and status = 'scheduled' order by seq limit 1);
   update public.advance_installments set month = pm where id = v_i;
-  v := tests.pay_ase(r, 'hr', format('public.advance_installment_postpone(%L, %L, %L)', c, v_i, 'ظرف'));
-  return next is(v -> 'detail' -> 'errors' -> 0 ->> 'code', 'payroll_approved',
-                 'pay_14: an installment in a month of an approved run cannot be postponed (carry 3)');
+  return next is(tests.pay_ase(r, 'hr', format('public.advance_installment_postpone(%L, %L, %L)', c, v_i, 'ظرف')), null,
+                 'pay_14: an installment of an approved month never deducted (net 0) may be postponed');
+  return next is((select status from public.advance_installments where id = v_i), 'postponed', '... it is postponed');
   v_i := (select id from public.advance_installments where advance_id = a and status = 'deducted' limit 1);
   return next is(tests.pay_ase(r, 'hr', format('public.advance_installment_postpone(%L, %L, %L)', c, v_i, 'ظرف')) -> 'detail' -> 'errors' -> 0 ->> 'code',
                  'not_scheduled', 'pay_14: a deducted installment cannot be postponed');
@@ -746,11 +776,136 @@ begin
   return next is((select count(*)::int from public.payroll_runs) + (select count(*)::int from public.payroll_lines)
                  + (select count(*)::int from public.payroll_adjustments) + (select count(*)::int from public.payroll_payments)
                  + (select count(*)::int from public.payroll_payment_lines), 0, 'pay_14: another company reads no payroll row');
+  -- fix round 1: a pay from the MAIN box of B's line (e1's net is 0): the pay record is MAIN's, its line is B's
+  perform tests.pay_as(r, 'acc', format('public.payroll_run_pay(%L, %L, %L, null)', c, v_run, r ->> 'box'));
   perform tests.as_user(tests.pay_k(r, 'hrb'));
   return next is((select string_agg(employee_id::text, ',') from public.payroll_lines), e2::text, 'pay_14: hr of B reads B''s line only');
   return next is((select count(*)::int from public.payroll_runs where id = v_run), 1, 'pay_14: ... and the all-branches run');
+  return next is((select count(*)::int from public.payroll_payments) || ':' || (select count(*)::int from public.payroll_payment_lines), '0:1',
+                 'pay_14: hr of B reads B''s pay line, not the pay record of the MAIN box');
+  perform tests.as_user(tests.pay_k(r, 'hr'));
+  return next is((select count(*)::int from public.payroll_payments) || ':' || (select count(*)::int from public.payroll_payment_lines), '1:1',
+                 'pay_14: hr of all branches reads both');
   perform tests.as_postgres();
   return query select * from tests.pay_ties(c, 'pay_14: ');
+end $$;
+
+-- ------------------------------------------------------------------ pay_15 (fix round 1) late_rule unit 'hour'
+create or replace function tests.test_pay_15_late_hour()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pay_new('pay15@x.test');
+  c uuid := tests.pay_k(r, 'company');
+  pm date := (r ->> 'pm')::date;
+  e uuid; v_run uuid;
+begin
+  e := tests.pay_emp(r, 'متأخر', 'main', 240000);   -- an hour = 1,000
+  update public.hr_settings set late_rule = '{"grace_minutes": 10, "unit": "hour"}' where company_id = c;
+  perform tests.pay_as(r, 'hr', format('public.attendance_record(%L, %L)', c, jsonb_build_array(
+    jsonb_build_object('employee_id', e, 'day', pm + 1, 'status', 'present', 'late_minutes', 70),
+    jsonb_build_object('employee_id', e, 'day', pm + 2, 'status', 'present', 'late_minutes', 75),
+    jsonb_build_object('employee_id', e, 'day', pm + 3, 'status', 'present', 'late_minutes', 10))));
+  v_run := (tests.pay_as(r, 'hr', format('public.payroll_run_create(%L, %L, null)', c, pm)) ->> 'id')::uuid;
+  return next is((tests.pay_line(v_run, e) ->> 'late')::numeric || ':' || (tests.pay_line(v_run, e) ->> 'net')::numeric, '3000.00:237000.00',
+                 'pay_15: unit hour: 60 min = 1 hour, 65 min = 2 started hours, within the grace = 0 => 3 hours x 1,000');
+  return query select * from tests.pay_ties(c, 'pay_15: ');
+end $$;
+
+-- ------------------------------------------------------------------ pay_16 (fix round 1, I2) approve refuses a changed line set
+create or replace function tests.test_pay_16_approve_changed()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pay_new('pay16@x.test');
+  c uuid := tests.pay_k(r, 'company');
+  pm date := (r ->> 'pm')::date;
+  e1 uuid; e2 uuid; e3 uuid; v jsonb; v_run uuid;
+begin
+  e1 := tests.pay_emp(r, 'أ', 'main', 100000);
+  e2 := tests.pay_emp(r, 'ب', 'main', 100000);
+  v_run := (tests.pay_as(r, 'hr', format('public.payroll_run_create(%L, %L, null)', c, pm)) ->> 'id')::uuid;
+  perform tests.pay_as(r, 'hr', format('public.payroll_line_adjust(%L, %L, %L)', c, (tests.pay_line(v_run, e2) ->> 'id')::uuid,
+                                       jsonb_build_object('kind', 'bonus', 'amount', 5000, 'reason', 'حافز')));
+  -- after the draft: a new hire in the month, and e2's service ends before the month (his line and its bonus would go)
+  e3 := tests.pay_emp(r, 'جديد', 'main', 90000, pm + 9);
+  perform tests.pay_as(r, 'hr', format('public.employee_upsert(%L, %L)', c, jsonb_build_object('id', e2, 'ended_on', pm - 1)));
+  v := tests.pay_ase(r, 'acc', format('public.payroll_run_approve(%L, %L)', c, v_run));
+  return next is(v -> 'detail' -> 'errors' -> 0, jsonb_build_object('field', 'run_id', 'code', 'changed', 'added', jsonb_build_array(e3),
+                                                                       'removed', jsonb_build_array(e2), 'adjustments_dropped', 1),
+                 'pay_16: the approve refuses run_id/changed, naming the employee added, the one removed and the adjustment dropped');
+  return next is((select status from public.payroll_runs where id = v_run) || ':' || (select count(*)::int from public.payroll_lines where run_id = v_run)
+                 || ':' || (select count(*)::int from public.payroll_adjustments), 'draft:2:1', 'pay_16: nothing changed (the draft is as prepared)');
+  perform tests.pay_as(r, 'hr', format('public.payroll_run_recalculate(%L, %L)', c, v_run));
+  v := tests.pay_as(r, 'acc', format('public.payroll_run_approve(%L, %L)', c, v_run));
+  return next is((v ->> 'status') || ':' || (select count(*)::int from public.payroll_lines where run_id = v_run), 'approved:2',
+                 'pay_16: after a recalculation the approve goes through (e1 and the new hire)');
+  -- amounts moving in place do not block: attendance after the draft
+  e1 := tests.pay_emp(r, 'د', 'b', 300000);
+  v_run := (tests.pay_as(r, 'hr', format('public.payroll_run_create(%L, %L, null)', c, (pm - interval '1 month')::date)) ->> 'id')::uuid;
+  perform tests.pay_as(r, 'hr', format('public.attendance_record(%L, %L)', c, jsonb_build_array(
+    jsonb_build_object('employee_id', e1, 'day', (pm - interval '1 month')::date + 3, 'status', 'absent'))));
+  perform tests.pay_as(r, 'acc', format('public.payroll_run_approve(%L, %L)', c, v_run));
+  return next is((tests.pay_line(v_run, e1) ->> 'absence')::numeric, 10000.00, 'pay_16: an amount recomputed in place (attendance) does not block');
+  return query select * from tests.pay_ties(c, 'pay_16: ');
+end $$;
+
+-- ------------------------------------------------------------------ pay_17 (fix round 1, I3b) an overpayment after the full pay becomes an advance
+create or replace function tests.test_pay_17_overpayment_advance()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pay_new('pay17@x.test');
+  c uuid := tests.pay_k(r, 'company');
+  m0 date := ((r ->> 'pm')::date - interval '1 month')::date;
+  e1 uuid; e2 uuid; v jsonb; v_run uuid; v_cor uuid; v_next uuid; a1 uuid; a2 uuid;
+begin
+  e1 := tests.pay_emp(r, 'أ', 'main', 100000);
+  e2 := tests.pay_emp(r, 'ب', 'b', 200000);
+  v_run := (tests.pay_as(r, 'hr', format('public.payroll_run_create(%L, %L, null)', c, m0)) ->> 'id')::uuid;
+  perform tests.pay_as(r, 'acc', format('public.payroll_run_approve(%L, %L)', c, v_run));
+  perform tests.pay_as(r, 'acc', format('public.payroll_run_pay(%L, %L, %L, null)', c, v_run, r ->> 'box'));
+  -- both were overpaid by 5,000; the regular run is already paid in full
+  v_cor := (tests.pay_as(r, 'hr', format('public.payroll_run_correct(%L, %L, %L)', c, v_run, 'زيادة في الصرف')) ->> 'id')::uuid;
+  perform tests.pay_as(r, 'hr', format('public.payroll_line_adjust(%L, %L, %L)', c, (tests.pay_line(v_cor, e1) ->> 'id')::uuid,
+                                       jsonb_build_object('kind', 'other', 'amount', -5000, 'reason', 'زيادة في الصرف')));
+  perform tests.pay_as(r, 'hr', format('public.payroll_line_adjust(%L, %L, %L)', c, (tests.pay_line(v_cor, e2) ->> 'id')::uuid,
+                                       jsonb_build_object('kind', 'other', 'amount', -5000, 'reason', 'زيادة في الصرف')));
+  v := tests.pay_as(r, 'acc', format('public.payroll_run_approve(%L, %L)', c, v_cor));
+  return next is(jsonb_array_length(v -> 'advances'), 2, 'pay_17: the approve of the correction converts both deltas into advances');
+  select id into a1 from public.employee_advances where company_id = c and employee_id = e1;
+  select id into a2 from public.employee_advances where company_id = c and employee_id = e2;
+  return next is((select amount || ':' || coalesce(voucher_id::text, '-') || ':' || status || ':' || to_char(start_month, 'YYYY-MM')
+                    from public.employee_advances where id = a1),
+                 '5000.00:-:active:' || to_char(m0 + interval '1 month', 'YYYY-MM'), 'pay_17: an advance of 5,000, no voucher, due the next month');
+  return next is((select string_agg(x.code || ':' || l.debit || ':' || l.credit || ':' || coalesce(l.party_id::text, '-'), ' ' order by x.code collate "C")
+                    from public.journal_lines l join public.accounts x on x.id = l.account_id
+                   where l.entry_id = (select entry_id from public.employee_advances where id = a1)),
+                 '1151:5000.0000:0.0000:' || e1 || ' 2121:0.0000:5000.0000:-', 'pay_17: its entry Dr 1151 (the employee) / Cr 2121, no box');
+  return next is(tests.pay_1151(c, e1), 5000.00, 'pay_17: e1 owes 5,000 on 1151');
+  return next is(tests.pay_line(v_cor, e1) ->> 'paid_amount', '-5000.00', 'pay_17: the delta counts as absorbed (not netted again)');
+  return query select * from tests.pay_ties(c, 'pay_17 converted: ');
+  -- the next run deducts e1's advance
+  v_next := (tests.pay_as(r, 'hr', format('public.payroll_run_create(%L, %L, %L)', c, r ->> 'pm', r ->> 'main')) ->> 'id')::uuid;
+  perform tests.pay_as(r, 'acc', format('public.payroll_run_approve(%L, %L)', c, v_next));
+  return next is((tests.pay_line(v_next, e1) ->> 'advances') || ':' || (tests.pay_line(v_next, e1) ->> 'net'), '5000.00:95000.00',
+                 'pay_17: the next run deducts the 5,000');
+  return next is((select status from public.employee_advances where id = a1) || ':' || tests.pay_1151(c, e1), 'settled:0.0000',
+                 'pay_17: the advance is settled, 1151 back to 0');
+  return next is(tests.pay_ase(r, 'hr', format('public.advance_cancel(%L, %L, %L)', c, a1, 'x')) -> 'detail' -> 'errors' -> 0 ->> 'code',
+                 'not_active', 'pay_17: a settled advance is not cancelled');
+  -- e2's advance is cancelled: its 1151 balance is reversed and the delta is open on 2121 again
+  return next is(tests.pay_ase(r, 'hr', format('public.advance_cancel(%L, %L, %L)', c, a2, ' ')) -> 'detail' -> 'errors' -> 0 ->> 'field',
+                 'reason', 'pay_17: a cancel needs a reason');
+  return next is(tests.pay_ase(r, 'mgr', format('public.advance_cancel(%L, %L, %L)', c, a2, 'x')) ->> 'code', 'INSUFFICIENT_PERMISSION',
+                 'pay_17: the branch manager does not cancel');
+  v := tests.pay_as(r, 'hr', format('public.advance_cancel(%L, %L, %L)', c, a2, 'تسوية يدوية'));
+  return next is((select status from public.employee_advances where id = a2) || ':' || tests.pay_1151(c, e2) || ':' || (tests.pay_line(v_cor, e2) ->> 'paid_amount'),
+                 'cancelled:0.0000:0.00', 'pay_17: cancelled: 1151 reversed, the correction line open again');
+  return next is((select status from public.journal_entries where id = (select entry_id from public.employee_advances where id = a2)), 'reversed',
+                 'pay_17: its entry is reversed');
+  return query select * from tests.pay_ties(c, 'pay_17 cancelled: ');
+  -- an advance paid by a voucher is cancelled by voucher_cancel, not here
+  a1 := tests.pay_adv(r, e1, 1000, 1, (r ->> 'cm')::date);
+  return next is(tests.pay_ase(r, 'hr', format('public.advance_cancel(%L, %L, %L)', c, a1, 'x')) -> 'detail' -> 'errors' -> 0 ->> 'code',
+                 'has_voucher', 'pay_17: an advance with a voucher = advance_id/has_voucher (voucher_cancel)');
 end $$;
 
 -- ------------------------------------------------------------------ pay_privacy: roles x paths (Review Focus 4, PRD 06 §7)

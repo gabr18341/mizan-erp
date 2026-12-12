@@ -5,14 +5,21 @@
 -- on a payroll line; q9 = pay is read with hr.payroll.view only.
 -- New tables: payroll_runs, payroll_lines, payroll_adjustments, payroll_payments, payroll_payment_lines.
 -- New RPCs (added to scripts/rpc-signatures.json): payroll_run_create, payroll_run_recalculate, payroll_line_adjust, payroll_run_approve,
---   payroll_run_pay, payroll_run_cancel, payroll_run_correct (controller ruling, carry 1).
+--   payroll_run_pay, payroll_run_cancel, payroll_run_correct (controller ruling, carry 1); fix round 1 (I3b): advance_cancel (Q).
+-- Changed table (fix round 1, I3b): employee_advances (Task 7) - voucher_id nullable, + payroll_line_id, entry_id (Q).
 -- New private functions (rulings, see N and P): private.payroll_run_compute(uuid, uuid, timestamptz) and the trigger function
 --   private.payroll_payment_voucher_cancel().
 -- Redefined (same signatures, volatility, security definer, search_path and grants; changes marked "T5-8" in the bodies):
 --   public.attendance_record(uuid, jsonb)                      latest earlier body: 20270120000007_hr_core.sql (carry 2: static check)
---   public.advance_installment_postpone(uuid, uuid, text)      latest earlier body: 20270120000007_hr_core.sql (carry 3)
 --   public.audit_log_list(uuid, jsonb)                         latest earlier body: 20270120000007_hr_core.sql (carry 4)
 --   private.voucher_post_core(uuid, uuid, timestamptz, timestamptz) latest earlier body: 20270120000006_pur_payments_reports.sql (F)
+--   public.voucher_cancel(uuid, uuid, text)                    latest earlier body: 20261215000005_acc_cash_vouchers.sql (M; fix round 1, I1)
+-- Fix round 1 (review of 7614e90; this file was edited in place - it is not on production; a dev database that applied the earlier 000008 must
+--   be rebuilt): I1 voucher_cancel pre-locks the advance (after its employee) or the pay record and its run before reverse_journal takes the
+--   journal sequence row (two deadlock cycles, concurrency 29e / 29f); I2 approve refuses run_id/changed when the recomputation would add or
+--   remove an employee or drop an adjustment; I3 pay nets the approved negative correction deltas (G); minors: K no longer redefines
+--   advance_installment_postpone (the installment's own status decides), the duplicated revoke / grant pairs are gone; I3b (owner decision)
+--   a negative correction delta the regular pay can no longer absorb becomes an employee advance at the correction's approve (Q).
 -- No new top-level error code: VALIDATION_FAILED details {field, code}, DUPLICATE {field, run_id}, DOCUMENT_NOT_DRAFT {status}, NOT_FOUND,
 --   BRANCH_OUT_OF_SCOPE, INSUFFICIENT_PERMISSION.
 -- No backfill: the tables start empty; hr_settings, the pay components and the account mappings 2121 / 5211 exist since T005-7 / T002.
@@ -55,7 +62,9 @@
 --     a line whose employee left the run is removed with its adjustments (warning adjustments_dropped). payroll_line_adjust(p_company_id,
 --     p_line_id, {kind, amount, reason, id?, remove?}): kind bonus | penalty | end_of_service | other, reason required (<= 400), amount > 0 on a
 --     regular run, <> 0 on a correction run (signed); id edits (or with remove:true deletes) an adjustment of that line; the run is recomputed.
---  F. payroll_run_approve: the employees of the month FOR NO KEY UPDATE (by id), then the run FOR UPDATE (not a draft = DOCUMENT_NOT_DRAFT
+--  F. payroll_run_approve (fix round 1, I2: the recomputation may move amounts in place - rate, attendance, advances - but an added or
+--     removed employee or a dropped adjustment refuses VALIDATION_FAILED {field:'run_id', code:'changed', added, removed,
+--     adjustments_dropped}: recalculate first): the employees of the month FOR NO KEY UPDATE (by id), then the run FOR UPDATE (not a draft = DOCUMENT_NOT_DRAFT
 --     {status}), then their active advances and installments FOR UPDATE; the run is recomputed at the approval instant (attendance, advances
 --     and the USD rate as they stand now); a negative net on a regular run = net/negative {employee_id}. The installments become 'deducted'
 --     (payroll_line_id = the line) in month order; one only partly covered is cut: the deducted part keeps the row, the rest becomes a new
@@ -69,7 +78,10 @@
 --  G. payroll_run_pay(p_company_id, p_run_id, p_cash_account_id, p_employee_ids): an approved run (draft / cancelled = run_id/not_approved;
 --     a paid run = employee_id/already_paid); the box SDG (q4), active; p_employee_ids null = every line still owed, else those employees
 --     (not in the run = employee_id/not_found; nothing left = employee_id/already_paid - the signature carries no request_id, so a repeat is
---     refused by paid_amount <= net). ONE payment voucher per call (number PAY-<box branch>-<n>, no party, counter account 2121), posted by
+--     refused by paid_amount <= net). Fix round 1 (I3, ruling): a regular line's pay absorbs the approved, not yet absorbed negative deltas of
+--     the corrections of this run for the same employee (a payment line with a negative amount on the correction line, whose paid_amount
+--     goes down to its net); the cash falls by as much, never below 0 per employee; with nothing left in cash the pay record has no voucher
+--     (amount 0). A delta whose regular line was already paid stays open on 2121 (recovery pending an owner decision). ONE payment voucher per call (number PAY-<box branch>-<n>, no party, counter account 2121), posted by
 --     private.voucher_post_core: Dr 2121 per line branch / Cr the box; a box of another branch gets the 1155 lines from the engine. The run
 --     becomes 'paid' when every line with a positive net is paid. Cancelling the voucher (voucher_cancel) gives the amounts back (P).
 --  H. payroll_run_cancel(p_company_id, p_run_id, p_reason): a draft only; an approved run is corrected (I).
@@ -77,21 +89,35 @@
 --     (else run_id/not_approved | not_regular); one open (draft) correction per run (else DUPLICATE {run_id}); a draft run kind 'correction'
 --     with corrects_run_id, the same month and branch, one zero line per line of the corrected run (same employee, same branch). Changes are
 --     payroll_line_adjust rows (signed); approve posts only these deltas (Dr/Cr 5211 against 2121, F's rules); a line whose net is negative
---     (an overpayment) stays a debit on 2121 (owed back by the employee; nothing to pay); payroll_run_pay pays the positive lines.
+--     (an overpayment) is a debit on 2121, absorbed by the pay of the regular line (G, fix round 1 I3); payroll_run_pay pays the positive lines.
 --  J. Attendance lock (carry 2): attendance_record's day/payroll_approved is now a STATIC check: the day's month is in an approved or paid run
 --     (regular or correction) that holds the employee. A draft or cancelled run does not lock.
---  K. Postpone (carry 3): advance_installment_postpone refuses an installment of a month covered by an approved or paid run that holds the
---     employee (installment_id/payroll_approved {month}); a deducted one was already refused (not_scheduled).
+--  K. Postpone (carry 3; fix round 1): the installment's own status decides - a deducted one is refused (not_scheduled, Task 7); one still
+--     scheduled in a month an approved run covers was NOT deducted by it (its net was 0) and may be postponed, so the month check of
+--     7614e90 is dropped and advance_installment_postpone is not redefined. An approve and a postpone queue on the employee row (M).
 --  L. Audit privacy (carry 4): audit_log_list shows the rows of payroll_runs, payroll_lines, payroll_adjustments, payroll_payments,
 --     payroll_payment_lines and pay_components (their rates) only to a caller holding hr.payroll.view.
---  M. Lock order (carry 7): employees (FOR NO KEY UPDATE, by id) -> the run -> advances -> installments (approve); attendance_record takes the
---     employees FOR SHARE first and advance_installment_postpone the employee FOR NO KEY UPDATE first, so they queue behind an approve and
---     then see its result. Pay: the run -> its lines -> the new voucher; a voucher cancel: the voucher -> its payment -> the run -> the lines
---     (pay never locks an existing voucher). scripts/db-concurrency.sh section 29.
+--  M. Lock order (carry 7; fix round 1 I1): ONE global order: employees (FOR NO KEY UPDATE, by id) -> the run / the advances -> installments
+--     -> the branch's journal sequence row (private.next_number, held to commit). approve: employees -> run -> advances -> installments ->
+--     sequence; attendance_record takes the employees FOR SHARE first and advance_installment_postpone the employee FOR NO KEY UPDATE first,
+--     so they queue behind an approve and then see its result. pay: the run -> its lines -> (the new voucher) -> sequence. voucher_cancel: the
+--     voucher -> (an advance voucher: its employee -> its advance; a pay voucher: its pay record -> its run) -> sequence (reverse_journal);
+--     before fix round 1 the cancel took the sequence row before its triggers locked the advance / the run and deadlocked (29e, 29f).
+--     Nothing locks an existing voucher after one of these rows. scripts/db-concurrency.sh section 29.
 --  N. private.payroll_run_compute (ruling, not named by the brief): create, recalculate, adjust and approve compute the same lines (approve
 --     recomputes at the approval instant for q4's rate and the latest attendance); one body instead of four copies.
 --  O. Privacy of the entries (Review Focus 4, PRD 06 §7): the payroll entry and the pay voucher's entry carry branch totals; memos carry no
 --     name. A branch with ONE employee shows that employee's pay as its branch total to whoever reads that branch's ledger (inherent).
+--  Q. Overpayment -> advance (fix round 1, I3b, owner decision). Moment: the approve of the correction run (ruling). For each negative
+--     delta, the part above what the pay of the employee's regular line can still absorb (its unpaid rest; 0 once paid) converts at once
+--     into an employee advance: no voucher, no box; number ADVANCE-<branch>-<n>; one installment the month after the run's month (recovered
+--     by the next payroll through the normal installment rules); its own entry (source 'payroll_advance', dated the month's end) Dr 1151
+--     (party = the employee) / Cr 2121 on the line's branch; the correction line counts it as absorbed (paid_amount towards its net), so
+--     2121 = net - paid and 1151 = scheduled installments stay exact. The rest is absorbed by the regular pay (G). Cancel:
+--     advance_cancel(p_company_id, p_advance_id, p_reason) (new, the smallest route - an advance without a voucher has no voucher_cancel):
+--     hr.advances.manage at its branch, refused once an installment was deducted (IN_USE has_deductions) or for an advance with a voucher
+--     (advance_id/has_voucher: voucher_cancel); it reverses the entry (the delta is open on 2121 again, to be settled manually) and gives the
+--     absorption back to the correction line.
 --  P. private.payroll_payment_voucher_cancel (trigger on vouchers, ruling like Task 7 K): every cancel path updates the voucher row, so the
 --     paid amounts of a cancelled pay voucher are given back to the lines and a 'paid' run returns to 'approved'.
 set local lock_timeout = '5s';
@@ -167,7 +193,7 @@ create table public.payroll_lines (
   updated_by             uuid,
   unique (company_id, id),
   unique (company_id, run_id, employee_id),
-  check (paid_amount >= 0 and paid_amount <= greatest(net, 0)),
+  check (paid_amount between least(net, 0) and greatest(net, 0)),   -- fix round 1 (I3): a negative correction line is absorbed down to its net
   check (net = basic - absence - late + overtime + allowances - deductions + adjustments - advances),
   foreign key (company_id, run_id) references public.payroll_runs (company_id, id) on delete restrict,
   foreign key (company_id, employee_id) references public.employees (company_id, id) on delete restrict,
@@ -198,10 +224,10 @@ create table public.payroll_payments (
   id              uuid primary key default gen_random_uuid(),
   company_id      uuid not null references public.companies (id) on delete restrict,
   run_id          uuid not null,
-  voucher_id      uuid not null,
+  voucher_id      uuid,             -- fix round 1 (I3): null when the absorbed corrections leave no cash to pay (amount 0)
   branch_id       uuid not null,   -- the box's branch
   cash_account_id uuid not null,
-  amount          numeric(20, 2) not null check (amount > 0),
+  amount          numeric(20, 2) not null check (amount >= 0),
   status          text not null default 'posted' check (status in ('posted', 'cancelled')),
   cancelled_at    timestamptz,
   created_at      timestamptz not null default now(),
@@ -211,6 +237,7 @@ create table public.payroll_payments (
   unique (company_id, id),
   unique (company_id, voucher_id),
   check ((status = 'cancelled') = (cancelled_at is not null)),
+  check ((voucher_id is null) = (amount = 0)),
   foreign key (company_id, run_id) references public.payroll_runs (company_id, id) on delete restrict,
   foreign key (company_id, voucher_id) references public.vouchers (company_id, id) on delete restrict,
   foreign key (company_id, branch_id) references public.branches (company_id, id) on delete restrict,
@@ -226,7 +253,7 @@ create table public.payroll_payment_lines (
   payment_id uuid not null,
   line_id    uuid not null,
   branch_id  uuid not null,   -- the line's branch (the side of 2121 the voucher debits)
-  amount     numeric(20, 2) not null check (amount > 0),
+  amount     numeric(20, 2) not null check (amount <> 0),   -- fix round 1 (I3): negative = a correction delta absorbed
   created_at timestamptz not null default now(),
   created_by uuid,
   unique (company_id, id),
@@ -237,6 +264,21 @@ create table public.payroll_payment_lines (
 );
 create index payroll_payment_lines_line_idx on public.payroll_payment_lines (company_id, line_id);
 create index payroll_payment_lines_branch_idx on public.payroll_payment_lines (company_id, branch_id);
+
+-- ================================================================ employee_advances: an advance converted from an overpayment (Q, fix round 1 I3b)
+-- Owner decision (fix round 1): a negative correction delta left over once the employee's regular line is paid becomes an employee advance
+-- recovered by installments; it has no voucher (no box): its own entry Dr 1151 (the employee) / Cr 2121, and the correction line it came from.
+alter table public.employee_advances alter column voucher_id drop not null;
+alter table public.employee_advances add column payroll_line_id uuid;   -- the correction line whose delta it converts
+alter table public.employee_advances add column entry_id uuid;          -- its entry Dr 1151 / Cr 2121 (voucher-less advances only)
+alter table public.employee_advances add constraint employee_advances_source_check check ((voucher_id is null) = (payroll_line_id is not null));
+alter table public.employee_advances add constraint employee_advances_entry_check check ((payroll_line_id is null) = (entry_id is null));
+alter table public.employee_advances add constraint employee_advances_payroll_line_fkey
+  foreign key (company_id, payroll_line_id) references public.payroll_lines (company_id, id) on delete restrict;
+alter table public.employee_advances add constraint employee_advances_entry_fkey
+  foreign key (company_id, entry_id) references public.journal_entries (company_id, id) on delete restrict;
+create unique index employee_advances_payroll_line_uq on public.employee_advances (company_id, payroll_line_id);   -- nulls are distinct
+create index employee_advances_entry_idx on public.employee_advances (company_id, entry_id);
 
 -- ================================================================ RLS, grants, audit (A)
 do $$
@@ -717,6 +759,13 @@ declare
   v_jl jsonb;
   v_hb uuid;
   v_entry uuid;
+  v_before uuid[];   -- fix round 1 (I2)
+  v_after uuid[];    -- fix round 1 (I2)
+  v_nadj int;        -- fix round 1 (I2)
+  v_conv numeric;    -- fix round 1 (I3b)
+  v_adv uuid;        -- fix round 1 (I3b)
+  v_aentry uuid;     -- fix round 1 (I3b)
+  v_convs jsonb := '[]'::jsonb;   -- fix round 1 (I3b)
   v_uid uuid := auth.uid();
 begin
   perform private.authorize(p_company_id, 'hr.payroll.post');
@@ -750,8 +799,27 @@ begin
      and x.hired_on <= v_me and (x.ended_on is null or x.ended_on >= v_ms)
    order by i.id for update of i;
 
+  -- fix round 1 (I2): the line set and the adjustments the preparer saw, before the recomputation
+  select coalesce(array_agg(pl.employee_id order by pl.employee_id), '{}'),
+         (select count(*)::int from public.payroll_adjustments a join public.payroll_lines x on x.company_id = a.company_id and x.id = a.line_id
+           where x.company_id = p_company_id and x.run_id = p_run_id)
+    into v_before, v_nadj
+    from public.payroll_lines pl where pl.company_id = p_company_id and pl.run_id = p_run_id;
   -- F: recomputed at the approval instant (q4: the approval-day rate; the latest attendance and advances)
   v_res := private.payroll_run_compute(p_company_id, p_run_id, clock_timestamp());
+  -- fix round 1 (I2): amounts may move in place (rate, attendance, advances); an added or removed employee or a dropped adjustment may not:
+  -- the preparer recalculates and looks again (the raise rolls the recomputation back)
+  select coalesce(array_agg(pl.employee_id order by pl.employee_id), '{}') into v_after
+    from public.payroll_lines pl where pl.company_id = p_company_id and pl.run_id = p_run_id;
+  if v_after <> v_before or (select count(*)::int from public.payroll_adjustments a join public.payroll_lines x on x.company_id = a.company_id and x.id = a.line_id
+                              where x.company_id = p_company_id and x.run_id = p_run_id) <> v_nadj then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'run_id', 'code', 'changed',
+        'added', to_jsonb(array(select x from unnest(v_after) x except select y from unnest(v_before) y order by 1)),
+        'removed', to_jsonb(array(select y from unnest(v_before) y except select x from unnest(v_after) x order by 1)),
+        'adjustments_dropped', v_nadj - (select count(*)::int from public.payroll_adjustments a join public.payroll_lines x on x.company_id = a.company_id and x.id = a.line_id
+                                          where x.company_id = p_company_id and x.run_id = p_run_id))))::text;
+  end if;
   for r_b in select distinct pl.branch_id from public.payroll_lines pl where pl.company_id = p_company_id and pl.run_id = p_run_id order by 1 loop
     perform private.authorize(p_company_id, 'hr.payroll.post', r_b.branch_id);
   end loop;
@@ -834,12 +902,52 @@ begin
                  left(case when v_run.kind = 'correction' then 'تصحيح مسير رواتب ' else 'مسير رواتب ' end || to_char(v_ms, 'YYYY-MM') || ' - ' || v_run.number, 500),
                  v_jl);
   end if;
+  -- Q (fix round 1, I3b, owner decision): on a correction, the part of each negative delta that the pay of the employee's regular line can no
+  -- longer absorb (its unpaid rest is smaller) becomes an employee advance at once: Dr 1151 (the employee) / Cr 2121 on the line's branch
+  -- (no box), one installment the month after the run's month; the correction line counts it as absorbed (paid_amount towards its net).
+  -- The regular lines are locked after the run (pay locks them before the correction lines: the same relative order).
+  if v_run.kind = 'correction' then
+    perform 1 from public.payroll_lines rl
+     where rl.company_id = p_company_id and rl.run_id = v_run.corrects_run_id
+       and rl.employee_id in (select cl.employee_id from public.payroll_lines cl where cl.company_id = p_company_id and cl.run_id = p_run_id and cl.net < 0)
+     order by rl.id for update of rl;
+    for r_l in select cl.id, cl.employee_id, cl.branch_id, cl.paid_amount - cl.net as open, x.code, x.full_name,
+                      coalesce((select greatest(rl.net - rl.paid_amount, 0) from public.payroll_lines rl
+                                 where rl.company_id = cl.company_id and rl.run_id = v_run.corrects_run_id and rl.employee_id = cl.employee_id), 0) as due
+                 from public.payroll_lines cl join public.employees x on x.company_id = cl.company_id and x.id = cl.employee_id
+                where cl.company_id = p_company_id and cl.run_id = p_run_id and cl.net < 0 and cl.paid_amount > cl.net
+                order by cl.employee_id loop
+      v_conv := r_l.open - least(r_l.open, r_l.due);
+      continue when v_conv <= 0;
+      v_adv := gen_random_uuid();
+      v_aentry := private.post_journal(p_company_id, r_l.branch_id, v_me, 'payroll_advance', v_adv,
+                    left('تحويل زيادة صرف إلى سلفة - ' || v_run.number, 500),
+                    jsonb_build_array(
+                      jsonb_build_object('account_key', 'employee_advances', 'branch_id', r_l.branch_id, 'currency', 'SDG', 'exchange_rate', 1,
+                                         'debit', v_conv, 'party_type', 'employee', 'party_id', r_l.employee_id),
+                      jsonb_build_object('account_key', 'salaries_payable', 'branch_id', r_l.branch_id, 'currency', 'SDG', 'exchange_rate', 1,
+                                         'credit', v_conv)));
+      insert into public.employee_advances (id, company_id, employee_id, branch_id, voucher_id, number, advance_date, amount, installments,
+                                            installment_amount, start_month, notes, request_id, request_hash, payroll_line_id, entry_id, created_by, updated_by)
+      values (v_adv, p_company_id, r_l.employee_id, r_l.branch_id, null, private.next_number(p_company_id, r_l.branch_id, 'advance'),
+              (select (now() at time zone c.timezone)::date from public.companies c where c.id = p_company_id), v_conv, 1, v_conv,
+              (v_ms + interval '1 month')::date, left('تحويل زيادة صرف إلى سلفة: ' || v_run.number, 500), gen_random_uuid(),
+              md5('payroll_line:' || r_l.id::text), r_l.id, v_aentry, v_uid, v_uid);
+      insert into public.advance_installments (company_id, advance_id, seq, month, amount, created_by, updated_by)
+      values (p_company_id, v_adv, 1, (v_ms + interval '1 month')::date, v_conv, v_uid, v_uid);
+      update public.payroll_lines cl set paid_amount = cl.paid_amount - v_conv, updated_at = now(), updated_by = v_uid
+       where cl.company_id = p_company_id and cl.id = r_l.id;
+      v_convs := v_convs || jsonb_build_object('employee_id', r_l.employee_id, 'advance_id', v_adv, 'amount', v_conv);
+      perform private.audit_event(p_company_id, 'payroll_advance_convert', 'employee_advances', v_adv, v_run.number,
+        jsonb_build_object('employee_id', r_l.employee_id, 'amount', v_conv, 'payroll_line_id', r_l.id, 'entry_id', v_aentry));
+    end loop;
+  end if;
   update public.payroll_runs r set status = 'approved', entry_id = v_entry, approved_at = now(), approved_by = v_uid, updated_at = now(), updated_by = v_uid
    where r.company_id = p_company_id and r.id = p_run_id;
   perform private.audit_event(p_company_id, 'payroll_run_approve', 'payroll_runs', p_run_id, v_run.number,
     jsonb_build_object('entry_id', v_entry, 'employees', v_res -> 'totals' -> 'employees', 'net', v_res -> 'totals' -> 'net',
                        'exchange_rate', v_res -> 'exchange_rate'));
-  return v_res || jsonb_build_object('status', 'approved', 'entry_id', v_entry);
+  return v_res || jsonb_build_object('status', 'approved', 'entry_id', v_entry, 'advances', v_convs);
 end $$;
 revoke execute on function public.payroll_run_approve(uuid, uuid) from public, anon;
 grant execute on function public.payroll_run_approve(uuid, uuid) to authenticated;
@@ -863,6 +971,12 @@ declare
   v_post jsonb;
   v_status text;
   r_b record;
+  r_l record;          -- fix round 1 (I3)
+  r_c record;          -- fix round 1 (I3)
+  v_left numeric;      -- fix round 1 (I3)
+  v_x numeric;         -- fix round 1 (I3)
+  v_off jsonb := '[]'::jsonb;   -- fix round 1 (I3): [{line_id, branch_id, amount < 0}]
+  v_offset numeric := 0;        -- fix round 1 (I3)
   v_uid uuid := auth.uid();
 begin
   perform private.authorize(p_company_id, 'hr.payroll.post');
@@ -926,21 +1040,61 @@ begin
   end loop;
   select sum(pl.net - pl.paid_amount), count(*)::int into v_amount, v_n
     from public.payroll_lines pl where pl.company_id = p_company_id and pl.run_id = p_run_id and pl.employee_id = any (v_ids);
+  -- fix round 1 (I3, ruling): a regular line's pay absorbs the approved negative correction deltas of the same employee (corrections of this
+  -- run, same month, same branch) that are not yet absorbed; the cash paid falls by as much (never below 0 per employee). The absorption is a
+  -- payment line with a negative amount on the correction line (its paid_amount goes down to its net): it is never netted twice, and
+  -- 2121 = net - paid holds per line. A delta whose regular line is already paid stays open (recovery: owner decision pending).
+  if v_run.kind = 'regular' then
+    perform 1 from public.payroll_lines cl join public.payroll_runs cr on cr.company_id = cl.company_id and cr.id = cl.run_id
+     where cl.company_id = p_company_id and cr.corrects_run_id = p_run_id and cr.kind = 'correction' and cr.status in ('approved', 'paid')
+       and cl.employee_id = any (v_ids) and cl.paid_amount > cl.net
+     order by cl.id for update of cl;
+    for r_l in select pl.employee_id, pl.net - pl.paid_amount as due from public.payroll_lines pl
+                where pl.company_id = p_company_id and pl.run_id = p_run_id and pl.employee_id = any (v_ids) order by pl.employee_id loop
+      v_left := r_l.due;
+      for r_c in select cl.id, cl.branch_id, cl.paid_amount - cl.net as open from public.payroll_lines cl
+                   join public.payroll_runs cr on cr.company_id = cl.company_id and cr.id = cl.run_id
+                  where cl.company_id = p_company_id and cr.corrects_run_id = p_run_id and cr.kind = 'correction'
+                    and cr.status in ('approved', 'paid') and cl.employee_id = r_l.employee_id and cl.paid_amount > cl.net
+                  order by cl.id loop
+        exit when v_left <= 0;
+        v_x := least(v_left, r_c.open);
+        v_off := v_off || jsonb_build_object('line_id', r_c.id, 'branch_id', r_c.branch_id, 'amount', - v_x);
+        v_left := v_left - v_x;
+        v_offset := v_offset + v_x;
+      end loop;
+    end loop;
+    v_amount := v_amount - v_offset;
+  end if;
 
-  -- G: one payment voucher (no party; counter account 2121), its lines per payroll line, posted by the voucher engine (F)
+  -- G: one payment voucher (no party; counter account 2121), its lines per payroll line, posted by the voucher engine (F);
+  -- fix round 1 (I3): no voucher when the absorbed corrections leave nothing to pay
   select (now() at time zone c.timezone)::date into v_today from public.companies c where c.id = p_company_id;
+  if v_amount = 0 then
+    v_vid := null;
+  else
   insert into public.vouchers (id, company_id, branch_id, type, status, voucher_date, cash_account_id, counter_account_id, currency, exchange_rate,
                                amount, notes, created_by)
   values (v_vid, p_company_id, v_box.branch_id, 'payment', 'draft', v_today, v_box.id,
           private.mapped_account(p_company_id, v_box.branch_id, 'salaries_payable'), 'SDG', 1, v_amount,
           left('صرف رواتب ' || v_run.number || ' (' || v_n || ' موظف)', 500), v_uid);
+  end if;
   insert into public.payroll_payments (id, company_id, run_id, voucher_id, branch_id, cash_account_id, amount, created_by, updated_by)
   values (v_pid, p_company_id, p_run_id, v_vid, v_box.branch_id, v_box.id, v_amount, v_uid, v_uid);
   insert into public.payroll_payment_lines (company_id, payment_id, line_id, branch_id, amount, created_by)
   select p_company_id, v_pid, pl.id, pl.branch_id, pl.net - pl.paid_amount, v_uid
     from public.payroll_lines pl where pl.company_id = p_company_id and pl.run_id = p_run_id and pl.employee_id = any (v_ids);
-  perform 1 from public.vouchers v where v.company_id = p_company_id and v.id = v_vid for update;
-  v_post := private.voucher_post_core(p_company_id, v_vid, clock_timestamp(), clock_timestamp());
+  -- fix round 1 (I3): the absorbed correction deltas
+  insert into public.payroll_payment_lines (company_id, payment_id, line_id, branch_id, amount, created_by)
+  select p_company_id, v_pid, (o ->> 'line_id')::uuid, (o ->> 'branch_id')::uuid, (o ->> 'amount')::numeric, v_uid
+    from jsonb_array_elements(v_off) o;
+  update public.payroll_lines cl set paid_amount = cl.paid_amount + (o ->> 'amount')::numeric, updated_at = now(), updated_by = v_uid
+    from jsonb_array_elements(v_off) o
+   where cl.company_id = p_company_id and cl.id = (o ->> 'line_id')::uuid;
+  if v_vid is not null then
+    perform 1 from public.vouchers v where v.company_id = p_company_id and v.id = v_vid for update;
+    v_post := private.voucher_post_core(p_company_id, v_vid, clock_timestamp(), clock_timestamp());
+  end if;
 
   update public.payroll_lines pl set paid_amount = pl.net, updated_at = now(), updated_by = v_uid
    where pl.company_id = p_company_id and pl.run_id = p_run_id and pl.employee_id = any (v_ids);
@@ -951,9 +1105,9 @@ begin
   end if;
   perform private.audit_event(p_company_id, 'payroll_run_pay', 'payroll_runs', p_run_id, v_run.number,
     jsonb_build_object('payment_id', v_pid, 'voucher_id', v_vid, 'voucher_number', v_post ->> 'number', 'amount', v_amount, 'employees', v_n,
-                       'cash_account_id', v_box.id, 'status', v_status));
+                       'offset', v_offset, 'cash_account_id', v_box.id, 'status', v_status));
   return jsonb_build_object('run_id', p_run_id, 'payment_id', v_pid, 'voucher_id', v_vid, 'voucher_number', v_post ->> 'number',
-                            'journal_entry_id', v_post ->> 'journal_entry_id', 'amount', v_amount, 'employees', v_n, 'status', v_status,
+                            'journal_entry_id', v_post ->> 'journal_entry_id', 'amount', v_amount, 'offset', v_offset, 'employees', v_n, 'status', v_status,
                             'warnings', coalesce(v_post -> 'warnings', '[]'::jsonb));
 end $$;
 revoke execute on function public.payroll_run_pay(uuid, uuid, uuid, uuid[]) from public, anon;
@@ -1054,6 +1208,59 @@ begin
 end $$;
 revoke execute on function public.payroll_run_correct(uuid, uuid, text) from public, anon;
 grant execute on function public.payroll_run_correct(uuid, uuid, text) to authenticated;
+
+-- ================================================================ advance_cancel (Q, fix round 1 I3b)
+-- The smallest cancel route for an advance WITHOUT a voucher (converted from an overpayment): an advance paid by a voucher is cancelled by
+-- voucher_cancel (Task 7 K). Refused once an installment was deducted. Reverses its entry (1151 back to 2121: the delta is open on 2121 again,
+-- to be settled manually) and gives the absorption back to the correction line. Locks: employee -> advance -> line -> sequence (M).
+create or replace function public.advance_cancel(p_company_id uuid, p_advance_id uuid, p_reason text)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_adv public.employee_advances%rowtype;
+  v_reason text := nullif(btrim(p_reason), '');
+  v_today date;
+  v_rev uuid;
+begin
+  perform private.authorize(p_company_id, 'hr.advances.manage');
+  select a.* into v_adv from public.employee_advances a where a.company_id = p_company_id and a.id = p_advance_id;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  perform 1 from public.employees e where e.company_id = p_company_id and e.id = v_adv.employee_id for no key update of e;
+  select a.* into v_adv from public.employee_advances a where a.company_id = p_company_id and a.id = p_advance_id for update of a;
+  perform private.authorize(p_company_id, 'hr.advances.manage', v_adv.branch_id);
+  if v_reason is null or char_length(v_reason) > 400 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'reason',
+                                                                                  'code', case when v_reason is null then 'required' else 'invalid' end)))::text;
+  end if;
+  if v_adv.voucher_id is not null then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'advance_id', 'code', 'has_voucher',
+                                                                                  'voucher_id', v_adv.voucher_id)))::text;
+  end if;
+  if v_adv.status <> 'active' then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'advance_id', 'code', 'not_active', 'status', v_adv.status)))::text;
+  end if;
+  if exists (select 1 from public.advance_installments i where i.company_id = p_company_id and i.advance_id = v_adv.id and i.status = 'deducted') then
+    raise exception using errcode = 'P0001', message = 'IN_USE', detail = jsonb_build_object('reason', 'has_deductions', 'advance_id', v_adv.id)::text;
+  end if;
+  perform 1 from public.payroll_lines l where l.company_id = p_company_id and l.id = v_adv.payroll_line_id for update of l;
+  select (now() at time zone c.timezone)::date into v_today from public.companies c where c.id = p_company_id;
+  v_rev := private.reverse_journal(p_company_id, v_adv.entry_id, v_today, v_reason);
+  update public.employee_advances a set status = 'cancelled', cancelled_at = now(), updated_at = now(), updated_by = auth.uid()
+   where a.company_id = p_company_id and a.id = v_adv.id;
+  update public.payroll_lines l set paid_amount = l.paid_amount + v_adv.amount, updated_at = now(), updated_by = auth.uid()
+   where l.company_id = p_company_id and l.id = v_adv.payroll_line_id;
+  perform private.audit_event(p_company_id, 'advance_cancel', 'employee_advances', v_adv.id, v_adv.number,
+    jsonb_build_object('reason', v_reason, 'amount', v_adv.amount, 'reversal_entry_id', v_rev, 'payroll_line_id', v_adv.payroll_line_id));
+  return jsonb_build_object('id', v_adv.id, 'number', v_adv.number, 'status', 'cancelled', 'reversal_entry_id', v_rev);
+end $$;
+revoke execute on function public.advance_cancel(uuid, uuid, text) from public, anon;
+grant execute on function public.advance_cancel(uuid, uuid, text) to authenticated;
 
 -- ================================================================ private.payroll_payment_voucher_cancel (P)
 -- A pay voucher is cancelled (voucher_cancel): its amounts go back to the payroll lines, a 'paid' run is 'approved' again.
@@ -1215,7 +1422,7 @@ begin
         into v_plines
         from (select pl.branch_id, sum(pl.amount) as amt
                 from public.payroll_payment_lines pl join public.payroll_payments p on p.company_id = pl.company_id and p.id = pl.payment_id
-               where p.company_id = p_company_id and p.voucher_id = v.id group by 1) x;
+               where p.company_id = p_company_id and p.voucher_id = v.id group by 1 having sum(pl.amount) <> 0) x;
     else
       v_plines := jsonb_build_array(jsonb_build_object('account_id', v.counter_account_id, 'currency', v.currency,
                                     'exchange_rate', v_rate, 'branch_id', v.branch_id, v_pside, v.amount));
@@ -1276,7 +1483,6 @@ begin
   end if;
   return jsonb_build_object('id', v.id, 'number', v_number, 'status', 'posted', 'journal_entry_id', v_entry, 'warnings', v_warnings);
 end $$;
-revoke execute on function private.voucher_post_core(uuid, uuid, timestamptz, timestamptz) from public, anon, authenticated;
 revoke execute on function private.voucher_post_core(uuid, uuid, timestamptz, timestamptz) from public, anon, authenticated;
 
 -- ================================================================ attendance_record (latest earlier body: 20270120000007; J, carry 2)
@@ -1542,82 +1748,6 @@ begin
 end $$;
 revoke execute on function public.attendance_record(uuid, jsonb) from public, anon;
 grant execute on function public.attendance_record(uuid, jsonb) to authenticated;
-revoke execute on function public.attendance_record(uuid, jsonb) from public, anon;
-grant execute on function public.attendance_record(uuid, jsonb) to authenticated;
-
--- ================================================================ advance_installment_postpone (latest earlier body: 20270120000007; K, carry 3)
--- Unchanged except the marked T5-8 check.
-create or replace function public.advance_installment_postpone(p_company_id uuid, p_installment_id uuid, p_reason text)
-returns jsonb
-language plpgsql security definer set search_path = ''
-as $$
-declare
-  v_inst public.advance_installments%rowtype;
-  v_adv public.employee_advances%rowtype;
-  v_emp_id uuid;
-  v_reason text := nullif(btrim(p_reason), '');
-  v_seq int;
-  v_month date;
-  v_new uuid;
-begin
-  perform private.authorize(p_company_id, 'hr.advances.manage');
-  -- pre-read the chain, then lock in the order employee -> advance -> installments (carry 6)
-  select a.employee_id into v_emp_id
-    from public.advance_installments i join public.employee_advances a on a.company_id = i.company_id and a.id = i.advance_id
-   where i.company_id = p_company_id and i.id = p_installment_id;
-  if v_emp_id is null then
-    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
-  end if;
-  perform 1 from public.employees e where e.company_id = p_company_id and e.id = v_emp_id for no key update of e;
-  select i.* into v_inst from public.advance_installments i where i.company_id = p_company_id and i.id = p_installment_id;
-  select a.* into v_adv from public.employee_advances a where a.company_id = p_company_id and a.id = v_inst.advance_id for update of a;
-  perform private.authorize(p_company_id, 'hr.advances.manage', v_adv.branch_id);
-  perform 1 from public.advance_installments i where i.company_id = p_company_id and i.advance_id = v_adv.id order by i.seq for update of i;
-  select i.* into v_inst from public.advance_installments i where i.company_id = p_company_id and i.id = p_installment_id;
-
-  if v_reason is null then
-    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
-      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'reason', 'code', 'required')))::text;
-  elsif char_length(v_reason) > 400 then
-    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
-      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'reason', 'code', 'invalid')))::text;
-  end if;
-  if v_adv.status <> 'active' then
-    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
-      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'installment_id', 'code', 'not_active',
-                                                                                  'status', v_adv.status)))::text;
-  end if;
-  if v_inst.status <> 'scheduled' then
-    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
-      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'installment_id', 'code', 'not_scheduled',
-                                                                                  'status', v_inst.status)))::text;
-  end if;
-  -- T5-8 (carry 3): an installment of a month covered by an approved or paid run of the employee is part of that payroll
-  if exists (select 1 from public.payroll_lines l join public.payroll_runs r on r.company_id = l.company_id and r.id = l.run_id
-              where l.company_id = p_company_id and l.employee_id = v_adv.employee_id and r.month = v_inst.month
-                and r.status in ('approved', 'paid')) then
-    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
-      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'installment_id', 'code', 'payroll_approved',
-                                                                                  'month', v_inst.month)))::text;
-  end if;
-
-  -- I: this one is postponed; the same amount is added after the last month of the schedule
-  select max(i.seq) + 1, (max(i.month) + interval '1 month')::date into v_seq, v_month
-    from public.advance_installments i where i.company_id = p_company_id and i.advance_id = v_adv.id;
-  update public.advance_installments i set status = 'postponed', postpone_reason = v_reason, updated_at = now(), updated_by = auth.uid()
-   where i.company_id = p_company_id and i.id = v_inst.id;
-  insert into public.advance_installments (company_id, advance_id, seq, month, amount, postponed_from, created_by, updated_by)
-  values (p_company_id, v_adv.id, v_seq, v_month, v_inst.amount, v_inst.id, auth.uid(), auth.uid())
-  returning id into v_new;
-  perform private.audit_event(p_company_id, 'advance_installment_postpone', 'advance_installments', v_inst.id, v_adv.number,
-    jsonb_build_object('advance_id', v_adv.id, 'month', v_inst.month, 'amount', v_inst.amount, 'new_month', v_month, 'reason', v_reason));
-  return jsonb_build_object('id', v_inst.id, 'status', 'postponed', 'advance_id', v_adv.id,
-                            'new_installment', jsonb_build_object('id', v_new, 'seq', v_seq, 'month', v_month, 'amount', v_inst.amount, 'status', 'scheduled'));
-end $$;
-revoke execute on function public.advance_installment_postpone(uuid, uuid, text) from public, anon;
-grant execute on function public.advance_installment_postpone(uuid, uuid, text) to authenticated;
-revoke execute on function public.advance_installment_postpone(uuid, uuid, text) from public, anon;
-grant execute on function public.advance_installment_postpone(uuid, uuid, text) to authenticated;
 
 -- ================================================================ audit_log_list (latest earlier body: 20270120000007; L, carry 4)
 -- Unchanged except the marked T5-8 lines.
@@ -1716,5 +1846,70 @@ begin
 end $$;
 revoke execute on function public.audit_log_list(uuid, jsonb) from public, anon;
 grant execute on function public.audit_log_list(uuid, jsonb) to authenticated;
-revoke execute on function public.audit_log_list(uuid, jsonb) from public, anon;
-grant execute on function public.audit_log_list(uuid, jsonb) to authenticated;
+
+-- ================================================================ voucher_cancel (latest earlier body: 20261215000005_acc_cash_vouchers.sql; M, fix round 1 I1)
+-- Unchanged except the marked T5-8 block (pre-locks before reverse_journal).
+create or replace function public.voucher_cancel(p_company_id uuid, p_voucher_id uuid, p_reason text)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v public.vouchers%rowtype;
+  v_perm text;
+  v_to_branch uuid;
+  v_reason text := regexp_replace(p_reason, '^[[:space:] ]+|[[:space:] ]+$', '', 'g');
+  v_today date;
+  v_rev uuid;
+begin
+  perform private.authorize(p_company_id, null);
+
+  select * into v from public.vouchers x where x.company_id = p_company_id and x.id = p_voucher_id for update;
+  if not found then
+    raise exception using errcode = 'P0001', message = 'NOT_FOUND';
+  end if;
+  v_perm := case when v.type = 'expense' then 'cash.expense.post' else 'cash.vouchers.post' end;
+  perform private.authorize(p_company_id, v_perm, v.branch_id);
+  if v.to_cash_account_id is not null then
+    select c.branch_id into v_to_branch from public.cash_accounts c where c.company_id = p_company_id and c.id = v.to_cash_account_id;
+    perform private.authorize(p_company_id, v_perm, v_to_branch);
+  end if;
+
+  if v_reason is null or v_reason = '' or char_length(v_reason) > 400 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', 'reason', 'code', 'invalid')))::text;
+  end if;
+  if v.status = 'cancelled' then
+    raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v.status)::text;
+  end if;
+
+  if v.status = 'posted' then
+    -- T5-8 (fix round 1, I1): the rows the AFTER UPDATE triggers of this cancel lock (private.employee_advance_voucher_cancel,
+    -- private.payroll_payment_voucher_cancel) are locked NOW, before reverse_journal takes the branch's journal sequence row: the employee
+    -- then his advance (the order of payroll_run_approve: employees -> advances -> sequence), or the pay record then its run (the order of
+    -- payroll_run_pay: run -> sequence). Taking them after the sequence row deadlocked against an approve / a pay (concurrency 29e, 29f).
+    if v.type = 'payment' and v.party_type = 'employee' then
+      perform 1 from public.employees e where e.company_id = p_company_id and e.id = v.party_id for no key update of e;
+      perform 1 from public.employee_advances a where a.company_id = p_company_id and a.voucher_id = v.id for update of a;
+    elsif v.type = 'payment' and v.party_id is null then
+      perform 1 from public.payroll_payments p where p.company_id = p_company_id and p.voucher_id = v.id for update of p;
+      perform 1 from public.payroll_runs r
+       where r.company_id = p_company_id
+         and r.id = (select p.run_id from public.payroll_payments p where p.company_id = p_company_id and p.voucher_id = v.id)
+       for update of r;
+    end if;
+    select (now() at time zone c.timezone)::date into v_today from public.companies c where c.id = p_company_id;
+    v_rev := private.reverse_journal(p_company_id, v.journal_entry_id, v_today, v_reason);
+  end if;
+
+  update public.vouchers x
+     set status = 'cancelled', cancel_reason = v_reason, cancelled_at = now(), cancelled_by = auth.uid(),
+         reversal_entry_id = v_rev, draft_allocations = null, updated_at = now(), updated_by = auth.uid()
+   where x.company_id = p_company_id and x.id = v.id;
+
+  perform private.audit_event(p_company_id, 'cancel', 'vouchers', v.id, v.number,
+    jsonb_build_object('reason', v_reason, 'was', v.status, 'reversal_entry_id', v_rev));
+  return jsonb_build_object('id', v.id, 'number', v.number, 'status', 'cancelled', 'reversal_entry_id', v_rev);
+end $$;
+revoke execute on function public.voucher_cancel(uuid, uuid, text) from public, anon;
+grant execute on function public.voucher_cancel(uuid, uuid, text) to authenticated;

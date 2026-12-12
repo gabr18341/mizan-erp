@@ -54,6 +54,12 @@
     "security_definer": true
   },
   {
+    "name": "advance_cancel",
+    "args": "p_company_id uuid, p_advance_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "advance_create",
     "args": "p_company_id uuid, p_advance jsonb",
     "returns": "jsonb",
