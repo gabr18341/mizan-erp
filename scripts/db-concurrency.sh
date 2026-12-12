@@ -100,6 +100,12 @@
 #      one advance and one voucher, the second session replays; (c) two advances of one employee at once: both paid (the employee row queues
 #      them); (d) (fix round 1, m1) two component sets of one employee at once: the later start wins, the earlier is refused not_latest.
 #      Every case: one entry per posted voucher, the employee's 1151 balance = his active advances, every 1151 line names an employee.
+#  29. (T005 Task 8) payroll runs from two sessions (lock order: employees -> run -> advances -> installments): (a) an approve holding the
+#      employees while attendance for that month arrives: the attendance waits, then is refused day/payroll_approved; (b) attendance and a
+#      postponement holding the employee while the approve arrives: the approve waits, then computes the absence and deducts nothing of the
+#      postponed installment; (c) two pays of one run at once: one voucher, the other already_paid; (d) two approves of one draft at once: one
+#      entry, the other DOCUMENT_NOT_DRAFT. Every case: one entry per approved run, 2121 = approved net - paid, 1151 per employee = the
+#      scheduled installments of his active advances, no deadlock.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -2171,3 +2177,65 @@ aj_two "$TO" "$(hr_comp_e 2025-06-01 10)" "$TO" "$(hr_comp_e 2025-03-01 5)"
 grep -q not_latest "$T/t2.err" || fail "28d: the second set says not_latest: $(cat "$T/t2.err")"
 [ "$("${P[@]}" -c "select count(*) from public.employee_components where company_id = '$TC' and employee_id = '$HR_EMP'")" = "1" ] || fail "28d: one component row"
 echo "ok - 28: HR from two sessions: the last day of a leave balance (one recorded, the other insufficient_balance, used once), one advance request twice (one advance and voucher, the second session replays), two advances of one employee at once (both paid, queued on the employee), two component sets at once (not_latest); one entry per voucher, 1151 per employee = his active advances"
+# ---------------------------------------------------------------- 29. (T005 Task 8) payroll runs from two sessions
+PR_CM=$("${P[@]}" -c "select date_trunc('month', now() at time zone 'Africa/Khartoum')::date")
+PR_PM=$("${P[@]}" -c "select (date_trunc('month', now() at time zone 'Africa/Khartoum') - interval '1 month')::date")
+# the fiscal year of the last month (a run in January reaches into the year before; the fixture company has the current year only)
+"${P[@]}" <<SQL >/dev/null || fail "29 fiscal year"
+do \$\$
+declare v_y int := extract(year from '$PR_PM'::date)::int; v_fy uuid;
+begin
+  if not exists (select 1 from public.fiscal_years where company_id = '$TC' and start_date <= '$PR_PM'::date and end_date >= '$PR_PM'::date) then
+    insert into public.fiscal_years (company_id, start_date, end_date) values ('$TC', make_date(v_y, 1, 1), make_date(v_y, 12, 31)) returning id into v_fy;
+    insert into public.fiscal_periods (company_id, fiscal_year_id, start_date, end_date)
+    select '$TC', v_fy, (make_date(v_y, 1, 1) + make_interval(months => g.n))::date, ((make_date(v_y, 1, 1) + make_interval(months => g.n + 1))::date - 1)
+      from generate_series(0, 11) as g(n);
+  end if;
+end \$\$;
+SQL
+"${P[@]}" -c "begin; $TCLAIMS select public.employee_salary_set('$TC', '$HR_EMP', jsonb_build_object('effective_from','2020-01-01','basic',300000)); commit;" >/dev/null || fail "29 salary"
+PR_ADV=$("${P[@]}" -c "begin; $TCLAIMS select (public.advance_create('$TC', jsonb_build_object('request_id',gen_random_uuid(),'employee_id','$HR_EMP','amount',1000,'installments',1,'start_month',to_char('$PR_CM'::date,'YYYY-MM'),'cash_account_id','$RC_BOX')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "29 advance"
+PR_INST=$("${P[@]}" -c "select id from public.advance_installments where advance_id = '$PR_ADV'")
+pr_run() { "${P[@]}" -c "begin; $TCLAIMS select (public.payroll_run_create('$TC', '$1'::date, null) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'; }
+pr_ties() {
+  [ "$("${P[@]}" -c "select count(*) from public.payroll_runs r where r.company_id = '$TC' and r.status in ('approved','paid')
+                       and (select count(*) from public.journal_entries e where e.company_id = r.company_id and e.source_type = 'payroll_run' and e.source_id = r.id) <> 1")" = "0" ] \
+    || fail "$1: one entry per approved run"
+  [ "$("${P[@]}" -c "select round(coalesce(sum(l.credit - l.debit), 0), 2) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'salaries_payable'")" \
+    = "$("${P[@]}" -c "select round(coalesce(sum(pl.net - pl.paid_amount), 0), 2) from public.payroll_lines pl join public.payroll_runs r on r.id = pl.run_id where pl.company_id = '$TC' and r.status in ('approved','paid')")" ] \
+    || fail "$1: 2121 = approved net - paid"
+  [ "$("${P[@]}" -c "select round(coalesce(sum(l.debit - l.credit), 0), 2) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'employee_advances' and l.party_id = '$HR_EMP'")" \
+    = "$("${P[@]}" -c "select round(coalesce(sum(i.amount), 0), 2) from public.advance_installments i join public.employee_advances a on a.id = i.advance_id where a.company_id = '$TC' and a.employee_id = '$HR_EMP' and a.status = 'active' and i.status = 'scheduled'")" ] \
+    || fail "$1: 1151 = the scheduled installments of the active advances"
+  hr_ties "$1"
+}
+# 29a. the approve holds the employees; attendance for that month waits, then is refused (the run is approved when it reads)
+PR_R1=$(pr_run "$PR_PM") || fail "29a run"
+aj_two "$TO" "public.payroll_run_approve('$TC', '$PR_R1')" "$TO" "public.attendance_record('$TC', jsonb_build_array(jsonb_build_object('employee_id','$HR_EMP','day',('$PR_PM'::date + 2)::text,'status','absent')))"
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "29a: the approve commits, the attendance is refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q payroll_approved "$T/t2.err" || fail "29a: the attendance says payroll_approved: $(cat "$T/t2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.attendance_days where company_id = '$TC' and employee_id = '$HR_EMP' and day = '$PR_PM'::date + 2")" = "0" ] || fail "29a: no attendance row"
+pr_ties "29a"
+# 29b. attendance and a postponement hold the employee; the approve waits, then computes the absence and deducts nothing postponed
+PR_R2=$(pr_run "$PR_CM") || fail "29b run"
+aj_two "$TO" "(public.attendance_record('$TC', jsonb_build_array(jsonb_build_object('employee_id','$HR_EMP','day','$PR_CM','status','absent')))::text || public.advance_installment_postpone('$TC', '$PR_INST', 'ظرف')::text)" \
+       "$TO" "public.payroll_run_approve('$TC', '$PR_R2')"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "29b: both commit (exit $r1/$r2): $(cat "$T"/t*.err)"
+[ "$("${P[@]}" -c "select absence || ':' || advances from public.payroll_lines where run_id = '$PR_R2' and employee_id = '$HR_EMP'")" = "10000.00:0.00" ] \
+  || fail "29b: the approve saw the absence and the postponement: $("${P[@]}" -c "select absence || ':' || advances from public.payroll_lines where run_id = '$PR_R2'")"
+[ "$("${P[@]}" -c "select status from public.advance_installments where id = '$PR_INST'")" = "postponed" ] || fail "29b: the installment is postponed, not deducted"
+pr_ties "29b"
+# 29c. two pays of one run at once: one voucher, the other already_paid
+aj_two "$TO" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', null)" "$TO" "public.payroll_run_pay('$TC', '$PR_R1', '$RC_BOX', null)"
+tr_one_wins already_paid "29c"
+[ "$("${P[@]}" -c "select count(*) from public.payroll_payments where run_id = '$PR_R1'")" = "1" ] || fail "29c: one payment"
+[ "$("${P[@]}" -c "select status from public.payroll_runs where id = '$PR_R1'")" = "paid" ] || fail "29c: the run is paid"
+pr_ties "29c"
+# 29d. two approves of one draft (a correction) at once: one entry, the other DOCUMENT_NOT_DRAFT
+PR_R3=$("${P[@]}" -c "begin; $TCLAIMS select (public.payroll_run_correct('$TC', '$PR_R2', 'تصحيح') ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "29d correction"
+"${P[@]}" -c "begin; $TCLAIMS select public.payroll_line_adjust('$TC', (select id from public.payroll_lines where run_id = '$PR_R3' and employee_id = '$HR_EMP'), jsonb_build_object('kind','bonus','amount',500,'reason','حافز')); commit;" >/dev/null || fail "29d adjust"
+aj_two "$TO" "public.payroll_run_approve('$TC', '$PR_R3')" "$TO" "public.payroll_run_approve('$TC', '$PR_R3')"
+tr_one_wins DOCUMENT_NOT_DRAFT "29d"
+[ "$("${P[@]}" -c "select count(*) from public.journal_entries where company_id = '$TC' and source_type = 'payroll_run' and source_id = '$PR_R3'")" = "1" ] || fail "29d: one entry"
+pr_ties "29d"
+echo "ok - 29: payroll from two sessions: approve vs attendance (the attendance waits, then payroll_approved), attendance + postpone vs approve (the approve waits and sees both), two pays (one voucher, already_paid), two approves (one entry, DOCUMENT_NOT_DRAFT); 2121 = net - paid, 1151 = scheduled installments, no deadlock"

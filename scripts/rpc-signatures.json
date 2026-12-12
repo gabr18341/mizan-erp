@@ -426,6 +426,48 @@
     "security_definer": true
   },
   {
+    "name": "payroll_line_adjust",
+    "args": "p_company_id uuid, p_line_id uuid, p_adjustment jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_approve",
+    "args": "p_company_id uuid, p_run_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_cancel",
+    "args": "p_company_id uuid, p_run_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_correct",
+    "args": "p_company_id uuid, p_run_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_create",
+    "args": "p_company_id uuid, p_month date, p_branch_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_pay",
+    "args": "p_company_id uuid, p_run_id uuid, p_cash_account_id uuid, p_employee_ids uuid[]",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "payroll_run_recalculate",
+    "args": "p_company_id uuid, p_run_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "pos_bootstrap",
     "args": "p_company_id uuid, p_terminal_id uuid",
     "returns": "jsonb",

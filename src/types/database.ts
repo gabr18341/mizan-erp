@@ -1608,6 +1608,428 @@ isOneToOne: false
             referencedColumns: ["company_id", "id"]
           },
         ]
+      },
+payroll_adjustments: {
+        Row: {
+          amount: number
+          company_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          kind: string
+          line_id: string
+          reason: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind: string
+          line_id: string
+          reason: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          amount?: number
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: string
+          line_id?: string
+          reason?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payroll_adjustments_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payroll_adjustments_company_id_line_id_fkey"
+            columns: ["company_id", "line_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_lines"
+            referencedColumns: ["company_id", "id"]
+          },
+        ]
+      },
+      payroll_lines: {
+        Row: {
+          absence: number
+          absent_days: number
+          adjustments: number
+          advances: number
+          allowances: number
+          basic: number
+          branch_id: string
+          company_id: string
+          components: NonNullable<Json>
+          created_at: string
+          created_by: string | null
+          days_served: number
+          deductions: number
+          employee_id: string
+          employer_contributions: number
+          id: string
+          late: number
+          late_minutes: number
+          net: number
+          overtime: number
+          overtime_hours: number
+          paid_amount: number
+          run_id: string
+          salary_basic: number
+          salary_currency: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          absence?: number
+          absent_days?: number
+          adjustments?: number
+          advances?: number
+          allowances?: number
+          basic?: number
+          branch_id: string
+          company_id: string
+          components?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          days_served?: number
+          deductions?: number
+          employee_id: string
+          employer_contributions?: number
+          id?: string
+          late?: number
+          late_minutes?: number
+          net?: number
+          overtime?: number
+          overtime_hours?: number
+          paid_amount?: number
+          run_id: string
+          salary_basic?: number
+          salary_currency?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          absence?: number
+          absent_days?: number
+          adjustments?: number
+          advances?: number
+          allowances?: number
+          basic?: number
+          branch_id?: string
+          company_id?: string
+          components?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          days_served?: number
+          deductions?: number
+          employee_id?: string
+          employer_contributions?: number
+          id?: string
+          late?: number
+          late_minutes?: number
+          net?: number
+          overtime?: number
+          overtime_hours?: number
+          paid_amount?: number
+          run_id?: string
+          salary_basic?: number
+          salary_currency?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payroll_lines_company_id_branch_id_fkey"
+            columns: ["company_id", "branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "payroll_lines_company_id_employee_id_fkey"
+            columns: ["company_id", "employee_id"]
+            isOneToOne: false
+            referencedRelation: "employees"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "payroll_lines_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payroll_lines_company_id_run_id_fkey"
+            columns: ["company_id", "run_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_runs"
+            referencedColumns: ["company_id", "id"]
+          },
+        ]
+      },
+      payroll_payment_lines: {
+        Row: {
+          amount: number
+          branch_id: string
+          company_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          line_id: string
+          payment_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          branch_id: string
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          line_id: string
+          payment_id: string
+        }
+        Update: {
+          amount?: number
+          branch_id?: string
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          line_id?: string
+          payment_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payroll_payment_lines_company_id_branch_id_fkey"
+            columns: ["company_id", "branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "payroll_payment_lines_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payroll_payment_lines_company_id_line_id_fkey"
+            columns: ["company_id", "line_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_lines"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "payroll_payment_lines_company_id_payment_id_fkey"
+            columns: ["company_id", "payment_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_payments"
+            referencedColumns: ["company_id", "id"]
+          },
+        ]
+      },
+      payroll_payments: {
+        Row: {
+          amount: number
+          branch_id: string
+          cancelled_at: string | null
+          cash_account_id: string
+          company_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          run_id: string
+          status: string
+          updated_at: string
+          updated_by: string | null
+          voucher_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          branch_id: string
+          cancelled_at?: string | null
+          cash_account_id: string
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          run_id: string
+          status?: string
+          updated_at?: string
+          updated_by?: string | null
+          voucher_id: string
+        }
+        Update: {
+          amount?: number
+          branch_id?: string
+          cancelled_at?: string | null
+          cash_account_id?: string
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          run_id?: string
+          status?: string
+          updated_at?: string
+          updated_by?: string | null
+          voucher_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payroll_payments_company_id_branch_id_fkey"
+            columns: ["company_id", "branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "payroll_payments_company_id_cash_account_id_fkey"
+            columns: ["company_id", "cash_account_id"]
+            isOneToOne: false
+            referencedRelation: "cash_accounts"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "payroll_payments_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payroll_payments_company_id_run_id_fkey"
+            columns: ["company_id", "run_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_runs"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "payroll_payments_company_id_voucher_id_fkey"
+            columns: ["company_id", "voucher_id"]
+            isOneToOne: true
+            referencedRelation: "vouchers"
+            referencedColumns: ["company_id", "id"]
+          },
+        ]
+      },
+      payroll_runs: {
+        Row: {
+          approved_at: string | null
+          approved_by: string | null
+          branch_id: string | null
+          cancel_reason: string | null
+          cancelled_at: string | null
+          cancelled_by: string | null
+          company_id: string
+          corrects_run_id: string | null
+          created_at: string
+          created_by: string | null
+          entry_id: string | null
+          exchange_rate: number | null
+          id: string
+          kind: string
+          month: string
+          number: string
+          reason: string | null
+          status: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          approved_at?: string | null
+          approved_by?: string | null
+          branch_id?: string | null
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          company_id: string
+          corrects_run_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          entry_id?: string | null
+          exchange_rate?: number | null
+          id?: string
+          kind?: string
+          month: string
+          number: string
+          reason?: string | null
+          status?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          approved_at?: string | null
+          approved_by?: string | null
+          branch_id?: string | null
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          company_id?: string
+          corrects_run_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          entry_id?: string | null
+          exchange_rate?: number | null
+          id?: string
+          kind?: string
+          month?: string
+          number?: string
+          reason?: string | null
+          status?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payroll_runs_company_id_branch_id_fkey"
+            columns: ["company_id", "branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "payroll_runs_company_id_corrects_run_id_fkey"
+            columns: ["company_id", "corrects_run_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_runs"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "payroll_runs_company_id_entry_id_fkey"
+            columns: ["company_id", "entry_id"]
+            isOneToOne: false
+            referencedRelation: "journal_entries"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "payroll_runs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
       },"plans": {
                   Row: {
                     "code": string,"created_at": string,"currency": string,"is_active": boolean,"max_branches": number,"max_terminals": number | null,"max_users": number | null,"name": string,"price_monthly": number
@@ -4417,6 +4839,39 @@ import_employees_apply: {
                            },
 pay_component_upsert: {
         Args: { p_company_id: string; p_component: Json }
+        Returns: Json
+      },
+payroll_line_adjust: {
+        Args: { p_adjustment: Json; p_company_id: string; p_line_id: string }
+        Returns: Json
+      },
+      payroll_run_approve: {
+        Args: { p_company_id: string; p_run_id: string }
+        Returns: Json
+      },
+      payroll_run_cancel: {
+        Args: { p_company_id: string; p_reason: string; p_run_id: string }
+        Returns: Json
+      },
+      payroll_run_correct: {
+        Args: { p_company_id: string; p_reason: string; p_run_id: string }
+        Returns: Json
+      },
+      payroll_run_create: {
+        Args: { p_branch_id?: string; p_company_id: string; p_month: string }
+        Returns: Json
+      },
+      payroll_run_pay: {
+        Args: {
+          p_cash_account_id: string
+          p_company_id: string
+          p_employee_ids?: string[]
+          p_run_id: string
+        }
+        Returns: Json
+      },
+      payroll_run_recalculate: {
+        Args: { p_company_id: string; p_run_id: string }
         Returns: Json
       },"pos_bootstrap":
 { Args: { "p_company_id": string,"p_terminal_id": string }; Returns: Json
