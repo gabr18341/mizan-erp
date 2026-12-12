@@ -98,7 +98,8 @@
 #  28. (T005 Task 7) HR: (a) the last day of a 1-day leave balance recorded from two sessions on two days: the balance row lock serialises
 #      them, one is recorded and the other refused leave/insufficient_balance (used exactly once); (b) one advance request id from two sessions:
 #      one advance and one voucher, the second session replays; (c) two advances of one employee at once: both paid (the employee row queues
-#      them). Every case: one entry per posted voucher, the employee's 1151 balance = his active advances, every 1151 line names an employee.
+#      them); (d) (fix round 1, m1) two component sets of one employee at once: the later start wins, the earlier is refused not_latest.
+#      Every case: one entry per posted voucher, the employee's 1151 balance = his active advances, every 1151 line names an employee.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -2161,4 +2162,12 @@ aj_two "$TO" "$(hr_adv_e $(uuid) 400)" "$TO" "$(hr_adv_e $(uuid) 600)"
 [ "$("${P[@]}" -c "select count(*) from public.employee_advances a where a.company_id = '$TC' and a.amount <> (select sum(i.amount) from public.advance_installments i where i.advance_id = a.id and i.status <> 'postponed')")" = "0" ] \
   || fail "28c: every schedule sums to its advance"
 hr_ties "28c"
-echo "ok - 28: HR from two sessions: the last day of a leave balance (one recorded, the other insufficient_balance, used once), one advance request twice (one advance and voucher, the second session replays), two advances of one employee at once (both paid, queued on the employee); one entry per voucher, 1151 per employee = his active advances"
+# 28d. (fix round 1, m1) two component sets of one employee at once, the later start first: the employee row (FOR NO KEY UPDATE) queues the
+# second, which then sees the later row and is refused not_latest (with FOR SHARE both passed the check and the rows overlapped)
+HR_PC=$("${P[@]}" -c "select id from public.pay_components where company_id = '$TC' and code = 'HOUSING'")
+hr_comp_e() { echo "public.employee_component_set('$TC', '$HR_EMP', jsonb_build_object('component_id','$HR_PC','rate',$2,'effective_from','$1'))"; }
+aj_two "$TO" "$(hr_comp_e 2025-06-01 10)" "$TO" "$(hr_comp_e 2025-03-01 5)"
+[ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "28d: the later start commits, the earlier one is refused (exit $r1/$r2): $(cat "$T"/t*.err)"
+grep -q not_latest "$T/t2.err" || fail "28d: the second set says not_latest: $(cat "$T/t2.err")"
+[ "$("${P[@]}" -c "select count(*) from public.employee_components where company_id = '$TC' and employee_id = '$HR_EMP'")" = "1" ] || fail "28d: one component row"
+echo "ok - 28: HR from two sessions: the last day of a leave balance (one recorded, the other insufficient_balance, used once), one advance request twice (one advance and voucher, the second session replays), two advances of one employee at once (both paid, queued on the employee), two component sets at once (not_latest); one entry per voucher, 1151 per employee = his active advances"

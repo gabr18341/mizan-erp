@@ -16,7 +16,13 @@
 --   public.journal_save_draft(uuid, jsonb)   latest earlier body: 20270120000002_pur_suppliers.sql (G)
 --   private.opening_rows(uuid, jsonb)        latest earlier body: 20270120000002_pur_suppliers.sql (G)
 --   public.onboarding_create_company(jsonb)  latest earlier body: 20270113000001_inv_negative_stock_default.sql (J)
+--   public.audit_log_list(uuid, jsonb)       latest earlier body: 20261218000005_acc_cost_confidentiality.sql (fix round 1, I3)
 -- Changed policy: import_jobs_select (latest: 20270120000002) - an employees import job is read with hr.employees.manage.
+-- Fix round 1 (review of 66cf260; this file was edited in place - it is not on production; a dev database that applied the earlier
+--   000007 must be rebuilt): I1 a planned (future) leave may be cleared or changed; I2 advances, installments and pay components are not
+--   read with hr.attendance.manage alone (the branch manager reads none); I3 audit_log_list hides the payroll and advance rows (above);
+--   m1 employee_component_set locks the employee FOR NO KEY UPDATE; m2 employee_component_set refuses after_end; m4 attendance_import
+--   checks the 3000-row cap before resolving codes.
 -- New role grant: ('branch_manager', 'hr.attendance.manage') (PRD 06 §7; plan gap 3), in BACKFILL T005-7 (re-runnable, no change twice).
 -- No new top-level error code: VALIDATION_FAILED details {field, code}, DUPLICATE, NOT_FOUND, BRANCH_OUT_OF_SCOPE, INSUFFICIENT_PERMISSION, IN_USE.
 -- Decisions:
@@ -404,11 +410,9 @@ create policy departments_select on public.departments for select to authenticat
          or (select private.has_permission(company_id, 'hr.attendance.manage')) or (select private.has_permission(company_id, 'hr.advances.manage'))
          or (select private.has_permission(company_id, 'hr.payroll.view')) or (select private.has_permission(company_id, 'hr.payroll.prepare'))
          or (select private.has_permission(company_id, 'hr.payroll.post')));
+-- fix round 1 (I2 / m3): pay components are pay policy - hr.employees.manage or hr.payroll.view only (not the branch manager's attendance right)
 create policy pay_components_select on public.pay_components for select to authenticated
-  using ((select private.has_permission(company_id, 'hr.view')) or (select private.has_permission(company_id, 'hr.employees.manage'))
-         or (select private.has_permission(company_id, 'hr.attendance.manage')) or (select private.has_permission(company_id, 'hr.advances.manage'))
-         or (select private.has_permission(company_id, 'hr.payroll.view')) or (select private.has_permission(company_id, 'hr.payroll.prepare'))
-         or (select private.has_permission(company_id, 'hr.payroll.post')));
+  using ((select private.has_permission(company_id, 'hr.employees.manage')) or (select private.has_permission(company_id, 'hr.payroll.view')));
 create policy leave_types_select on public.leave_types for select to authenticated
   using ((select private.has_permission(company_id, 'hr.view')) or (select private.has_permission(company_id, 'hr.employees.manage'))
          or (select private.has_permission(company_id, 'hr.attendance.manage')) or (select private.has_permission(company_id, 'hr.advances.manage'))
@@ -432,10 +436,10 @@ create policy attendance_days_select on public.attendance_days for select to aut
               or (select private.has_permission(company_id, 'hr.attendance.manage')) or (select private.has_permission(company_id, 'hr.advances.manage'))
               or (select private.has_permission(company_id, 'hr.payroll.view')) or (select private.has_permission(company_id, 'hr.payroll.prepare'))
               or (select private.has_permission(company_id, 'hr.payroll.post'))));
+-- fix round 1 (I2, PRD 06 §7): advances are read with hr.view, hr.advances.manage or a payroll right, never with the attendance right alone
 create policy employee_advances_select on public.employee_advances for select to authenticated
   using ((select private.can_access_branch(company_id, branch_id))
-         and ((select private.has_permission(company_id, 'hr.view')) or (select private.has_permission(company_id, 'hr.employees.manage'))
-              or (select private.has_permission(company_id, 'hr.attendance.manage')) or (select private.has_permission(company_id, 'hr.advances.manage'))
+         and ((select private.has_permission(company_id, 'hr.view')) or (select private.has_permission(company_id, 'hr.advances.manage'))
               or (select private.has_permission(company_id, 'hr.payroll.view')) or (select private.has_permission(company_id, 'hr.payroll.prepare'))
               or (select private.has_permission(company_id, 'hr.payroll.post'))));
 -- read with their parent row (the subquery runs under the parent's policy)
@@ -2319,7 +2323,8 @@ declare
 begin
   perform private.authorize(p_company_id, 'hr.employees.manage');
   perform private.authorize(p_company_id, 'hr.payroll.view');
-  select e.* into v_emp from public.employees e where e.company_id = p_company_id and e.id = p_employee_id for share of e;
+  -- fix round 1 (m1): FOR NO KEY UPDATE - two sets of one employee queue, so not_latest / the closing of the earlier row see each other
+  select e.* into v_emp from public.employees e where e.company_id = p_company_id and e.id = p_employee_id for no key update of e;
   if not found then
     raise exception using errcode = 'P0001', message = 'NOT_FOUND';
   end if;
@@ -2375,6 +2380,8 @@ begin
   end if;
   if v_from is not null and v_from < v_emp.hired_on then
     v_errors := v_errors || jsonb_build_object('field', 'effective_from', 'code', 'before_hire', 'hired_on', v_emp.hired_on);
+  elsif v_from is not null and v_emp.ended_on is not null and v_from > v_emp.ended_on then   -- fix round 1 (m2): as employee_salary_set
+    v_errors := v_errors || jsonb_build_object('field', 'effective_from', 'code', 'after_end', 'ended_on', v_emp.ended_on);
   end if;
   if v_from is not null and v_to is not null and v_to < v_from then
     v_errors := v_errors || jsonb_build_object('field', 'effective_to', 'code', 'before_start');
@@ -2564,8 +2571,13 @@ begin
       v_errors := v_errors || jsonb_build_object('row', (v_p ->> 'row')::int, 'field', 'day', 'code', 'before_hire', 'hired_on', v_em ->> 'hired_on');
     elsif v_em ->> 'ended_on' is not null and v_day > (v_em ->> 'ended_on')::date then
       v_errors := v_errors || jsonb_build_object('row', (v_p ->> 'row')::int, 'field', 'day', 'code', 'after_end', 'ended_on', v_em ->> 'ended_on');
-    elsif v_day > v_today + 366 or (v_day > v_today and (v_p ->> 'status') <> 'leave') then
-      -- an absence, lateness or overtime is recorded when it happened; a leave may be planned (up to a year ahead)
+    elsif v_day > v_today + 366
+          or (v_day > v_today and (v_p ->> 'status') <> 'leave'
+              -- fix round 1 (I1): a planned leave may be withdrawn: a plain present day clears a stored future leave (its day goes back)
+              and not ((v_p ->> 'status') = 'present' and (v_p ->> 'late_minutes')::int = 0 and (v_p ->> 'overtime_hours')::numeric = 0
+                       and exists (select 1 from public.attendance_days a where a.company_id = p_company_id
+                                     and a.employee_id = (v_p ->> 'employee_id')::uuid and a.day = v_day and a.status = 'leave'))) then
+      -- an absence, lateness or overtime is recorded when it happened; a leave may be planned (up to a year ahead), changed or withdrawn
       v_errors := v_errors || jsonb_build_object('row', (v_p ->> 'row')::int, 'field', 'day', 'code', 'future');
     elsif to_regclass('public.payroll_lines') is not null then
       -- F: the day's month is in a payroll that already holds the employee (T005 Task 8's tables; dynamic until they exist)
@@ -2707,6 +2719,11 @@ begin
   if jsonb_typeof(v_rows) is distinct from 'array' or jsonb_array_length(v_rows) = 0 then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
       detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'invalid')))::text;
+  end if;
+  -- fix round 1 (m4): attendance_record's cap, checked before any row is resolved
+  if jsonb_array_length(v_rows) > 3000 then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'rows', 'code', 'too_many_rows', 'max', 3000)))::text;
   end if;
   perform private.hit('c:' || p_company_id::text || ':attendance_import', 30, 3600);
 
@@ -3456,6 +3473,102 @@ begin
 end $$;
 revoke execute on function public.import_employees_apply(uuid, jsonb) from public, anon;
 grant execute on function public.import_employees_apply(uuid, jsonb) to authenticated;
+
+-- ================================================================ audit_log_list (latest earlier body: 20261218000005_acc_cost_confidentiality.sql; fix round 1 I3)
+-- Unchanged except the marked T5-7 lines: the audit rows of employee_salary / employee_components need hr.payroll.view, those of
+-- employee_advances / advance_installments need hr.advances.manage or hr.payroll.view (same signature, definer, search_path, grants).
+create or replace function public.audit_log_list(p_company_id uuid, p_filters jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_f jsonb := coalesce(p_filters, '{}'::jsonb);
+  v_limit int := 50;
+  v_table text; v_action text;
+  v_record uuid; v_user uuid;
+  v_from timestamptz; v_to timestamptz;
+  v_cur_at timestamptz; v_cur_id bigint;
+  v_field text := 'filters';
+  v_rows jsonb; v_count int; v_next jsonb;
+  v_cost boolean;   -- CC
+  v_pay boolean;    -- T5-7 (fix round 1, I3)
+  v_adv boolean;    -- T5-7 (fix round 1, I3)
+begin
+  perform private.authorize(p_company_id, 'audit.view', null, false);
+  v_cost := private.has_permission(p_company_id, 'inventory.cost.view');
+  v_pay := private.has_permission(p_company_id, 'hr.payroll.view');                            -- T5-7
+  v_adv := v_pay or private.has_permission(p_company_id, 'hr.advances.manage');                -- T5-7
+
+  begin
+    if jsonb_typeof(v_f) <> 'object' then raise exception 'x'; end if;
+    v_field := 'limit';
+    if v_f ? 'limit' then
+      if jsonb_typeof(v_f -> 'limit') <> 'number' or (v_f ->> 'limit')::numeric <> trunc((v_f ->> 'limit')::numeric)
+         or (v_f ->> 'limit')::numeric < 1 or (v_f ->> 'limit')::numeric > 200 then
+        raise exception 'x';
+      end if;
+      v_limit := (v_f ->> 'limit')::int;
+    end if;
+    v_field := 'table_name';  v_table  := nullif(v_f ->> 'table_name', '');
+    v_field := 'action';      v_action := nullif(v_f ->> 'action', '');
+    v_field := 'record_id';   v_record := nullif(v_f ->> 'record_id', '')::uuid;
+    v_field := 'user_id';     v_user   := nullif(v_f ->> 'user_id', '')::uuid;
+    v_field := 'from';        v_from   := nullif(v_f ->> 'from', '')::timestamptz;
+    v_field := 'to';          v_to     := nullif(v_f ->> 'to', '')::timestamptz;
+    v_field := 'cursor';
+    if v_f ? 'cursor' and jsonb_typeof(v_f -> 'cursor') <> 'null' then
+      v_cur_at := (v_f -> 'cursor' ->> 'occurred_at')::timestamptz;
+      v_cur_id := (v_f -> 'cursor' ->> 'id')::bigint;
+      if v_cur_at is null or v_cur_id is null then raise exception 'x'; end if;
+    end if;
+  exception when others then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+      detail = jsonb_build_object('errors', jsonb_build_array(
+        jsonb_build_object('field', v_field, 'code', 'invalid')))::text;
+  end;
+
+  select coalesce(jsonb_agg(to_jsonb(t) order by t.occurred_at desc, t.id desc), '[]'::jsonb), count(*)
+    into v_rows, v_count
+    from (select l.* from audit.log l
+           where l.company_id = p_company_id
+             and (v_table is null or l.table_name = v_table)
+             and (v_record is null or l.record_id = v_record)
+             and (v_user is null or l.user_id = v_user)
+             and (v_action is null or l.action = v_action)
+             and (v_from is null or l.occurred_at >= v_from)
+             and (v_to is null or l.occurred_at <= v_to)
+             and (v_cur_at is null or (l.occurred_at, l.id) < (v_cur_at, v_cur_id))
+             -- CC (R20 rule 6): a caller without inventory.cost.view gets no row that carries a line of a restricted entry: the rows
+             -- of journal_lines (debit / credit) of a restricted entry, and the rows of journal_entries of a restricted entry
+             -- (its post event carries the total) or whose old / new draft lines name a cost-sensitive account (a draft edited
+             -- later keeps its earlier images hidden). Rows of every other table, and of unrestricted entries, are listed.
+             and (v_cost
+                  or l.table_name not in ('journal_entries', 'journal_lines')
+                  or not (case when l.table_name = 'journal_lines'
+                               then private.entry_cost_restricted(l.company_id, (coalesce(l.new_data, l.old_data) ->> 'entry_id')::uuid, null)
+                               else private.entry_cost_restricted(l.company_id, l.record_id, l.new_data -> 'draft_lines')
+                                    or private.entry_cost_restricted(l.company_id, null, l.old_data -> 'draft_lines') end))
+             -- CC (R21): while the company's opening data holds a restricted entry, the opening import batches (their result carries the
+             -- 3214 balance) and the opening_apply events (opening_balance, difference) are not listed to a caller without the permission
+             -- (the opening test is evaluated inside this statement, in its snapshot, once: an uncorrelated sub-select)
+             and ((select not private.opening_cost_restricted(p_company_id))
+                  or (l.table_name <> 'opening_import_batches' and l.action <> 'opening_apply'))
+             -- T5-7 (fix round 1, I3; q9): salaries and pay components (their row images carry the amounts) only with hr.payroll.view;
+             -- advances and their installments (amounts, schedules, postponements) with hr.advances.manage or hr.payroll.view
+             and (v_pay or l.table_name not in ('employee_salary', 'employee_components'))
+             and (v_adv or l.table_name not in ('employee_advances', 'advance_installments'))
+           order by l.occurred_at desc, l.id desc
+           limit v_limit + 1) t;
+
+  if v_count > v_limit then
+    v_rows := v_rows - v_limit;                    -- drop the probe row
+    v_next := jsonb_build_object('occurred_at', v_rows -> (v_limit - 1) ->> 'occurred_at',
+                                 'id', (v_rows -> (v_limit - 1) ->> 'id')::bigint);
+  end if;
+  return jsonb_build_object('items', v_rows, 'next_cursor', v_next);
+end $$;
+revoke execute on function public.audit_log_list(uuid, jsonb) from public, anon;
+grant execute on function public.audit_log_list(uuid, jsonb) to authenticated;
 
 -- ================================================================ backfill (J): the role grant and the HR setup of every existing company
 -- Runs without a request: auth.uid() is null (created_by null). Inserts only what is absent (by company / code); never updates (O3). A second run

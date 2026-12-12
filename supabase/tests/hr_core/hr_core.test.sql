@@ -11,6 +11,7 @@
 --   hrc_08 the employee import (validate / apply / replay / rights)
 --   hrc_09 the role grant and the HR setup exist once (the backfill's re-run without change is CI db-upgrade's check)
 --   hrc_10 salary and components: USD salary, a new start closes the earlier component row, pay_component_upsert's account rules
+--   hrc_11 (fix round 1, I3) audit_log_list hides salary / component rows without hr.payroll.view and advance rows without an advance right
 -- Helpers are local (not test_-prefixed) so this bundle stays small.
 
 -- {code, detail} of the exception a statement raises (null when none)
@@ -204,7 +205,15 @@ begin
   return next is(e ->> 'code', 'BRANCH_OUT_OF_SCOPE', '... also mixed with his own (nothing written)');
   return next is((select count(*)::int from public.attendance_days where company_id = c and day = '2025-03-03'), 0, '... no row of that batch');
 
+  perform tests.as_user(tests.hrc_k(r, 'hr'));
+  perform public.advance_create(c, jsonb_build_object('request_id', gen_random_uuid(), 'employee_id', r ->> 'e1', 'amount', 1000, 'installments', 2,
+    'start_month', to_char((r ->> 'today')::date + 31, 'YYYY-MM'), 'cash_account_id', r ->> 'box'));
+  return next is((select count(*)::int from public.employee_advances where company_id = c) || ':' || (select count(*)::int from public.advance_installments where company_id = c)
+                 || ':' || (select count(*)::int from public.pay_components where company_id = c), '1:2:5', 'the hr role reads the advance, its installments, the components');
   perform tests.as_user(tests.hrc_k(r, 'mgr'));
+  return next is((select count(*)::int from public.employee_advances), 0, 'fix round 1 (I2): the branch manager reads 0 advances');
+  return next is((select count(*)::int from public.advance_installments), 0, '... 0 installments');
+  return next is((select count(*)::int from public.pay_components), 0, '... and 0 pay components (m3)');
   return next is((select count(*)::int from public.employee_salary), 0, 'the branch manager reads 0 employee_salary rows (q9)');
   return next is((select count(*)::int from public.employee_components), 0, '... and 0 employee_components rows');
   return next is((select string_agg(full_name, ',') from public.employees), 'أحمد علي', '... he reads the employees of his branch only');
@@ -314,6 +323,10 @@ begin
          jsonb_build_object('employee_id', r ->> 'e2', 'day', '2025-04-11', 'status', 'absent'))));
   return next is(e ->> 'code', 'BRANCH_OUT_OF_SCOPE', 'the import is branch-scoped too');
   return next ok(current_setting('mizan.attendance_source', true) is distinct from 'import', 'the import mark does not outlive the call');
+  e := tests.hrc_as(r, 'hr', format($q$select public.attendance_import(%L, %L::jsonb)$q$, c,
+         (select jsonb_agg(jsonb_build_object('employee_code', 'X' || g, 'day', '2025-04-11', 'status', 'absent')) from generate_series(1, 3001) g)));
+  return next is((e -> 'detail' -> 'errors' -> 0 ->> 'code') || ':' || (e -> 'detail' -> 'errors' -> 0 ->> 'max'), 'too_many_rows:3000',
+                 'fix round 1 (m4): an import over 3000 rows is refused before any code is resolved');
   return next is((select count(*)::int from audit.log where company_id = c and action = 'attendance_import'), 1, 'the import is audited');
   return query select * from tests.hrc_ties(c, 'hrc_03: ');
 end $$;
@@ -360,6 +373,25 @@ begin
   v := tests.hrc_att(r, 'mgr', jsonb_build_array(jsonb_build_object('employee_id', e1, 'day', ((r ->> 'today')::date + 20)::text, 'status', 'leave',
                                                                     'leave_type_id', r ->> 'annual')));
   return next is((v ->> 'created')::int, 1, 'a leave may be planned ahead');
+  -- fix round 1 (I1): a planned leave is withdrawn (its day goes back) or changed to another type (the day moves)
+  v := tests.hrc_att(r, 'mgr', jsonb_build_array(jsonb_build_object('employee_id', e1, 'day', ((r ->> 'today')::date + 20)::text, 'status', 'present')));
+  return next is(v -> 'results' -> 0 ->> 'action', 'cleared', 'a planned leave is withdrawn with a plain present day');
+  return next is((select count(*)::int from public.attendance_days where company_id = c and day = (r ->> 'today')::date + 20), 0, '... its row is gone');
+  return next is((select used from public.leave_balances where company_id = c and leave_type_id = tests.hrc_k(r, 'annual')
+                   and year = extract(year from (r ->> 'today')::date + 20)::int), 0.0, '... and its day is given back');
+  v := tests.hrc_att(r, 'mgr', jsonb_build_array(jsonb_build_object('employee_id', e1, 'day', ((r ->> 'today')::date + 21)::text, 'status', 'leave',
+                                                                    'leave_type_id', r ->> 'annual')));
+  v := tests.hrc_att(r, 'mgr', jsonb_build_array(jsonb_build_object('employee_id', e1, 'day', ((r ->> 'today')::date + 21)::text, 'status', 'leave',
+                                                                    'leave_type_id', lt)));
+  return next is((select string_agg(t.code || ':' || b.used, ',' order by t.code collate "C") from public.leave_balances b join public.leave_types t on t.id = b.leave_type_id
+                   where b.company_id = c and b.year = extract(year from (r ->> 'today')::date + 21)::int),
+                 'ANNUAL:0.0,SHORT:1.0', 'a planned leave changed to another type moves its day between the balances');
+  e := tests.hrc_as(r, 'mgr', format($q$select public.attendance_record(%L, %L::jsonb)$q$, c, jsonb_build_array(
+         jsonb_build_object('employee_id', e1, 'day', ((r ->> 'today')::date + 21)::text, 'status', 'absent'))));
+  return next is(e -> 'detail' -> 'errors' -> 0 ->> 'code', 'future', '... but a planned leave cannot become a future absence');
+  e := tests.hrc_as(r, 'mgr', format($q$select public.attendance_record(%L, %L::jsonb)$q$, c, jsonb_build_array(
+         jsonb_build_object('employee_id', e1, 'day', ((r ->> 'today')::date + 22)::text, 'status', 'present'))));
+  return next is(e -> 'detail' -> 'errors' -> 0 ->> 'code', 'future', '... and a future day without a stored leave is still refused');
   -- an inactive leave type
   update public.leave_types set is_active = false where id = lt;
   e := tests.hrc_as(r, 'mgr', format($q$select public.attendance_record(%L, %L::jsonb)$q$, c, jsonb_build_array(
@@ -656,6 +688,12 @@ begin
   e := tests.hrc_as(r, 'hr', format($q$select public.employee_component_set(%L, %L, %L::jsonb)$q$, c, r ->> 'e1',
          jsonb_build_object('component_id', hous, 'rate', 5, 'effective_from', '2024-06-01')));
   return next is(e -> 'detail' -> 'errors' -> 0 ->> 'code', 'not_latest', 'a start before a later row is refused');
+  perform tests.as_user(tests.hrc_k(r, 'hr'));
+  perform public.employee_upsert(c, jsonb_build_object('id', r ->> 'e2', 'ended_on', '2025-06-30'));
+  perform tests.as_postgres();
+  e := tests.hrc_as(r, 'hr', format($q$select public.employee_component_set(%L, %L, %L::jsonb)$q$, c, r ->> 'e2',
+         jsonb_build_object('component_id', hous, 'effective_from', '2025-07-01')));
+  return next is(e -> 'detail' -> 'errors' -> 0 ->> 'code', 'after_end', 'fix round 1 (m2): a component starting after the end of service is refused');
   e := tests.hrc_as(r, 'hr', format($q$select public.employee_salary_set(%L, %L, %L::jsonb)$q$, c, r ->> 'e1',
          jsonb_build_object('effective_from', '2019-01-01', 'basic', 1)));
   return next is(e -> 'detail' -> 'errors' -> 0 ->> 'code', 'before_hire', 'a salary before the hire date is refused');
@@ -693,4 +731,42 @@ begin
   e := tests.hrc_as(r, 'mgr', format($q$select public.pay_component_upsert(%L, %L::jsonb)$q$, c, jsonb_build_object('id', v ->> 'id', 'rate', 1)));
   return next is(e ->> 'code', 'INSUFFICIENT_PERMISSION', 'the branch manager cannot change a component');
   return query select * from tests.hrc_ties(c, 'hrc_10: ');
+end $$;
+
+-- ------------------------------------------------------------------ hrc_11 (fix round 1, I3) the audit log keeps pay private
+create or replace function tests.test_hrc_11_audit_privacy()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.hrc_new('hrc11@x.test');
+  c uuid := tests.hrc_k(r, 'company');
+  v jsonb;
+begin
+  perform tests.as_user(tests.hrc_k(r, 'hr'));
+  perform public.employee_salary_set(c, tests.hrc_k(r, 'e1'), jsonb_build_object('effective_from', '2020-01-01', 'basic', 300000));
+  perform public.employee_component_set(c, tests.hrc_k(r, 'e1'), jsonb_build_object(
+    'component_id', (select id from public.pay_components where company_id = c and code = 'HOUSING'), 'rate', 10, 'effective_from', '2020-01-01'));
+  perform public.advance_create(c, jsonb_build_object('request_id', gen_random_uuid(), 'employee_id', r ->> 'e1', 'amount', 1000, 'installments', 2,
+    'start_month', to_char((r ->> 'today')::date + 31, 'YYYY-MM'), 'cash_account_id', r ->> 'box'));
+  perform tests.as_user(tests.hrc_k(r, 'acc'));
+  v := public.audit_log_list(c, jsonb_build_object('limit', 200));
+  return next is((select count(distinct x ->> 'table_name')::int from jsonb_array_elements(v -> 'items') x
+                   where x ->> 'table_name' in ('employee_salary', 'employee_components', 'employee_advances', 'advance_installments')), 4,
+                 'the accountant (audit.view and hr.payroll.view) sees the salary, component and advance rows');
+  -- the owner removes hr.payroll.view from the accountant but keeps audit.view
+  perform tests.as_postgres();
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (c, 'accountant', 'hr.payroll.view', false);
+  perform tests.as_user(tests.hrc_k(r, 'acc'));
+  v := public.audit_log_list(c, jsonb_build_object('limit', 200));
+  return next is((select count(*)::int from jsonb_array_elements(v -> 'items') x
+                   where x ->> 'table_name' in ('employee_salary', 'employee_components', 'employee_advances', 'advance_installments')), 0,
+                 'without hr.payroll.view: no salary, component, advance or installment row in the audit log');
+  v := public.audit_log_list(c, jsonb_build_object('table_name', 'employee_salary'));
+  return next is(jsonb_array_length(v -> 'items'), 0, '... not even when asked for by table');
+  return next ok(exists (select 1 from jsonb_array_elements(v -> 'items') x) or (select count(*) from jsonb_array_elements(
+                   (public.audit_log_list(c, jsonb_build_object('table_name', 'employees'))) -> 'items')) > 0,
+                 '... the employee rows themselves stay listed');
+  perform tests.as_user(tests.hrc_k(r, 'user'));
+  v := public.audit_log_list(c, jsonb_build_object('table_name', 'employee_salary'));
+  return next is(jsonb_array_length(v -> 'items'), 1, 'the owner still sees the salary row');
+  perform tests.as_postgres();
 end $$;
