@@ -6,10 +6,15 @@
 --   pret_04 Review Focus 3, O37: an untracked item, negative stock refused => INSUFFICIENT_STOCK; allowed => posts with NEGATIVE_STOCK
 --   pret_05 above what was received => qty/exceeds_invoiced; cumulative amounts add up to the line; tax; dates; PERIOD_CLOSED; the invoice cancel
 --           refuses an invoice with returns (IN_USE has_returns)
---   pret_06 a return after the invoice was paid: the supplier owes us (debit balance), statement = ledger; a supplier receipt takes it back
+--   pret_06 a return after the invoice was paid: the supplier owes us (debit balance), statement = ledger; a supplier receipt takes it back;
+--           (review I1) not a settlement source yet: a supplier payment voucher allocating to it is refused
 --   pret_07 a supplier credit note (price_credit): the part of the goods still held lowers the inventory, the rest goes to 5111; without an
 --           invoice all to 5111; never above the invoice
 --   pret_08 Review Focus 2: replay (same request => replayed, nothing written; another user => DUPLICATE; another payload => request_id/conflict)
+--   pret_09 (review I2) credit notes netted into later goods returns: credit then full return accepted with exact totals; return then credit
+--           still capped; partial returns around a credit (two lines, one taxed) add up to the invoice to the cent
+--   pret_10 (review) credit-note edge cases: zero stock, negative stock, a credit above the item's stock value (capped at it), a USD invoice,
+--           rounding across several items
 -- Every scenario ends with tests.prt_ties: balance = sum(moves); inventory ledger = stock value (tests.stk_ties); one purchase_return entry per
 -- return, balanced; the supplier sub-ledger = the ap control account.
 -- Helpers: purchases_orders/orders.test.sql (tests.po_new: sinv_new + suppliers `s1` SDG, `s2` USD), sales/invoices.test.sql (tests.sinv_*),
@@ -356,10 +361,19 @@ begin
   return next is(s -> 'rows' -> -1 ->> 'source_type', 'purchase_return', '... its last row is the return');
   return next is((select (balance_due, paid_amount) from public.purchase_invoices where id = (p ->> 'id')::uuid), (100::numeric, 0::numeric),
                  'the invoice is unchanged (balance_due frozen; the return is its own credit)');
-  return next is((select (party_id, currency, total, is_open) from private.settlement_purchase_returns where id = (x ->> 'id')::uuid),
-                 (s1, 'SDG'::text, 40::numeric, true), 'the return is an allocatable credit source of the supplier');
-  return next is((select (relation::text, party_type) from private.settlement_sources where document_type = 'purchase_return'),
-                 ('private.settlement_purchase_returns'::text, 'supplier'::text), '... registered in private.settlement_sources');
+  -- review I1: not an allocatable source before Task 6 (which registers it with the direction rule)
+  return next is((select count(*)::int from private.settlement_sources where document_type = 'purchase_return'), 0,
+                 'a purchase return is not registered in private.settlement_sources (Task 6 does it with the direction rule)');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  return next is(tests.inv_err(format($q$select public.voucher_save_draft(%L, %L::jsonb)$q$, c,
+                   jsonb_build_object('type', 'payment', 'cash_account_id', r ->> 'box', 'party_type', 'supplier', 'party_id', s1, 'amount', 40,
+                                      'allocations', jsonb_build_array(jsonb_build_object('document_type', 'purchase_return', 'document_id', x ->> 'id', 'amount', 40)))))
+                   -> 'detail' -> 'errors',
+                 '[{"field":"allocations","code":"unknown_document_type","line":1}]'::jsonb,
+                 'a supplier PAYMENT voucher allocating to a purchase_return is refused (a payment never settles a credit)');
+  perform tests.as_postgres();
+  return next is((select count(*)::int from public.voucher_allocations where company_id = c and document_type = 'purchase_return'), 0,
+                 '... and no allocation names it');
   -- the supplier pays it back: a receipt with party supplier
   perform tests.as_user(tests.tr_k(r, 'user'));
   v_v := (public.voucher_save_draft(c, jsonb_build_object('type', 'receipt', 'cash_account_id', r ->> 'box', 'party_type', 'supplier',
@@ -426,4 +440,133 @@ begin
   e := tests.prt_err(r, 'user', jsonb_set(v_pl, '{lines,0,qty}', '2'), q);
   return next is(e -> 'detail' -> 'errors', '[{"field":"request_id","code":"conflict"}]'::jsonb, 'another payload with the same request id: request_id/conflict');
   return query select * from tests.prt_ties(c, 'pret_08: ');
+end $$;
+
+-- ------------------------------------------------------------------ pret_09 (review I2) credit notes netted into later goods returns
+create or replace function tests.test_pret_09_credit_then_return()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.po_new('pret09@x.test'); c uuid := tests.tr_k(r, 'company'); s1 uuid := tests.tr_k(r, 's1');
+  n uuid; m uuid; k uuid; v_tax uuid; p jsonb; x jsonb; e jsonb; l1 text; l2 text; v_ret numeric := 0;
+begin
+  n := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'NR9', false);
+  m := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'MR9', false);
+  k := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'KR9', false);
+  -- (a) 10 x 100, a credit of 100, then all 10 back: 900, the invoice is exactly covered
+  p := tests.prt_inv(r, 's1', jsonb_build_array(tests.prt_il(n, 10, 100)));
+  perform tests.prt_post(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', p ->> 'id', 'amount', 100));
+  x := tests.prt_post(r, 'user', jsonb_build_object('invoice_id', p ->> 'id', 'lines', jsonb_build_array(
+         jsonb_build_object('original_line_id', p -> 'lines' -> 0 ->> 'line_id', 'qty', 10))));
+  perform tests.as_postgres();
+  return next is((x ->> 'total', x -> 'lines' -> 0 ->> 'net', x ->> 'subtotal'), ('900.00'::text, '900.00'::text, '900.00'::text),
+                 'credit 100 then a full return of 10 x 100: accepted, total 900 (the credit is netted in)');
+  return next is((select sum(total) from public.purchase_returns where original_invoice_id = (p ->> 'id')::uuid),
+                 (select total from public.purchase_invoices where id = (p ->> 'id')::uuid), 'returns + credits = the invoice total exactly');
+  return next is(tests.prt_entry(c, 'purchase_return', (x ->> 'id')::uuid), '2111:900.00:0.00,1141:0.00:900.00',
+                 'Dr suppliers 900 / Cr inventory 900 (the 10 left at the credited average 90): no cogs difference');
+  return next is((tests.stk_qty(c, n), (select stock_value_base from public.item_costs where item_id = n)), (0::numeric, 0::numeric), 'N is empty, worth 0');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  return next is((public.supplier_statement(c, s1) ->> 'closing_balance')::numeric, 0::numeric, 'the supplier owes and is owed nothing on it');
+  -- (b) a return then a credit: the credit is still capped by what is left
+  p := tests.prt_inv(r, 's1', jsonb_build_array(tests.prt_il(m, 10, 100)));
+  perform tests.prt_post(r, 'user', jsonb_build_object('invoice_id', p ->> 'id', 'lines', jsonb_build_array(
+            jsonb_build_object('original_line_id', p -> 'lines' -> 0 ->> 'line_id', 'qty', 4))));
+  e := tests.prt_err(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', p ->> 'id', 'amount', 600.01));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"total","code":"exceeds_invoice","max":600.00}]'::jsonb,
+                 'return 4 of 10 x 100, then a credit of 600.01: total/exceeds_invoice {max 600}');
+  perform tests.prt_post(r, 'user', jsonb_build_object('invoice_id', p ->> 'id', 'lines', jsonb_build_array(
+            jsonb_build_object('original_line_id', p -> 'lines' -> 0 ->> 'line_id', 'qty', 6))));
+  e := tests.prt_err(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', p ->> 'id', 'amount', 0.01));
+  return next is(e -> 'detail' -> 'errors', '[{"field":"total","code":"exceeds_invoice","max":0.00}]'::jsonb, 'all returned: no credit left (max 0)');
+  -- (c) two lines (one taxed 10%), returns before and after an odd credit: they add up to the invoice to the cent
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  v_tax := (public.tax_upsert(c, '{"name_ar":"ضريبة 10","rate":10}'::jsonb) ->> 'id')::uuid;
+  p := tests.prt_inv(r, 's1', jsonb_build_array(tests.prt_il(k, 7, 3.33), tests.prt_il(n, 3, 100, jsonb_build_object('tax_id', v_tax))));
+  l1 := p -> 'lines' -> 0 ->> 'line_id';
+  l2 := p -> 'lines' -> 1 ->> 'line_id';
+  x := tests.prt_post(r, 'user', jsonb_build_object('invoice_id', p ->> 'id', 'lines', jsonb_build_array(jsonb_build_object('original_line_id', l1, 'qty', 2))));
+  return next is(x ->> 'total', '6.66', 'before any credit: 2 of 7 x 3.33 = 6.66');
+  perform tests.prt_post(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', p ->> 'id', 'amount', 10.01));
+  x := tests.prt_post(r, 'user', jsonb_build_object('invoice_id', p ->> 'id', 'lines', jsonb_build_array(jsonb_build_object('original_line_id', l1, 'qty', 3))));
+  v_ret := v_ret + (x ->> 'total')::numeric;
+  x := tests.prt_post(r, 'user', jsonb_build_object('invoice_id', p ->> 'id', 'lines', jsonb_build_array(jsonb_build_object('original_line_id', l2, 'qty', 2))));
+  v_ret := v_ret + (x ->> 'total')::numeric;
+  return next is(x ->> 'tax_total', '20.00', 'a credit without tax leaves the tax of a return whole (2 x 10)');
+  x := tests.prt_post(r, 'user', jsonb_build_object('invoice_id', p ->> 'id', 'lines', jsonb_build_array(
+         jsonb_build_object('original_line_id', l1, 'qty', 2), jsonb_build_object('original_line_id', l2, 'qty', 1))));
+  v_ret := v_ret + (x ->> 'total')::numeric;
+  perform tests.as_postgres();
+  return next is(v_ret + 6.66 + 10.01, (select total from public.purchase_invoices where id = (p ->> 'id')::uuid),
+                 'the partial returns after the credit + the credit + the first return = the invoice total (353.31) to the cent');
+  return next ok(v_ret < 353.31 - 6.66, '... the returns after the credit took less than the original price (the credit is netted in)');
+  return next is((select sum(tax_total) from public.purchase_returns where original_invoice_id = (p ->> 'id')::uuid),
+                 (select tax_total from public.purchase_invoices where id = (p ->> 'id')::uuid), 'all the input tax of the invoice is reversed, once');
+  return next is((select count(*)::int from public.purchase_return_lines l join public.purchase_returns x on x.id = l.return_id
+                   where x.original_invoice_id = (p ->> 'id')::uuid and (l.net < 0 or l.tax_amount < 0 or l.gross < 0 or l.line_total <> l.net + l.tax_amount)), 0,
+                 'no line goes negative and every line is net + tax');
+  e := tests.prt_err(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', p ->> 'id', 'amount', 0.01));
+  return next is(e -> 'detail' -> 'errors' -> 0 ->> 'max', '0.00', 'the invoice is fully covered');
+  return query select * from tests.prt_ties(c, 'pret_09: ');
+end $$;
+
+-- ------------------------------------------------------------------ pret_10 (review) credit-note edge cases
+create or replace function tests.test_pret_10_credit_note_edges()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.po_new('pret10@x.test'); c uuid := tests.tr_k(r, 'company'); ci uuid := tests.tr_k(r, 'ci');
+  z uuid; g uuid; h uuid; i1 uuid; i2 uuid; i3 uuid; p jsonb; x jsonb; v_s uuid;
+begin
+  z := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'ZR10', false);
+  g := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'GR10', false);
+  h := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'HR10', false);
+  i1 := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'I1R10', false);
+  i2 := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'I2R10', false);
+  i3 := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'I3R10', false);
+  -- zero stock: all 10 sold, a credit of 100 all to cost of sales
+  p := tests.prt_inv(r, 's1', jsonb_build_array(tests.prt_il(z, 10, 100)));
+  v_s := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(z, 10, 150)), jsonb_build_array(tests.sinv_p('cash', 1500))));
+  perform tests.sinv_post(r, 'user', v_s);
+  x := tests.prt_post(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', p ->> 'id', 'amount', 100));
+  perform tests.as_postgres();
+  return next is((tests.prt_entry(c, 'purchase_return', (x ->> 'id')::uuid), (select stock_value_base from public.item_costs where item_id = z)),
+                 ('2111:100.00:0.00,5111:0.00:100.00'::text, 0::numeric), 'zero stock: the credit goes to cost of sales, the item stays worth 0');
+  -- negative stock: 12 of 10 sold, nothing is held
+  perform tests.stk_neg_off(c, 'true');
+  p := tests.prt_inv(r, 's1', jsonb_build_array(tests.prt_il(g, 10, 100)));
+  v_s := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(g, 12, 150)), jsonb_build_array(tests.sinv_p('cash', 1800))));
+  perform tests.sinv_post(r, 'user', v_s);
+  perform tests.stk_neg_off(c, 'false');
+  x := tests.prt_post(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', p ->> 'id', 'amount', 50));
+  perform tests.as_postgres();
+  return next is((tests.stk_qty(c, g), x ->> 'inventory_amount', x ->> 'cogs_amount'), (-2::numeric, '0.00'::text, '50.00'::text),
+                 'negative stock (-2): nothing held, the whole credit to cost of sales');
+  -- above the stock value: 10 at 100 by the invoice + 10 at 1 by another, 15 sold => 5 left worth 252.50; a credit of 1,000 on the invoice
+  -- would put 500 (half of the 10 kept) on the stock: capped at its value 252.50, the rest to cost of sales
+  p := tests.prt_inv(r, 's1', jsonb_build_array(tests.prt_il(h, 10, 100)));
+  perform tests.prt_inv(r, 's1', jsonb_build_array(tests.prt_il(h, 10, 1)));
+  v_s := tests.sinv_draft(r, 'user', tests.sinv_pl(r, jsonb_build_array(tests.sinv_l(h, 15, 150)), jsonb_build_array(tests.sinv_p('cash', 2250))));
+  perform tests.sinv_post(r, 'user', v_s);
+  x := tests.prt_post(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', p ->> 'id', 'amount', 1000));
+  perform tests.as_postgres();
+  return next is((x ->> 'inventory_amount', x ->> 'cogs_amount', (select stock_value_base from public.item_costs where item_id = h), tests.stk_avg(h)),
+                 ('252.50'::text, '747.50'::text, 0::numeric, 0::numeric), 'a credit above the stock value is capped at it (252.50), the rest (747.50) to cost of sales');
+  -- a USD invoice: the credit at the invoice's rate even after the rate changed; nothing sold => all on the stock
+  p := tests.prt_inv(r, 's2', jsonb_build_array(tests.prt_il(ci, 2, 10)));
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.exchange_rate_set(c, 'USD', 2700);
+  x := tests.prt_post(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', p ->> 'id', 'amount', 5));
+  perform tests.as_postgres();
+  return next is(((x ->> 'exchange_rate')::numeric, tests.prt_entry(c, 'purchase_return', (x ->> 'id')::uuid)),
+                 (2650::numeric, '2111:13250.00:0.00:USD 5.00,1141:0.00:13250.00'::text),
+                 'USD credit of 5 at the invoice''s rate 2,650 (not 2,700): Dr suppliers USD 5 = 13,250 / Cr inventory 13,250');
+  -- rounding across several items: 100 over three equal lines => 33.34 + 33.33 + 33.33, nothing lost
+  p := tests.prt_inv(r, 's1', jsonb_build_array(tests.prt_il(i1, 1, 100), tests.prt_il(i2, 1, 100), tests.prt_il(i3, 1, 100)));
+  x := tests.prt_post(r, 'user', jsonb_build_object('kind', 'price_credit', 'invoice_id', p ->> 'id', 'amount', 100));
+  perform tests.as_postgres();
+  return next is((select string_agg((e ->> 'share')::numeric(20,2)::text, ',' order by (e ->> 'share')::numeric, e ->> 'item_id')
+                    from jsonb_array_elements(x -> 'cost_allocation') e), '33.33,33.33,33.34', 'three equal items share 100 as 33.33, 33.33, 33.34');
+  return next is(((select sum((e ->> 'share')::numeric) from jsonb_array_elements(x -> 'cost_allocation') e), x ->> 'inventory_amount', x ->> 'cogs_amount'),
+                 (100::numeric, '100.00'::text, '0.00'::text), '... adding up to the credit, all on the stock');
+  return next is((select sum(stock_value_base) from public.item_costs where item_id in (i1, i2, i3)), 200::numeric, 'the three items are worth 300 - 100');
+  return query select * from tests.prt_ties(c, 'pret_10: ');
 end $$;

@@ -4,7 +4,10 @@
 -- stock is refused by default; owner 2 Dec: a cost difference goes to 5111 (`cogs`)). The UI is T005 Task 11.
 -- New tables: purchase_returns, purchase_return_lines (credit row: the existing document_payments, document_type 'purchase_return').
 -- New RPC (added to scripts/rpc-signatures.json): purchase_return_post(p_company_id uuid, p_return jsonb, p_request_id uuid) returns jsonb.
--- New registry row: private.settlement_sources 'purchase_return' -> NEW view private.settlement_purchase_returns, party 'supplier'.
+-- No registry row (review I1): a purchase return is NOT in private.settlement_sources yet. Today voucher_save_draft / private.allocate_settlement
+--   take any registered supplier document on a PAYMENT voucher without a direction check, so registering a credit here would let a payment
+--   "settle" it with the wrong sign. T005 Task 6 registers 'purchase_return' together with the direction rule (a credit is consumed by the
+--   automatic plan or a supplier receipt, never by a payment naming it); until then an allocation naming it is unknown_document_type.
 -- Redefined: nothing. purchase_invoice_cancel (20270120000004) already refuses an invoice named by purchase_returns.original_invoice_id
 --   (IN_USE {reason:'has_returns'}); this migration creates that column with exactly that name, so the cancel is not redefined.
 --   private.apply_stock_move (latest body 20270120000004) is NOT changed: a purchase return document passes no cost amount (see decision E).
@@ -34,13 +37,24 @@
 --  C. Quantity (goods with an invoice): per original line, returned base quantity <= received - returned before (all returns of that line),
 --     judged under the invoice row lock (FOR UPDATE, the first lock: two returns of one line queue). Refusal VALIDATION_FAILED {line,
 --     field:'qty', code:'exceeds_invoiced', received, returned, returnable} (in the line's unit). R54 (private.qty_fraction_check) on every line.
---  D. Money. A line with an invoice takes its amounts CUMULATIVELY from the original line: X = round(original X x (returned before + this) /
---     received, 2) - what earlier returns of the line already took, for gross, discount_amount, net and tax_amount, so the returns of a line add up
---     to the line to the cent (a full return = the line). A line without an invoice: gross = round(qty x unit_cost, 2), net / tax by
+--  D. Money. A line with an invoice takes its ORIGINAL-price amounts CUMULATIVELY from the original line: O = round(original X x (returned before
+--     + this) / received, 2) - round(original X x returned before / received, 2), for gross, discount_amount, net and tax_amount, so without credit
+--     notes the returns of a line add up to the line to the cent (a full return = the line); D2 then nets the credit notes in. A line without an invoice: gross = round(qty x unit_cost, 2), net / tax by
 --     private.compute_tax (the invoice rule). total = sum(net + tax) > 0 (total/not_positive). With an invoice the returns AND credit notes of the
 --     invoice together never exceed its total: {field:'total', code:'exceeds_invoice', max} (max = what is left). The rate: the invoice's
 --     exchange_rate when there is one (no difference appears against the invoice), else the rate of the return date (private.current_rate at
 --     private.sales_rate_at(return_date)); none = exchange_rate/missing. total_base = round(total x rate, 2).
+--  D2. (review I2) Price credit notes of the invoice are netted into its later goods returns, so that the returns and credit notes of an
+--     invoice reach EXACTLY its total and a full return after a credit is accepted (invoice 10 x 100, credit 100, return all 10 => 900).
+--     Under the invoice lock: C = the credit notes' total (tax part Ct); what earlier returns already netted A = (their original-price value
+--     - what they took), per net and tax; U = C - A (not yet netted, tax part Ut); R = the original-price value still held (the invoice's lines -
+--     the original value of all earlier returns; tax part Rt); O = this return at the original price (tax part Ot). This return nets
+--     Dt = round(U x O / R, 2) (all of U when O = R: the return that empties the invoice), within [0, O]; of which tax round(Ut x Ot / Rt, 2) kept
+--     within [Dt - (O - Ot), min(Ot, Dt)] (a credit with another tax than the invoice's moves the split, never the total). The net part and the
+--     tax part are spread over this return's lines by their net / tax, largest remainder to the cent (the Task 4 rule); a line's gross follows
+--     (less its net part, and its tax part too when its tax is inclusive). A credit note after the returns is still capped by what is left (D).
+--     The goods still leave stock at the current average (E, unchanged): only the supplier credit (and so the cogs difference of F) changes.
+--     A return of goods the credits already brought to zero has total 0 and is refused total/not_positive (nothing is owed back).
 --  E. Stock (goods, PRD 05 §3, Review Focus 3). Each line issues a 'purchase_return' move, source 'purchase_return' (this document), at the CURRENT
 --     AVERAGE COST (the engine's rule for an issue; no p_cost_amount: the exact path of 20270120000004 stays reserved to the cancel of an invoice,
 --     the undo of its own receipt, whose caller owns the amount). So the stock value always follows the engine (inventory = stock value) and the
@@ -51,6 +65,8 @@
 --     available, requested}; true => it posts below zero with the engine's NEGATIVE_STOCK warning (the result's warnings, with the line). The
 --     goods leave the named warehouse (a transit warehouse = warehouse_id/transit). Moves of a past date are stamped at the end of that day.
 --     The line records the engine's cost: cost_amount (SDG, positive = what left) and unit_cost_base = round(cost_amount / base_qty, 6).
+--     Note (review): a line that carried landed costs (Task 4 extra costs) came in above its supplier price; returning it releases the item's
+--     (higher) average while the supplier credits only its price, so cogs (5111) is DEBITED by the difference (F: the landed cost is not refunded).
 --  F. The entry (source_type 'purchase_return', ONE per document, the entry date = the return date):
 --       Dr ap, party = the supplier, in its currency at the rate of D, for total        (what the supplier owes back / no longer receives)
 --       Cr inventory = the stock's amount (goods: the engine's amounts; price_credit: decision G) (SDG)
@@ -59,15 +75,17 @@
 --     The engine's own entries (stock_rounding for the last units out) stay its own. One document_payments row 'credit' = total (the AP line).
 --     A return never changes the original invoice (paid_amount and balance_due stay frozen). After it, when the invoice was paid, the supplier's
 --     ledger balance turns to a DEBIT (he owes us): T005 Task 6 allocates it automatically, or a 'receipt' voucher with party 'supplier' takes
---     the money back (allowed since 20270120000002). The document is registered in private.settlement_sources as an allocatable CREDIT source
---     ('purchase_return', party 'supplier'; view private.settlement_purchase_returns: total = the credit, is_open = posted).
---     Note for T005 Task 6: private.allocate_settlement today settles DEBITS with a supplier PAYMENT voucher; a purchase_return is a credit and
---     must be consumed by the automatic plan (against open invoices) or by a supplier RECEIPT, not by a payment voucher naming it.
+--     the money back (allowed since 20270120000002). The document is NOT yet an allocatable source (review I1): T005 Task 6 registers it in
+--     private.settlement_sources ('purchase_return', party 'supplier') together with the direction rule, because private.allocate_settlement
+--     today settles DEBITS with a supplier PAYMENT voucher and has no direction check; a purchase_return is a credit and must be consumed by the
+--     automatic plan (against open invoices) or by a supplier RECEIPT, never by a payment voucher naming it.
 --  G. price_credit (a supplier credit note without goods, amount only). Its net in SDG N = round(net x rate, 2) lowers the COST of the goods it is
 --     about, and what has already left goes to cost of sales: with an invoice N is spread over the invoice's items by line value (largest remainder
 --     to the cent, the Task 4 rule); for each item, the part the stock still holds = round(share x least(Q, kept) / kept, 2), capped at the item's
 --     stock value (kept = received by the invoice - returned since; Q = the company quantity in normal warehouses; nothing when kept, Q or the
---     value is not positive). That part is taken off item_costs.stock_value_base and the average is recomputed (value / Q, 10 decimals) under
+--     value is not positive). Note (review): the held share is APPROXIMATE: Q is the company quantity, which includes stock of the same item
+--     received by other invoices, so least(Q, kept) / kept assumes the invoice's units are the last to go; acceptable under average cost (all units
+--     of an item carry one average, so which units remain is not tracked). That part is taken off item_costs.stock_value_base and the average is recomputed (value / Q, 10 decimals) under
 --     the item lock (private.lock_items, then the cost row FOR UPDATE); the rest of N goes to cogs (5111). Without an invoice everything goes to
 --     cogs. The split is recorded on the document (cost_allocation [{item_id, share, inventory, cogs}], inventory_amount, cogs_amount). No stock
 --     move is written (no quantity changes); last_cost_base is unchanged. Entry as F.
@@ -203,16 +221,6 @@ create trigger purchase_returns_guard before update or delete on public.purchase
 create trigger purchase_return_lines_guard before update or delete on public.purchase_return_lines
   for each row execute function private.document_payments_guard();
 
--- ================================================================ settlement registry (decision F): an allocatable credit source of a supplier
-create view private.settlement_purchase_returns with (security_invoker = true) as
-  select r.id, r.company_id, r.supplier_id as party_id, r.currency, r.exchange_rate, r.total, (r.status = 'posted') as is_open
-    from public.purchase_returns r;
-revoke all on private.settlement_purchase_returns from public, anon, authenticated;
-insert into private.settlement_sources (document_type, relation, party_type)
-values ('purchase_return', 'private.settlement_purchase_returns'::regclass, 'supplier')
-on conflict (document_type) do update set relation = excluded.relation, party_type = excluded.party_type;
-
-
 -- ================================================================ purchase_return_post (decisions A-K)
 create or replace function public.purchase_return_post(p_company_id uuid, p_return jsonb, p_request_id uuid)
 returns jsonb
@@ -294,6 +302,17 @@ declare
   v_jl jsonb := '[]'::jsonb;
   v_taxb numeric := 0;
   v_entry uuid;
+  v_cn numeric;
+  v_ct numeric;
+  v_un numeric;
+  v_ut numeric;
+  v_rn numeric;
+  v_rt numeric;
+  v_on numeric;
+  v_ot numeric;
+  v_dtot numeric;
+  v_dtax numeric;
+  v_pi record;
 begin
   perform private.authorize(p_company_id, 'purchases.return.post');
   perform private.authorize(p_company_id, 'inventory.cost.view');   -- q8: a purchase return is cost
@@ -538,9 +557,8 @@ begin
             continue;
           end if;
           v_base := round(v_qty * v_ol.factor, 6);
-          -- what earlier returns of this line took (decision C, D)
-          select coalesce(sum(rl.base_qty), 0) as q, coalesce(sum(rl.gross), 0) as g, coalesce(sum(rl.discount_amount), 0) as d,
-                 coalesce(sum(rl.net), 0) as n, coalesce(sum(rl.tax_amount), 0) as t
+          -- what earlier returns of this line took (decision C)
+          select coalesce(sum(rl.base_qty), 0) as q
             into v_prior
             from public.purchase_return_lines rl where rl.company_id = p_company_id and rl.original_line_id = v_ol.id;
           if v_prior.q + v_base > v_ol.base_qty then
@@ -549,10 +567,13 @@ begin
                                                        'returnable', trim_scale(greatest(round((v_ol.base_qty - v_prior.q) / v_ol.factor, 6), 0)));
             continue;
           end if;
-          v_gross := private.round_money(v_ol.gross * (v_prior.q + v_base) / v_ol.base_qty) - v_prior.g;
-          v_damt := private.round_money(v_ol.discount_amount * (v_prior.q + v_base) / v_ol.base_qty) - v_prior.d;
-          v_net := private.round_money(v_ol.net * (v_prior.q + v_base) / v_ol.base_qty) - v_prior.n;
-          v_tamt := private.round_money(v_ol.tax_amount * (v_prior.q + v_base) / v_ol.base_qty) - v_prior.t;
+          -- CHANGED (review I2): the ORIGINAL-price share of these units = the cumulative share after them - the cumulative share before them
+          -- (not - what earlier returns took: an earlier return may have taken less, the price credits netted into it, decision D2)
+          v_gross := private.round_money(v_ol.gross * (v_prior.q + v_base) / v_ol.base_qty) - private.round_money(v_ol.gross * v_prior.q / v_ol.base_qty);
+          v_damt := private.round_money(v_ol.discount_amount * (v_prior.q + v_base) / v_ol.base_qty)
+                    - private.round_money(v_ol.discount_amount * v_prior.q / v_ol.base_qty);
+          v_net := private.round_money(v_ol.net * (v_prior.q + v_base) / v_ol.base_qty) - private.round_money(v_ol.net * v_prior.q / v_ol.base_qty);
+          v_tamt := private.round_money(v_ol.tax_amount * (v_prior.q + v_base) / v_ol.base_qty) - private.round_money(v_ol.tax_amount * v_prior.q / v_ol.base_qty);
           v_rows := v_rows || jsonb_build_object('id', gen_random_uuid(), 'line_no', v_i, 'original_line_id', v_ol.id, 'item_id', v_ol.item_id,
             'unit_id', v_ol.unit_id, 'qty', v_qty, 'factor', v_ol.factor, 'base_qty', v_base, 'unit_cost', v_ol.unit_cost, 'discount', v_ol.discount,
             'tax_id', v_ol.tax_id, 'tax_rate', v_ol.tax_rate, 'tax_inclusive', v_ol.tax_inclusive, 'gross', v_gross, 'discount_amount', v_damt,
@@ -618,6 +639,54 @@ begin
         v_tt := v_tt + v_tamt;
         v_total := v_total + v_net + v_tamt;
       end loop;
+      -- CHANGED (review I2, decision D2): the price credits of the invoice not yet netted into earlier returns are netted into this one
+      if v_has_inv and jsonb_array_length(v_errors) = 0 then
+        select coalesce(sum(x.subtotal), 0), coalesce(sum(x.tax_total), 0) into v_cn, v_ct
+          from public.purchase_returns x where x.company_id = p_company_id and x.original_invoice_id = v_inv.id and x.kind = 'price_credit';
+        if v_cn + v_ct > 0 then
+          -- the original-price value of what was returned before (op), the value of the invoice (lv), and what earlier returns took (g)
+          select coalesce(sum(private.round_money(l.net * coalesce(q.q, 0) / l.base_qty)), 0) as op_n,
+                 coalesce(sum(private.round_money(l.tax_amount * coalesce(q.q, 0) / l.base_qty)), 0) as op_t,
+                 coalesce(sum(l.net), 0) as lv_n, coalesce(sum(l.tax_amount), 0) as lv_t,
+                 coalesce(sum(q.n), 0) as g_n, coalesce(sum(q.t), 0) as g_t
+            into v_pi
+            from public.purchase_invoice_lines l
+            left join (select rl.original_line_id, sum(rl.base_qty) as q, sum(rl.net) as n, sum(rl.tax_amount) as t
+                         from public.purchase_return_lines rl where rl.company_id = p_company_id group by rl.original_line_id) q
+              on q.original_line_id = l.id
+           where l.company_id = p_company_id and l.invoice_id = v_inv.id;
+          -- not yet netted: u = credits - (original value returned before - what those returns took); r = the original value still held
+          v_un := v_cn + v_ct - ((v_pi.op_n - v_pi.g_n) + (v_pi.op_t - v_pi.g_t));             -- total
+          v_ut := least(greatest(v_ct - (v_pi.op_t - v_pi.g_t), 0), greatest(v_un, 0));          -- of which tax
+          v_un := greatest(v_un, 0);
+          v_rn := (v_pi.lv_n - v_pi.op_n) + (v_pi.lv_t - v_pi.op_t);                                  -- total held
+          v_rt := v_pi.lv_t - v_pi.op_t;                                                            -- tax held
+          v_on := v_total;                                                                         -- this return at the original price
+          v_ot := v_tt;
+          -- pro rata of what this return takes of what is held; the return that empties the invoice takes all that is left
+          v_dtot := case when v_on >= v_rn then v_un when v_rn > 0 then private.round_money(v_un * v_on / v_rn) else 0 end;
+          v_dtot := least(greatest(v_dtot, 0), v_on);
+          v_dtax := case when v_rt <= 0 then 0 when v_ot >= v_rt then v_ut else private.round_money(v_ut * v_ot / v_rt) end;
+          v_dtax := least(greatest(v_dtax, greatest(v_dtot - (v_on - v_ot), 0)), v_ot, v_dtot);
+          -- over the lines by their net / tax, largest remainder to the cent (the Task 4 rule); gross follows (net, + tax when inclusive)
+          v_rows := (select jsonb_agg(z.y || jsonb_build_object('net', (z.y ->> 'net')::numeric - z.dn, 'tax_amount', (z.y ->> 'tax_amount')::numeric - z.dt,
+                                                           'gross', greatest((z.y ->> 'gross')::numeric - z.dn
+                                                                             - case when coalesce((z.y ->> 'tax_inclusive')::boolean, false) then z.dt else 0 end, 0))
+                                      order by z.ln)
+                       from (select a.y, a.ln, a.fn + case when a.rn_n <= round((v_dtot - v_dtax - a.sfn) * 100) then 0.01 else 0 end as dn,
+                                    a.ft + case when a.rn_t <= round((v_dtax - a.sft) * 100) then 0.01 else 0 end as dt
+                               from (select b.*, row_number() over (order by b.en - b.fn desc, b.ln) as rn_n, sum(b.fn) over () as sfn,
+                                            row_number() over (order by b.et - b.ft desc, b.ln) as rn_t, sum(b.ft) over () as sft
+                                       from (select c.*, floor(c.en * 100) / 100 as fn, floor(c.et * 100) / 100 as ft
+                                               from (select e.y, (e.y ->> 'line_no')::int as ln,
+                                                            case when v_on - v_ot > 0 then (v_dtot - v_dtax) * (e.y ->> 'net')::numeric / (v_on - v_ot) else 0 end as en,
+                                                            case when v_ot > 0 then v_dtax * (e.y ->> 'tax_amount')::numeric / v_ot else 0 end as et
+                                                       from jsonb_array_elements(v_rows) e(y)) c) b) a) z);
+          select coalesce(sum((y ->> 'gross')::numeric), 0), coalesce(sum((y ->> 'tax_amount')::numeric), 0),
+                 coalesce(sum((y ->> 'net')::numeric + (y ->> 'tax_amount')::numeric), 0)
+            into v_sub, v_tt, v_total from jsonb_array_elements(v_rows) y;
+        end if;
+      end if;
       if v_date <= v_today then
         v_errors := v_errors || (select coalesce(jsonb_agg((e - 'field') || jsonb_build_object('field', 'return_date')), '[]'::jsonb)
           from jsonb_array_elements(private.stock_doc_date_errors(p_company_id, v_wh.id, v_date,

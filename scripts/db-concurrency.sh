@@ -84,8 +84,10 @@
 #      Every case: one entry per posted invoice, the stock received once, balance = sum(moves), the gap stock value - ledger(inventory) unchanged.
 #  26. (T005 Task 5) purchase returns: (a) two returns of 3 of the same 5-unit invoice line at once, two request ids: the invoice row lock
 #      serializes them, one posts, the other qty/exceeds_invoiced; (b) one request id from two sessions of the same user: one posts, the other waits
-#      on the request id and replays it (replayed:true). Every case: one entry per return, the stock left once, balance = sum(moves), the gap stock
-#      value - ledger(inventory) unchanged.
+#      on the request id and replays it (replayed:true); (c) (review) a supplier credit note (price_credit) on an invoice and a sale of the same
+#      item at once, both orders: the item lock queues them, both commit, and the second sees the first (a sale after the credit costs the
+#      credited average; a credit after the sale holds the part of the smaller quantity). Every case: one entry per return, the stock left
+#      once, balance = sum(moves), the gap stock value - ledger(inventory) unchanged.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -2026,4 +2028,31 @@ grep -q '"replayed": true' "$T/t2.out" && ! grep -q '"replayed"' "$T/t1.out" || 
 [ "$(pr_count $V)" = "2" ] && [ "$(pi_bal)" = "$(echo "$B26" | awk '{printf "%.6f", $1 - 4}')" ] \
   || fail "26b: one more return of 1 (returns $(pr_count $V), balance $(pi_bal))"
 pr_ties "26b"
-echo "ok - 26: purchase returns from two sessions: two returns of the same invoice line at once (one qty/exceeds_invoiced), one request id twice (one post, one replay); one entry per return, the stock left once, the ledger gap unchanged"
+# 26c. (review) a credit note and a sale of the same item at once, both orders: they queue on the item, both commit, invariants hold
+pr_credit_e() { echo "public.purchase_return_post('$TC', jsonb_build_object('kind','price_credit','invoice_id','$1','amount',$2), '$(uuid)')"; }
+ps_draft() { # a one-unit cash sale of the purchase item, saved by the owner
+  "${P[@]}" -c "begin; $TCLAIMS select (public.sales_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','lines',jsonb_build_array(jsonb_build_object('item_id','$PI_ITEM','qty',1,'unit_price',10)),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',10,'currency','SDG')))) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$'
+}
+ps_cost() { "${P[@]}" -c "select -k.cost_amount from public.stock_moves m join public.stock_move_costs k on k.move_id = m.id where m.company_id = '$TC' and m.source_id = '$1'"; }
+pi_state() { "${P[@]}" -F ' ' -c "select ic.stock_value_base, (select sum(qty) from public.stock_balances sb join public.warehouses w on w.id = sb.warehouse_id where sb.company_id = '$TC' and sb.item_id = '$PI_ITEM' and w.kind <> 'transit') from public.item_costs ic where ic.company_id = '$TC' and ic.item_id = '$PI_ITEM'"; }
+pc_credits() { "${P[@]}" -c "select count(*) from public.purchase_returns where company_id = '$TC' and original_invoice_id = '$1' and kind = 'price_credit'"; }
+for ORDER in credit_first sale_first; do
+  V=$(pi_draft 4) || fail "26c draft ($ORDER)"
+  "${P[@]}" -c "begin; $TCLAIMS select public.purchase_invoice_post('$TC', '$V', '$(uuid)'); commit;" >/dev/null || fail "26c post ($ORDER)"
+  S=$(ps_draft) || fail "26c sale draft ($ORDER)"
+  read -r SV0 SQ0 < <(pi_state)
+  if [ "$ORDER" = credit_first ]; then
+    aj_two "$TO" "$(pr_credit_e $V 4)" "$TO" "$(si_post_e $S)"
+    WANT=$(awk -v v="$SV0" -v q="$SQ0" 'BEGIN { printf "%.2f", (v - 4) / q }')   # the sale waited: the credited average
+  else
+    aj_two "$TO" "$(si_post_e $S)" "$TO" "$(pr_credit_e $V 4)"
+    WANT=$(awk -v v="$SV0" -v q="$SQ0" 'BEGIN { printf "%.2f", v / q }')         # the sale went first: the average before the credit
+  fi
+  [ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "26c ($ORDER): both sessions must succeed: $(cat "$T"/t*.err)"
+  [ "$(pc_credits $V)" = "1" ] && [ "$(si_status $S)" = "posted" ] || fail "26c ($ORDER): one credit note, the sale posted"
+  GOT=$(ps_cost $S)
+  [ "$(awk -v a="$GOT" -v b="$WANT" 'BEGIN { print (a + 0 == b + 0) ? "y" : "n" }')" = "y" ] \
+    || fail "26c ($ORDER): the sale cost $GOT, expected $WANT (state before: value $SV0, qty $SQ0): they did not queue on the item"
+  pr_ties "26c $ORDER"
+done
+echo "ok - 26: purchase returns from two sessions: two returns of the same invoice line at once (one qty/exceeds_invoiced), one request id twice (one post, one replay), a credit note and a sale of the same item at once in both orders (queued, both commit, the second sees the first); one entry per return, the stock left once, the ledger gap unchanged"
