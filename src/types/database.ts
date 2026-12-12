@@ -1605,7 +1605,284 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     }
                   ]
-                },"role_permissions": {
+                },
+      purchase_return_lines: {
+        Row: {
+          base_qty: number
+          batch_id: string | null
+          company_id: string
+          cost_amount: number
+          discount: number
+          discount_amount: number
+          factor: number
+          gross: number
+          id: string
+          item_id: string
+          line_no: number
+          line_total: number
+          net: number
+          note: string | null
+          original_line_id: string | null
+          qty: number
+          return_id: string
+          tax_amount: number
+          tax_id: string | null
+          tax_inclusive: boolean | null
+          tax_rate: number | null
+          unit_cost: number
+          unit_cost_base: number
+          unit_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          base_qty: number
+          batch_id?: string | null
+          company_id: string
+          cost_amount: number
+          discount?: number
+          discount_amount?: number
+          factor: number
+          gross: number
+          id?: string
+          item_id: string
+          line_no: number
+          line_total: number
+          net: number
+          note?: string | null
+          original_line_id?: string | null
+          qty: number
+          return_id: string
+          tax_amount?: number
+          tax_id?: string | null
+          tax_inclusive?: boolean | null
+          tax_rate?: number | null
+          unit_cost: number
+          unit_cost_base: number
+          unit_id: string
+        }
+        Update: {
+          base_qty?: number
+          batch_id?: string | null
+          company_id?: string
+          cost_amount?: number
+          discount?: number
+          discount_amount?: number
+          factor?: number
+          gross?: number
+          id?: string
+          item_id?: string
+          line_no?: number
+          line_total?: number
+          net?: number
+          note?: string | null
+          original_line_id?: string | null
+          qty?: number
+          return_id?: string
+          tax_amount?: number
+          tax_id?: string | null
+          tax_inclusive?: boolean | null
+          tax_rate?: number | null
+          unit_cost?: number
+          unit_cost_base?: number
+          unit_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "purchase_return_lines_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_return_lines_company_id_item_id_batch_id_fkey"
+            columns: ["company_id", "item_id", "batch_id"]
+            isOneToOne: false
+            referencedRelation: "batches"
+            referencedColumns: ["company_id", "item_id", "id"]
+          },
+          {
+            foreignKeyName: "purchase_return_lines_company_id_item_id_fkey"
+            columns: ["company_id", "item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "purchase_return_lines_company_id_item_id_unit_id_fkey"
+            columns: ["company_id", "item_id", "unit_id"]
+            isOneToOne: false
+            referencedRelation: "item_units"
+            referencedColumns: ["company_id", "item_id", "unit_id"]
+          },
+          {
+            foreignKeyName: "purchase_return_lines_company_id_original_line_id_fkey"
+            columns: ["company_id", "original_line_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_invoice_lines"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "purchase_return_lines_company_id_return_id_fkey"
+            columns: ["company_id", "return_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_returns"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "purchase_return_lines_company_id_tax_id_fkey"
+            columns: ["company_id", "tax_id"]
+            isOneToOne: false
+            referencedRelation: "taxes"
+            referencedColumns: ["company_id", "id"]
+          },
+        ]
+      }
+      purchase_returns: {
+        Row: {
+          branch_id: string
+          cogs_amount: number
+          company_id: string
+          cost_allocation: Json | null
+          created_at: string
+          created_by: string | null
+          currency: string
+          discount_total: number
+          exchange_rate: number
+          id: string
+          inventory_amount: number
+          journal_entry_id: string
+          kind: string
+          notes: string | null
+          number: string
+          original_invoice_id: string | null
+          request_hash: string
+          request_id: string
+          return_date: string
+          status: string
+          subtotal: number
+          supplier_id: string
+          supplier_ref: string | null
+          tax_id: string | null
+          tax_total: number
+          total: number
+          total_base: number
+          warehouse_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          branch_id: string
+          cogs_amount?: number
+          company_id: string
+          cost_allocation?: Json | null
+          created_at?: string
+          created_by?: string | null
+          currency: string
+          discount_total?: number
+          exchange_rate: number
+          id?: string
+          inventory_amount?: number
+          journal_entry_id: string
+          kind: string
+          notes?: string | null
+          number: string
+          original_invoice_id?: string | null
+          request_hash: string
+          request_id: string
+          return_date: string
+          status?: string
+          subtotal: number
+          supplier_id: string
+          supplier_ref?: string | null
+          tax_id?: string | null
+          tax_total?: number
+          total: number
+          total_base: number
+          warehouse_id?: string | null
+        }
+        Update: {
+          branch_id?: string
+          cogs_amount?: number
+          company_id?: string
+          cost_allocation?: Json | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          discount_total?: number
+          exchange_rate?: number
+          id?: string
+          inventory_amount?: number
+          journal_entry_id?: string
+          kind?: string
+          notes?: string | null
+          number?: string
+          original_invoice_id?: string | null
+          request_hash?: string
+          request_id?: string
+          return_date?: string
+          status?: string
+          subtotal?: number
+          supplier_id?: string
+          supplier_ref?: string | null
+          tax_id?: string | null
+          tax_total?: number
+          total?: number
+          total_base?: number
+          warehouse_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "purchase_returns_company_id_branch_id_fkey"
+            columns: ["company_id", "branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "purchase_returns_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_returns_company_id_journal_entry_id_fkey"
+            columns: ["company_id", "journal_entry_id"]
+            isOneToOne: false
+            referencedRelation: "journal_entries"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "purchase_returns_company_id_original_invoice_id_fkey"
+            columns: ["company_id", "original_invoice_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_invoices"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "purchase_returns_company_id_supplier_id_fkey"
+            columns: ["company_id", "supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "purchase_returns_company_id_tax_id_fkey"
+            columns: ["company_id", "tax_id"]
+            isOneToOne: false
+            referencedRelation: "taxes"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "purchase_returns_company_id_warehouse_id_fkey"
+            columns: ["company_id", "warehouse_id"]
+            isOneToOne: false
+            referencedRelation: "warehouses"
+            referencedColumns: ["company_id", "id"]
+          },
+        ]
+      }
+"role_permissions": {
                   Row: {
                     "permission": string,"role_code": string
                   }
@@ -3414,6 +3691,10 @@ isOneToOne: false
 "purchase_order_save":
 { Args: { "p_company_id": string,"p_order": Json }; Returns: Json
                            },
+      purchase_return_post: {
+        Args: { p_company_id: string; p_request_id: string; p_return: Json }
+        Returns: Json
+      }
 "report_ar_aging":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },

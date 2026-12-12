@@ -6,6 +6,19 @@ describe("toActionError", () => {
     expect(toActionError({ code: "P0001", message: "DRAFT_NOT_OWN" })).toEqual({ code: "DRAFT_NOT_OWN" });
   });
 
+  it("keeps INSUFFICIENT_BATCH_QTY with its quantities (purchase_return_post, T005 Task 5)", () => {
+    expect(
+      toActionError({
+        code: "P0001",
+        message: "INSUFFICIENT_BATCH_QTY",
+        details: '{"line":1,"item_id":"i","batch_id":"b","warehouse_id":"w","available":7,"requested":8}',
+      }),
+    ).toEqual({
+      code: "INSUFFICIENT_BATCH_QTY",
+      detail: { line: 1, item_id: "i", batch_id: "b", warehouse_id: "w", available: 7, requested: 8 },
+    });
+  });
+
   it("reads message as the error code", () => {
     expect(toActionError({ message: "NOT_A_MEMBER" })).toEqual({ code: "NOT_A_MEMBER" });
   });

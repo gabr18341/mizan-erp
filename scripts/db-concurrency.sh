@@ -82,6 +82,10 @@
 #      from two sessions of the same user: one posts, the other waits on the request id and replays it (replayed:true); (c) two drafts of one supplier
 #      with the same supplier invoice number posted at once: the supplier row lock serializes them, one posts, the other supplier_invoice_no/duplicate.
 #      Every case: one entry per posted invoice, the stock received once, balance = sum(moves), the gap stock value - ledger(inventory) unchanged.
+#  26. (T005 Task 5) purchase returns: (a) two returns of 3 of the same 5-unit invoice line at once, two request ids: the invoice row lock
+#      serializes them, one posts, the other qty/exceeds_invoiced; (b) one request id from two sessions of the same user: one posts, the other waits
+#      on the request id and replays it (replayed:true). Every case: one entry per return, the stock left once, balance = sum(moves), the gap stock
+#      value - ledger(inventory) unchanged.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1994,3 +1998,32 @@ tr_one_wins duplicate "25c"
   || fail "25c: one of the two posted (balance $(pi_bal))"
 pi_ties "25c"
 echo "ok - 25: purchase invoices from two sessions: two posts of one draft (one DOCUMENT_NOT_DRAFT), one request id twice (one post, one replay), one supplier invoice number on two drafts at once (one supplier_invoice_no/duplicate); one entry per posted invoice, stock received once, the ledger gap unchanged"
+
+# ---------------------------------------------------------------- 26. (T005 Task 5) purchase returns from two sessions
+pr_post_e() { echo "public.purchase_return_post('$TC', jsonb_build_object('invoice_id','$1','lines',jsonb_build_array(jsonb_build_object('original_line_id','$2','qty',$3))), '$4')"; }
+pr_count() { "${P[@]}" -c "select count(*) from public.purchase_returns where company_id = '$TC' and original_invoice_id = '$1'"; }
+pr_ties() {
+  pi_ties "$1"
+  bad=$("${P[@]}" -c "select count(*) from public.purchase_returns x where x.company_id = '$TC'
+                       and (select count(*) from public.journal_entries e where e.company_id = x.company_id and e.source_type = 'purchase_return' and e.source_id = x.id) <> 1")
+  [ "$bad" = "0" ] || fail "$1: a purchase return without exactly one entry"
+}
+V=$(pi_draft 5) || fail "26 draft"
+"${P[@]}" -c "begin; $TCLAIMS select public.purchase_invoice_post('$TC', '$V', '$(uuid)'); commit;" >/dev/null || fail "26 post"
+VL=$("${P[@]}" -c "select id from public.purchase_invoice_lines where company_id = '$TC' and invoice_id = '$V'")
+B26=$(pi_bal)
+# 26a. two returns of 3 of the same 5 at once: one exceeds_invoiced
+aj_two "$TO" "$(pr_post_e $V $VL 3 $(uuid))" "$TO" "$(pr_post_e $V $VL 3 $(uuid))"
+tr_one_wins exceeds_invoiced "26a"
+[ "$(pr_count $V)" = "1" ] && [ "$(pi_bal)" = "$(echo "$B26" | awk '{printf "%.6f", $1 - 3}')" ] \
+  || fail "26a: one return of 3 (returns $(pr_count $V), balance $(pi_bal) from $B26)"
+pr_ties "26a"
+# 26b. one request id from two sessions: the second waits for the request id, then replays
+RQ=$(uuid)
+aj_two "$TO" "$(pr_post_e $V $VL 1 $RQ)" "$TO" "$(pr_post_e $V $VL 1 $RQ)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "26b: both sessions must succeed: $(cat "$T"/t*.err)"
+grep -q '"replayed": true' "$T/t2.out" && ! grep -q '"replayed"' "$T/t1.out" || fail "26b: the second session replays: $(cat "$T"/t*.out)"
+[ "$(pr_count $V)" = "2" ] && [ "$(pi_bal)" = "$(echo "$B26" | awk '{printf "%.6f", $1 - 4}')" ] \
+  || fail "26b: one more return of 1 (returns $(pr_count $V), balance $(pi_bal))"
+pr_ties "26b"
+echo "ok - 26: purchase returns from two sessions: two returns of the same invoice line at once (one qty/exceeds_invoiced), one request id twice (one post, one replay); one entry per return, the stock left once, the ledger gap unchanged"
