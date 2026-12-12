@@ -76,6 +76,11 @@ begin
   return next is((tests.stk_qty(c, bi), (select stock_value_base from public.item_costs where item_id = bi)), (0::numeric, 0::numeric), 'B: nothing left, no value left');
   return next is((select tests.pin_entry(c, 'stock_cost_diff', m.id) from public.stock_moves m where m.source_id = (o ->> 'id')::uuid and m.move_type = 'purchase_return'),
                  '1141:500.00:0.00,5111:0.00:500.00', 'the 500 the stock no longer holds: Dr inventory / Cr 5111');
+  return next is((select (k.cost_amount, k.cost_diff_amount, k.journal_entry_id)
+                    from public.stock_move_costs k join public.stock_moves m on m.id = k.move_id where m.source_id = (o ->> 'id')::uuid and m.move_type = 'purchase_return'),
+                 (-2000::numeric, -500::numeric, (select e.id from public.journal_entries e join public.stock_moves m on m.id = e.source_id
+                                                   where e.source_type = 'stock_cost_diff' and m.source_id = (o ->> 'id')::uuid and m.move_type = 'purchase_return')),
+                 '... posted by the engine and recorded on the move''s cost row (amount -2,000 = the receipt, cost_diff_amount, journal_entry_id)');
   -- a settled invoice
   o := tests.pin_posted(r, tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(ci, 1, 10))));
   perform tests.as_user(tests.tr_k(r, 'user'));

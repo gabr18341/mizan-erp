@@ -66,8 +66,9 @@
 --     the order line is a WARNING ORDER_QTY_EXCEEDED {line, order_line_id, ordered, received}, never a refusal. Result {id, number, status, ...totals,
 --     entry_id, lines, extra_costs, payments, price_suggestions, warnings} (+ replayed:true).
 --  F. The cost (q2, owner 30 Nov). The line value in SDG = net x rate (net = after the trade discount, before tax; an inclusive tax is taken out).
---     The extra costs (SDG, never multiplied by the rate) are allocated by that value: round(E x value / total value, 2), the last line with a value
---     takes the remainder, so the allocations add up to E exactly. unit_cost_base = round_money(unit_cost / factor x (1 - discount) [/ (1 + tax rate)
+--     The extra costs (SDG, never multiplied by the rate) are allocated by that value with the LARGEST-REMAINDER rule (fix round 1): each line's
+--     share E x value / total value rounded down to the cent, the cents left one each to the largest fractional parts (then line order), so the
+--     allocations add up to E exactly and none is negative. unit_cost_base = round_money(unit_cost / factor x (1 - discount) [/ (1 + tax rate)
 --     when the tax is inclusive] x rate + allocated_extra_cost_base / base_qty, 6) (for factor 1 and no inclusive tax: the brief's formula; pinned by
 --     pin_04: 10 x 10 USD @ 2,600 + 26,000 SDG => 28,600). The engine receives it ('purchase_receipt', p_unit_cost_base): new average, last cost, and on
 --     a negative balance its own cost-difference entry on `cogs` (5111).
@@ -75,7 +76,12 @@
 --     cost_amount (SDG); Dr the tax's account_in (else the tax_input key) for the tax (invoice currency, the invoice rate); Cr ap, party = the supplier,
 --     in the invoice currency at the invoice rate, for balance_due (total - paid + the supplier's extra costs); Cr each payment box (invoice currency);
 --     Cr each extra-cost box (SDG). What rounding leaves (the 6-decimal unit cost, the conversions) goes to the `rounding` key, so the entry always
---     balances exactly. Payment rows (document_payments) at post: one per payment, plus one 'credit' row for the part of the goods left on the supplier.
+--     balances exactly, up to a BOUND derived from the rounding steps (fix round 1): per line 0.005 (the engine's amount) + 0.0000005 x base_qty (the
+--     6-decimal unit cost) + rate x (0.005 gross + 0.005 discount when any + 0.005 inclusive-tax net when inclusive); plus 0.005 per journal line in
+--     USD and, for a USD invoice with extra costs on the supplier, 0.005 x rate for their conversion; rounded up to the cent. A residual above it is
+--     UNBALANCED_ENTRY {debit, credit, difference, bound} and nothing is written. Payment rows (document_payments) at post: one per payment, plus one
+--     'credit' row for balance_due (what the supplier is owed, the extra costs put on him included; = the suppliers line).
+--     Note for T005 Task 6: a CANCELLED invoice keeps its balance_due (and its payment rows); the settlement source must filter on status = 'posted'.
 --  H. Purchase orders: post adds base_qty / the order line's factor (6 decimals) to purchase_order_lines.received_qty and sets the order to
 --     partly_received / received (every line received_qty >= qty = received); cancel takes it back (no received quantity left = 'sent').
 --  I. price_suggestions (PRD 05 §4, display only): per (item, unit) of the invoice whose average cost changed: old_cost = the average before the
@@ -90,8 +96,9 @@
 --     the item is (the goods are gone: refused even when allow_negative_stock is on), then PERIOD_CLOSED (today). Else: per receipt move a
 --     'purchase_return' move of the same quantity and batch at EXACTLY the receipt's cost_amount (the engine's exact issue, redefined below: the
 --     average is recomputed from the remaining value); when the item's remaining value cannot carry that amount (the last units out, or a value below
---     it after sales at a lower average) the move takes what is left and the difference is posted by the same mechanism as the engine's receipt
---     difference (source 'stock_cost_diff' on the move: Dr inventory / Cr cogs, or the reverse), so inventory = stock value always; the invoice entry is
+--     it after sales at a lower average) the ENGINE gives up what the stock holds and posts the shortfall as its own cost difference on that move
+--     (source 'stock_cost_diff': Dr inventory / Cr cogs, or the reverse), recorded on the move's cost row (cost_diff_amount, journal_entry_id) like
+--     the difference of a receipt on a negative balance (fix round 1), so inventory = stock value always; the invoice entry is
 --     reversed with today's date (private.reverse_journal); the order quantities are taken back. Audit purchase_invoice_cancel.
 --  K. No edit after post: a correction is a cancel and a new invoice, a purchase return or a supplier credit note (T005 Task 5).
 --  L. item_upsert: a draft purchase invoice (named DRAFT-<8 characters of its id>) and an open purchase order (draft, sent, partly_received) hold the
@@ -1003,9 +1010,7 @@ declare
   v_extra numeric := 0;
   v_sup_extra numeric := 0;
   v_sup_extra_cur numeric := 0;
-  v_alloc numeric;
-  v_left numeric;
-  v_last int;
+  v_bound numeric := 0;
   v_ucb numeric;
   v_mv jsonb;
   v_w jsonb;
@@ -1161,10 +1166,12 @@ begin
     -- ---------------------------------------------------------------- the boxes as they are now
     for v_p in select e from jsonb_array_elements(coalesce(v_doc.draft_payments, '[]'::jsonb)) e loop
       select * into v_box from public.cash_accounts x where x.company_id = p_company_id and x.id = (v_p ->> 'cash_account_id')::uuid;
-      if v_box.id is null or not v_box.is_active or v_box.branch_id <> v_doc.branch_id or v_box.currency <> v_doc.currency then
+      if v_box.id is null or not v_box.is_active or v_box.branch_id <> v_doc.branch_id or v_box.currency <> v_doc.currency
+         or v_box.kind <> (v_p ->> 'method') then   -- fix round 1: the kind is judged again (a box may change between save and post)
         v_errors := v_errors || jsonb_build_object('field', 'payments', 'line', (v_p ->> 'line_no')::int, 'code',
                                                    case when v_box.id is null then 'cash_account_not_found' when not v_box.is_active then 'cash_account_inactive'
-                                                        when v_box.branch_id <> v_doc.branch_id then 'cash_account_branch' else 'cash_account_currency' end);
+                                                        when v_box.branch_id <> v_doc.branch_id then 'cash_account_branch'
+                                                        when v_box.currency <> v_doc.currency then 'cash_account_currency' else 'cash_account_kind' end);
       end if;
     end loop;
     for r in select x.line_no, b.is_active, b.branch_id from public.purchase_invoice_extra_costs x
@@ -1212,23 +1219,32 @@ begin
     -- ---------------------------------------------------------------- the cost (decision F): extra costs allocated by line value in SDG, never x rate
     select coalesce(sum(x.amount), 0), coalesce(sum(x.amount) filter (where x.paid_by = 'supplier'), 0) into v_extra, v_sup_extra
       from public.purchase_invoice_extra_costs x where x.company_id = p_company_id and x.invoice_id = v_doc.id;
-    select coalesce(sum(l.net * v_rate), 0), max(l.line_no) filter (where l.net > 0) into v_vals, v_last
+    select coalesce(sum(l.net * v_rate), 0) into v_vals
       from public.purchase_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_doc.id;
-    v_left := v_extra;
+    -- fix round 1: the LARGEST-REMAINDER allocation. Each line with a value takes its share rounded DOWN to the cent; the cents left (fewer than the
+    -- number of such lines) go one each to the largest fractional parts (then line order). The allocations add up to the extra costs exactly and none
+    -- is negative (the former "last line takes the remainder" could go below zero: 100/100/100/10 with 0.05 gave 0.02 x 3 and -0.01).
+    update public.purchase_invoice_lines l set allocated_extra_cost_base = 0 where l.company_id = p_company_id and l.invoice_id = v_doc.id;
+    if v_extra > 0 and v_vals > 0 then
+      update public.purchase_invoice_lines l
+         set allocated_extra_cost_base = z.f + case when z.rn <= round((v_extra - z.sf) * 100) then 0.01 else 0 end
+        from (select y.id, y.f, row_number() over (order by y.a - y.f desc, y.line_no) as rn, sum(y.f) over () as sf
+                from (select l2.id, l2.line_no, v_extra * l2.net * v_rate / v_vals as a, floor(v_extra * l2.net * v_rate / v_vals * 100) / 100 as f
+                        from public.purchase_invoice_lines l2
+                       where l2.company_id = p_company_id and l2.invoice_id = v_doc.id and l2.net > 0) y) z
+       where l.company_id = p_company_id and l.id = z.id;
+    end if;
+    -- the unit cost, and the bound of what rounding can leave between the entry's two sides (fix round 1, decision G): per line, the engine's
+    -- amount round(base_qty x unit cost, 2) (0.005) and the 6-decimal unit cost (0.0000005 x base_qty), plus, in the invoice currency times the rate,
+    -- the rounding of gross (0.005), of the discount (0.005, when there is one) and of the net out of an inclusive tax (0.005, when inclusive)
+    v_bound := 0;
     for r in select l.* from public.purchase_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_doc.id order by l.line_no loop
-      if v_extra = 0 or v_vals = 0 or r.net = 0 then
-        v_alloc := 0;
-      elsif r.line_no = v_last then
-        v_alloc := v_left;
-      else
-        v_alloc := private.round_money(v_extra * r.net * v_rate / v_vals);
-      end if;
-      v_left := v_left - v_alloc;
       v_ucb := private.round_money(r.unit_cost / r.factor * (1 - r.discount)
                                    / case when coalesce(r.tax_inclusive, false) then 1 + r.tax_rate / 100 else 1 end
-                                   * v_rate + v_alloc / r.base_qty, 6);
-      update public.purchase_invoice_lines l set allocated_extra_cost_base = v_alloc, unit_cost_base = v_ucb
-       where l.company_id = p_company_id and l.id = r.id;
+                                   * v_rate + r.allocated_extra_cost_base / r.base_qty, 6);
+      update public.purchase_invoice_lines l set unit_cost_base = v_ucb where l.company_id = p_company_id and l.id = r.id;
+      v_bound := v_bound + 0.005 + 0.0000005 * r.base_qty
+                 + v_rate * (0.005 + case when r.discount > 0 then 0.005 else 0 end + case when coalesce(r.tax_inclusive, false) then 0.005 else 0 end);
     end loop;
 
     -- ---------------------------------------------------------------- the moves ('purchase_receipt'; the engine returns the amounts the entry posts)
@@ -1311,7 +1327,19 @@ begin
                                          'memo', v_desc || ' - مصاريف إضافية');
       v_cr := v_cr + r.amt;
     end loop;
-    -- what rounding leaves (the 6-decimal unit cost, the conversions): the rounding key, so the entry balances exactly
+    -- what rounding leaves (the 6-decimal unit cost, the conversions): the rounding key, so the entry always balances exactly; BOUNDED (fix
+    -- round 1): the line roundings above, plus 0.005 per line converted from USD (tax, suppliers, payments) and, for a USD invoice with extra
+    -- costs on the supplier, 0.005 x rate for their conversion into dollars; rounded up to the cent. More than that is not rounding:
+    -- UNBALANCED_ENTRY, nothing is written.
+    if v_doc.currency = 'USD' then
+      v_bound := v_bound + 0.005 * (select count(*) from jsonb_array_elements(v_jl) e where e ->> 'currency' = 'USD')
+                 + case when v_sup_extra > 0 then 0.005 * v_rate else 0 end;
+    end if;
+    v_bound := ceil(v_bound * 100) / 100;
+    if abs(v_dr - v_cr) > v_bound then
+      raise exception using errcode = 'P0001', message = 'UNBALANCED_ENTRY',
+        detail = jsonb_build_object('debit', v_dr, 'credit', v_cr, 'difference', v_dr - v_cr, 'bound', v_bound)::text;
+    end if;
     if v_dr <> v_cr then
       v_jl := v_jl || jsonb_build_object('account_key', 'rounding', case when v_dr > v_cr then 'credit' else 'debit' end, abs(v_dr - v_cr),
                                          'currency', 'SDG', 'branch_id', v_doc.branch_id, 'memo', v_desc);
@@ -1326,12 +1354,14 @@ begin
       values (p_company_id, v_doc.branch_id, 'purchase_invoice', v_doc.id, v_n, v_p ->> 'method', (v_p ->> 'cash_account_id')::uuid, v_doc.currency,
               (v_p ->> 'amount')::numeric, v_rate, private.round_money((v_p ->> 'amount')::numeric * v_rate), v_p ->> 'reference', v_uid);
     end loop;
-    if v_doc.total - v_doc.paid_amount > 0 then
+    -- the credit row = what the supplier is owed for this invoice: balance_due, the suppliers line of the entry (fix round 1: the extra costs put on
+    -- the supplier included)
+    if v_ap > 0 then
       v_n := v_n + 1;
       insert into public.document_payments (company_id, branch_id, document_type, document_id, line_no, method, cash_account_id, currency, amount, rate,
                                             amount_base, created_by)
-      values (p_company_id, v_doc.branch_id, 'purchase_invoice', v_doc.id, v_n, 'credit', null, v_doc.currency, v_doc.total - v_doc.paid_amount, v_rate,
-              private.round_money((v_doc.total - v_doc.paid_amount) * v_rate), v_uid);
+      values (p_company_id, v_doc.branch_id, 'purchase_invoice', v_doc.id, v_n, 'credit', null, v_doc.currency, v_ap, v_rate,
+              private.round_money(v_ap * v_rate), v_uid);
     end if;
     update public.purchase_invoices i
        set status = 'posted', number = v_number, invoice_date = v_date, exchange_rate = v_rate,
@@ -1415,11 +1445,6 @@ declare
   v_items uuid[];
   v_ret boolean := false;
   r record;
-  v_q numeric;
-  v_val numeric;
-  v_amt numeric;
-  v_diff numeric;
-  v_mv jsonb;
   v_rev uuid;
   v_was text;
 begin
@@ -1524,30 +1549,10 @@ begin
                from public.stock_moves m join public.stock_move_costs k on k.company_id = m.company_id and k.move_id = m.id
               where m.company_id = p_company_id and m.source_type = 'purchase_invoice' and m.source_id = v_doc.id and m.move_type = 'purchase_receipt'
               order by m.item_id, m.batch_id nulls first, m.created_at, m.id loop
-      select ic.stock_value_base into v_val from public.item_costs ic where ic.company_id = p_company_id and ic.item_id = r.item_id;
-      select coalesce(sum(sb.qty), 0) into v_q from public.stock_balances sb join public.warehouses w on w.company_id = sb.company_id and w.id = sb.warehouse_id
-       where sb.company_id = p_company_id and sb.item_id = r.item_id and w.kind <> 'transit';
-      v_amt := r.cost_amount;
-      if v_q - r.qty = 0 then
-        v_amt := v_val;                          -- the last units out take the whole remaining value
-      elsif v_val - v_amt < 0 then
-        v_amt := v_val;                          -- sold earlier at a lower average: the value left cannot carry the receipt's amount
-      end if;
-      if v_amt < 0 then
-        raise exception using errcode = 'P0001', message = 'IN_USE',
-          detail = jsonb_build_object('reason', 'consumed', 'item_id', r.item_id)::text;
-      end if;
-      v_mv := private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, r.batch_id, - r.qty, null,
-                'purchase_return', 'purchase_invoice', v_doc.id, r.source_line_id, v_at, v_amt);
-      v_diff := r.cost_amount - v_amt;
-      if v_diff <> 0 then
-        -- the receipt's difference (the engine's own mechanism, source 'stock_cost_diff' on the move): inventory = stock value
-        perform private.post_journal(p_company_id, v_doc.branch_id, v_today, 'stock_cost_diff', (v_mv ->> 'move_id')::uuid,
-          'فرق تكلفة إلغاء فاتورة مشتريات ' || v_doc.number,
-          case when v_diff > 0
-               then jsonb_build_array(jsonb_build_object('account_key', 'inventory', 'debit', v_diff), jsonb_build_object('account_key', 'cogs', 'credit', v_diff))
-               else jsonb_build_array(jsonb_build_object('account_key', 'cogs', 'debit', - v_diff), jsonb_build_object('account_key', 'inventory', 'credit', - v_diff)) end);
-      end if;
+      -- the receipt's own amount: the invoice entry is reversed below; when the item's value cannot carry it, the engine itself posts and records
+      -- the shortfall (its cost difference on this move, decision J)
+      perform private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, r.batch_id, - r.qty, null,
+                'purchase_return', 'purchase_invoice', v_doc.id, r.source_line_id, v_at, r.cost_amount);
     end loop;
     v_rev := private.reverse_journal(p_company_id, v_doc.journal_entry_id, v_today, v_reason);
 
@@ -1590,10 +1595,12 @@ grant execute on function public.purchase_invoice_cancel(uuid, uuid, text) to au
 
 -- ================================================================ private.apply_stock_move (latest earlier body: 20270113000022_inv_engine_cover_records.sql)
 -- T5-4 (decision J): p_cost_amount is also accepted for a 'purchase_return' whose source is a 'purchase_invoice' (an EXACT issue: the cancel of a
--- purchase invoice gives the goods back at the receipt's cost_amount; the caller passes an amount the item's value can carry), and only as the undo
+-- purchase invoice gives the goods back at the receipt's cost_amount; THE CALLER OWNS THE AMOUNT and posts exactly it), and only as the undo
 -- of a receipt move of the same invoice line, item, batch, warehouse and quantity that was not undone yet (source_line_id/not_found | conflict).
--- Any other outbound move with an amount stays cost_amount/not_inbound. The exact issue's consistency rules are unchanged (value >= 0,
--- quantity >= 0, zero quantity = zero value); the average of a purchase_return is recomputed from the remaining value and quantity (an opening_reversal
+-- Any other outbound move with an amount stays cost_amount/not_inbound. When the item's value cannot carry the amount (it would go below zero, or
+-- the last units would leave value behind), the stock gives up exactly what it holds and the engine posts and records the shortfall as its cost
+-- difference (fix round 1); otherwise the exact issue's rules are unchanged (value >= 0, quantity >= 0, zero quantity = zero value). The average
+-- of a purchase_return is recomputed from the remaining value and quantity (an opening_reversal
 -- still restores the average of before its receipt). Every other path is unchanged.
 create or replace function private.apply_stock_move(
   p_company uuid, p_branch uuid, p_warehouse uuid, p_item uuid, p_batch uuid, p_base_qty numeric,
@@ -1896,6 +1903,15 @@ begin
         v_c := round(p_cost_amount / v_n, 10);
         v_amt := p_cost_amount;
         v_val_new := v_val - v_amt;
+        -- T5-4 (decision J): the exact purchase_return (the cancel of a purchase invoice). THE CALLER OWNS THE AMOUNT: it passes the receipt's own
+        -- cost_amount and posts exactly that to inventory (it reverses the invoice entry); the engine checks only that the move undoes a receipt of
+        -- the same invoice line (above). When the item's value cannot carry that amount (the last units out, or a value below it after sales at a
+        -- lower average) the stock gives up what it holds and the shortfall is the engine's cost difference (Dr inventory / Cr cogs), posted and
+        -- recorded on this move's cost row like the difference of a receipt on a negative balance. Task 5's purchase returns pass no amount.
+        if p_move_type = 'purchase_return' and v_q - v_n >= 0 and v_val >= 0 and (v_val_new < 0 or (v_q - v_n = 0 and v_val_new <> 0)) then
+          v_val_new := 0;
+          v_diff := p_cost_amount - v_val;
+        end if;
         if v_val_new < 0 or v_q - v_n < 0 or (v_q - v_n = 0 and v_val_new <> 0) then
           raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
             detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'cost_amount', 'code', 'invalid')))::text;

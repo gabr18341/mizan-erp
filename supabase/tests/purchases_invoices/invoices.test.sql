@@ -319,7 +319,7 @@ create or replace function tests.test_pin_06_allocation()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.po_new('pin06@x.test'); c uuid := tests.tr_k(r, 'company'); a uuid := tests.tr_k(r, 'a'); bi uuid := tests.tr_k(r, 'bi'); ci uuid := tests.tr_k(r, 'ci');
-  o jsonb; v_ap numeric;
+  o jsonb; v_ap numeric; v_d uuid; e jsonb;
 begin
   o := tests.pin_posted(r, tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(a, 1, 100), tests.pin_l(bi, 1, 300)),
          jsonb_build_object('extra_costs', jsonb_build_array(jsonb_build_object('amount', 400, 'paid_by', 'supplier')))));
@@ -329,11 +329,20 @@ begin
                  '... into their unit costs (100 + 100, 300 + 300)');
   return next is((o ->> 'balance_due')::numeric, 800::numeric, 'an extra cost put on the supplier is owed to him (400 + 400)');
   return next is(tests.pin_entry(c, 'purchase_invoice', (o ->> 'id')::uuid), '1141:800.00:0.00,2111:0.00:800.00', 'Dr inventory 800 / Cr suppliers 800');
+  return next is((select string_agg(method || ':' || amount, ',' order by line_no) from public.document_payments where document_id = (o ->> 'id')::uuid),
+                 'credit:800.00', 'the credit row is what the supplier is owed, the extra costs on him included (= balance_due = the suppliers line)');
   -- three lines of equal value: the allocations add up to the extra costs exactly (the last line takes the remainder)
   o := tests.pin_posted(r, tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(a, 1, 10), tests.pin_l(bi, 1, 10), tests.pin_l(ci, 1, 10)),
          jsonb_build_object('extra_costs', jsonb_build_array(jsonb_build_object('amount', 100, 'paid_by', 'cash')))));
   return next is((select string_agg(x ->> 'allocated_extra_cost_base', '/' order by (x ->> 'line_no')::int) from jsonb_array_elements(o -> 'lines') x),
-                 '33.33/33.33/33.34', 'three equal lines: 33.33 / 33.33 / 33.34');
+                 '33.34/33.33/33.33', 'three equal lines: 33.34 / 33.33 / 33.33 (largest remainder; a tie goes to the earlier line)');
+  -- largest remainder: values 100/100/100/10 and 0.05 of extra costs => 0.02/0.02/0.01/0.00 (never a negative share)
+  o := tests.pin_posted(r, tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(a, 1, 100), tests.pin_l(bi, 1, 100), tests.pin_l(ci, 1, 100), tests.pin_l(a, 1, 10)),
+         jsonb_build_object('extra_costs', jsonb_build_array(jsonb_build_object('amount', 0.05, 'paid_by', 'cash')))));
+  return next is((select string_agg(x ->> 'allocated_extra_cost_base', '/' order by (x ->> 'line_no')::int) from jsonb_array_elements(o -> 'lines') x),
+                 '0.02/0.02/0.01/0.00', '100/100/100/10 with 0.05: the largest remainders take the cents, 0.02/0.02/0.01/0.00');
+  return next is((select (sum((x ->> 'allocated_extra_cost_base')::numeric), min((x ->> 'allocated_extra_cost_base')::numeric)) from jsonb_array_elements(o -> 'lines') x),
+                 (0.05::numeric, 0::numeric), '... they add up to 0.05 exactly and none is negative');
   -- a trade discount lowers the cost (owner 30 Nov), never 4214
   o := tests.pin_posted(r, tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(ci, 4, 25, '{"discount": 0.1}'::jsonb))));
   return next is(((o ->> 'total')::numeric, (o -> 'lines' -> 0 ->> 'unit_cost_base')::numeric), (90::numeric, 22.5::numeric),
@@ -346,6 +355,24 @@ begin
   return next is(tests.pin_entry(c, 'purchase_invoice', (o ->> 'id')::uuid), '1141:100.00:0.00,2111:0.00:70.00,1111:0.00:30.00', 'Dr inventory 100 / Cr suppliers 70 / Cr cash 30');
   return next is((select string_agg(method || ':' || amount, ',' order by line_no) from public.document_payments where document_id = (o ->> 'id')::uuid),
                  'cash:30.00,credit:70.00', 'the payment rows: cash 30, credit 70');
+  -- the payment box is judged again at post (method vs kind)
+  v_d := tests.pin_draft(r, 'user', tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(ci, 1, 50)), '{"payments":[{"method":"cash","amount":50}]}'::jsonb));
+  perform tests.as_postgres();
+  update public.purchase_invoices set draft_payments = jsonb_set(draft_payments, '{0,method}', '"bank"') where id = v_d;
+  e := tests.pin_perr(r, 'user', v_d);
+  return next is(e -> 'detail' -> 'errors', '[{"field":"payments","line":1,"code":"cash_account_kind"}]'::jsonb, 'a cash box named for a bank payment: cash_account_kind at post');
+  -- the rounding line is bounded: a residual above what rounding can leave is UNBALANCED_ENTRY and nothing is written
+  v_d := tests.pin_draft(r, 'user', tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(ci, 1, 10))));
+  perform tests.as_postgres();
+  update public.purchase_invoices set total = total + 5 where id = v_d;   -- forced: 5 SDG the lines do not carry
+  e := tests.pin_perr(r, 'user', v_d);
+  return next is(e, '{"code":"UNBALANCED_ENTRY","detail":{"debit":10,"credit":15,"difference":-5,"bound":0.02}}'::jsonb,
+                 'a residual of 5 above the bound (0.02 for one SDG line): UNBALANCED_ENTRY {debit, credit, difference, bound}');
+  perform tests.as_postgres();
+  return next is((select status from public.purchase_invoices where id = v_d), 'draft', '... nothing posted');
+  update public.purchase_invoices set total = total - 4.99 where id = v_d;   -- 0.01: within the bound
+  o := tests.pin_post(r, 'user', v_d);
+  return next is(tests.pin_entry(c, 'purchase_invoice', v_d), '1141:10.00:0.00,2111:0.00:10.01,5515:0.01:0.00', 'a residual within the bound goes to the rounding account');
   return query select * from tests.pin_ties(c, 'pin_06: ');
 end $$;
 
