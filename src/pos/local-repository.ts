@@ -126,6 +126,8 @@ async function putCommon(db: PosDb, c: PosCommon): Promise<void> {
     { key: "priceLists", value: c.price_lists },
     { key: "units", value: c.units },
     { key: "cashCounters", value: c.cash_counters ?? [] },
+    // null = the server sent none (an older server): the till shows no category chips
+    { key: "categories", value: c.categories ?? null },
     { key: "lastDeltaAt", value: c.server_time },
   ]);
   await db.rates.put({ currency: "USD", rate: dec(c.rates.USD), effective_at: c.server_time });

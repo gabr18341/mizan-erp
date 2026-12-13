@@ -112,11 +112,23 @@ export type DiscountResult =
   | { ok: true; review: boolean }
   | { ok: false; reason: "APPROVAL_REQUIRED" | "DISCOUNT_EXCEEDS" | "INVALID" | "APPROVER_BOTH" };
 export type ReviewFlag = "discount" | "credit" | "price";
+/** A line taken out of the cart, with its place and the cart's dollar rate then (restoreLine puts it back). */
+export type RemovedLine = { line: CartLine; index: number; rate: Dec | null };
+
+/**
+ * What restoreLine did: put the line back (merged = it went into an identical line added since, as addUnit would merge it), or why not:
+ * "present" = it is in the cart already; "rate" = a dollar line with a typed price and the cart now uses another dollar rate.
+ */
+export type RestoreResult = { ok: true; line: CartLine; merged: boolean } | { ok: false; reason: "present" | "rate" };
 
 const GRACE_MS = 3 * 86_400_000; // selling stops 3 days after the subscription ends (PRD 01 §6)
 const DIGITS = /[٠-٩۰-۹]/g;
 const AMOUNT = /^[0-9]{1,12}(\.[0-9]{1,2})?$/;
-const QTY = /^[0-9]{1,14}(\.[0-9]{1,6})?$/;
+/**
+ * A quantity: at most 6 whole digits (999,999), so a barcode scanned into a quantity field (13 digits) is refused, never sold as a
+ * quantity; up to 6 decimals.
+ */
+const QTY = /^[0-9]{1,6}(\.[0-9]{1,6})?$/;
 
 /** Arabic-Indic and Persian digits as ASCII (a scanner sends ASCII; the search box may not). */
 export function normalizeDigits(s: string): string {
@@ -157,6 +169,18 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
   let pendingCredit: Dec | null = null;
   /** what the server will review in the last sale saved */
   let lastFlags: ReviewFlag[] = [];
+  /**
+   * The cart's changes that read IndexedDB run one after another (adds, restore, hold, resume, clear, checkout): two quick taps on a card
+   * (or two scans in a burst) run side by side would both miss the line the other is adding and open two lines of one; a tap still being
+   * looked up when the cashier holds, clears or pays lands in the cart it was made for, never in the next one or between checkout's
+   * totals and its snapshot.
+   */
+  let adding: Promise<unknown> = Promise.resolve();
+  function serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = adding.then(fn, fn);
+    adding = run.catch(() => {});
+    return run;
+  }
 
   async function setting<T>(key: string): Promise<T | undefined> {
     return (await db.settings.get(key))?.value as T | undefined;
@@ -218,16 +242,23 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     return cust?.price_list_id ?? lists.find((l) => l.is_default)?.id;
   }
 
+  /** A price-list price as the till sells it: SDG rounded to the piastre; USD converted at `rate` and rounded to the step. */
+  function shownPrice(currency: LocalItem["price_currency"], price: Dec, rate: Decimal | null, step: number | null): Dec | null {
+    if (currency === "SDG") return fix2(roundMoney(price));
+    if (!rate) return null;
+    return fix2(roundToStep(new Decimal(price).times(rate), step));
+  }
+
   async function unitPrice(item: LocalItem, itemUnitId: string): Promise<Dec | null> {
     const list = await priceListId();
     if (!list) return null;
     const p = await db.prices.get([itemUnitId, list]);
     if (!p) return null;
-    if (item.price_currency === "SDG") return fix2(roundMoney(p.price));
+    if (item.price_currency === "SDG") return shownPrice("SDG", p.price, null, null);
     const rate = cart.rate ? new Decimal(cart.rate) : await usdRate();
     if (!rate) return null;
     cart.rate = rate.toString();
-    return fix2(roundToStep(new Decimal(p.price).times(rate), await roundingStep()));
+    return shownPrice("USD", p.price, rate, await roundingStep());
   }
 
   async function fractionRule(item: LocalItem, itemUnitId: string): Promise<FractionRule> {
@@ -254,6 +285,105 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       is_weighed: item.is_weighed, usd_priced: item.price_currency === "USD", scale_price: null, needs_price: price === null,
       price_review: false, fraction: await fractionRule(item, itemUnitId),
     };
+  }
+
+  /**
+   * One more of an item's unit, by a plain barcode, a product card or a quick button (one rule for all of them): the line of that unit
+   * that came from no scale label and has no discount takes one more, unless the item is weighed (each weighing is its own line); else a
+   * new line of one, priced from the cart's price list.
+   */
+  /** the line of this unit that one more would go into (never for a weighed item, a scale label or a discounted line) */
+  function mergeTarget(itemUnitId: string, isWeighed: boolean, except?: string): CartLine | undefined {
+    if (isWeighed) return undefined;
+    return cart.lines.find((l) => l.id !== except && l.item_unit_id === itemUnitId && !l.weight_from_barcode && !l.discount_pct);
+  }
+
+  async function addUnit(item: LocalItem, itemUnitId: string): Promise<CartLine> {
+    const same = mergeTarget(itemUnitId, item.is_weighed);
+    if (same) {
+      same.qty = new Decimal(same.qty).plus(1).toString();
+      return { ...same };
+    }
+    const line = await newLine(item, itemUnitId, "1", false);
+    cart.lines.push(line);
+    return { ...line };
+  }
+
+  /** A plain barcode first, then a scale label (weight or price). null = nothing sellable for this code. */
+  async function addByBarcodeNow(raw: string): Promise<CartLine | null> {
+    const code = normalizeDigits(raw.trim());
+    if (!code) return null;
+    const bc = await db.barcodes.get(code);
+    if (bc) {
+      const item = await db.items.get(bc.item_id);
+      if (!item || !item.is_active) return null;
+      return addUnit(item, bc.item_unit_id);
+    }
+    // the company's label layout, read as the server reads it (snake_case keys; a malformed setting reads no label: E3-I3)
+    const cfg = scaleConfigFromSettings(await setting<unknown>("scale_barcode"));
+    const scale = cfg ? parseScaleBarcode(code, cfg) : null;
+    if (!scale) return null;
+    const item = await db.items.where("scale_code").equals(scale.scaleCode).first();
+    if (!item || !item.is_active || !item.is_weighed) return null;
+    const unit = item.units.find((u) => u.unit_id === item.base_unit_id);
+    if (!unit) return null;
+    const line = await newLine(item, unit.id, scale.value, true);
+    if (scale.kind === "price") {
+      if (line.needs_price || new Decimal(line.unit_price).isZero()) return null;
+      line.qty = new Decimal(scale.value).div(line.unit_price).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toFixed(3);
+      line.scale_price = scale.value;
+    }
+    if (fractionError(line.fraction, line.qty)) throw new PosError("FRACTION_NOT_ALLOWED");
+    cart.lines.push(line);
+    return { ...line };
+  }
+
+  /**
+   * One more of an item without scanning (a shop with no scanner, an item with no barcode): the product card or a quick button. The
+   * unit is one of the item's own (the base unit when omitted); exactly the rules of a scanned plain barcode (addUnit, newLine). null =
+   * no such active item or unit on the device.
+   */
+  async function addItemNow(itemId: string, itemUnitId?: string | null): Promise<CartLine | null> {
+    const item = await db.items.get(itemId);
+    if (!item || !item.is_active) return null;
+    const unit = itemUnitId
+      ? item.units.find((u) => u.id === itemUnitId)
+      : (item.units.find((u) => u.unit_id === item.base_unit_id) ?? item.units[0]);
+    if (!unit) return null;
+    return addUnit(item, unit.id);
+  }
+
+  async function holdNow(): Promise<string> {
+    const id = uuidv7(now().getTime());
+    await db.held.put({ id, saved_at: now().toISOString(), cart: structuredClone(cart), member: cashierMemberId });
+    cart = emptyCart();
+    return id;
+  }
+
+  async function restoreNow(removed: RemovedLine): Promise<RestoreResult> {
+    const line: CartLine = { ...removed.line };
+    if (cart.lines.some((l) => l.id === line.id)) return { ok: false, reason: "present" };
+    const listPriced = line.list_price !== null && line.unit_price === line.list_price && line.scale_price === null;
+    const item = await db.items.get(line.item_id);
+    if (listPriced && item) {
+      // priced again as a new line would be now (the customer's list, the cart's dollar rate: unitPrice sets it when the cart has none)
+      const price = await unitPrice(item, line.item_unit_id);
+      if (price !== null) {
+        line.unit_price = price;
+        line.list_price = price;
+      }
+    } else if (line.usd_priced) {
+      if (cart.rate !== null && removed.rate !== null && cart.rate !== removed.rate) return { ok: false, reason: "rate" };
+      cart.rate = cart.rate ?? removed.rate;
+    }
+    const into = !line.weight_from_barcode && !line.discount_pct ? mergeTarget(line.item_unit_id, line.is_weighed) : undefined;
+    if (into) {
+      into.qty = new Decimal(into.qty).plus(line.qty).toString();
+      return { ok: true, line: { ...into }, merged: true };
+    }
+    const at = Math.min(Math.max(removed.index, 0), cart.lines.length);
+    cart.lines.splice(at, 0, line);
+    return { ok: true, line: { ...line }, merged: false };
   }
 
   function lineDiscount(l: CartLine): Dec {
@@ -346,39 +476,34 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     lastReviewFlags: (): ReviewFlag[] => [...lastFlags],
 
     /** A plain barcode first, then a scale label (weight or price). null = nothing sellable for this code. */
-    async addByBarcode(raw: string): Promise<CartLine | null> {
-      const code = normalizeDigits(raw.trim());
-      if (!code) return null;
-      const bc = await db.barcodes.get(code);
-      if (bc) {
-        const item = await db.items.get(bc.item_id);
-        if (!item || !item.is_active) return null;
-        const same = cart.lines.find((l) => l.item_unit_id === bc.item_unit_id && !l.weight_from_barcode && !l.discount_pct);
-        if (same && !item.is_weighed) {
-          same.qty = new Decimal(same.qty).plus(1).toString();
-          return { ...same };
+    addByBarcode(raw: string): Promise<CartLine | null> {
+      return serial(() => addByBarcodeNow(raw));
+    },
+
+    /** One more of an item's unit without a barcode: see addItemNow. */
+    addItem(itemId: string, itemUnitId?: string | null): Promise<CartLine | null> {
+      return serial(() => addItemNow(itemId, itemUnitId));
+    },
+
+    /**
+     * What a card shows for each unit of these items: the price a line would get now (the cart's price list; a USD price at the cart's
+     * rate, else the cached one, and the rounding step), by item_unit_id; null = the device holds none (the line would ask for a price).
+     * Reads only: the cart's rate is not fixed by looking.
+     */
+    async catalogPrices(items: LocalItem[]): Promise<Record<string, Dec | null>> {
+      const out: Record<string, Dec | null> = {};
+      const list = await priceListId();
+      const rate = cart.rate ? new Decimal(cart.rate) : await usdRate();
+      const step = await roundingStep();
+      const byUnit = new Map<string, Dec>();
+      if (list) for (const p of await db.prices.filter((x) => x.price_list_id === list).toArray()) byUnit.set(p.item_unit_id, p.price);
+      for (const it of items) {
+        for (const u of it.units) {
+          const p = byUnit.get(u.id);
+          out[u.id] = p === undefined ? null : shownPrice(it.price_currency, p, rate, step);
         }
-        const line = await newLine(item, bc.item_unit_id, "1", false);
-        cart.lines.push(line);
-        return { ...line };
       }
-      // the company's label layout, read as the server reads it (snake_case keys; a malformed setting reads no label: E3-I3)
-      const cfg = scaleConfigFromSettings(await setting<unknown>("scale_barcode"));
-      const scale = cfg ? parseScaleBarcode(code, cfg) : null;
-      if (!scale) return null;
-      const item = await db.items.where("scale_code").equals(scale.scaleCode).first();
-      if (!item || !item.is_active || !item.is_weighed) return null;
-      const unit = item.units.find((u) => u.unit_id === item.base_unit_id);
-      if (!unit) return null;
-      const line = await newLine(item, unit.id, scale.value, true);
-      if (scale.kind === "price") {
-        if (line.needs_price || new Decimal(line.unit_price).isZero()) return null;
-        line.qty = new Decimal(scale.value).div(line.unit_price).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toFixed(3);
-        line.scale_price = scale.value;
-      }
-      if (fractionError(line.fraction, line.qty)) throw new PosError("FRACTION_NOT_ALLOWED");
-      cart.lines.push(line);
-      return { ...line };
+      return out;
     },
 
     setQty(lineId: string, qty: Dec): void {
@@ -405,9 +530,23 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       l.price_review = false; // O41: the cashier who may type a price is the uploader (round 1, minor 3)
     },
 
-    removeLine(lineId: string): void {
+    /** Takes a line out of the cart; the answer lets restoreLine put it back exactly (the undo after a removal). null = no such line. */
+    removeLine(lineId: string): RemovedLine | null {
+      const index = cart.lines.findIndex((l) => l.id === lineId);
+      if (index < 0) return null;
+      const removed: RemovedLine = { line: { ...cart.lines[index] }, index, rate: cart.rate };
       cart.lines = cart.lines.filter((l) => l.id !== lineId);
       if (!cart.lines.some((l) => l.usd_priced)) cart.rate = null;
+      return removed;
+    },
+
+    /**
+     * Undo of a removal: the line back where it was, as it was (quantity, discount, flags). Into an identical line added since when addUnit
+     * would merge them (same unit, no scale label, no discount, not weighed). A line still at its list price is priced again from the
+     * cart's list now (its customer may have changed, as setCustomer does); a dollar line with a typed price needs the cart's rate unchanged.
+     */
+    restoreLine(removed: RemovedLine): Promise<RestoreResult> {
+      return serial(() => restoreNow(removed));
     },
 
     /** The sale's customer; the lines still at a list price are priced again from that customer's list (E3-M7). */
@@ -490,27 +629,37 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       return { ok: true };
     },
 
-    /** Parks the cart on the device (never uploaded) and starts an empty one. */
-    async hold(): Promise<string> {
-      const id = uuidv7(now().getTime());
-      await db.held.put({ id, saved_at: now().toISOString(), cart: structuredClone(cart), member: cashierMemberId });
-      cart = emptyCart();
-      return id;
+    /** Parks the cart on the device (never uploaded) and starts an empty one; after any add still being looked up. */
+    hold(): Promise<string> {
+      return serial(holdNow);
     },
 
-    async resume(id: string): Promise<void> {
-      const h = await db.held.get(id);
-      if (!h) throw new PosError("NOT_FOUND");
-      cart = normalize(h.cart as Partial<Cart>);
-      // a cart parked by another member (or by an older build, which did not record who): its approvals were given to that member's sale
-      // and never carry over to this one (round 1, minor 2); checkout asks again
-      if (h.member !== cashierMemberId) cart.approvals = {};
-      await db.held.delete(id);
+    /** A parked cart back in the till; holdCurrent: the cart on screen is parked first when it has lines (in the same turn of the queue). */
+    resume(id: string, opts: { holdCurrent?: boolean } = {}): Promise<void> {
+      return serial(async () => {
+        if (opts.holdCurrent && cart.lines.length > 0) await holdNow();
+        const h = await db.held.get(id);
+        if (!h) throw new PosError("NOT_FOUND");
+        cart = normalize(h.cart as Partial<Cart>);
+        // a cart parked by another member (or by an older build, which did not record who): its approvals were given to that member's sale
+        // and never carry over to this one (round 1, minor 2); checkout asks again
+        if (h.member !== cashierMemberId) cart.approvals = {};
+        await db.held.delete(id);
+      });
     },
 
-    clear(): void {
-      cart = emptyCart();
+    /** Empties the cart (after any add still being looked up). */
+    clear(): Promise<void> {
+      return serial(async () => {
+        cart = emptyCart();
+      });
     },
+
+    /** Resolves when every change already asked for (adds, restore, hold…) has been applied. */
+    settled: (): Promise<void> => serial(async () => {}),
+
+    /** The dollar rate the cart's lines use (null = none yet): a card's dollar price follows it. */
+    rate: (): Dec | null => cart.rate,
 
     canSellOnCredit,
 
@@ -523,7 +672,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       if (inFlight) throw new PosError("BUSY"); // one checkout at a time: a second call never saves the same cart twice (E3-M1)
       inFlight = true;
       try {
-        return await checkoutOnce(payments);
+        return await serial(() => checkoutOnce(payments));
       } finally {
         inFlight = false;
       }

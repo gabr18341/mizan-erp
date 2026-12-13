@@ -3180,9 +3180,7 @@
       "shiftOpenNoExit": "A shift is open on the device; no sign-out before it is closed."
     },
     "scan": "Scan a barcode or search for an item (F1)",
-    "quick": "Quick items",
     "notFound": "No item with the code “{code}”.",
-    "noBarcode": "“{name}” has no barcode for this unit, so it cannot be added here.",
     "held": "The invoice is on hold. Bring it back from “Held invoices”.",
     "sold": "Sold {number}",
     "soldChange": "Sold {number} — change: {change}",
@@ -3207,17 +3205,13 @@
     },
     "lines": {
       "label": "Invoice items",
-      "item": "Item",
-      "qty": "Quantity",
       "qtyOf": "Quantity of {name}",
-      "price": "Price",
       "priceOf": "Price of {name}",
-      "discount": "Discount",
-      "total": "Total",
-      "actions": "Actions",
       "remove": "Remove {name}",
-      "removeShort": "Remove",
-      "empty": "Scan the first item to start the invoice."
+      "empty": "Tap an item or scan a barcode to start the invoice.",
+      "minusOf": "Decrease {name}",
+      "plusOf": "Increase {name}",
+      "discountPct": "{pct}% off"
     },
     "actions": {
       "pay": "Pay (F12)",
@@ -3513,6 +3507,50 @@
       "out": "cash out",
       "unknown": "a cashier the device no longer knows",
       "what": "Its shift never reached the server, so only its cashier's account uploads it, under their name, when they sign in on this device while online. It does not stop selling or your uploads. Do not clear this device's site data before then, or it is lost."
+    },
+    "browser": {
+      "label": "Items",
+      "chips": "Filter items",
+      "all": "All",
+      "favourites": "Favourites",
+      "empty": "No item matches this search in “{filter}”.",
+      "emptyAll": "No item matches this search.",
+      "searchAll": "Search all items",
+      "noItems": "There are no items on this device yet. They arrive with the next update.",
+      "noPrice": "No price",
+      "weighed": "By weight",
+      "service": "Service",
+      "outOfStock": "Out of stock",
+      "inCart": "In the invoice: {qty}",
+      "units": "Choose a unit of {name}",
+      "matches": "{count, plural, one {# item matches} other {# items match}} the search. Press the down arrow to move to the items, then Enter to add one.",
+      "more": "Show more ({shown} of {total})",
+      "unavailable": "“{name}” can no longer be sold on this device. Refresh the data or choose another item."
+    },
+    "units": {
+      "title": "Choose the unit — {name}",
+      "base": "Base unit",
+      "noPrice": "No price"
+    },
+    "cart": {
+      "title": "Invoice",
+      "label": "Invoice and payment",
+      "count": "{lines, plural, one {# item} other {# items}} · {items, plural, one {# piece} other {# pieces}}",
+      "clear": "Empty the cart",
+      "clearTitle": "Empty the cart?",
+      "clearBody": "Every item of the current invoice ({count}) is removed and the customer goes back to the cash customer. This cannot be undone.",
+      "clearConfirm": "Empty the cart",
+      "cleared": "The cart is empty.",
+      "removed": "“{name}” removed.",
+      "undo": "Undo",
+      "restored": "“{name}” is back in the invoice.",
+      "restoreFailed": "“{name}” could not be put back. Add it again.",
+      "added": "“{name}” — quantity {qty}",
+      "restoreFailedRate": "“{name}” could not be put back because the invoice's dollar rate changed. Add it again."
+    },
+    "mobile": {
+      "cart": "Invoice",
+      "pay": "Pay"
     }
   },
   "sales": {

@@ -118,3 +118,31 @@ begin
   return next is(tests.inv_err(format($q$select public.pos_delta(%L, %L, now())$q$, c, tests.tr_k(r, 't1'))) ->> 'code', 'TERMINAL_NOT_ACTIVE',
                  'a revoked terminal: TERMINAL_NOT_ACTIVE');
 end $$;
+
+-- ------------------------------------------------------------------ 03 categories (migration 20270113000024): the till's filter chips
+create or replace function tests.test_pos_bd_03_categories()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.pos_new('pbd03@x.test'); c uuid := tests.tr_k(r, 'company'); o jsonb; v_food uuid; v_grain uuid; v_old uuid; v_since timestamptz;
+begin
+  o := tests.pos_boot(r, 'cash_u', 't1');
+  return next ok(o ? 'categories' and jsonb_typeof(o -> 'categories') = 'array', 'the bootstrap carries categories (an array)');
+  perform tests.as_postgres();
+  insert into public.item_categories (company_id, name_ar, name_en) values (c, 'مواد غذائية', 'Food') returning id into v_food;
+  insert into public.item_categories (company_id, parent_id, name_ar) values (c, v_food, 'حبوب') returning id into v_grain;
+  insert into public.item_categories (company_id, name_ar, is_active) values (c, 'قديم', false) returning id into v_old;
+  update public.items set category_id = v_grain where id = tests.tr_k(r, 'a');
+  o := tests.pos_boot(r, 'cash_u', 't1');
+  return next is((select x from jsonb_array_elements(o -> 'categories') x where x ->> 'id' = v_grain::text),
+                 jsonb_build_object('id', v_grain, 'name_ar', 'حبوب', 'name_en', null, 'parent_id', v_food),
+                 'a category: id, names and its parent');
+  return next is((select x ->> 'name_en' from jsonb_array_elements(o -> 'categories') x where x ->> 'id' = v_food::text), 'Food', '... a top category');
+  return next ok(not exists (select 1 from jsonb_array_elements(o -> 'categories') x where x ->> 'id' = v_old::text), 'an inactive category is not sent');
+  return next is((select x ->> 'category_id' from jsonb_array_elements(o -> 'items') x where x ->> 'id' = r ->> 'a'), v_grain::text,
+                 'the item carries its category');
+  return next ok(o -> 'categories' <> '[]'::jsonb and (o -> 'categories')::text !~* '(cost|margin|profit|qty)', 'names only');
+  v_since := (o ->> 'server_time')::timestamptz;
+  o := tests.pos_dl(r, 'cash_u', 't1', v_since);
+  return next ok((select count(*) from jsonb_array_elements(o -> 'categories') x where x ->> 'id' in (v_food::text, v_grain::text)) = 2,
+                 'the delta carries the categories in full (the common part)');
+end $$;
