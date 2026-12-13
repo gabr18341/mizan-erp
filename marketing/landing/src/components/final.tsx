@@ -40,6 +40,7 @@ export function Final({ lang, t, links, page = "home" }: SectionProps) {
               <ul>
                 <li><a href={aboutPath(lang)}>{getAbout(lang).navLabel}</a></li>
                 <li><a href={`${home}#faq`}>{t.nav4}</a></li>
+                {links.survey && <li><a href={`${home}#survey`}>{t.footSurvey}</a></li>}
                 <li><a href={contactPath(lang)}>{getContact(lang).navLabel}</a></li>
               </ul>
             </nav>

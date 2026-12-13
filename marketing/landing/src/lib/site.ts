@@ -11,6 +11,8 @@ export const site = {
   signupUrl: process.env.SIGNUP_URL ?? "https://app.mizan-erp-sd.com/signup",
   /** Sales WhatsApp number in international form; anything that is not a digit is ignored. */
   whatsappNumber: process.env.WHATSAPP_NUMBER ?? "249961105745",
+  /** The merchant survey (a Google Form), linked from the home page's survey section and the footer. Empty hides both. */
+  surveyUrl: process.env.SURVEY_URL ?? "https://docs.google.com/forms/d/e/1FAIpQLSfI2IcDpKRg2x7BhqUovbrEBLFeT3rSKPlhqwPTXJj7zZEsRg/viewform",
 };
 
 /**
@@ -45,12 +47,13 @@ export const plans = [
   { key: "pl3", monthly: 59, yearly: 49 },
 ] as const;
 
-export type Links = { signup: string; whatsapp: string };
+export type Links = { signup: string; whatsapp: string; survey: string };
 
 export function links(x: Extra): Links {
   const number = site.whatsappNumber.replace(/\D/g, "");
   return {
     signup: site.signupUrl,
     whatsapp: `https://wa.me/${number}?text=${encodeURIComponent(x.waText)}`,
+    survey: site.surveyUrl,
   };
 }

@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { DrawSVGPlugin } from "gsap/DrawSVGPlugin";
 import Lenis from "lenis";
 import { END_RATE, RATE_ITEMS, SHIFT_BASE, SHIFT_STEPS, START_RATE, fmt, round50 } from "@/lib/demo";
 
@@ -90,7 +91,7 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
       return () => { ac.abort(); cleanups.forEach((f) => f()); };
     }
 
-    gsap.registerPlugin(ScrollTrigger);
+    gsap.registerPlugin(ScrollTrigger, DrawSVGPlugin);
     const rtl = html.dir === "rtl";
     const sign = rtl ? 1 : -1;
     const created: Element[] = [];
@@ -371,6 +372,24 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
       /* ===== pricing & faq ===== */
       gsap.from(".plan", { y: 70, opacity: 0, stagger: 0.12, duration: 1, ease: "power3.out", scrollTrigger: { trigger: "#plans", start: "top 80%", once: true } });
       gsap.from("details", { y: 30, opacity: 0, stagger: 0.07, duration: 0.8, ease: "power3.out", scrollTrigger: { trigger: ".faq", start: "top 70%", once: true } });
+
+      /* ===== survey: the heading rises, the timer ring draws round the disc, then each card is filled in ===== */
+      if ($(".sv")) {
+        const svWords = $$(".sv h2 .w>span");
+        gsap.set(svWords, { yPercent: hidePct });
+        ScrollTrigger.create({ trigger: ".sv h2", start: "top 85%", once: true, onEnter: () => gsap.to(svWords, { yPercent: 0, duration: 1, stagger: 0.12, ease: "expo.out" }) });
+        const picks = [".sv-card1 li.on", ".sv-card2 li.on"];
+        gsap.set(picks, { "--dot": 0, backgroundColor: "rgba(198,96,31,0)" });
+        const pick = { "--dot": 1, backgroundColor: "rgba(198,96,31,.08)", duration: 0.45, ease: "back.out(3)" };
+        gsap
+          .timeline({ scrollTrigger: { trigger: ".sv-art", start: "top 78%", once: true } })
+          .from(".sv-disc", { scale: 0, transformOrigin: "50% 50%", duration: 0.9, ease: "back.out(1.7)" })
+          .from(".sv-clock p", { opacity: 0, y: 10, duration: 0.5 }, "-=.4")
+          .fromTo(".sv-ring", { drawSVG: "0%" }, { drawSVG: "100%", duration: 1.6, ease: "power2.inOut" }, 0.2)
+          .from(".sv-card", { y: 60, opacity: 0, stagger: 0.18, duration: 0.9, ease: "power3.out" }, 0.3)
+          .to(picks[0], pick, ">-0.2")
+          .to(picks[1], pick, "+=.35");
+      }
 
       /* ===== final ===== */
       gsap.from(".final .mark", { rotate: -25, scale: 0.6, opacity: 0, duration: 1.4, ease: "elastic.out(1,.4)", scrollTrigger: { trigger: ".final", start: "top 70%", once: true } });
