@@ -24,7 +24,7 @@ a{color:inherit}
 button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--gold);outline-offset:3px;border-radius:0}
 /* ember is 2.9:1 on deep teal (< 3:1); use light sand ring on the dark grounds */
-.hero :focus-visible,.mods :focus-visible,.rate :focus-visible,.final :focus-visible,.plan.hot :focus-visible,.pcard :focus-visible{outline-color:#F3C9A6}
+.hero :focus-visible,.sv :focus-visible,.mods :focus-visible,.rate :focus-visible,.final :focus-visible,.plan.hot :focus-visible,.pcard :focus-visible{outline-color:#F3C9A6}
 /* sections take focus after an in-page link so the next Tab continues from there; no ring on them */
 [tabindex="-1"]:focus{outline:none}
 .skip{position:fixed;inset-inline-start:12px;top:-60px;z-index:200;display:inline-flex;align-items:center;min-height:44px;padding:0 18px;background:var(--paper);color:var(--nile);font:600 15px/1 var(--fd);text-decoration:none}
@@ -304,6 +304,53 @@ details[open] summary .pm{background:var(--nile);border-color:var(--nile);color:
 details[open] summary .pm::after{transform:rotate(0)}
 details .ans{padding:0 0 26px;color:var(--muted);max-width:40em;font-size:16.5px}
 @media(max-width:900px){.faq .wrap{grid-template-columns:1fr}.faq h2{position:static}}
+
+/* survey: a short Google Form, on flat deep teal; the cards preview two of its questions */
+.sv{--sv-ember:#E2773A;position:relative;background:var(--nile);padding-block:clamp(100px,12vw,160px);overflow:hidden}
+.sv .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(40px,6vw,96px);align-items:center}
+.sv h2{display:flex;flex-direction:column;font-size:clamp(48px,7.4vw,108px);line-height:1.05}
+html[lang=ar] .sv h2{line-height:1.22}
+/* ember on deep teal is 2.9:1, so the large second line uses a lighter ember (3.9:1) */
+.sv-l2{color:var(--sv-ember)}
+.sv .lead{margin-top:26px}
+.sv .ctas{margin-top:36px}
+.sv-note{display:flex;align-items:flex-start;gap:10px;margin-top:20px;font-size:15px;line-height:1.7;color:var(--soft);max-width:34em}
+.sv-note svg{width:18px;height:18px;flex:none;margin-top:4px;color:#F3C9A6}
+.sv-art{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:start;pointer-events:none;user-select:none}
+.sv-clock{grid-column:8/13;grid-row:1/3;position:relative;width:min(100%,240px);justify-self:end;aspect-ratio:1;z-index:0}
+.sv-clock svg{width:100%;height:100%;overflow:visible}
+.sv-ring{fill:none;stroke:rgba(234,220,200,.32);stroke-width:1.5;transform:rotate(-90deg);transform-origin:center;transform-box:fill-box}
+.sv-disc{fill:var(--gold)}
+/* white on ember is 4.1:1: the figure and its label are both large text */
+.sv-clock p{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center}
+.sv-clock b{font:500 clamp(64px,7vw,92px)/.9 var(--fd)}
+.sv-clock span{font:400 24px/1.3 var(--fd)}
+html[lang=ar] .sv-clock span{font-family:var(--font-banzeen),var(--fd)}
+.sv-card{position:relative;z-index:1;background:var(--paper);color:var(--ink);padding:clamp(20px,2.2vw,28px);box-shadow:0 24px 50px -24px rgba(0,0,0,.55)}
+.sv-card1{grid-column:1/9;grid-row:2/4;margin-top:-28px}
+.sv-card2{grid-column:4/13;grid-row:4;margin-top:20px}
+.sv-card small{display:block;font:500 12.5px/1.4 var(--fd);color:var(--muted);margin-bottom:6px}
+html[lang=en] .sv-card small{text-transform:uppercase;letter-spacing:.08em;font-size:11.5px}
+.sv-q{font:500 clamp(18px,1.6vw,21px)/1.45 var(--fd);color:var(--nile)}
+html[lang=ar] .sv-q{font-family:var(--font-banzeen),var(--fd)}
+.sv-card ul{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:4px}
+.sv-card li{display:flex;align-items:center;gap:12px;min-height:40px;padding-inline:8px;margin-inline:-8px;font-size:16px;color:var(--graphite)}
+.sv-card li i{position:relative;width:20px;height:20px;flex:none;border-radius:50%;border:2px solid #C9BCA8}
+.sv-card li i::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--gold);transform:scale(0)}
+.sv-card li.on{background:rgba(198,96,31,.08);color:var(--ink)}
+.sv-card li.on i{border-color:var(--gold)}
+.sv-card li.on i::after{transform:scale(var(--dot,1))}
+@media(max-width:900px){
+  .sv .wrap{grid-template-columns:1fr}
+  .sv-art{max-width:560px;width:100%;margin-inline:auto}
+  .sv-clock{width:min(100%,170px)}
+}
+@media(max-width:480px){
+  /* phones: the timer sits on its own row above the cards, never under one */
+  .sv-clock{grid-column:7/13;grid-row:1;width:150px}
+  .sv-card1{grid-column:1/12;grid-row:2;margin-top:18px}
+  .sv-card2{grid-column:2/13;grid-row:3}
+}
 
 /* final */
 .final{position:relative;background:var(--nile);padding-block:clamp(120px,15vw,210px) clamp(24px,3vw,40px);overflow:hidden;text-align:center}
