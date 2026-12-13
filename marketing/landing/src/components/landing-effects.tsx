@@ -397,7 +397,20 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
       cleanups.push(() => mm.revert());
     });
 
-    const refresh = () => ScrollTrigger.refresh();
+    // A link to a section (mizan-erp-sd.com/#survey) lands on it: the browser's own jump happens before the pinned
+    // scenes add their scroll length, so the page is moved again after each refresh, until the visitor scrolls.
+    let moved = false;
+    const stop = () => { moved = true; };
+    ["wheel", "touchstart", "keydown", "pointerdown"].forEach((t) => on(window, t, stop, { passive: true, once: true }));
+    const toHash = () => {
+      const id = decodeURIComponent(location.hash.slice(1));
+      const target = id ? document.getElementById(id) : null;
+      if (!moved && target) {
+        lenis.resize(); // its cached page length predates the pin spacers; scrollTo clamps to it
+        lenis.scrollTo(target, { offset: -10, immediate: true, force: true });
+      }
+    };
+    const refresh = () => { ScrollTrigger.refresh(); toHash(); };
     if (document.readyState === "complete") requestAnimationFrame(refresh);
     else on(window, "load", refresh);
     document.fonts?.ready.then(() => { if (!ac.signal.aborted) refresh(); });
