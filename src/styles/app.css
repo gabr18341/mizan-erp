@@ -861,10 +861,11 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-dialog--info { --dlg-edge: var(--edge); --dlg-tile: var(--ice); --dlg-icon: var(--nile-link); }
 .mz-dialog--confirm, .mz-dialog--warning, .mz-dialog--danger, .mz-dialog--success, .mz-dialog--info { border-block-start: 4px solid var(--dlg-edge); }
 .mz-dialog--danger .mz-dialog__desc { color: var(--danger); }
-.mz-dialog[open] { animation: mz-dialog-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* the sheet only fades in: a transform on the open dialog made taps land on the wrong control in a zoomed phone viewport (e2e pos-offline) */
+.mz-dialog[open] { animation: mz-dialog-in 180ms ease-out; }
 .mz-dialog[open]::backdrop { animation: mz-dialog-fade 200ms ease-out; }
 .mz-dialog[open] .mz-dialog__badge { animation: mz-dialog-badge 320ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms both; }
-@keyframes mz-dialog-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@keyframes mz-dialog-in { from { opacity: 0; } }
 @keyframes mz-dialog-fade { from { opacity: 0; } }
 @keyframes mz-dialog-badge { from { opacity: 0; transform: scale(0.6); } }
 @media (prefers-reduced-motion: reduce) {
