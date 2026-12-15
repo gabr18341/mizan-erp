@@ -172,9 +172,11 @@ Plural and count sentences: ICU `plural` in the i18n messages (Arabic has zero/o
 - `Dialog`, `FormDialog` and `ConfirmDialog` take `tone` (`confirm` | `warning` | `danger` | `success` | `info`) and `description` (one line under the title, linked by aria-describedby). The tone colours the sheet's top edge and puts an icon tile beside the title: confirm = teal question mark, warning = amber triangle (`--gold` / `--sand` / `--gold-ink`), danger = red stop sign (`--danger` / `--danger-tint`), success = teal check, info = teal "i". The colour is never alone (icon and title carry the meaning) and the icon is decorative. `ConfirmDialog` defaults to `confirm`; `danger` also makes the confirm button destructive. Use `warning` when the act can be undone but has a consequence (closing a period), `danger` when it cannot (deleting, reversing). The role stays `dialog`. The sheet fades in over 180ms (no transform: it made taps land on the wrong control in a zoomed phone viewport) and the icon pops in; both are off with reduced motion.
 - `FileInput` is a drop zone: `{ label, buttonLabel, statusText, loadingHint, messages, accept?, acceptHint?, disabled?, statusTestId?, onFile }`. A file can be dragged onto the zone or chosen (the whole zone is a label of the input). A dropped file is checked against `accept` with `acceptsFile(file, accept)` (extensions, `image/*`, exact types); another type or several files are refused with a message under the zone and `onFile` is not called. While a file is over it the zone turns solid teal and says `messages.release`. `messages` = `useUiMessages().file`; `acceptHint` says what is accepted.
 
-## Not found (`NotFound.tsx`, client)
+## Not found (`NotFound.tsx`, `NotFoundActions.tsx`)
 
-- `NotFound { messages, homeHref, onBack, path?, logo?, inset? }` the 404 screen: the code, a plain sentence, the address asked for
-  (left-to-right), a primary home button and a ghost back button. `messages` = `useUiMessages().notFound`. `inset` draws it inside the
-  company shell instead of over the whole viewport. Wired once in `src/components/NotFoundView.tsx`, used by `src/app/not-found.tsx`
-  (unknown addresses, metadata title) and `src/app/(app)/[companyId]/not-found.tsx` (`notFound()` in a company page).
+- `NotFound { messages, logo?, inset? }` the 404 screen, a server component: the code, a plain sentence, then `NotFoundActions` (client:
+  the address asked for, left-to-right, a primary home link (plain `<a>`, no next/link) to the current company or `/`, and a ghost back button that goes home
+  when there is no history). `messages` = the i18n `ui.notFound` texts, read on the server. Only the actions reach the browser, so
+  the not-found boundary every company page carries stays inside the bundle-size budget. `inset` draws it inside the company shell.
+  Wired once in `src/components/NotFoundView.tsx`, used by `src/app/not-found.tsx` (unknown addresses, metadata title) and
+  `src/app/(app)/[companyId]/not-found.tsx` (`notFound()` in a company page).

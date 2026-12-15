@@ -43,10 +43,5 @@ export function useUiMessages() {
     stalled: t("dialog.stalled"),
     /** LeaveGuard messages */
     leave: { title: t("leave.title"), body: t("leave.body"), stay: t("leave.stay"), leave: t("leave.leave"), close: t("leave.close") },
-    /** NotFound messages (the 404 screen) */
-    notFound: {
-      eyebrow: t("notFound.eyebrow"), title: t("notFound.title"), body: t("notFound.body"), pathLabel: t("notFound.pathLabel"),
-      home: t("notFound.home"), back: t("notFound.back"),
-    },
   };
 }
