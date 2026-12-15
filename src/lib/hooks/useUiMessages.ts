@@ -30,6 +30,8 @@ export function useUiMessages() {
     quantity,
     /** DataTable errorSummary */
     tableErrors: (count: number) => t("table.errorSummary", { count }),
+    /** FileInput messages (the drop zone) */
+    file: { drop: t("file.drop"), or: t("file.or"), release: t("file.release"), wrongType: t("file.wrongType"), oneFile: t("file.oneFile") },
     /** SearchSelect messages */
     select: { empty: t("select.empty"), clear: t("select.clear"), count: (count: number) => t("select.count", { count }), more: (count: number) => t("select.more", { count }) },
     /** ItemPicker countLabel */

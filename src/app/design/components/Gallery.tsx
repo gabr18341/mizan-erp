@@ -68,7 +68,7 @@ const SELECT_CUSTOMERS: SelectOption[] = Array.from({ length: 240 }, (_, i) => (
 export function Gallery() {
   const [cost, setCost] = useState(true);
   const [kind, setKind] = useState("stock");
-  const [dialog, setDialog] = useState<"form" | "confirm" | "danger" | "approve" | "approver" | "pending" | null>(null);
+  const [dialog, setDialog] = useState<"form" | "confirm" | "danger" | "warning" | "success" | "info" | "approve" | "approver" | "pending" | null>(null);
   const [approverId, setApproverId] = useState("m2");
   const [file, setFile] = useState("لم يُختر ملف");
   const [lines, setLines] = useState<Line[]>([{ id: "a", item: "سكر الأمل 1 كيلو", qty: "12", unit: "كرتونة" }, { id: "b", item: "أرز بسمتي 5 كيلو", qty: "", unit: "حبة" }]);
@@ -168,7 +168,7 @@ export function Gallery() {
           </Columns>
           <RadioGroup legend="النوع" name="kind" value={kind} onChange={setKind} options={[{ value: "stock", label: "مخزني" }, { value: "service", label: "خدمة" }]} />
           <Checkbox label="الصنف نشط" defaultChecked />
-          <FileInput label="الملف" buttonLabel="اختر ملفاً" statusText={file} loadingHint="جارٍ التجهيز…" accept=".xlsx,.csv" onFile={(f) => setFile(f.name)} />
+          <FileInput messages={ui.file} label="الملف" buttonLabel="اختر ملفاً" statusText={file} loadingHint="جارٍ التجهيز…" accept=".xlsx,.csv" acceptHint="ملف Excel (xlsx) أو CSV" onFile={(f) => setFile(f.name)} />
           <Row>
             <Button variant="primary" pending pendingLabel="جارٍ الحفظ…">احفظ</Button>
             <Button>ثانوي</Button>
@@ -341,6 +341,9 @@ export function Gallery() {
           <Button onClick={() => setDialog("form")}>نافذة نموذج</Button>
           <Button onClick={() => setDialog("pending")}>نافذة قيد الحفظ</Button>
           <Button onClick={() => setDialog("confirm")}>نافذة تأكيد</Button>
+          <Button onClick={() => setDialog("warning")}>نافذة تحذير</Button>
+          <Button onClick={() => setDialog("success")}>نافذة نجاح</Button>
+          <Button onClick={() => setDialog("info")}>نافذة معلومة</Button>
           <Button onClick={() => setDialog("approve")}>موافقة المدير</Button>
         </Row>
       </Card>
@@ -350,10 +353,19 @@ export function Gallery() {
       <FormDialog open={dialog === "pending"} title="حفظ قيد التنفيذ" pending stall={{ message: ui.stalled }} onClose={close} onSubmit={(e) => e.preventDefault()} submitLabel="احفظ" cancelLabel="إلغاء">
         <Text>الطلب قيد التنفيذ: لا تُغلق النافذة حتى ينتهي.</Text>
       </FormDialog>
-      <ConfirmDialog open={dialog === "confirm"} title="تحديث جماعي" onClose={close} onConfirm={close} confirmLabel="طبّق التحديث" cancelLabel="إلغاء">
+      <ConfirmDialog open={dialog === "warning"} title="إغلاق الفترة المحاسبية" tone="warning" description="لن تُقبل قيود جديدة بتاريخ نوفمبر بعد الإغلاق." onClose={close} onConfirm={close} confirmLabel="أغلق الفترة" cancelLabel="إلغاء">
+        <Text>يمكن للمالك إعادة فتح الفترة لاحقاً من الإعدادات.</Text>
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog === "success"} title="اكتمل الجرد" tone="success" description="طُبّقت فروقات 12 صنفاً على المخزن الرئيسي." onClose={close} onConfirm={close} confirmLabel="اعرض التقرير" cancelLabel="إغلاق">
+        <Text>يمكنك طباعة تقرير الفروقات الآن أو لاحقاً من صفحة الجرد.</Text>
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog === "info"} title="سعر الدولار" tone="info" description="آخر تحديث للسعر كان قبل 3 أيام." onClose={close} onConfirm={close} confirmLabel="حدّث السعر" cancelLabel="لاحقاً">
+        <Text>الفواتير بالدولار تُحسب بآخر سعر محفوظ.</Text>
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog === "confirm"} title="تحديث جماعي" description="سيتغير 38 سعراً بنسبة 10%." onClose={close} onConfirm={close} confirmLabel="طبّق التحديث" cancelLabel="إلغاء">
         <Text>سيتغير 38 سعراً بنسبة 10%.</Text>
       </ConfirmDialog>
-      <ConfirmDialog open={dialog === "danger"} title="عكس القيد" onClose={() => { setReason(""); close(); }} onConfirm={close} confirmLabel="اعكس القيد" cancelLabel="إلغاء" tone="danger"
+      <ConfirmDialog open={dialog === "danger"} title="عكس القيد" onClose={() => { setReason(""); close(); }} onConfirm={close} confirmLabel="اعكس القيد" cancelLabel="إلغاء" tone="danger" description="لا يمكن التراجع عن هذه الخطوة."
         reason={{ label: "سبب العكس", value: reason, onChange: setReason, required: true, hint: "يُحفظ في سجل التدقيق" }}>
         <Text>سيُنشأ قيد عكسي ولا يمكن حذفه.</Text>
       </ConfirmDialog>

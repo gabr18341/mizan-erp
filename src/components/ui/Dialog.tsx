@@ -3,6 +3,12 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { nativeCloseAction } from "./dialog-model";
+import { Icon } from "./Icon";
+import type { IconName } from "./Icon";
+
+/** What a dialog is about, shown by its colour and icon: a question to confirm, a warning, a destructive act, a success or a note. */
+export type DialogTone = "confirm" | "warning" | "danger" | "success" | "info";
+const TONE_ICON: Record<DialogTone, IconName> = { confirm: "question", warning: "alert", danger: "octagon", success: "checkCircle", info: "info" };
 
 /**
  * Modal dialog on the native <dialog> element: the browser traps focus, Escape closes it and focus returns to the
@@ -16,6 +22,8 @@ export function Dialog({
   children,
   wide,
   dismissible = true,
+  tone,
+  description,
 }: {
   open: boolean;
   onClose: () => void;
@@ -25,9 +33,14 @@ export function Dialog({
   wide?: boolean;
   /** false while a request is in flight: the close button is disabled and Escape does nothing, so the person cannot walk away from an unfinished action. */
   dismissible?: boolean;
+  /** Colours the sheet's top edge and puts the tone's icon beside the title. The role stays "dialog" (screens and tests find dialogs by it); `description` is read with the title. */
+  tone?: DialogTone;
+  /** One line under the title (what will happen); read with the title when the dialog opens. */
+  description?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const descId = useId();
   const dismissibleRef = useRef(dismissible);
   const openRef = useRef(open);
   useEffect(() => {
@@ -56,8 +69,9 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className={`mz-dialog${wide ? " mz-dialog--wide" : ""}`}
+      className={`mz-dialog${wide ? " mz-dialog--wide" : ""}${tone ? ` mz-dialog--${tone}` : ""}`}
       aria-labelledby={titleId}
+      aria-describedby={description ? descId : undefined}
       onClose={() => {
         if (quietClose.current) { quietClose.current = false; return; }
         // Chromium closes a modal dialog on the third Escape and the Android back gesture closes it too, even when `cancel` was
@@ -70,9 +84,15 @@ export function Dialog({
       {open ? (
         <div className="mz-stack">
           <div className="mz-dialog__head">
-            <h2 id={titleId} className="mz-h-feature">
-              {title}
-            </h2>
+            <div className="mz-dialog__title">
+              {tone ? <span className="mz-dialog__badge"><Icon name={TONE_ICON[tone]} size="lg" /></span> : null}
+              <div className="mz-dialog__titles">
+                <h2 id={titleId} className="mz-h-feature">
+                  {title}
+                </h2>
+                {description ? <p id={descId} className="mz-dialog__desc">{description}</p> : null}
+              </div>
+            </div>
             <button type="button" className="mz-btn mz-btn--ghost" onClick={onClose} disabled={!dismissible}>
               {closeLabel}
             </button>

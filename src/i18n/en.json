@@ -2868,6 +2868,13 @@
       "failed": "This part could not be loaded. Check the connection. What you typed is kept.",
       "retry": "Try again"
     },
+    "file": {
+      "drop": "Drag the file and drop it here",
+      "or": "or",
+      "release": "Release to attach the file",
+      "wrongType": "This type of file is not accepted here. Choose one of the listed types.",
+      "oneFile": "Drop one file only."
+    },
     "select": {
       "empty": "No matching option",
       "more": "{count, plural, one {# more match} other {# more matches}} — type to narrow",

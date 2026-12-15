@@ -204,7 +204,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
           <Row>
             <Button onClick={downloadTemplate}>{t("template")}</Button>
           </Row>
-          <FileInput label={t("fileLabel")} buttonLabel={t("chooseFile")} statusText={reading ? t("reading") : fileName ?? t("noFile")} loadingHint={t("fileLoading")}
+          <FileInput messages={ui.file} label={t("fileLabel")} buttonLabel={t("chooseFile")} statusText={reading ? t("reading") : fileName ?? t("noFile")} loadingHint={t("fileLoading")}
             accept=".csv,.xlsx" disabled={reading || pending} onFile={(f) => void readFile(f)} />
           {fileProblems.map((p) => <Alert key={p} tone="error">{p}</Alert>)}
           {fromFile ? <Alert tone="info">{t("readRows", { count: rows.length })}</Alert> : null}
