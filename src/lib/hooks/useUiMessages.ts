@@ -29,6 +29,8 @@ export function useUiMessages() {
     quantity,
     /** DataTable errorSummary */
     tableErrors: (count: number) => t("table.errorSummary", { count }),
+    /** FileInput messages (the drop zone) */
+    file: { drop: t("file.drop"), or: t("file.or"), release: t("file.release"), wrongType: t("file.wrongType"), oneFile: t("file.oneFile") },
     /** ItemPicker countLabel */
     pickerCount: (count: number) => t("picker.count", { count }),
     /** LineItemsGrid addedMessage / removedMessage */

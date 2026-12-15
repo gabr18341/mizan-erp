@@ -7,7 +7,7 @@ import { ApprovalDialog } from "../ApprovalDialog";
 import { Button } from "../Button";
 import { DataTable } from "../DataTable";
 import type { Column } from "../DataTable";
-import { FileInput } from "../FileInput";
+import { FileInput, acceptsFile } from "../FileInput";
 import { Checkbox, CellInput, NumberInput, RadioGroup, Select, TextInput } from "../inputs";
 import { Actions, Columns, FilterBar, Grow, Panel, PrintPreview, Row, Stack } from "../layout";
 import { Link } from "../Link";
@@ -131,7 +131,8 @@ describe("inputs", () => {
 });
 
 describe("FileInput", () => {
-  const props = { label: "الملف", buttonLabel: "اختر ملفاً", statusText: "لا ملف", loadingHint: "جارٍ التجهيز", onFile: () => {} };
+  const messages = { drop: "اسحب الملف وأفلته هنا", or: "أو", release: "أفلت الملف لإرفاقه", wrongType: "نوع غير مقبول", oneFile: "ملف واحد فقط" };
+  const props = { label: "الملف", buttonLabel: "اختر ملفاً", statusText: "لا ملف", loadingHint: "جارٍ التجهيز", messages, onFile: () => {} };
   it("is disabled before hydration with the hint, and shows the localized button instead of the browser's text", () => {
     const out = html(h(FileInput, props));
     expect(out).toMatch(/<input[^>]*type="file"[^>]*disabled/);
@@ -140,11 +141,25 @@ describe("FileInput", () => {
     expect(out).toContain("لا ملف");
     expect(out).toContain("mz-file-native");
   });
-  it("the visible button is the label of the input (clicking it opens the chooser)", () => {
+  it("the whole drop zone is a label of the input (clicking it opens the chooser); the input is named by the field label and button", () => {
     const out = html(h(FileInput, props));
     const id = out.match(/<input id="([^"]+)"/)?.[1];
     expect(id).toBeTruthy();
-    expect(out).toContain(`for="${id}"`);
+    expect(out).toMatch(new RegExp(`<label for="${id}" class="mz-drop[^"]*"`));
+    expect(out).toContain(`aria-labelledby="${id}-label ${id}-btn"`);
+    expect(out).toContain("اسحب الملف وأفلته هنا");
+  });
+  it("says what is accepted under the zone", () => {
+    const out = html(h(FileInput, { ...props, acceptHint: "ملف CSV أو Excel" }));
+    expect(out).toContain("ملف CSV أو Excel");
+    expect(out).toMatch(/aria-describedby="[^"]+-note"/);
+  });
+  it("acceptsFile checks a dropped file against accept (extensions, wildcards, exact types)", () => {
+    expect(acceptsFile({ name: "Stock.XLSX", type: "" }, ".csv,.xlsx")).toBe(true);
+    expect(acceptsFile({ name: "photo.png", type: "image/png" }, ".csv,.xlsx")).toBe(false);
+    expect(acceptsFile({ name: "logo.webp", type: "image/webp" }, "image/*")).toBe(true);
+    expect(acceptsFile({ name: "bill.pdf", type: "application/pdf" }, "image/png, application/pdf")).toBe(true);
+    expect(acceptsFile({ name: "x.exe", type: "" }, undefined)).toBe(true);
   });
 });
 

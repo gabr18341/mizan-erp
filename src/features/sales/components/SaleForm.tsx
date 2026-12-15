@@ -692,7 +692,7 @@ export function SaleForm({ companyId, warehouses, customers, boxes, taxes, price
                   <Row>
                     <TextInput label={t("reference")} dir="ltr" autoComplete="off" maxLength={120} value={p.reference}
                       onChange={(e) => setPayment(p.key, { reference: e.target.value })} />
-                    <FileInput label={t("attachment")} buttonLabel={t("attachmentButton")} accept={ATTACHMENT_TYPES.join(",")}
+                    <FileInput messages={ui.file} label={t("attachment")} buttonLabel={t("attachmentButton")} accept={ATTACHMENT_TYPES.join(",")}
                       loadingHint={t("attachmentUploading")} disabled={uploading !== null}
                       statusText={uploading === p.key ? t("attachmentUploading") : p.attachmentPath ? t("attachmentDone") : ""}
                       onFile={(f) => void attach(p.key, f)} />
