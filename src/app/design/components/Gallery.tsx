@@ -11,6 +11,8 @@ import { PrintAction } from "@/components/ui/PrintAction";
 import { Form } from "@/components/ui/Form";
 import { DownloadLink } from "@/components/ui/DownloadLink";
 import { ItemPicker } from "@/components/ui/ItemPicker";
+import { SearchSelect } from "@/components/ui/SearchSelect";
+import type { SelectOption } from "@/components/ui/SearchSelect";
 import { LineItemsGrid } from "@/components/ui/LineItemsGrid";
 import { QuantityInput } from "@/components/ui/QuantityInput";
 import { Restricted, Warnings } from "@/components/ui/Restricted";
@@ -52,6 +54,17 @@ const PICKER_ITEMS = [
 ];
 
 /** Every shared component with sample data (design preview only). */
+const SELECT_ACCOUNTS: SelectOption[] = [
+  ["1101", "الصندوق الرئيسي", "الأصول"], ["1102", "صندوق الفرع — بحري", "الأصول"], ["1103", "بنك الخرطوم", "الأصول"], ["1104", "بنك فيصل الإسلامي", "الأصول"],
+  ["1200", "الذمم المدينة", "الأصول"], ["1300", "المخزون", "الأصول"], ["2100", "الموردون", "الخصوم"], ["2200", "ضريبة القيمة المضافة المستحقة", "الخصوم"],
+  ["4100", "المبيعات", "الإيرادات"], ["4200", "مردودات المبيعات", "الإيرادات"], ["5101", "مصروف الإيجار", "المصروفات"], ["5102", "مصروف الكهرباء والمياه", "المصروفات"],
+  ["5103", "مصروف الرواتب", "المصروفات"], ["5104", "مصروف النقل والترحيل", "المصروفات"], ["5105", "مصروف الصيانة", "المصروفات"], ["5106", "مصروفات بنكية", "المصروفات"],
+].map(([code, label, group]) => ({ value: code!, label: label!, hint: code, group, disabled: code === "1200" || code === "2100" }));
+const SELECT_CUSTOMERS: SelectOption[] = Array.from({ length: 240 }, (_, i) => ({
+  value: `c${i}`, label: `${["محمد", "أحمد", "فاطمة", "عثمان", "إيمان", "الطيب", "هالة", "مصطفى"][i % 8]} ${["عبدالله", "الأمين", "حسن", "إبراهيم", "يوسف", "النور"][i % 6]} — ${["سوق أم درمان", "بحري", "الخرطوم ٢", "كوستي", "مدني"][i % 5]}`,
+  hint: `C-${String(i + 1).padStart(4, "0")}`,
+}));
+
 export function Gallery() {
   const [cost, setCost] = useState(true);
   const [kind, setKind] = useState("stock");
@@ -60,6 +73,7 @@ export function Gallery() {
   const [file, setFile] = useState("لم يُختر ملف");
   const [lines, setLines] = useState<Line[]>([{ id: "a", item: "سكر الأمل 1 كيلو", qty: "12", unit: "كرتونة" }, { id: "b", item: "أرز بسمتي 5 كيلو", qty: "", unit: "حبة" }]);
   const [query, setQuery] = useState("سك");
+  const [account, setAccount] = useState("");
   const [picked, setPicked] = useState("");
   const [liveMessage, setLiveMessage] = useState<string | null>(null);
   const [qty, setQty] = useState("2");
@@ -226,6 +240,18 @@ export function Gallery() {
             <Button variant="ghost" onClick={() => setLiveMessage(null)}>أفرغ السطر</Button>
           </Row>
           <LiveStatus focusable>{liveMessage}</LiveStatus>
+        </Stack>
+      </Card>
+
+      <Card>
+        <Stack>
+          <Heading>قائمة قابلة للبحث (SearchSelect)</Heading>
+          <Columns>
+            <SearchSelect label="الحساب" options={SELECT_ACCOUNTS} messages={ui.select} value={account} onChange={setAccount} placeholder="اختر الحساب" required
+              hint="اكتب جزءاً من الاسم أو الرقم: «ايجار» أو «٥١٠١». الحسابات الرئيسية لا تُختار." />
+            <SearchSelect label="العميل" options={SELECT_CUSTOMERS} messages={ui.select} defaultValue="" name="customer" placeholder="كل العملاء" clearable />
+          </Columns>
+          <Text variant="meta" testId="select-value">الحساب المختار: {account || "—"}</Text>
         </Stack>
       </Card>
 

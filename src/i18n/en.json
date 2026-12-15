@@ -2867,6 +2867,12 @@
     "lazy": {
       "failed": "This part could not be loaded. Check the connection. What you typed is kept.",
       "retry": "Try again"
+    },
+    "select": {
+      "empty": "No matching option",
+      "more": "{count, plural, one {# more match} other {# more matches}} — type to narrow",
+      "clear": "Clear choice",
+      "count": "{count, plural, =0 {No options} one {# option} other {# options}}"
     }
   },
   "inventoryReports": {

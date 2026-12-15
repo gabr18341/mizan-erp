@@ -8,6 +8,7 @@ export type DateMessages = {
   before: (date: string) => string;
   after: (date: string) => string;
 };
+export type { SelectMessages } from "@/components/ui/SearchSelect";
 export type QuantityMessages = { comma: string; format: string; grouping: string; whole: string; decimals: (n: number) => string };
 
 /**
@@ -29,6 +30,8 @@ export function useUiMessages() {
     quantity,
     /** DataTable errorSummary */
     tableErrors: (count: number) => t("table.errorSummary", { count }),
+    /** SearchSelect messages */
+    select: { empty: t("select.empty"), clear: t("select.clear"), count: (count: number) => t("select.count", { count }), more: (count: number) => t("select.more", { count }) },
     /** ItemPicker countLabel */
     pickerCount: (count: number) => t("picker.count", { count }),
     /** LineItemsGrid addedMessage / removedMessage */
