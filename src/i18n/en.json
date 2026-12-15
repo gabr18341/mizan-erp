@@ -2874,6 +2874,12 @@
       "release": "Release to attach the file",
       "wrongType": "This type of file is not accepted here. Choose one of the listed types.",
       "oneFile": "Drop one file only."
+    },
+    "select": {
+      "empty": "No matching option",
+      "more": "{count, plural, one {# more match} other {# more matches}} — type to narrow",
+      "clear": "Clear choice",
+      "count": "{count, plural, =0 {No options} one {# option} other {# options}}"
     }
   },
   "inventoryReports": {
