@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -41,9 +42,10 @@ const nextKey = () => `o${++seq}`;
  * the supplier sets the real one) and a note the supplier sees on the shared page («يظهر للمورد», carry 3). Saved as a draft, or saved
  * and marked sent. A stopped supplier or warehouse is refused with the way to fix it (carry 3).
  */
-export function OrderForm({ companyId, suppliers: initialSuppliers, warehouses, today, canManageSuppliers, order, back }: {
+function OrderFormBody({ companyId, suppliers: initialSuppliers, warehouses, today, canManageSuppliers, order, back }: {
   companyId: string; suppliers: SupplierRow[]; warehouses: WarehouseRef[]; today: string; canManageSuppliers: boolean; order?: OrderDetail | null; back?: string | null;
 }) {
+  const created = useFormCreated();
   const t = useTranslations("purchases.orders");
   const ti = useTranslations("purchases.invoice");
   const ts = useTranslations("purchases.suppliers");
@@ -98,6 +100,7 @@ export function OrderForm({ companyId, suppliers: initialSuppliers, warehouses, 
     busy.current = false;
     if (res?.ok) {
       ids.reset();
+      created();
       router.push(`/${companyId}/purchases/orders/${String((res.data as { id?: string } | null)?.id ?? "")}?saved=1`);
       return;
     }
@@ -161,4 +164,9 @@ export function OrderForm({ companyId, suppliers: initialSuppliers, warehouses, 
       ) : null}
     </>
   );
+}
+
+/** OrderForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). */
+export function OrderForm(props: Parameters<typeof OrderFormBody>[0]) {
+  return <FreshForm><OrderFormBody {...props} /></FreshForm>;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -29,9 +30,10 @@ import type { HrErrors } from "./hr-errors";
  * salary in installments from a month. The schedule is shown before it is sent (the server's rule: equal parts to the cent, the rest on
  * the last). One request id per content: a press after a lost answer finds the same advance (replayed), never a second one.
  */
-export function AdvanceForm({ companyId, employees, boxes, month, initialEmployee }: {
+function AdvanceFormBody({ companyId, employees, boxes, month, initialEmployee }: {
   companyId: string; employees: { value: string; label: string }[]; boxes: { value: string; label: string }[]; month: string; initialEmployee?: string;
 }) {
+  const created = useFormCreated();
   const t = useTranslations("hr.advance");
   const th = useTranslations("hr.errors");
   const te = useTranslations("errors");
@@ -73,6 +75,7 @@ export function AdvanceForm({ companyId, employees, boxes, month, initialEmploye
     setPending(false);
     if (res?.ok) {
       ids.reset();
+      created();
       router.push(`/${companyId}/hr/advances/${String((res.data as { id?: unknown } | null)?.id ?? "")}?done=1`);
       return;
     }
@@ -121,4 +124,9 @@ export function AdvanceForm({ companyId, employees, boxes, month, initialEmploye
       </Form>
     </Card>
   );
+}
+
+/** AdvanceForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). */
+export function AdvanceForm(props: Parameters<typeof AdvanceFormBody>[0]) {
+  return <FreshForm><AdvanceFormBody {...props} /></FreshForm>;
 }

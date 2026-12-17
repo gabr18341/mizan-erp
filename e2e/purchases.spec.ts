@@ -259,6 +259,12 @@ test.describe("purchases", () => {
     await confirm.getByRole("button", { name: "نعم، سجّل" }).click();
     await expect(page.getByTestId("return-saved")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("return-total")).toContainText("4,000");
+    // another return without an invoice opens empty and can be recorded (final fix wave 2: old lines, button disabled)
+    await openSection(page, "المرتجعات والإشعارات");
+    await page.getByRole("link", { name: "مرتجع بضاعة بلا فاتورة" }).filter({ visible: true }).first().click();
+    await expect(page.getByRole("combobox", { name: "المورد" })).toHaveValue("", { timeout: 20_000 });
+    await expect(page.getByLabel(`كمية ${w.item.name} المرتجعة`).filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "سجّل المرتجع" })).toBeEnabled();
   });
 
   test("two presses on «سجّل الشراء» make one invoice (Review Focus 2)", async ({ page }) => {
@@ -321,6 +327,25 @@ test.describe("purchases", () => {
     await expect(shared.getByRole("heading", { name: /أمر شراء PO-/ })).toBeVisible();
     await expect(shared.getByText("سكر كنانة 10 كيلو")).toBeVisible();
     await expect(shared.getByText("7,777")).toHaveCount(0);
+
+    // an order made in its form, then «أمر جديد» again opens empty and its buttons work (final fix wave 2: it reopened with the old
+    // lines and both buttons disabled, Next keeping the visited form alive)
+    await page.goto(`/${w.companyId}`);
+    await openSection(page, "أوامر الشراء");
+    await page.getByRole("link", { name: "أمر جديد" }).filter({ visible: true }).first().click();
+    await chooseSupplier(page, "كنانة للتوزيع");
+    const picker = page.getByRole("combobox", { name: PICKER });
+    await picker.fill(short.code);
+    await picker.press("Enter");
+    await page.getByLabel(`كمية ${short.name}`).filter({ visible: true }).fill("5");
+    await page.getByRole("button", { name: "احفظ كمسودة" }).click();
+    await expect(page).toHaveURL(/\/purchases\/orders\/[0-9a-f-]{36}\?saved=1$/, { timeout: 20_000 });
+    await openSection(page, "أوامر الشراء");
+    await page.getByRole("link", { name: "أمر جديد" }).filter({ visible: true }).first().click();
+    await expect(page.getByRole("combobox", { name: "المورد" })).toHaveValue("", { timeout: 20_000 });
+    await expect(page.getByLabel(`كمية ${short.name}`).filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "احفظ كمسودة" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "احفظ وجهّزه للإرسال" })).toBeEnabled();
   });
 
   test("the customers import: a file with a balance and a stopped branch is checked row by row, then applied once (carry 2)", async ({ page }) => {

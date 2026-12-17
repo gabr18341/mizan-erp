@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -59,7 +60,7 @@ const SHOWN = ["supplier_id", "warehouse_id", "supplier_invoice_no", "invoice_da
  * SDG, allocated by line value, q2) and a draft. «رحّل» saves and posts as ONE idempotent step (Review Focus 2: two presses, one invoice);
  * after it the new costs and the sale price suggestions are shown, editable for a holder of inventory.prices.manage (hidden otherwise).
  */
-export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSuppliers, warehouses, boxes, taxes, usdRate, today, can, draft, order, openOrders = [], initialSupplierId, back }: {
+function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers, warehouses, boxes, taxes, usdRate, today, can, draft, order, openOrders = [], initialSupplierId, back }: {
   companyId: string; mode: "quick" | "full"; suppliers: SupplierRow[]; warehouses: WarehouseRef[]; boxes: CashBoxRef[]; taxes: SaleTax[];
   /** today's USD rate (a back-dated invoice is posted at the rate of its date, Review Focus 1) */
   usdRate: string | null; today: string;
@@ -72,6 +73,7 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
   openOrders?: { id: string; number: string; supplierId: string }[];
   initialSupplierId?: string; back?: string | null;
 }) {
+  const created = useFormCreated();
   const t = useTranslations("purchases.invoice");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
@@ -225,6 +227,7 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
     if (res?.ok) {
       if (res.data.draftId) setDraftId(res.data.draftId);
       if (res.data.failed) return failed(res.data.failed);
+      created();
       const p = (res.data.post ?? {}) as { id?: string; number?: string; price_suggestions?: PriceSuggestion[]; replayed?: boolean };
       ids.reset();
       setLost(false);
@@ -248,6 +251,7 @@ export function PurchaseInvoiceForm({ companyId, mode, suppliers: initialSupplie
     setPending(null);
     if (res?.ok) {
       ids.reset();
+      created();
       const id = String((res.data as { id?: string } | null)?.id ?? "");
       router.push(`/${companyId}/purchases/invoices/${id}?saved=1`);
       return;
@@ -435,4 +439,9 @@ function initialLines(draft: PurchaseInvoiceDetail | null | undefined, order: Or
     }));
   }
   return order ? orderLines(order) : [];
+}
+
+/** PurchaseInvoiceForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). */
+export function PurchaseInvoiceForm(props: Parameters<typeof PurchaseInvoiceFormBody>[0]) {
+  return <FreshForm><PurchaseInvoiceFormBody {...props} /></FreshForm>;
 }

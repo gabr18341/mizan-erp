@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -32,9 +33,10 @@ const NEW_DEPT = "__new__";
  * the hire date and, to end his service, the last day. Saved by employee_upsert with every field of the form (an edit sends them all; the
  * RPC keeps what is unchanged). A lost answer is said: a new employee may have been saved, so the list is checked before trying again.
  */
-export function EmployeeForm({ companyId, employee, branches, departments, members, canManage, back, today }: {
+function EmployeeFormBody({ companyId, employee, branches, departments, members, canManage, back, today }: {
   companyId: string; employee: EmployeeRow | null; branches: Opt[]; departments: Opt[]; members: Opt[]; canManage: boolean; back?: string | null; today: string;
 }) {
+  const created = useFormCreated();
   const t = useTranslations("hr.employee");
   const th = useTranslations("hr.errors");
   const te = useTranslations("errors");
@@ -82,12 +84,8 @@ export function EmployeeForm({ companyId, employee, branches, departments, membe
     setEnding(false);
     if (res?.ok) {
       setDirty(false);
-      // a new employee saved: the form is emptied (final fix wave, e2e hr.spec). Next keeps the visited /hr/employees/new alive but
-      // hidden (cacheComponents / Activity), so «أضف موظفاً» would otherwise open again with the employee just saved filled in
-      if (!e) {
-        setName(""); setPhone(""); setBranchId(branches[0]?.value ?? ""); setDept(""); setDeptName(""); setJob(""); setMemberId("");
-        setPay("cash"); setBank(""); setHired(today); setNotes("");
-      }
+      // a new employee saved: the next «أضف موظفاً» opens empty (FreshForm; Next keeps the visited page alive but hidden)
+      if (!e) created();
       const id = String((res.data as { id?: unknown } | null)?.id ?? e?.id ?? "");
       if (back) { router.push(back); return; }
       router.push(`/${companyId}/hr/employees/${id}?saved=1`);
@@ -143,4 +141,9 @@ export function EmployeeForm({ companyId, employee, branches, departments, membe
       </ConfirmDialog>
     </Card>
   );
+}
+
+/** EmployeeForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). */
+export function EmployeeForm(props: Parameters<typeof EmployeeFormBody>[0]) {
+  return <FreshForm><EmployeeFormBody {...props} /></FreshForm>;
 }

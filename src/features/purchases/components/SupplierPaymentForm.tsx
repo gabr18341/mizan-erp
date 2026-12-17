@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -40,10 +41,11 @@ type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; pat
  * with a discount the plan is always sent by name, so a discount on an opening balance names the opening (carry 6). The Bankak receipt
  * image is attached. A USD supplier paid from a pound box settles his USD invoices in full only (the server's rule; the screen says so).
  */
-export function SupplierPaymentForm({ companyId, suppliers, boxes, initialSupplier, initialItems, back }: {
+function SupplierPaymentFormBody({ companyId, suppliers, boxes, initialSupplier, initialItems, back }: {
   companyId: string; suppliers: { id: string; label: string; currency: Currency }[]; boxes: CashBoxRef[]; initialSupplier?: string;
   initialItems?: ApItem[] | null; back?: string | null;
 }) {
+  const created = useFormCreated();
   const t = useTranslations("purchases.pay");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
@@ -143,6 +145,7 @@ export function SupplierPaymentForm({ companyId, suppliers, boxes, initialSuppli
     setPending(false);
     if (res?.ok) {
       ids.reset();
+      created();
       const d = res.data as { id?: string; number?: string } | null;
       setDone({ id: String(d?.id ?? ""), number: String(d?.number ?? "") });
       setAmount(""); setDiscount(""); setReference(""); setPicked([]); setUpload({ state: "none" });
@@ -222,4 +225,9 @@ export function SupplierPaymentForm({ companyId, suppliers, boxes, initialSuppli
       </Form>
     </Card>
   );
+}
+
+/** SupplierPaymentForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). */
+export function SupplierPaymentForm(props: Parameters<typeof SupplierPaymentFormBody>[0]) {
+  return <FreshForm><SupplierPaymentFormBody {...props} /></FreshForm>;
 }

@@ -170,6 +170,13 @@ test.describe("HR", () => {
     await page.getByTestId("advance-submit").click();
     await expect(page.getByTestId("advance-done")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("inst-1")).toContainText("مجدول");
+    // a new advance opens empty (final fix wave 2: it reopened with this employee and amount under a fresh request id, so a second
+    // press recorded a second advance)
+    await openHr(page, "السلف");
+    await page.getByTestId("advance-new").filter({ visible: true }).click();
+    await expect(page.getByRole("combobox", { name: "الموظف" })).toHaveValue("", { timeout: 20_000 });
+    await expect(page.getByTestId("advance-amount").filter({ visible: true })).toHaveValue("");
+    await expect(page.getByTestId("advance-submit").filter({ visible: true })).toBeEnabled();
 
     // 5. the month's run: create, a bonus with its reason, approve, pay everyone
     await openHr(page, "الرواتب");

@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -34,10 +35,11 @@ export function parseTerms(text: string): { ok: true; value: number | null } | {
  * keeps his balance and can still be paid and returned to; new orders and invoices refuse him (20270120000002 C). Writing needs
  * purchases.suppliers.manage: others read the card. `back` (a fix link opened it, e.g. «أضف الهاتف» on an order) is offered after saving.
  */
-export function SupplierForm({ companyId, supplier, canManage, back, focus, links }: {
+function SupplierFormBody({ companyId, supplier, canManage, back, focus, links }: {
   companyId: string; supplier: SupplierRow | null; canManage: boolean; back?: string | null; focus?: "phone" | null;
   links?: { statement?: string; pay?: string; newOrder?: string; quickBuy?: string };
 }) {
+  const created = useFormCreated();
   const t = useTranslations("purchases.suppliers");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
@@ -83,6 +85,7 @@ export function SupplierForm({ companyId, supplier, canManage, back, focus, link
     };
     const res = await saveSupplierAction(body).catch((err: unknown) => { stale = isStaleActionError(err); return undefined; });
     if (res?.ok) {
+      if (!supplier) created();
       if (back) { setNotice(t("savedReturning")); router.push(back); return; }
       setPending(false);
       if (!supplier) return router.push(`/${companyId}/purchases/suppliers/${res.data.id}?saved=1`);
@@ -157,4 +160,9 @@ export function SupplierForm({ companyId, supplier, canManage, back, focus, link
       </ConfirmDialog>
     </Form>
   );
+}
+
+/** SupplierForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). */
+export function SupplierForm(props: Parameters<typeof SupplierFormBody>[0]) {
+  return <FreshForm><SupplierFormBody {...props} /></FreshForm>;
 }

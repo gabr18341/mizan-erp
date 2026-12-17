@@ -1,5 +1,6 @@
 "use client";
 
+import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -43,10 +44,11 @@ let seq = 0;
  * invoice or on the supplier's account. Neither can be undone (no reversal exists, owner decision): the confirmation says so first.
  * A return of a batch the sales already took part of is refused with the batch's figures and the item's page (Review Focus 3).
  */
-export function ReturnForm({ companyId, invoice, kind: initialKind, suppliers, branches, warehouses, taxes, back }: {
+function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, branches, warehouses, taxes, back }: {
   companyId: string; invoice: PurchaseInvoiceDetail | null; kind: Kind; suppliers: SupplierRow[]; branches: { id: string; name: string }[];
   warehouses: WarehouseRef[]; taxes: SaleTax[]; back?: string | null;
 }) {
+  const created = useFormCreated();
   const t = useTranslations("purchases.returns");
   const ti = useTranslations("purchases.invoice");
   const tp = useTranslations("purchases.errors");
@@ -137,6 +139,7 @@ export function ReturnForm({ companyId, invoice, kind: initialKind, suppliers, b
     setConfirm(false);
     if (res?.ok) {
       ids.reset();
+      created();
       router.push(`/${companyId}/purchases/returns/${String((res.data as { id?: string } | null)?.id ?? "")}?saved=1`);
       return;
     }
@@ -254,4 +257,9 @@ export function ReturnForm({ companyId, invoice, kind: initialKind, suppliers, b
       </ConfirmDialog>
     </Form>
   );
+}
+
+/** ReturnForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). */
+export function ReturnForm(props: Parameters<typeof ReturnFormBody>[0]) {
+  return <FreshForm><ReturnFormBody {...props} /></FreshForm>;
 }
