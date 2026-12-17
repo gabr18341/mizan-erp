@@ -148,7 +148,7 @@ export function HrImport({ companyId, kind, listHref }: { companyId: string; kin
       {loaded && checked ? (
         <Card>
           <Stack>
-            {clean ? <Alert tone="info">{t("clean", { rows: loaded.rows.length })}</Alert> : null}
+            {clean ? <Alert tone="info">{t("clean", { count: loaded.rows.length })}</Alert> : null}
             {checked.truncated ? <Alert tone="info">{t("truncated")}</Alert> : null}
             <DataTable label={t("rows")} rows={loaded.rows.map((r, i) => ({ r, n: i + 1 }))} rowKey={(x) => String(x.n)}
               rowAttrs={(x) => ({ "data-testid": `import-row-${x.n}`, "data-bad": checked.rowErrors[x.n] ? "true" : "false" })}

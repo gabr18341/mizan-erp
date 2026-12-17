@@ -88,6 +88,8 @@ describe("attendance batch («حضور اليوم»)", () => {
     expect(exceptionCount({ a: { status: "absent" }, b: { status: "present" }, c: { status: "present", lateMinutes: "5" } }, {})).toBe(2);
     expect(exceptionCount({ b: { status: "present" } }, { b: { status: "absent", leaveTypeId: null, lateMinutes: 0, overtimeHours: 0 } })).toBe(0);
     expect(exceptionCount({}, { b: { status: "absent", leaveTypeId: null, lateMinutes: 0, overtimeHours: 0 } })).toBe(1);
+    // fix round 1: a zero typed in Arabic or with decimals is no exception
+    expect(exceptionCount({ a: { status: "present", lateMinutes: "٠" }, b: { status: "present", overtimeHours: "0.0" }, c: { status: "present", lateMinutes: "٥" } }, {})).toBe(1);
   });
 });
 

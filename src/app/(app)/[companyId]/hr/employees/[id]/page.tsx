@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Actions, Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { EmployeeForm } from "@/features/hr/components/EmployeeForm";
-import { PayPanel } from "@/features/hr/components/PayPanel";
+import { PayPanelLazy } from "@/features/hr/components/PayPanelLazy";
 import { hrService } from "@/features/hr/service";
 import { RETURN_PARAM, safeReturnPath } from "@/lib/nav/return-path";
 import { hrShell } from "../../hr-ctx";
@@ -51,7 +51,7 @@ async function Employee({ params, searchParams }: { params: Promise<{ companyId:
         {sp.saved === "1" ? <Alert tone="success">{t("saved")}</Alert> : null}
         <EmployeeForm companyId={companyId} employee={shown} {...data} canManage={!!c.hrEmployees} back={back} />
         {pay ? (
-          <PayPanel companyId={companyId} employeeId={id} salaries={pay[0]} components={pay[1]} catalog={pay[2]} canWrite={!!c.hrEmployees}
+          <PayPanelLazy companyId={companyId} employeeId={id} salaries={pay[0]} components={pay[1]} catalog={pay[2]} canWrite={!!c.hrEmployees}
             hiredOn={employee.hiredOn} today={data.today} />
         ) : null}
       </Stack>

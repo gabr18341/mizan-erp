@@ -34,7 +34,8 @@
 --     offers it; employee_upsert is not redefined, so a direct call may still name it - a follow-up). Result {id, created, is_active}.
 --  F. Locks: hr_settings row FOR UPDATE; a leave type FOR UPDATE then its balance rows (attendance_record takes the employee, then the
 --     balance row: no cycle - it never locks a leave type). A leave day recorded concurrently with an annual_days change may still open its
---     balance with the old entitlement (read committed); the next change of the type corrects it (documented, not guarded).
+--     balance with the old entitlement (read committed); the next change of the type corrects it (documented, not guarded). Re-saving
+--     the SAME annual_days does not correct it (an unchanged value moves no balance): change the value, or set it back afterwards.
 set local lock_timeout = '5s';
 
 -- ================================================================ hr_settings_set (A, B, C)

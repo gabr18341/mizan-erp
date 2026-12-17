@@ -23,7 +23,9 @@ const TABS = ["payroll", "advances", "attendance", "leave"] as const;
 type Tab = (typeof TABS)[number];
 const GROUPS = ["branch", "month", "employee"] as const;
 const allowedTab = (c: ShellPermissions, tab: Tab) =>
-  tab === "payroll" ? !!c.hrPayrollView : tab === "advances" ? !!(c.hrView || c.hrAdvances || c.hrPayrollView) : !!(c.hrView || c.hrAttendance);
+  tab === "payroll" ? !!c.hrPayrollView : tab === "advances" ? !!(c.hrView || c.hrAdvances || c.hrPayrollView)
+    // the branch manager (attendance alone) gets the attendance tab only, reached from «حضور اليوم» (carry 3; fix round 1)
+    : tab === "attendance" ? !!(c.hrView || c.hrAttendance) : !!c.hrView;
 
 type Row = Record<string, unknown>;
 type Col = { key: string; num?: boolean; money?: boolean; value: (r: Row) => string | number };

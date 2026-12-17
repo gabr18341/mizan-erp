@@ -78,11 +78,13 @@ export const runPaySchema = runIdSchema.extend({ cashAccountId: z.uuid(), employ
 export const payslipSchema = z.object({ ...company, lineId: z.uuid() });
 
 export const settingsSchema = z.object({
-  ...company, absenceDivisor: z.number().int().optional(), overtimeRate: decimalText(3, { zero: true }).optional(),
-  graceMinutes: z.number().int().optional(), unit: z.enum(["minute", "hour"]).optional(),
+  // the server's bounds (20270120000012 C): divisor 1..31, overtime 0..10 with 3 decimals, grace 0..240 minutes
+  ...company, absenceDivisor: z.number().int().min(1).max(31).optional(),
+  overtimeRate: decimalText(3, { zero: true }).refine((v) => Number(v) <= 10, { message: "invalid" }).optional(),
+  graceMinutes: z.number().int().min(0).max(240).optional(), unit: z.enum(["minute", "hour"]).optional(),
 });
 export const leaveTypeSchema = z.object({
   ...company, id: z.uuid().optional(), nameAr: z.string().trim().min(1).max(120).optional(), paid: z.boolean().optional(),
-  annualDays: z.number().int().nullable().optional(), isActive: z.boolean().optional(),
+  annualDays: z.number().int().min(0).max(366).nullable().optional(), isActive: z.boolean().optional(),
 });
 export const departmentSchema = z.object({ ...company, id: z.uuid().optional(), nameAr: z.string().trim().min(1).max(120).optional(), isActive: z.boolean().optional() });

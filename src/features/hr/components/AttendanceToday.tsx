@@ -31,8 +31,10 @@ type Person = { id: string; code: string; name: string };
  * is sent (attendance_record, atomic: a refused row marks itself and nothing is written). Sending the same day again changes nothing, so a
  * press after a lost answer is safe. A day in a month whose payroll is approved is refused with who can correct it.
  */
-export function AttendanceToday({ companyId, day, today, people, stored, leaveTypes, importHref }: {
+export function AttendanceToday({ companyId, day, today, people, stored, leaveTypes, importHref, reportHref }: {
   companyId: string; day: string; today: string; people: Person[]; stored: AttendanceDay[]; leaveTypes: LeaveType[]; importHref: string | null;
+  /** the attendance report (the branch manager's one report: carry 3, fix round 1) */
+  reportHref: string | null;
 }) {
   const t = useTranslations("hr.attendance");
   const th = useTranslations("hr.errors");
@@ -137,8 +139,15 @@ export function AttendanceToday({ companyId, day, today, people, stored, leaveTy
     <Stack gap="lg">
       <LeaveGuard when={dirty && !pending} messages={ui.leave} />
       <Row>
-        <DateInput label={t("day")} value={day} max={today} messages={ui.date} onChange={(v) => { if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v !== day) router.push(`?day=${v}`); }} />
+        <DateInput label={t("day")} value={day} max={today} messages={ui.date} onChange={(v) => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v === day) return;
+          // the other values of the address (the branch) are kept (fix round 1)
+          const q = new URLSearchParams(window.location.search);
+          q.set("day", v);
+          router.push(`?${q.toString()}`);
+        }} />
         {importHref ? <Button icon="upload" href={importHref}>{t("import")}</Button> : null}
+        {reportHref ? <Button icon="chart" href={reportHref}>{t("report")}</Button> : null}
       </Row>
       <Text>{day === today ? t("defaultToday") : t("defaultDay")}</Text>
       {saved !== null ? <Alert tone="success"><span data-testid="attendance-saved">{t("saved", { count: saved })}</span></Alert> : null}

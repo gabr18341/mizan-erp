@@ -35,7 +35,11 @@ async function Employees({ params, searchParams }: { params: Promise<{ companyId
   const t = await getTranslations("hr.employees");
   const q = typeof sp.q === "string" ? sp.q.slice(0, 100) : "";
   const status = sp.status === "ended" || sp.status === "all" ? sp.status : "active";
-  const [rows, departments] = await Promise.all([hrService.employees(companyId, { q, status }), hrService.departments(companyId)]);
+  const departments = await hrService.departments(companyId);
+  // branch and department filters (fix round 1): only values the member can see are honoured
+  const branchId = typeof sp.branch === "string" && shell.branches.some((b) => b.id === sp.branch) ? sp.branch : "";
+  const departmentId = typeof sp.department === "string" && departments.some((d) => d.id === sp.department) ? sp.department : "";
+  const rows = await hrService.employees(companyId, { q, status, branchId: branchId || undefined, departmentId: departmentId || undefined });
   const dept = new Map(departments.map((d) => [d.id, d.nameAr]));
   const branch = new Map(shell.branches.map((b) => [b.id, b.nameAr]));
   const base = `/${companyId}/hr/employees`;
@@ -50,17 +54,21 @@ async function Employees({ params, searchParams }: { params: Promise<{ companyId
           </Actions>
         ) : undefined} />
         <Card>
-          <Form key={`${q}|${status}`} action={base}>
+          <Form key={`${q}|${status}|${branchId}|${departmentId}`} action={base}>
             <FilterBar>
               <TextInput label={t("search")} name="q" type="search" defaultValue={q} autoComplete="off" dir="auto" maxLength={100} />
               <Select label={t("status")} name="status" defaultValue={status}
                 options={[{ value: "active", label: t("statusActive") }, { value: "ended", label: t("statusEnded") }, { value: "all", label: t("statusAll") }]} />
+              {shell.branches.length > 1 ? <Select label={t("branch")} name="branch" defaultValue={branchId}
+                options={[{ value: "", label: t("allBranches") }, ...shell.branches.map((b) => ({ value: b.id, label: b.nameAr }))]} /> : null}
+              {departments.length > 0 ? <Select label={t("department")} name="department" defaultValue={departmentId}
+                options={[{ value: "", label: t("allDepartments") }, ...departments.map((d) => ({ value: d.id, label: d.nameAr }))]} /> : null}
               <Button type="submit">{t("apply")}</Button>
             </FilterBar>
           </Form>
         </Card>
         {rows.length === 0 ? (
-          <EmptyState action={canManage ? <Button variant="primary" href={`${base}/new`}>{t("add")}</Button> : undefined}>{q ? t("noMatch") : t("empty")}</EmptyState>
+          <EmptyState action={canManage ? <Button variant="primary" href={`${base}/new`}>{t("add")}</Button> : undefined}>{q || branchId || departmentId ? t("noMatch") : t("empty")}</EmptyState>
         ) : (
           <DataTable label={t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `employee-${r.code}` })}
             rowState={(r) => (r.status === "active" ? undefined : "inactive")} columns={[

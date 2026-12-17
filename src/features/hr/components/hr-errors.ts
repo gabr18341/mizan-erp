@@ -20,7 +20,9 @@ function values(e: Record<string, unknown>): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(e)) {
     if (k === "field" || k === "code" || k === "errors") continue;
-    if (typeof v === "number" || typeof v === "string") out[k] = MONEY.has(k) && k !== "available" ? money(v) : v;
+    // days used are whole days (a numeric(6,1) column): an integer for the ICU plural (fix round 1)
+    if (k === "used" && (typeof v === "number" || typeof v === "string")) out[k] = Math.trunc(Number(v));
+    else if (typeof v === "number" || typeof v === "string") out[k] = MONEY.has(k) && k !== "available" ? money(v) : v;
     else if (Array.isArray(v)) out[k] = v.length;
   }
   return out;

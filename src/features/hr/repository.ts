@@ -55,12 +55,13 @@ export const hrRepo = {
   },
 
   // ------------------------------------------------------------ reads (RLS decides what each member sees)
-  async employees(companyId: string, opts: { status?: "active" | "ended" | "all"; q?: string; branchId?: string; limit?: number } = {}): Promise<EmployeeRow[]> {
+  async employees(companyId: string, opts: { status?: "active" | "ended" | "all"; q?: string; branchId?: string; departmentId?: string; limit?: number } = {}): Promise<EmployeeRow[]> {
     const db = await createServerClient();
     let q = db.from("employees").select("*").eq("company_id", companyId);
     if (opts.status === "active" || opts.status === undefined) q = q.eq("status", "active");
     else if (opts.status === "ended") q = q.eq("status", "ended");
     if (opts.branchId) q = q.eq("branch_id", opts.branchId);
+    if (opts.departmentId) q = q.eq("department_id", opts.departmentId);
     const term = opts.q?.trim().replace(/[%_,()]/g, " ").trim();
     if (term) q = q.or(`full_name.ilike.%${term}%,code.ilike.%${term}%,phone.ilike.%${term}%`);
     const { data, error } = await q.order("code").limit(opts.limit ?? 1000);

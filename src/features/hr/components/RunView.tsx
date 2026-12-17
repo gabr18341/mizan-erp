@@ -10,6 +10,7 @@ import { ConfirmDialog, FormDialog } from "@/components/ui/dialogs";
 import { FixLink } from "@/components/ui/FixLink";
 import { CellCheckbox, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Stack } from "@/components/ui/layout";
+import { Link } from "@/components/ui/Link";
 import { List, ListItem } from "@/components/ui/List";
 import { Heading, Text } from "@/components/ui/text";
 import { money } from "@/features/sales/components/format";
@@ -57,9 +58,14 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
   const correction = run.kind === "correction";
   const owedLines = run.lines.filter((l) => l.net - l.paidAmount > 0);
   const month = run.month.slice(0, 7);
+  const here = `/${companyId}/hr/payroll/${run.id}`;
+  // the run_create / recalculate warning no_salary, read from the lines themselves so it stays after a refresh (fix round 1)
+  const noSalary = draft && !correction ? run.lines.filter((l) => l.salaryBasic === 0) : [];
 
-  async function step<T>(name: string, call: () => Promise<ActionResult<T> | undefined>, ok: (res: Extract<ActionResult<T>, { ok: true }>) => Notice | null) {
-    if (busy.current) return;
+  /** One step of the run. `lost`: what a lost answer says (the pay: refresh and check before trying again). true = done. */
+  async function step<T>(name: string, call: () => Promise<ActionResult<T> | undefined>, ok: (res: Extract<ActionResult<T>, { ok: true }>) => Notice | null,
+    lost?: string): Promise<boolean> {
+    if (busy.current) return false;
     busy.current = true;
     setPending(name);
     setNotice(null);
@@ -67,17 +73,24 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
     busy.current = false;
     setPending(null);
     setConfirm(null);
-    if (res?.ok) { setNotice(ok(res as Extract<ActionResult<T>, { ok: true }>)); router.refresh(); return; }
-    if (!res) return setNotice({ tone: "error", text: te("network") });
+    if (res?.ok) { setNotice(ok(res as Extract<ActionResult<T>, { ok: true }>)); router.refresh(); return true; }
+    if (!res) { setNotice({ tone: "error", text: lost ?? te("network") }); return false; }
     const changed = approveChanged(res);
-    if (changed) return setNotice({ tone: "warning", text: t("changed", { added: changed.added, removed: changed.removed, dropped: changed.adjustmentsDropped }), recalc: true });
+    if (changed) {
+      // an approver without hr.payroll.prepare cannot recalculate: he is told who can (fix round 1)
+      const text = t("changed", { added: changed.added, removed: changed.removed, dropped: changed.adjustmentsDropped });
+      setNotice({ tone: "warning", text: can.prepare ? text : `${text} ${t("recalcWho")}`, recalc: can.prepare });
+      return false;
+    }
     const errs = (res.detail as { errors?: { field?: string; code?: string; employee_id?: string }[] } | undefined)?.errors ?? [];
     const negative = errs.filter((e) => e.field === "net" && e.code === "negative");
     if (negative.length) {
       const names = negative.map((e) => run.lines.find((l) => l.employeeId === e.employee_id)?.fullName ?? "").filter(Boolean).join("، ");
-      return setNotice({ tone: "error", text: t("negative", { names }) });
+      setNotice({ tone: "error", text: t("negative", { names }) });
+      return false;
     }
     setNotice({ tone: "error", text: hrErrorsOf(th, te, res).form ?? te("UNKNOWN"), refusal: res });
+    return false;
   }
 
   const recalc = () => step("recalc", () => recalculateRunAction({ companyId, runId: run.id }), (r) => {
@@ -97,13 +110,14 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
   async function pay() {
     if (who === "pick" && picked.length === 0) return setNotice({ tone: "error", text: t("pickSomeone") });
     setPaying(false);
-    await step("pay", () => payRunAction({ companyId, runId: run.id, cashAccountId: box, employeeIds: who === "all" ? null : picked }), (r) => {
+    const done = await step("pay", () => payRunAction({ companyId, runId: run.id, cashAccountId: box, employeeIds: who === "all" ? null : picked }), (r) => {
       const d = (r.data ?? {}) as { amount?: number; offset?: number; voucher_number?: string | null; employees?: number };
-      if (!d.voucher_number) return { tone: "info", text: t("paidNoCash", { employees: d.employees ?? 0 }) };
+      if (!d.voucher_number) return { tone: "info", text: t("paidNoCash", { count: d.employees ?? 0 }) };
       return { tone: "success", text: Number(d.offset ?? 0) > 0 ? t("paidNetted", { amount: money(d.amount ?? 0), offset: money(d.offset ?? 0), number: d.voucher_number })
         : t("paid", { amount: money(d.amount ?? 0), number: d.voucher_number }) };
-    });
-    setPicked([]);
+    }, t("payLost"));
+    // the selection is kept when the answer was lost or refused: the next try (after checking) is the same
+    if (done) setPicked([]);
   }
   async function saveAdjustment(remove?: string) {
     if (!adjust || busy.current) return;
@@ -123,7 +137,6 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
     setAdj((x) => ({ ...x, error: res ? hrErrorsOf(th, te, res).form : te("network") }));
   }
 
-  const here = `/${companyId}/hr/payroll/${run.id}`;
   const num = (v: number) => <bdi dir="ltr">{money(v)}</bdi>;
   return (
     <Stack gap="lg">
@@ -134,6 +147,17 @@ export function RunView({ companyId, run, branchNames, boxes, can, openCorrectio
         </Alert>
       ) : null}
       {correction ? <Alert tone="info">{t("correctionNotice")}</Alert> : null}
+      {draft ? <Text variant="meta">{t("draftNote")}</Text> : null}
+      {noSalary.length > 0 ? (
+        <Alert tone="warning">
+          <Stack>
+            <Text testId="run-no-salary">{t("noSalary", { count: noSalary.length })}</Text>
+            <List>{noSalary.map((l) => (
+              <ListItem key={l.id}><Link href={withReturn(`/${companyId}/hr/employees/${l.employeeId}`, here)}><bdi>{l.fullName}</bdi></Link></ListItem>
+            ))}</List>
+          </Stack>
+        </Alert>
+      ) : null}
       {run.exchangeRate ? <Text variant="meta">{draft ? t("rateDraft", { rate: run.exchangeRate }) : t("rateApproved", { rate: run.exchangeRate })}</Text> : null}
       <Actions>
         {draft && can.prepare ? <Button onClick={() => void recalc()} pending={pending === "recalc"} data-testid="run-recalc">{t("recalc")}</Button> : null}

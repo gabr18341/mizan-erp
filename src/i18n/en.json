@@ -6130,7 +6130,9 @@
       "hiredOn": "Hired on",
       "state": "Status",
       "active": "Working",
-      "ended": "Service ended"
+      "ended": "Service ended",
+      "allBranches": "All branches",
+      "allDepartments": "All departments"
     },
     "employee": {
       "newTitle": "New employee",
@@ -6166,7 +6168,8 @@
       "endedNotice": "This employee's service ended on {date}.",
       "reactivate": "Bring back to work",
       "readOnly": "You can view this employee only. The owner or the HR officer changes the details.",
-      "giveAdvance": "Pay an advance"
+      "giveAdvance": "Pay an advance",
+      "lost": "The answer did not arrive and the employee may have been saved. Check the list before trying again."
     },
     "pay": {
       "title": "Salary and components",
@@ -6230,7 +6233,8 @@
         "late_minutes": "Enter the minutes late as a whole number.",
         "overtime_hours": "Enter the hours as a number from 0 to 24.",
         "leave_type_id": "Pick the leave type."
-      }
+      },
+      "report": "Attendance report"
     },
     "import": {
       "title": {
@@ -6250,8 +6254,8 @@
         "attendance": "Record the attendance"
       },
       "done": {
-        "employees": "{count} employees added; a salary set for {salaries} of them.",
-        "attendance": "Attendance recorded: {created} new, {updated} changed, {cleared} back to «present»."
+        "employees": "{count, plural, =0 {No employee added} one {# employee added} other {# employees added}}; {salaries, plural, =0 {no salary set} one {# salary set} other {# salaries set}}.",
+        "attendance": "Attendance recorded: {created, plural, =0 {nothing new} one {# new day} other {# new days}}, {updated, plural, =0 {nothing changed} one {# day changed} other {# days changed}}, {cleared, plural, =0 {nothing back to «present»} one {# day back to «present»} other {# days back to «present»}}."
       },
       "toList": {
         "employees": "To the employee list",
@@ -6424,7 +6428,7 @@
       "approvedWithAdvances": "{count, plural, =0 {Correction approved.} one {Correction approved; # overpayment became an advance.} other {Correction approved; # overpayments became advances.}}",
       "toAdvances": "Open the advances",
       "cancelled": "The run is cancelled.",
-      "changed": "The month changed after the draft was prepared ({added} added, {removed} left, {dropped} adjustments would drop). Recalculate, review, then approve.",
+      "changed": "The month changed after the draft was prepared: {added, plural, =0 {nobody joined} one {# employee joined} other {# employees joined}}, {removed, plural, =0 {nobody left} one {# employee left} other {# employees left}}, {dropped, plural, =0 {no adjustment would drop} one {# adjustment would drop} other {# adjustments would drop}}. Recalculate, review, then approve.",
       "negative": "A negative net cannot be approved: {names}. Lower the deduction or postpone the advance installment, then recalculate.",
       "paid": "{amount} paid by voucher {number}.",
       "paidNetted": "{amount} paid in cash by voucher {number}; {offset} netted against negative corrections.",
@@ -6464,7 +6468,11 @@
       "cancelTitle": "Cancel the draft",
       "cancelDetail": "The draft is cancelled; nothing is posted. You can create a new run for the month.",
       "correctTitle": "Correct an approved run",
-      "correctDetail": "A correction run of the same month opens; add the differences only, then approve it."
+      "correctDetail": "A correction run of the same month opens; add the differences only, then approve it.",
+      "recalcWho": "Recalculating is done by whoever prepares the run (the HR officer or the owner).",
+      "payLost": "The answer did not arrive and the pay may have gone through. Refresh the page and check what was paid before trying again.",
+      "draftNote": "The amounts are computed at approval — changing the settings or attendance after the review changes them.",
+      "noSalary": "{count, plural, =0 {} one {# employee has no salary and shows zero in the run. Set it on the card, then recalculate.} other {# employees have no salary and show zero in the run. Set it on their cards, then recalculate.}}"
     },
     "payslip": {
       "send": "Send the payslip",
@@ -6692,7 +6700,7 @@
         "has_voucher": "This advance was paid by a voucher: cancel the voucher."
       },
       "annual_days": {
-        "below_used": "An employee used {used} days this year: the balance cannot be lower."
+        "below_used": "An employee used {used, plural, =0 {0 days} one {# day} other {# days}} this year: the balance cannot be lower."
       },
       "effective_from": {
         "before_hire": "The date is before the hire date.",

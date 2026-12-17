@@ -72,9 +72,15 @@ async function memberOf(owner: Page, browser: Browser, companyId: string, role: 
   return { page, email };
 }
 
+/** On a phone the side menu sits behind «افتح القائمة»; on a desktop that button is hidden (display:none) and the menu is already there. */
+async function openMenu(page: Page) {
+  const button = page.getByRole("button", { name: "افتح القائمة" });
+  if (await button.isVisible()) await button.click();
+}
+
 /** The side menu's HR area, then a card of its hub. */
 async function openHr(page: Page, card: string) {
-  await page.getByRole("button", { name: /القائمة/ }).first().click().catch(() => undefined);
+  await openMenu(page);
   await page.getByRole("navigation").getByRole("link", { name: "الموارد البشرية", exact: true }).first().click();
   await page.getByRole("link", { name: card }).first().click();
 }
@@ -136,7 +142,7 @@ test.describe("HR", () => {
     await m.screenshot({ path: "test-results/hr/attendance-manager-390.png", fullPage: true });
 
     // 3. he has no «الرواتب» in the menu, and the address typed by hand says who can (carry 3)
-    await m.getByRole("button", { name: /القائمة/ }).first().click().catch(() => undefined);
+    await openMenu(m);
     await m.getByRole("navigation").getByRole("link", { name: "الموارد البشرية", exact: true }).first().click();
     await expect(m.getByRole("link", { name: "الرواتب" })).toHaveCount(0);
     await expect(m.getByRole("link", { name: "الموظفون" })).toHaveCount(0);

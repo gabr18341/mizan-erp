@@ -29,7 +29,8 @@ const NEW_DEPT = "__new__";
 /**
  * An employee's card (PRD 06 §2, T005 Task 12): name, phone (the payslip goes to it on WhatsApp), branch, department (a new one is typed),
  * job, the member he is (a cashier is an employee too: H2), how he is paid and his bank account (shown to hr.employees.manage only, carry 3),
- * the hire date and, to end his service, the last day. Saved by employee_upsert; only what changed is sent on an edit.
+ * the hire date and, to end his service, the last day. Saved by employee_upsert with every field of the form (an edit sends them all; the
+ * RPC keeps what is unchanged). A lost answer is said: a new employee may have been saved, so the list is checked before trying again.
  */
 export function EmployeeForm({ companyId, employee, branches, departments, members, canManage, back, today }: {
   companyId: string; employee: EmployeeRow | null; branches: Opt[]; departments: Opt[]; members: Opt[]; canManage: boolean; back?: string | null; today: string;
@@ -88,7 +89,7 @@ export function EmployeeForm({ companyId, employee, branches, departments, membe
       return;
     }
     setErrors(res ? hrErrorsOf(th, te, res, ["full_name", "phone", "branch_id", "department_name", "member_id", "hired_on", "ended_on", "bank_account_display", "code"])
-      : { ...NO_HR_ERRORS, form: te(stale ? "staleVersion" : "network") });
+      : { ...NO_HR_ERRORS, form: stale ? te("staleVersion") : t("lost") });
   }
   function submit(ev: FormEvent<HTMLFormElement>) { ev.preventDefault(); void save(); }
 

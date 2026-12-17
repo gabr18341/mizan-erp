@@ -139,10 +139,12 @@ export function attendanceBatch(day: string, marks: Record<string, Mark>, stored
 /** How many employees are away from «حاضر» on the screen (the save bar's count). */
 export function exceptionCount(marks: Record<string, Mark>, stored: Record<string, StoredDay>): number {
   const ids = new Set([...Object.keys(marks), ...Object.keys(stored)]);
+  // a typed "0", "٠" or "0.0" is no exception (fix round 1): the value is read as a number, whatever its digits
+  const some = (v: string | undefined) => { const x = typed(v); return x !== "" && !(/^\d+(\.\d+)?$/.test(x) && Number(x) === 0); };
   let n = 0;
   for (const id of ids) {
     const m = marks[id];
-    if (m ? m.status !== "present" || (m.lateMinutes ?? "").trim() !== "" && m.lateMinutes !== "0" || (m.overtimeHours ?? "").trim() !== "" && m.overtimeHours !== "0" : stored[id]) n++;
+    if (m ? m.status !== "present" || some(m.lateMinutes) || some(m.overtimeHours) : stored[id]) n++;
   }
   return n;
 }

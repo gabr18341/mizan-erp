@@ -42,7 +42,8 @@ async function Attendance({ params, searchParams }: { params: Promise<{ companyI
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
       <AttendanceToday key={day} companyId={companyId} day={day} today={today} people={people} stored={stored.filter((s) => ids.has(s.employeeId))}
-        leaveTypes={leaveTypes} importHref={`/${companyId}/hr/attendance/import`} />
+        leaveTypes={leaveTypes} importHref={`/${companyId}/hr/attendance/import`}
+        reportHref={`/${companyId}/hr/reports?tab=attendance`} />
     </Stack>
   );
 }
