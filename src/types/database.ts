@@ -2052,14 +2052,14 @@ isOneToOne: false
         ]
       },"plans": {
                   Row: {
-                    "code": string,"created_at": string,"currency": string,"is_active": boolean,"max_branches": number,"max_terminals": number | null,"max_users": number | null,"name": string,"price_monthly": number
+                    "code": string,"created_at": string,"currency": string,"extra_branch_monthly": number | null,"extra_user_monthly": number | null,"is_active": boolean,"max_branches": number,"max_terminals": number | null,"max_users": number | null,"name": string,"name_en": string | null,"price_monthly": number,"price_yearly": number | null,"sort": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"currency"?: string,"is_active"?: boolean,"max_branches": number,"max_terminals"?: number | null,"max_users"?: number | null,"name": string,"price_monthly"?: number
+                    "code": string,"created_at"?: string,"currency"?: string,"extra_branch_monthly"?: number | null,"extra_user_monthly"?: number | null,"is_active"?: boolean,"max_branches": number,"max_terminals"?: number | null,"max_users"?: number | null,"name": string,"name_en"?: string | null,"price_monthly"?: number,"price_yearly"?: number | null,"sort"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"currency"?: string,"is_active"?: boolean,"max_branches"?: number,"max_terminals"?: number | null,"max_users"?: number | null,"name"?: string,"price_monthly"?: number
+                    "code"?: string,"created_at"?: string,"currency"?: string,"extra_branch_monthly"?: number | null,"extra_user_monthly"?: number | null,"is_active"?: boolean,"max_branches"?: number,"max_terminals"?: number | null,"max_users"?: number | null,"name"?: string,"name_en"?: string | null,"price_monthly"?: number,"price_yearly"?: number | null,"sort"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -4193,14 +4193,14 @@ isOneToOne: false
                   ]
                 },"subscription_events": {
                   Row: {
-                    "amount": number | null,"company_id": string,"created_at": string,"created_by": string | null,"event": string,"id": string,"payment_note": string | null,"period_end": string | null,"period_start": string | null,"plan_code": string | null
+                    "amount": number | null,"company_id": string,"created_at": string,"created_by": string | null,"event": string,"id": string,"payment_note": string | null,"period_end": string | null,"period_start": string | null,"plan_code": string | null,"request_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount"?: number | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"event": string,"id"?: string,"payment_note"?: string | null,"period_end"?: string | null,"period_start"?: string | null,"plan_code"?: string | null
+                    "amount"?: number | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"event": string,"id"?: string,"payment_note"?: string | null,"period_end"?: string | null,"period_start"?: string | null,"plan_code"?: string | null,"request_id"?: string | null
                   }
                   Update: {
-                    "amount"?: number | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"event"?: string,"id"?: string,"payment_note"?: string | null,"period_end"?: string | null,"period_start"?: string | null,"plan_code"?: string | null
+                    "amount"?: number | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"event"?: string,"id"?: string,"payment_note"?: string | null,"period_end"?: string | null,"period_start"?: string | null,"plan_code"?: string | null,"request_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -4211,6 +4211,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     },{
       foreignKeyName: "subscription_events_plan_code_fkey"
+      columns: ["plan_code"]
+isOneToOne: false
+      referencedRelation: "plans"
+      referencedColumns: ["code"]
+    },{
+      foreignKeyName: "subscription_events_request_id_fkey"
+      columns: ["request_id"]
+isOneToOne: false
+      referencedRelation: "subscription_requests"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"subscription_requests": {
+                  Row: {
+                    "admin_note": string | null,"amount_paid": number,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"decided_at": string | null,"decided_by": string | null,"extra_branch_price": number,"extra_branches": number,"extra_user_price": number,"extra_users": number,"id": string,"max_branches": number,"max_terminals": number | null,"max_users": number | null,"number": string,"payment_method_id": string,"payment_method_name": string,"period": string,"period_end": string | null,"period_start": string | null,"plan_code": string,"plan_price": number,"receipt_number": string | null,"receipt_path": string,"reject_reason": string | null,"request_id": string,"status": string,"total": number,"transaction_no": string,"transfer_date": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "admin_note"?: string | null,"amount_paid": number,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency": string,"decided_at"?: string | null,"decided_by"?: string | null,"extra_branch_price"?: number,"extra_branches"?: number,"extra_user_price"?: number,"extra_users"?: number,"id"?: string,"max_branches": number,"max_terminals"?: number | null,"max_users"?: number | null,"number": string,"payment_method_id": string,"payment_method_name": string,"period": string,"period_end"?: string | null,"period_start"?: string | null,"plan_code": string,"plan_price": number,"receipt_number"?: string | null,"receipt_path": string,"reject_reason"?: string | null,"request_id": string,"status"?: string,"total": number,"transaction_no": string,"transfer_date": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "admin_note"?: string | null,"amount_paid"?: number,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"extra_branch_price"?: number,"extra_branches"?: number,"extra_user_price"?: number,"extra_users"?: number,"id"?: string,"max_branches"?: number,"max_terminals"?: number | null,"max_users"?: number | null,"number"?: string,"payment_method_id"?: string,"payment_method_name"?: string,"period"?: string,"period_end"?: string | null,"period_start"?: string | null,"plan_code"?: string,"plan_price"?: number,"receipt_number"?: string | null,"receipt_path"?: string,"reject_reason"?: string | null,"request_id"?: string,"status"?: string,"total"?: number,"transaction_no"?: string,"transfer_date"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "subscription_requests_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "subscription_requests_plan_code_fkey"
       columns: ["plan_code"]
 isOneToOne: false
       referencedRelation: "plans"
@@ -4652,6 +4684,9 @@ isOneToOne: false
 "account_upsert":
 { Args: { "p_account": Json,"p_company_id": string }; Returns: Json
                            },
+"admin_billing_overview":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "admin_company_list":
 { Args: { "p_filters"?: Json }; Returns: Json
                            },
@@ -4664,11 +4699,29 @@ isOneToOne: false
 "admin_member_find":
 { Args: { "p_company_id": string,"p_query": string }; Returns: Json
                            },
+"admin_payment_method_upsert":
+{ Args: { "p_method": Json }; Returns: Json
+                           },
+"admin_plan_upsert":
+{ Args: { "p_plan": Json }; Returns: Json
+                           },
+"admin_platform_settings_set":
+{ Args: { "p_settings": Json }; Returns: Json
+                           },
 "admin_subscription_activate":
 { Args: { "p_company_id": string,"p_months": number,"p_payment_note": string,"p_plan_code": string }; Returns: Json
                            },
 "admin_subscription_extend":
 { Args: { "p_company_id": string,"p_months": number,"p_payment_note": string }; Returns: Json
+                           },
+"admin_subscription_request_approve":
+{ Args: { "p_note": string,"p_request_id": string }; Returns: Json
+                           },
+"admin_subscription_request_reject":
+{ Args: { "p_reason": string,"p_request_id": string }; Returns: Json
+                           },
+"admin_subscription_requests":
+{ Args: { "p_filters"?: Json }; Returns: Json
                            },
       advance_cancel: {
         Args: { p_advance_id: string; p_company_id: string; p_reason: string }
@@ -5132,6 +5185,12 @@ pay_component_upsert: {
                            },
 "stock_voucher_save_draft":
 { Args: { "p_company_id": string,"p_voucher": Json }; Returns: Json
+                           },
+"subscription_overview":
+{ Args: { "p_company_id": string }; Returns: Json
+                           },
+"subscription_request_submit":
+{ Args: { "p_company_id": string,"p_payload": Json }; Returns: Json
                            },
 "supplier_deactivate":
 { Args: { "p_company_id": string,"p_supplier_id": string }; Returns: Json

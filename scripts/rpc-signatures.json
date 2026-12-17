@@ -18,6 +18,12 @@
     "security_definer": true
   },
   {
+    "name": "admin_billing_overview",
+    "args": "",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "admin_company_list",
     "args": "p_filters jsonb",
     "returns": "jsonb",
@@ -42,6 +48,24 @@
     "security_definer": true
   },
   {
+    "name": "admin_payment_method_upsert",
+    "args": "p_method jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_plan_upsert",
+    "args": "p_plan jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_platform_settings_set",
+    "args": "p_settings jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "admin_subscription_activate",
     "args": "p_company_id uuid, p_plan_code text, p_months integer, p_payment_note text",
     "returns": "jsonb",
@@ -50,6 +74,24 @@
   {
     "name": "admin_subscription_extend",
     "args": "p_company_id uuid, p_months integer, p_payment_note text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_subscription_request_approve",
+    "args": "p_request_id uuid, p_note text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_subscription_request_reject",
+    "args": "p_request_id uuid, p_reason text",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "admin_subscription_requests",
+    "args": "p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -926,6 +968,18 @@
   {
     "name": "stock_voucher_save_draft",
     "args": "p_company_id uuid, p_voucher jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "subscription_overview",
+    "args": "p_company_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "subscription_request_submit",
+    "args": "p_company_id uuid, p_payload jsonb",
     "returns": "jsonb",
     "security_definer": true
   },
