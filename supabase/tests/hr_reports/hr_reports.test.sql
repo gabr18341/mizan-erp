@@ -1,14 +1,16 @@
 -- T005 Task 9 (migration 20270120000009): HR reports and the payslip share link (PRD 06 §5, §7; PRD 07 §8; PRD 04 §6).
---   hrr_01 report_payroll_summary: per branch it equals the payroll entries (2121 net, 5211 wages, 1151 advances), corrections included once,
+--   hrr_01 (fix round 1: + a member of another company is refused by the four reports) report_payroll_summary: per branch it equals the payroll entries (2121 net, 5211 wages, 1151 advances), corrections included once,
 --          a draft run not counted; by employee and by month; hr.payroll.view and the branch scope; filters/unknown_key
 --   hrr_02 report_advances: per employee the remaining equals his 1151 balance (a voucher advance partly deducted, a cancelled one, a
 --          converted overpayment without a voucher, an ENDED employee who still owes); sources and statuses; who reads it
 --   hrr_03 report_attendance: absences, leave, lateness, overtime and present days per employee; the branch manager reads his branch and
 --          no pay; a cashier and an accountant (no hr.view / hr.attendance.manage) are refused
 --   hrr_04 report_leave_balances: entitled / used / available per leave type with a balance, used days of a type without one
+--   hrr_05 (fix round 1) hr of branch B: an employee moved out of B is not listed (attendance, leave) and his days in another branch are
+--          not counted; an advance of B whose employee moved out shows no name, code or status
 --   slip_01 a payslip link expires after 7 days; the live link is returned again; after expiry a new one is made
 --   slip_02 revoking a payslip link; a line of a draft run is not shareable; an unknown line = NOT_FOUND; a POS token is refused
---   slip_03 a member without hr.payroll.view (or out of the line's branch) makes no link
+--   slip_03 a member without hr.payroll.view (or out of the line's branch, or of another company - fix round 1) makes no link
 --   slip_04 the public page carries only the slip: name, month, components, net - no bank account, no id, no other employee, no reason,
 --           no employer contribution
 -- Helpers are local (not test_-prefixed).
@@ -155,7 +157,7 @@ returns setof text language plpgsql as $$
 declare
   r jsonb := tests.hrr_new('hrr01@x.test'); c uuid := tests.hrr_k(r, 'company');
   m0 date := (r ->> 'm0')::date; pm date := (r ->> 'pm')::date;
-  e1 uuid; e2 uuid; e3 uuid; v_run uuid; v_cor uuid; v jsonb; f jsonb; x jsonb; b text; e jsonb;
+  e1 uuid; e2 uuid; e3 uuid; v_run uuid; v_cor uuid; v jsonb; f jsonb; x jsonb; b text; e jsonb; r2 jsonb;
 begin
   e1 := tests.hrr_emp(r, 'موظف أول', 'main', 100000);
   e2 := tests.hrr_emp(r, 'موظف ثان', 'main', 200000);
@@ -234,6 +236,12 @@ begin
   return next is(e -> 'detail' -> 'errors' -> 0 ->> 'field', 'group_by', 'hrr_01: a bad group_by is refused');
   return next ok((select p.proconfig::text like '%statement_timeout=15s%' and p.provolatile = 'v' from pg_proc p
                    where p.oid = 'public.report_payroll_summary(uuid, jsonb)'::regprocedure), 'hrr_01: volatile with a 15 s timeout');
+  -- fix round 1: isolation between companies - hr of this company asks another company's reports
+  r2 := tests.hrr_new('hrr01x@x.test');
+  foreach b in array array['report_payroll_summary', 'report_advances', 'report_attendance', 'report_leave_balances'] loop
+    e := tests.hrr_ase(r, 'hr', format('public.%I(%L, %L)', b, r2 ->> 'company', '{}'));
+    return next is(e ->> 'code', 'NOT_A_MEMBER', 'hrr_01: ' || b || ' of another company is refused');
+  end loop;
 end $$;
 
 -- ------------------------------------------------------------------ hrr_02 report_advances
@@ -363,6 +371,58 @@ begin
   return next is(e -> 'detail' -> 'errors' -> 0 ->> 'field', 'year', 'hrr_04: a year out of range is refused');
 end $$;
 
+-- ------------------------------------------------------------------ hrr_05 branch scope (fix round 1)
+create or replace function tests.test_hrr_05_branch_scope()
+returns setof text language plpgsql as $$
+declare
+  r jsonb := tests.hrr_new('hrr05@x.test'); c uuid := tests.hrr_k(r, 'company'); m0 date := (r ->> 'm0')::date;
+  f jsonb; y int := extract(year from (r ->> 'm0')::date)::int; e1 uuid; e3 uuid; a3 uuid; v jsonb; x jsonb;
+begin
+  f := jsonb_build_object('from', m0, 'to', ((r ->> 'm0')::date + interval '1 month')::date - 1);
+  e1 := tests.hrr_emp(r, 'انتقل إلى ب', 'main', 100000);
+  e3 := tests.hrr_emp(r, 'انتقل إلى الرئيسي', 'b', 100000);
+  a3 := tests.hrr_adv(r, e3, 6000, 2, (r ->> 'cm')::date);   -- an advance of branch B
+  -- days recorded in the old branch, then the moves, then days in the new branch
+  perform tests.hrr_as(r, 'hr', format('public.attendance_record(%L, %L)', c, jsonb_build_array(
+    jsonb_build_object('employee_id', e1, 'day', m0 + 1, 'status', 'absent'),
+    jsonb_build_object('employee_id', e1, 'day', m0 + 2, 'status', 'leave', 'leave_type_id', r ->> 'unpaid'),
+    jsonb_build_object('employee_id', e3, 'day', m0 + 1, 'status', 'absent'))));
+  perform tests.hrr_as(r, 'hr', format('public.employee_upsert(%L, %L)', c, jsonb_build_object('id', e1, 'branch_id', r ->> 'b')));
+  perform tests.hrr_as(r, 'hr', format('public.employee_upsert(%L, %L)', c, jsonb_build_object('id', e3, 'branch_id', r ->> 'main')));
+  perform tests.hrr_as(r, 'hr', format('public.attendance_record(%L, %L)', c, jsonb_build_array(
+    jsonb_build_object('employee_id', e1, 'day', m0 + 5, 'status', 'absent'),
+    jsonb_build_object('employee_id', e1, 'day', m0 + 6, 'status', 'leave', 'leave_type_id', r ->> 'unpaid'))));
+  -- attendance
+  v := tests.hrr_as(r, 'hrb', format('public.report_attendance(%L, %L)', c, f));
+  return next is((select string_agg(j ->> 'employee_id', ',') from jsonb_array_elements(v -> 'rows') j), e1::text,
+                 'hrr_05: hr of B lists only the employees now in B (not the one who moved out)');
+  x := tests.hrr_row(v -> 'rows', 'employee_id', e1::text);
+  return next is((x ->> 'absent_days') || ':' || (x ->> 'leave_days'), '1:1', 'hrr_05: ... counting only the days recorded in B');
+  return next ok(v::text !~ 'انتقل إلى الرئيسي', 'hrr_05: ... and never the name of the one who moved out');
+  v := tests.hrr_as(r, 'hr', format('public.report_attendance(%L, %L)', c, f));
+  x := tests.hrr_row(v -> 'rows', 'employee_id', e1::text);
+  return next is((x ->> 'absent_days') || ':' || (x ->> 'leave_days'), '2:2', 'hrr_05: hr of every branch counts both branches');
+  -- leave balances
+  v := tests.hrr_as(r, 'hrb', format('public.report_leave_balances(%L, %L)', c, jsonb_build_object('year', y)));
+  return next is((select string_agg(j ->> 'employee_id', ',') from jsonb_array_elements(v -> 'rows') j), e1::text,
+                 'hrr_05: leave balances of hr of B: only the employees now in B');
+  return next is(tests.hrr_row(tests.hrr_row(v -> 'rows', 'employee_id', e1::text) -> 'balances', 'code', 'UNPAID') ->> 'used', '1.0',
+                 'hrr_05: ... the unpaid days of B only');
+  v := tests.hrr_as(r, 'hr', format('public.report_leave_balances(%L, %L)', c, jsonb_build_object('year', y)));
+  return next is(tests.hrr_row(tests.hrr_row(v -> 'rows', 'employee_id', e1::text) -> 'balances', 'code', 'UNPAID') ->> 'used', '2.0',
+                 'hrr_05: hr of every branch: both');
+  -- advances: the advance of B stays (its amounts), its employee (now in main) is not named
+  v := tests.hrr_as(r, 'hrb', format('public.report_advances(%L, %L)', c, '{}'));
+  x := tests.hrr_row(v -> 'rows', 'id', a3::text);
+  return next is(coalesce(x ->> 'employee_name', '-') || ':' || coalesce(x ->> 'employee_code', '-') || ':' || coalesce(x ->> 'employee_status', '-')
+                 || ':' || (x ->> 'remaining')::numeric, '-:-:-:6000.00', 'hrr_05: hr of B: the advance of B, its employee not named');
+  return next ok(v::text !~ 'انتقل إلى الرئيسي', 'hrr_05: ... nowhere in the answer');
+  v := tests.hrr_as(r, 'hrb', format('public.report_advances(%L, %L)', c, '{"employee_status": "active"}'));
+  return next is(jsonb_array_length(v -> 'rows'), 0, 'hrr_05: ... nor found by filtering on his hidden status');
+  v := tests.hrr_as(r, 'hr', format('public.report_advances(%L, %L)', c, '{}'));
+  return next is(tests.hrr_row(v -> 'rows', 'id', a3::text) ->> 'employee_name', 'انتقل إلى الرئيسي', 'hrr_05: hr of every branch sees the name');
+end $$;
+
 -- ------------------------------------------------------------------ payslip fixture: e1 (bank account, components, a bonus), e2, e3 (B)
 create or replace function tests.hrr_slip(p_email text)
 returns jsonb language plpgsql as $$
@@ -443,7 +503,7 @@ end $$;
 create or replace function tests.test_slip_03_no_payroll_view_no_link()
 returns setof text language plpgsql as $$
 declare
-  r jsonb := tests.hrr_slip('slip03@x.test'); c uuid := tests.hrr_k(r, 'company'); e jsonb; u text; t text;
+  r jsonb := tests.hrr_slip('slip03@x.test'); c uuid := tests.hrr_k(r, 'company'); e jsonb; u text; t text; r2 jsonb;
 begin
   foreach u in array array['mgr', 'cs', 'hrb'] loop
     e := tests.hrr_ase(r, u, format('public.share_link_create(%L, %L, %L)', c, 'payslip', r ->> 'l1'));
@@ -459,6 +519,14 @@ begin
   return next is(e ->> 'code', 'NOT_FOUND', 'slip_03: hr whose hr.payroll.view was withdrawn makes no link');
   return next is((select count(*)::int from private.share_links where company_id = c and document_type = 'payslip'), 1,
                  'slip_03: only the one allowed link exists');
+  -- fix round 1: a payroll line of another company
+  r2 := tests.hrr_slip('slip03x@x.test');
+  e := tests.hrr_ase(r, 'acc', format('public.share_link_create(%L, %L, %L)', c, 'payslip', r2 ->> 'l1'));
+  return next is(e ->> 'code', 'NOT_FOUND', 'slip_03: another company''s line under this company = NOT_FOUND');
+  e := tests.hrr_ase(r, 'acc', format('public.share_link_create(%L, %L, %L)', r2 ->> 'company', 'payslip', r2 ->> 'l1'));
+  return next is(e ->> 'code', 'NOT_A_MEMBER', 'slip_03: under the other company = NOT_A_MEMBER');
+  return next is((select count(*)::int from private.share_links where document_type = 'payslip' and document_id = tests.hrr_k(r2, 'l1')), 0,
+                 'slip_03: no link to the other company''s payslip');
 end $$;
 
 -- ------------------------------------------------------------------ slip_04 the public page

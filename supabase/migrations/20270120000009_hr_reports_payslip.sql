@@ -13,6 +13,10 @@
 --   private.register_share_token (20270113000021: its type CASE ends in `else false`, so a POS device never registers a payslip token -
 --   NOT_FOUND; pinned by slip_02).
 -- No new private helper, no new permission, no new error code, no table, no backfill.
+-- Fix round 1 (review of d8da159; edited in place - not on production): F report_advances shows an employee's code, name, status and
+--   ended_on only when his CURRENT branch is in the caller's scope (employees_select), and employee_status filters only such rows;
+--   G report_attendance lists only employees whose current branch is in scope and counts only the exception rows of in-scope branches;
+--   H report_leave_balances counts the used days of a type without a balance in in-scope branches only.
 -- Decisions:
 --  A. The four reports: (p_company_id uuid, p_filters jsonb default '{}') returns jsonb, VOLATILE (the user-keyed rate rule rpc:report_*,
 --     invariant 13) security definer, statement_timeout 15s, read-only (private.authorize p_write = false). Filters are validated like the
@@ -54,8 +58,8 @@
 --     advances, amount, deducted, remaining} - remaining = his 1151 balance (hrr_02), ended employees included (carry 2); totals.
 --  G. report_attendance: hr.view or hr.attendance.manage (the brief; the branch manager reads it, a payroll-only accountant does not) - else
 --     INSUFFICIENT_PERMISSION {permission:'hr.attendance.manage'}. Filters: branch_ids, from, to (default the current month to today),
---     employee_id, limit. Employees whose CURRENT branch is in scope and who served a day of the window, plus anyone with an exception row
---     of an in-scope branch in it; the exception rows are counted where their own branch (the branch at recording) is in scope. Per
+--     employee_id, limit. Employees whose CURRENT branch is in scope and who served a day of the window (fix round 1: only them, as
+--     employees_select); the exception rows are counted where their own branch (the branch at recording) is in scope. Per
 --     employee: days (days served in the window up to today), present_days (days - absent and leave days in that span; q6: present by
 --     default), absent_days, leave_days, leave:[{leave_type_id, code, name_ar, days}], late_days, late_minutes, overtime_hours. No pay.
 --  H. report_leave_balances: the same rights as G (leave is recorded with attendance). Filters: branch_ids, year (2000..2200, default the
@@ -563,12 +567,18 @@ begin
 
   with adv as (
     select a.id, a.number, a.employee_id, a.branch_id, a.advance_date, a.amount, a.installments, a.status, a.cancelled_at, a.created_at,
-           a.voucher_id, a.payroll_line_id, e.code as emp_code, e.full_name, e.status as emp_status, e.ended_on
+           a.voucher_id, a.payroll_line_id,
+           -- fix round 1 (F): the employee's identity only where employees_select would show him (his CURRENT branch in scope); an
+           -- advance of an in-scope branch whose employee moved out keeps its amounts (employee_advances_select) without his name
+           case when e.branch_id = any (v_a.o_branches) then e.code end as emp_code,
+           case when e.branch_id = any (v_a.o_branches) then e.full_name end as full_name,
+           case when e.branch_id = any (v_a.o_branches) then e.status end as emp_status,
+           case when e.branch_id = any (v_a.o_branches) then e.ended_on end as ended_on
       from public.employee_advances a
       join public.employees e on e.company_id = a.company_id and e.id = a.employee_id
      where a.company_id = p_company_id and a.branch_id = any (v_a.o_branches)
        and (v_emp is null or a.employee_id = v_emp) and (v_status is null or a.status = v_status)
-       and (v_estatus is null or e.status = v_estatus)),
+       and (v_estatus is null or (e.status = v_estatus and e.branch_id = any (v_a.o_branches)))),   -- fix round 1: no filtering on a hidden status
   ins as (
     select i.advance_id,
            coalesce(sum(i.amount) filter (where i.status = 'deducted'), 0) as deducted,
@@ -661,8 +671,9 @@ begin
            greatest(v_a.o_from, e.hired_on) as s, least(v_end, coalesce(e.ended_on, v_end)) as t
       from public.employees e
      where e.company_id = p_company_id and (v_emp is null or e.id = v_emp)
-       and ((e.branch_id = any (v_a.o_branches) and e.hired_on <= v_a.o_to and (e.ended_on is null or e.ended_on >= v_a.o_from))
-            or exists (select 1 from ad where ad.employee_id = e.id))),
+       -- fix round 1 (G): only employees the caller could read (employees_select: the CURRENT branch in scope); their days in an
+       -- out-of-scope branch are not counted (ad is already limited to in-scope branches)
+       and e.branch_id = any (v_a.o_branches) and e.hired_on <= v_a.o_to and (e.ended_on is null or e.ended_on >= v_a.o_from)),
   agg as (
     select em.*, greatest(em.t - em.s + 1, 0) as days,
            (select count(*) from ad where ad.employee_id = em.id and ad.status in ('absent', 'leave') and ad.day between em.s and em.t) as off_days,
@@ -786,7 +797,8 @@ begin
                                  case when lt.annual_days is null
                                       then (select count(*)::numeric(6, 1) from public.attendance_days d
                                              where d.company_id = p_company_id and d.employee_id = em.id and d.leave_type_id = lt.id
-                                               and d.status = 'leave' and d.day between v_ys and v_ye)
+                                               and d.status = 'leave' and d.day between v_ys and v_ye
+                                               and d.branch_id = any (v_a.o_branches))   -- fix round 1 (H): in-scope branches only
                                       else coalesce(lb.used, 0::numeric(6, 1)) end as used
                             from (select 1) one
                             left join public.leave_balances lb on lb.company_id = p_company_id and lb.employee_id = em.id
