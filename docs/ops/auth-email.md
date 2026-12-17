@@ -84,16 +84,16 @@ After pasting, send yourself a sign-up from an invitation link and check the ren
 
 ## CAPTCHA (Cloudflare Turnstile)
 
-The canonical owner steps and their order are in [security.md](security.md) §3 (T005 Task 13b); the summary below agrees with it.
+The canonical owner steps and their order are in [security.md](security.md) §3 (T005 Task 13b); this summary follows the same order.
 
-Optional by environment; Supabase and the app must be switched on **together**:
+Optional by environment. The order matters: once CAPTCHA is on in Supabase, every auth call without a token is refused.
 
 1. Cloudflare dashboard > Turnstile: add a widget for `<domain>` (and the preview domain if wanted). Note the site key and the secret key.
-2. Supabase > Authentication > Attack Protection: enable CAPTCHA, provider Turnstile, paste the **secret** key (dashboard only).
-3. Vercel > Environment Variables: set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (the **site** key, public by design) for Production, then redeploy.
+2. Vercel > Environment Variables: set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (the **site** key, public by design) for Production, then
+   **redeploy** and check that `/login` shows the widget. Sign-in keeps working: Supabase ignores the token while CAPTCHA is off.
+3. Only then: Supabase > Authentication > Attack Protection: enable CAPTCHA, provider Turnstile, paste the **secret** key (dashboard only).
 
-Enabling only step 2 makes every sign-up, sign-in, reset and resend fail with a "could not verify" message (no token sent).
-Enabling only step 3 shows the widget and sends a token Supabase ignores (harmless). So do step 3 first only if you will do step 2 within minutes.
+Never do step 3 before step 2 is live: every sign-up, sign-in, reset and resend would fail with "could not verify" (no token is sent).
 To turn CAPTCHA off, reverse the order: disable it in Supabase, then unset the env var.
 
 ## Rate limits to review (Authentication > Rate Limits)

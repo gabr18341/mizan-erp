@@ -14,17 +14,18 @@ If any of the three is missing the request still works and the e-mail is skipped
 | `MIZAN_ADMIN_EMAILS` | The platform team's address(es) that receive each new request, separated by commas. | `owner@example.com, billing@example.com` |
 | `MIZAN_MAIL_FROM` | The sender. Its domain must be verified in Resend (the existing `auth.mizan-erp-sd.com`, or a new one such as `mail.mizan-erp-sd.com`). | `Mizan <billing@auth.mizan-erp-sd.com>` |
 
-Production value of `MIZAN_ADMIN_EMAILS` (owner decision, 2026-12-17): `the platform admin mailbox`, the platform admin account. Never add
-`the production test account` here or to `platform_admins`: it is a production **test merchant** account.
+Production value of `MIZAN_ADMIN_EMAILS` (owner decision, 2026-12-17): the platform admin mailbox («بريد إدارة المنصة»), the same account
+as the platform admin. Never put the production test account (a test merchant) here or in `platform_admins`. The addresses are kept by the
+owner, not in this public repository.
 
 Set them for Production (and Preview if previews should mail). Redeploy after setting them. Never commit a value; `.env.example`
 lists the names only.
 
 ## 2. After the migration is applied (in /admin, signed in as a platform admin)
 
-The production platform admin is `the platform admin mailbox` (one row in `public.platform_admins`, set by the controller in production, never by
-code or seed data). Since T005 Task 13b it needs two-step verification: the first visit of `/admin` sets up the authenticator app
-(docs/ops/security.md §1).
+The production platform admin is the platform admin mailbox account (one row in `public.platform_admins`, set by the controller in production, never by
+code or seed data). Since T005 Task 13b it needs two-step verification, set up **before** the row is added (trust-on-first-use;
+docs/ops/security.md §1).
 
 1. **Payment methods** («طرق الدفع»): add Bankak (bank, account holder, account number, instructions). Account numbers are typed here only,
    never in code, migrations or seeds. A method can be stopped later; stopped methods are no longer offered.

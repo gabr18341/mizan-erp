@@ -25,15 +25,26 @@ No key or secret is written in this repository: only the names of the settings a
 - The till's sync calls (`/api/pos/*`) and Server Actions are never redirected by the gate, so a queued sale uploads as before.
 - If the session expires and the member must sign in again, that sign-in (online) asks for the code once; then the till works as before.
 
-**Who is a platform admin in production** (owner decision, 2026-12-17): `the platform admin mailbox`, the one row of `public.platform_admins`
-(the same address is the value of `MIZAN_ADMIN_EMAILS`, docs/ops/subscriptions.md). `the production test account` is a production test
-merchant account and must **not** be a platform admin. The row is changed by the controller in production, never by code or seed data.
+**Who is a platform admin in production** (owner decision, 2026-12-17): the platform admin mailbox («بريد إدارة المنصة», the address the
+owner keeps outside this public repository), the one row of `public.platform_admins`; the same address is the value of
+`MIZAN_ADMIN_EMAILS` (docs/ops/subscriptions.md). The production test account (a merchant used for testing) must **not** be a platform
+admin. The row is changed by the controller in production, never by code or seed data. No address is written here: the repository is public.
+
+**First enrollment is trust-on-first-use: enroll BEFORE the account becomes an admin.** Whoever completes the setup first owns the second
+step. If the `platform_admins` row exists before the admin has an authenticator, anyone holding the password at that moment can set up
+their own authenticator at `/admin`. Safe order:
+
+1. With the new app deployed and TOTP on (below), the admin mailbox account signs in as an ordinary user and opens `/two-step` (or
+   «التحقق بخطوتين» in a company's menu, if it is a member) → set up the authenticator app → type a code.
+2. The owner checks in the Supabase dashboard (Authentication → Users → that user → MFA factors) that one **verified** TOTP factor exists.
+3. Only then the controller adds (or keeps) the `platform_admins` row for that account.
 
 **Production setting (owner, before deploying this task)**
 
 1. Supabase dashboard → the production project → Authentication → **Multi-Factor** (Sign In / Providers → Multi-Factor
    Authentication): **Authenticator app (TOTP)**: enabled (enroll and verify). Leave Phone and WebAuthn off.
-2. Deploy. Then, as each platform admin: open `/admin` → set up the authenticator app → type a code. From then on every sign-in asks.
+2. Deploy. Then the admin account sets up its authenticator before it becomes an admin (the safe order above); from then on every
+   sign-in asks for the code, and `/admin` opens only after it.
 
 Do step 1 **before** the deploy: with TOTP off, `/two-step` cannot set up an authenticator and every admin page stays closed
 (the page says «التحقق بخطوتين غير مفعّل في الخادم»). Members are not affected either way (it is optional for them).
@@ -47,8 +58,10 @@ There is no backdoor in the app. The owner, signed in to the Supabase dashboard:
 2. Authentication → Users → find the user by e-mail → note the user id.
 3. Remove the user's authenticator: in the user's details, the MFA factors section → delete the factor; or SQL Editor:
    `delete from auth.mfa_factors where user_id = '<user id>';` (one row per authenticator; this only removes the second step).
-4. Optional, if the phone may be in someone else's hands: in the same user's page, **Sign out** all sessions (or SQL
-   `delete from auth.sessions where user_id = '<user id>';`), and ask the user to change the password.
+4. **Required:** in the same user's page, **Sign out** all sessions (or SQL `delete from auth.sessions where user_id = '<user id>';`),
+   and ask the user to change the password. Deleting the factor does not end the sessions that already exist: the lost phone (or whoever
+   holds it, or a stolen session) keeps its signed-in session and its refresh token, and stays at aal2 until the next refresh. Only
+   ending every session closes them.
 5. Tell the user to sign in: an admin is sent to the setup again at `/admin`; a member turns it on again from «التحقق بخطوتين».
 
 If the **owner himself** is the only platform admin and lost the phone, the same steps apply (the Supabase dashboard is protected by
@@ -74,8 +87,12 @@ Set on every response by `next.config.ts` → `src/lib/security-headers.ts`:
 `https://challenges.cloudflare.com` (Turnstile), `blob:` and `data:` images (receipt previews, the two-step QR), the same-origin
 service worker; `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`; `https://vercel.live` on preview deployments only.
 
-**Enforcing it later (owner decision; a one-line change):** when `e2e/csp.spec.ts` is green in CI and a week of production shows no
-violation in the browser console of the main pages (login, dashboard, sales, the till, /admin), change the header key
+**Enforcing it later (owner decision; a one-line change).** The report-only policy has no reporting endpoint (none is added: a violation
+only appears in the visitor's browser console), so "production shows no violation" cannot be read from a log. The criterion is what can be
+observed: (1) `e2e/csp.spec.ts` green on CI, and (2) a manual check in production, browser developer tools open on the Console, of
+/login, /signup, /forgot-password, the dashboard, sales/new, /admin, and the **real till `/pos/<terminal>` on an approved device**
+(online and after going offline; the e2e covers the till only through /design/pos): no "Content-Security-Policy-Report-Only" message.
+Then change the header key
 `Content-Security-Policy-Report-Only` to be merged into `Content-Security-Policy` in `securityHeaders()` (and update its test).
 It blocks foreign scripts, frames, plugins and `<base>` hijacking; it does not stop an inline script injection
 (`'unsafe-inline'`), which only nonces could, at the cost of caching.
@@ -105,8 +122,12 @@ To turn it off, reverse the order: disable in Supabase first, then remove the va
 ## 4. Summary: the owner's production steps, in order
 
 1. Supabase → Authentication → Multi-Factor → Authenticator app (TOTP) **enabled**.
-2. Apply migration `20270120000013_platform_admin_mfa.sql` with the other T005 files, the staged way (`docs/ops/apply-t004-migrations.md` §2, one file per run with matching `enc_md5`), then merge and deploy. Applied before step 1, it only closes `/admin` until step 1 is done (members are not affected).
-3. The platform admin (`the platform admin mailbox`) opens `/admin` and sets up the authenticator app.
+2. Apply migration `20270120000013_platform_admin_mfa.sql` with the other T005 files, the staged way (`docs/ops/apply-t004-migrations.md`
+   §2, one file per run with matching `enc_md5`), then merge and deploy. **Between the migration and the deploy, `/admin` is closed for
+   everyone:** the RPCs answer MFA_REQUIRED and the old app has no `/two-step` page, so it shows «no permission». Keep that window short.
+   Members are not affected.
+3. The platform admin mailbox account sets up its authenticator **before** its `platform_admins` row is added (§1, trust-on-first-use),
+   then opens `/admin`.
 4. Turnstile, when wanted: Cloudflare widget → Vercel `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (Production) → redeploy → Supabase CAPTCHA
    with the secret → test.
 5. CSP enforcement: later, by the rule of section 2.
