@@ -1,32 +1,43 @@
 -- T005 Task 13: performance on a year of data (plan-T005 task-13 brief + carry). Measured on the local harness with supabase/perf/seed_large.sql
 -- (100,000 sales invoices, 5,201 purchase invoices, 1,031,100 stock moves, 10,000 items, 3 branches, 50 employees, 12 payroll runs) by
--- scripts/perf-check.ts over the 29 paths of supabase/perf/explain_checks.sql; every plan and time, before and after, is in
+-- scripts/perf-check.ts over the 30 paths of supabase/perf/explain_checks.sql; every plan and time, before and after, is in
 -- .superpowers/sdd/plan-T005/task-13-report.md. Every index here answers a plan that was measured; none is speculative.
 -- Decisions:
 --  A. sales_invoices (company_id, posted_at desc nulls last): the sales invoices list (src/features/sales/repository.ts: posted and cancelled,
 --     newest posted first, limit 100) read the company's 100,000 invoices through an unrelated index, ran the RLS helpers on every one of
---     them (SubPlans x 100,000) and sorted: 5,504 ms. In index order the limit stops after 100 rows: 6.8 ms.
+--     them (SubPlans x 100,000) and sorted: 5,413 ms (perf-check median; EXPLAIN ANALYZE 5,504 ms). In index order the limit stops after
+--     100 rows: 6.3 ms.
 --  B. purchase_invoices (company_id, created_at desc): the purchase invoices list (src/features/purchases/repository.ts: newest created first,
---     limit 100), the same shape over 5,201 invoices: 532 ms -> 14 ms.
+--     limit 100), the same shape over 5,201 invoices: 492 ms -> 10 ms.
 --  C. stock_moves_source_idx (company_id, source_type, source_id) gets INCLUDE (move_type, item_id, id): report_item_profitability and
 --     report_owner_dashboard join a year's invoices to their sale moves by source (901,100 moves), and the plain index visited the heap
---     for every move (1,331 ms of the profitability's 3,598 ms, over the 3 s budget). Covering, the join is an index-only scan (147 ms):
---     profitability 3,598 -> 2,236 ms, dashboard 2,208 -> 1,179 ms. The index is REPLACED (same name, same keys), not added: every
+--     for every move (1,331 ms of the profitability's 4,002 ms, over the 3 s budget). Covering, the join is an index-only scan (147 ms):
+--     profitability 4,002 -> 2,030 ms, dashboard 1,628 -> 1,568 ms. The index is REPLACED (same name, same keys), not added: every
 --     lookup by source keeps it, and stock_moves keeps one index on these keys. On production the table is small at launch; the rebuild
 --     takes the table's lock for its duration (lock_timeout 5 s).
 --  D. The cost-confidentiality probe (20261218000005, O5): "lines of an entry that touches a cost-sensitive account are left out for a
 --     caller without inventory.cost.view" was written `not exists (... where c.company_id = l.company_id and c.entry_id = l.entry_id ...)`.
---     The planner turns it into a HASHED subplan whose inner query has no restriction at all: a Seq Scan of EVERY company's journal_lines
---     (perf-check's gate: no index can serve it). It runs only for a restricted caller (the branch manager or external accountant whose
---     cost view the owner revoked), but then it reads the whole table, whatever the company. Bound to the company PARAMETER instead
---     (equal, since every one of these statements has l.company_id = the parameter), the subplan reads one company's lines through its
---     indexes. Same rows, same result (pgTAP accounting/cost_confidentiality and perf_t005/pf_05).
+--     In the planner's own plans on a year of data (income statement, balance sheet, cash movement, dashboard, general ledger) it is a
+--     HASHED subplan whose inner query has no restriction at all: "Seq Scan on journal_lines c" with no filter, i.e. EVERY company's
+--     lines. It is executed only for a restricted caller (the branch manager or external accountant whose cost view the owner revoked)
+--     whose scope holds a restricted entry, but then it reads the whole table, whatever the company. Bound to the company PARAMETER
+--     instead (equal, since every one of these statements has l.company_id = the parameter), the subplan's scan carries
+--     "company_id = $1", which an index serves as soon as the company is not the whole table. Same rows, same result (pgTAP
+--     accounting/cost_confidentiality and perf_t005/pf_05).
 --  E. NOT changed, measured: the cash-privacy filter of Task 8b (private.hr_cash_hidden_ids) is an InitPlan, computed once per statement
 --     (92 ids for a member without payroll rights on this data, 3-5 ms), and the per-row test `<> ALL` costs ~1.7 us a row (a year of the
 --     main box, 34,599 lines: 2,047 ms for the branch manager vs 1,987 ms for the accountant through the table's RLS; the GL RPC itself
 --     635 ms vs 1,066 ms for the owner). No index or rewrite is needed; Task 8b's tests are untouched.
 --  F. Members' two-step verification in the database: evaluated, NOT shipped (report). Nothing here.
+--  G. private.report_scope_restricted (does the scope of a report hold a restricted entry? asked once per statement by the ledger, four
+--     times per general ledger) started from the cost-sensitive side: every cost line of the window (205,201 on a year) probed for a line
+--     of the requested account. For a report on given accounts (the general ledger, the inter-branch report) it now starts from the
+--     lines of those accounts in scope (34,615 for the main box) and probes each entry for a cost line, by the (company_id, entry_id)
+--     index: the same condition in the other join order; the every-account branch (trial balance and statements, which refuse a
+--     restricted caller before asking) is the earlier body unchanged. A cost-restricted reader's box ledger: 2,367 -> 1,005 ms
+--     (EXPLAIN ANALYZE: four probes of ~650 ms -> ~200 ms).
 -- Redefined (same signatures, volatility, security definer, search_path and grants; the one change marked "T13: CHANGED (perf)"):
+--   private.report_scope_restricted(uuid, uuid[], date, date, uuid[], text[], boolean)        latest earlier body: 20261218000005_acc_cost_confidentiality.sql
 --   private.report_ledger(uuid, uuid[], date, date, boolean, uuid[], text[], boolean, boolean)  latest earlier body: 20261218000005_acc_cost_confidentiality.sql
 --   public.report_interbranch(uuid, jsonb)                                                       latest earlier body: 20261218000005_acc_cost_confidentiality.sql
 --   public.report_general_ledger(uuid, jsonb)                                                    latest earlier body: 20270120000010_hr_cash_privacy.sql
