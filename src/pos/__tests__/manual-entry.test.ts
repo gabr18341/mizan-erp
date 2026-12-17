@@ -75,7 +75,7 @@ describe("addItem: selling without a scanner, with exactly the barcode's rules",
     const one = await pos.addItem(ITEMS.weighed.id);
     await pos.addItem(ITEMS.weighed.id);
     expect(pos.lines()).toHaveLength(2);
-    expect(one).toMatchObject({ is_weighed: true, weight_from_barcode: false, fraction: { weighedBase: true } });
+    expect(one).toMatchObject({ is_weighed: true, weight_from_barcode: false, needs_weight: true, fraction: { weighedBase: true } });
     pos.setQty(one!.id, "1.250");
     expect(pos.lines()[0].qty).toBe("1.250");
   });
@@ -122,6 +122,52 @@ describe("addItem: selling without a scanner, with exactly the barcode's rules",
     });
     // the till's quote matches the line it then makes
     expect((await pos.addItem(MULTI.id, MULTI.units[1].id))?.unit_price).toBe(p[MULTI.units[1].id]);
+  });
+});
+
+describe("review M2: a weighed item from a card waits for its weight", () => {
+  it("the line is marked; checkout refuses it (WEIGHT_REQUIRED) until a weight is typed, then sells it at that weight", async () => {
+    const { pos } = await client();
+    const w = await pos.addItem(ITEMS.weighed.id);
+    expect(pos.lines()[0].needs_weight).toBe(true);
+    await expect(pos.checkout([{ method: "cash", amount: "100000", currency: "SDG" }])).rejects.toMatchObject({ code: "WEIGHT_REQUIRED" });
+    expect(pos.lines()).toHaveLength(1); // nothing sold, the cart kept
+    pos.setQty(w!.id, "0.750");
+    expect(pos.lines()[0].needs_weight).toBe(false);
+    const total = pos.totals().total;
+    const inv = await pos.checkout([{ method: "cash", amount: total, currency: "SDG" }]);
+    expect(inv.lines.map((l) => l.qty)).toEqual(["0.750"]);
+  });
+
+  it("a weight of exactly 1 typed still counts as the weight", async () => {
+    const { pos } = await client();
+    const w = await pos.addItem(ITEMS.weighed.id);
+    pos.setQty(w!.id, "1");
+    expect(pos.lines()[0].needs_weight).toBe(false);
+  });
+
+  it("a scale label (weight in the barcode) is unaffected; a piece item is never marked", async () => {
+    const { pos } = await client();
+    // 20 | 00123 | 01250 | check: 1.250 kg of the weighed item, the weight from the label
+    expect(await pos.addByBarcode("2000123012506")).toMatchObject({ item_id: ITEMS.weighed.id, qty: "1.250", weight_from_barcode: true });
+    expect((await pos.addItem(ITEMS.a.id))?.needs_weight).toBeFalsy();
+    expect((await pos.addItem(MULTI.id, MULTI.units[1].id))?.needs_weight).toBeFalsy();
+    expect(pos.lines().some((l) => l.needs_weight)).toBe(false);
+  });
+
+  it("a held cart keeps the mark; an older held line without it reads as weighed already", async () => {
+    const { db, pos } = await client();
+    await pos.addItem(ITEMS.weighed.id);
+    const id = await pos.hold();
+    await pos.resume(id);
+    expect(pos.lines()[0].needs_weight).toBe(true);
+    const old = await pos.hold();
+    const row = (await db.held.get(old))!;
+    const cart = row.cart as { lines: Record<string, unknown>[] };
+    delete cart.lines[0].needs_weight;
+    await db.held.put(row);
+    await pos.resume(old);
+    expect(pos.lines()[0].needs_weight).toBeUndefined();
   });
 });
 
@@ -205,7 +251,7 @@ describe("removeLine / restoreLine: the undo after a removal", () => {
   });
 
   // review I1: a merge never loses a price the cashier typed
-  const override = () => ({ users: bootstrap().users.map((u) => (u.member_id === IDS.cashier ? { ...u, permissions: [...u.permissions, "pos.price.override"] } : u)) });
+  const override = (): Partial<PosBootstrap> => ({ users: bootstrap().users.map((u) => (u.member_id === IDS.cashier ? { ...u, permissions: [...u.permissions, "pos.price.override" as const] } : u)) });
 
   it("a removed line with a typed price is not merged into a list-priced line added since: it comes back at its place, its price kept", async () => {
     const { pos } = await client(override());
@@ -295,11 +341,14 @@ describe("the cart's queue: hold, resume, clear and checkout wait for a tap stil
 });
 
 describe("a quantity: at most 6 whole digits", () => {
-  it("a barcode scanned into a quantity field is refused (INVALID_AMOUNT); 999999 and decimals still pass", async () => {
+  it("a barcode scanned into a quantity field is refused with its own reason (QTY_TOO_LARGE, review M8); 999999 and decimals still pass", async () => {
     const { pos } = await client();
     const l = await pos.addItem(ITEMS.weighed.id);
-    expect(() => pos.setQty(l!.id, "6251000000059")).toThrow(PosError);
-    expect(() => pos.setQty(l!.id, "1234567")).toThrow(expect.objectContaining({ code: "INVALID_AMOUNT" }));
+    expect(() => pos.setQty(l!.id, "6251000000059")).toThrow(expect.objectContaining({ code: "QTY_TOO_LARGE" }));
+    expect(() => pos.setQty(l!.id, "1234567")).toThrow(expect.objectContaining({ code: "QTY_TOO_LARGE" }));
+    expect(() => pos.setQty(l!.id, "1234567.5")).toThrow(expect.objectContaining({ code: "QTY_TOO_LARGE" }));
+    expect(() => pos.setQty(l!.id, "abc")).toThrow(expect.objectContaining({ code: "INVALID_AMOUNT" }));
+    expect(() => pos.setQty(l!.id, "0")).toThrow(expect.objectContaining({ code: "INVALID_AMOUNT" }));
     pos.setQty(l!.id, "999999");
     pos.setQty(l!.id, "1.250");
     expect(pos.lines()[0].qty).toBe("1.250");

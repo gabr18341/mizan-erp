@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { Button } from "@/components/ui/Button";
+import { Link } from "@/components/ui/Link";
 import { PosChips, PosProductGrid, PosTools } from "@/components/ui/PosCatalog";
 import type { PosCardView, PosGridHandle } from "@/components/ui/PosCatalog";
 import { Text } from "@/components/ui/text";
@@ -37,7 +38,7 @@ export function unitName(units: ServerUnit[], unitId: string, locale: string): s
  * filter chips and the cards. A card adds one of its unit (onAdd); a card of an item with several units offers the others (onUnits).
  * `index` is the catalogue prepared once per load (catalogIndex: sorted, search keys computed).
  */
-export function PosBrowser({ search, data, index, quick, prices, lines, query, filter, onFilter, onAdd, onUnits, grid }: {
+export function PosBrowser({ search, data, index, quick, prices, lines, query, filter, onFilter, onAdd, onUnits, grid, setup }: {
   search: ReactNode;
   data: PosCatalogData;
   index: CatalogIndex;
@@ -50,6 +51,11 @@ export function PosBrowser({ search, data, index, quick, prices, lines, query, f
   onAdd: (card: CatalogCard, via: "keyboard" | "mouse" | "touch") => void;
   onUnits: (item: LocalItem) => void;
   grid: Ref<PosGridHandle>;
+  /**
+   * Where the items and the quick buttons are set up (review M4): links for a cashier who may do it there, null = the sentence only
+   * (the page itself checks the right again).
+   */
+  setup?: { items: string | null; quick: string | null };
 }) {
   const t = useTranslations("pos");
   const locale = useLocale();
@@ -104,7 +110,12 @@ export function PosBrowser({ search, data, index, quick, prices, lines, query, f
   }), [visible, prices, inCart, empty, data.units, locale, t]);
 
   const filterName = chipItems.find((c) => c.id === effectiveId)?.label ?? "";
-  const emptyView = data.items.length === 0 ? <Text variant="meta">{t("browser.noItems")}</Text>
+  const emptyView = data.items.length === 0 ? (
+    <>
+      <Text variant="meta">{t("browser.noItems")}</Text>
+      {setup?.items ? <Link href={setup.items} newTab>{t("browser.openItems")}</Link> : null}
+    </>
+  )
     : (
       <>
         <Text variant="meta">{effective.kind === "all" ? t("browser.emptyAll") : t("browser.empty", { filter: filterName })}</Text>
@@ -117,6 +128,13 @@ export function PosBrowser({ search, data, index, quick, prices, lines, query, f
       <PosTools>
         {search}
         {chipItems.length > 1 ? <PosChips label={t("browser.chips")} items={chipItems} active={effectiveId} onSelect={(id) => onFilter(filterOf(id))} /> : null}
+        {/* no quick buttons, so no «المفضلة» chip: where they are set up (review M4) */}
+        {quick.length === 0 && data.items.length > 0 ? (
+          <Text variant="meta">
+            {t("browser.noQuick")}
+            {setup?.quick ? <>{" "}<Link href={setup.quick} newTab>{t("browser.openQuick")}</Link></> : null}
+          </Text>
+        ) : null}
       </PosTools>
       <PosProductGrid
         label={t("browser.label")}

@@ -50,6 +50,10 @@ export type PosErrorCode =
   | "SHIFT_OPEN"
   | "NO_SHIFT"
   | "INVALID_AMOUNT"
+  /** a quantity of more than 6 whole digits (a barcode scanned into the quantity field; review M8; the till's own check) */
+  | "QTY_TOO_LARGE"
+  /** a weighed line added from a card or a quick button whose weight was not typed yet (review M2; the till's own check, no server code) */
+  | "WEIGHT_REQUIRED"
   | "NOT_FOUND"
   /** the till's cashier is not the account signed in on the device (O41) */
   | "NOT_SIGNED_IN"
@@ -91,6 +95,11 @@ export type CartLine = {
   scale_price: Dec | null;
   /** the device holds no price for this unit: the cashier must type one */
   needs_price: boolean;
+  /**
+   * a weighed item added from a card or a quick button (no scale label): its weight must be typed before the sale (review M2). Absent in
+   * the held carts of an older build (= false). Never set by a scale-label scan, which carries the weight.
+   */
+  needs_weight?: boolean;
   /** a typed price the server will review (kept for held carts of an older build; O41: the cashier holds the right or may not type) */
   price_review: boolean;
   fraction: FractionRule;
@@ -350,7 +359,14 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
       ? item.units.find((u) => u.id === itemUnitId)
       : (item.units.find((u) => u.unit_id === item.base_unit_id) ?? item.units[0]);
     if (!unit) return null;
-    return addUnit(item, unit.id);
+    const added = await addUnit(item, unit.id);
+    // a weighed item sold by weight (its base unit): a tap says which item, not how much; the weight is typed on the line (review M2)
+    if (added.fraction.weighedBase) {
+      const line = cart.lines.find((l) => l.id === added.id);
+      if (line) line.needs_weight = true;
+      return { ...added, needs_weight: true };
+    }
+    return added;
   }
 
   async function holdNow(): Promise<string> {
@@ -494,6 +510,17 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
      * rate, else the cached one, and the rounding step), by item_unit_id; null = the device holds none (the line would ask for a price).
      * Reads only: the cart's rate is not fixed by looking.
      */
+    /**
+     * What catalogPrices depends on besides the items: the cart's price list, the dollar rate it would use and the rounding step. A few
+     * small reads: the till compares it after a sync and prices the catalogue again only when it changed (review M1).
+     */
+    async pricingKey(): Promise<string> {
+      const list = await priceListId();
+      const rate = cart.rate ? new Decimal(cart.rate) : await usdRate();
+      const step = await roundingStep();
+      return `${list ?? ""}|${rate?.toString() ?? ""}|${step ?? ""}`;
+    },
+
     async catalogPrices(items: LocalItem[]): Promise<Record<string, Dec | null>> {
       const out: Record<string, Dec | null> = {};
       const list = await priceListId();
@@ -513,10 +540,13 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     setQty(lineId: string, qty: Dec): void {
       const l = cart.lines.find((x) => x.id === lineId);
       if (!l) throw new PosError("NOT_FOUND");
+      // more than 6 whole digits: most likely a barcode scanned into the field; said as such (review M8), still nothing sold
+      if (/^[0-9]{7,}(\.[0-9]*)?$/.test(qty)) throw new PosError("QTY_TOO_LARGE");
       if (!QTY.test(qty) || new Decimal(qty).lte(0)) throw new PosError("INVALID_AMOUNT");
       // the server refuses the sale otherwise (fraction_not_allowed / fraction_base_qty), after the customer has paid (E3-I4)
       if (fractionError(l.fraction, qty)) throw new PosError("FRACTION_NOT_ALLOWED");
       l.qty = qty;
+      l.needs_weight = false;
     },
 
     /**
@@ -760,6 +790,7 @@ export function createPosClient({ db, cashierMemberId, now = () => new Date(), p
     await assertCanSell(at);
     await assertSeller();
     if (cart.lines.some((l) => l.needs_price)) throw new PosError("INVALID_AMOUNT");
+    if (cart.lines.some((l) => l.needs_weight)) throw new PosError("WEIGHT_REQUIRED");
     let t: ArithResult;
     try {
       t = compute();

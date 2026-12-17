@@ -22,7 +22,7 @@ import type { CartLine, RemovedLine, ReviewFlag } from "@/pos/client-service";
 import Decimal from "decimal.js";
 import { catalogIndex, displayName, filterCards, searchCards } from "@/pos/catalog";
 import type { CatalogCard, CatalogFilter, QuickButtonRow } from "@/pos/catalog";
-import { getMeta } from "@/pos/local-repository";
+import { getMeta, ITEMS_AT } from "@/pos/local-repository";
 import { cachedLogo } from "@/pos/logo-cache";
 import { printHtml } from "@/pos/print/print-frame";
 import { money, qty as fmtQty, receiptFooter } from "@/pos/print/receipt-core";
@@ -178,14 +178,20 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
 
   // the cached reference data the screen shows (read again whenever a bootstrap or delta changed it)
   const dataVersion = status.dataVersion;
+  // review M1: the items are read again only when they changed (a bootstrap, or a delta that carried items: the ITEMS_AT stamp); a
+  // device without the stamp yet (an older cache) reads them every time, as before
+  const itemsStamp = useRef<{ stamp: unknown; items: LocalItem[] } | null>(null);
   useEffect(() => {
     void (async () => {
-      const [users, term, company, branch, ends, rate, quick, current, counters, items, categories, units, stock] = await Promise.all([
+      const [users, term, company, branch, ends, rate, quick, current, counters, stamp, categories, units, stock] = await Promise.all([
         db.users.toArray(), getMeta<PosCommon["terminal"]>(db, "terminal"), getMeta<PosCommon["company"]>(db, "company"),
         getMeta<PosCommon["branch"]>(db, "branch"), getMeta<string | null>(db, "subscriptionEndsAt"), db.rates.get("USD"),
         db.quickButtons.orderBy("position").toArray(), pos.currentShift(), pos.cashCounters(),
-        db.items.toArray(), getMeta<ServerCategory[] | null>(db, "categories"), getMeta<ServerUnit[]>(db, "units"), db.stock.toArray(),
+        getMeta<string>(db, ITEMS_AT), getMeta<ServerCategory[] | null>(db, "categories"), getMeta<ServerUnit[]>(db, "units"), db.stock.toArray(),
       ]);
+      const kept = itemsStamp.current;
+      const items = kept && stamp !== undefined && kept.stamp === stamp ? kept.items : await db.items.toArray();
+      itemsStamp.current = { stamp, items };
       setInfo((i) => ({ ...i, users, counters, terminal: term, company, branch, subscriptionEndsAt: ends, rateAt: rate?.effective_at, quick }));
       setCatalog({ items, categories: categories ?? null, units: units ?? [], stock });
       setShift(current ?? null);
@@ -210,13 +216,22 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
 
   // what each card costs now, as a new line would get it: the cart's price list (its customer's) and its dollar rate (the rate the cart's
   // dollar lines use, else the cached one: it changes with the first dollar line, and after a sale, a hold, a resume or emptying the cart)
+  // review M1: after a sync the catalogue is priced again only when what prices it changed (the items, the price list, the rate the
+  // cards use, the rounding step: pricingKey), not on every data bump
   const customerId = pos.customerId();
   const cartRate = pos.rate();
+  const [pricingKey, setPricingKey] = useState<string | null>(null);
   useEffect(() => {
+    let live = true;
+    void pos.pricingKey().then((k) => { if (live) setPricingKey(k); });
+    return () => { live = false; };
+  }, [pos, customerId, cartRate, dataVersion]);
+  useEffect(() => {
+    if (pricingKey === null) return;
     let live = true;
     void pos.catalogPrices(catalog.items).then((p) => { if (live) setPrices(p); });
     return () => { live = false; };
-  }, [pos, catalog.items, customerId, cartRate, dataVersion]);
+  }, [pos, catalog.items, pricingKey]);
 
   useEffect(() => {
     if (!flash) return;
@@ -411,7 +426,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
     if (e.key === "F2") setOpen("customer");
     if (e.key === "F4") void scanning.current.then(() => { if (pos.lines().length > 0) setOpen("discount"); });
     if (e.key === "F8") void scanning.current.then(hold);
-    if (e.key === "F12") void scanning.current.then(() => { if (pos.lines().length > 0) setOpen("pay"); });
+    if (e.key === "F12") void scanning.current.then(() => { if (pos.lines().length > 0) openPay(); });
   };
   useEffect(() => {
     const h = (e: KeyboardEvent) => keys.current(e);
@@ -503,6 +518,10 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   const cashier = info.users.find((u) => u.member_id === cashierMemberId);
   // the back office's POS review board, for a cashier who resolves the device's documents there (pos.sync.resolve; the page decides)
   const reviewHref = cashier?.permissions.includes("pos.sync.resolve") && info.company ? `/${info.company.id}/sales/pos-review` : null;
+  // where the items and the quick buttons are set up (review M4): a link for the owner, who holds every right (the device does not carry
+  // the back-office rights inventory.items.manage / terminals.manage of other members); the page checks the right again
+  const setupHrefs = cashier?.role === "owner" && info.company
+    ? { items: `/${info.company.id}/inventory/items`, quick: `/${info.company.id}/settings/terminals` } : { items: null, quick: null };
   // who may approve on this device: another member with the right, pos.use and a POS PIN; those without a POS PIN are named
   const approvalPerm: ServerPermission = approval?.kind === "credit" ? "sales.credit.override" : "sales.discount.approve";
   const holders = info.users.filter((u) => u.member_id !== cashierMemberId && u.permissions.includes("pos.use") && u.permissions.includes(approvalPerm));
@@ -547,6 +566,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
         </Banner>
       ) : null}
       <PosBrowser
+        setup={setupHrefs}
         search={(
           <>
             {/* the scanner types here and presses Enter (scan); typing filters the cards below as you go */}
@@ -578,9 +598,22 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
   );
 
   /** a typed or stepped quantity: refused ones (a fraction of a whole unit, zero) are shown under the line and announced */
+  /**
+   * «الدفع» (the button, F12, the phone bar): a weighed line added from a card still waiting for its weight stops it first (review M2),
+   * with the reason and the focus in that line's quantity field; the sale itself refuses it too (WEIGHT_REQUIRED).
+   */
+  function openPay() {
+    const waiting = pos.lines().find((l) => l.needs_weight);
+    if (!waiting) return setOpen("pay");
+    setMessage(t("errors.WEIGHT_REQUIRED"));
+    setSelected(waiting.id);
+    document.getElementById(`pos-qty-${waiting.id}`)?.focus();
+  }
+
   function commitQty(l: CartLine, raw: string) {
     const v = normalizeDigits(raw.trim());
-    if (v === fmtQty(l.qty) || v === l.qty) return;
+    // a line waiting for its weight (review M2): any weight typed counts, even the 1 it holds meanwhile; an empty field is no answer yet
+    if (l.needs_weight ? !v : v === fmtQty(l.qty) || v === l.qty) return;
     try {
       pos.setQty(l.id, v);
       dropError(l.id);
@@ -618,6 +651,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       decimal: l.fraction.weighedBase || l.fraction.unitAllows !== false,
       labels: { qty: t("lines.qtyOf", { name }), minus: t("lines.minusOf", { name }), plus: t("lines.plusOf", { name }), remove: t("lines.remove", { name }) },
       needsPrice: l.needs_price ? { label: t("lines.priceOf", { name }) } : null,
+      needsWeight: l.needs_weight ? { hint: t("lines.weightOf", { name }) } : null,
       error: lineErrors[l.id] ?? null,
     };
   });
@@ -667,7 +701,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       ) : null}
       {cartReview ? <Text variant="meta">{cartReview}</Text> : null}
       <PosPanel>
-        <Button variant="primary" block disabled={lines.length === 0 || !shift} onClick={() => setOpen("pay")}>{t("actions.pay")}</Button>
+        <Button variant="primary" block disabled={lines.length === 0 || !shift} onClick={openPay}>{t("actions.pay")}</Button>
         <Row>
           <Button disabled={lines.length === 0} onClick={() => setOpen("discount")}>{t("actions.discount")}</Button>
           <Button disabled={!shift} onClick={() => setOpen("customer")}>{t("actions.customer")}</Button>
@@ -705,7 +739,7 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
         bottom={(
           <PosMobileBar totalLabel={t("total")} total={totals ? money(totals.total) : "0.00"} count={countText}
             cartLabel={t("mobile.cart")} onCart={showCart} payLabel={t("mobile.pay")} payDisabled={lines.length === 0 || !shift}
-            onPay={() => setOpen("pay")} />
+            onPay={openPay} />
         )} />
       <OpenShiftDialog open={shift === null && !z && !handingOver} onHandOver={() => { setHandingOver(true); setOpen("handover"); }} onOpen={async (cash) => {
         try {
@@ -803,8 +837,13 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
       <SyncIssuesDialog open={open === "issues"} db={db} onClose={() => { setOpen(null); focusScan(); }} />
       {open === "units" && unitsItem ? (
         <UnitsDialog open name={displayName(unitsItem, locale)}
-          units={unitsItem.units.map((u) => ({ id: u.id, label: unitName(catalog.units, u.unit_id, locale) || unitsItem.code, base: u.unit_id === unitsItem.base_unit_id,
-            price: prices[u.id] === undefined || prices[u.id] === null ? null : money(prices[u.id]!) }))}
+          units={unitsItem.units.map((u) => {
+            // a unit whose name is not on the device (review M5): "base unit" for the base, else the unit's id; never the item's code
+            const base = u.unit_id === unitsItem.base_unit_id;
+            const named = unitName(catalog.units, u.unit_id, locale);
+            return { id: u.id, label: named || (base ? t("units.base") : u.unit_id), base: base && !!named,
+              price: prices[u.id] === undefined || prices[u.id] === null ? null : money(prices[u.id]!) };
+          })}
           onClose={() => { setOpen(null); setUnitsItem(null); focusScan(); }}
           onPick={async (unitId) => { const item = unitsItem; setOpen(null); setUnitsItem(null); await pick(item, unitId); focusScan(); }} />
       ) : null}

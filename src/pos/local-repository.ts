@@ -151,6 +151,9 @@ async function replaceItems(db: PosDb, items: ServerItem[]): Promise<void> {
   await db.prices.bulkPut(parts.flatMap((p) => p.prices));
 }
 
+/** meta key: a new random stamp each time the device's items change (a bootstrap, or a delta that carried items); read by the till (review M1) */
+export const ITEMS_AT = "itemsAt";
+
 const CATALOG = (db: PosDb) => [db.meta, db.items, db.barcodes, db.prices, db.rates, db.stock, db.customers, db.users, db.taxes, db.quickButtons, db.settings];
 
 /** Replaces every reference store with a pos_bootstrap answer (the outbox, shifts and held carts are kept). */
@@ -159,6 +162,7 @@ export async function saveBootstrap(db: PosDb, b: PosBootstrap, nowIso: string):
     await Promise.all([db.items.clear(), db.barcodes.clear(), db.prices.clear(), db.stock.clear(), db.customers.clear()]);
     await putCommon(db, b);
     await replaceItems(db, b.items);
+    await db.meta.put({ key: ITEMS_AT, value: crypto.randomUUID() });
     await db.stock.bulkPut(
       b.stock.flatMap((s): StockRow[] =>
         s.batches.length === 0
@@ -179,6 +183,8 @@ export async function saveDelta(db: PosDb, d: PosDelta): Promise<void> {
   await db.transaction("rw", [...CATALOG(db), db.outbox], async () => {
     await putCommon(db, d);
     await replaceItems(db, d.items);
+    // the till reads the whole catalogue again only when it changed (review M1): a delta with no item kept the stamp
+    if (d.items.length > 0 || d.deleted_items.length > 0) await db.meta.put({ key: ITEMS_AT, value: crypto.randomUUID() });
     if (d.deleted_items.length > 0) {
       await db.items.bulkDelete(d.deleted_items);
       await db.barcodes.where("item_id").anyOf(d.deleted_items).delete();

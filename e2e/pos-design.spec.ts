@@ -37,9 +37,9 @@ test.describe("till design preview", () => {
     await expect(total(page)).toContainText("300.00");
 
     // emptying the cart asks first
-    await page.getByRole("button", { name: "إفراغ السلة" }).click();
-    const confirm = page.getByRole("dialog", { name: "إفراغ السلة؟" });
-    await confirm.getByRole("button", { name: "أفرغ السلة" }).click();
+    await page.getByRole("button", { name: "إفراغ الفاتورة" }).click();
+    const confirm = page.getByRole("dialog", { name: "إفراغ الفاتورة؟" });
+    await confirm.getByRole("button", { name: "أفرغ الفاتورة" }).click();
     await expect(lines(page)).toHaveCount(0);
     await expect(total(page)).not.toContainText("300");
   });

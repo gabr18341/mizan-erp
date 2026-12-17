@@ -28,6 +28,8 @@ export type PosLineView = {
   labels: { qty: string; minus: string; plus: string; remove: string };
   /** the device holds no price: the cashier types one (label = the field's accessible name) */
   needsPrice?: { label: string } | null;
+  /** a weighed item added from a card: its weight is typed in the quantity field, shown empty and marked until then (review M2) */
+  needsWeight?: { hint: string } | null;
   /** a refused quantity or price, shown under the line */
   error?: string | null;
 };
@@ -83,6 +85,8 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
       {lines.map((l) => {
         const selected = l.id === selectedId;
         const errId = `pos-line-err-${l.id}`;
+        // the refusal wins; otherwise a line waiting for its weight says so in the same place
+        const note = l.error ?? l.needsWeight?.hint ?? null;
         const cls = ["mz-pos-line", selected ? "mz-pos-line--selected" : "", l.id === flashId ? "mz-pos-line--flash" : "", l.error ? "mz-pos-line--bad" : ""]
           .filter(Boolean).join(" ");
         return (
@@ -100,13 +104,13 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
                   <Icon name="minus" />
                 </button>
                 <input
-                  key={`${l.id}:${l.qty}`}
+                  key={`${l.id}:${l.qty}:${l.needsWeight ? "w" : ""}`}
                   id={`pos-qty-${l.id}`}
                   className="mz-pos-stepper__input"
                   aria-label={l.labels.qty}
-                  aria-invalid={l.error ? true : undefined}
-                  aria-describedby={l.error ? errId : undefined}
-                  defaultValue={l.qty}
+                  aria-invalid={l.error || l.needsWeight ? true : undefined}
+                  aria-describedby={note ? errId : undefined}
+                  defaultValue={l.needsWeight ? "" : l.qty}
                   inputMode={l.decimal ? "decimal" : "numeric"}
                   dir="ltr"
                   autoComplete="off"
@@ -139,7 +143,7 @@ export function PosCartLines({ label, lines, selectedId, flashId, empty, onSelec
                 <Icon name="trash" />
               </button>
             </div>
-            {l.error ? <p id={errId} className="mz-pos-line__error">{l.error}</p> : null}
+            {note ? <p id={errId} className="mz-pos-line__error">{note}</p> : null}
           </li>
         );
       })}
