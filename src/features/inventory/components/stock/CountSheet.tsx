@@ -225,7 +225,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
                     const choices = (l as SheetLine & { batches?: BatchOption[] }).batches;
                     if (choices && l.key.endsWith(":?")) {
                       return (
-                        <SearchSelect labelHidden label={`${tc("batch")} — ${l.item}`} messages={ui.select} value="" placeholder={tc("chooseBatch")}
+                        <SearchSelect compact labelHidden label={`${tc("batch")} — ${l.item}`} messages={ui.select} value="" placeholder={tc("chooseBatch")}
                           onChange={(v) => setExtra((cur) => cur.map((x) => x.key === l.key ? { ...x, key: countKey(x.itemId, v), batchId: v, batch: choices.find((b) => b.id === v)?.batchNo ?? null } : x))}
                           options={choices.map((b) => ({ value: b.id, label: `${b.batchNo}${b.expiryDate ? ` · ${tc("batchExpiry", { date: fmtIsoDate(b.expiryDate) })}` : ""}` }))} />
                       );

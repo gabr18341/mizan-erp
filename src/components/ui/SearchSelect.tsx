@@ -44,6 +44,11 @@ type Props = {
   labelHidden?: boolean;
   /** Most options drawn at once; the rest are reached by typing. */
   limit?: number;
+  /**
+   * A field in an editable table's cell: the arrow takes 24px instead of 40px, so a short value (a code) keeps the room a plain
+   * select gave it in the narrowest grid. For a field without a clear button or a code chip.
+   */
+  compact?: boolean;
   /** Forces the list open (tests and previews). */
   open?: boolean;
 };
@@ -57,7 +62,7 @@ type Props = {
  */
 export function SearchSelect({
   label, options, messages, value, defaultValue = "", onChange, name, required, placeholder, clearable, hint, error, disabled,
-  labelHidden, limit = 80, open: forcedOpen,
+  labelHidden, limit = 80, compact, open: forcedOpen,
 }: Props) {
   const id = useId();
   const listId = `${id}-list`;
@@ -154,7 +159,7 @@ export function SearchSelect({
   const indexOf = new Map(shown.map((o, i) => [o.value, i]));
 
   return (
-    <div ref={fieldRef} className={`mz-field mz-select${error ? " mz-field--error" : ""}${open ? " is-open" : ""}${showClear ? " mz-select--clear" : ""}${showCode ? " mz-select--code" : ""}`}>
+    <div ref={fieldRef} className={`mz-field mz-select${error ? " mz-field--error" : ""}${open ? " is-open" : ""}${showClear ? " mz-select--clear" : ""}${showCode ? " mz-select--code" : ""}${compact ? " mz-select--compact" : ""}`}>
       <label htmlFor={id} className={labelHidden ? "mz-sr" : "mz-field__label"}>{label}</label>
       <div className="mz-select__box">
         <input

@@ -227,7 +227,7 @@ export function OpeningEntry({ companyId, warehouseCodes, cost, preview }: {
               { key: "n", header: t("line"), kind: "name", mobileOnly: true, cell: (_r, i) => t("rowN", { n: i + 1 }) },
               {
                 key: "wh", header: t("warehouseCode"), size: "m", cell: (r, i) => (
-                  <SearchSelect labelHidden label={`${t("warehouseCode")} — ${t("rowN", { n: i + 1 })}`} messages={ui.select} value={r.warehouseCode} onChange={(v) => set(r.key, { warehouseCode: v })}
+                  <SearchSelect compact labelHidden label={`${t("warehouseCode")} — ${t("rowN", { n: i + 1 })}`} messages={ui.select} value={r.warehouseCode} onChange={(v) => set(r.key, { warehouseCode: v })}
                     options={warehouseCodes.map((w) => ({ value: w.code, label: w.code, keywords: w.label }))} />
                 ),
               },

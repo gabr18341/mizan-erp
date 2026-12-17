@@ -66,7 +66,9 @@ test.describe("warehouses: add and edit", () => {
     await page.goto(P);
     await clickHydrated(page.getByRole("button", { name: "إضافة مخزن" }).first());
     const dialog = page.getByRole("dialog", { name: "مخزن جديد" });
-    for (const label of ["الفرع", "الرمز", "الاسم بالعربية", "الاسم بالإنجليزية (اختياري)", "المخزن الافتراضي للبيع في هذا الفرع", "المخزن نشط"]) {
+    // the branch is a searchable select: its list carries the same name, so it is reached by its role
+    await expect(selectField(dialog, "الفرع")).toBeVisible();
+    for (const label of ["الرمز", "الاسم بالعربية", "الاسم بالإنجليزية (اختياري)", "المخزن الافتراضي للبيع في هذا الفرع", "المخزن نشط"]) {
       await expect(dialog.getByLabel(label, { exact: true })).toBeVisible();
     }
     await expect(dialog.getByLabel("المخزن نشط")).toBeChecked();

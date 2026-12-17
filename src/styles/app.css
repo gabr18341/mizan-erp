@@ -299,6 +299,9 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-select__toggle .mz-icon { transition: transform 160ms ease-out; }
 .mz-select.is-open .mz-select__toggle .mz-icon { transform: rotate(180deg); }
 .mz-select__btn:disabled { cursor: not-allowed; }
+/* in an editable table's cell (compact): a narrower arrow, so a code keeps the room a plain select gave it (R48 slack) */
+.mz-select--compact .mz-select__input { padding-inline-end: 28px; }
+.mz-select--compact .mz-select__toggle { width: 24px; }
 .mz-select__pop { z-index: 60; overflow-y: auto; overscroll-behavior: contain; background: var(--paper); border: 1px solid var(--edge); box-shadow: var(--shadow-nav); }
 .mz-select__pop[hidden] { display: none; }
 .mz-select__list, .mz-select__list ul { list-style: none; margin: 0; padding: 0; }

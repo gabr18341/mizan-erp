@@ -164,7 +164,7 @@ export function DocLinesEditor({ companyId, branchId, warehouseId, fractions, li
                 </Stack>
               ) : <Text variant="meta" as="span">—</Text>) : l.trackBatches ? (
                 // a voucher may leave the batch to the server: «تلقائي» stays its first choice, as in the plain select
-                <SearchSelect labelHidden label={`${tc("batch")} — ${l.itemLabel}`} messages={ui.select} value={l.batchId} onChange={(v) => update(l.key, { batchId: v })}
+                <SearchSelect compact labelHidden label={`${tc("batch")} — ${l.itemLabel}`} messages={ui.select} value={l.batchId} onChange={(v) => update(l.key, { batchId: v })}
                   disabled={disabled} placeholder={voucher ? tv("autoBatch") : tc("chooseBatch")}
                   options={[...(voucher ? [{ value: "", label: tv("autoBatch") }] : []), ...l.batches.map((b) => ({
                     value: b.id,
