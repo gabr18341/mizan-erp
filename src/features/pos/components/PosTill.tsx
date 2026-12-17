@@ -23,6 +23,7 @@ import Decimal from "decimal.js";
 import { catalogIndex, displayName, filterCards, searchCards } from "@/pos/catalog";
 import type { CatalogCard, CatalogFilter, QuickButtonRow } from "@/pos/catalog";
 import { getMeta, ITEMS_AT } from "@/pos/local-repository";
+import { scanMayTakeFocus } from "./scan-focus";
 import { cachedLogo } from "@/pos/logo-cache";
 import { printHtml } from "@/pos/print/print-frame";
 import { money, qty as fmtQty, receiptFooter } from "@/pos/print/receipt-core";
@@ -143,11 +144,15 @@ export function PosTill({ terminal, status, cashierMemberId, onSignOut, startWit
    * The scan field takes the focus again (the scanner types there). Not after a touch, which would open the phone's keyboard, unless
    * force (F1).
    */
-  const focusScan = (force = false) => setTimeout(() => {
-    if (!force && lastPointer.current === "touch") return;
-    scanRef.current?.focus();
-    if (force) scanRef.current?.select();
-  }, 30);
+  const focusScan = (force = false) => {
+    const from = typeof document === "undefined" ? null : document.activeElement;
+    return setTimeout(() => {
+      const now = document.activeElement;
+      if (!scanMayTakeFocus({ force, touch: lastPointer.current === "touch", from, now, scan: scanRef.current, nowTakesText: takesText(now) })) return;
+      scanRef.current?.focus();
+      if (force) scanRef.current?.select();
+    }, 30);
+  };
   useEffect(() => {
     const h = (e: PointerEvent) => { lastPointer.current = e.pointerType || "mouse"; };
     window.addEventListener("pointerdown", h, true);
