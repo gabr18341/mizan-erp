@@ -521,15 +521,26 @@ export const platformRepo = {
    * RATE_LIMITED come back as codes; the token is never logged.
    */
   async publicDocumentView(token: string): Promise<ActionResult<SharedDocument>> {
-    const db = createAnonClient();
+    const db = await createAnonClient();
     const { data, error, status } = await db.rpc("public_document_view", { p_token: token });
     if (error) {
       const mapped = toActionError({ ...error, status });
-      if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
+      if (mapped.code === "UNKNOWN") console.error("rpc failed", rpcFailureLog(error, status, token));
       return fail(mapped.code, mapped.detail);
     }
     return ok(data as unknown as SharedDocument);
   },
 };
+
+/**
+ * What an unknown RPC failure says about itself, for the log: code and status, the error's "<name>: <message>" (supabase-js writes a
+ * fetch that threw that way, with code '' and status 0), and the "Caused by:" line of its details when there is one (e.g. ECONNREFUSED).
+ * Never the stack, and the secret (a share token) is masked wherever it appears.
+ */
+function rpcFailureLog(error: { code?: string; message?: string; details?: string | null }, status: number, secret: string) {
+  const mask = (s: string) => (secret ? s.split(secret).join("[token]") : s).slice(0, 500);
+  const cause = /^Caused by: (.+)$/m.exec(error.details ?? "")?.[1];
+  return { code: error.code, status, message: mask(error.message ?? ""), ...(cause ? { cause: mask(cause) } : {}) };
+}
 
 export type PlatformRepo = typeof platformRepo;
