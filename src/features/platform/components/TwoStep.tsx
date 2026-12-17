@@ -20,7 +20,7 @@ import { forgetTillSession } from "@/lib/pos/till-session";
 import { logoutAction } from "../actions";
 
 /**
- * Two-step verification (T005 Task 13b). Every call goes through src/lib/auth/browser-auth.ts (Supabase Auth MFA in the browser; the
+ * Two-step verification (T005 Task 13b). Every call goes through src/lib/auth/two-step-auth.ts (Supabase Auth MFA in the browser; the
  * session lands in the same cookies the server reads). The codes are read from the form when it is sent and the field is emptied: never
  * kept in React state, never logged. A wrong code is said in the field; anything else in one banner.
  */

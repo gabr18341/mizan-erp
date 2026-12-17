@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { ErrorAlert } from "@/components/ui/Alert";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -122,7 +123,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
       {confirm ? (
         <ConfirmDialog open title={t("activate")} tone={confirm.loss ? "danger" : "default"} pending={activate.pending}
           confirmLabel={confirm.loss ? t("activateAnyway") : t("activate")} cancelLabel={c("cancel")} onClose={() => setConfirm(null)}
-          notices={activate.error ? <Banner tone="error">{activate.error}</Banner> : null}
+          notices={activate.error ? <ErrorAlert error={activate.error} refusal={activate.refusal} /> : null}
           onConfirm={async () => {
             const res = await activate.submit(confirm.input);
             if (res?.ok) { setConfirm(null); setDone(true); setOpen(null); router.refresh(); }
@@ -146,7 +147,7 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
         <Card>
           <form key={`${open.id}-${open.kind}`} onSubmit={onSubmit} className="mz-stack">
             <h2 className="mz-h-feature">{t(open.kind)}</h2>
-            {active.error ? <Banner tone="error">{active.error}</Banner> : null}
+            <ErrorAlert error={active.error} refusal={active.refusal} />
             {open.kind === "activate" ? (
               <Field label={t("plan")} as="select" name="planCode" required error={active.fields.planCode}>
                 {plans.map((p) => (
@@ -217,7 +218,7 @@ function ClearPins({ companyId, onCancel, onDone }: { companyId: string; onCance
       <div className="mz-stack">
         <h2 className="mz-h-feature">{t("pins")}</h2>
         <form onSubmit={onFind} className="mz-stack">
-          {find.error ? <Banner tone="error">{find.error}</Banner> : null}
+          <ErrorAlert error={find.error} refusal={find.refusal} />
           <Field label={t("memberQuery")} name="query" dir="ltr" required maxLength={254} hint={t("memberQueryHint")} error={find.fields.query} />
           <div className="mz-row">
             <Button type="submit" disabled={find.pending}>{t("find")}</Button>
@@ -227,7 +228,7 @@ function ClearPins({ companyId, onCancel, onDone }: { companyId: string; onCance
         {matches && matches.length === 0 ? <p className="mz-body">{t("noMatch")}</p> : null}
         {matches && matches.length > 0 ? (
           <form onSubmit={onClear} className="mz-stack">
-            {clear.error ? <Banner tone="error">{clear.error}</Banner> : null}
+            <ErrorAlert error={clear.error} refusal={clear.refusal} />
             <fieldset className="mz-stack">
               <legend className="mz-body">{t("pickMember")}</legend>
               {matches.map((m) => (
